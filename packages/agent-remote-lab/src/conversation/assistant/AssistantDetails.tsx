@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PROCESS_MODES, type ProcessMode, type SessionFile } from '@orchardworks/agent-client';
 import type { BotPicture, TaskView } from '@orchardworks/agent-remote-protocol';
 import type { AvatarMood } from '@orchardworks/agent-client-web/theme';
@@ -8,6 +8,10 @@ import type { MenuEntry } from '../../ui/Menu.js';
 import type { ProcessModeChoice } from '../useProcessMode.js';
 import type { AssistantWhere } from './details-host.js';
 import { AssistantCard, type CardAction } from './AssistantCard.js';
+import { DetailsBody, DetailsSection } from './details-kit.js';
+import { StaffList } from './StaffList.js';
+import { BotPauseRow } from './BotPauseRow.js';
+import { SettingsGroupTitle, SettingsRow } from '../../ui/SettingsRow.js';
 import { WhereItWorks } from './WhereItWorks.js';
 import { SessionsList, type AssistantSessions } from './SessionsList.js';
 import { FilesList } from './FilesList.js';
@@ -62,40 +66,74 @@ export interface AssistantRef {
   readonly openFile?: (file: SessionFile, trigger: HTMLElement) => void;
 }
 
+export type DetailsTab = 'now' | 'routines' | 'setup';
+
+/** Whether the column the details scroll in has moved off its top: the sticky header then shows its hairline. */
+function useScrolled(node: { current: HTMLElement | null }): boolean {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    let scroller: HTMLElement | null = node.current?.parentElement ?? null;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    if (!scroller) return;
+    const target = scroller, read = () => setScrolled(target.scrollTop > 0);
+    read();
+    target.addEventListener('scroll', read, { passive: true });
+    return () => target.removeEventListener('scroll', read);
+  }, [node]);
+  return scrolled;
+}
+
 /**
- * The details of an assistant (I3 plan, section 4.5), one component for both modes, in the mockup's order: its card, this
- * process mode, where it works, its sessions, model and settings,
- * and its files. A panel beside the conversation or over a window, or a sheet on a phone.
+ * The details of an assistant, one component for both modes: a sticky header (its card: avatar, name, role and its actions) over three
+ * tabs, Now (what it is doing: its board, sub-sessions, sessions, pages, files), Routines (its unattended work) and Setup (what it is and
+ * how it works: mission, memory, chief, staff, primary mark, process mode, where it works, model and settings). A tab shows only when
+ * it has something; with one tab there is no tab control. A panel beside the conversation or over a window, or a sheet on a phone.
  */
-export function AssistantDetails({ assistant, surface, onClose }: { assistant: AssistantRef; surface: 'panel' | 'sheet'; onClose(): void }) {
+export function AssistantDetails({ assistant, surface, onClose, defaultTab = 'now' }: { assistant: AssistantRef; surface: 'panel' | 'sheet'; onClose(): void; /** The tab shown first. */ defaultTab?: DetailsTab }) {
   const t = useTranslate();
-  const id = useId();
+  const top = useRef<HTMLDivElement>(null);
+  const scrolled = useScrolled(top);
   const options = PROCESS_MODES.map(mode => ({ value: mode, label: t(`process.${mode}` as const) }));
-  const section = (key: string, title: string, children: ReactNode) => <section className="lab-assistant-section" aria-labelledby={`${id}-${key}`}>
-    <h3 id={`${id}-${key}`}>{title}</h3>{children}</section>;
-  const body = <div className="lab-assistant-details-body">
-    <AssistantCard id={assistant.id} {...(assistant.picture ? { picture: assistant.picture } : {})} name={assistant.name} {...(assistant.label ? { label: assistant.label } : {})}
-      {...(assistant.role ? { role: assistant.role } : {})} {...(assistant.mood ? { mood: assistant.mood } : {})} {...(assistant.action ? { action: assistant.action } : {})}
-      {...(assistant.actions ? { actions: assistant.actions } : {})} {...(assistant.setPicture ? { setPicture: assistant.setPicture } : {})} {...(assistant.rename ? { rename: assistant.rename } : {})} />
-    {assistant.board ? section('work', t('details.work'), <BoardList choice={assistant.board} />) : null}
-    {assistant.routines ? section('routines', t('routines.details'), <RoutinesList choice={assistant.routines} />) : null}
-    {assistant.pages?.length ? section('pages', t('details.pages'), <PagesList pages={assistant.pages} />) : null}
-    {assistant.process?.chooseForAssistant ? section('process', t('process.heading'), <div className="lab-assistant-process">
-      <div className="lab-process-choice"><span>{t('process.assistant')}</span>
-        <SegmentedControl<ProcessMode> label={t('process.assistant')} options={options} value={assistant.process.mode} onChange={assistant.process.chooseForAssistant} /></div>
-    </div>) : null}
-    {assistant.mission ? section('mission', t('details.mission'), <MissionEditor mission={assistant.mission} />) : null}
-    {assistant.memory ? section('memory', t('details.memory'), <MemoryList memory={assistant.memory} />) : null}
-    {assistant.chief ? section('chief', t('details.chief'), <ChiefPicker chief={assistant.chief} />) : null}
-    {assistant.primary ? section('primary', t('details.primary'), <PrimaryControl primary={assistant.primary} />) : null}
-    {assistant.workLog?.length ? section('worklog', t('details.workLog'), <WorkLogList entries={assistant.workLog} />) : null}
-    {assistant.answering?.length ? section('answering', t('details.answering'), <AnsweringList sessions={assistant.answering} />) : null}
-    {assistant.where ? section('where', t('details.where'), <WhereItWorks where={assistant.where} />) : null}
-    {assistant.sessions ? section('sessions', t('details.sessions'), <SessionsList sessions={assistant.sessions} />) : null}
-    {assistant.bots?.length ? section('bots', t('details.bots'), <ul className="lab-assistant-chain lab-assistant-bots">{assistant.bots.map(bot => <li key={bot.botId}><span className="lab-assistant-session-title">{bot.name}</span></li>)}</ul>) : null}
-    {assistant.tasks?.length ? section('tasks', t('details.subSessions'), <SubSessionsList subSessions={assistant.tasks} />) : null}
-    {assistant.settings ? section('model', t('details.model'), <div className="lab-assistant-settings">{assistant.settings}</div>) : null}
-    {assistant.files ? section('files', t('details.files'), <FilesList files={assistant.files} {...(assistant.openFile ? { onOpen: assistant.openFile } : {})} />) : null}
+  const section = (title: string, children: ReactNode, hint?: string) => <DetailsSection key={title} title={title} {...(hint ? { hint } : {})}>{children}</DetailsSection>;
+  const now = [
+    assistant.board ? section(t('details.work'), <BoardList choice={assistant.board} />) : null,
+    assistant.tasks?.length ? section(t('details.subSessions'), <SubSessionsList subSessions={assistant.tasks} />) : null,
+    assistant.answering?.length ? section(t('details.answering'), <AnsweringList sessions={assistant.answering} />, t('details.answeringHint')) : null,
+    assistant.workLog?.length ? section(t('details.workLog'), <WorkLogList entries={assistant.workLog} />, t('details.workLogHint')) : null,
+    assistant.sessions ? section(t('details.sessions'), <SessionsList sessions={assistant.sessions} />) : null,
+    assistant.pages?.length ? section(t('details.pages'), <PagesList pages={assistant.pages} />, t('details.pagesHint')) : null,
+    assistant.files ? section(t('details.files'), <FilesList files={assistant.files} {...(assistant.openFile ? { onOpen: assistant.openFile } : {})} />) : null,
+  ].filter(Boolean);
+  const routines = assistant.routines ? [
+    assistant.routines.pauseBot ? section(t('routines.unattended.title'), <BotPauseRow routines={assistant.routines} />) : null,
+    <section key="routines" className="lab-setting-section" aria-label={t('routines.details')}><SettingsGroupTitle>{t('routines.details')}</SettingsGroupTitle><RoutinesList choice={assistant.routines} /></section>,
+  ].filter(Boolean) : [];
+  const setup = [
+    assistant.process?.chooseForAssistant ? section(t('process.heading'), <SettingsRow label={t('process.assistant')}>
+      <SegmentedControl<ProcessMode> label={t('process.assistant')} options={options} value={assistant.process.mode} onChange={assistant.process.chooseForAssistant} /></SettingsRow>) : null,
+    assistant.mission ? section(t('details.mission'), <MissionEditor mission={assistant.mission} />) : null,
+    assistant.memory ? section(t('details.memory'), <MemoryList memory={assistant.memory} />, t('details.memoryHint')) : null,
+    assistant.chief ? section(t('details.chief'), <ChiefPicker chief={assistant.chief} />) : null,
+    assistant.bots?.length ? section(t('details.bots'), <StaffList bots={assistant.bots} />) : null,
+    assistant.primary ? section(t('details.primary'), <PrimaryControl primary={assistant.primary} />) : null,
+    assistant.where ? section(t('details.where'), <WhereItWorks where={assistant.where} />) : null,
+    assistant.settings ? section(t('details.model'), <DetailsBody className="lab-assistant-settings">{assistant.settings}</DetailsBody>) : null,
+  ].filter(Boolean);
+  const tabs = ([['now', now], ['routines', routines], ['setup', setup]] as const).filter(([, parts]) => parts.length);
+  const [chosen, setChosen] = useState<DetailsTab>(defaultTab);
+  const [forAssistant, setForAssistant] = useState(assistant.id);
+  if (forAssistant !== assistant.id) { setForAssistant(assistant.id); setChosen(defaultTab); }
+  const tab = tabs.some(([name]) => name === chosen) ? chosen : tabs[0]?.[0];
+  const shown = tabs.find(([name]) => name === tab)?.[1] ?? [];
+  const body = <div className="lab-assistant-details-body" data-surface={surface}>
+    <div ref={top} className="lab-details-top" data-scrolled={scrolled || undefined}>
+      <AssistantCard id={assistant.id} {...(assistant.picture ? { picture: assistant.picture } : {})} name={assistant.name} {...(assistant.label ? { label: assistant.label } : {})}
+        {...(assistant.role ? { role: assistant.role } : {})} {...(assistant.mood ? { mood: assistant.mood } : {})} {...(assistant.action ? { action: assistant.action } : {})}
+        {...(assistant.actions ? { actions: assistant.actions } : {})} {...(assistant.setPicture ? { setPicture: assistant.setPicture } : {})} {...(assistant.rename ? { rename: assistant.rename } : {})} />
+      {tabs.length > 1 ? <SegmentedControl<DetailsTab> label={t('details.tabs')} className="lab-details-tabs" value={tab ?? 'now'} onChange={setChosen}
+        options={tabs.map(([name]) => ({ value: name, label: t(`details.tab.${name}` as const) }))} /> : null}
+    </div>
+    <div className="lab-details-panel" data-tab={tab}>{shown}</div>
   </div>;
   return surface === 'sheet' ? <Sheet open title={assistant.name} detent="large" onClose={onClose}>{body}</Sheet> : body;
 }

@@ -14,7 +14,7 @@ it('shows the bot\'s items and links an owner to its tile', async () => {
   const container = await render(<TaskDirectoryContext.Provider value={directory()}><WorkbenchLedger botId="b1" canOpenOwner={id => id === 's_1'} onOpenOwner={open} /></TaskDirectoryContext.Provider>);
   expect(container.querySelector('aside')!.getAttribute('aria-label')).toBe('Ledger');
   expect(container.textContent).toContain('Fix the build');
-  const toggle = container.querySelector<HTMLButtonElement>('.lab-assistant-session-toggle')!;
+  const toggle = container.querySelector<HTMLButtonElement>('.lab-board-toggle')!;
   await act(async () => toggle.click());
   const owner = [...container.querySelectorAll('button')].find(button => /Open Research/.test(button.getAttribute('aria-label') ?? button.textContent ?? ''));
   expect(owner).toBeDefined();

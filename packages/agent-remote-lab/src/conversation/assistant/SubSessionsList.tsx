@@ -3,7 +3,9 @@ import { errorWords } from '@orchardworks/agent-client';
 import type { TaskView } from '@orchardworks/agent-remote-protocol';
 import { LocaleContext, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
-import { SessionRow, Copyable } from './SessionsList.js';
+import { Button, Notice } from '@orchardworks/agent-client-web/primitives';
+import { readableTitle } from '../../kernel/readable-title.js';
+import { CopyRow, DetailRow, DetailsBody, DetailsRows } from './details-kit.js';
 
 type Translate = ReturnType<typeof useTranslate>;
 const ENDED_SHOWN = 10;
@@ -28,22 +30,23 @@ export function SubSessionsList({ subSessions }: { subSessions: readonly TaskVie
     [t('details.subSessionsIdle'), subSessions.filter(item => item.state === 'idle')],
     [t('details.subSessionsEnded'), subSessions.filter(item => item.state === 'ended').slice(0, ENDED_SHOWN)],
   ];
-  return <div className="lab-assistant-sessions lab-assistant-tasks">{groups.filter(([, items]) => items.length).map(([title, items]) => <section key={title} aria-label={title}>
-    <h4>{title}</h4>
-    <ul className="lab-assistant-chain">{items.map(item => <SessionRow key={item.taskId} title={item.title} moreLabel={t('details.subSessionMore', { title: item.title })}
-      meta={[replyTime(item.updatedAt, undefined, dateLocale(locale), t), stateWords(item, t)]}
-      heading={directory?.canOpen(item.taskId)
-        ? <button type="button" className="lab-assistant-session-title" onClick={() => directory.open(item.taskId)}>{item.title}</button>
-        : <span className="lab-assistant-session-title">{item.title}</span>}>
-      {item.waiting ? <p>{item.waiting.text}</p> : null}
-      {item.currentStep ? <p data-current-step="">{t('details.subSessionStep', { text: item.currentStep })}</p> : null}
-      {!item.currentStep && item.lastWork ? <p data-last-work="">{t('details.subSessionLastWork', { text: item.lastWork.title })}</p> : null}
-      {item.result ? <p>{item.result.text}</p> : null}
-      {directory && item.state !== 'ended' ? <div className="lab-assistant-task-actions">
-        <button type="button" className="lab-assistant-action" disabled={pending} onClick={() => void stop(item.taskId)}>{t('details.subSessionStop')}</button></div> : null}
-      {item.worker.nativeSessionId ? <Copyable label={t('details.sessionId')} value={item.worker.nativeSessionId} /> : null}
-    </SessionRow>)}</ul>
-  </section>)}{error ? <p role="alert">{error}</p> : null}</div>;
+  return <div className="lab-details-list lab-assistant-tasks">{groups.filter(([, items]) => items.length).map(([title, items]) => <section key={title} aria-label={title}>
+    <h4 className="lab-details-subtitle">{title}</h4>
+    <DetailsRows>{items.map(item => {
+      const name = readableTitle(item.title, t('details.untitledSession'));
+      return <DetailRow key={item.taskId} title={name} moreLabel={t('details.subSessionMore', { title: name })}
+        subtitle={[stateWords(item, t), replyTime(item.updatedAt, undefined, dateLocale(locale), t)].filter(Boolean).join(' · ')}
+        {...(directory?.canOpen(item.taskId) ? { onOpen: () => directory.open(item.taskId) } : {})}
+        more={<div className="lab-details-more">
+          {item.waiting ? <p>{item.waiting.text}</p> : null}
+          {item.currentStep ? <p data-current-step="">{t('details.subSessionStep', { text: item.currentStep })}</p> : null}
+          {!item.currentStep && item.lastWork ? <p data-last-work="">{t('details.subSessionLastWork', { text: item.lastWork.title })}</p> : null}
+          {item.result ? <p>{item.result.text}</p> : null}
+          {directory && item.state !== 'ended' ? <div className="lab-details-actions"><Button size="small" disabled={pending} onClick={() => void stop(item.taskId)}>{t('details.subSessionStop')}</Button></div> : null}
+          {item.worker.nativeSessionId ? <CopyRow label={t('details.sessionId')} value={item.worker.nativeSessionId} /> : null}
+        </div>} />;
+    })}</DetailsRows>
+  </section>)}{error ? <DetailsBody><Notice tone="danger">{error}</Notice></DetailsBody> : null}</div>;
 }
 
 function stateWords(item: TaskView, t: Translate): string | undefined {

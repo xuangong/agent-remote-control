@@ -19,7 +19,7 @@ const type = (element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElemen
   element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
 });
 const row = (container: Element, key: number) => container.querySelector<HTMLElement>(`[data-board-item="${key}"]`)!;
-const expand = (container: Element, key: number) => click(row(container, key).querySelector('.lab-assistant-session-toggle'));
+const expand = (container: Element, key: number) => click(row(container, key).querySelector('.lab-board-toggle'));
 const button = (scope: Element, label: string) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find(candidate => candidate.textContent === label);
 
 describe('the model of a board', () => {
@@ -95,7 +95,7 @@ describe('the board in a bot\'s details', () => {
     expect([...section.querySelectorAll('.lab-board-title')].map(title => title.textContent)).toEqual(['Poll the build', 'Report red']);
     // Read only: no edit, no cancel, no plan editor in it; and its own staff do not open a second level.
     expect(button(section, 'Edit item') ?? button(section, 'Cancel item') ?? button(section, 'Edit plan')).toBeUndefined();
-    await click(section.querySelector('[data-board-item="1"] .lab-assistant-session-toggle'));
+    await click(section.querySelector('[data-board-item="1"] .lab-board-toggle'));
     expect(section.querySelector('[data-staff-board]')).toBeNull();
     expect(save).not.toHaveBeenCalled();
   });

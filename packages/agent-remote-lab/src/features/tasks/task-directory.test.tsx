@@ -37,7 +37,7 @@ describe('the sub-session directory', () => {
     const container = await render(<TaskDirectoryContext.Provider value={directory}><SubSessionsList subSessions={directory.owned({ providerId: 'claude', nativeSessionId: 'main' })} /></TaskDirectoryContext.Provider>);
     expect([...container.querySelectorAll('section')].map(section => [section.getAttribute('aria-label'), [...section.querySelectorAll('li')].length]))
       .toEqual([['Needs you', 1], ['Working', 1], ['Idle', 1], ['Ended', 1]]);
-    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button.lab-assistant-session-title')].find(button => button.textContent === 'Task n')!.click());
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.lab-detail-row-main')].find(button => button.querySelector('.ui-list-row-title')?.textContent === 'Task n')!.click());
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ nativeSessionId: 'n-session' }));
   });
 
@@ -46,9 +46,9 @@ describe('the sub-session directory', () => {
     const directory = taskDirectory([taskTeam('w', {}), taskTeam('i', { state: 'idle' }), taskTeam('e', { state: 'ended', result: { outcome: 'finished', text: 'Done.', at: 3 } })], () => {}, act);
     const container = await render(<TaskDirectoryContext.Provider value={directory}><SubSessionsList subSessions={directory.owned({ providerId: 'claude', nativeSessionId: 'main' })} /></TaskDirectoryContext.Provider>);
     const rows = [...container.querySelectorAll('li')];
-    for (const row of rows) await act_(() => row.querySelector<HTMLButtonElement>('.lab-assistant-session-toggle')!.click());
-    expect(rows.map(row => [...row.querySelectorAll('.lab-assistant-task-actions button')].map(button => button.textContent))).toEqual([['Stop'], ['Stop'], []]);
-    await act_(() => rows[0]!.querySelector<HTMLButtonElement>('.lab-assistant-task-actions button')!.click());
+    for (const row of rows) await act_(() => row.querySelector<HTMLButtonElement>('.lab-detail-row-toggle')!.click());
+    expect(rows.map(row => [...row.querySelectorAll('.lab-details-actions button')].map(button => button.textContent))).toEqual([['Stop'], ['Stop'], []]);
+    await act_(() => rows[0]!.querySelector<HTMLButtonElement>('.lab-details-actions button')!.click());
     expect(act).toHaveBeenCalledWith('w', 'stop_sub_session');
   });
 
@@ -147,7 +147,9 @@ describe('the sub-session directory', () => {
       const { WorkLogList } = await import('../../conversation/assistant/WorkLogList.js');
       const container = await render(<WorkLogList entries={directory.workLog!(id(1))} />);
       const rows = [...container.querySelectorAll('[data-work-log]')];
-      expect(rows.map(row => row.querySelector('summary')!.textContent!.startsWith('Notes · Q'))).toEqual([true, true]);
+      expect(rows.map(row => row.querySelector('.ui-list-row-title')!.textContent!.startsWith('Notes · Q'))).toEqual([true, true]);
+      expect(rows[0]!.textContent).not.toContain('Two.');
+      await act(async () => rows[0]!.querySelector<HTMLButtonElement>('.lab-detail-row-main')!.click());
       expect(rows[0]!.textContent).toContain('Two.');
     });
 
@@ -164,7 +166,8 @@ describe('the sub-session directory', () => {
       const directory = taskDirectory(teams, () => {}, async () => {}, groups);
       const { AnsweringList } = await import('../../conversation/assistant/AnsweringList.js');
       const container = await render(<AnsweringList sessions={directory.answering!(id(1))} />);
-      expect([...container.querySelectorAll('li')].map(item => item.textContent?.replace(/ · last .*/, ''))).toEqual(['Conversation z · 1 asked', 'Conversation x · 2 asked']);
+      expect([...container.querySelectorAll('li')].map(item => [item.querySelector('.ui-list-row-title')?.textContent, item.querySelector('.ui-list-row-subtitle')?.textContent?.replace(/ · last .*/, '')]))
+        .toEqual([['Conversation z', '1 asked'], ['Conversation x', '2 asked']]);
     });
   });
 

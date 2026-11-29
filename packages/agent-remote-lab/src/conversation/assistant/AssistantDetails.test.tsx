@@ -34,13 +34,22 @@ async function choose(menu: string, label: string) {
   }
   await until(() => expect(document.querySelector('.lab-assistant-details .lab-assistant-card-actions')).not.toBeNull());
   // One action stands on the card; the others are in its ⋯ menu.
-  const shown = [...document.querySelectorAll<HTMLButtonElement>('.lab-assistant-details .lab-assistant-card-actions .lab-assistant-action')].find(button => button.textContent === label);
+  const shown = [...document.querySelectorAll<HTMLButtonElement>('.lab-assistant-details .lab-assistant-card-actions > button')].find(button => button.textContent === label);
   if (shown) { await act(async () => shown.click()); return; }
   await act(async () => document.querySelector<HTMLButtonElement>('.lab-assistant-details .lab-assistant-card-actions button[aria-label^="More actions for"]')!.click());
   const item = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(entry => entry.textContent === label);
   if (!item) throw new Error(`No card action ${label}`);
   await act(async () => item.click());
 }
+/** Opens a tab of the details (Now, Routines, Setup). */
+async function showTab(root: ParentNode, name: string) {
+  await until(() => expect(root.querySelector('.lab-details-tabs')).not.toBeNull());
+  await act(async () => visibleButton(root.querySelector('.lab-details-tabs')!, name).click());
+}
+/** The rows of a settings card as [name, hint, value]. */
+const settingRows = (root: ParentNode) => [...root.querySelectorAll('.lab-setting-row')].map(row =>
+  [row.querySelector('.lab-setting-text strong')?.textContent, row.querySelector('.lab-setting-text small')?.textContent ?? '', row.querySelector('.lab-setting-control')?.textContent ?? '']);
+const sectionTitles = (root: ParentNode) => [...root.querySelectorAll('.lab-details-panel .lab-setting-section-title')].map(heading => heading.textContent);
 const sheet = () => document.querySelector<HTMLDialogElement>('dialog.orchard-sheet[open]');
 async function type(input: HTMLInputElement, value: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -144,8 +153,8 @@ it('shows where a bot runs in its details, beside its card, and closes them', as
   try {
     const details = () => app.container.querySelector<HTMLElement>('.lab-assistant-details')!;
     await until(() => expect(details().querySelector('.lab-assistant-card-name')?.textContent).toBe('A1'));
-    const rows = Object.fromEntries([...details().querySelectorAll('.lab-assistant-row')].map(row => [row.firstElementChild?.textContent, row.lastElementChild?.textContent]));
-    expect(rows).toMatchObject({ Agent: 'Recorded Provider', Machine: 'Test Host' });
+    await showTab(details(), 'Setup');
+    expect(settingRows(details())).toEqual(expect.arrayContaining([['Agent', '', 'Recorded Provider'], ['Machine', '', 'Test Host']]));
     expect(details().textContent).not.toContain('before:');
     await act(async () => visibleButton(details(), 'Close details').click());
     expect(details().hidden).toBe(true);
@@ -199,31 +208,34 @@ const reference = (overrides: Partial<AssistantRef> = {}): AssistantRef => ({
   ...overrides,
 });
 
-it("renders each section from the assistant's state, in order, in the reader's language", async () => {
+it("renders each section from the assistant's state, on the tab it belongs to, in the reader's language", async () => {
   const container = await render(<AssistantDetails assistant={reference()} surface="panel" onClose={() => {}} />);
-  expect([...container.querySelectorAll('.lab-assistant-section > h3')].map(heading => heading.textContent))
-    .toEqual(['Process', 'Where it works', 'Sessions', 'Model and settings', 'Files']);
+  expect([...container.querySelectorAll('.lab-details-tabs button')].map(tab => tab.textContent)).toEqual(['Now', 'Setup']);
+  expect(sectionTitles(container)).toEqual(['Sessions', 'Files']);
   expect(container.querySelector('.lab-assistant-card-name')?.textContent).toBe('Chief');
   // One line of its role; its actions are in the card's ⋯ menu when none stands visible.
   expect(container.querySelector('.lab-assistant-card-role')?.textContent).toBe('Side · Reviewer');
   expect(container.querySelector('.lab-assistant-card-actions button[aria-label="More actions for Chief"]')).not.toBeNull();
-  expect(container.querySelector('.lab-assistant-card-actions .lab-assistant-action')).toBeNull();
-  const rows = Object.fromEntries([...container.querySelectorAll('.lab-assistant-row')].map(row => [row.firstElementChild?.textContent, row.lastElementChild?.textContent]));
-  expect(rows).toEqual({ Agent: 'Claude Codebefore: Codex', Machine: 'Mac minioffline' });
-  // A session is one compact row; its chevron shows its working directory and ID.
-  const session = container.querySelector('.lab-assistant-chain li')!;
-  expect(session.querySelector('.lab-assistant-session-title')?.textContent).toBe('Release notes');
-  expect(container.querySelector('.lab-assistant-identity')).toBeNull();
-  await act(async () => session.querySelector<HTMLButtonElement>('button[aria-label="More about Release notes"]')!.click());
-  expect(container.querySelector('.lab-assistant-identity')?.textContent).toContain('/Users/me/notes');
-  expect(container.querySelector('.lab-assistant-identity')?.textContent).toContain('session-7');
+  expect([...container.querySelectorAll('.lab-assistant-card-actions button')].map(button => button.getAttribute('aria-label'))).toEqual(['More actions for Chief']);
+  // A session is one two-line row; pressing it shows its working directory and ID.
+  const session = container.querySelector('.lab-detail-row')!;
+  expect(session.querySelector('.ui-list-row-title')?.textContent).toBe('Release notes');
+  expect(container.querySelector('.lab-details-more')).toBeNull();
+  await act(async () => session.querySelector<HTMLButtonElement>('button')!.click());
+  expect([...container.querySelectorAll<HTMLInputElement>('.lab-details-more input')].map(input => input.value)).toEqual(['/Users/me/notes', 'session-7']);
+  expect(container.querySelector('[data-change]')?.querySelector('.ui-list-row-title')?.textContent).toBe('notes.md');
+  expect(container.querySelector('[data-change] .ui-list-row-subtitle')?.textContent).toBe('edited · +3 −1');
+  await showTab(container, 'Setup');
+  expect(sectionTitles(container)).toEqual(['Process', 'Where it works', 'Model and settings']);
+  expect(settingRows(container).filter(row => row[0] === 'Agent' || row[0] === 'Machine')).toEqual([['Agent', 'before: Codex', 'Claude Code'], ['Machine', 'offline', 'Mac mini']]);
   expect(container.querySelector('[aria-label="This assistant"] [aria-pressed="true"]')?.textContent).toBe('Process');
   // The device's default, notifications and letters are in Settings > Assistants, not on the assistant.
-  expect(container.querySelector('[aria-label="All assistants on this device"], [role="switch"]')).toBeNull();
-  expect(container.querySelector('.lab-assistant-files')?.textContent).toBe('notes.mdedited+3 −1');
+  expect(container.querySelector('[aria-label="All assistants on this device"]')).toBeNull();
   const chinese = await render(<LocaleContext.Provider value="zh"><AssistantDetails assistant={reference({ files: [] })} surface="panel" onClose={() => {}} /></LocaleContext.Provider>);
-  expect([...chinese.querySelectorAll('.lab-assistant-section > h3')].map(heading => heading.textContent)).toEqual(['过程显示', '它在哪里工作', '会话', '模型和设置', '文件']);
-  expect(chinese.querySelector('.lab-assistant-empty')?.textContent).toBe(translator('zh')('details.noFiles'));
+  expect(sectionTitles(chinese)).toEqual(['会话', '文件']);
+  expect(chinese.querySelector('.lab-details-empty')?.textContent).toBe(translator('zh')('details.noFiles'));
+  await showTab(chinese, '设置');
+  expect(sectionTitles(chinese)).toEqual(['过程显示', '它在哪里工作', '模型和设置']);
 });
 
 it('lists the chain newest first, marks the current session and offers Return to current from an earlier one', async () => {
@@ -231,13 +243,14 @@ it('lists the chain newest first, marks the current session and offers Return to
   const opened: string[] = [];
   const container = await render(<SessionsList sessions={{ chain: { open: async session => { opened.push(session.nativeSessionId); return true; },
     navigation: { roleKey: 'role', history: true, session: entry('s2', 'Second'), current: entry('s3', 'Third'), predecessor: entry('s1', 'First'), ancestors: [] } } }} />);
-  const items = [...container.querySelectorAll('.lab-assistant-chain li')];
-  expect(items.map(item => item.querySelector('.lab-assistant-session-title')?.textContent)).toEqual(['Third', 'Second', 'First']);
-  expect(items.map(item => item.querySelector('.lab-assistant-session small')?.textContent)).toEqual(['current', 'earlier', 'earlier']);
-  expect(items[1]!.getAttribute('aria-current')).toBe('true');
-  const back = [...container.querySelectorAll('a')].find(link => link.textContent === 'Return to current')!;
-  await act(async () => back.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })));
-  expect(opened).toEqual(['s3']);
+  const items = [...container.querySelectorAll('.lab-detail-row')];
+  expect(items.map(item => item.querySelector('.ui-list-row-title')?.textContent)).toEqual(['Third', 'Second', 'First']);
+  expect(items.map(item => item.querySelector('.ui-list-row-subtitle')?.textContent)).toEqual(['current', 'earlier', 'earlier']);
+  expect(items[1]!.querySelector('button')!.getAttribute('aria-current')).toBe('true');
+  // An earlier session opens from its row; Return to current opens the current one.
+  await act(async () => items[2]!.querySelector<HTMLButtonElement>('.lab-detail-row-main')!.click());
+  await act(async () => [...container.querySelectorAll('a')].find(link => link.textContent === 'Return to current')!.click());
+  expect(opened).toEqual(['s1', 's3']);
 });
 
 it("chooses the process mode for this assistant, keeping its other details, and offers no device default or notifications", async () => {
@@ -245,11 +258,12 @@ it("chooses the process mode for this assistant, keeping its other details, and 
   const app = await open('bot-details-process', [group], '/?mode=bot&section=A&bot=A1');
   try {
     const details = () => app.container.querySelector<HTMLElement>('.lab-assistant-details')!;
+    await showTab(details(), 'Setup');
     await until(() => expect(details().querySelector('[aria-label="This assistant"]')).not.toBeNull());
     await act(async () => visibleButton(details().querySelector('[aria-label="This assistant"]')!, 'Full').click());
     await until(() => expect(app.workspace().readGroup('A')?.bots?.members.A1).toEqual({ name: 'A1', label: 'Reviewer', process: 'full' }));
     expect(details().querySelector('[aria-label="All assistants on this device"]')).toBeNull();
-    expect(details().querySelector('.lab-assistant-section[aria-labelledby$="notifications"]')).toBeNull();
+    expect(sectionTitles(details())).not.toContain('Notifications');
     expect(localStorage.getItem('agent-remote:process-mode')).toBeNull();
   } finally { await app.close(); }
 });
@@ -259,15 +273,18 @@ it("writes an assistant's mission in its details, keeping its other details, and
   const app = await open('bot-details-mission', [group], '/?mode=bot&section=A&bot=A1');
   try {
     const details = () => app.container.querySelector<HTMLElement>('.lab-assistant-details')!;
-    const field = () => details().querySelector<HTMLTextAreaElement>('textarea[aria-label="Mission"]')!;
+    const field = () => details().querySelector<HTMLTextAreaElement>('textarea')!;
+    await showTab(details(), 'Setup');
     await until(() => expect(field()).not.toBeNull());
+    expect(field().labels?.[0]?.textContent).toBe('Mission');
+    expect(visibleButton(details(), 'Save').disabled).toBe(true);
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), 'Review every change before release.');
       field().dispatchEvent(new Event('input', { bubbles: true })); });
-    await act(async () => visibleButton(details(), 'Save mission').click());
+    await act(async () => visibleButton(details(), 'Save').click());
     await until(() => expect(app.workspace().readGroup('A')?.bots?.members.A1).toEqual({ name: 'A1', label: 'Reviewer', mission: 'Review every change before release.' }));
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), '  ');
       field().dispatchEvent(new Event('input', { bubbles: true })); });
-    await act(async () => visibleButton(details(), 'Save mission').click());
+    await act(async () => visibleButton(details(), 'Save').click());
     await until(() => expect(app.workspace().readGroup('A')?.bots?.members.A1).toEqual({ name: 'A1', label: 'Reviewer' }));
   } finally { await app.close(); }
 });
@@ -279,11 +296,12 @@ it("lists an assistant's memory beside its mission, and adds, edits or deletes a
   const app = await open('bot-details-memory', [group], '/?mode=bot&section=A&bot=A1');
   try {
     const details = () => app.container.querySelector<HTMLElement>('.lab-assistant-details')!;
-    const items = () => [...details().querySelectorAll('.lab-assistant-memory li')].map(item => item.querySelector('span')!.textContent);
+    const items = () => [...details().querySelectorAll('.lab-memory-fact')].map(item => item.querySelector('.lab-memory-text')!.textContent);
+    await showTab(details(), 'Setup');
     await until(() => expect(items()).toEqual(['Releases ship on Thursdays.', 'The build takes 9 minutes.']));
-    const sections = [...details().querySelectorAll('.lab-assistant-section h3')].map(heading => heading.textContent);
+    const sections = sectionTitles(details());
     expect(sections.indexOf('Memory')).toBe(sections.indexOf('Mission') + 1);
-    const row = (text: string) => [...details().querySelectorAll<HTMLElement>('.lab-assistant-memory li')].find(item => item.textContent!.includes(text))!;
+    const row = (text: string) => [...details().querySelectorAll<HTMLElement>('.lab-memory-fact')].find(item => item.textContent!.includes(text))!;
     await act(async () => visibleButton(row('Thursdays'), 'Edit fact').click());
     const field = () => details().querySelector<HTMLInputElement>('input[aria-label="Fact"]')!;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), 'Releases ship on Fridays.');
@@ -309,8 +327,9 @@ it('offers a standing bot\'s chief as the person or another standing bot, and mo
   const moves: Array<string | null> = [];
   const chief = { current: { botId: 'b_' + '1'.repeat(32), name: 'Chief' }, choices: [{ botId: 'b_' + '1'.repeat(32), name: 'Chief' }, { botId: 'b_' + '2'.repeat(32), name: 'Scribe' }], move: (next: string | null) => { moves.push(next); } };
   const container = await render(<AssistantDetails assistant={{ id: 'a', name: 'Tracker', chief }} surface="panel" onClose={() => {}} />);
-  const select = () => container.querySelector<HTMLSelectElement>('select[aria-label="Chief"]')!;
-  const save = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Change chief')!;
+  const select = () => container.querySelector<HTMLSelectElement>('select')!;
+  expect(select().labels?.[0]?.textContent).toBe('Chief');
+  const save = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Save')!;
   expect([...select().options].map(option => option.textContent)).toEqual(['You', 'Chief', 'Scribe']);
   expect(select().value).toBe('b_' + '1'.repeat(32));
   expect(save().disabled).toBe(true);
@@ -367,4 +386,39 @@ it('calls a bot without a name by its generated name, never its title, and store
     await choose('card', 'Sleep');
     await until(() => expect(app.workspace().readGroup('A')?.bots?.members.A1).toEqual({ name: shown, asleep: true }));
   } finally { await app.close(); }
+});
+
+it('keeps the tabs honest: Now first, Routines and Setup only when they have something, and one tab shows no tab control', async () => {
+  const routines = { routines: [], zone: 'UTC', botPaused: false, pauseBot: async () => {}, save: async () => undefined, pause: async () => {}, remove: async () => {}, test: async () => {} };
+  const container = await render(<AssistantDetails assistant={reference({ routines })} surface="panel" onClose={() => {}} />);
+  const tabs = () => [...container.querySelectorAll('.lab-details-tabs button')].map(tab => [tab.textContent, tab.getAttribute('aria-pressed')]);
+  expect(tabs()).toEqual([['Now', 'true'], ['Routines', 'false'], ['Setup', 'false']]);
+  await showTab(container, 'Routines');
+  expect(sectionTitles(container)).toEqual(['Unattended work', 'Routines']);
+  expect(tabs()[1]).toEqual(['Routines', 'true']);
+  // Every section has a title and the same container: no bare text button and no section without a heading.
+  for (const tab of ['Now', 'Routines', 'Setup']) {
+    await showTab(container, tab);
+    for (const section of container.querySelectorAll('.lab-details-panel > section')) expect(section.querySelector('h3')?.textContent, `${tab} section`).toBeTruthy();
+  }
+  const only = await render(<AssistantDetails assistant={{ id: 'x', name: 'Only', files: [] }} surface="panel" onClose={() => {}} />);
+  expect(only.querySelector('.lab-details-tabs')).toBeNull();
+  expect(sectionTitles(only)).toEqual(['Files']);
+});
+
+it('shows a sub-session by a readable name on one line and its state and time on the next, never a protocol bracket', async () => {
+  const { taskDirectory } = await import('../../features/tasks/task-directory.js');
+  const { TaskDirectoryContext } = await import('@orchardworks/agent-client-web/react');
+  const member = { hostId: 'mac', providerId: 'claude', responsibility: '', activity: 'idle' as const, summary: '', updatedAt: 1 };
+  const team = (id: string, title: string) => ({ id, operationId: id, revision: 1, title, status: 'active', createdAt: 1, updatedAt: Date.now() - 42 * 60_000, source: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', title: 'Main' }, messages: [],
+    members: [{ ...member, id: `${id}-w`, role: 'leader', name: title, creation: 'ready', nativeSessionId: `${id}-s` }, { ...member, id: `${id}-o`, role: 'requester', name: 'Main', creation: 'ready', nativeSessionId: 'main' }],
+    task: { title, brief: 'x', state: 'idle', createdAt: 1, updatedAt: Date.now() - 42 * 60_000 } }) as never;
+  const directory = taskDirectory([team('a', 'csv-totals-exporter-for-the-quarterly-finance-review'), team('b', '[Message from Reviewer · m2fbe591d179b] Reviewer ready on shop-web')], () => {});
+  const tasks = directory.owned({ providerId: 'claude', nativeSessionId: 'main' });
+  const container = await render(<TaskDirectoryContext.Provider value={directory}><AssistantDetails assistant={{ id: 'x', name: 'X', tasks }} surface="panel" onClose={() => {}} /></TaskDirectoryContext.Provider>);
+  const titles = [...container.querySelectorAll('.lab-assistant-tasks .ui-list-row-title')].map(title => title.textContent);
+  expect(titles).toEqual(expect.arrayContaining(['csv-totals-exporter-for-the-quarterly-finance-review', 'Untitled session']));
+  expect(container.textContent).not.toContain('[Message from');
+  const subtitles = [...container.querySelectorAll('.lab-assistant-tasks .ui-list-row-subtitle')].map(line => line.textContent);
+  expect(subtitles.every(line => line?.startsWith('Idle for 42 min · '))).toBe(true);
 });

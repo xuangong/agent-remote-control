@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { BOT_FACT_LIMIT, BOT_MEMORY_FACTS, type BotFact } from '@orchardworks/agent-remote-protocol';
+import { Button, TextInput } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { IconButton } from '../../ui/IconButton.js';
+import { DetailsBody, DetailsEmpty, DetailsRows } from './details-kit.js';
 
 /** A bot's memory as the person keeps it: the facts, which they add, change or delete beside the bot's own. */
 export interface MemoryChoice { readonly facts: readonly BotFact[]; save(facts: readonly BotFact[]): void }
@@ -19,26 +22,25 @@ export function MemoryList({ memory }: { memory: MemoryChoice }) {
     memory.save(memory.facts.flatMap(fact => fact.id !== id ? [fact] : text === undefined ? [] : [{ id, text }]));
     setEditing(undefined);
   };
-  return <div className="lab-assistant-process">
-    {memory.facts.length ? <ul className="lab-assistant-memory">{memory.facts.map(fact => <li key={fact.id}>
+  return <>
+    {memory.facts.length ? <DetailsRows>{memory.facts.map(fact => <li key={fact.id} className="lab-memory-fact">
       {editing?.id === fact.id ? <>
-        <input aria-label={t('details.memoryFact')} value={editing.text} maxLength={BOT_FACT_LIMIT} onChange={event => setEditing({ id: fact.id, text: event.target.value })} />
-        <span className="lab-assistant-task-actions">
-          <button type="button" className="lab-assistant-action" disabled={!editing.text.trim() || editing.text.trim() === fact.text} onClick={() => change(fact.id, editing.text.trim())}>{t('details.memorySave')}</button>
-          <button type="button" className="lab-assistant-action" onClick={() => setEditing(undefined)}>{t('details.memoryCancel')}</button>
+        <TextInput aria-label={t('details.memoryFact')} value={editing.text} maxLength={BOT_FACT_LIMIT} onChange={event => setEditing({ id: fact.id, text: event.target.value })} />
+        <span className="lab-memory-actions">
+          <Button size="small" variant="primary" disabled={!editing.text.trim() || editing.text.trim() === fact.text} onClick={() => change(fact.id, editing.text.trim())}>{t('details.memorySave')}</Button>
+          <Button size="small" variant="plain" onClick={() => setEditing(undefined)}>{t('details.memoryCancel')}</Button>
         </span>
       </> : <>
-        <span>{fact.text}</span>
-        <span className="lab-assistant-task-actions">
-          <button type="button" className="lab-assistant-action" aria-label={t('details.memoryEdit')} onClick={() => setEditing({ id: fact.id, text: fact.text })}>{t('details.memoryEdit')}</button>
-          <button type="button" className="lab-assistant-action" aria-label={t('details.memoryDelete')} onClick={() => change(fact.id, undefined)}>{t('details.memoryDelete')}</button>
+        <span className="lab-memory-text">{fact.text}</span>
+        <span className="lab-memory-actions">
+          <IconButton icon="pencil" label={t('details.memoryEdit')} onClick={() => setEditing({ id: fact.id, text: fact.text })} />
+          <IconButton icon="trash" label={t('details.memoryDelete')} onClick={() => change(fact.id, undefined)} />
         </span>
       </>}
-    </li>)}</ul> : <p className="lab-assistant-empty">{t('details.memoryEmpty')}</p>}
-    {memory.facts.length < BOT_MEMORY_FACTS ? <form className="lab-assistant-memory-add" onSubmit={event => { event.preventDefault(); add(); }}>
-      <input aria-label={t('details.memoryNew')} placeholder={t('details.memoryNew')} value={adding} maxLength={BOT_FACT_LIMIT} onChange={event => setAdding(event.target.value)} />
-      <button type="submit" className="lab-assistant-action" disabled={!adding.trim()}>{t('details.memoryAdd')}</button>
-    </form> : null}
-    <p className="lab-assistant-hint">{t('details.memoryHint')}</p>
-  </div>;
+    </li>)}</DetailsRows> : <DetailsEmpty>{t('details.memoryEmpty')}</DetailsEmpty>}
+    {memory.facts.length < BOT_MEMORY_FACTS ? <DetailsBody><form className="lab-memory-add" onSubmit={event => { event.preventDefault(); add(); }}>
+      <TextInput aria-label={t('details.memoryNew')} placeholder={t('details.memoryNew')} value={adding} maxLength={BOT_FACT_LIMIT} onChange={event => setAdding(event.target.value)} />
+      <IconButton type="submit" icon="plus" label={t('details.memoryAdd')} disabled={!adding.trim()} />
+    </form></DetailsBody> : null}
+  </>;
 }

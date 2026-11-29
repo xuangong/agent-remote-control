@@ -2,7 +2,6 @@ import { useContext, useState, type FormEvent } from 'react';
 import { ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { costWords, nextRunWords, runWords, scheduleWords, weekdayName } from '@orchardworks/agent-client';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
-import { Toggle } from '@orchardworks/agent-client-web/primitives';
 
 /** What the person saves of a routine: the fields `routine_set` takes. */
 export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?: string; model?: string; maxRunsPerDay?: number; untilMinutes?: number; workspace?: 'same' }
@@ -75,8 +74,6 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
   };
   const now = Date.now();
   return <div className="lab-assistant-process lab-routines">
-    {choice.pauseBot ? <div className="lab-assistant-row"><span>{t('routines.botPause')}<small className="lab-assistant-hint">{t('routines.botPause.hint')}</small></span>
-      <Toggle label={t('routines.botPause')} checked={!!choice.botPaused} onChange={paused => void run(() => choice.pauseBot!(paused))} /></div> : null}
     {choice.routines.length ? <ul className="lab-assistant-memory lab-routines-list">{choice.routines.map(routine => {
       const last = routine.runs.at(-1), average = routine.runs.filter(item => item.usd !== undefined).slice(-5), cost = average.length ? average.reduce((sum, item) => sum + item.usd!, 0) / average.length : undefined;
       return <li key={routine.id} data-routine={routine.name} data-paused={routine.paused ? '' : undefined}>

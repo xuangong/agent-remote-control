@@ -116,7 +116,7 @@ it.each(['dock', 'float'] as const)('opens handoff history and returns to curren
   const target = () => test.read().window!.views.find(view => view.id === 'ordinary-view')!;
   // The handoff chain is the Sessions list of the view's details.
   const pane = () => test.container.querySelector<HTMLElement>('[data-view-id="ordinary-view"]')!;
-  const link = (label: string) => [...pane().querySelectorAll<HTMLAnchorElement>('.lab-assistant-sessions a')].find(item => item.textContent === label);
+  const link = (label: string) => [...pane().querySelectorAll<HTMLElement>('.lab-assistant-sessions :is(a, button)')].find(item => (item.querySelector('.ui-list-row-title') ?? item).textContent === label);
   const sessions = async () => {
     await vi.waitFor(() => expect(pane().querySelector('.lab-assistant-sessions, button.lab-tile-who')).not.toBeNull());
     if (!pane().querySelector('.lab-assistant-sessions')) await act(async () => pane().querySelector<HTMLButtonElement>('button.lab-tile-who')!.click());

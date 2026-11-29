@@ -629,6 +629,9 @@ it("changes a bot's model from its details", async () => {
     { id: 'model', category: 'model', label: 'Model', value: 'default', mutable: true, scope: 'session', options: choices(['default', 'sonnet']) },
     { id: 'permissions', category: 'permissions', label: 'Permissions', value: 'default', mutable: true, scope: 'session', options: choices(['default', 'plan']) }] });
   try {
+    // The model and settings are on the details' Setup tab.
+    await until(() => expect(app.container.querySelector('.lab-assistant-details .lab-details-tabs')).not.toBeNull());
+    await act(async () => [...app.container.querySelectorAll<HTMLButtonElement>('.lab-assistant-details .lab-details-tabs button')].find(button => button.textContent === 'Setup')!.click());
     await until(() => expect(app.container.querySelector('[data-testid="session-model-button"]')).not.toBeNull());
     await act(async () => app.container.querySelector<HTMLButtonElement>('[data-testid="session-model-button"]')!.click());
     const model = () => app.container.querySelector<HTMLSelectElement>('[data-testid="session-setting-model"]')!;

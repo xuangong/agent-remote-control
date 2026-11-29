@@ -78,6 +78,7 @@ export class CodexAppServerProvider implements AgentProviderAdapter {
       sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'creation' },
       sessionAccess: { readOnly: true },
       sessionHostAccess: true,
+      sessionGoals: { native: true, origins: ['user', 'automatic'] },
       providerId: 'codex',
       displayName: 'Codex',
       behaviour: codexBehaviour(options.connectionMode),

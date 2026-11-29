@@ -6,7 +6,7 @@ import { isSessionMutation } from '@orchardworks/agent-remote-protocol';
 import { SessionControlError, type SessionControlRegistry, type SessionControlLease } from './session-control.js';
 import type { MessagePart, ImageUploadReceipt } from '@orchardworks/agent-remote-protocol';
 import { InputImageError, type ImageUploadDeclaration, type ImageUploadChunk } from './resources/input-image-store.js';
-import type { AgentCommandResult, AgentInteractionResponse, AgentMessageOptions, AgentInputAcceptance, AgentStreamEvent } from '@orchardworks/agent-provider-sdk';
+import type { AgentGoalRequest, AgentSessionGoal, AgentCommandResult, AgentInteractionResponse, AgentMessageOptions, AgentInputAcceptance, AgentStreamEvent } from '@orchardworks/agent-provider-sdk';
 import {
   PROTOCOL_VERSION,
   type AgentCommand,
@@ -71,6 +71,9 @@ export interface SessionWireAgent {
   setSessionSetting?(id: string, value: string): Promise<void>;
   listCommands?(): Promise<AgentCommand[]>;
   executeCommand?(id: string, args: string): Promise<AgentCommandResult>;
+  /** A bot's goal asked of the CLI's own goal (Codex), and the goal the Relay keeps for a CLI that has none, shown as the session's. */
+  setGoal?(request: AgentGoalRequest): Promise<void>;
+  setGoalOverlay?(goal: AgentSessionGoal | undefined): void;
   readResource?(requestId: string, resourceId: string, scope?: string): Promise<ResourceResponse>;
   resolveResource?(requestId: string, locator: string, sourceLocator?: string, scope?: string): Promise<ResourceResolveResponse>;
 }

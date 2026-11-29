@@ -4,12 +4,14 @@
  * Relay finds the turn's chain, and the turn's usage is counted in that chain when the turn ends.
  */
 import { createHash } from 'node:crypto';
-import { CHAIN_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
-import type { AgentSession, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import { CHAIN_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TaskGoalReport, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
+import type { AgentSession, AgentSessionGoal, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { accountUsage, type SessionUsage, type UsageParts } from '../session-usage.js';
 
 /** An ended turn: what started it, how it ended (finished unless it failed or was canceled), what it cost, and the last text the session wrote in it. */
-export interface TurnReport { cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted' }
+export interface TurnReport { cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted';
+  /** Tool calls the turn made. */ tools?: number;
+  /** Where the CLI's own goal stands at the end of the turn, when it keeps one. */ goal?: TaskGoalReport }
 
 /** The cause of each session's latest input, by native session. */
 export class TurnCauses {
@@ -58,6 +60,12 @@ export function inputCause(item: { text: string; messageId?: string; clientMessa
   return { kind: 'person', messageId: item.messageId ?? item.clientMessageId ?? createHash('sha256').update(item.text).digest('hex').slice(0, 64) };
 }
 
+/** The calls a sub-session makes to report to its bot are not work. */
+const REPORT_TOOL = /(^|[_.:\-/])(communicate_update|update_goal)$/;
+/** What the Relay mirrors of a goal the CLI keeps itself: where it stands, none of what the person may do to it. */
+const goalReport = (goal: AgentSessionGoal): TaskGoalReport => ({ status: goal.status, ...(goal.iterations !== undefined ? { iterations: goal.iterations } : {}), ...(goal.tokensUsed !== undefined ? { tokensUsed: goal.tokensUsed } : {}),
+  ...(goal.tokenBudget !== undefined && goal.tokenBudget >= 1 ? { tokenBudget: goal.tokenBudget } : {}), ...(goal.lastReason ? { lastReason: goal.lastReason.slice(0, 1024) } : {}) });
+
 /** What the person wrote into the session: their words and the id of the message. */
 export interface PersonInput { messageId: string; text: string }
 
@@ -66,6 +74,8 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
   const usage: SessionUsage = { tokens: 0 };
   let counted = { tokens: 0, costUsd: 0 }, countedParts: UsageParts = {}, reportedLimit: string | undefined;
   // The bot's last run of assistant text in the turn: a tool call or another message starts a new run.
+  // The tool calls of the turn (one count for each call, whatever its status changes), apart from the reports a sub-session makes to its bot.
+  let calls = new Set<string>();
   let final = '', writing = false, writingId: string | undefined, directory: string | undefined;
   // The requests a chain choice was added to, as the adapter reported them: the choice itself is never sent to the adapter.
   const offered = new Map<string, ToolApproval>();
@@ -104,11 +114,13 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             if (!writing || event.item.messageId !== undefined && writingId !== undefined && event.item.messageId !== writingId) final = '';
             final += event.item.text; writing = true; writingId = event.item.messageId;
           } else if (event.type === 'timeline' && event.item.type !== 'reasoning' && event.item.type !== 'user_message') writing = false;
+          if (event.type === 'timeline' && event.item.type === 'tool_call' && !REPORT_TOOL.test(event.item.name)) calls.add(event.item.callId);
           if (event.type === 'usage_updated') accountUsage(usage, event.usage, false);
           if (event.type === 'turn_failed' || event.type === 'turn_canceled') {
             const cause = causes.of(ref), text = (event.type === 'turn_failed' ? final.trim() || event.error : final.trim() || event.reason).trim();
             final = ''; writing = false;
-            if (cause) report({ cause, tokens: 0, outcome: event.type === 'turn_failed' ? 'failed' : 'interrupted', ...(text ? { finalText: text } : {}) });
+            const tools = calls.size; calls = new Set();
+            if (cause) report({ cause, tokens: 0, tools, outcome: event.type === 'turn_failed' ? 'failed' : 'interrupted', ...(text ? { finalText: text } : {}) });
           }
           if (event.type === 'turn_completed') {
             if (event.usage) accountUsage(usage, event.usage, true);
@@ -116,10 +128,11 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             const parts = Object.fromEntries((['input', 'cachedInput', 'cacheCreation', 'output'] as const).flatMap(key => usage.parts?.[key] !== undefined ? [[key, usage.parts[key]! - (countedParts[key] ?? 0)]] : []));
             countedParts = { ...usage.parts };
             counted = { tokens: usage.tokens, costUsd: usage.costUsd ?? 0 };
-            const model = cause ? (await session.runtimeInfo().catch(() => undefined))?.model : undefined;
+            const info = cause ? await session.runtimeInfo().catch(() => undefined) : undefined, model = info?.model, goal = info?.goal ? goalReport(info.goal) : undefined;
+            const tools = calls.size; calls = new Set();
             const finalText = final.trim();
             final = ''; writing = false;
-            if (cause) report({ cause, tokens, ...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}) });
+            if (cause) report({ cause, tokens, tools, ...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}) });
           }
         }
         yield item;

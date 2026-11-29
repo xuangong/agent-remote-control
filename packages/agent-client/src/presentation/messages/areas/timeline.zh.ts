@@ -50,6 +50,7 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.sub.interrupted': '子会话被打断了',
   'timeline.sub.cancelled': '子会话已结束',
   'timeline.sub.message': '{from} 发来的更多工作',
+  'timeline.sub.goal': '目标：继续推进',
   'timeline.sub.needsYou': '子会话在等你',
   'timeline.sub.told': '你对子会话说的话',
   'timeline.sub.open': '打开',

@@ -54,7 +54,7 @@ export type StandingApproval = Static<typeof StandingApproval>;
  * One chain as the Relay keeps it. cause and bot: what started it and at which bot. bots: the bots it reached, in order. depth: the
  * longest run of replies along it. stopped: when the person stopped it.
  */
-export const BotChain = Type.Object({ id: ChainId, cause: Type.Union([Type.Literal('person'), Type.Literal('routine'), Type.Literal('event'), Type.Literal('bot'), Type.Literal('timer')]), bot: BotId,
+export const BotChain = Type.Object({ id: ChainId, cause: Type.Union([Type.Literal('person'), Type.Literal('routine'), Type.Literal('event'), Type.Literal('bot'), Type.Literal('timer'), Type.Literal('goal')]), bot: BotId,
   bots: Type.Array(BotId, { minItems: 1, maxItems: CHAIN_BOT_LIMIT }), messages: count, turns: count, created: count, subSessions: Type.Optional(count), depth: count, usage: ChainUsage,
   startedAt: time, updatedAt: time, stopped: Type.Optional(time),
   /** Bots whose part of the chain the person stopped. */

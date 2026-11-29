@@ -1,6 +1,7 @@
 import { InputResourceStore, type ResourceUploadDeclaration, type ResourceUploadChunk } from './resources/input-resource-store.js';
 import type { ResourceUploadReceipt, ResourceMetadata } from '@orchardworks/agent-remote-protocol';
-import type { AgentInputPart } from '@orchardworks/agent-provider-sdk';
+import type { AgentGoalRequest, AgentInputPart, AgentSessionGoal } from '@orchardworks/agent-provider-sdk';
+import { isDeepStrictEqual } from 'node:util';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AgentOperationRejectedError } from '@orchardworks/agent-provider-sdk';
 import { mergeBackgroundActivity, reduceSessionState, sessionOperationAvailability, updateUsageSnapshot, type SessionOperationKind } from '@orchardworks/agent-remote-protocol';
@@ -125,7 +126,7 @@ export class InteractionResponseError extends Error {
 }
 
 export class UnsupportedAgentCapabilityError extends AgentOperationRejectedError {
-  constructor(readonly capability: 'resource_input' | 'image_input' | 'send_message' | 'queue_message' | 'steer' | 'cancel' | 'set_planning' | 'set_session_setting' | 'list_commands' | 'execute_command') {
+  constructor(readonly capability: 'resource_input' | 'image_input' | 'send_message' | 'queue_message' | 'steer' | 'cancel' | 'set_planning' | 'set_session_setting' | 'list_commands' | 'execute_command' | 'set_goal') {
     super('unsupported_command', `Provider does not support ${capability}.`);
     this.name = 'UnsupportedAgentCapabilityError';
   }
@@ -143,6 +144,8 @@ export class AgentManager {
   readonly settled: Promise<void>;
 
   private applyingState = false;
+  /** A goal the Relay keeps for the session (a bot's goal the CLI does not keep itself); it shows in the runtime information over the CLI's own. */
+  private goalOverlay: AgentSessionGoal | undefined;
   private readonly settingChanges: SessionSettingChanges;
   private readonly listeners = new Set<AgentManagerListener>();
   private readonly taps = new Set<AgentJournalTap>();
@@ -842,6 +845,7 @@ export class AgentManager {
     if (this.isDuplicate(observation)) return;
     this.checkIdentity(observation);
     let event = observation.event;
+    if (event.type === 'runtime_updated') event = this.withGoalOverlay(event);
     if (observation.delivery === 'history' && event.type === 'background_activity_updated') {
       this.timeline.updateBackground(event.background);
       this.remember(observation);
@@ -997,12 +1001,36 @@ export class AgentManager {
     }
   }
 
+  private withGoalOverlay<E extends Extract<AgentStreamEvent, { type: 'runtime_updated' }>>(event: E): E {
+    return this.goalOverlay ? { ...event, runtimeInfo: { ...event.runtimeInfo, goal: structuredClone(this.goalOverlay) } } : event;
+  }
+
+  /** Shows the goal the Relay keeps for this session, or none, as the session's goal; announced only when it changes. */
+  setGoalOverlay(goal: AgentSessionGoal | undefined): void {
+    if (this.closed || isDeepStrictEqual(goal, this.goalOverlay)) return;
+    this.goalOverlay = goal ? structuredClone(goal) : undefined;
+    const { goal: _native, ...rest } = this.state.payload.runtimeInfo;
+    const event: Extract<AgentStreamEvent, { type: 'runtime_updated' }> = { type: 'runtime_updated', provider: this.provider.providerId, runtimeInfo: this.goalOverlay ? { ...rest, goal: structuredClone(this.goalOverlay) } : rest };
+    const timestamp = this.clock().toISOString();
+    this.applyStateEvent(event, timestamp);
+    this.emitStream(event, timestamp);
+  }
+
+  /** Sets, pauses, resumes or clears the CLI's own goal for a bot; the runtime information is read again after it. */
+  async setGoal(request: AgentGoalRequest): Promise<void> {
+    return this.prepareOperation(async dispatch => {
+      if (!this.session.setGoal) throw new UnsupportedAgentCapabilityError('set_goal');
+      await dispatch(() => this.session.setGoal!(request));
+      await this.refreshRuntimeInfo();
+    });
+  }
+
   private async refreshRuntimeInfo(refreshSettings = false): Promise<void> {
     const revision = this.nativeStateRevision;
     const readRevision = ++this.runtimeReadRevision;
     const runtimeInfo = await this.session.runtimeInfo(refreshSettings ? { refreshSettings: true } : undefined);
     if (this.closed || revision !== this.nativeStateRevision || readRevision !== this.runtimeReadRevision) return;
-    this.applyStateEvent({ type: 'runtime_updated', provider: this.provider.providerId, runtimeInfo }, this.clock().toISOString(), false);
+    this.applyStateEvent(this.withGoalOverlay({ type: 'runtime_updated', provider: this.provider.providerId, runtimeInfo }), this.clock().toISOString(), false);
   }
 
   private observeAttention(event: Extract<AgentStreamEvent, { type: 'timeline' }>, cursor: TimelineCursor): void {

@@ -57,6 +57,7 @@ export const settings = {
   'settings.audit.cause.person': 'You asked {bot}',
   'settings.audit.cause.timer': 'Routine of {bot}',
   'settings.audit.cause.routine': 'Routine of {bot}',
+  'settings.audit.cause.goal': 'Goal of {bot}',
   'settings.audit.cause.event': 'Event for {bot}',
   'settings.audit.cause.bot': '{bot} started it',
   'settings.audit.counts': '{messages} messages · {turns} turns · {created} bots created · {subSessions} sub-sessions started · depth {depth} · {tokens} tokens',

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, open, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AgentOperationRejectedError, bindAgentSessionTools, type AgentInputAcceptance, type AgentSessionExtensions, type AgentSessionTool, type AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
+import { AgentOperationRejectedError, bindAgentSessionTools, type AgentGoalRequest, type AgentInputAcceptance, type AgentSessionGoal, type AgentSessionExtensions, type AgentSessionTool, type AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
 import type { SessionExecutionRouting } from './session-succession-service.js';
 import type { RoleSuccessionDecision, SessionRole } from './session-role-succession.js';
 import type { SessionCreation } from './role-session-creation.js';
@@ -10,7 +10,7 @@ import { botInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, isTeam, isTeamSeat, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
+import { isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeam, isTeamSeat, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
 export interface TeamRuntimeAccess {
@@ -38,7 +38,12 @@ interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unkno
   worktree?: { root: string; path: string; removed?: true };
   /** The last stop the person asked of this seat's session that its turn was stopped for (bots design 7). */
   interrupted?: number;
+  /** What the CLI's own goal was last made to be (the Relay's revision of the ask and what it said), so each change is applied once. */
+  goalApplied?: { revision: number; objective?: string; tokenBudget?: number; want?: 'active' | 'paused' };
   receipts: Record<string, { text: string; status: 'dispatching' | 'accepted' | 'rejected' | 'unknown'; error?: string; acceptance?: AgentInputAcceptance['disposition']; resolvedTarget?: NativeSessionRef }> }
+/** A goal the Relay keeps as the session's own goal: where it stands, with no action the person could take on it. */
+const loopGoalOf = (goal: TaskGoal): AgentSessionGoal => ({ objective: goal.objective, status: goal.status, iterations: goal.iterations, tokensUsed: goal.tokensUsed,
+  ...(goal.tokenBudget !== undefined ? { tokenBudget: goal.tokenBudget } : {}), ...(goal.lastReason ? { lastReason: goal.lastReason } : {}), startedAt: goal.startedAt, updatedAt: goal.updatedAt });
 /** Where a bot's session runs. */
 function locationInstructions(seat: TeamSeat): string {
   return `You are on Host ${seat.member.hostId}${seat.member.cwd ? `, working in ${seat.member.cwd}` : ''}.`;
@@ -378,6 +383,7 @@ export class TeamRuntime implements SessionRole {
           }
           this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
           retained.add(leaseKey); const lease = held.lease;
+          if (record.seat.task && member.role === 'leader') await this.syncGoal(record, team, lease).catch(() => undefined);
           // A task worker that was just given input may not show its turn yet: its presence waits for the next poll, so an ended turn is never inferred from it.
           let dispatched = false;
           for (const message of team.messages.filter(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? '')))) {
@@ -434,6 +440,8 @@ export class TeamRuntime implements SessionRole {
     for (const record of forgotten) {
       const key = `${record.seat.teamId}:${record.seat.member.id}`, held = this.leases.get(key);
       if (held) {
+        // The goal the CLI kept for it goes with the sub-session.
+        if (record.goalApplied?.objective) await held.lease.agent.setGoal?.({ kind: 'clear' }).catch(() => undefined);
         // A stopped task's worker stops its running turn before its runtime is let go.
         if (cancelled.has(record) && !idle(held.lease)) await this.access.execute(held.lease.agent, { operationId: operationId(`task-cancel:${record.seat.teamId}`), kind: 'cancel', parameters: null, maximumResultBytes: 4096 },
           { dispatch: async () => { await held.lease.agent.cancel?.(); } }).catch(() => undefined);
@@ -547,6 +555,31 @@ export class TeamRuntime implements SessionRole {
     if (receipts.length) { await this.save(); await settleAll(); }
   }
   /** The person stopped what this seat's session works on: a running turn stops, once for each stop the Relay records. */
+  /**
+   * Makes the goal of a sub-session's session what the Relay asks. A loop goal is the Relay's own: it shows as the session's goal. A goal the
+   * CLI keeps (Codex) is set, paused, resumed or cleared there, once for each revision the Relay made; a CLI that cannot is reported to the Relay.
+   */
+  private async syncGoal(record: LocalSeat, team: Team, lease: RemoteHostSessionLease): Promise<void> {
+    const goal = team.task?.goal, revision = team.task?.goalRevision;
+    if (goal?.mechanism !== 'native') lease.agent.setGoalOverlay?.(goal ? loopGoalOf(goal) : undefined);
+    else lease.agent.setGoalOverlay?.(undefined);
+    if (revision === undefined || record.goalApplied?.revision === revision || !lease.agent.setGoal) return;
+    const desired = goal?.mechanism === 'native' ? { objective: goal.objective, want: goal.want, ...(goal.tokenBudget !== undefined ? { tokenBudget: goal.tokenBudget } : {}) } : undefined;
+    const before = record.goalApplied, steps: AgentGoalRequest[] = [];
+    if (!desired) { if (before?.objective) steps.push({ kind: 'clear' }); }
+    else {
+      if (before?.objective !== desired.objective || before.tokenBudget !== desired.tokenBudget) steps.push({ kind: 'set', objective: desired.objective, ...(desired.tokenBudget !== undefined ? { tokenBudget: desired.tokenBudget } : {}) });
+      if (desired.want === 'paused' && (before?.want !== 'paused' || steps.length)) steps.push({ kind: 'pause' });
+      else if (desired.want === 'active' && before?.want === 'paused') steps.push({ kind: 'resume' });
+    }
+    try { for (const step of steps) await lease.agent.setGoal(step); }
+    catch (error) {
+      record.goalApplied = { revision }; await this.save();
+      await this.request({ action: 'sub_goal_failed', teamId: team.id, memberId: record.seat.member.id, revision, reason: (error instanceof Error ? error.message : 'The agent could not take the goal.').slice(0, 1024) }).catch(() => undefined);
+      return;
+    }
+    record.goalApplied = { revision, ...(desired ?? {}) }; await this.save();
+  }
   private async interrupt(record: LocalSeat, at: number): Promise<void> {
     const target = this.access.sessionRouting.resolve(this.anchor(record.seat)).target;
     const held = [...this.leases.values()].find(item => nativeSessionRefKey(item.target) === nativeSessionRefKey(target));

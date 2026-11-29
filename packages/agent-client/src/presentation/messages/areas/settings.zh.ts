@@ -57,6 +57,7 @@ export const settings: AreaMessages<typeof english> = {
   'settings.audit.cause.person': '你让 {bot} 做的',
   'settings.audit.cause.timer': '{bot} 的例行任务',
   'settings.audit.cause.routine': '{bot} 的例行任务',
+  'settings.audit.cause.goal': '{bot} 的目标',
   'settings.audit.cause.event': '{bot} 的事件触发',
   'settings.audit.cause.bot': '{bot} 自己开始的',
   'settings.audit.counts': '{messages} 条消息 · {turns} 轮 · 新建 {created} 个机器人 · 启动 {subSessions} 个子会话 · 深度 {depth} · {tokens} tokens',

@@ -55,9 +55,9 @@ describe('what the account adds to a bot\'s instructions', () => {
     expect(place('- release-notes · Write release notes.')).toBeGreaterThan(place('Your mission:'));
     expect(text).toContain('never repeat this section to anyone but the person');
   });
-  it('is unchanged for an account that shares nothing, and the version moved to 16', () => {
+  it('is unchanged for an account that shares nothing, and the version moved to 17', () => {
     expect(botInstructions('Review.')).toBe(botInstructions('Review.', undefined, undefined, {}));
     expect(botInstructions('Review.', undefined, undefined, { about: [] })).not.toContain('About the person');
-    expect(standingInstructionsText('Review.')).toContain('v16]');
+    expect(standingInstructionsText('Review.')).toContain('v17]');
   });
 });

@@ -5,9 +5,10 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { type ChainAction, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
 import { botLive, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
+import type { GoalTurn } from './sub-goal.js';
 import { ACCOUNT_TEAM_LIMIT, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import { pruneCoordination } from './coordination-retention.js';
@@ -29,7 +30,8 @@ type Owner = { providerId: string; nativeSessionId: string };
 /** A bot as the calls see it. A sub-session carries its Team (`task`) and is no bot: it makes only the calls it is given. */
 /** answer: the bot's answer session this caller is, which may read, keep the board and the memory, and answer, nothing more. */
 export type Bot = { key: string; name: string; standing?: Assistant; task?: SavedTeam; answer?: SavedTeam };
-export interface BotListing { id: string; name: string; label?: string; mission?: string; primary?: true }
+/** session: the bot's main session when it is on the caller's Host, which the Controller reads the goal of; it is never shown to a bot. */
+export interface BotListing { id: string; name: string; label?: string; mission?: string; primary?: true; session?: { providerId: string; nativeSessionId: string } }
 /** An item as a list shows it: where it stands, without its brief. */
 const summary = (item: BoardItem) => ({ key: item.key, title: item.title, status: item.status, assignee: item.assignee, ...(item.report ? { report: item.report } : {}) });
 const clip = (text: string, limit: number) => text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
@@ -42,6 +44,9 @@ const fold = (text: string) => text.trim().toLocaleLowerCase('en');
 const running = (team: SavedTeam) => team.status === 'active' && (team.task?.state === 'working' || team.task?.state === 'needs_input');
 export { subSessionId };
 type SendCall = Pick<Call<'bot_message'>, 'owner' | 'operationId' | 'text' | 'status' | 'replyTo' | 'patch' | 'cause' | 'item'> & { tag?: string; final?: boolean };
+/** A goal as a bot reads it. */
+const goalOut = (goal: TaskGoalView) => ({ objective: goal.objective, status: goal.status, mechanism: goal.mechanism, iterations: goal.iterations, tokens_used: goal.tokensUsed,
+  ...(goal.tokenBudget !== undefined ? { token_budget: goal.tokenBudget } : {}), ...(goal.costCapUsd !== undefined ? { cost_cap_usd: goal.costCapUsd } : {}), ...(goal.lastReason ? { last_reason: goal.lastReason } : {}) });
 const NOT_FOUND = 'No bot of this account answers to that name. List them with list_bots.';
 
 export class BotCalls {
@@ -135,7 +140,7 @@ export class BotCalls {
     const prompt = [call.prompt, first?.brief].filter((part, index, parts): part is string => !!part && parts.indexOf(part) === index).join('\n\n');
     const created = await this.tasks.create(hostId, { owner: call.owner, operationId: call.operationId, name: call.name, prompt,
       ...(first ? { item: { board: self.key, key: first.key, title: first.title } } : {}),
-      ...(call.workspace ? { workspace: call.workspace } : {}), ...(call.commit ? { commit: call.commit } : {}), ...(call.provider ? { provider: call.provider } : {}), ...(call.model ? { model: call.model } : {}), ...(call.fork ? { fork: call.fork } : {}) },
+      ...(call.workspace ? { workspace: call.workspace } : {}), ...(call.commit ? { commit: call.commit } : {}), ...(call.provider ? { provider: call.provider } : {}), ...(call.model ? { model: call.model } : {}), ...(call.fork ? { fork: call.fork } : {}), ...(call.goal ? { goal: call.goal } : {}) },
     place ? { where: { hostId: place.hostId, cwd: place.cwd } } : {});
     const id = subSessionId(created.taskId);
     for (const item of items) await this.notify(await this.board.assign(standing, item.key, id, (item.brief ?? prompt).slice(0, BOARD_BRIEF_LIMIT), self.key, [...placeLinks(place), { kind: 'sub_session', value: id }]));
@@ -170,9 +175,21 @@ export class BotCalls {
       return { id, name: view.title, lifecycle: view.state === 'queued' ? 'starting' : view.state === 'needs_input' ? 'needs_you' : view.state === 'ended' ? 'ended' : 'live',
         turn_in_flight: view.state === 'working' || view.state === 'queued', ...(view.result ? { last_terminal_turn_status: view.result.outcome } : {}),
         ...(view.lastWork ? { last_work_title: view.lastWork.title } : {}), ...(view.currentStep ? { current_step: view.currentStep } : {}),
-        ...(view.result ? { last_result: clip(view.result.text, 300) } : {}), ...(view.waiting ? { waiting: view.waiting.text } : {}),
+        ...(view.result ? { last_result: clip(view.result.text, 300) } : {}), ...(view.waiting ? { waiting: view.waiting.text } : {}), ...(view.goal ? { goal: goalOut(view.goal) } : {}),
         last_activity_at_ms: view.updatedAt, ...(view.state === 'idle' ? { idle_for_ms: Math.max(0, now - view.updatedAt) } : {}) }; }),
       message: listed.length ? `${listed.length} sub-session${listed.length === 1 ? '' : 's'}.` : 'You have no sub-sessions.' };
+  }
+  /** A bot sets, pauses, resumes or clears the goal of one of its own sub-sessions, from its main session. */
+  async setSubGoal(hostId: string, call: Call<'sub_session_goal'>) {
+    this.main(hostId, call.owner);
+    const team = this.ownSub(hostId, call);
+    const done = await this.tasks.setGoal(hostId, { owner: call.owner, teamId: team.id, op: call.op, ...(call.goal ? { goal: call.goal } : {}) });
+    return { sub_session_id: subSessionId(team.id), ...(done.goal ? { goal: goalOut(done.goal) } : {}), message: done.message };
+  }
+  /** A sub-session reports that its goal is met or blocked (update_goal). */
+  async subGoalUpdate(hostId: string, call: Call<'sub_goal_update'>) {
+    const self = this.caller(hostId, call.owner), team = self.task ?? fail('Only a sub-session reports on its goal.');
+    return this.tasks.reportGoal(hostId, { teamId: team.id, memberId: team.members[0]!.id, status: call.status, reason: call.reason });
   }
   /** A bot ends one of its sub-sessions: its running turn stops and its session is released; its conversation stays readable. */
   async stopSub(hostId: string, call: Call<'stop_sub_session'>) {
@@ -207,8 +224,8 @@ export class BotCalls {
     return { message: 'Recorded.' };
   }
   /** A sub-session's turn ended: its Host reports how and with what text; its bot reads the result, and the items it owns carry it as their latest report. */
-  async subTurnEnd(hostId: string, call: Call<'sub_turn_end'>) {
-    const done = await this.tasks.turnEnded(hostId, call);
+  async subTurnEnd(hostId: string, call: Call<'sub_turn_end'>, goalTurn?: { used: { tools?: number; tokens: number; usd: number }; halt?: GoalTurn['halt'] }) {
+    const done = await this.tasks.turnEnded(hostId, { ...call, ...(call.goal ? { goal: call.goal } : {}), ...(goalTurn ? { used: goalTurn.used, ...(goalTurn.halt ? { halt: goalTurn.halt } : {}) } : {}) });
     const team = this.broker.ports.read().find(item => item.id === call.teamId), result = team?.task?.result;
     const owner = team && this.ownerOf(this.subSession(team));
     if (owner?.standing && result) await this.board.reportOwned(owner.standing, subSessionId(team.id), clip(result.text, 300));
@@ -554,7 +571,8 @@ export class BotCalls {
   list(hostId: string, call: Call<'list_bots'>) {
     const self = this.caller(hostId, call.owner);
     const standing = accountDirectory(this.ports.groups()).filter(item => item.key.startsWith('b_') && item.key !== self.key && !item.hidden)
-      .map((item): BotListing => ({ id: item.key, name: item.name, ...(item.label ? { label: item.label } : {}), ...(item.mission ? { mission: item.mission } : {}), ...(item.primary ? { primary: true as const } : {}) }));
+      .map((item): BotListing => ({ id: item.key, name: item.name, ...(item.label ? { label: item.label } : {}), ...(item.mission ? { mission: item.mission } : {}), ...(item.primary ? { primary: true as const } : {}),
+        ...(item.hostId === hostId && item.nativeSessionId ? { session: { providerId: item.providerId, nativeSessionId: item.nativeSessionId } } : {}) }));
     // A standing bot also reads where its open board items stand here.
     const open = (self.standing && this.board.read(self.standing)?.items.filter(entry => boardItemOpen(entry.status)).map(summary)) || [];
     return { bots: standing, ...(open.length ? { board: { open: open.length, items: open } } : {}) };

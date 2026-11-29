@@ -20,6 +20,7 @@ import type {
   AgentInputPart,
   AgentCommand,
   AgentCommandResult,
+  AgentGoalRequest,
   AgentSessionGoal,
   AgentMessageOptions,
   AgentSessionSetting,
@@ -54,7 +55,7 @@ import { CodexSessionRuntime, historyOverlapsNotifications, type CodexRawNotific
 import type { CodexSharedRecoveryPlan } from './shared-recovery.js';
 import { bridgeableNamespace, declaredToolNamespaces, type CodexToolBridge, type CodexToolBridgeRegistration } from './tool-bridge.js';
 import { codexHostAccess, sandboxParams } from './host-access.js';
-import { CODEX_GOAL_COMMAND, codexGoalOf, describeGoal, parseGoalRequest } from './goal.js';
+import { CODEX_GOAL_COMMAND, codexGoalOf, describeGoal, MAX_GOAL_OBJECTIVE, parseGoalRequest } from './goal.js';
 import { codexLimitResetsAt, mergeCodexRateLimits, type CodexRateLimits } from './usage-limit.js';
 
 const PROVIDER_ID = 'codex';
@@ -1110,22 +1111,35 @@ export class CodexAppServerSession implements AgentSession {
     if (this.config.access === 'read_only') throw new AgentOperationRejectedError('operation_rejected', READ_ONLY_PERMISSIONS);
     const request = parseGoalRequest(args);
     if ('error' in request) throw new AgentOperationRejectedError('operation_rejected', request.error);
-    const threadId = this.threadId;
-    if (!threadId) throw new AgentOperationRejectedError('operation_rejected', 'Codex session has no thread yet.');
-    const origin = 'user';
     try {
       if (request.kind === 'show') { await this.loadGoal(); return { text: describeGoal(this.goal) }; }
-      if (request.kind === 'clear') await this.transport.request('thread/goal/clear', { threadId, origin });
-      else {
-        const params = request.kind === 'pause' ? { status: 'paused' } : request.kind === 'resume' ? { status: 'active' } : { objective: request.objective };
-        const answer = await this.transport.request('thread/goal/set', { threadId, origin, ...params });
-        this.setGoal(isRecord(answer) ? codexGoalOf(answer.goal) : undefined);
-      }
+      await this.requestGoal('user', request.kind === 'edit' ? { kind: 'set', objective: request.objective } : request);
     } catch (error) {
       if (error instanceof CodexAppServerRpcError) throw new AgentOperationRejectedError('operation_rejected', error.message);
       throw error;
     }
     return {};
+  }
+
+  /** A bot's goal tool sets, pauses, resumes or clears the thread's goal: Codex marks it automatic, so the person's own goal is never the model's to change. */
+  async setGoal(request: AgentGoalRequest): Promise<void> {
+    this.assertDirectInput();
+    if (this.config.access === 'read_only') throw new AgentOperationRejectedError('operation_rejected', READ_ONLY_PERMISSIONS);
+    if (request.kind === 'set' && request.objective.length > MAX_GOAL_OBJECTIVE) throw new AgentOperationRejectedError('operation_rejected', `A goal objective is at most ${MAX_GOAL_OBJECTIVE} characters.`);
+    try { await this.requestGoal('automatic', request); } catch (error) {
+      if (error instanceof CodexAppServerRpcError) throw new AgentOperationRejectedError('operation_rejected', error.message);
+      throw error;
+    }
+  }
+
+  private async requestGoal(origin: 'user' | 'automatic', request: AgentGoalRequest): Promise<void> {
+    const threadId = this.threadId;
+    if (!threadId) throw new AgentOperationRejectedError('operation_rejected', 'Codex session has no thread yet.');
+    if (request.kind === 'clear') { await this.transport.request('thread/goal/clear', { threadId, origin }); return; }
+    const params = request.kind === 'pause' ? { status: 'paused' } : request.kind === 'resume' ? { status: 'active' }
+      : { objective: request.objective, ...(request.tokenBudget !== undefined ? { tokenBudget: request.tokenBudget } : {}) };
+    const answer = await this.transport.request('thread/goal/set', { threadId, origin, ...params });
+    this.setGoal_(isRecord(answer) ? codexGoalOf(answer.goal) : undefined);
   }
 
   /** Reads the thread's goal from Codex; a Codex without goals leaves the thread with none. */
@@ -1135,10 +1149,10 @@ export class CodexAppServerSession implements AgentSession {
     if (!threadId) return;
     let answer: unknown;
     try { answer = await this.transport.request('thread/goal/get', { threadId }); } catch { return; }
-    if (revision === this.goalRevision && !this.disposed) this.setGoal(isRecord(answer) ? codexGoalOf(answer.goal) : undefined);
+    if (revision === this.goalRevision && !this.disposed) this.setGoal_(isRecord(answer) ? codexGoalOf(answer.goal) : undefined);
   }
 
-  private setGoal(goal: AgentSessionGoal | undefined): void {
+  private setGoal_(goal: AgentSessionGoal | undefined): void {
     this.goalRevision++;
     if (isDeepStrictEqual(goal, this.goal)) return;
     this.goal = goal;
@@ -1533,7 +1547,7 @@ export class CodexAppServerSession implements AgentSession {
 
   private handleRuntimeNotification(method: string, params: unknown): boolean {
     if (method === 'thread/goal/updated' || method === 'thread/goal/cleared') {
-      if (isRecord(params) && readString(params.threadId) === this.threadId) this.setGoal(method === 'thread/goal/updated' ? codexGoalOf(params.goal) : undefined);
+      if (isRecord(params) && readString(params.threadId) === this.threadId) this.setGoal_(method === 'thread/goal/updated' ? codexGoalOf(params.goal) : undefined);
       return true;
     }
     if (method === 'account/rateLimits/updated') {

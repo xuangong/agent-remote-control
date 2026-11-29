@@ -354,3 +354,73 @@ it('maps write_page and read_page to the Host calls of the calling session, and 
   ]);
   expect((tool('write_page').inputSchema as { properties: { contents: { maxLength: number } } }).properties.contents.maxLength).toBe(8000);
 });
+
+describe('the goal tools', () => {
+  const owner = { providerId: 'codex', nativeSessionId: 'main' };
+  function bots(answer: unknown = {}, goals: Record<string, unknown> = {}) {
+    const calls: TeamHostCall[] = [];
+    const tools = new BotTools({ request: async call => { calls.push(call); return answer; }, tasks: () => true, goal: async target => goals[target.nativeSessionId] as never });
+    return { calls, main: tools.namespace(() => ref('main'), false).tools, sub: tools.namespace(() => ref('worker'), false, 'sub').tools };
+  }
+  const named = (tools: ReturnType<typeof bots>['main'], name: string) => tools.find(item => item.name === name)!;
+
+  it('are the bot\'s own, in its main session only: a sub-session has none of them, and has update_goal instead', () => {
+    const { main, sub } = bots();
+    for (const name of ['set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal']) { expect(main.map(item => item.name)).toContain(name); expect(sub.map(item => item.name)).not.toContain(name); }
+    expect(main.map(item => item.name)).not.toContain('update_goal');
+    expect(sub.map(item => item.name)).toContain('update_goal');
+    const schema = named(main, 'set_sub_session_goal').inputSchema as { required: string[]; properties: Record<string, { maxLength?: number }> };
+    expect(schema.required).toEqual(['sub_session_id', 'objective']);
+    expect(schema.properties.objective!.maxLength).toBe(4000);
+    expect(named(main, 'set_sub_session_goal').description).toMatch(/only on your own sub-sessions/i);
+  });
+
+  it('go to the Relay as the bot\'s own calls with the limits named, and clear and pause or resume are one call each', async () => {
+    const { calls, main } = bots();
+    await named(main, 'set_sub_session_goal').execute({ sub_session_id: 'Fix tests', objective: 'every test passes', token_budget: 80_000, cost_cap_usd: 2 });
+    await named(main, 'clear_sub_session_goal').execute({ sub_session_id: 'Fix tests' });
+    await named(main, 'pause_sub_session_goal').execute({ sub_session_id: 'Fix tests' });
+    await named(main, 'pause_sub_session_goal').execute({ sub_session_id: 'Fix tests', paused: false });
+    expect(calls).toEqual([
+      { action: 'sub_session_goal', owner, subSessionId: 'Fix tests', op: 'set', goal: { objective: 'every test passes', tokenBudget: 80_000, costCapUsd: 2 } },
+      { action: 'sub_session_goal', owner, subSessionId: 'Fix tests', op: 'clear' },
+      { action: 'sub_session_goal', owner, subSessionId: 'Fix tests', op: 'pause' },
+      { action: 'sub_session_goal', owner, subSessionId: 'Fix tests', op: 'resume' }]);
+  });
+
+  it('can start with a sub-session', async () => {
+    const { calls, main } = bots();
+    await named(main, 'create_sub_session').execute({ name: 'Fix tests', prompt: 'Make the folder pass.', goal: { objective: 'every test passes', token_budget: 5000 } });
+    expect(calls[0]).toMatchObject({ action: 'create_sub_session', goal: { objective: 'every test passes', tokenBudget: 5000 } });
+    await named(main, 'create_sub_session').execute({ name: 'Plain', prompt: 'Do it.' });
+    expect(calls[1]).not.toHaveProperty('goal');
+  });
+
+  it('is reported met or blocked by the sub-session itself, with its reason', async () => {
+    const { calls, sub } = bots();
+    await named(sub, 'update_goal').execute({ status: 'complete', reason: 'npm test exits 0' });
+    expect(calls).toEqual([{ action: 'sub_goal_update', owner: { providerId: 'codex', nativeSessionId: 'worker' }, status: 'complete', reason: 'npm test exits 0' }]);
+    expect((named(sub, 'update_goal').inputSchema as { properties: { status: { enum: string[] } } }).properties.status.enum).toEqual(['complete', 'blocked']);
+  });
+
+  it('shows in list_bots as the goal each bot\'s main session has, and never as a session id', async () => {
+    const answer = { bots: [{ id: 'b_1', name: 'Tracker', session: { providerId: 'claude', nativeSessionId: 'tracker' } }, { id: 'b_2', name: 'Other', session: { providerId: 'claude', nativeSessionId: 'other' } }, { id: 'b_3', name: 'Far' }] };
+    const { main } = bots(answer, { tracker: { objective: 'ship it', status: 'active', iterations: 3, tokensUsed: 900, lastReason: 'two checks fail', actions: [{ kind: 'clear', commandId: 'goal', args: 'clear' }] } });
+    expect(JSON.parse(await named(main, 'list_bots').execute({}) as string).bots).toEqual([
+      { id: 'b_1', name: 'Tracker', goal: { objective: 'ship it', status: 'active', iterations: 3, tokens_used: 900, last_reason: 'two checks fail' } }, { id: 'b_2', name: 'Other' }, { id: 'b_3', name: 'Far' }]);
+  });
+});
+
+describe('what the end of a sub-session\'s turn carries for its goal', () => {
+  const seat = { teamId: 'team', memberId: 'member' };
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+  it('is how many tools the turn called and where the CLI\'s own goal stands, only when known', async () => {
+    const calls: TeamHostCall[] = [];
+    const tools = new BotTools({ request: async call => { calls.push(call); return {}; }, tasks: () => true, workerSeat: candidate => candidate.nativeSessionId === 'worker' ? seat : undefined });
+    tools.turnEnded(ref('worker'), { cause: { kind: 'framed' }, tokens: 5, tools: 0, goal: { status: 'active', iterations: 2, tokensUsed: 900, lastReason: 'two fail' } });
+    tools.turnEnded(ref('worker'), { cause: { kind: 'framed' }, tokens: 5 });
+    await flush();
+    expect(calls).toEqual([{ action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, tools: 0, goal: { status: 'active', iterations: 2, tokensUsed: 900, lastReason: 'two fail' } },
+      { action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5 }]);
+  });
+});

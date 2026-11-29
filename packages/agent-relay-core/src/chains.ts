@@ -19,6 +19,8 @@ const chainId = (parts: unknown[]) => 'c_' + createHash('sha256').update(JSON.st
 export const personChainId = (session: Session, messageId: string) => chainId(['person', session.providerId, session.nativeSessionId, messageId]);
 /** The chain the person's edit of a bot's board starts at that bot. */
 export const editChainId = (botId: string, at: number) => chainId(['edit', botId, at]);
+/** The chain of one goal of a sub-session: its turns are unattended work of the bot that set it. */
+export const goalChainId = (teamId: string, startedAt: number) => chainId(['goal', teamId, startedAt]);
 /** The chain of one run of a routine: named by the bot's inbox, the routine and the run. */
 export const routineChainId = (inboxId: string, routine: string, at: number, run: number) => chainId(['routine', inboxId, routine, at, run]);
 
@@ -115,10 +117,10 @@ export class BotChains {
     const chain = this.store.read().find(item => item.id === id);
     return !!chain && (chain.stopped !== undefined || !!chain.stoppedBots?.includes(botId));
   }
-  /** Whether the chain began without the person: a routine or an event started it. Its bots may pause or delete routines and set none. */
+  /** Whether the chain began without the person: a routine, an event or a goal's turns started it. Its bots may pause or delete routines and set none. */
   unattended(id: string): boolean {
     const cause = this.store.read().find(item => item.id === id)?.cause;
-    return cause === 'routine' || cause === 'event' || cause === 'timer';
+    return cause === 'routine' || cause === 'event' || cause === 'timer' || cause === 'goal';
   }
   list(): BotChain[] { return [...this.store.read()].sort((a, b) => b.updatedAt - a.updatedAt); }
 }

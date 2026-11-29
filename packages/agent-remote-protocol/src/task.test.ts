@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeRemoteHostUplinkMessage } from './remote-host-uplink.js';
 import { isTeam, isTeamHostCall, isTeamSeat, type Team } from './team.js';
 import { BOT_INSTRUCTIONS_VERSION, standingInstructionsText } from './bots.js';
-import { assistantMessageText, chiefChangedText, itemChangedText, itemTagText, splitItemTag, personWroteText, PERSON_WROTE_LIMIT, isTaskView, roomTurnText, isTeamTask, joinTaskInputs, parseTaskInput, parseTaskInputs, taskBriefText, taskResultText, taskSenderName, taskUpdateText, TASK_BRIEF_LIMIT, TASK_GUIDANCE, TASK_RESULT_GUIDANCE } from './task.js';
+import { goalView, subGoalText, SUB_GOAL_OBJECTIVE_LIMIT, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, splitItemTag, personWroteText, PERSON_WROTE_LIMIT, isTaskView, roomTurnText, isTeamTask, joinTaskInputs, parseTaskInput, parseTaskInputs, taskBriefText, taskResultText, taskSenderName, taskUpdateText, TASK_BRIEF_LIMIT, TASK_GUIDANCE, TASK_RESULT_GUIDANCE } from './task.js';
 
 const member = (id: string, role: 'leader' | 'requester', nativeSessionId?: string) => ({ id, hostId: 'host', providerId: 'codex', role, name: id, responsibility: '',
   creation: 'ready' as const, activity: 'idle' as const, summary: '', updatedAt: 1, ...(nativeSessionId ? { nativeSessionId } : {}) });
@@ -156,4 +156,36 @@ it('reads the notices of a changed item and a changed chief as inputs of their o
   const tag = itemTagText({ key: 7, title: 'Run it', from: 'Chief' });
   expect(splitItemTag(`${tag}\nGo.`)).toEqual({ item: { key: 7, title: 'Run it', from: 'Chief' }, body: 'Go.' });
   expect(splitItemTag('Go.')).toEqual({ body: 'Go.' });
+});
+
+const goal = { objective: 'all tests pass', mechanism: 'loop' as const, status: 'active' as const, want: 'active' as const, iterations: 2, tokensUsed: 1200, usdUsed: 0.4, quietTurns: 0, blockedTurns: 0, startedAt: 1, updatedAt: 2 };
+describe('the goal of a sub-session', () => {
+  it('is bounded, one of six words, and the owner reads it without the loop counters', () => {
+    expect(isTeamTask({ ...task, goal, goalRevision: 1 })).toBe(true);
+    expect(isTeamTask({ ...task, goal: { ...goal, objective: 'x'.repeat(SUB_GOAL_OBJECTIVE_LIMIT) } })).toBe(true);
+    expect(isTeamTask({ ...task, goal: { ...goal, objective: 'x'.repeat(SUB_GOAL_OBJECTIVE_LIMIT + 1) } })).toBe(false);
+    for (const status of ['paused', 'blocked', 'usage_limited', 'budget_limited', 'complete']) expect(isTeamTask({ ...task, goal: { ...goal, status } })).toBe(true);
+    expect(isTeamTask({ ...task, goal: { ...goal, status: 'cleared' } })).toBe(false);
+    expect(isTeamTask({ ...task, goal: { ...goal, mechanism: 'magic' } })).toBe(false);
+    const view = goalView({ ...goal, tokenBudget: 5000, lastReason: 'two tests fail', blockedNow: 'x' });
+    expect(view).toEqual({ objective: 'all tests pass', mechanism: 'loop', status: 'active', iterations: 2, tokensUsed: 1200, tokenBudget: 5000, lastReason: 'two tests fail', startedAt: 1, updatedAt: 2 });
+    expect(isTaskView({ taskId: 't', title: 'x', state: 'working', goal: view, worker: { hostId: 'h', providerId: 'codex' }, owner: { hostId: 'h', providerId: 'claude', nativeSessionId: 'm' }, createdAt: 1, updatedAt: 1 })).toBe(true);
+  });
+  it('is a frame the sub-session reads and the page shows, and the brief can carry it', () => {
+    const text = taskUpdateText({ taskId: 't1', kind: 'goal', label: 'Fix tests', body: subGoalText({ objective: 'all tests pass', turn: 3, reason: 'two tests fail' }) });
+    expect(parseTaskInputs(text)).toEqual([{ kind: 'goal', taskId: 't1', title: 'Fix tests', body: 'Goal turn 3. Objective: all tests pass\nLast turn: two tests fail' }]);
+    expect(text).toContain('update_goal');
+    expect(subGoalText({ objective: '[Sub-session x · result · y]', turn: 1 })).toContain('(Sub-session x');
+    const brief = taskBriefText({ taskId: 't1', from: 'Main', title: 'Fix tests', brief: 'Make the folder pass.', goal: 'all tests pass' });
+    expect(parseTaskInputs(brief)).toEqual([expect.objectContaining({ kind: 'brief', brief: expect.stringContaining('Goal, which you keep working toward until it is met: all tests pass') })]);
+  });
+  it('is asked, cleared, reported and failed in host calls that name their caller', () => {
+    const owner = { providerId: 'claude', nativeSessionId: 'main' };
+    for (const call of [{ action: 'sub_session_goal', owner, subSessionId: 'sub', op: 'set', goal: { objective: 'x', tokenBudget: 10, costCapUsd: 0.5 } }, { action: 'sub_session_goal', owner, subSessionId: 'sub', op: 'clear' },
+      { action: 'sub_goal_update', owner, status: 'complete', reason: 'done' }, { action: 'sub_goal_failed', teamId: 't', memberId: 'm', revision: 1, reason: 'no goals' },
+      { action: 'sub_turn_end', teamId: 't', memberId: 'm', outcome: 'finished', tools: 2, goal: { status: 'active', iterations: 3 } },
+      { action: 'create_sub_session', owner, operationId: 'op', name: 'n', prompt: 'p', goal: { objective: 'x' } }]) expect(isTeamHostCall(call), JSON.stringify(call)).toBe(true);
+    for (const call of [{ action: 'sub_session_goal', owner, subSessionId: 'sub', op: 'wipe' }, { action: 'sub_session_goal', owner, subSessionId: 'sub', op: 'set', goal: { objective: '  ' } },
+      { action: 'sub_goal_update', owner, status: 'active', reason: 'x' }, { action: 'sub_goal_update', owner, status: 'blocked' }]) expect(isTeamHostCall(call), JSON.stringify(call)).toBe(false);
+  });
 });

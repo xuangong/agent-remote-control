@@ -50,9 +50,9 @@ describe('the causes and usage of a bot\'s turns', () => {
     session.push(completed());
     await settle();
     expect(turns).toEqual([
-      { cause: { kind: 'person', messageId: 'u1' }, tokens: 0, outcome: 'failed', finalText: 'The runner is offline.' },
-      { cause: { kind: 'person', messageId: 'u2' }, tokens: 0, outcome: 'interrupted', finalText: 'Interrupted by the person.' },
-      { cause: { kind: 'person', messageId: 'u3' }, tokens: 0 }]);
+      { cause: { kind: 'person', messageId: 'u1' }, tokens: 0, tools: 0, outcome: 'failed', finalText: 'The runner is offline.' },
+      { cause: { kind: 'person', messageId: 'u2' }, tokens: 0, tools: 0, outcome: 'interrupted', finalText: 'Interrupted by the person.' },
+      { cause: { kind: 'person', messageId: 'u3' }, tokens: 0, tools: 0 }]);
   });
 
   it('names the person\'s input by its message, framed input as the Relay\'s, and passes every item on', async () => {
@@ -77,7 +77,7 @@ describe('the causes and usage of a bot\'s turns', () => {
     session.push(input('Second.', 'u2'));
     session.push(completed({ tokenScope: 'turn', totalTokens: 300 }));
     await settle();
-    expect(turns).toEqual([{ cause: { kind: 'person', messageId: 'u1' }, tokens: 500, costUsd: 0.01 }, { cause: { kind: 'person', messageId: 'u2' }, tokens: 300 }]);
+    expect(turns).toEqual([{ cause: { kind: 'person', messageId: 'u1' }, tokens: 500, tools: 0, costUsd: 0.01 }, { cause: { kind: 'person', messageId: 'u2' }, tokens: 300, tools: 0 }]);
     const other = watched();
     other.session.push(input('One.', 'a'));
     other.session.push(completed({ tokenScope: 'session', totalTokens: 1000 }));
@@ -126,7 +126,7 @@ describe('the final text of a turn', () => {
     session.push(input('Thanks.', 'u2'));
     session.push(completed({ tokenScope: 'turn', totalTokens: 3 }));
     await settle();
-    expect(turns).toEqual([{ cause: { kind: 'framed', answers: 'm0123456789ab' }, tokens: 5, finalText: 'Yes, cut at noon.' }, { cause: { kind: 'person', messageId: 'u2' }, tokens: 3 }]);
+    expect(turns).toEqual([{ cause: { kind: 'framed', answers: 'm0123456789ab' }, tokens: 5, tools: 1, finalText: 'Yes, cut at noon.' }, { cause: { kind: 'person', messageId: 'u2' }, tokens: 3, tools: 0 }]);
   });
 
   it('is the text of the turn the person steered to, so the turn answers nothing', async () => {
@@ -137,7 +137,7 @@ describe('the final text of a turn', () => {
     session.push(said('Done.'));
     session.push(completed({ tokenScope: 'turn', totalTokens: 5 }));
     await settle();
-    expect(turns).toEqual([{ cause: { kind: 'person', messageId: 'u1' }, tokens: 5, finalText: 'Done.' }]);
+    expect(turns).toEqual([{ cause: { kind: 'person', messageId: 'u1' }, tokens: 5, tools: 0, finalText: 'Done.' }]);
   });
 });
 
@@ -228,5 +228,31 @@ describe('standing approvals of a chain (bots plan 9d)', () => {
     sessionOnly.session.push(runtime('/repo')); sessionOnly.session.push(input('Fix it.', 'u1')); sessionOnly.session.push(requested({ ...request('r2'), allowScopes: ['session'] as never }));
     await sessionOnly.settle();
     expect(chainChoice(sessionOnly.pending('r2'))).toBe(false);
+  });
+});
+
+describe('what a turn reports for the goal of its session', () => {
+  const toolCall = (id: string) => event({ type: 'timeline', provider: 'fake', turnId: 't', item: { type: 'tool_call', callId: id, name: 'Bash', status: 'completed' } } as never);
+  it('is how many tools it called, counted from zero in each turn', async () => {
+    const { session, turns, settle } = watched();
+    session.push(input('Go.', 'u1')); session.push(toolCall('a')); session.push(toolCall('b')); session.push(completed());
+    session.push(input('Again.', 'u2')); session.push(completed());
+    await settle();
+    expect(turns.map(turn => turn.tools)).toEqual([2, 0]);
+  });
+
+  it('is where the CLI\'s own goal stands when the turn ends, and nothing for a session without one', async () => {
+    const session = new ScriptedSession('fake', 'native', [boundary()]);
+    const causes = new TurnCauses(), turns: TurnReport[] = [], base = await session.runtimeInfo();
+    let goal: unknown = { objective: 'ship it', status: 'active', iterations: 2, tokensUsed: 900, tokenBudget: 5000, lastReason: 'two fail', actions: [{ kind: 'clear', commandId: 'goal', args: 'clear' }] };
+    session.runtimeInfo = async () => ({ ...base, ...(goal ? { goal } : {}) } as never);
+    void (async () => { for await (const _ of watchChainTurns(session, ref, causes, turn => turns.push(turn)).observe()) void _; })();
+    session.push(input('Go.', 'u1')); session.push(completed());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    goal = undefined;
+    session.push(input('Again.', 'u2')); session.push(completed());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(turns[0]!.goal).toEqual({ status: 'active', iterations: 2, tokensUsed: 900, tokenBudget: 5000, lastReason: 'two fail' });
+    expect(turns[1]).not.toHaveProperty('goal');
   });
 });

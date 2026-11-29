@@ -16,7 +16,7 @@
  * active turn until the turn ends, as a real provider does, and a denied approval ends it.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { AgentRuntimeError, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import { AgentRuntimeError, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import type { AgentHostDirectory, AgentHostProviderRegistration } from '@orchardworks/agent-remote-controller';
 import { NativeSessionOwnerError, type NativeOwnerIdentity } from '@orchardworks/agent-remote-controller/testing';
 import { ScriptedSession } from '@orchardworks/agent-remote-fixtures';
@@ -101,6 +101,8 @@ export interface ScriptedProviderOptions {
    * reports in its runtime info and keeps across a reopen. A flow plays the CLI's own checks of it with `goal`.
    */
   goals?: boolean;
+  /** The adapter declares goals a program may set (`sessionGoals`), as Codex does, so a bot's goal on its sessions is kept by the CLI; needs `goals`. */
+  nativeGoals?: boolean;
 }
 
 export function scriptedProvider(options: ScriptedProviderOptions = {}) {
@@ -259,6 +261,13 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
           else if (text && text !== 'pause' && text !== 'resume') reportGoal({ objective: text, status: 'active', iterations: 0, startedAt: Date.now(), updatedAt: Date.now() });
           return {};
         },
+        /** A bot's goal tool, as Codex takes it with an automatic origin: the same goal, set without the person's command. */
+        setGoal: async (request: AgentGoalRequest) => {
+          const current = goals.get(nativeSessionId);
+          if (request.kind === 'clear') reportGoal(undefined);
+          else if (request.kind === 'set') reportGoal({ objective: request.objective, status: 'active', iterations: 0, ...(request.tokenBudget !== undefined ? { tokenBudget: request.tokenBudget } : {}), startedAt: Date.now(), updatedAt: Date.now() });
+          else if (current) reportGoal({ ...current, status: request.kind === 'pause' ? 'paused' : 'active', updatedAt: Date.now() });
+        },
       } : {}),
       ...(options.succession ? { nativeEvidence: evidence(options.succession.workspace) } : {}),
       sendMessage: (async (text: string) => {
@@ -287,7 +296,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   };
 
   const adapter: AgentProviderAdapter = {
-    descriptor: { providerId, displayName: options.displayName ?? 'Scripted', ...(options.tools ? { sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'live' as const } } : options.succession ? { sessionExtensions: { instructions: true, tools: true } } : {}) },
+    descriptor: { providerId, displayName: options.displayName ?? 'Scripted', ...(options.nativeGoals ? { sessionGoals: { native: true as const, origins: ['user', 'automatic'] as const } } : {}), ...(options.tools ? { sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'live' as const } } : options.succession ? { sessionExtensions: { instructions: true, tools: true } } : {}) },
     journal: { itemIdentity: 1 as const },
     ...(options.succession ? { readSessionHistory: async () => ({ entries: [] }), nativeEvidence: {
       availability: () => ({ status: 'configured' as const, version: 2 as const }),

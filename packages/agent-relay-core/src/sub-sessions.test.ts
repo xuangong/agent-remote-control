@@ -104,7 +104,7 @@ describe('sub-sessions of a bot', () => {
     expect(await f.call(f.as('chief'), 'read_sub_session', { subSessionId: 'collect logs' })).toEqual(f.worker());
     await expect(f.call(f.worker(), 'read_sub_session', { subSessionId: id })).rejects.toThrow('not a bot');
     // A standing bot is still read with read_bot.
-    expect(await f.call(f.as('chief'), 'bot_session', { bot: 'Tracker' })).toEqual(f.as('tracker'));
+    expect(await f.call(f.as('chief'), 'bot_session', { bot: 'Tracker' })).toEqual({ ...f.as('tracker'), status: 'available', queued_input: 0 });
   });
 
   it('keeps at most eight live for a bot, naming them when it refuses the next, and never counts a side the person started', async () => {

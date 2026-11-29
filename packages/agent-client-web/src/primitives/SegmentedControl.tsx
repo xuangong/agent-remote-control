@@ -45,9 +45,11 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
   useEffect(() => {
     const parent = root.current?.parentElement;
     if (!parent || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(fit);
+    // Measured in the next frame: changing the layout inside the observer's own callback raises "ResizeObserver loop completed".
+    let frame = 0;
+    const observer = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(fit); });
     observer.observe(parent);
-    return () => observer.disconnect();
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
   }, []);
   return <Root ref={root as never} className={className ? `orchard-segmented ${className}` : 'orchard-segmented'} role={landmark ? undefined : 'group'} aria-label={label}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}>

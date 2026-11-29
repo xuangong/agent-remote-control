@@ -20,11 +20,15 @@ const surfaces: Surface[] = [
   { name: 'chats-conversation', url: '/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes&bot=chief&pending=none' },
   { name: 'bot-details', url: '/e2e/fixtures/board-details.html' },
   { name: 'workbench', url: '/e2e/fixtures/window-tiles.html?tiles=3&bots=1' },
-  { name: 'settings-assistants', url: '/e2e/fixtures/push-settings.html', zh: true },
+  { name: 'settings-general', url: '/e2e/fixtures/settings-page.html?group=general', full: true, zh: true },
+  { name: 'settings-assistants', url: '/e2e/fixtures/settings-page.html?group=assistants', full: true, zh: true },
   { name: 'settings-unattended', url: '/e2e/fixtures/routines.html?settings', full: true, zh: true },
   { name: 'routines', url: '/e2e/fixtures/routines.html' },
   { name: 'team-page', url: '/e2e/fixtures/team-page.html' },
-  { name: 'computers', url: '/e2e/fixtures/controller-updates.html' },
+  { name: 'settings-computers', url: '/e2e/fixtures/settings-page.html?group=computers', full: true, zh: true },
+  { name: 'settings-computer-page', url: '/e2e/fixtures/settings-page.html?group=computers&host=mac', full: true },
+  { name: 'settings-account', url: '/e2e/fixtures/settings-page.html?group=account', full: true },
+  { name: 'settings-me', url: '/e2e/fixtures/settings-page.html' },
   { name: 'bot-audit', url: '/e2e/fixtures/bot-audit.html' },
 ];
 

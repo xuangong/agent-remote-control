@@ -79,7 +79,7 @@ export interface RemoteHostUplinkClientOptions {
   readonly tasks?: true;
   /** Providers whose sessions take the task tools, so their assistants can be coordinators; sent with the tasks request, in the query too. */
   readonly coordinatorProviders?: readonly string[];
-  readonly providers?: readonly { providerId: string; displayName: string; promptEditing?: true; sessionRename?: true; sessionReferences?: true; referenceNotes?: true; sessionCommands?: true; daemonControl?: true }[];
+  readonly providers?: readonly { providerId: string; displayName: string; promptEditing?: true; sessionRename?: true; sessionReferences?: true; referenceNotes?: true; sessionCommands?: true; daemonControl?: true; sessionGoals?: { native: true; origins: readonly ('user' | 'automatic')[] } }[];
   readonly providerChanges?: { current(): NonNullable<RemoteHostUplinkClientOptions['providers']>; subscribe(listener: () => void): () => void };
   readonly remoteKey: string;
   /** Must durably persist the offered credential before resolving. */

@@ -101,6 +101,8 @@ export interface ScriptedProviderOptions {
    * reports in its runtime info and keeps across a reopen. A flow plays the CLI's own checks of it with `goal`.
    */
   goals?: boolean;
+  /** The adapter declares goals a program may set (`sessionGoals`), as Codex does, so a bot's goal on its sessions is kept by the CLI; needs `goals`. */
+  nativeGoals?: boolean;
 }
 
 export function scriptedProvider(options: ScriptedProviderOptions = {}) {
@@ -294,7 +296,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   };
 
   const adapter: AgentProviderAdapter = {
-    descriptor: { providerId, displayName: options.displayName ?? 'Scripted', ...(options.tools ? { sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'live' as const } } : options.succession ? { sessionExtensions: { instructions: true, tools: true } } : {}) },
+    descriptor: { providerId, displayName: options.displayName ?? 'Scripted', ...(options.nativeGoals ? { sessionGoals: { native: true as const, origins: ['user', 'automatic'] as const } } : {}), ...(options.tools ? { sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'live' as const } } : options.succession ? { sessionExtensions: { instructions: true, tools: true } } : {}) },
     journal: { itemIdentity: 1 as const },
     ...(options.succession ? { readSessionHistory: async () => ({ entries: [] }), nativeEvidence: {
       availability: () => ({ status: 'configured' as const, version: 2 as const }),

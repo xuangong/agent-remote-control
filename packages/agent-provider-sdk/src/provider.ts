@@ -39,6 +39,8 @@ export interface AgentProviderDescriptor {
   sessionExtensions?: { instructions: boolean; tools: boolean; toolNamespaces?: 'creation' | 'attachment' | 'live' };
   /** The adapter enforces AgentSessionExtensions.access natively on creation and reattachment. */
   sessionAccess?: { readOnly: true };
+  /** The CLI keeps a goal of its own that a program may set: `setGoal` on its sessions, with these origins. 'automatic' is what a bot's goal uses. Without it a bot's goal on a session of this adapter is the Relay's loop. */
+  sessionGoals?: { native: true; origins: readonly ('user' | 'automatic')[] };
   /** The adapter gives AgentSessionHostAccess to the shell commands of the sessions it creates and resumes. */
   sessionHostAccess?: true;
   /** How the native CLI behaves (`behaviour.ts`); read it through `resolveAgentProviderBehaviour`, which supplies the undeclared behaviour. */

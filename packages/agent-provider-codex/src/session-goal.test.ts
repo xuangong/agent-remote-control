@@ -167,3 +167,9 @@ describe('a goal a program sets on a Codex thread', () => {
     } finally { await session.dispose(); }
   });
 });
+
+describe('what the Codex adapter declares about goals', () => {
+  it('is a native goal a program may set with the automatic origin, which the Host registers for the Relay', () => {
+    expect(new CodexAppServerProvider({}).descriptor.sessionGoals).toEqual({ native: true, origins: ['user', 'automatic'] });
+  });
+});

@@ -5,7 +5,7 @@ import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './t
 import { plain } from './drafts.js';
 import { pruneCoordination } from './coordination-retention.js';
 import type { TeamBrokerPorts } from './teams.js';
-import { keepsGoalNatively, newGoal, reportGoal, settleGoalTurn, type GoalTurn } from './sub-goal.js';
+import { newGoal, reportGoal, settleGoalTurn, type GoalTurn } from './sub-goal.js';
 
 /** What the Team broker lends sub-sessions. */
 export interface TaskBrokerPorts {
@@ -19,6 +19,8 @@ export interface TaskPorts {
   capable(hostId: string): boolean;
   /** Throws unless the Host runs sub-sessions. */
   assertHost(hostId: string): void;
+  /** The provider's adapter declared goals a program may set (`sessionGoals` with the automatic origin), as the Host registered it; absent means none. */
+  nativeGoals?(hostId: string, providerId: string): boolean;
 }
 type CreateCall = Extract<TeamHostCall, { action: 'create_sub_session' }>;
 type SendCall = Extract<TeamHostCall, { action: 'send_to_sub_session' }>;
@@ -184,7 +186,7 @@ export class TaskGroups {
         source: { hostId, providerId: call.owner.providerId, nativeSessionId: call.owner.nativeSessionId, title: taskSenderName(call.owner.title) },
         task: { title: call.name, brief: call.prompt, ...(call.fork ? { forkedFrom: { turns: call.fork.turns } } : {}), ...(call.workspace && call.workspace !== 'same' ? { workspace: call.workspace } : {}),
           ...(call.item ? { item: call.item } : {}), ...(options.startedBy ? { startedBy: options.startedBy } : {}), state: 'working', lastWork: { title: call.name.slice(0, 120), at: now }, createdAt: now, updatedAt: now }, createdAt: now, updatedAt: now };
-      if (call.goal) { team.task!.goal = newGoal(call.goal, keepsGoalNatively(providerId) ? 'native' : 'loop', now); if (team.task!.goal.mechanism === 'native') bump(team.task!); }
+      if (call.goal) { team.task!.goal = newGoal(call.goal, this.ports.nativeGoals?.(workerHost, providerId) ? 'native' : 'loop', now); if (team.task!.goal.mechanism === 'native') bump(team.task!); }
       const brief = { id: digest(['sub-brief', team.id]), from: main.id, to: worker.id, text: briefText(team, call.fork?.context), status: 'queued' as const, createdAt: now };
       assertTeamQueueCapacity(team, brief);
       team.messages.push(brief);
@@ -300,7 +302,7 @@ export class TaskGroups {
   setGoal(hostId: string, call: { owner: { providerId: string; nativeSessionId: string }; teamId: string; op: 'set' | 'clear' | 'pause' | 'resume'; goal?: TaskGoalAsk }): Promise<{ taskId: string; goal?: TaskGoalView; message: string }> {
     return this.ownerChange(hostId, call, (team, item, now) => {
       if (!live(item.state)) fail('This sub-session has ended; start a new one for more work.');
-      const worker = team.members[0]!, native = keepsGoalNatively(worker.providerId);
+      const worker = team.members[0]!, native = this.ports.nativeGoals?.(worker.hostId, worker.providerId) === true;
       if (call.op === 'set') {
         const ask = call.goal ?? fail('Give the goal an objective.');
         item.goal = newGoal(ask, native ? 'native' : 'loop', now);

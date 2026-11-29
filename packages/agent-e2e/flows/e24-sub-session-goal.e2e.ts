@@ -63,7 +63,7 @@ it('E24: only the bot\'s main session sets goals, and only on its own sub-sessio
 });
 
 it('E24: on a Codex sub-session the goal is asked of the CLI itself, which works toward it; the bot reads what the CLI reports and hears when it ends', async () => {
-  const codex = await startStack({ providerId: 'codex', teams: true, tools: true, goals: true, sessions,
+  const codex = await startStack({ providerId: 'codex', teams: true, tools: true, goals: true, nativeGoals: true, sessions,
     turns: text => /Make all tests|More work/.test(text) ? [{ tool: 'Bash', input: 'npm test', output: '2 failing', ms: 3000 }, { reply: 'Two tests still fail.' }] : undefined });
   const { context } = await openPage(browser, codex.sessionUrl('chief'));
   try {

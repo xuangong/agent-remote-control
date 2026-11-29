@@ -11,14 +11,15 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: ['chie
   binding: { hostId: 'mac', providerId: 'claude', nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: Object.fromEntries(['chief', 'tracker'].map(name => [`v-${name}`, { botId: ids[name as keyof typeof ids], name: name === 'chief' ? 'Chief' : 'Tracker' }])) } }) as unknown as WindowGroup;
 
-function fixture(unattended: UnattendedStore = memoryUnattended()) {
+/** The providers whose adapter declares goals a program may set (`sessionGoals`), as the Host's registration carries them. */
+function fixture(unattended: UnattendedStore = memoryUnattended(), native: readonly string[] = ['codex']) {
   let state: SavedTeam[] = [], now = 1000;
   const broker = new TeamBroker({
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => ++now, assertHost: () => {},
     change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
     createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', nativeSessionId: seat.member.nativeSessionId ?? `worker-${seat.member.id}` }),
-    tasks: { capable: () => true, assertHost: () => {} }, assistants: { groups: () => [group()], capable: () => true }, unattended,
+    tasks: { capable: () => true, assertHost: () => {}, nativeGoals: (_host, providerId) => native.includes(providerId) }, assistants: { groups: () => [group()], capable: () => true }, unattended,
   });
   const as = (nativeSessionId: string) => ({ providerId: 'claude', nativeSessionId });
   // A message the seat took is dropped from the record by the next change, so what was ever queued is kept here.
@@ -173,6 +174,18 @@ describe('the goal of a bot\'s main session', () => {
     const f = fixture();
     const listed = (await f.call(f.as('chief'), 'list_bots')).bots as Array<Record<string, unknown>>;
     expect(listed).toEqual([expect.objectContaining({ name: 'Tracker', session: { providerId: 'claude', nativeSessionId: 'tracker' } })]);
+  });
+});
+
+describe('which agents keep a goal themselves', () => {
+  it('is decided by what the adapter declares: an agent that declares native goals keeps them, one that does not gets the loop, whatever its id', async () => {
+    const declared = fixture(memoryUnattended(), ['claude']);
+    await declared.start({ provider: 'claude', goal: ask });
+    expect(declared.sub().task).toMatchObject({ goal: { mechanism: 'native' }, goalRevision: 1 });
+    const undeclared = fixture(memoryUnattended(), []);
+    await undeclared.start({ provider: 'codex', goal: ask });
+    expect(undeclared.sub().task).toMatchObject({ goal: { mechanism: 'loop' } });
+    expect(undeclared.sub().task!.goalRevision).toBeUndefined();
   });
 });
 

@@ -51,7 +51,7 @@ export async function botsHarness(options: { /** A session's goal request throws
   const broker = new TeamBroker({ attachments: new PortableAttachmentStore(memoryAttachmentStorage()), read: () => teams, now: Date.now, assertHost() {}, resolveSession: resolve,
     async change(update) { const draft = structuredClone(teams), result = structuredClone(update(draft)); teams = draft; return result; },
     async createSeat(_host, seat) { return runtime.create(seat); },
-    tasks: { capable: () => options.tasks === true, assertHost() { if (options.tasks !== true) throw new Error('Update the Controller to use tasks.'); } },
+    tasks: { capable: () => options.tasks === true, nativeGoals: (_host, providerId) => providerId === 'codex', assertHost() { if (options.tasks !== true) throw new Error('Update the Controller to use tasks.'); } },
     // The account's bots: by default one, Chief, whose main session is `worker`, so its tasks have a bot as chief.
     assistants: { groups: () => groups, capable: () => options.tasks === true,
       placeBot: async (groupId, view, details) => {

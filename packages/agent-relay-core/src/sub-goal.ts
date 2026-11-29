@@ -1,5 +1,5 @@
 /**
- * The goal a bot sets on one of its sub-sessions: what ends it and what keeps it going. A CLI that keeps a goal a program may set (Codex)
+ * The goal a bot sets on one of its sub-sessions: what ends it and what keeps it going. A CLI whose adapter declares a goal a program may set (`sessionGoals`)
  * holds it natively and works toward it by itself; the Relay asks for it, counts each turn as unattended work and mirrors where the CLI
  * says it stands. Any other agent gets the loop modeled on it: after each turn that leaves the goal active the Relay sends one framed
  * input that continues it. The loop stops when the session reports the goal met, when it reports the same blocker in
@@ -9,9 +9,6 @@
  * `SUB_GOAL_TURN_LIMIT` turns. The functions change the goal they are given and are pure otherwise.
  */
 import { SUB_GOAL_BLOCKED_TURNS, SUB_GOAL_QUIET_TURNS, SUB_GOAL_REASON_LIMIT, SUB_GOAL_TURN_LIMIT, type TaskGoal, type TaskGoalAsk, type TaskGoalReport, type TaskOutcome } from '@orchardworks/agent-remote-protocol';
-
-/** The agents whose CLI keeps a goal a program may set; every other agent gets the loop. */
-export const keepsGoalNatively = (providerId: string): boolean => providerId === 'codex';
 
 /** What one finished turn of a sub-session with a goal used and did. */
 export interface GoalTurn {

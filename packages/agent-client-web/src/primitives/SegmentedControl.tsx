@@ -1,10 +1,12 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 export type SegmentedActivation = 'automatic' | 'manual';
 
 /** A macOS-style segmented control: one pressed segment and one Tab stop. Left and Right move along the segments,
  *  wrapping around. With automatic activation they also choose; with manual activation they only move the focus and
  *  Enter or Space chooses, for choices that hide the control, such as the workbench mode.
+ *  Segments are equal and as wide as the widest label, and no label is cut: when the segments do not fit side by side the control
+ *  stacks them in one column (`data-stacked`).
  *  A `landmark` control is a `<nav>`, for navigation between places such as the workbench modes; otherwise it is a `role="group"`.
  *  `onChange` is a function property, not a method: a method's parameter is bivariant, so a state setter
  *  passed to it would widen T to string. */
@@ -24,7 +26,23 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
     buttons.current.get(next.value)?.focus();
   };
   const Root = landmark ? 'nav' : 'div';
-  return <Root className={className ? `orchard-segmented ${className}` : 'orchard-segmented'} role={landmark ? undefined : 'group'} aria-label={label}
+  const root = useRef<HTMLElement>(null);
+  // Side by side if they fit, else stacked: measured with the segments side by side after every render and whenever the container resizes.
+  const fit = () => {
+    const node = root.current;
+    if (!node) return;
+    node.removeAttribute('data-stacked');
+    if (node.scrollWidth > node.clientWidth + 1) node.setAttribute('data-stacked', '');
+  };
+  useLayoutEffect(fit);
+  useEffect(() => {
+    const parent = root.current?.parentElement;
+    if (!parent || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
+  return <Root ref={root as never} className={className ? `orchard-segmented ${className}` : 'orchard-segmented'} role={landmark ? undefined : 'group'} aria-label={label}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}>
     {options.map((option, index) => <button key={option.value} type="button" aria-pressed={option.value === value}
       tabIndex={option.value === stop ? 0 : -1}

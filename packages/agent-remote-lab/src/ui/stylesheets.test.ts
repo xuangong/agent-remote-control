@@ -107,7 +107,7 @@ it('draws one focus ring: the global rule reads the token and the primitive offs
   expect(body).toContain('outline: 3px solid var(--ui-focus-ring);');
   expect(body).toContain('outline-offset: var(--ui-focus-offset, 2px);');
   const ui = readFileSync(new URL('./ui.css', import.meta.url), 'utf8');
-  for (const [selector, offset] of [['.ui-button.ui-button {', '1px'], ['.ui-icon-button.ui-icon-button {', '1px'],
+  for (const [selector, offset] of [['.ui-icon-button.ui-icon-button {', '1px'],
     ['.ui-list-row.ui-list-row {', '-1px']] as const) {
     const at = ui.indexOf(selector);
     expect(at, selector).toBeGreaterThanOrEqual(0);

@@ -1,0 +1,31 @@
+{
+  "description": "The literal px font sizes (fontSize, and fontShorthand for `font:`) and corner radii each stylesheet may still hold; new rules use --orchard-type-*-size and --orchard-radius-*. The counts only fall: a task that replaces literals with tokens lowers its files here (node scripts/lint-style-literals.mjs --lower). A stylesheet not listed holds none; the kit stylesheets (primitives, ui, settings-row) hold none.",
+  "allowlist": {
+    "packages/agent-client-web/src/styles.css": {
+      "fontSize": 2,
+      "fontShorthand": 6
+    },
+    "packages/agent-remote-lab/src/app.css": {
+      "fontSize": 5
+    },
+    "packages/agent-remote-lab/src/features/diagnostics/trace.css": {
+      "fontSize": 1,
+      "fontShorthand": 7
+    },
+    "packages/agent-remote-lab/src/features/windows/window-overview.css": {
+      "fontSize": 1
+    },
+    "packages/agent-remote-lab/src/features/windows/window-workspaces.css": {
+      "fontSize": 2
+    },
+    "packages/agent-remote-lab/src/kernel/session-dock.css": {
+      "fontShorthand": 2
+    },
+    "packages/agent-remote-lab/src/shell/shell.css": {
+      "fontShorthand": 2
+    },
+    "packages/agent-remote-lab/src/shell/touch.css": {
+      "fontSize": 1
+    }
+  }
+}

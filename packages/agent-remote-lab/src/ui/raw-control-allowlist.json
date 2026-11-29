@@ -1,0 +1,529 @@
+{
+  "description": "The raw <button>, <input>, <select>, <textarea> and <table> each source file of the Workbench and the shared client may still hold; the kit (agent-client-web/primitives, agent-remote-lab/src/ui) holds none of its own. The counts only fall: a task that replaces raw controls with the kit lowers its files here (node scripts/lint-raw-controls.mjs --lower). A file not listed holds none.",
+  "allowlist": {
+    "packages/agent-client-web/src/react/AgentChildSessionList.tsx": {
+      "button": 2
+    },
+    "packages/agent-client-web/src/react/AgentCommandDetails.tsx": {
+      "button": 2
+    },
+    "packages/agent-client-web/src/react/AgentComposer.tsx": {
+      "button": 11,
+      "input": 2,
+      "textarea": 1
+    },
+    "packages/agent-client-web/src/react/AgentPlanningControl.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/AgentSessionSettings.tsx": {
+      "button": 1,
+      "select": 1
+    },
+    "packages/agent-client-web/src/react/AgentTimeline.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/BackgroundActivityGroup.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/CommunicationLetter.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/ComposerEditor.tsx": {
+      "button": 3,
+      "input": 1
+    },
+    "packages/agent-client-web/src/react/ComposerMenu.tsx": {
+      "button": 2
+    },
+    "packages/agent-client-web/src/react/CopyTunnelUrl.tsx": {
+      "button": 1,
+      "input": 1
+    },
+    "packages/agent-client-web/src/react/FilePreview.tsx": {
+      "button": 6
+    },
+    "packages/agent-client-web/src/react/ImagePreview.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/ImageUploadStatus.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/ImageViewport.tsx": {
+      "button": 3
+    },
+    "packages/agent-client-web/src/react/interactions/ExternalActionCard.tsx": {
+      "button": 3
+    },
+    "packages/agent-client-web/src/react/interactions/FormCard.tsx": {
+      "button": 3,
+      "input": 2,
+      "select": 3
+    },
+    "packages/agent-client-web/src/react/interactions/PermissionApprovalCard.tsx": {
+      "button": 2
+    },
+    "packages/agent-client-web/src/react/interactions/PlanApprovalCard.tsx": {
+      "button": 1,
+      "textarea": 1
+    },
+    "packages/agent-client-web/src/react/interactions/QuestionCard.tsx": {
+      "button": 5,
+      "input": 2
+    },
+    "packages/agent-client-web/src/react/interactions/ToolApprovalCard.tsx": {
+      "button": 4
+    },
+    "packages/agent-client-web/src/react/InterruptButton.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/items/CompletedQuestionItem.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/items/ErrorItem.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/items/MessageItem.tsx": {
+      "button": 2
+    },
+    "packages/agent-client-web/src/react/items/PageCards.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/items/ReasoningItem.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/items/ReceiptLine.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/items/SessionGoalLine.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/items/SideCards.tsx": {
+      "button": 2
+    },
+    "packages/agent-client-web/src/react/items/TaskInputItem.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/items/ToolCallItem.tsx": {
+      "button": 3
+    },
+    "packages/agent-client-web/src/react/markdown-resources.tsx": {
+      "button": 1
+    },
+    "packages/agent-client-web/src/react/MarkdownContent.tsx": {
+      "button": 1,
+      "table": 1
+    },
+    "packages/agent-client-web/src/react/OutgoingMessageItem.tsx": {
+      "button": 3
+    },
+    "packages/agent-client-web/src/react/PendingSendQueue.tsx": {
+      "button": 3
+    },
+    "packages/agent-client-web/src/react/PreviewActions.tsx": {
+      "button": 3,
+      "select": 1
+    },
+    "packages/agent-client-web/src/react/PreviewBrowser.tsx": {
+      "button": 5
+    },
+    "packages/agent-client-web/src/react/PreviewContext.tsx": {
+      "button": 2
+    },
+    "packages/agent-client-web/src/react/ResourceCard.tsx": {
+      "button": 2
+    },
+    "packages/agent-client-web/src/react/ResourceDownload.tsx": {
+      "button": 2
+    },
+    "packages/agent-client-web/src/react/SessionAttributions.tsx": {
+      "button": 2,
+      "table": 1
+    },
+    "packages/agent-client-web/src/react/SessionExcerpts.tsx": {
+      "button": 2
+    },
+    "packages/agent-client-web/src/react/TimelineEntry.tsx": {
+      "button": 5
+    },
+    "packages/agent-client-web/src/react/TimelineSearch.tsx": {
+      "button": 8,
+      "input": 1,
+      "select": 1
+    },
+    "packages/agent-client-web/src/react/TimelineTitle.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/app/contributions/heading-actions.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/app/useViewModel.tsx": {
+      "button": 2,
+      "select": 1
+    },
+    "packages/agent-remote-lab/src/app/views/AppBar.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/app/views/ContextRail.tsx": {
+      "button": 5
+    },
+    "packages/agent-remote-lab/src/app/views/derivedWorkbenchTiles.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/app/views/EmptyWindow.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/app/views/MobileNavigation.tsx": {
+      "button": 1,
+      "select": 2
+    },
+    "packages/agent-remote-lab/src/app/views/SessionDialogs.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/app/views/SessionDocks.tsx": {
+      "button": 6
+    },
+    "packages/agent-remote-lab/src/app/views/WorkbenchHeader.tsx": {
+      "button": 5
+    },
+    "packages/agent-remote-lab/src/app/views/WorkbenchOverview.tsx": {
+      "button": 9
+    },
+    "packages/agent-remote-lab/src/app/views/WorkbenchPhone.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/AsleepNotice.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/AssistantCard.tsx": {
+      "button": 3,
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/AvatarPicker.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/BoardList.tsx": {
+      "button": 12,
+      "input": 3,
+      "select": 4,
+      "textarea": 3
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/ChiefPicker.tsx": {
+      "button": 1,
+      "select": 1
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/FilesList.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/MemoryList.tsx": {
+      "button": 5,
+      "input": 2
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/MissionEditor.tsx": {
+      "button": 1,
+      "textarea": 1
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/PrimaryControl.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/RoutinesList.tsx": {
+      "button": 11,
+      "input": 7,
+      "select": 2,
+      "textarea": 1
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/SessionsList.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/SubSessionsList.tsx": {
+      "button": 2
+    },
+    "packages/agent-remote-lab/src/conversation/assistant/TileHeader.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/CollapsedConversations.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/ConversationComposer.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/ConversationTimeline.tsx": {
+      "button": 2
+    },
+    "packages/agent-remote-lab/src/conversation/DraftRecoveryNotice.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/EarlierConversation.tsx": {
+      "button": 2
+    },
+    "packages/agent-remote-lab/src/conversation/SessionControlNotice.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/SessionConversation.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/SessionFamily.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/SessionHeadingActions.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/SessionSuccessionDialog.tsx": {
+      "button": 14,
+      "select": 1
+    },
+    "packages/agent-remote-lab/src/conversation/SessionTimelineTools.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/conversation/SessionViewOptions.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/chats/AssistantTopBar.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/chats/BotActions.tsx": {
+      "button": 1,
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/features/chats/BotRooms.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/chats/BotRoster.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/features/chats/BotWorkspace.tsx": {
+      "button": 4
+    },
+    "packages/agent-remote-lab/src/features/chats/GroupSheets.tsx": {
+      "button": 2,
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/features/chats/NewBotSheet.tsx": {
+      "select": 2
+    },
+    "packages/agent-remote-lab/src/features/computers/AccessPage.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/computers/ControllerInstallGuide.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/computers/ControllerUpdates.tsx": {
+      "button": 6
+    },
+    "packages/agent-remote-lab/src/features/computers/HostCodexDaemon.tsx": {
+      "button": 4
+    },
+    "packages/agent-remote-lab/src/features/computers/HostOverview.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/computers/HostPairing.tsx": {
+      "button": 5,
+      "input": 1,
+      "select": 1
+    },
+    "packages/agent-remote-lab/src/features/computers/HostPreviewList.tsx": {
+      "button": 6
+    },
+    "packages/agent-remote-lab/src/features/computers/HostProviders.tsx": {
+      "button": 1,
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/features/computers/HostSecurityActions.tsx": {
+      "button": 4
+    },
+    "packages/agent-remote-lab/src/features/computers/HostVscodeTunnel.tsx": {
+      "button": 4,
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/features/computers/PairingKeys.tsx": {
+      "button": 7,
+      "select": 1,
+      "textarea": 1
+    },
+    "packages/agent-remote-lab/src/features/computers/SecurityPanel.tsx": {
+      "button": 6
+    },
+    "packages/agent-remote-lab/src/features/diagnostics/RecordedPlaybackControls.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/features/diagnostics/TraceEntryDetails.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/diagnostics/TraceView.tsx": {
+      "button": 4,
+      "input": 1,
+      "select": 1
+    },
+    "packages/agent-remote-lab/src/features/session-links/ForkReference.tsx": {
+      "button": 5
+    },
+    "packages/agent-remote-lab/src/features/session-links/SessionQuotes.tsx": {
+      "button": 6,
+      "select": 2
+    },
+    "packages/agent-remote-lab/src/features/session-links/SessionReferences.tsx": {
+      "button": 6,
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/features/session-links/SideConversation.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/sessions/ChatSessionManager.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/features/sessions/favorites/FavoriteDialog.tsx": {
+      "button": 7,
+      "input": 2,
+      "select": 1
+    },
+    "packages/agent-remote-lab/src/features/sessions/favorites/FavoriteTree.tsx": {
+      "button": 14
+    },
+    "packages/agent-remote-lab/src/features/sessions/favorites/RenameSessionDialog.tsx": {
+      "button": 3,
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/features/sessions/OutboxMessages.tsx": {
+      "button": 2
+    },
+    "packages/agent-remote-lab/src/features/sessions/ProviderSessionControls.tsx": {
+      "button": 3,
+      "select": 2
+    },
+    "packages/agent-remote-lab/src/features/sessions/SessionDirectory.tsx": {
+      "button": 5,
+      "input": 3,
+      "select": 1
+    },
+    "packages/agent-remote-lab/src/features/sessions/SessionFavorites.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/features/sessions/SessionTrackingMenu.tsx": {
+      "button": 2
+    },
+    "packages/agent-remote-lab/src/features/sessions/SessionTree.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/sessions/SessionUseDialog.tsx": {
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/features/settings/AboutSettings.tsx": {
+      "button": 2,
+      "input": 2
+    },
+    "packages/agent-remote-lab/src/features/settings/BotAudit.tsx": {
+      "button": 2,
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/features/settings/LayoutDiagnosticsSettings.tsx": {
+      "textarea": 1
+    },
+    "packages/agent-remote-lab/src/features/settings/SettingsPage.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/settings/SkillsSettings.tsx": {
+      "button": 4,
+      "input": 1,
+      "textarea": 1
+    },
+    "packages/agent-remote-lab/src/features/settings/UnattendedSettings.tsx": {
+      "button": 5,
+      "input": 5
+    },
+    "packages/agent-remote-lab/src/features/team/AskButton.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/team/AskConversation.tsx": {
+      "button": 4,
+      "textarea": 1
+    },
+    "packages/agent-remote-lab/src/features/team/RoomView.tsx": {
+      "button": 2,
+      "textarea": 1
+    },
+    "packages/agent-remote-lab/src/features/windows/AgentControl.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/features/windows/SessionWindow.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/features/windows/SupportingRail.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/features/windows/ViewOptions.tsx": {
+      "button": 3,
+      "input": 3
+    },
+    "packages/agent-remote-lab/src/features/windows/WindowMenu.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/features/windows/WindowOverview.tsx": {
+      "button": 2
+    },
+    "packages/agent-remote-lab/src/features/windows/WindowWorkspaces.tsx": {
+      "button": 15,
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/hooks/useSessionMigrations.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/kernel/AskResize.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/kernel/DeviceLinkIndicator.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/kernel/NativeSessionCommands.tsx": {
+      "button": 1,
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/kernel/SessionDock.tsx": {
+      "button": 9
+    },
+    "packages/agent-remote-lab/src/kernel/SessionLink.tsx": {
+      "button": 6,
+      "input": 3
+    },
+    "packages/agent-remote-lab/src/kernel/SessionPopover.tsx": {
+      "button": 2
+    },
+    "packages/agent-remote-lab/src/kernel/SessionScanner.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/kernel/TileStack.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/kernel/Toast.tsx": {
+      "button": 2
+    },
+    "packages/agent-remote-lab/src/kernel/useAskVisibility.tsx": {
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/kernel/useSessionAttention.tsx": {
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/kernel/useWindowVisibility.tsx": {
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/kernel/WorkspaceFolderPicker.tsx": {
+      "button": 14,
+      "input": 4
+    },
+    "packages/agent-remote-lab/src/kernel/WorkspaceSelect.tsx": {
+      "button": 2,
+      "select": 1
+    },
+    "packages/agent-remote-lab/src/shell/CommandPalette.tsx": {
+      "input": 1
+    },
+    "packages/agent-remote-lab/src/shell/NavigationRail.tsx": {
+      "button": 3
+    },
+    "packages/agent-remote-lab/src/shell/TabBar.tsx": {
+      "button": 1
+    },
+    "packages/agent-remote-lab/src/shell/WindowToolbar.tsx": {
+      "button": 1,
+      "input": 1
+    }
+  }
+}

@@ -135,15 +135,18 @@
 
 /* Segmented control: an orange pill on a fill track. Segments are keyed on [aria-pressed] so the Lab's bare button rules
    cannot restyle them; the selected one is the brand fill with dark ink. */
-/* Equal segments as wide as the widest label: flex items with a zero basis would split the row evenly and cut the longest label. */
-.orchard-segmented.orchard-segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--orchard-space-2xs); padding: 3px; border-radius: var(--orchard-radius-pill); background: var(--orchard-fill); }
+/* Equal segments, each at least as wide as its own label: a zero minimum would split the row evenly and cut the longest label. SegmentedControl.tsx
+   sets data-stacked when the row does not fit, and the segments stack in one column. */
+.orchard-segmented.orchard-segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: var(--orchard-space-2xs); padding: 3px; border-radius: var(--orchard-radius-pill); background: var(--orchard-fill); }
 .orchard-segmented.orchard-segmented > button[aria-pressed] {
   position: relative; flex: 1; min-width: 0; min-height: 28px; margin: 0; padding: var(--orchard-space-xs) var(--orchard-space-xl); border: 0;
   border-radius: var(--orchard-radius-pill); color: var(--orchard-text); background: transparent; cursor: pointer; opacity: 1; transform: none;
   font: var(--orchard-type-headline-weight) var(--orchard-type-callout-size) / 1.2 var(--orchard-font-text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
   transition: background-color var(--orchard-duration-fast) var(--orchard-ease-standard);
 }
+.orchard-segmented.orchard-segmented[data-stacked] { grid-auto-flow: row; grid-auto-columns: auto; border-radius: var(--orchard-radius-card); }
+.orchard-segmented.orchard-segmented[data-stacked] > button[aria-pressed] { border-radius: var(--orchard-radius-control); }
 .orchard-segmented.orchard-segmented > button[aria-pressed="true"],
 .orchard-segmented.orchard-segmented > button[aria-pressed="true"]:hover:not(:disabled) { color: var(--orchard-on-brand); background: var(--orchard-brand); }
 .orchard-segmented.orchard-segmented > button[aria-pressed="false"]:hover:not(:disabled) { color: var(--orchard-text-strong); background: var(--orchard-fill-strong); }
@@ -214,4 +217,231 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
   .orchard-segmented.orchard-segmented, .orchard-pill.orchard-pill { border: 1px solid ButtonText; }
   .orchard-segmented.orchard-segmented > button[aria-pressed="true"] { forced-color-adjust: none; color: HighlightText; background: Highlight; }
   .orchard-sheet.orchard-sheet { border: 1px solid CanvasText; border-bottom: 0; }
+}
+
+/* ===== The form and layout kit. Same rules: --orchard-* only, root rules doubled to outrank the Lab's bare element rules. ===== */
+
+/* Button: 36 px, small 28 px, 44 px on a coarse pointer; the label never wraps; one brand primary per surface. */
+.orchard-button.orchard-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--orchard-space-s); flex-shrink: 0; min-width: 0; min-height: var(--orchard-control-height);
+  margin: 0; padding: 0 var(--orchard-space-2xl); border: 0; border-radius: var(--orchard-radius-control); cursor: pointer; opacity: 1; transform: none; white-space: nowrap;
+  font: var(--orchard-type-headline-weight) var(--orchard-type-callout-size) / 1.2 var(--orchard-font-text); color: var(--orchard-text-strong); background: var(--orchard-fill-strong);
+  transition: background-color var(--orchard-duration-fast) var(--orchard-ease-standard), opacity var(--orchard-duration-fast) var(--orchard-ease-standard);
+}
+.orchard-button.orchard-button[data-size="small"] { min-height: var(--orchard-control-height-small); padding: 0 var(--orchard-space-xl); font-size: var(--orchard-type-caption-size); }
+.orchard-button.orchard-button[data-variant="primary"] { color: var(--orchard-on-brand); background: var(--orchard-brand); }
+.orchard-button.orchard-button[data-variant="plain"] { color: var(--orchard-text); background: transparent; }
+.orchard-button.orchard-button[data-variant="destructive"] { color: var(--orchard-danger-text); }
+.orchard-button.orchard-button[data-variant="primary"]:hover:not(:disabled) { color: var(--orchard-on-brand); background: var(--orchard-brand-hover); }
+.orchard-button.orchard-button[data-variant="primary"]:active:not(:disabled) { color: var(--orchard-on-brand); background: var(--orchard-brand-pressed); }
+.orchard-button.orchard-button[data-variant="secondary"]:hover:not(:disabled), .orchard-button.orchard-button[data-variant="destructive"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--orchard-fill-strong), var(--orchard-text-strong) 9%);
+}
+.orchard-button.orchard-button[data-variant="secondary"]:hover:not(:disabled) { color: var(--orchard-text-strong); }
+.orchard-button.orchard-button[data-variant="destructive"]:hover:not(:disabled) { color: var(--orchard-danger-text); }
+.orchard-button.orchard-button[data-variant="plain"]:hover:not(:disabled) { color: var(--orchard-text-strong); background: var(--orchard-fill-strong); }
+.orchard-button.orchard-button:disabled { opacity: 0.5; cursor: default; }
+
+/* Fields: label above, control, hint, error. The box carries the edge (3:1 on the surface) and the brand focus ring. */
+.orchard-field.orchard-field { display: flex; flex-direction: column; gap: var(--orchard-space-xs); min-width: 0; }
+.orchard-field-label { color: var(--orchard-text-strong); font: var(--orchard-type-headline-weight) var(--orchard-type-footnote-size) / var(--orchard-type-footnote-leading) var(--orchard-font-text); }
+.orchard-field-required { color: var(--orchard-text-secondary); }
+.orchard-field-hint, .orchard-field-error { margin: 0; font: var(--orchard-type-footnote-size) / var(--orchard-type-footnote-leading) var(--orchard-font-text); }
+.orchard-field-hint { color: var(--orchard-text-secondary); }
+.orchard-field-error { color: var(--orchard-danger-text); }
+.orchard-control.orchard-control {
+  display: flex; align-items: center; gap: var(--orchard-space-s); min-width: 0; min-height: var(--orchard-control-height); margin: 0; padding: 0 var(--orchard-space-l);
+  border: 1px solid var(--orchard-control-border); border-radius: var(--orchard-radius-control); color: var(--orchard-text); background: var(--orchard-surface);
+  transition: border-color var(--orchard-duration-fast) var(--orchard-ease-standard);
+}
+.orchard-control.orchard-control:focus-within { border-color: var(--orchard-focus); outline: 2px solid var(--orchard-focus); outline-offset: 0; }
+.orchard-control.orchard-control[data-invalid] { border-color: var(--orchard-danger-text); }
+.orchard-control.orchard-control[data-disabled] { opacity: 0.55; background: var(--orchard-fill); }
+.orchard-control > .orchard-input.orchard-input, .orchard-control > .orchard-select.orchard-select {
+  flex: 1; width: 100%; min-width: 0; min-height: 0; height: calc(var(--orchard-control-height) - 2px); margin: 0; padding: 0; border: 0; border-radius: 0; outline: none;
+  color: inherit; background: transparent; box-shadow: none; appearance: none; -webkit-appearance: none;
+  font: var(--orchard-type-body-weight) var(--orchard-type-body-size) / 1.3 var(--orchard-font-text);
+}
+.orchard-control > .orchard-input.orchard-input::placeholder { color: var(--orchard-text-secondary); opacity: 1; }
+.orchard-control > .orchard-input.orchard-input-number { text-align: right; font-variant-numeric: tabular-nums; }
+.orchard-control > .orchard-input.orchard-input-mono { font-family: var(--orchard-font-mono); font-size: var(--orchard-type-footnote-size); }
+.orchard-control-affix { flex: none; color: var(--orchard-text-secondary); font: var(--orchard-type-body-size) / 1 var(--orchard-font-text); font-variant-numeric: tabular-nums; }
+.orchard-select-box.orchard-select-box { position: relative; padding: 0; }
+.orchard-select-box > .orchard-select.orchard-select { padding: 0 calc(var(--orchard-space-l) + var(--orchard-space-3xl)) 0 var(--orchard-space-l); text-overflow: ellipsis; }
+.orchard-select-box::after {
+  content: ''; position: absolute; top: 50%; inset-inline-end: var(--orchard-space-xl); width: 6px; height: 6px; margin-top: -5px; pointer-events: none;
+  border: solid var(--orchard-text-secondary); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.orchard-textarea.orchard-textarea {
+  display: block; width: 100%; min-height: calc(var(--orchard-control-height) * 2); margin: 0; padding: var(--orchard-space-m) var(--orchard-space-l); resize: vertical; overflow-y: auto;
+  border: 1px solid var(--orchard-control-border); border-radius: var(--orchard-radius-control); color: var(--orchard-text); background: var(--orchard-surface);
+  font: var(--orchard-type-body-weight) var(--orchard-type-body-size) / var(--orchard-type-body-leading) var(--orchard-font-text);
+}
+.orchard-textarea.orchard-textarea:focus { border-color: var(--orchard-focus); outline: 2px solid var(--orchard-focus); outline-offset: 0; }
+.orchard-textarea.orchard-textarea[aria-invalid="true"] { border-color: var(--orchard-danger-text); }
+.orchard-copy-field { display: flex; align-items: center; gap: var(--orchard-space-m); min-width: 0; }
+.orchard-copy-field > .orchard-control { flex: 1; }
+
+/* Save bar: Save is primary and waits for a change; on a phone the bar sticks to the foot of a long form. */
+.orchard-save-bar { display: flex; align-items: center; justify-content: flex-end; gap: var(--orchard-space-m); min-width: 0; padding-top: var(--orchard-gap-title); }
+.orchard-save-status { margin-inline-end: auto; color: var(--orchard-success); font: var(--orchard-type-headline-weight) var(--orchard-type-footnote-size) / 1.2 var(--orchard-font-text); }
+
+/* Section: a titled block on the layout tokens; flat on its parent, or a card with a hairline. */
+.orchard-section.orchard-section { display: flex; flex-direction: column; gap: var(--orchard-gap-title); min-width: 0; color: var(--orchard-text); }
+.orchard-section[data-elevation="card"] { padding: var(--orchard-inset-card); border-radius: var(--orchard-radius-card); background: var(--orchard-fill); box-shadow: var(--orchard-elevation-card); }
+.orchard-section-header { display: flex; align-items: center; justify-content: space-between; gap: var(--orchard-space-l); min-width: 0; }
+.orchard-section-title { min-width: 0; margin: 0; color: var(--orchard-text-strong); font: var(--orchard-type-headline-weight) var(--orchard-type-headline-size) / var(--orchard-type-headline-leading) var(--orchard-font-text); }
+.orchard-section-actions { display: flex; flex: none; align-items: center; gap: var(--orchard-space-s); }
+.orchard-section-description { margin: 0; color: var(--orchard-text-secondary); font: var(--orchard-type-footnote-size) / var(--orchard-type-footnote-leading) var(--orchard-font-text); }
+.orchard-section-body { display: flex; flex-direction: column; gap: var(--orchard-gap-field); min-width: 0; }
+
+/* Stat: a number over its caption; stats wrap, each keeping 120 px. */
+.orchard-stat-strip.orchard-stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--orchard-gap-field); margin: 0; }
+.orchard-stat { display: flex; flex-direction: column; min-width: 0; margin: 0; }
+.orchard-stat > dd { margin: 0; }
+.orchard-stat-value { color: var(--orchard-text-strong); font: 600 var(--orchard-type-title-size) / 1.2 var(--orchard-font-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.orchard-stat-label { order: 2; margin: 0; color: var(--orchard-text-secondary); font: var(--orchard-type-caption-size) / var(--orchard-type-caption-leading) var(--orchard-font-text); }
+.orchard-stat-hint { order: 3; color: var(--orchard-text-secondary); font: var(--orchard-type-caption-size) / var(--orchard-type-caption-leading) var(--orchard-font-text); }
+
+/* Badge: at most 40% of its row, the first to shrink; icon only, or a dot, when asked or when its row is narrow. */
+.orchard-row-container { container: orchard-row / inline-size; }
+.orchard-badge.orchard-badge {
+  display: inline-flex; align-items: center; gap: var(--orchard-space-xs); flex: 0 100 auto; min-width: 0; max-width: 40%; padding: var(--orchard-space-2xs) var(--orchard-space-m); overflow: hidden;
+  border-radius: var(--orchard-radius-pill); white-space: nowrap; color: var(--orchard-text); background: var(--orchard-fill-strong);
+  font: var(--orchard-type-headline-weight) var(--orchard-type-caption-size) / var(--orchard-type-caption-leading) var(--orchard-font-text);
+}
+.orchard-badge[data-tone="brand"] { color: var(--orchard-link); background: var(--orchard-tint); }
+.orchard-badge[data-tone="success"] { color: var(--orchard-success); background: color-mix(in srgb, var(--orchard-success) 12%, var(--orchard-surface)); }
+.orchard-badge[data-tone="warning"] { color: var(--orchard-warning); background: var(--orchard-warning-fill); }
+.orchard-badge[data-tone="danger"] { color: var(--orchard-danger-text); background: var(--orchard-danger-fill); }
+.orchard-badge-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.orchard-badge-icon { display: inline-flex; flex: none; }
+.orchard-badge-dot { display: none; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.orchard-badge[data-icon-only] { padding: var(--orchard-space-xs); }
+.orchard-badge[data-icon-only] .orchard-badge-dot { display: block; }
+.orchard-badge[data-icon-only] .orchard-badge-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@container orchard-row (max-width: 520px) {
+  .orchard-badge[data-collapse] { padding: var(--orchard-space-xs); }
+  .orchard-badge[data-collapse] .orchard-badge-dot { display: block; }
+  .orchard-badge[data-collapse] .orchard-badge-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+/* Data table: a table when wide; below 600 px of its own width each row is a card of label and value pairs, or the table scrolls under a fade. */
+.orchard-table-wrap { container: orchard-table / inline-size; min-width: 0; }
+.orchard-table-wrap[data-collapse="scroll"] { overflow-x: auto; overscroll-behavior-x: contain; }
+/* The fade is a mask on alpha only: its colour never shows. */
+.orchard-table-wrap[data-collapse="scroll"][data-fade-end] { mask-image: linear-gradient(to right, black calc(100% - 32px), transparent); }
+.orchard-table-wrap[data-collapse="scroll"][data-fade-start] { mask-image: linear-gradient(to left, black calc(100% - 32px), transparent); }
+.orchard-table-wrap[data-collapse="scroll"][data-fade-start][data-fade-end] { mask-image: linear-gradient(to right, transparent, black 32px, black calc(100% - 32px), transparent); }
+.orchard-table.orchard-table { width: 100%; border-collapse: collapse; color: var(--orchard-text); font: var(--orchard-type-footnote-size) / var(--orchard-type-footnote-leading) var(--orchard-font-text); }
+.orchard-table-wrap[data-collapse="scroll"] .orchard-table { min-width: max-content; }
+.orchard-table th, .orchard-table td { padding: var(--orchard-space-m) var(--orchard-space-l); text-align: left; vertical-align: middle; }
+.orchard-table th { color: var(--orchard-text-secondary); font-weight: var(--orchard-type-headline-weight); border-bottom: 1px solid var(--orchard-separator); white-space: nowrap; }
+.orchard-table td { border-bottom: 1px solid var(--orchard-separator); }
+.orchard-table tbody tr:last-child td { border-bottom: 0; }
+.orchard-table [data-numeric] { text-align: right; font-variant-numeric: tabular-nums; }
+.orchard-table .orchard-table-actions { width: 1%; text-align: right; white-space: nowrap; }
+@container orchard-table (max-width: 600px) {
+  .orchard-table-wrap[data-collapse="cards"] :is(.orchard-table, thead, tbody, tr, td) { display: block; }
+  .orchard-table-wrap[data-collapse="cards"] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .orchard-table-wrap[data-collapse="cards"] tbody tr {
+    margin: 0 0 var(--orchard-gap-field); padding: var(--orchard-space-m) var(--orchard-inset-card); border-radius: var(--orchard-radius-card); background: var(--orchard-fill); box-shadow: var(--orchard-elevation-card);
+  }
+  .orchard-table-wrap[data-collapse="cards"] td {
+    display: flex; align-items: baseline; justify-content: space-between; gap: var(--orchard-space-xl); padding: var(--orchard-space-xs) 0; border: 0; text-align: right; overflow-wrap: anywhere;
+  }
+  .orchard-table-wrap[data-collapse="cards"] td[data-label]::before { content: attr(data-label); flex: none; max-width: 45%; color: var(--orchard-text-secondary); text-align: left; overflow-wrap: normal; }
+  .orchard-table-wrap[data-collapse="cards"] td.orchard-table-actions { width: auto; justify-content: flex-end; padding-top: var(--orchard-space-m); white-space: normal; }
+}
+
+/* Pinned banner: in the column's flow, 40 px; its body is bounded and scrolls inside. */
+.orchard-pinned-banner.orchard-pinned-banner { flex: none; min-width: 0; border-bottom: 1px solid var(--orchard-separator); color: var(--orchard-text); background: var(--orchard-surface); }
+.orchard-pinned-banner-bar { display: flex; align-items: center; gap: var(--orchard-space-m); min-width: 0; min-height: 40px; padding: 0 var(--orchard-space-m) 0 var(--orchard-inset-card); }
+.orchard-pinned-banner-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--orchard-text-strong);
+  font: var(--orchard-type-headline-weight) var(--orchard-type-callout-size) / 1.3 var(--orchard-font-text); }
+.orchard-pinned-banner-summary { flex: 0 1 auto; max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--orchard-text-secondary);
+  font: var(--orchard-type-caption-size) / 1.3 var(--orchard-font-text); }
+.orchard-pinned-banner-body { max-height: min(50dvh, 480px); padding: var(--orchard-space-m) var(--orchard-inset-card) var(--orchard-inset-card); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--orchard-separator); }
+
+/* Disclosure and the activity fold: a quiet line with a chevron; the fold keeps the bubbles' left edge. */
+.orchard-disclosure.orchard-disclosure { min-width: 0; }
+.orchard-disclosure-button.orchard-disclosure-button {
+  display: inline-flex; align-items: center; gap: var(--orchard-space-s); max-width: 100%; min-height: 28px; margin: 0; padding: var(--orchard-space-2xs) 0; border: 0; background: transparent;
+  color: var(--orchard-text-secondary); cursor: pointer; opacity: 1; transform: none; text-align: left; font: var(--orchard-type-footnote-size) / var(--orchard-type-footnote-leading) var(--orchard-font-text);
+}
+.orchard-disclosure-button.orchard-disclosure-button:is(:hover, :active):not(:disabled) { color: var(--orchard-text); background: transparent; transform: none; }
+.orchard-disclosure-chevron { flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--orchard-duration-fast) var(--orchard-ease-standard); }
+.orchard-disclosure[data-open="true"] .orchard-disclosure-chevron { transform: rotate(90deg); }
+.orchard-disclosure-summary { display: inline-flex; align-items: center; gap: var(--orchard-space-s); min-width: 0; }
+.orchard-activity-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orchard-activity-count { flex: none; min-width: 18px; padding: 0 var(--orchard-space-s); border-radius: var(--orchard-radius-pill); text-align: center; color: var(--orchard-text);
+  background: var(--orchard-fill-strong); font: var(--orchard-type-headline-weight) var(--orchard-type-caption-size) / 1.5 var(--orchard-font-text); font-variant-numeric: tabular-nums; }
+.orchard-disclosure-body { margin-top: var(--orchard-space-xs); }
+.orchard-activity-lines { display: flex; flex-direction: column; gap: var(--orchard-space-xs); margin: 0; padding: 0 0 0 var(--orchard-space-m); list-style: none;
+  border-inline-start: 2px solid var(--orchard-separator); color: var(--orchard-text-secondary); font: var(--orchard-type-footnote-size) / var(--orchard-type-footnote-leading) var(--orchard-font-text); }
+
+/* Empty state, notice and skeleton. */
+.orchard-empty.orchard-empty { display: flex; flex-direction: column; align-items: center; gap: var(--orchard-space-s); padding: var(--orchard-space-4xl) var(--orchard-inset-card); text-align: center; color: var(--orchard-text); }
+.orchard-empty-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: var(--orchard-space-s); border-radius: var(--orchard-radius-pill); color: var(--orchard-text-secondary); background: var(--orchard-fill); }
+.orchard-empty-title { margin: 0; color: var(--orchard-text-strong); font: var(--orchard-type-headline-weight) var(--orchard-type-body-size) / var(--orchard-type-body-leading) var(--orchard-font-text); }
+.orchard-empty-description { max-width: 36ch; margin: 0; color: var(--orchard-text-secondary); font: var(--orchard-type-footnote-size) / var(--orchard-type-footnote-leading) var(--orchard-font-text); }
+.orchard-empty-action { margin-top: var(--orchard-space-m); }
+.orchard-notice.orchard-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--orchard-space-m) var(--orchard-space-xl); min-width: 0; padding: var(--orchard-space-l) var(--orchard-inset-card);
+  border-radius: var(--orchard-radius-card); color: var(--orchard-text); background: var(--orchard-fill); font: var(--orchard-type-footnote-size) / var(--orchard-type-footnote-leading) var(--orchard-font-text); }
+.orchard-notice[data-tone="warning"] { color: var(--orchard-warning); background: var(--orchard-warning-fill); }
+.orchard-notice[data-tone="danger"] { color: var(--orchard-danger-text); background: var(--orchard-danger-fill); }
+.orchard-notice-text { flex: 1 1 14em; min-width: 0; }
+.orchard-notice-title, .orchard-notice-body { margin: 0; overflow-wrap: anywhere; }
+.orchard-notice-title { font-weight: var(--orchard-type-headline-weight); }
+.orchard-notice-action { flex: none; }
+.orchard-skeleton-lines { display: grid; gap: var(--orchard-space-s); min-width: 0; }
+.orchard-skeleton { display: block; height: 14px; border-radius: var(--orchard-radius-control); background: var(--orchard-fill-strong); animation: orchard-skeleton-pulse var(--orchard-duration-glance) var(--orchard-ease-flow) infinite; }
+.orchard-skeleton[data-block] { height: 48px; }
+.orchard-skeleton[data-last] { width: 60%; }
+@keyframes orchard-skeleton-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+/* Dialog: one markup. A window on a desktop; at phone width a sheet from the bottom edge, with its grabber and full-width actions. */
+.orchard-dialog.orchard-dialog {
+  width: min(560px, calc(100vw - 2 * var(--orchard-space-2xl))); max-height: min(720px, calc(100dvh - 2 * var(--orchard-space-3xl))); margin: auto; padding: 0; border: 0;
+  border-radius: var(--orchard-radius-panel); color: var(--orchard-text); background: var(--orchard-surface); box-shadow: var(--orchard-elevation-floating); overflow: clip;
+}
+.orchard-dialog.orchard-dialog[data-size="small"] { width: min(400px, calc(100vw - 2 * var(--orchard-space-2xl))); }
+.orchard-dialog.orchard-dialog[open] { display: flex; flex-direction: column; animation: orchard-dialog-in var(--orchard-duration-base) var(--orchard-ease-standard); }
+.orchard-dialog::backdrop { background: var(--orchard-backdrop); }
+@keyframes orchard-dialog-in { from { opacity: 0; transform: scale(0.97); } }
+.orchard-dialog-grabber { display: none; width: 36px; height: 5px; margin: var(--orchard-space-s) auto 0; border-radius: var(--orchard-radius-pill); background: var(--orchard-fill-strong); }
+.orchard-dialog-header { display: flex; flex: none; align-items: center; gap: var(--orchard-space-m); padding: var(--orchard-space-l) var(--orchard-space-m) var(--orchard-space-s) var(--orchard-inset-card); }
+.orchard-dialog-header h2 { flex: 1; min-width: 0; margin: 0; color: var(--orchard-text-strong); font: var(--orchard-type-headline-weight) var(--orchard-type-headline-size) / 1.3 var(--orchard-font-text); overflow-wrap: anywhere; }
+.orchard-dialog-body { flex: 1; min-height: 0; padding: var(--orchard-space-s) var(--orchard-inset-card) var(--orchard-inset-card); overflow-y: auto; overscroll-behavior: contain; }
+.orchard-dialog-footer { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: var(--orchard-space-m); padding: var(--orchard-space-l) var(--orchard-inset-card) var(--orchard-inset-card); border-top: 1px solid var(--orchard-separator); }
+@media (max-width: 760px) {
+  .orchard-dialog.orchard-dialog { inset: auto 0 0; width: 100%; max-width: 640px; max-height: calc(100dvh - 44px); margin: 0 auto; border-radius: var(--orchard-radius-panel) var(--orchard-radius-panel) 0 0; box-shadow: var(--orchard-elevation-lifted); }
+  .orchard-dialog.orchard-dialog[open] { animation-name: orchard-sheet-in; }
+  .orchard-dialog-grabber { display: block; }
+  .orchard-dialog-body { padding-bottom: var(--orchard-inset-card); }
+  .orchard-dialog-footer { padding-bottom: calc(var(--orchard-inset-card) + var(--orchard-safe-area-bottom)); }
+  .orchard-dialog-footer > .orchard-button { flex: 1 1 0; }
+  /* The save bar of a long form stays at the foot while the form scrolls. */
+  .orchard-save-bar { position: sticky; bottom: 0; z-index: 1; padding: var(--orchard-space-m) 0 calc(var(--orchard-space-m) + var(--orchard-safe-area-bottom)); background: var(--orchard-surface); border-top: 1px solid var(--orchard-separator); }
+  .orchard-control.orchard-control { min-height: var(--orchard-control-height-phone); }
+  .orchard-control > .orchard-input.orchard-input, .orchard-control > .orchard-select.orchard-select { height: calc(var(--orchard-control-height-phone) - 2px); font-size: var(--orchard-type-headline-size); }
+}
+
+/* Focus and touch for the kit. */
+:is(.orchard-button.orchard-button, .orchard-disclosure-button.orchard-disclosure-button):focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: 2px; }
+button.orchard-button.orchard-button, button.orchard-disclosure-button.orchard-disclosure-button { border-color: currentColor; }
+@media (pointer: coarse) {
+  .orchard-button.orchard-button, .orchard-button.orchard-button[data-size] { min-height: var(--orchard-control-height-touch); }
+  button.orchard-button.orchard-button, button.orchard-disclosure-button.orchard-disclosure-button { min-width: 0; }
+  .orchard-disclosure-button.orchard-disclosure-button { min-height: var(--orchard-control-height-touch); }
+  .orchard-control.orchard-control { min-height: var(--orchard-control-height-touch); }
+  .orchard-control > .orchard-input.orchard-input, .orchard-control > .orchard-select.orchard-select { height: calc(var(--orchard-control-height-touch) - 2px); font-size: var(--orchard-type-headline-size); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .orchard-skeleton, .orchard-dialog.orchard-dialog[open] { animation: none; }
+}
+@media (forced-colors: active) {
+  .orchard-button.orchard-button, .orchard-control.orchard-control, .orchard-textarea.orchard-textarea { border: 1px solid ButtonText; }
+  .orchard-badge.orchard-badge, .orchard-notice.orchard-notice { border: 1px solid CanvasText; }
+  .orchard-dialog.orchard-dialog { border: 1px solid CanvasText; }
 }

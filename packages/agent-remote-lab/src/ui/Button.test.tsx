@@ -9,7 +9,7 @@ it('renders a non-submitting button with its variant and size', async () => {
   const container = await render(<form><Button variant="primary" size="small" onClick={onClick}>Create</Button></form>);
   const button = container.querySelector('button')!;
   expect(button.type).toBe('button');
-  expect(button.className).toBe('ui-button');
+  expect(button.className).toBe('orchard-button');
   expect(button.dataset.variant).toBe('primary');
   expect(button.dataset.size).toBe('small');
   await act(async () => button.click());
@@ -21,7 +21,7 @@ it('defaults to a regular secondary button and keeps extra classes', async () =>
   const button = container.querySelector('button')!;
   expect(button.dataset.variant).toBe('secondary');
   expect(button.dataset.size).toBe('regular');
-  expect(button.className).toBe('ui-button lab-extra');
+  expect(button.className).toBe('orchard-button lab-extra');
 });
 
 it('names an icon button by its label', async () => {

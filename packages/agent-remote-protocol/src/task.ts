@@ -52,6 +52,56 @@ export type SubSessionFork = Static<typeof SubSessionFork>;
 /** Where a sub-session works: its bot's directory, the same read-only, or its own worktree at a commit of its bot's repository. */
 export const TaskWorkspace = Type.Union([Type.Literal('same'), Type.Literal('read_only'), Type.Literal('worktree')]);
 export type TaskWorkspace = Static<typeof TaskWorkspace>;
+/** The most a goal's objective says; one the model reads every turn. */
+export const SUB_GOAL_OBJECTIVE_LIMIT = 4000;
+/** A goal turn in a row that used no tool: after this many the goal stops as blocked. */
+export const SUB_GOAL_QUIET_TURNS = 3;
+/** Goal turns in a row in which the sub-session reported the same blocker before the goal stops as blocked. */
+export const SUB_GOAL_BLOCKED_TURNS = 3;
+/** The most turns one goal runs, whatever else holds. */
+export const SUB_GOAL_TURN_LIMIT = 100;
+export const SUB_GOAL_REASON_LIMIT = 1024;
+/** Where a goal stands: the words of the session goal of a CLI (`runtimeInfo.goal`). */
+export const TaskGoalStatus = Type.Union([Type.Literal('active'), Type.Literal('paused'), Type.Literal('blocked'), Type.Literal('usage_limited'), Type.Literal('budget_limited'), Type.Literal('complete')]);
+export type TaskGoalStatus = Static<typeof TaskGoalStatus>;
+/** What a bot asks of a goal: the objective and the limits of its own on top of the account's unattended budget. */
+export const TaskGoalAsk = Type.Object({ objective: Type.String({ minLength: 1, maxLength: SUB_GOAL_OBJECTIVE_LIMIT, pattern: '\\S' }),
+  tokenBudget: Type.Optional(Type.Integer({ minimum: 1 })), costCapUsd: Type.Optional(Type.Number({ exclusiveMinimum: 0 })) }, object);
+export type TaskGoalAsk = Static<typeof TaskGoalAsk>;
+/**
+ * The goal a bot set on its sub-session. mechanism native: the CLI keeps the goal (Codex, set with an automatic origin) and the Relay only
+ * asks for it and counts its turns; loop: the Relay keeps it and sends one continuation after each turn that leaves it active. want is what
+ * the CLI's goal should be (the Controller makes it so); the figures are what the turns used.
+ */
+export const TaskGoal = Type.Object({ objective: Type.String({ minLength: 1, maxLength: SUB_GOAL_OBJECTIVE_LIMIT }), mechanism: Type.Union([Type.Literal('loop'), Type.Literal('native')]),
+  status: TaskGoalStatus, want: Type.Union([Type.Literal('active'), Type.Literal('paused')]),
+  iterations: Type.Integer({ minimum: 0 }), tokensUsed: Type.Integer({ minimum: 0 }), usdUsed: Type.Number({ minimum: 0 }),
+  tokenBudget: Type.Optional(Type.Integer({ minimum: 1 })), costCapUsd: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+  /** Why it stopped, or why the last turn did not meet it. */
+  lastReason: Type.Optional(Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT })),
+  /** Loop: goal turns in a row without a tool call, and in a row in which the session reported a blocker. */
+  quietTurns: Type.Integer({ minimum: 0 }), blockedTurns: Type.Integer({ minimum: 0 }),
+  /** Loop: what the session reported as blocking it during the turn that runs now. */
+  blockedNow: Type.Optional(Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT })),
+  /** The CLI could not take the goal (native). */
+  failed: Type.Optional(Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT })),
+  startedAt: Type.Number(), updatedAt: Type.Number() }, object);
+export type TaskGoal = Static<typeof TaskGoal>;
+/** What the owner and the page read of a goal. */
+export const TaskGoalView = Type.Object({ objective: TaskGoal.properties.objective, mechanism: TaskGoal.properties.mechanism, status: TaskGoalStatus,
+  iterations: TaskGoal.properties.iterations, tokensUsed: TaskGoal.properties.tokensUsed, tokenBudget: TaskGoal.properties.tokenBudget, costCapUsd: TaskGoal.properties.costCapUsd,
+  lastReason: TaskGoal.properties.lastReason, startedAt: Type.Number(), updatedAt: Type.Number() }, object);
+export type TaskGoalView = Static<typeof TaskGoalView>;
+export function goalView(goal: TaskGoal): TaskGoalView {
+  return { objective: goal.objective, mechanism: goal.mechanism, status: goal.status, iterations: goal.iterations, tokensUsed: goal.tokensUsed,
+    ...(goal.tokenBudget !== undefined ? { tokenBudget: goal.tokenBudget } : {}), ...(goal.costCapUsd !== undefined ? { costCapUsd: goal.costCapUsd } : {}),
+    ...(goal.lastReason ? { lastReason: goal.lastReason } : {}), startedAt: goal.startedAt, updatedAt: goal.updatedAt };
+}
+/** What a CLI that keeps its own goal reports at the end of a turn, which the Relay mirrors. */
+export const TaskGoalReport = Type.Object({ status: TaskGoalStatus, iterations: Type.Optional(Type.Integer({ minimum: 0 })), tokensUsed: Type.Optional(Type.Integer({ minimum: 0 })),
+  tokenBudget: Type.Optional(Type.Integer({ minimum: 1 })), lastReason: Type.Optional(Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT })) }, object);
+export type TaskGoalReport = Static<typeof TaskGoalReport>;
+
 /** The sub-session a Team carries. startedBy person: a `/side`, which stays beside its conversation and reaches no bot. */
 export const TeamTask = Type.Object({ title: Type.String({ minLength: 1, maxLength: SUB_SESSION_NAME_LIMIT, pattern: '\\S' }), brief: TaskBrief, state: TaskState,
   /** Its id, which board items name it by; the Relay writes it when it lists the Team. */
@@ -62,6 +112,10 @@ export const TeamTask = Type.Object({ title: Type.String({ minLength: 1, maxLeng
   waiting: Type.Optional(TaskWaiting), workspace: Type.Optional(TaskWorkspace),
   /** It started with the last `turns` turns of its main conversation. */
   forkedFrom: Type.Optional(Type.Object({ turns: Type.Integer({ minimum: 1, maximum: FORK_TURNS_LIMIT }) }, object)),
+  /** The goal its bot set on it, until it is cleared. */
+  goal: Type.Optional(TaskGoal),
+  /** Counts every change of the goal the CLI must follow; the Controller applies the latest once. */
+  goalRevision: Type.Optional(Type.Integer({ minimum: 1 })),
   /** The title of the latest piece of work sent to it, and when. */
   lastWork: Type.Optional(Type.Object({ title: Line, at: Type.Number() }, object)),
   /** What it reports it is doing now; it never wakes its bot. */
@@ -83,7 +137,7 @@ export type TaskOwner = Static<typeof TaskOwner>;
  */
 export const TaskView = Type.Object({ taskId: id, title: Type.String({ minLength: 1, maxLength: SUB_SESSION_NAME_LIMIT }), state: Type.Union([Type.Literal('queued'), TaskState]),
   lastWork: Type.Optional(Type.Object({ title: Line, at: Type.Number() }, object)), currentStep: Type.Optional(Line), result: Type.Optional(TaskResult), waiting: Type.Optional(TaskWaiting), workspace: Type.Optional(TaskWorkspace),
-  startedBy: Type.Optional(Type.Literal('person')),
+  startedBy: Type.Optional(Type.Literal('person')), goal: Type.Optional(TaskGoalView),
   forkedFrom: Type.Optional(Type.Object({ turns: Type.Integer({ minimum: 1, maximum: FORK_TURNS_LIMIT }) }, object)),
   worker: Type.Object({ hostId: id, providerId: id, nativeSessionId: Type.Optional(id), error: Type.Optional(Type.String({ maxLength: 2048 })) }, object),
   owner: Type.Object({ hostId: id, providerId: id, nativeSessionId: id }, object), createdAt: Type.Number(), updatedAt: Type.Number() }, object);
@@ -95,7 +149,7 @@ export function taskView(team: Team): TaskView {
   const state = item.state === 'working' && worker.creation !== 'ready' ? 'queued' : item.state;
   return { taskId: team.id, title: item.title, state, ...(item.lastWork ? { lastWork: { ...item.lastWork } } : {}), ...(item.currentStep ? { currentStep: item.currentStep } : {}),
     ...(item.result ? { result: structuredClone(item.result) } : {}), ...(item.waiting ? { waiting: { ...item.waiting } } : {}), ...(item.workspace ? { workspace: item.workspace } : {}),
-    ...(item.startedBy ? { startedBy: item.startedBy } : {}), ...(item.forkedFrom ? { forkedFrom: { ...item.forkedFrom } } : {}),
+    ...(item.startedBy ? { startedBy: item.startedBy } : {}), ...(item.goal ? { goal: goalView(item.goal) } : {}), ...(item.forkedFrom ? { forkedFrom: { ...item.forkedFrom } } : {}),
     worker: { hostId: worker.hostId, providerId: worker.providerId, ...(worker.nativeSessionId ? { nativeSessionId: worker.nativeSessionId } : {}), ...(worker.error ? { error: worker.error } : {}) },
     owner: { hostId: main.hostId, providerId: main.providerId, nativeSessionId: main.nativeSessionId ?? team.source.nativeSessionId }, createdAt: item.createdAt, updatedAt: item.updatedAt };
 }
@@ -118,15 +172,18 @@ export function taskSenderName(title: string | undefined): string {
  * done, failed and interrupted (the result of a piece of work), needs_you (the session waits on the person), told (the person wrote to
  * it) and cancelled (the person ended it).
  */
-export type TaskInputKind = 'brief' | 'message' | 'done' | 'failed' | 'interrupted' | 'cancelled' | 'needs_you' | 'told';
-const kindWords: Record<TaskInputKind, string> = { brief: 'brief', message: 'message', done: 'result', failed: 'failed', interrupted: 'interrupted', cancelled: 'ended',
+export type TaskInputKind = 'brief' | 'message' | 'goal' | 'done' | 'failed' | 'interrupted' | 'cancelled' | 'needs_you' | 'told';
+const kindWords: Record<TaskInputKind, string> = { brief: 'brief', message: 'message', goal: 'goal', done: 'result', failed: 'failed', interrupted: 'interrupted', cancelled: 'ended',
   needs_you: 'needs the person', told: 'the person wrote' };
 const DECIDE = 'Check what matters before relying on it, then decide: send it more related work (send_to_sub_session) or end it (stop_sub_session), and tell the person what it means for their request.';
+const GOAL_ADVICE = 'Work toward it with your own tools until it is met; then call update_goal with status complete and a reason that says what shows it. '
+  + `Call it with status blocked, and what blocks you, only when the same blocker stops you in at least ${SUB_GOAL_BLOCKED_TURNS} goal turns in a row: an earlier report is not taken, so try another way first. Report each piece of work with communicate_update as usual.`;
 export const TASK_GUIDANCE: Record<TaskInputKind, string> = {
   brief: 'Do the work with your own tools, where your instructions say. '
     + 'Read the conversation you were started from with read_main_session only when the brief is not enough. '
     + 'At the end of each piece of work call communicate_update with a final_summary: what you did, what you found and where, and what is left, leading with the result.',
   message: 'This is more work, or input about your work. Continue it with the context you have, and report it the same way.',
+  goal: `This is your goal, set by your bot. ${GOAL_ADVICE}`,
   done: `This is the sub-session's result. ${DECIDE}`,
   failed: `The sub-session could not finish. ${DECIDE}`,
   interrupted: `The sub-session's turn was interrupted before it finished. ${DECIDE}`,
@@ -139,12 +196,17 @@ export const TASK_BRIEF_GUIDANCE = TASK_GUIDANCE.brief;
 export const TASK_RESULT_GUIDANCE = TASK_GUIDANCE.done;
 
 /** The sub-session's first input: its work, and how to report it. */
-export function taskBriefText(input: { taskId: string; from: string; title: string; brief: string; tag?: string; context?: string }): string {
-  return [`[Sub-session ${input.taskId} · brief · from ${heading(input.from)}]`, `Task: ${heading(input.title)}`, ...(input.tag ? [input.tag] : []), ...(input.context ? [input.context.trimEnd()] : []), quoteFrames(input.brief), TASK_GUIDANCE.brief].join('\n');
+export function taskBriefText(input: { taskId: string; from: string; title: string; brief: string; tag?: string; context?: string; goal?: string }): string {
+  return [`[Sub-session ${input.taskId} · brief · from ${heading(input.from)}]`, `Task: ${heading(input.title)}`, ...(input.tag ? [input.tag] : []), ...(input.context ? [input.context.trimEnd()] : []), quoteFrames(input.brief),
+    ...(input.goal ? [`Goal, which you keep working toward until it is met: ${quoteFrames(input.goal)}`, GOAL_ADVICE] : []), TASK_GUIDANCE.brief].join('\n');
 }
 /** The owner's view of a result: the sub-session's summary, labelled with its name. */
 export function taskResultText(input: { taskId: string; outcome: TaskOutcome; title: string; summary: string; tag?: string }): string {
   return taskUpdateText({ taskId: input.taskId, kind: input.outcome === 'finished' ? 'done' : input.outcome, label: input.title, body: input.summary, ...(input.tag ? { tag: input.tag } : {}) });
+}
+/** What a goal turn is given: the objective, which turn it is, and why the last one did not meet it. */
+export function subGoalText(input: { objective: string; turn: number; reason?: string }): string {
+  return [`Goal turn ${input.turn}. Objective: ${quoteFrames(input.objective)}`, ...(input.reason ? [`Last turn: ${quoteFrames(input.reason)}`] : [])].join('\n');
 }
 /** Any other sub-session input. label: its name, or for a message, who sends it. */
 export function taskUpdateText(input: { taskId: string; kind: Exclude<TaskInputKind, 'brief'>; label: string; body: string; tag?: string }): string {

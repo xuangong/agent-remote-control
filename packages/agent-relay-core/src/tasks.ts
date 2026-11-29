@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { BOT_MESSAGE_LIMIT, itemTagText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
-  type TeamHostCall, type TeamMember, type TeamTask, type TaskOutcome, type TaskView } from '@orchardworks/agent-remote-protocol';
+import { BOT_MESSAGE_LIMIT, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
+  type TeamHostCall, type TeamMember, type TeamTask, type TaskGoalAsk, type TaskGoalReport, type TaskGoalView, type TaskOutcome, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import { pruneCoordination } from './coordination-retention.js';
 import type { TeamBrokerPorts } from './teams.js';
+import { keepsGoalNatively, newGoal, reportGoal, settleGoalTurn, type GoalTurn } from './sub-goal.js';
 
 /** What the Team broker lends sub-sessions. */
 export interface TaskBrokerPorts {
@@ -60,11 +61,16 @@ function resume(team: SavedTeam, item: TeamTask, now: number) {
   if (item.waiting?.reason === 'interaction') return;
   item.state = 'working'; delete item.waiting; touch(team, item, now);
 }
+/** The goal the CLI keeps changed, so the Controller must apply it again. */
+function bump(item: TeamTask) { item.goalRevision = (item.goalRevision ?? 0) + 1; }
+/** The words of a goal's outcome that its bot reads with the result. */
+const goalLine = (goal: NonNullable<TeamTask['goal']>) => `Goal ${goal.status.replace('_', ' ')}${goal.lastReason ? `: ${goal.lastReason}` : ''} (${goal.iterations} turn${goal.iterations === 1 ? '' : 's'}, ${goal.tokensUsed} tokens).`;
 /** Ends a sub-session; what was still on its way to it is withdrawn and its running turn is asked to stop. */
 function end(team: SavedTeam, item: TeamTask, by: NonNullable<TeamTask['endedBy']>, now: number) {
   const worker = team.members[0]!;
   for (const message of team.messages) if (message.to === worker.id && message.status === 'queued') message.status = 'canceled';
   worker.interrupt = now;
+  if (item.goal?.status === 'active') { item.goal.status = 'paused'; item.goal.want = 'paused'; item.goal.lastReason = 'The sub-session was stopped.'; item.goal.updatedAt = now; if (item.goal.mechanism === 'native') bump(item); }
   item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; touch(team, item, now);
 }
 
@@ -106,7 +112,7 @@ const sameKey = (resolve: TeamBrokerPorts['resolveSession'], hostId: string, pro
 
 export { quoteFrames } from '@orchardworks/agent-remote-protocol';
 /** The session's first input. */
-export const briefText = (team: Team, context?: string): string => { const item = task(team); return taskBriefText({ taskId: team.id, from: team.source.title, title: item.title, brief: item.brief, ...(context ? { context } : {}), ...tagOf(team, team.source.title) }); };
+export const briefText = (team: Team, context?: string): string => { const item = task(team); return taskBriefText({ taskId: team.id, from: team.source.title, title: item.title, brief: item.brief, ...(context ? { context } : {}), ...(item.goal ? { goal: item.goal.objective } : {}), ...tagOf(team, team.source.title) }); };
 /** The bot's view of a result. */
 export const resultText = (team: Team): string => {
   const item = task(team), result = item.result ?? fail('The sub-session has no result.');
@@ -127,6 +133,16 @@ export function ownerTasks(teams: SavedTeam[], resolve: TeamBrokerPorts['resolve
 }
 /** The live sub-sessions a bot started itself: the ones its limit counts, never a person's own `/side`. */
 export const botLive = (teams: SavedTeam[]) => teams.filter(team => team.task && live(team.task.state) && team.task.startedBy !== 'person');
+
+/** The loop's next input: one framed turn toward the goal, unless input is already on its way to the session. */
+function startGoalTurn(team: SavedTeam, item: TeamTask, now: number) {
+  const goal = item.goal!, worker = team.members[0]!;
+  if (inbound(team, worker.id)) return;
+  enqueue(team, owner(team), worker, ['sub-goal', team.id, goal.startedAt, goal.iterations, now], taskUpdateText({ taskId: team.id, kind: 'goal', label: item.title,
+    body: subGoalText({ objective: goal.objective, turn: goal.iterations + 1, ...(goal.lastReason ? { reason: goal.lastReason } : {}) }), ...tagOf(team, owner(team).name) }), now);
+  item.lastWork = { title: `Goal: ${goal.objective}`.slice(0, 120), at: now }; delete item.currentStep;
+  resume(team, item, now);
+}
 
 /** Sub-session creation, work, status and results, on top of the Team broker. */
 export class TaskGroups {
@@ -168,6 +184,7 @@ export class TaskGroups {
         source: { hostId, providerId: call.owner.providerId, nativeSessionId: call.owner.nativeSessionId, title: taskSenderName(call.owner.title) },
         task: { title: call.name, brief: call.prompt, ...(call.fork ? { forkedFrom: { turns: call.fork.turns } } : {}), ...(call.workspace && call.workspace !== 'same' ? { workspace: call.workspace } : {}),
           ...(call.item ? { item: call.item } : {}), ...(options.startedBy ? { startedBy: options.startedBy } : {}), state: 'working', lastWork: { title: call.name.slice(0, 120), at: now }, createdAt: now, updatedAt: now }, createdAt: now, updatedAt: now };
+      if (call.goal) { team.task!.goal = newGoal(call.goal, keepsGoalNatively(providerId) ? 'native' : 'loop', now); if (team.task!.goal.mechanism === 'native') bump(team.task!); }
       const brief = { id: digest(['sub-brief', team.id]), from: main.id, to: worker.id, text: briefText(team, call.fork?.context), status: 'queued' as const, createdAt: now };
       assertTeamQueueCapacity(team, brief);
       team.messages.push(brief);
@@ -234,14 +251,25 @@ export class TaskGroups {
    * The session's turn ended: how it ended and its final text. The result is the `final_summary` the session reported during the turn, or
    * the final text; its bot is told once, and the session is idle with its context kept. A turn the session ran for a person's own `/side` tells no bot.
    */
-  turnEnded(hostId: string, call: Worker & { outcome: TaskOutcome; text?: string }): Promise<{ taskId: string; state: TeamTask['state'] }> {
+  turnEnded(hostId: string, call: Worker & { outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt'] }): Promise<{ taskId: string; state: TeamTask['state'] }> {
     return this.workerChange(hostId, call, (team, self, item, now) => {
       item.result = { outcome: call.outcome, text: (item.reportedSummary ?? call.text ?? withoutResult(call.outcome)).slice(0, TASK_SUMMARY_LIMIT), at: now };
       delete item.reportedSummary;
       // An ended sub-session stays ended: the turn it was stopped in reports its end after the stop, and that revives nothing and tells no one.
       if (item.state === 'ended') { touch(team, item, now); return { taskId: team.id, state: item.state }; }
       delete item.currentStep;
+      const goal = item.goal, wanted = goal?.want;
+      const step = goal ? settleGoalTurn(goal, { outcome: call.outcome, ...(call.used?.tools !== undefined ? { tools: call.used.tools } : {}), tokens: call.used?.tokens ?? 0, usd: call.used?.usd ?? 0, ...(call.text ? { text: call.text } : {}),
+        ...(call.goal ? { native: call.goal } : {}), ...(call.halt ? { halt: call.halt } : {}) }, now) : undefined;
+      if (goal?.mechanism === 'native' && goal.want !== wanted) bump(item);
       if (item.state !== 'needs_input' || item.waiting?.reason !== 'interaction') { delete item.waiting; item.state = inbound(team, self.id) ? 'working' : 'idle'; }
+      // A goal that goes on is the sub-session's work, not a result: its bot hears when the goal ends.
+      if (goal && step?.continue) {
+        if (goal.mechanism === 'loop') startGoalTurn(team, item, now);
+        else { item.state = 'working'; touch(team, item, now); }
+        return { taskId: team.id, state: item.state };
+      }
+      if (goal && step?.ended) item.result.text = `${goalLine(goal)}\n${item.result.text}`.slice(0, TASK_SUMMARY_LIMIT);
       touch(team, item, now);
       enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now);
       return { taskId: team.id, state: item.state };
@@ -263,6 +291,54 @@ export class TaskGroups {
       if (item.state === 'idle') { item.state = 'working'; touch(team, item, now); }
       else resume(team, item, now);
       return { taskId: team.id, state: item.state };
+    });
+  }
+  /**
+   * A bot's goal on one of its sub-sessions. set starts it (a loop goal starts a turn with its first goal input; a native one is applied by the
+   * Controller), pause and resume hold and release it, clear removes it. The goal of an ended sub-session cannot change.
+   */
+  setGoal(hostId: string, call: { owner: { providerId: string; nativeSessionId: string }; teamId: string; op: 'set' | 'clear' | 'pause' | 'resume'; goal?: TaskGoalAsk }): Promise<{ taskId: string; goal?: TaskGoalView; message: string }> {
+    return this.ownerChange(hostId, call, (team, item, now) => {
+      if (!live(item.state)) fail('This sub-session has ended; start a new one for more work.');
+      const worker = team.members[0]!, native = keepsGoalNatively(worker.providerId);
+      if (call.op === 'set') {
+        if (!call.goal) fail('Give the goal an objective.');
+        item.goal = newGoal(call.goal, native ? 'native' : 'loop', now);
+        if (native) bump(item); else startGoalTurn(team, item, now);
+        touch(team, item, now);
+        return { taskId: team.id, goal: goalView(item.goal), message: native ? 'The goal is set; the agent works toward it by itself and reports when it ends.' : 'The goal is set; the sub-session works toward it turn after turn and reports when it ends.' };
+      }
+      const goal = item.goal ?? fail('This sub-session has no goal.');
+      if (call.op === 'clear') { delete item.goal; if (goal.mechanism === 'native') bump(item); touch(team, item, now); return { taskId: team.id, message: 'The goal is cleared.' }; }
+      if (call.op === 'pause') {
+        if (goal.status !== 'active') fail(`The goal is ${goal.status.replace('_', ' ')}, not active.`);
+        goal.status = 'paused'; goal.want = 'paused'; goal.updatedAt = now; if (goal.mechanism === 'native') bump(item); touch(team, item, now);
+        return { taskId: team.id, goal: goalView(goal), message: 'The goal is paused; its running turn finishes.' };
+      }
+      if (goal.status === 'active' || goal.status === 'complete') fail(`The goal is ${goal.status}; there is nothing to resume.`);
+      goal.status = 'active'; goal.want = 'active'; goal.quietTurns = 0; goal.blockedTurns = 0; delete goal.blockedNow; delete goal.failed; goal.updatedAt = now;
+      if (goal.mechanism === 'native') bump(item); else startGoalTurn(team, item, now);
+      touch(team, item, now);
+      return { taskId: team.id, goal: goalView(goal), message: 'The goal is resumed.' };
+    });
+  }
+  /** The sub-session says its goal is met or blocked (update_goal): the loop counts it when the turn ends. */
+  reportGoal(hostId: string, call: Worker & { status: 'complete' | 'blocked'; reason: string }): Promise<{ message: string }> {
+    return this.workerChange(hostId, call, (team, _self, item, now) => {
+      const goal = item.goal ?? fail('This sub-session has no goal.');
+      const message = reportGoal(goal, call.status, call.reason, now);
+      touch(team, item, now);
+      return { message };
+    });
+  }
+  /** The Controller could not make the CLI's own goal what the Relay asked: the goal ends as blocked, unless a newer ask replaced it. */
+  goalFailed(hostId: string, call: Worker & { revision: number; reason: string }): Promise<void> {
+    return this.workerChange(hostId, call, (team, _self, item, now) => {
+      const goal = item.goal;
+      if (!goal || goal.mechanism !== 'native' || item.goalRevision !== call.revision || goal.status === 'blocked') return;
+      goal.status = 'blocked'; goal.lastReason = call.reason.slice(0, 1024); goal.failed = goal.lastReason; goal.updatedAt = now;
+      touch(team, item, now);
+      enqueue(team, team.members[0]!, owner(team), ['sub-goal-failed', team.id, call.revision], taskUpdateText({ taskId: team.id, kind: 'failed', label: item.title, body: goalLine(goal) }), now);
     });
   }
   private ownerChange<T>(hostId: string, call: { owner: { providerId: string; nativeSessionId: string }; teamId: string }, update: (team: SavedTeam, item: TeamTask, now: number) => T): Promise<T> {

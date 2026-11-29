@@ -140,3 +140,30 @@ describe('the /goal command of a Codex session', () => {
     } finally { await session.dispose(); }
   });
 });
+
+describe('a goal a program sets on a Codex thread', () => {
+  it('is Codex\'s own goal with an automatic origin, with a token budget, paused, resumed and cleared', async () => {
+    const { session, sent, goals, settle } = await open();
+    try {
+      await session.setGoal!({ kind: 'set', objective: 'every test passes', tokenBudget: 50_000 });
+      await session.setGoal!({ kind: 'pause' });
+      await session.setGoal!({ kind: 'resume' });
+      expect(goals.at(-1)).toMatchObject({ objective: 'every test passes', status: 'active' });
+      await session.setGoal!({ kind: 'clear' });
+      await settle();
+      expect(sent('thread/goal/set')).toEqual([{ threadId: THREAD, origin: 'automatic', objective: 'every test passes', tokenBudget: 50_000 },
+        { threadId: THREAD, origin: 'automatic', status: 'paused' }, { threadId: THREAD, origin: 'automatic', status: 'active' }]);
+      expect(sent('thread/goal/clear')).toEqual([{ threadId: THREAD, origin: 'automatic' }]);
+      expect(goals.at(-1)).toBeUndefined();
+    } finally { await session.dispose(); }
+  });
+
+  it('passes on what Codex refuses, and refuses an objective over the limit before any request', async () => {
+    const { session, sent } = await open();
+    try {
+      await expect(session.setGoal!({ kind: 'set', objective: 'refuse' })).rejects.toThrow('goals are disabled');
+      await expect(session.setGoal!({ kind: 'set', objective: 'x'.repeat(4097) })).rejects.toThrow('at most 4096');
+      expect(sent('thread/goal/set')).toHaveLength(1);
+    } finally { await session.dispose(); }
+  });
+});

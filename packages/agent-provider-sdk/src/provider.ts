@@ -280,6 +280,8 @@ export interface AgentSession {
   setSessionSetting?(id: string, value: string): Promise<void | { status: 'pending' | 'deferred' }>;
   listCommands?(): Promise<import('./commands.js').AgentCommand[]>;
   executeCommand?(id: string, args: string): Promise<import('./commands.js').AgentCommandResult>;
+  /** Sets, pauses, resumes or clears the CLI's own goal on behalf of a program (a bot), not the person; present only where the CLI keeps such a goal. */
+  setGoal?(request: import('./observation.js').AgentGoalRequest): Promise<void>;
   readResource?(locator: string): Promise<AgentResourceReadResult>;
   /** Current native execution facts, consistent with live runtime_updated observations.
    * Request a fresh native settings read when supported; unsupported fields retain their last confirmation. */

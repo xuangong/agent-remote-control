@@ -9,11 +9,12 @@ import { BotInboxes } from './inboxes.js';
 import { BotCalls } from './bot-calls.js';
 import { BotAsks } from './bot-asks.js';
 import { BotRoutines } from './routines.js';
+import type { GoalTurn } from './sub-goal.js';
 import { Unattended, memoryUnattended, type UnattendedStore } from './unattended.js';
 import { Library, memoryLibrary, type LibraryStore } from './account-library.js';
 import { BotPages } from './bot-pages.js';
 import { BotBoard } from './bot-board.js';
-import { BotChains, editChainId, memoryChains, type ChainStore } from './chains.js';
+import { BotChains, editChainId, goalChainId, memoryChains, type ChainStore } from './chains.js';
 import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './chain-scope.js';
 import { actOnBot, stopInTeams } from './audit.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, type TaskPorts } from './tasks.js';
@@ -255,6 +256,23 @@ export class TeamBroker {
     try { return await inChain(scope, run); }
     finally { await this.chains.record(scope, { cause: found.cause, bot }).catch(() => undefined); }
   }
+  /**
+   * What a turn of a sub-session that works toward a goal cost: unattended work of the bot that set the goal, counted in the goal's chain and the
+   * account's ledger. It also says whether unattended work must stop now (the account's budget, a pause, the provider's usage window).
+   */
+  private async goalTurn(hostId: string, call: Extract<TeamHostCall, { action: 'sub_turn_end' }>): Promise<{ used: { tools?: number; tokens: number; usd: number }; halt?: GoalTurn['halt'] } | undefined> {
+    const team = this.ports.read().find(item => item.id === call.teamId), goal = team?.task?.goal;
+    if (!team?.task || !goal || team.task.state === 'ended' || !this.bots) return undefined;
+    const seat = team.members[1]!, worker = team.members[0]!;
+    const bot = this.bots.callerKey(hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' });
+    const estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings());
+    await this.chains.record(chainScope(goalChainId(team.id, goal.startedAt)), { cause: 'goal', bot }, { tokens: estimate.tokens || call.tokens || 0, estimatedUsd: estimate.usd }).catch(() => undefined);
+    await this.unattended.record(bot, estimate, call.usage?.model).catch(() => undefined);
+    const session = this.botSession(bot), day = this.unattended.view().day;
+    if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
+    const halted = this.unattended.halt(bot, `${worker.hostId}/${worker.providerId}`, this.ports.now());
+    return { used: { ...(call.tools !== undefined ? { tools: call.tools } : {}), tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd }, ...(halted ? { halt: { status: halted.status, reason: halted.reason } } : {}) };
+  }
   async hostCall(hostId: string, call: TeamHostCall, assertCurrent: () => void = () => {}): Promise<unknown> {
     assertCurrent();
     // A Controller that does not run tasks never sees them.
@@ -276,9 +294,12 @@ export class TeamBroker {
     if (call.action === 'get_sub_session_status') return (this.bots ?? fail(unavailableAssistants)).subStatus(hostId, call);
     if (call.action === 'stop_sub_session') return (this.bots ?? fail(unavailableAssistants)).stopSub(hostId, call);
     if (call.action === 'sub_update') return (this.bots ?? fail(unavailableAssistants)).subUpdate(hostId, call);
+    if (call.action === 'sub_session_goal') return this.chained(hostId, call.owner, call.cause, () => (this.bots ?? fail(unavailableAssistants)).setSubGoal(hostId, call));
+    if (call.action === 'sub_goal_update') return (this.bots ?? fail(unavailableAssistants)).subGoalUpdate(hostId, call);
+    if (call.action === 'sub_goal_failed') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).goalFailed(hostId, call); }
     if (call.action === 'sub_turn_end') {
       assertCurrent();
-      const result = await (this.bots ?? fail(unavailableAssistants)).subTurnEnd(hostId, call);
+      const result = await (this.bots ?? fail(unavailableAssistants)).subTurnEnd(hostId, call, await this.goalTurn(hostId, call));
       // A routine's run in a sub-session of its own ends with the sub-session's turn; its team is named by the run's chain.
       const team = this.ports.read().find(item => item.id === call.teamId);
       if (team?.operationId.startsWith('routine:')) {

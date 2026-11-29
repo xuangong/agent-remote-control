@@ -50,6 +50,7 @@ export const timeline = {
   'timeline.sub.interrupted': 'Sub-session was interrupted',
   'timeline.sub.cancelled': 'Sub-session ended',
   'timeline.sub.message': 'More work from {from}',
+  'timeline.sub.goal': 'Goal: keep working toward it',
   'timeline.sub.needsYou': 'A sub-session needs you',
   'timeline.sub.told': 'You wrote to a sub-session',
   'timeline.sub.open': 'Open',

@@ -4,12 +4,14 @@
  * Relay finds the turn's chain, and the turn's usage is counted in that chain when the turn ends.
  */
 import { createHash } from 'node:crypto';
-import { CHAIN_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
+import { CHAIN_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TaskGoalReport, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
 import type { AgentSession, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { accountUsage, type SessionUsage, type UsageParts } from '../session-usage.js';
 
 /** An ended turn: what started it, how it ended (finished unless it failed or was canceled), what it cost, and the last text the session wrote in it. */
-export interface TurnReport { cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted' }
+export interface TurnReport { cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted';
+  /** Tool calls the turn made. */ tools?: number;
+  /** Where the CLI's own goal stands at the end of the turn, when it keeps one. */ goal?: TaskGoalReport }
 
 /** The cause of each session's latest input, by native session. */
 export class TurnCauses {

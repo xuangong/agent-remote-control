@@ -7,7 +7,8 @@ import { isRecord, readString } from './native.js';
  */
 export const CODEX_GOAL_COMMAND = 'goal';
 export const GOAL_INPUT_HINT = 'Objective, or pause, resume, clear';
-const MAX_OBJECTIVE = 4096;
+export const MAX_GOAL_OBJECTIVE = 4096;
+const MAX_OBJECTIVE = MAX_GOAL_OBJECTIVE;
 
 const STATUSES: Record<string, AgentSessionGoal['status']> = {
   active: 'active', paused: 'paused', blocked: 'blocked', usageLimited: 'usage_limited', budgetLimited: 'budget_limited', complete: 'complete',

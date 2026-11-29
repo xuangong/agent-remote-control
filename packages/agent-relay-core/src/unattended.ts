@@ -97,18 +97,25 @@ export class Unattended {
     return out;
   }
   /**
-   * Why an unattended start of a routine must not happen now, or undefined. In order: the account's pause, the bot's pause, the person's
-   * long absence, the provider's usage window, the cost caps (account, then bot), the runs a day.
+   * What stops unattended work of a bot on a provider now, or undefined. In order: the account's pause, the bot's pause, the person's
+   * long absence, the provider's usage window, the cost caps (account, then bot). `status` says whether a usage window or a budget did it.
    */
-  refuse(bot: string, provider: string, routine: Routine, now: number): string | undefined {
+  halt(bot: string, provider: string, now: number): { status: 'budget_limited' | 'usage_limited'; reason: string; code: string } | undefined {
     const state = this.store.read(), settings = state.settings;
-    if (settings.paused) return 'paused';
-    if (settings.bots?.[bot]?.paused) return 'bot paused';
+    if (settings.paused) return { status: 'budget_limited', reason: 'The person paused unattended work.', code: 'paused' };
+    if (settings.bots?.[bot]?.paused) return { status: 'budget_limited', reason: 'The person paused unattended work of this bot.', code: 'bot paused' };
     const absence = settings.absenceDays ?? DEFAULT_ABSENCE_DAYS;
-    if (absence > 0 && settings.activeAt !== undefined && now - settings.activeAt > absence * DAY_MS) return 'absence';
-    if (this.limited(provider, now)) return 'provider limit';
+    if (absence > 0 && settings.activeAt !== undefined && now - settings.activeAt > absence * DAY_MS) return { status: 'budget_limited', reason: 'The person has been away for a long time.', code: 'absence' };
+    if (this.limited(provider, now)) return { status: 'usage_limited', reason: 'The provider\'s usage window is used.', code: 'provider limit' };
     const tripped = this.tripped(state);
-    if (tripped.some(item => item.scope === 'account') || tripped.some(item => item.scope === bot)) return 'budget';
+    if (tripped.some(item => item.scope === 'account') || tripped.some(item => item.scope === bot)) return { status: 'budget_limited', reason: 'The account\'s unattended budget is used.', code: 'budget' };
+    return undefined;
+  }
+  /** Why an unattended start of a routine must not happen now, or undefined: what stops unattended work, then the runs a day. */
+  refuse(bot: string, provider: string, _routine: Routine, now: number): string | undefined {
+    const halted = this.halt(bot, provider, now);
+    if (halted) return halted.code;
+    const state = this.store.read(), settings = state.settings;
     const day = this.day(now), bound = settings.budget?.runsPerDay ?? RUNS_PER_DAY_BOUND;
     if (this.totals(state, day).day.runs >= bound) return 'daily limit';
     const own = settings.bots?.[bot]?.budget?.runsPerDay;

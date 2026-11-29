@@ -7,7 +7,7 @@ import { ChainId, StandingApproval, TurnCause } from './chains.js';
 import { Routine, ROUTINES_PER_BOT, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
 import { TurnUsage } from './unattended.js';
-import { TaskBrief, ASK_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, WORK_LOG_ANSWER_LIMIT, TaskOwner, TaskWorkspace, AssistantMessageId, ASSISTANT_MESSAGE_LIMIT, ROOM_MINUTES_LIMIT, ROOM_TRANSCRIPT_LIMIT, ROOM_TURN_LIMIT, TaskOutcome, TaskTitle, TeamTask, SubSessionFork, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, isTeamTask } from './task.js';
+import { TaskBrief, ASK_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, WORK_LOG_ANSWER_LIMIT, TaskOwner, TaskWorkspace, AssistantMessageId, ASSISTANT_MESSAGE_LIMIT, ROOM_MINUTES_LIMIT, ROOM_TRANSCRIPT_LIMIT, ROOM_TURN_LIMIT, TaskOutcome, TaskGoalAsk, TaskGoalReport, SUB_GOAL_REASON_LIMIT, TaskTitle, TeamTask, SubSessionFork, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, isTeamTask } from './task.js';
 const object = { additionalProperties: false } as const;
 const id = Type.String({ minLength: 1, maxLength: 256 });
 const short = Type.String({ maxLength: 2048 });
@@ -170,6 +170,8 @@ export const TeamHostCall = Type.Union([
     trackedTaskKeys: Type.Optional(Type.Array(BoardItem.properties.key, { maxItems: 10, uniqueItems: true })), cause: Type.Optional(TurnCause),
     /** The last turns of the caller's main conversation, which the Controller read: the sub-session's first input quotes them. */
     fork: Type.Optional(SubSessionFork),
+    /** A goal it works toward from its first turn until it is met. */
+    goal: Type.Optional(TaskGoalAsk),
     /** Where it works: a Host the caller read from `list_hosts` (default: the caller's own), and in it one existing folder, or a new folder created under a workspace of that Host. */
     host: Type.Optional(id), cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
     newFolder: Type.Optional(Type.Object({ name: Type.String({ minLength: 1, maxLength: 255 }), under: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })) }, object)) }, object),
@@ -179,6 +181,13 @@ export const TeamHostCall = Type.Union([
     trackedTaskKeys: Type.Optional(Type.Array(BoardItem.properties.key, { maxItems: 10, uniqueItems: true })), cause: Type.Optional(TurnCause) }, object),
   Type.Object({ action: Type.Literal('get_sub_session_status'), owner: BotCaller, subSessionIds: Type.Optional(Type.Array(id, { maxItems: 20 })) }, object),
   Type.Object({ action: Type.Literal('stop_sub_session'), owner: BotCaller, subSessionId: id }, object),
+  // A bot's goal on one of its own sub-sessions, called as its main session: set (with its limits), clear, pause or resume.
+  Type.Object({ action: Type.Literal('sub_session_goal'), owner: BotCaller, subSessionId: id, op: enumOf('set', 'clear', 'pause', 'resume'), operationId: Type.Optional(id),
+    goal: Type.Optional(TaskGoalAsk), cause: Type.Optional(TurnCause) }, object),
+  // A sub-session's own report on its goal (update_goal): met, or blocked.
+  Type.Object({ action: Type.Literal('sub_goal_update'), owner: BotCaller, status: enumOf('complete', 'blocked'), reason: Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT }) }, object),
+  // The Host could not make the CLI's own goal what the Relay asked (revision names the ask).
+  Type.Object({ action: Type.Literal('sub_goal_failed'), teamId: id, memberId: id, revision: Type.Integer({ minimum: 1 }), reason: Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT }) }, object),
   // Where one of the caller's own sub-sessions is, so its Host reads a page of its conversation (read_sub_session); bots are read with bot_session.
   Type.Object({ action: Type.Literal('read_sub_session'), owner: BotCaller, subSessionId: Type.String({ minLength: 1, maxLength: 300 }) }, object),
   // A sub-session's own report (communicate_update): what it is doing now, and the result of the piece of work it finished.
@@ -187,7 +196,9 @@ export const TeamHostCall = Type.Union([
   // A sub-session's turn ended: its Host sends the outcome and the final text, never the model.
   Type.Object({ action: Type.Literal('sub_turn_end'), teamId: id, memberId: id, outcome: TaskOutcome, text: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })),
     /** What the turn used, which a routine's run in this sub-session is priced by. */
-    tokens: Type.Optional(Type.Integer({ minimum: 0 })), usage: Type.Optional(TurnUsage) }, object),
+    tokens: Type.Optional(Type.Integer({ minimum: 0 })), usage: Type.Optional(TurnUsage),
+    /** How many tool calls the turn made (a goal that makes none is not moving), and, where the CLI keeps its own goal, where that goal stands now. */
+    tools: Type.Optional(Type.Integer({ minimum: 0 })), goal: Type.Optional(TaskGoalReport) }, object),
   // The person wrote to a sub-session directly: its Host says so.
   Type.Object({ action: Type.Literal('sub_told'), teamId: id, memberId: id, operationId: id, text: Type.String({ minLength: 1, maxLength: TASK_TOLD_LIMIT }) }, object),
   // Every bot's own calls, made as its main session (bots design 5.1). A bot creates standing bots: its recruits.

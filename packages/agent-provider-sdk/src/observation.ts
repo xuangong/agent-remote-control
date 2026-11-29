@@ -107,6 +107,14 @@ export interface AgentSessionGoal {
   actions?: Array<{ kind: 'clear' | 'pause' | 'resume'; commandId: string; args: string }>;
 }
 
+/**
+ * What a bot's goal tool asks of a session's own goal: the native goal of a CLI that keeps one a program may set (Codex's `thread/goal/set`
+ * with an automatic origin, never the person's). A CLI that keeps none leaves the goal to the Relay's loop.
+ */
+export type AgentGoalRequest =
+  | { kind: 'set'; objective: string; tokenBudget?: number }
+  | { kind: 'pause' } | { kind: 'resume' } | { kind: 'clear' };
+
 /** Current native execution facts. Pending interaction presentation is projected separately. */
 export interface AgentRuntimeInfo {
   providerId: string;

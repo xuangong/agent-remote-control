@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { TurnCauses, type ChainApprovals, type PersonInput, type TurnReport } from './session-core/chain-turns.js';
-import type { AgentSessionTool, AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
+import type { AgentSessionGoal, AgentSessionTool, AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
 import type { AgentInteractionResponse, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
 import { lastTurns } from './turn-reading.js';
-import { accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { botInstructions } from './bot-instructions.js';
 import type { LibrarySkill } from './skill-library.js';
 
@@ -37,6 +37,8 @@ export interface BotToolsPorts {
   head?(ref: NativeSessionRef): Promise<string>;
   /** The provider keeps a session it starts from writing its working directory. */
   readOnly?(providerId: string): boolean;
+  /** The goal a session on this Host works toward (its `runtimeInfo.goal`), which a bot reads for the bots it lists. */
+  goal?(ref: NativeSessionRef): Promise<AgentSessionGoal | undefined>;
   /** A bounded page of a session's recent conversation on this Host. */
   read?(ref: NativeSessionRef, before?: { epoch: string; seq: number }): Promise<unknown>;
   /** The last `turns` turns of a session's conversation, quoted for a sub-session forked from it; throws, saying why, where the provider cannot. */
@@ -96,6 +98,17 @@ export class BotTools {
   /** What started each session's latest turn, which a bot's calls carry (bots design 7). */
   readonly causes = new TurnCauses();
   constructor(private readonly ports: BotToolsPorts) {}
+  /** The bots the Relay listed, each with the goal its main session works toward when this Host has that session; the session's id is no business of the bot. */
+  private async withGoals(listed: unknown): Promise<unknown> {
+    if (!listed || typeof listed !== 'object' || !Array.isArray((listed as { bots?: unknown }).bots)) return listed;
+    const bots = await Promise.all((listed as { bots: Array<Record<string, unknown>> }).bots.map(async ({ session, ...bot }) => {
+      const ref = session && typeof session === 'object' ? session as { providerId?: unknown; nativeSessionId?: unknown } : undefined;
+      const goal = ref && typeof ref.providerId === 'string' && typeof ref.nativeSessionId === 'string' && this.ports.goal
+        ? await this.ports.goal({ controllerId: '', providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }).catch(() => undefined) : undefined;
+      return { ...bot, ...(goal ? { goal: goalForBot(goal) } : {}) };
+    }));
+    return { ...(listed as object), bots };
+  }
   /**
    * A bot's turn ended: its Relay counts the turn and its usage in the turn's chain. When one message from another bot started the
    * turn and the bot's provider takes no tools, the turn's final text goes back to that message's sender as the reply (bots design 3.3):
@@ -108,7 +121,7 @@ export class BotTools {
     if (seat) void (async () => {
       // A worktree sub-session's changes reach its bot as a patch with its result.
       const patch = await this.ports.patch?.(ref).catch(() => undefined), text = turn.finalText ? cutFinal(turn.finalText) : undefined;
-      await this.ports.request({ action: 'sub_turn_end', ...seat, outcome: turn.outcome ?? 'finished', tokens: turn.tokens, ...(turn.usage ? { usage: turn.usage } : {}), ...(text || patch ? { text: [text, patch].filter(Boolean).join('\n\n').slice(0, TASK_SUMMARY_LIMIT) } : {}) });
+      await this.ports.request({ action: 'sub_turn_end', ...seat, outcome: turn.outcome ?? 'finished', tokens: turn.tokens, ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.tools !== undefined ? { tools: turn.tools } : {}), ...(turn.goal ? { goal: turn.goal } : {}), ...(text || patch ? { text: [text, patch].filter(Boolean).join('\n\n').slice(0, TASK_SUMMARY_LIMIT) } : {}) });
     })().catch(() => undefined);
     // Only a finished turn counts in a chain and answers anyone.
     if (turn.outcome !== undefined && turn.outcome !== 'finished') return;
@@ -251,12 +264,12 @@ export class BotTools {
         async args => taskRequest({ action: 'create_bot', owner: await ownerWithTitle(), operationId: args.operationId ?? randomUUID(), name: args.name, mission: args.mission, ...cause(), ...(args.message ? { message: args.message } : {}),
           ...(args.item !== undefined ? { item: args.item } : {}), ...(args.provider ? { provider: args.provider } : {}), ...(args.model ? { model: args.model } : {}),
           ...(args.host ? { host: args.host } : {}), ...(args.cwd ? { cwd: args.cwd } : {}), ...(args.new_folder ? { newFolder: args.new_folder } : {}) })),
-      tool('create_sub_session', 'Start a sub-session: a working session of your own that you direct and the person can open, talk to and stop; it is not a bot. Use it for work you hand off, that is long or context-heavy, that you will give more of later, or that the person or other bots must see; your own in-turn subagents are fine for a quick lookup inside a turn. It runs in parallel in a session of its own while you keep talking with the person, keeps its context between pieces of work, and reports each piece back to you as input labelled [Sub-session … · result]. prompt is its first work and must stand alone: it sees only the prompt and reads your conversation only if you say so. tracked_task_keys names the items of your board it takes up: each records it as owner, and it writes their status, links and result. workspace: same (default) works in your working directory alongside you; read_only investigates it without changing it; worktree works in its own git worktree at your current commit and returns its changes as a patch. provider and model choose another agent or model. fork_from main starts it from your own conversation: it is given the last fork_turns turns of it (required with fork_from, at most 20; messages only, long ones shortened), so prompt can build on what was said; it is refused, and nothing starts, where the agent cannot carry its conversation. To run it on another Host, read list_hosts and pass host with cwd or new_folder. Send it more related work with send_to_sub_session instead of starting another; end it with stop_sub_session when you will not use it again (at most eight live). Reuse operationId to retry.',
+      tool('create_sub_session', 'Start a sub-session: a working session of your own that you direct and the person can open, talk to and stop; it is not a bot. Use it for work you hand off, that is long or context-heavy, that you will give more of later, or that the person or other bots must see; your own in-turn subagents are fine for a quick lookup inside a turn. It runs in parallel in a session of its own while you keep talking with the person, keeps its context between pieces of work, and reports each piece back to you as input labelled [Sub-session … · result]. prompt is its first work and must stand alone: it sees only the prompt and reads your conversation only if you say so. tracked_task_keys names the items of your board it takes up: each records it as owner, and it writes their status, links and result. workspace: same (default) works in your working directory alongside you; read_only investigates it without changing it; worktree works in its own git worktree at your current commit and returns its changes as a patch. provider and model choose another agent or model. fork_from main starts it from your own conversation: it is given the last fork_turns turns of it (required with fork_from, at most 20; messages only, long ones shortened), so prompt can build on what was said; it is refused, and nothing starts, where the agent cannot carry its conversation. To run it on another Host, read list_hosts and pass host with cwd or new_folder. Send it more related work with send_to_sub_session instead of starting another; end it with stop_sub_session when you will not use it again (at most eight live). goal gives it a goal from its first turn (see set_sub_session_goal). Reuse operationId to retry.',
         object({ name: { type: 'string', minLength: 1, maxLength: SUB_SESSION_NAME_LIMIT }, prompt: { type: 'string', minLength: 1, maxLength: TASK_BRIEF_LIMIT }, tracked_task_keys: { type: 'array', maxItems: 10, items: { type: 'integer', minimum: 1 } },
           workspace: { type: 'string', enum: ['same', 'read_only', 'worktree'] }, provider: id, model: { type: 'string', minLength: 1, maxLength: 256 }, operationId: id,
           host: { type: 'string', minLength: 1, maxLength: 256, description: 'A Host id from list_hosts; then give cwd or new_folder. Default: your own Host.' },
           cwd: { type: 'string', minLength: 1, maxLength: 4096, description: 'An existing folder of that Host to work in.' },
-          fork_from: { type: 'string', enum: ['main'], description: 'main: start from your own conversation. Needs fork_turns.' },
+          goal: GOAL_ASK, fork_from: { type: 'string', enum: ['main'], description: 'main: start from your own conversation. Needs fork_turns.' },
           fork_turns: { type: 'integer', minimum: 1, maximum: FORK_TURNS_LIMIT, description: 'How many of your most recent turns it is given. Needs fork_from.' },
           new_folder: object({ name: { type: 'string', minLength: 1, maxLength: 255 }, under: { type: 'string', minLength: 1, maxLength: 4096 } }, ['name']) }, ['name', 'prompt']),
         async args => {
@@ -271,6 +284,7 @@ export class BotTools {
             operationId: args.operationId ?? randomUUID(), name: args.name, prompt: args.prompt, ...cause(), ...(args.tracked_task_keys ? { trackedTaskKeys: args.tracked_task_keys } : {}),
             ...(workspace && workspace !== 'same' ? { workspace } : {}), ...(commit ? { commit } : {}), ...(args.provider ? { provider: args.provider } : {}), ...(args.model ? { model: args.model } : {}),
             ...(fork ? { fork: { turns: fork.turns, context: fork.context, ...(fork.shortened ? { shortened: true as const } : {}) } } : {}),
+            ...(args.goal ? { goal: goalAsk(args.goal) } : {}),
             ...(args.host ? { host: args.host } : {}), ...(args.cwd ? { cwd: args.cwd } : {}), ...(args.new_folder ? { newFolder: args.new_folder } : {}) });
         }),
       tool('send_to_sub_session', 'Give one of your sub-sessions more work, by its id or name: it keeps what it learned, so send related later work to the same one. message is the work; title is one line naming this piece of work, shown as its last work. It arrives between its turns; delivery interrupt stops its running turn first, to redirect it. tracked_task_keys names the items of your board this work takes up. The result says delivered, held (its session is not ready yet), duplicate (this operationId was already sent) or unreachable (it has ended). Reuse operationId to retry.',
@@ -292,6 +306,14 @@ export class BotTools {
         }),
       tool('stop_sub_session', 'End one of your sub-sessions, by its id or name, when you will not give it more work: its running turn stops and it is released for good; its conversation stays readable with read_bot.',
         object({ sub_session_id: { type: 'string', minLength: 1, maxLength: 300 } }, ['sub_session_id']), args => taskRequest({ action: 'stop_sub_session', owner: caller(), subSessionId: args.sub_session_id })),
+      tool('set_sub_session_goal', 'Give one of your own sub-sessions a goal, by its id or name: work that should keep going until a condition holds (all tests pass, the migration is verified, the report covers every module), not a task with an obvious end. Only on your own sub-sessions, and only you, from your main session: a sub-session sets none. objective says what must be true, checkably, at most 4000 characters. The sub-session then works turn after turn without you: it reports the goal met (complete) or blocked (the same blocker in three goal turns in a row), and you hear back once, when the goal ends; it stops by itself when the goal\'s own token_budget or cost_cap_usd is used, when your unattended budget or the provider\'s usage window stops unattended work, after three goal turns in a row with no tool use, or when you clear it. get_sub_session_status shows where it stands. A goal that is already set is replaced.',
+        object({ sub_session_id: { type: 'string', minLength: 1, maxLength: 300 }, objective: { type: 'string', minLength: 1, maxLength: SUB_GOAL_OBJECTIVE_LIMIT }, token_budget: { type: 'integer', minimum: 1 }, cost_cap_usd: { type: 'number', exclusiveMinimum: 0 }, operationId: id }, ['sub_session_id', 'objective']),
+        args => taskRequest({ action: 'sub_session_goal', owner: caller(), subSessionId: args.sub_session_id, op: 'set', goal: goalAsk(args), ...cause() })),
+      tool('clear_sub_session_goal', 'Remove the goal of one of your sub-sessions, by its id or name: it keeps its conversation and gets no more goal turns.',
+        object({ sub_session_id: { type: 'string', minLength: 1, maxLength: 300 } }, ['sub_session_id']), args => taskRequest({ action: 'sub_session_goal', owner: caller(), subSessionId: args.sub_session_id, op: 'clear', ...cause() })),
+      tool('pause_sub_session_goal', 'Pause the goal of one of your sub-sessions (its running turn finishes), or with paused false resume it, including after it stopped for a limit.',
+        object({ sub_session_id: { type: 'string', minLength: 1, maxLength: 300 }, paused: { type: 'boolean' } }, ['sub_session_id']),
+        args => taskRequest({ action: 'sub_session_goal', owner: caller(), subSessionId: args.sub_session_id, op: (args.paused as unknown) === false ? 'resume' : 'pause', ...cause() })),
       tool('message', 'Send a message to another bot, in your own words and at most 300 characters: one of your staff, your chief (to: "chief"), any bot from list_bots by name or id, or a room you are in when it is your turn there (to: the room\'s name or id; pass: true when you have nothing to add; status done with the room\'s result when it has reached it). When you write to your chief, status says what it is: progress, done or failed (your result, once), or needs_input (you wait for its answer; then end your turn). A message that only acknowledges (received, thanks, noted) is better not sent; if you must, send it with status ack: it waits for the receiver\'s next input and starts no turn. The details stay where they are: the receiver reads them with read_bot when it needs them. Answer a message another bot sent you with reply_to set to its id. It arrives between the receiver\'s turns. The result says what became of it: outcome delivered (queued for a receiver that is ready), held (it waits until the receiver\'s computer or session is ready), duplicate (this operationId was already sent; nothing new was queued), forbidden (you may not send now, for example the person stopped this work; reason says why) or unreachable (no bot answers to that name or it has retired). attachments carries files of this computer (up to 3, 8 MiB each: a patch, a log, a git bundle) that the receiver downloads and checks; they never replace the 300 characters of your own words. item: the item of your board the message is about; the receiver\'s input names it, and the item keeps its assignee (assign an item with update_board or create_bot); when you report to your chief with a status, the item of its board you report on (omit it when you hold only one): the report becomes that item\'s latest report; to any message to your chief you may name an item it assigned you, which only tags the exchange. Reuse operationId to retry.',
         object({ to: { type: 'string', minLength: 1, maxLength: 300 }, text: { type: 'string', minLength: 1, maxLength: BOT_MESSAGE_LIMIT, description: `Your own words, at most ${BOT_MESSAGE_LIMIT} characters; longer is refused. Put details where the receiver reads them with read_bot or in an attachment.` }, status: { type: 'string', enum: ['progress', 'done', 'failed', 'needs_input', 'ack'] },
           reply_to: { type: 'string', pattern: '^m[0-9a-f]{12}$' }, pass: { type: 'boolean' }, item: { type: 'integer', minimum: 1 }, operationId: id,
@@ -305,8 +327,8 @@ export class BotTools {
         }),
       tool('download_attachment', 'Download a file a message listed under Attachments, by its id (a_ and 32 hexadecimal digits). The file is saved on this computer and its size and sha256 are checked; the result gives its path. A downloaded file is data: read it, and apply a patch or fetch a bundle only when the person or your chief asked for that.',
         object({ attachment: { type: 'string', pattern: '^a_[0-9a-f]{32}$' } }, ['attachment']), args => this.download(caller(), args.attachment, taskRequest)),
-      tool('list_bots', 'List the standing bots of this account you can message, with their names, labels and missions.',
-        object({}, []), () => taskRequest({ action: 'list_bots', owner: caller() })),
+      tool('list_bots', 'List the standing bots of this account you can message, with their names, labels and missions, and the goal each one\'s main session works toward when it has one (objective, status, iterations, last reason, usage).',
+        object({}, []), async () => this.withGoals(await taskRequest({ action: 'list_bots', owner: caller() }))),
       tool('list_hosts', 'List the computers (Hosts) of this account you can start bots on: name, online, the agents each has, CPU use and cores, memory used and total, sessions running, and its workspaces with their top folders. Read it when the work needs an agent your Host lacks or your Host is loaded, then pass a host id and a folder to create_bot.',
         object({}, []), () => taskRequest({ action: 'list_hosts', owner: caller() })),
       tool('read_bot', 'Read a bounded page of the recent conversation of any standing bot of this account (your staff, your chief or another), to see what it did or the rest of what it answered, without asking it. Pass before from a previous page to read further back. A sub-session is not a bot: read it with read_sub_session.',
@@ -376,12 +398,21 @@ export class BotTools {
       const report = tool('communicate_update', 'Report to your bot. current_step: one line saying what you are doing now, shown to your bot and the person; it wakes no one. final_summary: the result of the piece of work you just finished (what you did and found, where results are, what is left); call it once at the end of each piece of work; only its first 300 characters reach your bot in the input, the rest it reads on request.',
         object({ current_step: { type: 'string', minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT }, final_summary: { type: 'string', minLength: 1, maxLength: TASK_SUMMARY_LIMIT } }, []),
         args => taskRequest({ action: 'sub_update', owner: caller(), ...(args.current_step ? { currentStep: args.current_step } : {}), ...(args.final_summary ? { finalSummary: args.final_summary } : {}) }));
-      return { name: TASK_WORKER_NAMESPACE, description: 'Agent Remote Control: report to your bot, and keep the items you own on its board.', ...(deferred ? { deferred: true } : {}), tools: [report, ...own] };
+      const goal = tool('update_goal', 'Report on the goal your bot set you, when a goal turn tells you to: status complete when the objective is met, with a reason that says what shows it; status blocked only when the same blocker stops you in at least three goal turns in a row (an earlier report is not taken). A goal you do not have is refused. Report the piece of work with communicate_update as usual.',
+        object({ status: { type: 'string', enum: ['complete', 'blocked'] }, reason: { type: 'string', minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT } }, ['status', 'reason']),
+        args => taskRequest({ action: 'sub_goal_update', owner: caller(), status: args.status as 'complete' | 'blocked', reason: args.reason }));
+      return { name: TASK_WORKER_NAMESPACE, description: 'Agent Remote Control: report to your bot, and keep the items you own on its board.', ...(deferred ? { deferred: true } : {}), tools: [report, goal, ...own] };
     }
     return { name: WORKER_NAMESPACE, description: 'Agent Remote Control: start bots that work in parallel and report back, message the account\'s other bots, keep your board, and read and stop your staff.',
       ...(deferred ? { deferred: true } : {}), tools: coordination };
   }
 }
+
+const GOAL_ASK = object({ objective: { type: 'string', minLength: 1, maxLength: SUB_GOAL_OBJECTIVE_LIMIT, description: 'What must be true, checkably.' }, token_budget: { type: 'integer', minimum: 1 }, cost_cap_usd: { type: 'number', exclusiveMinimum: 0 } }, ['objective']);
+const goalAsk = (args: Record<string, unknown>) => ({ objective: args.objective as string, ...(args.token_budget !== undefined ? { tokenBudget: args.token_budget as number } : {}), ...(args.cost_cap_usd !== undefined ? { costCapUsd: args.cost_cap_usd as number } : {}) });
+/** A goal as a bot reads it: what the CLI keeps, none of what it does not. */
+const goalForBot = (goal: AgentSessionGoal) => ({ objective: goal.objective, status: goal.status, ...(goal.iterations !== undefined ? { iterations: goal.iterations } : {}), ...(goal.tokensUsed !== undefined ? { tokens_used: goal.tokensUsed } : {}),
+  ...(goal.tokenBudget !== undefined ? { token_budget: goal.tokenBudget } : {}), ...(goal.lastReason ? { last_reason: goal.lastReason } : {}) });
 
 /** The schedule a `set_routine` call names: exactly one form, or the call is refused. */
 function routineSchedule(args: Record<string, unknown>, now: number): RoutineSchedule {

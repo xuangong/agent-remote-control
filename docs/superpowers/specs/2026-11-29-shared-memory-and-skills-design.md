@@ -165,3 +165,10 @@ when built.
 6. Import from GitHub or skills.sh and team publishing come later.
 7. OpenCode, pi and Copilot get the instruction-line fallback first.
 8. Limits as proposed: 30 facts; 50 skills, 32 KB body, 8 files, 1 MB total; 10 revisions per skill.
+
+## 5. As built (`feat/memory-skills`)
+
+- The record is `AccountLibrary` (`about`, `skills`) in Relay broker state; the person edits it through audit actions (`about_set`, `skill_save`, `skill_delete`, `skill_restore`) and reads it in the audit view (`library`). Bots use `remember_about_person`, `forget_about_person`, `list_skills`, `save_skill`.
+- The account's context (facts, time zone, and the skills of providers outside `NATIVE_SKILL_PROVIDERS`) is part of `botInstructions`; Relay and Controller build it with the same `accountContext`. A bot never sent instructions is woken only when facts or skills exist, never for the time zone alone. The standing-instructions message id includes the previous hash, so a change back to an earlier text is sent again.
+- The Controller composes one plugin directory in its state directory (`skill-plugin`): the package's skill plus `arc-<name>` folders. Claude Code loads it through the existing plugin option; the Codex provider copies the `arc-` folders (marked `arc-managed: true`) into the Codex home at each session start and removes only marked ones. The development instance leaves the Codex home alone (`AGENT_HOST_CODEX_USER_SKILLS=0`), so the Codex placement is proved by the native check against a temporary home.
+- A skill reaches a running Claude Code session at its next start; the instruction line for other providers follows the next standing-instructions message.

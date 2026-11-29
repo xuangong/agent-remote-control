@@ -70,7 +70,6 @@ export class CodexAppServerProvider implements AgentProviderAdapter {
   private readonly sessions = new Set<CodexAppServerSession>();
   /** Offers threads started without the Host's tool namespaces those namespaces on resume. */
   private readonly toolBridge = new CodexToolBridge();
-  private skillsInstalled?: Promise<void>;
   private readonly skillsReloaded = new Set<string>();
 
   constructor(private readonly options: CodexAppServerProviderOptions = {}) {
@@ -204,14 +203,16 @@ export class CodexAppServerProvider implements AgentProviderAdapter {
   }
 
   /**
-   * Installs the Host's skills once, then makes the runtime read its skills again once per workspace: Codex caches its
-   * skill list, so a skill installed while it runs, or before it last read that workspace, would stay invisible.
+   * Installs the Host's skills at each session start (a skill of the account's library may have changed), then makes the runtime read its
+   * skills again once per workspace, and in every workspace again after an install changed something: Codex caches its skill list, so a
+   * skill installed while it runs, or before it last read that workspace, would stay invisible.
    */
   private skillPreparation(skills: string | undefined, cwd: string | undefined) {
     if (!skills || this.options.userSkills === false) return undefined;
     return async (transport: CodexAppServerTransport) => {
-      await (this.skillsInstalled ??= installCodexSkills(skills, this.options.env?.CODEX_HOME ?? process.env.CODEX_HOME ?? join(homedir(), '.codex'))
-        .catch(error => { this.options.onDiagnostic?.(JSON.stringify({ event: 'codex_skills_unavailable', message: error instanceof Error ? error.message.slice(0, 200) : 'unknown' })); }));
+      const changed = await installCodexSkills(skills, this.options.env?.CODEX_HOME ?? process.env.CODEX_HOME ?? join(homedir(), '.codex'))
+        .catch(error => { this.options.onDiagnostic?.(JSON.stringify({ event: 'codex_skills_unavailable', message: error instanceof Error ? error.message.slice(0, 200) : 'unknown' })); return false; });
+      if (changed) this.skillsReloaded.clear();
       const workspace = cwd ?? '';
       if (this.skillsReloaded.has(workspace)) return;
       this.skillsReloaded.add(workspace);

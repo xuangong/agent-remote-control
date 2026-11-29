@@ -59,27 +59,60 @@ function socketProfileSupported(initialization: unknown): boolean {
 }
 
 const RETIRED_SKILLS = ['agent-remote-sessions'];
+/** Folders of the account's skill library start with this prefix and carry the marker in their SKILL.md; no other folder is ever changed or removed. */
+const LIBRARY_PREFIX = 'arc-';
+const LIBRARY_MARKER = 'arc-managed: true';
+const readText = (path: string) => readFile(path, 'utf8').catch(() => undefined);
+
+async function listFiles(directory: string, prefix = ''): Promise<string[]> {
+  const files: string[] = [];
+  for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
+    if (entry.isDirectory()) files.push(...await listFiles(join(directory, entry.name), `${prefix}${entry.name}/`));
+    else if (entry.isFile()) files.push(`${prefix}${entry.name}`);
+  }
+  return files;
+}
+async function writeIfDifferent(target: string, contents: string): Promise<boolean> {
+  if (await readText(target) === contents) return false;
+  await mkdir(dirname(target), { recursive: true });
+  const temporary = `${target}.${process.pid}.tmp`;
+  await writeFile(temporary, contents, { mode: 0o644 });
+  await rename(temporary, target);
+  return true;
+}
 
 /**
  * Codex has no skills per thread, so Host skills go to the Codex home, where the user's own sessions see them too.
- * Each skill's SKILL.md is written only when it differs, through a temporary file. A missing Codex home is left alone.
+ * The Controller's own skills copy their SKILL.md. The account's library skills (`arc-<name>`) copy every file; one that left the
+ * library, or a file that left it, is removed, but only in a folder whose SKILL.md carries the library marker, so a skill the person wrote
+ * is never touched. Each file is written only when it differs, through a temporary file. A missing Codex home is left alone.
+ * Whether anything changed.
  */
-export async function installCodexSkills(skills: string, codexHome: string): Promise<void> {
-  try { if (!(await stat(codexHome)).isDirectory()) return; }
-  catch { return; }
+export async function installCodexSkills(skills: string, codexHome: string): Promise<boolean> {
+  try { if (!(await stat(codexHome)).isDirectory()) return false; }
+  catch { return false; }
+  let changed = false;
   // A skill the Controller renamed goes, if the Controller wrote it.
   for (const retired of RETIRED_SKILLS) {
     const directory = join(codexHome, 'skills', retired);
-    if ((await readFile(join(directory, 'SKILL.md'), 'utf8').catch(() => '')).startsWith(`---\nname: ${retired}\n`)) await rm(directory, { recursive: true, force: true });
+    if ((await readText(join(directory, 'SKILL.md')) ?? '').startsWith(`---\nname: ${retired}\n`)) { await rm(directory, { recursive: true, force: true }); changed = true; }
   }
+  const wanted = new Set<string>();
   for (const entry of await readdir(join(skills, 'skills'), { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    const contents = await readFile(join(skills, 'skills', entry.name, 'SKILL.md'), 'utf8');
-    const target = join(codexHome, 'skills', entry.name, 'SKILL.md');
-    if (await readFile(target, 'utf8').catch(() => undefined) === contents) continue;
-    await mkdir(dirname(target), { recursive: true });
-    const temporary = `${target}.${process.pid}.tmp`;
-    await writeFile(temporary, contents, { mode: 0o644 });
-    await rename(temporary, target);
+    const source = join(skills, 'skills', entry.name), target = join(codexHome, 'skills', entry.name);
+    if (!entry.name.startsWith(LIBRARY_PREFIX)) { changed = await writeIfDifferent(join(target, 'SKILL.md'), await readFile(join(source, 'SKILL.md'), 'utf8')) || changed; continue; }
+    const mine = await readText(join(target, 'SKILL.md'));
+    if (mine !== undefined && !mine.includes(LIBRARY_MARKER)) continue;
+    wanted.add(entry.name);
+    const files = await listFiles(source);
+    for (const file of files) changed = await writeIfDifferent(join(target, file), await readFile(join(source, file), 'utf8')) || changed;
+    for (const file of await listFiles(target)) if (!files.includes(file)) { await rm(join(target, file), { force: true }); changed = true; }
   }
+  for (const entry of await readdir(join(codexHome, 'skills'), { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory() || !entry.name.startsWith(LIBRARY_PREFIX) || wanted.has(entry.name)) continue;
+    const directory = join(codexHome, 'skills', entry.name);
+    if ((await readText(join(directory, 'SKILL.md')) ?? '').includes(LIBRARY_MARKER)) { await rm(directory, { recursive: true, force: true }); changed = true; }
+  }
+  return changed;
 }

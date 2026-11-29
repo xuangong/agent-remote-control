@@ -53,7 +53,7 @@ it('E23: a fact one bot keeps about the person reaches the other bot and Setting
   await page.goto(stack.origin + '/?page=settings&group=assistants');
   const row = page.locator('li[data-skill="release-notes"]');
   await expect.poll(() => row.count(), { timeout: 15_000 }).toBe(1);
-  await expect(row).toContainText('Version 2 · Tracker');
+  await expect.poll(() => row.innerText(), { timeout: 10_000 }).toContain('Version 2 · Tracker');
   await row.getByRole('button', { name: 'Open', exact: true }).click();
   await row.getByLabel('Steps').fill('Read the pull requests and write one line each.');
   await row.getByRole('button', { name: 'Save', exact: true }).click();

@@ -1,6 +1,6 @@
 # Shared memory ("about you") and skills: design
 
-Status: proposal, 2026-11-29. No code. The owner decides the open questions (section 4) before building.
+Status: decided 2026-11-29 (section 4 records the decisions); built on `feat/memory-skills`.
 
 Both features reuse paths that exist: the standing-instructions message (`botInstructions`, `standingInstructionsText` in
 `packages/agent-remote-protocol/src/bots.ts`, hashed and re-sent by `packages/agent-relay-core/src/inboxes.ts`), the `remember` and
@@ -93,7 +93,7 @@ Rows without code in this repository are recollections of each CLI's documentati
 **One account-level library in the Relay**, one record per skill: `name` (kebab-case, 3 to 40 characters, unique per account),
 `description` (at most 300 characters; it is what the native CLI shows the model to decide relevance), `body` (the SKILL.md text
 without frontmatter, at most 32 KB), optional `files` (at most 8 files of at most 32 KB each, text only, relative paths without `..`),
-`version` (an integer, incremented on each write), `author` (a bot id, or the person), `updatedAt`, `status` (`pending` or `active`).
+`version` (an integer, incremented on each write), `author` (a bot id, or the person), `updatedAt`.
 The Relay renders SKILL.md as frontmatter (`name`, `description`) plus body; the library holds no frontmatter. Account limit: 50 skills
 and 1 MB in total. Skills are not per bot: a bot never owns one. (A per-bot skill is what a bot's memory plus mission already are.)
 
@@ -104,14 +104,9 @@ and 1 MB in total. Skills are not per bot: a bot never owns one. (A per-bot skil
   returns the current version). One tool, not two: `update_skill` is `save_skill` with an existing name. Deleting is the person's
   action only.
 
-**Who may create and approve.** A skill is an instruction that runs with the permissions of whatever bot loads it, so it is the one
-place a bot could widen its own or another bot's reach. Recommendation: a skill saved by a bot is `pending` and does not reach any
-CLI until the person approves it in the Skills page (view the rendered SKILL.md, Approve, Edit, Delete). The person's own saves are
-`active` at once. An update by a bot to an `active` skill creates a pending revision; the active version keeps being distributed until
-the person approves. With the owner's YOLO mode on (the person's standing approval for the chain, bots plan 9d) a bot's save is
-`active` at once, because the person has already decided not to review that bot's actions; the Skills page still shows author and
-version and the person can delete. Files are text only; the Controller never marks a materialised file executable, and a skill that
-tells a bot to run a script relies on the bot's own tool permissions, as any instruction does. Names reserved for the Controller
+**Who may create and approve (decided).** There is no pending state. A skill saved by a bot is active at once. The person sees every
+skill in Settings with author, version and history (each write keeps the previous revision, the last 10), and may edit, restore a
+revision or delete. Files are text only; the Controller never marks a materialised file executable. Names reserved for the Controller
 (`agent-remote`) are refused.
 
 **Distribution.** The Controller already receives account state for its bots. It adds the `active` skills as a versioned list (name,
@@ -137,7 +132,7 @@ Updates reach a running session at its next turn for Codex (skills list reloads)
 (fallback) is not part of the hashed standing instructions for natively loading providers, so a skill change never re-sends a
 standing-instructions message to them.
 
-**UI.** A "Skills" page in Settings: list (name, description, author, version, pending badge), a viewer and editor for SKILL.md
+**UI.** A "Skills" page in Settings: list (name, description, author, version, history), a viewer and editor for SKILL.md
 and files, Approve and Delete. "Save as skill" from a conversation: the person asks the bot ("save what you just did as a skill"); no
 separate button in the first version.
 
@@ -149,30 +144,24 @@ the Controller materialiser against a temporary directory (writes only on change
 foreign `arc-` directory alone, atomic writes). Contract: protocol fixture of the skill record and the tool arguments, consumed by
 Relay and Controller. Integration: Relay in-memory library to Controller materialiser to a scripted Codex home. Native check per CLI:
 a materialised skill is listed by the CLI (`skills/list` for Codex, plugin load for Claude Code). Behaviour scenario: bot A saves a
-method, the person approves, bot B (another provider) uses it.
+method, bot B (another provider) uses it.
 
 ## 3. Order and size
 
 1. Shared memory (small: one record, one section, two tools, one page).
-2. Skills library, tools, approval and Settings page; Claude Code and Codex distribution; instruction-line fallback for the rest.
+2. Skills library, tools, history and Settings page; Claude Code and Codex distribution; instruction-line fallback for the rest.
 3. Skills for OpenCode, pi and Copilot after their checks.
 
 Open items go in `docs/superpowers/open-items/` and the component clauses in `docs/current/agent-remote/components/bot-workbench.md`
-when the owner approves; this document changes neither.
+when built.
 
-## 4. Open questions
+## 4. Decisions (owner, 2026-11-29)
 
-1. **May bots write the shared "about you"?** Recommend yes, with attribution and one-click removal in Settings.
-   Alternative: person-only (safest, but "remember this" to a bot then does nothing for the others).
-2. **Is the time zone one of the facts or a separate field?** Recommend keeping the existing account setting as the single source and
-   printing it in the section.
-3. **Do bot-saved skills need the person's approval?** Recommend yes by default (pending), automatic under owner YOLO.
-4. **Skills for Codex land in the person's own Codex home.** Accept (as the agent-remote skill does today), or skip Codex in phase 1?
-   Recommend accept, with the existing opt-out.
-5. **Claude Code through a Controller-owned plugin (recommended) or into `~/.claude/skills/arc-*`?** The plugin never touches the
-   person's home; the home would make the skills visible to the person's own sessions, matching Codex.
-6. **Import of skills from GitHub or skills.sh, and publishing to a team?** Recommend deferring both: import is a trust decision,
-   and we have no team accounts in the standalone workbench.
-7. **Instruction-line fallback for providers without verified native loading**: accept as the first-release behaviour for OpenCode,
-   pi and Copilot? Recommend yes; it needs no per-CLI work.
-8. **Limits** (30 facts; 50 skills, 32 KB body, 8 files, 1 MB total): confirm or adjust.
+1. Bots may write "about you", attributed and removable in Settings.
+2. The time zone stays the account setting, printed as the first line of the section.
+3. Bot-saved skills take effect at once; the person views, edits and deletes them with history in Settings.
+4. Claude Code gets skills through a Controller-owned plugin directory; nothing is written to `~/.claude`.
+5. Codex gets `<codexHome>/skills/arc-<name>/` with the managed marker and the existing opt-out.
+6. Import from GitHub or skills.sh and team publishing come later.
+7. OpenCode, pi and Copilot get the instruction-line fallback first.
+8. Limits as proposed: 30 facts; 50 skills, 32 KB body, 8 files, 1 MB total; 10 revisions per skill.

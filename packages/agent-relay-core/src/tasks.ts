@@ -112,7 +112,7 @@ const sameKey = (resolve: TeamBrokerPorts['resolveSession'], hostId: string, pro
 
 export { quoteFrames } from '@orchardworks/agent-remote-protocol';
 /** The session's first input. */
-export const briefText = (team: Team, context?: string): string => { const item = task(team); return taskBriefText({ taskId: team.id, from: team.source.title, title: item.title, brief: item.brief, ...(context ? { context } : {}), ...(item.goal ? { goal: item.goal.objective } : {}), ...tagOf(team, team.source.title) }); };
+export const briefText = (team: Team, context?: string): string => { const item = task(team); return taskBriefText({ taskId: team.id, from: team.source.title, title: item.title, brief: item.brief, ...(context ? { context } : {}), ...(item.goal?.mechanism === 'loop' ? { goal: item.goal.objective } : {}), ...tagOf(team, team.source.title) }); };
 /** The bot's view of a result. */
 export const resultText = (team: Team): string => {
   const item = task(team), result = item.result ?? fail('The sub-session has no result.');

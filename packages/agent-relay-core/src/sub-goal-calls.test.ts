@@ -181,6 +181,8 @@ describe('a goal on a Codex sub-session (the CLI keeps it)', () => {
     const f = fixture();
     await f.start({ provider: 'codex', goal: { ...ask, tokenBudget: 9000 } });
     expect(f.sub().task).toMatchObject({ goal: { mechanism: 'native', want: 'active', tokenBudget: 9000 }, goalRevision: 1 });
+    // The CLI has the objective as its own goal and ends it with its own tools, so its first input does not teach update_goal.
+    expect(f.sub().messages[0]!.text).not.toContain('update_goal');
     f.settle();
     await f.end({ goal: { status: 'active', iterations: 2, tokensUsed: 3000, lastReason: 'two fail' } });
     expect(f.sub().task).toMatchObject({ state: 'working', goal: { status: 'active', iterations: 2, tokensUsed: 3000, lastReason: 'two fail' } });

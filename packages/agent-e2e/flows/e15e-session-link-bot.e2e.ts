@@ -27,7 +27,10 @@ it('E15e: the link made in the session’s directory asks once, then shows the b
   expect(new URL(url).searchParams.get('as')).toBe('bot');
   const { context, page } = await openPage(browser, url);
   const dialog = page.getByRole('dialog', { name: 'Make a session a bot' });
-  await dialog.getByRole('heading', { name: 'Make Reused a bot?' }).waitFor();
+  // The question names the session by its own title once the directory has answered (until then it falls back to the link's name), so wait for
+  // the settled heading; the name the link gave is what the bot is offered under.
+  await dialog.getByRole('heading', { name: 'Make Reuse test a bot?' }).waitFor();
+  expect(await dialog.getByRole('textbox').inputValue()).toBe('Reused');
   // Nothing opened the session before the answer, and the address no longer names it.
   expect(stack.provider.session('reuse')).toBeUndefined();
   expect(new URL(page.url()).searchParams.has('as')).toBe(false);

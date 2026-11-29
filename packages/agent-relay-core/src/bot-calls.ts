@@ -16,6 +16,7 @@ import { pruneCoordination } from './coordination-retention.js';
 import type { BotInboxes } from './inboxes.js';
 import type { Rooms } from './rooms.js';
 import type { BotRoutines, RoutineSpec } from './routines.js';
+import type { Unattended } from './unattended.js';
 import { pageList, type BotPages } from './bot-pages.js';
 import { heldItem, type BotBoard, type ItemEdit, type ItemNotice } from './bot-board.js';
 import { newBotId } from './bot-store.js';
@@ -53,7 +54,9 @@ const NOT_FOUND = 'No bot of this account answers to that name. List them with l
 export class BotCalls {
   constructor(private readonly broker: AssistantBrokerPorts, private readonly ports: AssistantPorts, private readonly tasks: TaskGroups, private readonly messages: AssistantMessages, private readonly inboxes: BotInboxes, private readonly rooms: Rooms, private readonly work: BotRoutines, private readonly board: BotBoard, private readonly asks: BotAsks, private readonly pages: BotPages, private readonly places?: HostPlaces,
     /** Whether the person paused this bot's unattended work, or all of it. */
-    private readonly unattendedPaused: (botId: string) => boolean = () => false) {}
+    private readonly unattendedPaused: (botId: string) => boolean = () => false,
+    /** The account's unattended ledger, which `read_usage` reads. */
+    private readonly usage?: Unattended) {}
   private key(hostId: string, providerId: string, nativeSessionId: string): string | undefined {
     try { return nativeSessionRefKey(this.broker.ports.resolveSession(hostId, providerId, nativeSessionId)); } catch { return undefined; }
   }
@@ -96,6 +99,19 @@ export class BotCalls {
   }
   /** The sub-sessions a bot's session owns. */
   private staff(hostId: string, owner: Owner): SavedTeam[] { return ownerTasks(this.broker.ports.read(), this.broker.ports.resolveSession, hostId, owner); }
+  /**
+   * The one scope rule of reading another bot (read only, never a write): the primary bot reads every bot; a bot reads its own standing staff
+   * only where the read allows it (`staffToo`: the board), and nothing of any other bot.
+   */
+  private mayRead(self: Bot, target: Assistant, staffToo = false): boolean { return self.standing?.primary === true || (staffToo && target.chief === self.key); }
+  /** The bot a read names, or the caller's own when it names none; `other` says it is another bot, which only the primary bot reads. */
+  private reading(self: Bot, name: string | undefined, noun: string): { target: Assistant; other: boolean } {
+    const own = self.standing ?? fail(`Only a standing bot reads ${noun}.`);
+    const named = name === undefined ? 'self' : this.named(name, self);
+    if (named === 'self') return { target: own, other: false };
+    if (!this.mayRead(self, own)) fail(`Only the primary bot reads another bot's ${noun}.`);
+    return { target: (typeof named === 'object' ? named.standing : undefined) ?? fail(NOT_FOUND), other: true };
+  }
   /** The standing bot a name or id means. A sub-session is never one of them. */
   private named(name: string, caller: Bot): Bot | 'self' | undefined {
     const standing = accountDirectory(this.ports.groups()).filter(item => item.key.startsWith('b_')).map((item): Bot => ({ key: item.key, name: item.name, standing: item }));
@@ -171,16 +187,17 @@ export class BotCalls {
   }
   /** The caller's sub-sessions with how each stands: lifecycle, whether a turn runs, the last work and result, and for how long it has been idle. */
   async subStatus(hostId: string, call: Call<'get_sub_session_status'>) {
-    this.main(hostId, call.owner);
+    const { target, other } = this.reading(this.main(hostId, call.owner), call.bot, 'sub-sessions');
     const now = this.broker.ports.now();
-    const listed = this.tasks.status(hostId, call, team => subSessionId(team.id)).sub_sessions;
-    return { sub_sessions: listed.map(view => { const id = subSessionId(view.taskId);
+    const asked = other ? { providerId: target.providerId, nativeSessionId: target.nativeSessionId ?? fail('That bot has no session yet.') } : call.owner;
+    const listed = this.tasks.status(other ? target.hostId : hostId, { owner: asked, ...(call.subSessionIds ? { subSessionIds: call.subSessionIds } : {}) }, team => subSessionId(team.id)).sub_sessions;
+    return { ...(other ? { bot: target.name, readOnly: true } : {}), sub_sessions: listed.map(view => { const id = subSessionId(view.taskId);
       return { id, name: view.title, lifecycle: view.state === 'queued' ? 'starting' : view.state === 'needs_input' ? 'needs_you' : view.state === 'ended' ? 'ended' : 'live',
         turn_in_flight: view.state === 'working' || view.state === 'queued', ...(view.result ? { last_terminal_turn_status: view.result.outcome } : {}),
         ...(view.lastWork ? { last_work_title: view.lastWork.title } : {}), ...(view.currentStep ? { current_step: view.currentStep } : {}),
         ...(view.result ? { last_result: clip(view.result.text, 300) } : {}), ...(view.waiting ? { waiting: view.waiting.text } : {}), ...(view.goal ? { goal: goalOut(view.goal) } : {}),
         last_activity_at_ms: view.updatedAt, ...(view.state === 'idle' ? { idle_for_ms: Math.max(0, now - view.updatedAt) } : {}) }; }),
-      message: listed.length ? `${listed.length} sub-session${listed.length === 1 ? '' : 's'}.` : 'You have no sub-sessions.' };
+      message: listed.length ? `${listed.length} sub-session${listed.length === 1 ? '' : 's'}.` : other ? `${target.name} has no sub-sessions.` : 'You have no sub-sessions.' };
   }
   /** A bot sets, pauses, resumes or clears the goal of one of its own sub-sessions, from its main session. */
   async setSubGoal(hostId: string, call: Call<'sub_session_goal'>) {
@@ -388,7 +405,28 @@ export class BotCalls {
     return this.work.setRoutine(this.routineOwner(hostId, call.owner), { name, schedule, ...(prompt !== undefined ? { prompt } : {}), ...(model !== undefined ? { model } : {}),
       ...(maxRunsPerDay !== undefined ? { maxRunsPerDay } : {}), ...(untilMinutes !== undefined ? { untilMinutes } : {}) }, 'bot', unattended);
   }
-  async listRoutines(hostId: string, call: Call<'list_routines'>) { return { routines: this.work.list(this.routineOwner(hostId, call.owner).key) }; }
+  /** The caller's routines, or another bot's for the primary bot (read only). */
+  async listRoutines(hostId: string, call: Call<'list_routines'>) {
+    const { target, other } = this.reading(this.main(hostId, call.owner), call.bot, 'routines');
+    return { ...(other ? { bot: target.name, readOnly: true } : {}), routines: this.work.list(target.key) };
+  }
+  /** Where the account's unattended usage stands: the caller's own, one bot's or every bot's for the primary bot. ≈$ is the price table's estimate. */
+  readUsage(hostId: string, call: Call<'read_usage'>) {
+    const unattended = this.usage ?? fail('Usage is not kept on this Relay.');
+    const self = this.main(hostId, call.owner), all = call.bot !== undefined && fold(call.bot) === 'all';
+    if (all && !this.mayRead(self, self.standing!)) fail('Only the primary bot reads the usage of every bot.');
+    const targets = all ? accountDirectory(this.ports.groups()).filter(item => item.key.startsWith('b_')) : [this.reading(self, call.bot, 'usage').target];
+    const money = (usd: number) => Math.round(usd * 10_000) / 10_000;
+    const day = (row: { usd: number; tokens: number; turns: number; runs: number; unpriced?: number }) => ({ usd_estimate: money(row.usd), tokens: row.tokens, turns: row.turns, runs: row.runs, ...(row.unpriced ? { unpriced_turns: row.unpriced } : {}) });
+    const caps = (budget: { perDay?: number; perMonth?: number; runsPerDay?: number }) => ({ ...(budget.perDay !== undefined ? { per_day_usd: budget.perDay } : {}), ...(budget.perMonth !== undefined ? { per_month_usd: budget.perMonth } : {}), ...(budget.runsPerDay !== undefined ? { runs_per_day: budget.runsPerDay } : {}) });
+    const view = unattended.view(), total = unattended.usageOf();
+    return { day: view.day, time_zone: view.timeZone, note: '≈$ is an estimate from the price table (API-equivalent), for unattended work only.',
+      bots: targets.map(bot => { const used = unattended.usageOf(bot.key); return { id: bot.key, name: bot.name, today: day(used.today), month: day(used.month), caps: caps(used.caps), ...(used.paused ? { paused: true } : {}) }; }),
+      ...(all ? { account: { today: day(total.today), month: day(total.month) } } : {}),
+      account_caps: caps(total.caps), ...(total.paused ? { account_paused: true } : {}),
+      provider_limits: view.limits.map(item => ({ provider: item.provider, ...(item.resetsAt !== undefined ? { resets_at: item.resetsAt } : {}) })),
+      ...(view.unpriced.length ? { unpriced_models: view.unpriced } : {}) };
+  }
   async pauseRoutine(hostId: string, call: Call<'pause_routine'>) { return this.work.pause(this.routineOwner(hostId, call.owner), call.name, call.paused); }
   async deleteRoutine(hostId: string, call: Call<'delete_routine'>) { return this.work.delete(this.routineOwner(hostId, call.owner), call.name); }
   /** The item of the caller's own board a bot is handed work with. */
@@ -398,7 +436,7 @@ export class BotCalls {
   }
   /** The standing bot whose board this is. */
   private boardOwner(key: string): Assistant { return accountDirectory(this.ports.groups()).find(item => item.key === key) ?? fail('The board belongs to a bot that is gone.'); }
-  /** Reads a board (bots design 6.1): one's own, or that of a standing bot one is chief of, which is read only; an item handed to the caller on another board. A sub-session reads its bot's board. */
+  /** Reads a board (bots design 6.1): one's own, or that of a standing bot one is chief of, or any bot's for the primary bot, which is read only; an item handed to the caller on another board. A sub-session reads its bot's board. */
   readBoard(hostId: string, call: Call<'board'>) {
     const self = this.caller(hostId, call.owner);
     let target: Assistant, name = self.name;
@@ -413,7 +451,7 @@ export class BotCalls {
         // An assignee also reads the one item that was handed to it, on whichever standing bot's board it sits.
         const handed = owner && call.item !== undefined ? this.board.read(owner)?.items.find(entry => entry.key === call.item && entry.assignee === self.key) : undefined;
         if (owner && handed) return { bot: owner.name, item: handed, readOnly: true };
-        if (!owner || owner.chief !== self.key) fail('You read the board of your own standing staff, and the items handed to you, only.');
+        if (!owner || !this.mayRead(self, owner, true)) fail(self.standing?.primary ? NOT_FOUND : 'You read the board of your own standing staff, and the items handed to you, only.');
         target = owner!; name = owner!.name;
       }
     } else target = self.standing ?? fail('Only a standing bot has a board.');

@@ -181,7 +181,9 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('send_to_sub_session'), owner: BotCaller, subSessionId: id, operationId: id, text: Type.String({ minLength: 1, maxLength: TASK_BRIEF_LIMIT }),
     title: Type.String({ minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT }), delivery: Type.Optional(enumOf('queue', 'interrupt')),
     trackedTaskKeys: Type.Optional(Type.Array(BoardItem.properties.key, { maxItems: 10, uniqueItems: true })), cause: Type.Optional(TurnCause) }, object),
-  Type.Object({ action: Type.Literal('get_sub_session_status'), owner: BotCaller, subSessionIds: Type.Optional(Type.Array(id, { maxItems: 20 })) }, object),
+  Type.Object({ action: Type.Literal('get_sub_session_status'), owner: BotCaller, subSessionIds: Type.Optional(Type.Array(id, { maxItems: 20 })),
+    /** Another bot's sub-sessions, which only the primary bot reads. */
+    bot: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),
   Type.Object({ action: Type.Literal('stop_sub_session'), owner: BotCaller, subSessionId: id }, object),
   // A bot's goal on one of its own sub-sessions, called as its main session: set (with its limits), clear, pause or resume.
   Type.Object({ action: Type.Literal('sub_session_goal'), owner: BotCaller, subSessionId: id, op: enumOf('set', 'clear', 'pause', 'resume'), operationId: Type.Optional(id),
@@ -275,7 +277,10 @@ export const TeamHostCall = Type.Union([
     untilMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 * 24 * 60 })),
     /** What started the turn the call is made in: an unattended chain sets no routines. */
     cause: Type.Optional(TurnCause) }, object),
-  Type.Object({ action: Type.Literal('list_routines'), owner: BotCaller }, object),
+  // bot: another bot's routines, which only the primary bot reads.
+  Type.Object({ action: Type.Literal('list_routines'), owner: BotCaller, bot: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),
+  // A bot reads its own unattended usage; the primary bot also reads one other bot's (bot: its name or id) or every bot's (bot: all).
+  Type.Object({ action: Type.Literal('read_usage'), owner: BotCaller, bot: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),
   Type.Object({ action: Type.Literal('pause_routine'), owner: BotCaller, name: Routine.properties.name, paused: Type.Boolean() }, object),
   Type.Object({ action: Type.Literal('delete_routine'), owner: BotCaller, name: Routine.properties.name }, object),
   Type.Object({ action: Type.Literal('bot_session'), owner: BotCaller, bot: Type.String({ minLength: 1, maxLength: 300 }) }, object),

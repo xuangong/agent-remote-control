@@ -122,6 +122,11 @@ export class Unattended {
     if (own !== undefined && this.totals(state, day, bot).day.runs >= own) return 'daily limit';
     return undefined;
   }
+  /** What a bot, or with none the whole account, used today and this month, and the caps and the pause that stand for it. */
+  usageOf(bot?: string): { today: UsageDay; month: UsageDay; caps: UnattendedBudget; paused: boolean } {
+    const state = this.store.read(), { day, month } = this.totals(state, this.day(), bot);
+    return { today: day, month, caps: this.caps(state, bot), paused: bot !== undefined ? state.settings.bots?.[bot]?.paused === true : state.settings.paused === true };
+  }
   /** The person's patch of the settings. */
   patch(patch: { timeZone?: string; paused?: boolean; absenceDays?: number; budget?: UnattendedBudget | null; defaultPrice?: ModelRates | null; prices?: Record<string, ModelRates | null>;
     bots?: Record<string, { paused?: boolean; budget?: UnattendedBudget | null }>; allowMoreToday?: number }): Promise<UnattendedSettings> {

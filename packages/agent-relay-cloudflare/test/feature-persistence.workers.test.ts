@@ -99,6 +99,15 @@ const features: Feature[] = [
     expect((await f.json(alice.basePath + 'v1/outbox', alice.cookie, { id, ...ref(hostId), text: 'Run the suite when you are back.' })).status).toBe(200);
     return async (f, again) => { expect(await (await f.json(again.basePath + 'v1/outbox', again.cookie)).json()).toEqual({ entries: [expect.objectContaining({ id, status: 'waiting' })] }); };
   } },
+  { name: 'the account library of facts about the person and skills', async keep(f, alice) {
+    const chains = alice.basePath + 'v1/remote/chains';
+    expect((await f.json(chains + '/action', alice.cookie, { action: 'about_set', about: [{ text: 'Prefers short answers.' }] })).status).toBe(200);
+    expect((await f.json(chains + '/action', alice.cookie, { action: 'skill_save', name: 'release-notes', description: 'Write release notes.', body: 'Steps.' })).status).toBe(200);
+    return async (f, again) => {
+      const view = await (await f.json(again.basePath + 'v1/remote/chains', again.cookie)).json() as { library: { about: unknown[]; skills: unknown[] } };
+      expect(view.library).toMatchObject({ about: [{ text: 'Prefers short answers.' }], skills: [{ name: 'release-notes', version: 1, body: 'Steps.' }] });
+    };
+  } },
   { name: 'a device\'s push subscription', async keep(f, alice) {
     // The Relay answers with its key only once Web Crypto in workerd has imported the pair and signed with it.
     const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/workers-device', keys: { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' }, locale: 'zh' };

@@ -1,3 +1,4 @@
+import { readableTitle } from '../../kernel/readable-title.js';
 import { useContext, type ReactNode } from 'react';
 import type { WindowGroup, WindowSessionBinding } from '@orchardworks/agent-remote-protocol';
 import { BotPicture } from '../../kernel/BotPicture.js';
@@ -115,9 +116,9 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
       <summary><h2>{t('assistants.other')}</h2></summary>
       {model.other.map(session => { const destination: BotPlace = { kind: 'session', session }; const host = hostName(session.hostId ?? 'local');
         return <button key={sessionKey(session)} type="button" className="lab-bot-row"
-          aria-label={`${session.title || session.nativeSessionId} · ${host} · ${session.providerId}`}
+          aria-label={`${readableTitle(session.title) || session.nativeSessionId} · ${host} · ${session.providerId}`}
           data-bot-place={botPlaceKey(destination)} aria-current={place?.kind === 'session' && sessionKey(place.session) === sessionKey(session) || undefined} onClick={() => onSelect(destination)}>
-          <span className="lab-bot-row-text"><strong>{session.title || session.nativeSessionId}</strong><small>{host} · {session.providerId}</small></span>
+          <span className="lab-bot-row-text"><strong>{readableTitle(session.title) || session.nativeSessionId}</strong><small>{host} · {session.providerId}</small></span>
         </button>; })}
       {directoryControls}
     </details>

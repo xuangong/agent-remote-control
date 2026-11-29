@@ -132,3 +132,17 @@ describe('answer sessions as tiles', () => {
     expect(projectBotWorkbench(input({ tasks: [sub('e', 'ended', 1)] })).ended[0]!.readOnly).toBe(true);
   });
 });
+
+describe('titles', () => {
+  const framed = '[Message from Reviewer · m2fbe591d179b · reply to mde3c11cc651e] Reviewer ready on shop-web';
+  it('names the main tile after the bot when its stored title is a framed input, and keeps a readable one', () => {
+    const view = mainView(); view.binding = { ...view.binding!, title: framed };
+    expect(projectBotWorkbench(input({ window: windowOf([view]) })).main?.title).toBe('Bot');
+    const named = mainView(); named.binding = { ...named.binding!, title: 'Atlas: shop-web lead' };
+    expect(projectBotWorkbench(input({ window: windowOf([named]) })).main?.title).toBe('Atlas: shop-web lead');
+  });
+  it('shows no framed input as a kept tile title', () => {
+    const kept = createWindowView('k', { ...binding('k'), title: framed }, 'primary');
+    expect(projectBotWorkbench(input({ window: windowOf([mainView(), kept]) })).stored[0]!.title).toBe('');
+  });
+});

@@ -1,3 +1,4 @@
+import { readableTitle } from '../../kernel/readable-title.js';
 import './window-overview.css';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { WindowView, WorkspaceWindow } from '@orchardworks/agent-remote-protocol';
@@ -65,12 +66,12 @@ function WindowCard({ window, current, opening, asleep, sessionStatus, onOpen }:
         data-selected={pane.selected || undefined} data-collapsed={pane.collapsed || undefined} data-attached={pane.attached || undefined} data-state={paneStates[index]}>
         {pane.collapsed ? null : <>
           {paneStates[index] && LABELLED.includes(paneStates[index]!) ? <span className="lab-window-card-state">{paneLabel(paneStates[index]!, t)}</span> : null}
-          <span className="lab-window-card-pane-title">{pane.title}</span>{pane.providerId ? <span className="lab-window-card-provider">{pane.providerId}</span> : null}
+          <span className="lab-window-card-pane-title">{readableTitle(pane.title)}</span>{pane.providerId ? <span className="lab-window-card-provider">{pane.providerId}</span> : null}
         </>}
       </span>) : <span className="lab-window-card-empty">{t('windows.noViews')}</span>}
     </span>
     <span className="lab-window-card-caption">
-      <strong>{window.title}</strong>
+      <strong>{readableTitle(window.title, t('client.quote.untitledWindow'))}</strong>
       <small>{opening ? t('windows.opening') : windowSummary(window.views, asleep, t)}
         {summary && !opening ? <span className="lab-window-card-summary"> · {summary}</span> : null}</small>
       {current ? <span className="lab-window-card-current">{t('windows.card.current')}</span> : null}

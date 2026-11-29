@@ -1,3 +1,4 @@
+import { readableTitle } from '../../kernel/readable-title.js';
 import './window-workspaces.css';
 import { listPresentation } from '../../kernel/known-list.js';
 import { useContext, useEffect, useRef, useState } from 'react';
@@ -21,7 +22,7 @@ import { revealView, viewSelection } from './window-view-selection.js';
 import { useSharedStates } from '../../kernel/shared-feeds.js';
 
 export function viewTitle(view: WindowView, t: Translate = translator('en')): string {
-  return view.binding?.title || (view.feature ? t('windows.view.feature', { kind: view.feature.kind.toUpperCase() }) : t('windows.view.empty'));
+  return readableTitle(view.binding?.title) || (view.feature ? t('windows.view.feature', { kind: view.feature.kind.toUpperCase() }) : t('windows.view.empty'));
 }
 /** The status a Window shows: what its sessions most need, as Track ranks it. */
 function windowStatus(window: WorkspaceWindow, sessionStatus: (session: WindowSessionBinding) => SessionActivityStatus) {
@@ -51,7 +52,7 @@ function viewLine(t: Translate, view: WindowView, name: string, details: WindowB
     return { name, tags: [role && <span key="role" className="lab-bot-role">{role}</span>, details?.label && <span key="label" className="lab-bot-label">{details.label}</span>],
       detail: <>{place}{shown ? <> · <StatusWord state={shown} /></> : null}</> };
   }
-  if (view.feature?.kind === 'ask') return { name: view.binding?.title || t('windows.role.ask'), tags: [<span key="role" className="lab-bot-role">{t('windows.role.ask')}</span>] };
+  if (view.feature?.kind === 'ask') return { name: readableTitle(view.binding?.title) || t('windows.role.ask'), tags: [<span key="role" className="lab-bot-role">{t('windows.role.ask')}</span>] };
   const kind = view.binding?.sessionIntent === 'history' ? t('windows.kind.history') : view.binding?.parentNativeSessionId ? t('windows.kind.subagent') : undefined;
   return { name: viewTitle(view, t), tags: [], detail: kind || live ? <>{kind}{kind && live ? ' · ' : null}{live ? <StatusWord state={live} /> : null}</> : undefined };
 }
@@ -185,7 +186,7 @@ export function WindowWorkspaces({ workspace, current, active = true, sessionSta
       </form> : <>
       <button type="button" className="lab-window-open" data-window-id={window.id}
       aria-current={window.id === workspace.window?.id || undefined} aria-busy={openingId === window.id || undefined} onClick={() => void openWindow(window.id)}>
-      <span><strong>{bound ? bound.name : window.title}</strong><small>{openingId === window.id ? t('windows.opening') : <>{liveState(status) ? <><StatusWord state={liveState(status)!} /> · </> : null}{windowSummary(window.views, viewId => !!workspace.readGroup?.(window.id)?.bots?.members[viewId]?.asleep, t)}</>}</small></span>
+      <span><strong>{bound ? bound.name : readableTitle(window.title, t('client.quote.untitledWindow'))}</strong><small>{openingId === window.id ? t('windows.opening') : <>{liveState(status) ? <><StatusWord state={liveState(status)!} /> · </> : null}{windowSummary(window.views, viewId => !!workspace.readGroup?.(window.id)?.bots?.members[viewId]?.asleep, t)}</>}</small></span>
       {window.id === workspace.window?.id && !sidebar ? <span className="lab-window-selected" aria-label={t('windows.currentWindow')}>✓</span> : null}
       </button>
       {sidebar ? <>

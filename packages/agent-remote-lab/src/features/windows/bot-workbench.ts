@@ -1,3 +1,4 @@
+import { readableTitle } from '../../kernel/readable-title.js';
 import { windowSessionIdentity, type TaskView, type WindowView, type WorkspaceWindow } from '@orchardworks/agent-remote-protocol';
 
 /**
@@ -78,7 +79,7 @@ export const workbenchBotId = (window: Pick<WorkspaceWindow, 'views'>): string |
  */
 export function workbenchTileName(view: Pick<WindowView, 'feature' | 'binding'> | undefined, botName: (botId: string) => string | undefined): string | undefined {
   if (view?.feature?.kind === WORKBENCH_FEATURE) return botName(view.feature.id);
-  if (view?.feature?.kind === 'sub') return view.binding?.title;
+  if (view?.feature?.kind === 'sub') return view.binding ? readableTitle(view.binding.title) || undefined : undefined;
   return undefined;
 }
 
@@ -110,9 +111,9 @@ export function projectBotWorkbench(input: WorkbenchInput): WorkbenchModel {
   const mainView = botId ? workbenchMainView(window) : undefined;
   const heldSet = new Set(held);
   const storedViews = window.views.filter(view => view.placement === 'primary' && view !== mainView && !view.attachedTo);
-  const stored: WorkbenchTile[] = storedViews.map(view => ({ id: view.id, source: 'stored', title: view.binding?.title ?? '', folded: view.collapsed, view,
+  const stored: WorkbenchTile[] = storedViews.map(view => ({ id: view.id, source: 'stored', title: readableTitle(view.binding?.title), folded: view.collapsed, view,
     ...(view.binding ? { locator: { hostId: view.binding.hostId, providerId: view.binding.providerId, nativeSessionId: view.binding.nativeSessionId } } : {}) }));
-  const main: WorkbenchTile | undefined = mainView && { id: mainView.id, source: 'main', title: mainView.binding?.title ?? '', folded: mainView.collapsed, view: mainView,
+  const main: WorkbenchTile | undefined = mainView && { id: mainView.id, source: 'main', title: readableTitle(mainView.binding?.title, window.title), folded: mainView.collapsed, view: mainView,
     ...(input.mainSession ? { locator: input.mainSession } : {}) };
   if (!botId || !input.mainSession || !tasks) {
     return { botId, main, stored, derived: [], answerTiles: [], ended: [], answers: [...input.answers].sort((a, b) => b.lastAt - a.lastAt), loaded: !!tasks, botSubSessions: 0, attention: { needsYou: 0, working: 0 } };

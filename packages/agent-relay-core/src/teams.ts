@@ -264,13 +264,18 @@ export class TeamBroker {
     const team = this.ports.read().find(item => item.id === call.teamId), goal = team?.task?.goal;
     if (!team?.task || !goal || team.task.state === 'ended' || !this.bots) return undefined;
     const seat = team.members[1]!, worker = team.members[0]!;
-    const bot = this.bots.callerKey(hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' });
+    // The bot is named on its own Host, which is not always the worker's.
+    let bot: string | undefined;
+    try { bot = this.bots.callerKey(seat.hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' }); } catch { bot = undefined; }
     const estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings());
-    await this.chains.record(chainScope(goalChainId(team.id, goal.startedAt)), { cause: 'goal', bot }, { tokens: estimate.tokens || call.tokens || 0, estimatedUsd: estimate.usd }).catch(() => undefined);
-    await this.unattended.record(bot, estimate, call.usage?.model).catch(() => undefined);
-    const session = this.botSession(bot), day = this.unattended.view().day;
-    if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
-    const halted = this.unattended.halt(bot, `${worker.hostId}/${worker.providerId}`, this.ports.now());
+    let halted: ReturnType<Unattended['halt']>;
+    if (bot) {
+      await this.chains.record(chainScope(goalChainId(team.id, goal.startedAt)), { cause: 'goal', bot }, { tokens: estimate.tokens || call.tokens || 0, estimatedUsd: estimate.usd }).catch(() => undefined);
+      await this.unattended.record(bot, estimate, call.usage?.model).catch(() => undefined);
+      const session = this.botSession(bot), day = this.unattended.view().day;
+      if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
+      halted = this.unattended.halt(bot, `${worker.hostId}/${worker.providerId}`, this.ports.now());
+    }
     return { used: { ...(call.tools !== undefined ? { tools: call.tools } : {}), tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd }, ...(halted ? { halt: { status: halted.status, reason: halted.reason } } : {}) };
   }
   async hostCall(hostId: string, call: TeamHostCall, assertCurrent: () => void = () => {}): Promise<unknown> {

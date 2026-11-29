@@ -1,5 +1,7 @@
 # Agent Remote Control: your team of AI bots, on your own computers
 
+[中文](guide.zh.md)
+
 Agent Remote Control turns the coding agents you already use — Claude Code, Codex, GitHub Copilot, OpenCode and pi — into a team of
 bots you talk to from one app on your phone and your desktop. The agents run on your own machines, in your own folders, with your
 own subscriptions. The app organises them: who does what, what runs while you are away, what it costs, and what needs you.

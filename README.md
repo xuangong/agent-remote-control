@@ -4,7 +4,7 @@ Run your coding agents on your own machines and work with them from one browser 
 
 Use a wide screen to work across several conversations, or open the same workspace on a phone to focus on one at a time. Self-host the website with Docker or Cloudflare Workers; Controller connects the machines where your agents and project directories live.
 
-**New here? Read the [guide](docs/guide.md)**: what the system is, what makes it different, and how to use it, by example.
+**New here? Read the [guide](docs/guide.md)** ([中文](docs/guide.zh.md)): what the system is, what makes it different, and how to use it, by example.
 
 [Feature tour](#feature-tour) · [Try the Devbox](#local-devbox) · [Private deployment](#private-deployment) · [Install Controller](#install-controller) · [Pair a Host](#pair-controller-with-your-site)
 

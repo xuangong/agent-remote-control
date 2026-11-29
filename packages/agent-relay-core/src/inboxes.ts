@@ -122,7 +122,9 @@ export class BotInboxes {
    * Sends a bot with a mission its standing instructions when it was not sent that text yet. A bot without one is left quiet: it
    * gets them with the first message another bot sends it (`prepare`), so a deployment wakes no bot by itself.
    */
-  async ensure(bots: readonly Assistant[]): Promise<void> {
+  async ensure(directory: readonly Assistant[]): Promise<void> {
+    // Only a standing bot, one with a bot id, has an inbox; a view without one is not told anything.
+    const bots = directory.filter(bot => bot.key.startsWith('b_'));
     const pending = (teams: readonly SavedTeam[]) => bots.filter(bot => {
       const sent = this.current(teams, bot)?.inbox?.instructions;
       const account = this.account(bot.providerId);

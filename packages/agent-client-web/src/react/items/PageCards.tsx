@@ -1,6 +1,9 @@
 import { useContext, useState } from 'react';
 import { LocaleContext, useTranslate } from '../locale.js';
 import { MarkdownContent } from '../MarkdownContent.js';
+import { useNarrowScreen } from '../useNarrowScreen.js';
+import { Button } from '../../primitives/Button.js';
+import { Dialog } from '../../primitives/Dialog.js';
 import type { PageView } from '../TaskDirectory.js';
 
 /** When a page was written, as a person reads it: the time today, the date and time otherwise. */
@@ -8,6 +11,12 @@ export function pageTime(updatedAt: number, locale: string, now = Date.now()): s
   const at = new Date(updatedAt), today = new Date(now), language = locale === 'zh' ? 'zh-CN' : 'en';
   const time = at.toLocaleTimeString(language, { hour: 'numeric', minute: '2-digit' });
   return at.toDateString() === today.toDateString() ? time : `${at.toLocaleDateString(language, { month: 'short', day: 'numeric' })} ${time}`;
+}
+
+/** A page's contents without a first heading that only repeats its title, which the card already shows. */
+export function withoutTitleHeading(contents: string, title: string): string {
+  const match = /^\s*#\s+(.+?)\s*#*[ \t]*(?:\r?\n|$)/.exec(contents);
+  return match && match[1]!.trim().toLowerCase() === title.trim().toLowerCase() ? contents.slice(match[0].length).replace(/^\s*\n/, '') : contents;
 }
 
 /**
@@ -18,6 +27,7 @@ export function PageCards({ pages }: { readonly pages: readonly PageView[] }) {
   const t = useTranslate();
   const locale = useContext(LocaleContext);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const phone = useNarrowScreen();
   if (!pages.length) return null;
   const toggle = (key: string) => setOpen(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; });
   return <div className="agent-page-cards" data-page-cards="">
@@ -27,9 +37,10 @@ export function PageCards({ pages }: { readonly pages: readonly PageView[] }) {
         <header className="agent-page-card-header">
           <strong className="agent-page-card-title">{page.title}</strong>
           <span className="agent-page-card-updated">{t('timeline.page.updated', { name: page.bot, time: pageTime(page.updatedAt, locale) })}</span>
-          <button type="button" className="agent-task-open" aria-expanded={shown} onClick={() => toggle(key)}>{t(shown ? 'timeline.page.close' : 'timeline.page.open')}</button>
+          <Button variant="plain" size="small" className="agent-page-card-toggle" aria-expanded={shown} onClick={() => toggle(key)}>{t(shown ? 'timeline.page.close' : 'timeline.page.open')}</Button>
         </header>
-        {shown ? <div className="agent-page-card-body"><MarkdownContent markdown={page.contents} /></div> : null}
+        {shown && !phone ? <div className="agent-page-card-body"><MarkdownContent className="agent-page-content" markdown={withoutTitleHeading(page.contents, page.title)} /></div> : null}
+        {shown && phone ? <Dialog open title={page.title} onClose={() => toggle(key)}><MarkdownContent className="agent-page-content" markdown={withoutTitleHeading(page.contents, page.title)} /></Dialog> : null}
       </article>;
     })}
   </div>;

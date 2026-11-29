@@ -21,6 +21,7 @@ export { Section } from './Section.js';
 export { Stat, StatStrip } from './Stat.js';
 export { Badge, type BadgeTone } from './Badge.js';
 export { DataTable, type DataColumn } from './DataTable.js';
+export { useScrollFade } from './scrollFade.js';
 export { PinnedBanner } from './PinnedBanner.js';
 export { Disclosure, ActivityGroup } from './Disclosure.js';
 export { EmptyState } from './EmptyState.js';

@@ -1,10 +1,11 @@
-import { createContext, memo, useContext, useId, useMemo } from 'react';
+import { Children, cloneElement, createContext, isValidElement, memo, useContext, useId, useMemo, useRef, type ReactElement } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 
 import { FilePreviewContext } from './FilePreviewContext.js';
 import { useTranslate } from './locale.js';
+import { useScrollFade } from '../primitives/scrollFade.js';
 import { MarkdownResourceImage, markLocalMarkdownResources, type MarkdownResourceContext } from './markdown-resources.js';
 
 export interface MarkdownContentProps {
@@ -13,6 +14,14 @@ export interface MarkdownContentProps {
   readonly sourceLocator?: string;
   readonly resourceContext?: MarkdownResourceContext;
 }
+
+/** The header text of each column of the table being rendered, so a cell can name its column when the table becomes cards. */
+const TableHeaders = createContext<readonly string[]>([]);
+interface HastNode { type: string; tagName?: string; value?: string; children?: HastNode[] }
+const textOf = (node: HastNode): string => node.type === 'text' ? node.value ?? '' : (node.children ?? []).map(textOf).join('');
+const findRow = (node: HastNode): HastNode | undefined => node.tagName === 'tr' ? node : (node.children ?? []).map(findRow).find(Boolean);
+/** A table of at most this many columns reads as one card per row on a phone; a wider one scrolls sideways. */
+const CARD_COLUMNS = 3;
 
 const MarkdownContext = createContext<Pick<MarkdownContentProps, 'resourceContext' | 'sourceLocator'> & { prefix?: string }>({});
 
@@ -32,11 +41,22 @@ const components: Components = {
     const { resourceContext, sourceLocator } = useContext(MarkdownContext);
     return <MarkdownResourceImage node={node} alt={alt} context={resourceContext} sourceLocator={sourceLocator} />;
   },
-  table: function Table({ children }) {
+  table: function Table({ node, children }) {
     const t = useTranslate();
-    return <div className="agent-markdown-table" role="region" aria-label={t('timeline.markdown.table')} tabIndex={0}>
-      <table>{children}</table>
+    const wrap = useRef<HTMLDivElement>(null);
+    const headers = useMemo(() => (findRow(node as HastNode)?.children ?? []).filter(cell => cell.tagName === 'th' || cell.tagName === 'td').map(textOf), [node]);
+    const cards = headers.length <= CARD_COLUMNS;
+    useScrollFade(wrap, !cards, [children]);
+    return <div ref={wrap} className="agent-markdown-table" role="region" aria-label={t('timeline.markdown.table')} tabIndex={0} data-columns={headers.length} data-cards={cards ? '' : undefined}>
+      <TableHeaders.Provider value={headers}><table role="table">{children}</table></TableHeaders.Provider>
     </div>;
+  },
+  thead: function Head({ node, ...props }) { return <thead {...props} role="rowgroup" />; },
+  tbody: function Body({ node, ...props }) { return <tbody {...props} role="rowgroup" />; },
+  tr: function Row({ node, children, ...props }) {
+    const headers = useContext(TableHeaders);
+    let column = 0;
+    return <tr {...props} role="row">{Children.map(children, child => isValidElement(child) ? cloneElement(child as ReactElement<{ 'data-label'?: string; role?: string }>, { 'data-label': headers[column++] ?? '', role: child.type === 'th' ? 'columnheader' : 'cell' }) : child)}</tr>;
   },
 };
 

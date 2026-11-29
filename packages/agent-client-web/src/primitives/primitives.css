@@ -415,7 +415,7 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
 .orchard-dialog-body { flex: 1; min-height: 0; padding: var(--orchard-space-s) var(--orchard-inset-card) var(--orchard-inset-card); overflow-y: auto; overscroll-behavior: contain; }
 .orchard-dialog-footer { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: var(--orchard-space-m); padding: var(--orchard-space-l) var(--orchard-inset-card) var(--orchard-inset-card); border-top: 1px solid var(--orchard-separator); }
 @media (max-width: 760px) {
-  .orchard-dialog.orchard-dialog { inset: auto 0 0; width: 100%; max-width: 640px; max-height: calc(100dvh - 44px); margin: 0 auto; border-radius: var(--orchard-radius-panel) var(--orchard-radius-panel) 0 0; box-shadow: var(--orchard-elevation-lifted); }
+  .orchard-dialog.orchard-dialog, .orchard-dialog.orchard-dialog[data-size="small"] { inset: auto 0 0; width: 100%; max-width: 640px; max-height: calc(100dvh - 44px); margin: 0 auto; border-radius: var(--orchard-radius-panel) var(--orchard-radius-panel) 0 0; box-shadow: var(--orchard-elevation-lifted); }
   .orchard-dialog.orchard-dialog[open] { animation-name: orchard-sheet-in; }
   .orchard-dialog-grabber { display: block; }
   .orchard-dialog-body { padding-bottom: var(--orchard-inset-card); }

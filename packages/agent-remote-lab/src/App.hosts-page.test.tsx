@@ -48,7 +48,7 @@ it('shows the computers under Me on a phone, with the summary on the Settings li
     await app.go('Settings');
     await until(() => expect(group(app, 'Computers').querySelector('small')?.textContent).toBe('1 computer online'));
     await act(async () => group(app, 'Computers').click());
-    const overview = () => app.container.querySelector<HTMLElement>('section.lab-host-overview')!;
+    const overview = () => app.container.querySelector<HTMLElement>('.lab-computers')!;
     await until(() => expect(overview().querySelector('[data-host-id="local"]')).not.toBeNull());
     expect(overview().querySelector<HTMLElement>('.lab-host-grid')?.dataset.compact).toBe('true');
   } finally { await app.close(); }

@@ -60,7 +60,7 @@ it('E15: a bot starts two sub-sessions; both report while it is idle, and the pa
   const workers = () => stack.provider.known().filter(id => id.includes('-new-'));
   await expect.poll(workers, { timeout: 20_000 }).toHaveLength(2);
   // A sub-session is no bot: it has its few tools, and another bot cannot list it.
-  for (const worker of workers()) await expect.poll(() => stack.provider.given(worker)?.tools.map(tool => tool.name).sort(), { timeout: 20_000 }).toEqual(['board', 'communicate_update', 'read_main_session', 'update_board']);
+  for (const worker of workers()) await expect.poll(() => stack.provider.given(worker)?.tools.map(tool => tool.name).sort(), { timeout: 20_000 }).toEqual(['board', 'communicate_update', 'read_main_session', 'update_board', 'update_goal']);
   const listed = await stack.provider.useTool('chief', 'list_bots', {}) as { bots: Array<{ name: string }> };
   expect(listed.bots.map(bot => bot.name)).not.toContain('Logs');
   // Each turn ended with its result, which reached the chief as input.

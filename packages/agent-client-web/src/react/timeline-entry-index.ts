@@ -56,6 +56,10 @@ export class TimelineEntryIndex {
     this.current = Math.min(low, Math.max(0, this.entries.length - 1));
     return this.entries[low];
   }
+  /** The rendered entry after `entry` in the timeline, if there is one. */
+  after(entry: HTMLElement): HTMLElement | undefined {
+    for (let index = this.entries.indexOf(entry) + 1; index > 0 && index < this.entries.length; index++) if (rendered(this.entries[index]!)) return this.entries[index];
+  }
   dispose(): void {
     this.observer?.disconnect();
     this.observer = undefined;

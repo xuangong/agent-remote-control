@@ -5,6 +5,8 @@ import { useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type K
 import { captureReadingText, readingTextTop, type ReadingTextAnchor } from './reading-text-anchor.js';
 import { restoredReading } from './reading-restore.js';
 
+/** How much of the top entry must show for it to be where the reader is: less is only its foot. */
+const FOOT_ONLY = 32;
 interface ReadingAnchor { key: string; offset: number; text?: ReadingTextAnchor }
 export interface TimelineReadingPosition { following: boolean; anchor?: ReadingAnchor }
 export type TimelineReadingPositions = Map<string, TimelineReadingPosition>;
@@ -97,9 +99,15 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       captureReadingContinuity();
       return;
     }
-    anchorRow.current = entry;
-    anchor.current = { key: entry.dataset.entryKey, offset: entry.getBoundingClientRect().top - top,
-      ...(!following.current ? { text: captureReadingText(entry, bounds) } : {}) };
+    // The reader is at a line of text, not at a message that only ends under the top: when no text of the top message shows, only its foot, the
+    // line is in the message after it, and that message is what the position is kept against (a message's height depends on how it wraps).
+    let reading: HTMLElement = entry;
+    let text = captureReadingText(reading, bounds);
+    for (let next: HTMLElement | undefined; !text && reading.querySelector('.agent-markdown') && reading.getBoundingClientRect().bottom - top < FOOT_ONLY && (next = entryIndex.current.after(reading)) && next.dataset.entryKey;) {
+      reading = next; text = captureReadingText(reading, bounds);
+    }
+    anchorRow.current = reading;
+    anchor.current = { key: reading.dataset.entryKey!, offset: reading.getBoundingClientRect().top - top, ...(text ? { text } : {}) };
     if (currentIdentity.current !== undefined) positionsRef.current?.set(currentIdentity.current, {
       following: following.current, anchor: anchor.current,
     });

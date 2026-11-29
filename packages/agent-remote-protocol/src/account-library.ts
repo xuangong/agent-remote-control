@@ -1,6 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import { BotFact } from './bots.js';
+import { BotFact, type AccountContext } from './bots.js';
 
 /**
  * What an account keeps for all its bots (shared-memory-and-skills design): facts about the person, and a library of skills.
@@ -82,3 +82,12 @@ export type LibraryAction = Static<typeof LibraryAction>;
 export const isSkillName = (value: unknown): value is string => Value.Check(SkillName, value);
 export const isSkillDescription = (value: unknown): value is string => Value.Check(SkillDescription, value);
 export const isSkillBody = (value: unknown): value is string => Value.Check(SkillBody, value);
+
+/** What the Relay tells a Controller about the account: the shared facts, the time zone, and each skill's name, description and version. */
+export interface AccountShare { about: Array<{ id: string; text: string }>; timeZone?: string; skills: Array<{ name: string; description: string; version: number }> }
+/** What a bot of this provider is told: the facts and the time zone always, the skills only when its CLI cannot load them itself. */
+export function accountContext(share: AccountShare | undefined, providerId: string): AccountContext {
+  if (!share) return {};
+  return { ...(share.about.length ? { about: share.about.map(({ id, text }) => ({ id, text })) } : {}), ...(share.timeZone ? { timeZone: share.timeZone } : {}),
+    ...(!NATIVE_SKILL_PROVIDERS.includes(providerId) && share.skills.length ? { skills: share.skills.map(({ name, description }) => ({ name, description })) } : {}) };
+}

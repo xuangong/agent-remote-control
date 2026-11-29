@@ -2,8 +2,8 @@
  * What the account keeps for all its bots (shared-memory-and-skills design): facts about the person and the skill library. A bot
  * writes either as itself and the person edits both; a skill takes effect when saved, and each write keeps the revision it replaced.
  */
-import { ABOUT_FACTS, NATIVE_SKILL_PROVIDERS, RESERVED_SKILL_NAMES, SKILL_HISTORY, SKILL_LIBRARY_BYTES, SKILL_LIMIT, isAccountLibrary, isSkillBody, isSkillDescription, isSkillFiles, isSkillName, skillBytes,
-  type AboutFact, type AccountContext, type AccountLibrary, type Skill, type SkillFile, type SkillRevision } from '@orchardworks/agent-remote-protocol';
+import { ABOUT_FACTS, accountContext, RESERVED_SKILL_NAMES, SKILL_HISTORY, SKILL_LIBRARY_BYTES, SKILL_LIMIT, isAccountLibrary, isSkillBody, isSkillDescription, isSkillFiles, isSkillName, skillBytes,
+  type AboutFact, type AccountContext, type AccountShare, type AccountLibrary, type Skill, type SkillFile, type SkillRevision } from '@orchardworks/agent-remote-protocol';
 import { forgotten, newFactId, remembered } from './bot-memory.js';
 
 export interface LibraryStore { read(): AccountLibrary; change<T>(update: (library: AccountLibrary) => T): Promise<T> }
@@ -98,10 +98,10 @@ export class Library {
     });
   }
 
-  /** What a bot of this provider is told: the facts and the time zone always, the skills only when its CLI cannot load them itself. */
-  context(providerId: string, timeZone: string | undefined): AccountContext {
+  /** What the Controllers are told, and what a bot's instructions are made of. */
+  share(timeZone: string | undefined): AccountShare {
     const { about, skills } = this.store.read();
-    return { ...(about.length ? { about: about.map(({ id, text }) => ({ id, text })) } : {}), ...(timeZone ? { timeZone } : {}),
-      ...(!NATIVE_SKILL_PROVIDERS.includes(providerId) && skills.length ? { skills: skills.map(({ name, description }) => ({ name, description })) } : {}) };
+    return { about: about.map(({ id, text }) => ({ id, text })), ...(timeZone ? { timeZone } : {}), skills: skills.map(({ name, description, version }) => ({ name, description, version })) };
   }
+  context(providerId: string, timeZone: string | undefined): AccountContext { return accountContext(this.share(timeZone), providerId); }
 }

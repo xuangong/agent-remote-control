@@ -49,6 +49,11 @@ export class BotCalls {
   private key(hostId: string, providerId: string, nativeSessionId: string): string | undefined {
     try { return nativeSessionRefKey(this.broker.ports.resolveSession(hostId, providerId, nativeSessionId)); } catch { return undefined; }
   }
+  /** The standing bot a call comes from, for what it writes to the account's shared records: its name is the author. */
+  standingCaller(hostId: string, owner: Owner): { name: string } {
+    const standing = this.caller(hostId, owner).standing ?? fail('Only a standing bot writes the account\'s shared records.');
+    return { name: standing.name };
+  }
   /** The calling bot's id. */
   callerKey(hostId: string, owner: Owner): string { return this.caller(hostId, owner).key; }
   private subSession(team: SavedTeam): Bot { return { key: subSessionId(team.id), name: team.task!.title, task: team }; }

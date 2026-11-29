@@ -598,10 +598,10 @@ export class BotCalls {
     const self = this.caller(hostId, call.owner);
     // An answer session reads the conversation it was asked from ("asking") and its bot's main session ("main").
     const own = self.answer && fold(call.bot) === 'asking' ? self.answer.ask!.from : self.answer && fold(call.bot) === 'main' ? self.standing : undefined;
-    const found = own ?? (() => { const bot = this.named(call.bot, self); return typeof bot === 'object' ? bot.standing : undefined; })();
+    const bot = own ? undefined : this.named(call.bot, self), found = own ?? (typeof bot === 'object' ? bot.standing : undefined);
     if (!found?.nativeSessionId || found.hostId !== hostId) fail(found ? 'That bot runs on another computer; ask it with message instead.' : NOT_FOUND);
     const current = this.broker.ports.resolveSession(found!.hostId, found!.providerId, found!.nativeSessionId!);
     // Reading another bot also says whether it can answer now.
-    return { providerId: current.providerId, nativeSessionId: current.nativeSessionId, ...(own ? {} : this.peer(found!)) };
+    return { providerId: current.providerId, nativeSessionId: current.nativeSessionId, ...(!own && typeof bot === 'object' && bot.standing ? this.peer(bot.standing) : {}) };
   }
 }

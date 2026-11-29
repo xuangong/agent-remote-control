@@ -301,7 +301,7 @@ describe('messages between assistants', () => {
     await h.host({ action: 'bot_enablement' });
     await h.runtime.tick();
     for (const id of ['worker', 'tracker']) h.sessions.get(id)!.deliveries.length = 0;
-    expect(JSON.parse(await tool(tools(chief, 'worker'), 'list_bots').execute({}) as string)).toEqual({ bots: [{ id: 'b_' + '2'.repeat(32), name: 'Tracker' }] });
+    expect(JSON.parse(await tool(tools(chief, 'worker'), 'list_bots').execute({}) as string)).toEqual({ bots: [{ id: 'b_' + '2'.repeat(32), name: 'Tracker', status: 'available', queued_input: 0 }] });
     h.busy('tracker', true);
     const sent = JSON.parse(await tool(tools(chief, 'worker'), 'message').execute({ to: 'Tracker', text: 'Is the branch cut?' }) as string);
     expect(sent).toMatchObject({ outcome: 'delivered' });

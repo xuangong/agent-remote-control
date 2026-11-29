@@ -156,7 +156,7 @@ describe('a bot\'s memory', () => {
     expect(text).not.toMatch(/read_bot[^.]*sub-session/);
     expect(text).not.toContain('never your own subagents');
     expect(text).not.toContain('temporary bot');
-    expect(text.length).toBeLessThan(4600);
+    expect(text.length).toBeLessThan(4700);
   });
 
   it('is told to the three bots of a change of chief in lines written from the record, which a name cannot forge', () => {

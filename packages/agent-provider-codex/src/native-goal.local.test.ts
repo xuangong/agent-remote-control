@@ -47,6 +47,26 @@ describe(`the installed Codex CLI (${installed ?? 'no version'}) and the goal of
     } finally { await provider.dispose?.(); await f.close(); }
   }, 120_000);
 
+  it('takes a goal a program sets with an automatic origin and a token budget, and pauses, resumes and clears it', async () => {
+    const f = await startResponsesFixture((_request, index) => message(`m${index}`, `WORKED ${index}`));
+    const provider = new CodexAppServerProvider({ executable, env: f.env, requestTimeoutMs: 20_000 });
+    try {
+      const session = await provider.createSession({ sessionId: 'goal-automatic', cwd: f.cwd, model: 'mock-model' });
+      const seen = followSession(session);
+      await seen.boundary();
+      await session.setGoal!({ kind: 'set', objective: OBJECTIVE, tokenBudget: 200_000 });
+      await seen.until(() => goalsOf(seen).some(goal => (goal.tokensUsed ?? 0) > 0), 'a turn the goal started and counted', 30_000);
+      expect(goalsOf(seen).at(-1), 'the CLI works toward a goal a program set, as it does for the person\'s').toMatchObject({ objective: OBJECTIVE, status: 'active', tokenBudget: 200_000 });
+      await session.setGoal!({ kind: 'pause' });
+      await seen.until(() => goalsOf(seen).at(-1)?.status === 'paused', 'the goal paused', 30_000);
+      await session.setGoal!({ kind: 'resume' });
+      await seen.until(() => goalsOf(seen).at(-1)?.status === 'active', 'the goal resumed', 30_000);
+      await session.setGoal!({ kind: 'clear' });
+      await seen.until(() => seen.liveEvents().at(-1)?.type === 'runtime_updated' && !(seen.liveEvents().at(-1) as { runtimeInfo: { goal?: unknown } }).runtimeInfo.goal, 'the goal cleared', 30_000);
+      await session.dispose(); await seen.done;
+    } finally { await provider.dispose?.(); await f.close(); }
+  }, 120_000);
+
   it('restores a paused goal when the thread is opened again', async () => {
     const f = await startResponsesFixture((_request, index) => message(`m${index}`, `WORKED ${index}`));
     const provider = new CodexAppServerProvider({ executable, env: f.env, requestTimeoutMs: 20_000 });

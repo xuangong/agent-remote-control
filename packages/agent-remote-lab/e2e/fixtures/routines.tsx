@@ -1,6 +1,6 @@
 // A bot's routines in its details, and Settings > Unattended work (routines design 10): the real components over in-memory state. Five routines
 // of a standing bot: a weekday check that costs a little, a paused one, one the Relay keeps for open work, one held by the budget, and one
-// that skipped a run. What the person does is recorded on `window.routineActions` and changes what is shown next. `?settings` shows the settings page.
+// that skipped a run. What the person does is recorded on `window.routineActions` and changes what is shown next. `?settings` shows the settings page; `?panel=<px>` narrows the routines to a details column.
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
 import type { ChainAction, ChainView, Routine } from '@orchardworks/agent-remote-protocol';
@@ -35,7 +35,7 @@ const client = { list: async () => view(), act: async (action: ChainAction) => {
 function Details() {
   const [, bump] = useState(0);
   const change = async (record: unknown, apply: () => void) => { actions.push(record); apply(); bump(count => count + 1); };
-  return <main className="lab-settings lab-assistant-details-body" aria-label="Routines" style={{ padding: 16, maxWidth: 560 }}><RoutinesList choice={{ routines, zone: 'Asia/Shanghai', hold: 'budget', botPaused: false, models: [{ value: 'default', label: 'Default' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'haiku', label: 'Haiku' }],
+  return <main className="lab-settings lab-assistant-details-body" aria-label="Routines" style={{ padding: 16, maxWidth: 560, width: Number(new URLSearchParams(location.search).get('panel')) || undefined }}><RoutinesList choice={{ routines, zone: 'Asia/Shanghai', hold: 'budget', botPaused: false, models: [{ value: 'default', label: 'Default' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'haiku', label: 'Haiku' }],
     hookUrl: token => `https://relay.example/hooks/ns/${token}`, rotateHook: name => change({ rotate: name }, () => undefined).then(() => ({ token: 'abc123abc123.' + 'x'.repeat(43) })),
     pauseBot: paused => change({ pauseBot: paused }, () => undefined),
     save: spec => change({ save: spec }, () => { routines = [...routines.filter(item => item.name !== spec.name), { ...base, id: spec.name, name: spec.name, by: 'person', schedule: spec.schedule, runs: [], ...(spec.workspace ? { workspace: spec.workspace } : {}), ...(spec.prompt ? { prompt: spec.prompt } : {}) }]; }).then(() => spec.schedule.kind === 'event' ? { token: 'abc123abc123.' + 'y'.repeat(43) } : undefined),

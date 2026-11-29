@@ -1,4 +1,4 @@
-# Bots and Windows
+# Bots and workbenches
 
 The workbench has two modes over the same work:
 - **Window mode** arranges conversations side by side, as layouts you keep.
@@ -6,38 +6,40 @@ The workbench has two modes over the same work:
 
 Switch with **View → Bot mode** or **Window mode**, ⌥⌘2 and ⌥⌘1 (Ctrl+Alt+2 and Ctrl+Alt+1 elsewhere), or the command palette (⌘K).
 
-## Groups and bots
+## Bots, work sessions and workbenches
 
-Every Window is a **group**, and every current session in it is a **bot**: an ordinary session, a Side, or a Team Leader or member. Roles show as tags beside the name, and a label you give a bot shows beside its role. Asks are not bots: they nest under the bot they ask about.
+A **bot** is a named agent session with a mission and memory; you talk to its **main session**. A bot can recruit **staff**: bots for lasting jobs that show as "Staff of …" under their **chief**. For heavy or long work a bot opens **sub-sessions** (also called work sessions): separate agent sessions it sends more work to, reads, sets goals on and ends. A sub-session is not a bot, but you can open it and talk to it. A bot's **ledger** lists what it handed to which sub-session or bot. [The guide](../guide.md#the-ideas-in-one-page) describes these ideas in full.
 
-- **Each session appears once in Bot mode**, in the first group that holds it, even if several Windows show it.
-- **A group appears in both modes until you hide it** from one of them. Use **Hide in Bot mode** in the Window list, or the group's ⋯ menu in Bot mode. A group stays visible in at least one mode.
-- **A group can hold bots from different Hosts.** Each bot's Info names its Host and provider.
+A **Window** is a saved arrangement of conversations, shown as a **workbench**:
 
-**+ New bot** starts a session in a group of its own. The group is named after the session and follows the session's title once it has one.
+- A **free workbench** holds any sessions, arranged as you like.
+- A **bot workbench** shows one bot: its main conversation, its sub-sessions as tiles (idle ones folded) and its ledger. Open it from a bot's ⋯ menu with **Open workbench**, or create one with **New workbench → A bot's workbench**. **Bind to a bot…** and **Unbind** switch a workbench between the two kinds; the tiles you see stay.
+
+Bots can live on different Hosts; each bot's Info names its Host and provider. Each session appears once in Bot mode, in the first group that holds it, even when several Windows show it. A group appears in both modes until you hide it from one of them (**Hide in Bot mode** in the Window list or the group's ⋯ menu); it stays visible in at least one.
+
+**+ New bot** creates a bot in a group of its own. The group is named after the session and follows its title once it has one.
 
 ## Window mode
 
-A Window shows its group's bots as cards side by side on a grey canvas, as wide as you make them; a folded bot is a slim card with its picture, name and role.
-- **The sidebar** lists your Windows ("5 bots · 3 open" says how many are folded or asleep) and, under **In this Window**, each bot as Bot mode shows it: its name, role and label, then **Open**, **Folded** or **Asleep**, with **Working**, **Needs you** or **Failed** when it has one. An Ask is one line under its bot.
+A Window shows its group's conversations as cards side by side on a grey canvas, as wide as you make them; a folded card is slim, with its picture, name and role.
+
+- **The sidebar** lists your Windows and, under **In this Window**, each bot: its name, role and label, then **Open**, **Folded** or **Asleep**, with **Working**, **Needs you** or **Failed** when it has one.
 - **The toolbar** names the Window and what it holds. View options sits at its start.
-- **Opening a Window** shows its selected bot first.
+- **Opening a Window** shows its selected conversation first.
 
 ## Working with a bot
 
 Each bot has a ⋯ menu above its conversation. On a desktop, right-click its row, or press Shift+F10 or the context menu key. The menu offers:
+
 - **Info**: Host, provider, model, and the providers before a handoff.
 - **Label…**: add a short label.
 - **Sleep**
 - **Hide in Bot mode**: the bot stays a pane in Window mode.
 - **Remove from group…**: asks first, and names what closes with the bot.
 
-In a bot's conversation:
-- **/side** (or **/btw**) opens a Side beside the bot in the same group.
-- **/handoff** continues the bot on another provider of its Host. The bot keeps its place and its earlier conversation, which stays readable above a quiet divider. In Window mode, **Continued from** above the conversation leads there. In a Window none of whose bots you have labeled, put to sleep or hidden, it opens the earlier session in the pane instead, with **Return to current**.
-- To start a Team from a bot, open its group in Window mode.
+In a bot's conversation, **/handoff** continues the bot on another provider of its Host. The bot keeps its place and its earlier conversation, which stays readable above a quiet divider.
 
-In Window mode, opening another session from a bot's pane opens it **beside** the bot, through the sidebar, Favorites, Track or a new session, and in a Window with labeled, sleeping or hidden bots also through the pane's session list or a link in the conversation. Navigating within the bot's own handoff history stays in place, as do empty and history views.
+In Window mode, opening another session from a bot's pane opens it **beside** the bot: through the sidebar, Favorites, Track or a new session.
 
 ## Folding, sleep and what stays live
 
@@ -70,8 +72,7 @@ Bot mode is a list, then a chat. **‹ Bots** returns to the list where you left
 
 ## Limits
 
-- **Notifications.** None arrive without an open page.
-- **Teams.** There are no group chats for Teams.
+- **Notifications.** None arrive without an open page, unless you turned on notifications on that device.
 - **Previews.** A bot that has not been opened since its Controller started keeping replies (0.2.81) shows no preview until it replies or is opened.
 - **Rolling back the Worker.** Once the Relay stores sleep, read positions, drafts or outbox messages, Worker versions from before those stages cannot read it. Fix forward.
 

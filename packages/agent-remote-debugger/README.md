@@ -15,7 +15,7 @@ pnpm --filter @orchardworks/agent-remote-debugger... run build
 pnpm ardb --help
 ```
 
-The Relay URL resolves from `--relay`, then `AGENT_REMOTE_URL`, then `BORGEE_REMOTE_URL`, then `http://127.0.0.1:5910`. WebSocket commands resolve their Origin from `--origin`, then `AGENT_REMOTE_ORIGIN`, then `BORGEE_REMOTE_ORIGIN`, then `http://127.0.0.1:6175`.
+The Relay URL resolves from `--relay`, then `AGENT_REMOTE_URL`, then `http://127.0.0.1:5910`. WebSocket commands resolve their Origin from `--origin`, then `AGENT_REMOTE_ORIGIN`, then `http://127.0.0.1:6175`.
 
 Commands target the **public Relay Agent ID**, not an arbitrary native Codex/Claude session ID. `session create` chooses a public Agent ID; `--provider-session-id` supplies the separate native identity when supported. An already attached session can be observed by its public Agent ID. `session resume` requires an exact persistence handle, not a bare native ID.
 

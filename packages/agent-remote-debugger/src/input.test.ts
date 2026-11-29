@@ -36,16 +36,20 @@ function thrown(operation: () => unknown): unknown {
 
 describe('debugger input and output', () => {
   it('uses option, environment, then local defaults for Relay and Origin', () => {
-    const environment = { BORGEE_REMOTE_URL: 'http://relay.example', BORGEE_REMOTE_ORIGIN: 'http://origin.example' };
+    const environment = { AGENT_REMOTE_URL: 'http://relay.example', AGENT_REMOTE_ORIGIN: 'http://origin.example' };
 
     expect(resolveRelayUrl('http://command.example', environment)).toBe('http://command.example');
     expect(resolveRelayUrl(undefined, environment)).toBe('http://relay.example');
-    expect(resolveRelayUrl(undefined, { ...environment, AGENT_REMOTE_URL: 'http://standalone.example' })).toBe('http://standalone.example');
-    expect(resolveOrigin(undefined, { ...environment, AGENT_REMOTE_ORIGIN: 'http://standalone-origin.example' })).toBe('http://standalone-origin.example');
-    expect(resolveRelayUrl(undefined, {})).toBe('http://127.0.0.1:5910');
     expect(resolveOrigin('http://command-origin.example', environment)).toBe('http://command-origin.example');
     expect(resolveOrigin(undefined, environment)).toBe('http://origin.example');
+    expect(resolveRelayUrl(undefined, {})).toBe('http://127.0.0.1:5910');
     expect(resolveOrigin(undefined, {})).toBe('http://127.0.0.1:6175');
+  });
+
+  it('ignores the Borgee environment names', () => {
+    const environment = { BORGEE_REMOTE_URL: 'http://relay.example', BORGEE_REMOTE_ORIGIN: 'http://origin.example' };
+    expect(resolveRelayUrl(undefined, environment)).toBe('http://127.0.0.1:5910');
+    expect(resolveOrigin(undefined, environment)).toBe('http://127.0.0.1:6175');
   });
 
   it('reads text from an argument, file, or explicit standard input', async () => {

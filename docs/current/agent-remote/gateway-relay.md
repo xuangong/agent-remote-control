@@ -92,7 +92,7 @@ returned in pairing invitations even when Node listens on loopback/private ports
 No provider CLI needs to run on the Relay. Sign in to the main site, then open
 `/agent-remote` or its Agent Remote navigation entry. The launch page can submit
 the signed login handoff automatically. In the controller choose
-**Pair Agent Host** and generate a key. On the workstation, use Bash:
+**Settings → Computers → Pair a computer** and generate a key. On the workstation, use Bash:
 
 ```bash
 export AGENT_HOST_SERVER=https://agents.example.com

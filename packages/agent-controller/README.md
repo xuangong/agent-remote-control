@@ -98,14 +98,13 @@ installs it into the Codex home; `agent-remote-controller --skill` prints it. Se
 
 The first pairing requires an explicit Relay URL in `AGENT_HOST_SERVER` and
 a pairing key in `AGENT_HOST_REMOTE_KEY`. There is no built-in Relay default.
-This project's hosted Relay and browser controller use `https://agents.xianliao.de5.net`.
 
-1. Open your Controller (for the hosted deployment, `https://agents.xianliao.de5.net`).
-2. Sign in if required, then choose **Pair Agent Host** and create a pairing key.
+1. Open your Controller (for example `https://agents.example.com`).
+2. Sign in if required, then open **Settings → Computers → Pair a computer** and create a pairing key.
 3. On the computer holding your projects, configure and start the Host:
 
 ```sh
-export AGENT_HOST_SERVER=https://agents.xianliao.de5.net
+export AGENT_HOST_SERVER=https://agents.example.com
 export AGENT_HOST_WORKSPACE="$HOME/projects"
 export AGENT_HOST_NAME="My development machine"
 # Bash (Linux): read the key without putting it in shell history.

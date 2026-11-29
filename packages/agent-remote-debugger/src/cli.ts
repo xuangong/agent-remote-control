@@ -165,7 +165,7 @@ Commands:
   protocol trace <agent-id> --jsonl [--until <idle|interaction|failed>]
 
 Output: one-shot commands support text or json; streaming commands support text or jsonl. --json and --jsonl are format aliases.
-Connection: --relay <url> uses AGENT_REMOTE_URL, BORGEE_REMOTE_URL or http://127.0.0.1:5910. WebSocket commands also accept --origin <url>, then AGENT_REMOTE_ORIGIN, BORGEE_REMOTE_ORIGIN or http://127.0.0.1:6175.
+Connection: --relay <url> uses AGENT_REMOTE_URL or http://127.0.0.1:5910. WebSocket commands also accept --origin <url>, then AGENT_REMOTE_ORIGIN or http://127.0.0.1:6175.
 Common options: --relay <url> --origin <url> --timeout <milliseconds> --format <text|json|jsonl> --json --jsonl`;
 }
 

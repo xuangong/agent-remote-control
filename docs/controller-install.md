@@ -93,7 +93,7 @@ The installer prompts for the Relay (default `https://agents.xianliao.de5.net`) 
 recommends a weather-city-random Host name. It then guides you through:
 
 1. Open the selected Agents website and sign in.
-2. Open **Settings > Pair Agent Host**.
+2. Open **Settings → Computers → Pair a computer**.
 3. Choose **Host only** or **Gateway token + CLI setup**.
 4. Click **Generate pairing key**, then copy only the `arc_...` key from the configuration.
 5. Paste the key into the terminal's hidden prompt.
@@ -103,7 +103,7 @@ for you, grants Gateway permissions, or accepts a key as a command argument.
 
 ```sh
 sh install.sh --install-codex --name sunny-hangzhou-a1b2c3 \
-  --server https://agents.xianliao.de5.net --providers codex
+  --server https://agents.example.com --providers codex
 ```
 
 The program is installed beneath `~/.local/share/agent-remote-controller`, the command

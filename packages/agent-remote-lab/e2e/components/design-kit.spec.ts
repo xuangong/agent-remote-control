@@ -101,8 +101,16 @@ test('turns a table into cards below 600 px and keeps it a table above', async (
   if ((await box(wide)).width >= 600) expect(wideDisplay).toBe('table-cell');
   expect(await cells(narrow)).toBe('flex');
   expect(await narrow.locator('thead').evaluate(node => node.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
-  const labels = await narrow.locator('tbody tr').first().locator('td').evaluateAll(tds => tds.map(td => getComputedStyle(td, '::before').content));
-  expect(labels.slice(0, 4)).toEqual(['"Model"', '"Input"', '"Cache write"', '"Output"']);
+  const labels = await narrow.locator('tbody tr').first().locator('.orchard-table-label').allTextContents();
+  expect(labels.slice(0, 4)).toEqual(['Model', 'Input', 'Cache write', 'Output']);
+  // A card's label sits at the start and its value at the end of the line: they never run together ("Modelclaude-haiku-4-5").
+  const gaps = await narrow.locator('tbody tr').first().locator('td[data-label]').evaluateAll(tds => tds.map(td => {
+    const value = td.querySelector('.orchard-table-value')!.getBoundingClientRect(), cell = td.getBoundingClientRect(), padding = parseFloat(getComputedStyle(td).paddingRight);
+    return { label: td.getAttribute('data-label'), rightGap: Math.round(cell.right - padding - value.right), valueLeft: Math.round(value.left - cell.left) };
+  }));
+  for (const gap of gaps) { expect(gap.rightGap, gap.label!).toBeLessThanOrEqual(1); expect(gap.valueLeft, gap.label!).toBeGreaterThan(60); }
+  // Assistive technology reads a card's value alone, under its column header: the label is not glued to it ("Modelclaude-haiku-4-5").
+  await expect(narrow.locator('tbody tr').first().getByRole('cell').first()).toHaveAccessibleName('claude-haiku-4-5');
   const first = await box(narrow.locator('tbody tr').first());
   const second = await box(narrow.locator('tbody tr').nth(1));
   expect(second.y).toBeGreaterThan(first.y + first.height - 1);

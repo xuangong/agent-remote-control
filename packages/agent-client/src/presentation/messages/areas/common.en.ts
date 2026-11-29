@@ -7,6 +7,7 @@ export const common = {
   'common.retry': 'Retry',
   'common.tryAgain': 'Try again',
   'common.save': 'Save',
+  'common.discard': 'Discard',
   'common.saving': 'Saving…',
   'common.saved': 'Saved',
   'common.remove': 'Remove',

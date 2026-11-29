@@ -44,6 +44,8 @@ export const settings: AreaMessages<typeof english> = {
   'settings.install.dock': '在 Safari 中选择「文件」>「添加到程序坞」，之后 Orchard 会在独立的窗口中打开。',
   'settings.assistants.hint': '对这台设备上的所有助手生效。',
   'settings.process': '默认过程显示',
+  'settings.assistants.device': '此设备',
+  'settings.computers.list': '你的电脑',
   'settings.process.hint': '每一轮的过程显示多少，助手自己另有设置时以它为准',
   'settings.notifications': '通知',
   'settings.notifications.hint': '助手完成任务或需要你时',

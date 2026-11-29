@@ -44,6 +44,8 @@ export const settings = {
   'settings.install.dock': 'In Safari, choose File > Add to Dock. Orchard then opens in its own window.',
   'settings.assistants.hint': 'For every assistant on this device.',
   'settings.process': 'Default process display',
+  'settings.assistants.device': 'On this device',
+  'settings.computers.list': 'Your computers',
   'settings.process.hint': 'How much of each turn\'s work shows, unless an assistant says otherwise',
   'settings.notifications': 'Notifications',
   'settings.notifications.hint': 'When an assistant finishes or needs you',

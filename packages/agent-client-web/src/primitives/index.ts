@@ -15,7 +15,7 @@ export { Sheet } from './Sheet.js';
 export { SegmentedControl, type SegmentedActivation } from './SegmentedControl.js';
 export { FloatingPanel } from './FloatingPanel.js';
 export { Button, type ButtonVariant, type ButtonSize } from './Button.js';
-export { Field, TextInput, NumberInput, MoneyInput, TextArea, Select, CopyField } from './Field.js';
+export { Field, Checkbox, TextInput, NumberInput, MoneyInput, TextArea, Select, CopyField } from './Field.js';
 export { SaveBar } from './FormActions.js';
 export { Section } from './Section.js';
 export { Stat, StatStrip } from './Stat.js';

@@ -334,6 +334,37 @@
           "cacheCreation": 10,
           "output": 190
         }
+      },
+      {
+        "action": "list_routines",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "bot": "Tracker"
+      },
+      {
+        "action": "get_sub_session_status",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "bot": "Tracker"
+      },
+      {
+        "action": "read_usage",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        }
+      },
+      {
+        "action": "read_usage",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "bot": "all"
       }
     ],
     "invalid": [
@@ -681,6 +712,30 @@
         "usage": {
           "input": -1
         }
+      },
+      {
+        "action": "read_usage",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "bot": ""
+      },
+      {
+        "action": "read_usage",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "since": "2026-01-01"
+      },
+      {
+        "action": "list_routines",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "bot": ""
       }
     ]
   },

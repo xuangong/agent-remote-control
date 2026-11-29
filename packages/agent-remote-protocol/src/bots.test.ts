@@ -146,8 +146,8 @@ describe('a bot\'s memory', () => {
     expect(standingInstructionsText('Coordinate.', facts)).toContain(botInstructions('Coordinate.', facts));
   });
 
-  it('teaches the coordinating habits of version 18 in a short text', () => {
-    expect(BOT_INSTRUCTIONS_VERSION).toBe(18);
+  it('teaches the coordinating habits of version 19 in a short text', () => {
+    expect(BOT_INSTRUCTIONS_VERSION).toBe(19);
     const text = botInstructions(undefined);
     for (const habit of ['read your ledger first', 'update_board', 'remember', 'remember_about_person', 'save_skill', 'update_mission', 'under 300 characters', 'git bundle', 'between turns', 'ask the bot that knows (list_bots, by mission) rather than guess', 'Copying a neighbour\'s style is a guess too: if a bot\'s mission covers it, ask that bot first.', 'Do not start work no one asked for.', 'Stay on your Host unless the work needs a CLI it lacks', 'list_hosts', 'new_folder', 'Say why you chose it in the item\'s brief.', 'goes to the bot whose mission fits', 'Do not ask your staff or sub-sessions for progress', 'create_sub_session', 'send_to_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'only on your own sub-sessions, for work that should keep going until a condition holds', 'tracked_task_keys', 'Eight live at most', 'read_sub_session', 'Your own in-turn subagents (the Task tool and the like) are fine for a quick lookup inside a turn', 'do not acknowledge or thank', 'status ack', 'Answer a message with message and reply_to set to its id; your final text goes to no one.']) expect(text).toContain(habit);
     // Sub-sessions are the way to hand work off; a bot's own subagents are no longer forbidden.
@@ -269,6 +269,7 @@ describe('the primary bot', () => {
     const primary = botInstructions('Coordinate.', undefined, { primary: true });
     expect(primary).toContain('You are the person\'s primary bot: their main contact.');
     expect(plain).not.toContain('primary bot');
+    expect(primary).toContain('read_usage with bot all');
     expect(botInstructions('Coordinate.', undefined, { primary: false })).toBe(plain);
     expect(primary.replace(/\n\nYou are the person's primary bot[^\n]*/, '')).toBe(plain);
     expect(standingInstructionsText('Coordinate.', undefined, { primary: true })).toContain(primary);

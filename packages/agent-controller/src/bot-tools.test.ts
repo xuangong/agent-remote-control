@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { FORK_TURNS_LIMIT, isBotMessageResult, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { FORK_TURNS_LIMIT, isBotMessageResult, isTeamHostCall, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { BotTools, botToolsGiven, workerToolsIn, WORKER_NAMESPACE } from './bot-tools.js';
 
 // The Relay names the bots' main sessions on this Host with their missions; the stub answers as it would.
@@ -342,6 +342,21 @@ it('gives the primary section to the session of the bot the Relay names primary,
   expect(changes).toBe(2);
   expect(f.tools.standing(ref('chief'))).not.toContain('primary bot');
   expect(f.tools.standing(ref('scout'))).toContain('You are the person\'s primary bot');
+});
+
+describe('the reads of the primary bot', () => {
+  const reads = () => {
+    const calls: TeamHostCall[] = [], tools = new BotTools({ request: async call => { calls.push(call); return {}; }, tasks: () => true });
+    return { calls, tool: (name: string) => tools.namespace(() => ref('chief'), false).tools.find(item => item.name === name)! };
+  };
+  it('names another bot in the board, routines, sub-session and usage reads, and reads only', async () => {
+    const { calls, tool } = reads();
+    await tool('board').execute({ bot: 'Tracker' }); await tool('list_routines').execute({ bot: 'Tracker' }); await tool('get_sub_session_status').execute({ bot: 'Tracker' });
+    await tool('read_usage').execute({}); await tool('read_usage').execute({ bot: 'all' });
+    expect(calls).toMatchObject([{ action: 'board', bot: 'Tracker' }, { action: 'list_routines', bot: 'Tracker' }, { action: 'get_sub_session_status', bot: 'Tracker' }, { action: 'read_usage' }, { action: 'read_usage', bot: 'all' }]);
+    expect(calls[3]).not.toHaveProperty('bot');
+    expect(calls.every(call => isTeamHostCall(call))).toBe(true);
+  });
 });
 
 it('maps write_page and read_page to the Host calls of the calling session, and bounds a page at 8000 characters', async () => {

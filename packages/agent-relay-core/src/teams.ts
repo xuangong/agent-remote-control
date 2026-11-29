@@ -101,7 +101,7 @@ export class TeamBroker {
           }
         } });
       this.asks = new BotAsks(lent, ports.assistants, this.chains, this.inboxes);
-      if (this.tasks) this.bots = new BotCalls(lent, ports.assistants, this.tasks, this.assistants, this.inboxes, this.rooms, this.work, new BotBoard(lent, this.inboxes, this.work), this.asks, new BotPages(lent, this.inboxes), ports.places, botId => this.unattended.settings().bots?.[botId]?.paused === true || this.unattended.settings().paused === true);
+      if (this.tasks) this.bots = new BotCalls(lent, ports.assistants, this.tasks, this.assistants, this.inboxes, this.rooms, this.work, new BotBoard(lent, this.inboxes, this.work), this.asks, new BotPages(lent, this.inboxes), ports.places, botId => this.unattended.settings().bots?.[botId]?.paused === true || this.unattended.settings().paused === true, this.unattended);
       this.rooms.arm(); this.work.arm(); this.asks.arm();
     }
   }
@@ -349,6 +349,7 @@ export class TeamBroker {
       await this.chains.approve(found.id, { cause: found.cause, bot }, call.cwd); return { chain: found.id }; }
     if (call.action === 'set_routine') { const bots = this.bots ?? fail(unavailableAssistants), found = this.chains.find(this.ports.read(), { hostId, ...call.owner }, call.cause); return bots.setRoutine(hostId, call, this.chains.unattended(found.id)); }
     if (call.action === 'list_routines') return (this.bots ?? fail(unavailableAssistants)).listRoutines(hostId, call);
+    if (call.action === 'read_usage') return (this.bots ?? fail(unavailableAssistants)).readUsage(hostId, call);
     if (call.action === 'pause_routine') return (this.bots ?? fail(unavailableAssistants)).pauseRoutine(hostId, call);
     if (call.action === 'delete_routine') return (this.bots ?? fail(unavailableAssistants)).deleteRoutine(hostId, call);
     if (call.action === 'board') return (this.bots ?? fail(unavailableAssistants)).readBoard(hostId, call);

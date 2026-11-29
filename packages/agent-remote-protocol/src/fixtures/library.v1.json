@@ -1,0 +1,34 @@
+{
+  "about": { "valid": [{ "id": "f0a1b2c3d", "text": "Prefers short answers.", "at": 1 }, { "id": "f0a1b2c3e", "text": "Name: Xian.", "by": "Chief", "at": 2 }],
+    "invalid": [{ "id": "f0a1b2c3d", "text": "", "at": 1 }, { "id": "bad", "text": "Short id.", "at": 1 }, { "id": "f0a1b2c3d", "text": "Extra field.", "at": 1, "secret": true }] },
+  "names": { "valid": ["release-notes", "a1b", "deploy-2"], "invalid": ["ab", "Release", "-lead", "trail-", "has space", "../up", "x"] },
+  "calls": {
+    "valid": [
+      { "action": "remember_about_person", "owner": { "providerId": "claude", "nativeSessionId": "s1" }, "text": "Prefers short answers." },
+      { "action": "forget_about_person", "owner": { "providerId": "claude", "nativeSessionId": "s1" }, "fact": "f0a1b2c3d" },
+      { "action": "list_skills", "owner": { "providerId": "codex", "nativeSessionId": "s1" }, "name": "release-notes" },
+      { "action": "save_skill", "owner": { "providerId": "codex", "nativeSessionId": "s1" }, "name": "release-notes", "description": "Write release notes.", "body": "Steps.", "files": [{ "path": "refs/template.md", "content": "x" }], "baseVersion": 2 },
+      { "action": "skill_library" }
+    ],
+    "invalid": [
+      { "action": "remember_about_person", "owner": { "providerId": "claude", "nativeSessionId": "s1" }, "text": "" },
+      { "action": "save_skill", "owner": { "providerId": "codex", "nativeSessionId": "s1" }, "name": "Bad Name", "description": "d", "body": "b" },
+      { "action": "save_skill", "owner": { "providerId": "codex", "nativeSessionId": "s1" }, "name": "ok-name", "description": "two\nlines", "body": "b" },
+      { "action": "save_skill", "owner": { "providerId": "codex", "nativeSessionId": "s1" }, "name": "ok-name", "description": "d", "body": "b", "baseVersion": 0 },
+      { "action": "skill_library", "owner": { "providerId": "codex", "nativeSessionId": "s1" } }
+    ]
+  },
+  "actions": {
+    "valid": [
+      { "action": "about_set", "about": [{ "id": "f0a1b2c3d", "text": "Prefers short answers." }, { "text": "New fact." }] },
+      { "action": "skill_save", "name": "release-notes", "description": "Write release notes.", "body": "Steps." },
+      { "action": "skill_delete", "name": "release-notes" },
+      { "action": "skill_restore", "name": "release-notes", "version": 1 }
+    ],
+    "invalid": [
+      { "action": "about_set", "about": [{ "text": "" }] },
+      { "action": "skill_delete", "name": "NO" },
+      { "action": "skill_restore", "name": "release-notes", "version": 0 }
+    ]
+  }
+}

@@ -141,7 +141,8 @@
         "E1",
         "E2",
         "E3",
-        "E22"
+        "E22",
+        "E23"
       ],
       "invariants": [
         "wire-compatibility"
@@ -350,7 +351,8 @@
         "E18",
         "E19",
         "E20",
-        "E21"
+        "E21",
+        "E23"
       ],
       "invariants": [
         "lease-single-owner",
@@ -428,7 +430,8 @@
         "E19",
         "E20",
         "E21",
-        "E22"
+        "E22",
+        "E23"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -610,7 +613,8 @@
         "E2",
         "E3",
         "E9",
-        "E22"
+        "E22",
+        "E23"
       ],
       "invariants": [
         "replica-absorb-by-key",
@@ -690,7 +694,8 @@
       ],
       "flows": [
         "E3",
-        "E22"
+        "E22",
+        "E23"
       ],
       "invariants": [
         "item-key-stability"
@@ -813,7 +818,8 @@
         "E19",
         "E20",
         "E21",
-        "E22"
+        "E22",
+        "E23"
       ],
       "invariants": [
         "draft-ownership",
@@ -995,7 +1001,8 @@
         "S6"
       ],
       "flows": [
-        "E11"
+        "E11",
+        "E23"
       ],
       "invariants": []
     },

@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { LibraryAction, type LibraryView } from './account-library.js';
 import { BoardItemEdit, BoardPlanEdit, BotId } from './bots.js';
 import { Routine, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
@@ -107,6 +108,7 @@ export const ChainAction = Type.Union([
   Type.Object({ action: Type.Literal('routine_pause'), botId: BotId, name: Type.String({ minLength: 1, maxLength: 60 }), paused: Type.Boolean() }, object),
   Type.Object({ action: Type.Literal('routine_delete'), botId: BotId, name: Type.String({ minLength: 1, maxLength: 60 }) }, object),
   Type.Object({ action: Type.Literal('routine_test'), botId: BotId, name: Type.String({ minLength: 1, maxLength: 60 }) }, object),
+  ...LibraryAction.anyOf,
 ]);
 export type ChainAction = Static<typeof ChainAction>;
 export const isChainAction = (value: unknown): value is ChainAction => Value.Check(ChainAction, value);
@@ -120,4 +122,4 @@ export interface UnattendedView {
   limits: Array<{ provider: string; resetsAt?: number }>; tripped: Array<{ scope: string; period: 'day' | 'month' }>; unpriced: string[]; absent?: true;
 }
 /** The audit's view: the account's chains, newest first, the names of their bots, and which standing bots are paused. */
-export interface ChainView { chains: BotChain[]; names: Record<string, string>; paused: string[]; thresholds: ChainThresholds; routines?: Record<string, Routine[]>; unattended?: UnattendedView }
+export interface ChainView { chains: BotChain[]; names: Record<string, string>; paused: string[]; thresholds: ChainThresholds; routines?: Record<string, Routine[]>; unattended?: UnattendedView; library?: LibraryView }

@@ -132,7 +132,7 @@ export interface AgentHostRuntimeOptions {
   /** Delivers messages that waited on the Relay for this Host; receipts of claimed messages are kept in file. */
   outbox?: { file: string; request(call: OutboxHostCall): Promise<unknown> };
   /** Credentials through which sessions' shell commands reach this Controller as themselves. */
-  sessionCallers?: { store: SessionCallerStore; endpoint: SessionCallerEndpoint; skills?: string; sessionBin?: string };
+  sessionCallers?: { store: SessionCallerStore; endpoint: SessionCallerEndpoint; skills?: string; skillLibrary?: true; sessionBin?: string };
   /** The sessions each session refers to; without it, sessions have only their source. */
   sessionRefs?: SessionRefStore;
   /** This Host's identity at the Relay, once registered; session addresses start with it. */

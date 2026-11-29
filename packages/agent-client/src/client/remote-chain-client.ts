@@ -1,4 +1,4 @@
-import { isBoardWriteResult, isBotChain, type BoardItemEdit, type BoardPlanEdit, type BoardWriteResult, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { isAccountLibrary, isBoardWriteResult, isBotChain, type BoardItemEdit, type BoardPlanEdit, type BoardWriteResult, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 import { withMessageKey } from '../presentation/locale-choice.js';
 
 /** The account's chains and the person's decisions on them (bots design 7). Decisions are never retried automatically. */
@@ -17,7 +17,8 @@ export class RemoteChainClient {
     if (!Array.isArray(value.chains) || !value.chains.every(isBotChain) || !value.names || typeof value.names !== 'object' || !Array.isArray(value.paused))
       throw withMessageKey(new Error('The audit is unavailable.'), 'client.error.auditUnavailable');
     return { chains: value.chains, names: value.names, paused: value.paused, thresholds: value.thresholds ?? {}, ...(value.routines && typeof value.routines === 'object' ? { routines: value.routines } : {}),
-      ...(value.unattended && typeof value.unattended === 'object' ? { unattended: value.unattended } : {}) };
+      ...(value.unattended && typeof value.unattended === 'object' ? { unattended: value.unattended } : {}),
+      ...(value.library && isAccountLibrary(value.library) ? { library: value.library } : {}) };
   }
   /** The person's decision; the answer is what the Relay returns for it (a new webhook address, for one). */
   async act(action: ChainAction): Promise<unknown> { return await this.request('/action', action); }

@@ -10,6 +10,8 @@ import { SettingsRow, SettingsSection } from './SettingsRow.js';
 /** The audit loads with the section that shows it. */
 const BotAudit = lazy(() => import('./BotAudit.js').then(module => ({ default: module.BotAudit })));
 
+const AboutSettings = lazy(() => import('./AboutSettings.js').then(module => ({ default: module.AboutSettings })));
+const SkillsSettings = lazy(() => import('./SkillsSettings.js').then(module => ({ default: module.SkillsSettings })));
 const UnattendedSettings = lazy(() => import('./UnattendedSettings.js').then(module => ({ default: module.UnattendedSettings })));
 
 /** This device's session notifications as the attention hook keeps them. */
@@ -43,6 +45,14 @@ export function AssistantSettings({ items, notifications, baseUrl }: { items: re
         <Toggle label={t('settings.letters')} checked={letters} onChange={setLetters} />
       </SettingsRow>
     </SettingsSection>
+    {items.includes('about') && baseUrl !== undefined ? <SettingsSection title={t('library.about.title')}>
+      <p className="lab-setting-note">{t('library.about.hint')}</p>
+      <Suspense fallback={null}><AboutSettings baseUrl={baseUrl} /></Suspense>
+    </SettingsSection> : null}
+    {items.includes('skills') && baseUrl !== undefined ? <SettingsSection title={t('library.skills.title')}>
+      <p className="lab-setting-note">{t('library.skills.hint')}</p>
+      <Suspense fallback={null}><SkillsSettings baseUrl={baseUrl} /></Suspense>
+    </SettingsSection> : null}
     {items.includes('unattended') && baseUrl !== undefined ? <SettingsSection title={t('routines.unattended.title')}>
       <p className="lab-setting-note">{t('routines.unattended.hint')}</p>
       <Suspense fallback={null}><UnattendedSettings baseUrl={baseUrl} /></Suspense>

@@ -8,7 +8,7 @@
  * not announce Teams or tasks is refused with a 409 that says to update the Controller.
  */
 import { validChains } from './broker-state.js';
-import { isUnattendedState, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
+import { isAccountLibrary, isUnattendedState, type AccountLibrary, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
 import { emptyUnattended } from './unattended.js';
 import { defaultBrokerScheduler } from './transport.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -63,7 +63,15 @@ export function createTeamService(ports: TeamServicePorts) {
       draft.unattended = next; return { value, publish() { brokerState.unattended = next; } };
     }),
   };
-  const teams = new TeamBroker({ chains, unattended, ...(options.alertChain ? { alertChain: options.alertChain } : {}),
+  const library = {
+    read: () => brokerState.library ?? { about: [], skills: [] },
+    change: <T>(update: (library: AccountLibrary) => T) => brokerState.commit(draft => {
+      const next = structuredClone(brokerState.library ?? { about: [], skills: [] }), value = structuredClone(update(next));
+      if (!isAccountLibrary(next)) throw new Error('Invalid library.');
+      draft.library = next; return { value, publish() { brokerState.library = next; } };
+    }),
+  };
+  const teams = new TeamBroker({ chains, unattended, library, ...(options.alertChain ? { alertChain: options.alertChain } : {}),
     resolveSession: resolveRole,
     places: createHostPlaces({ hosts: () => [...brokerState.hosts.values()], rpc: (host, method, path, sessionId, body) => ports.rpc(host, method, path, sessionId, body) }),
     scheduler: options.scheduler ?? defaultBrokerScheduler,

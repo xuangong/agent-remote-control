@@ -10,6 +10,7 @@ import { BotCalls } from './bot-calls.js';
 import { BotAsks } from './bot-asks.js';
 import { BotRoutines } from './routines.js';
 import { Unattended, memoryUnattended, type UnattendedStore } from './unattended.js';
+import { Library, memoryLibrary, type LibraryStore } from './account-library.js';
 import { BotPages } from './bot-pages.js';
 import { BotBoard } from './bot-board.js';
 import { BotChains, editChainId, memoryChains, type ChainStore } from './chains.js';
@@ -38,6 +39,8 @@ export interface TeamBrokerPorts {
   chains?: ChainStore;
   /** Where the account's unattended settings, usage and provider limits are kept; in memory when absent. */
   unattended?: UnattendedStore;
+  /** Where the account's facts about the person and its skills are kept; in memory when absent. */
+  library?: LibraryStore;
   /** Where the files bots attach to messages are kept (bots design 3.4); absent, this Relay takes no attachments. */
   attachments?: AttachmentStore;
   /** Where bots can work: the account's Hosts and their folders, read from their Controllers when asked. */
@@ -69,9 +72,11 @@ export class TeamBroker {
   private readonly asks?: BotAsks;
   readonly chains: BotChains;
   readonly unattended: Unattended;
+  readonly library: Library;
   constructor(private readonly ports: TeamBrokerPorts) {
     const key = (session: { hostId: string; providerId: string; nativeSessionId: string }) => { try { return nativeSessionRefKey(ports.resolveSession(session.hostId, session.providerId, session.nativeSessionId)); } catch { return undefined; } };
     this.unattended = new Unattended(ports.unattended ?? memoryUnattended(), () => ports.now());
+    this.library = new Library(ports.library ?? memoryLibrary(), () => ports.now());
     this.chains = new BotChains(ports.chains ?? memoryChains(), () => ports.now(), (a, b) => { const left = key(a); return left !== undefined && left === key(b); },
       (chain, passed) => {
         // The reminder names the bot that started the chain, or the latest of its bots still there when that one is gone.
@@ -80,7 +85,7 @@ export class TeamBroker {
     if (ports.tasks) this.tasks = new TaskGroups({ ports, change: update => this.change(update), provision: (teamId, memberId) => this.provision(teamId, memberId) }, ports.tasks);
     if (ports.assistants) {
       const lent = { ports, change: <T>(update: (teams: SavedTeam[]) => T) => this.change(update), provision: (teamId: string, memberId: string) => this.provision(teamId, memberId) };
-      this.inboxes = new BotInboxes(lent, ports.assistants); this.assistants = new AssistantMessages(lent, ports.assistants, this.inboxes); this.rooms = new Rooms(lent, ports.assistants);
+      this.inboxes = new BotInboxes(lent, ports.assistants, providerId => this.library.context(providerId, this.unattended.settings().timeZone)); this.assistants = new AssistantMessages(lent, ports.assistants, this.inboxes); this.rooms = new Rooms(lent, ports.assistants);
       this.work = new BotRoutines(lent, this.inboxes, this.chains, { zone: () => this.unattended.zone(),
         refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
@@ -184,7 +189,7 @@ export class TeamBroker {
     const routines: Record<string, Routine[]> = {};
     for (const team of this.ports.read()) if (team.inbox && team.status === 'active' && team.inbox.routines?.length) routines[team.inbox.botId] = this.work?.list(team.inbox.botId) ?? [];
     void this.unattended.touch()?.catch(() => undefined);
-    return { chains, names, unattended: this.unattended.view(), thresholds: this.chains.thresholds(), paused: this.ports.read().filter(team => team.inbox?.paused).map(team => team.inbox!.botId), routines };
+    return { chains, names, unattended: this.unattended.view(), library: { ...this.library.view(), ...(this.unattended.settings().timeZone ? { timeZone: this.unattended.settings().timeZone } : {}) }, thresholds: this.chains.thresholds(), paused: this.ports.read().filter(team => team.inbox?.paused).map(team => team.inbox!.botId), routines };
   }
   /** The person mentions a bot from a conversation: the bot answers in its answer session for that conversation (bots plan 8b). */
   async ask(input: TeamAskRequest): Promise<Team> { return this.project(await (this.asks ?? fail(unavailableAssistants)).ask(input)); }
@@ -213,11 +218,24 @@ export class TeamBroker {
       finally { await this.chains.record(scope, { cause: 'person', bot: action.botId }).catch(() => undefined); }
     }
     if (action.action === 'routine_set' || action.action === 'routine_pause' || action.action === 'routine_delete' || action.action === 'routine_test' || action.action === 'routine_rotate_hook') return (this.bots ?? fail(unavailableAssistants)).personRoutine(action);
-    if (action.action === 'set_unattended') return this.unattended.patch(action.patch);
+    if (action.action === 'set_unattended') { const result = await this.unattended.patch(action.patch); if (action.patch.timeZone !== undefined) await this.libraryChanged(); return result; }
+    if (action.action === 'about_set') { await this.library.setAbout(action.about); await this.libraryChanged(); return { about: this.library.view().about }; }
+    if (action.action === 'skill_save') { const result = await this.library.saveSkill(undefined, action, undefined, true); await this.libraryChanged(); return result; }
+    if (action.action === 'skill_delete') { await this.library.deleteSkill(action.name); await this.libraryChanged(); return { name: action.name }; }
+    if (action.action === 'skill_restore') { const result = await this.library.restoreSkill(action.name, action.version); await this.libraryChanged(); return result; }
     if (action.action === 'set_primary') return (this.bots ?? fail(unavailableAssistants)).personSetPrimary(action.botId, action.primary);
     if (action.action === 'set_chief') return (this.bots ?? fail(unavailableAssistants)).personSetChief(action.botId, action.chief);
     if (action.action !== 'pause_bot' && action.action !== 'resume_bot') fail('This action is not available.');
     return this.change(teams => actOnBot(teams, action, this.ports.now()));
+  }
+  /** The standing bots are told the new shared records at once, as when a mission changes: the message is queued only where their instructions differ. */
+  private async libraryChanged(): Promise<void> {
+    if (this.ports.assistants && this.inboxes) await this.inboxes.ensure(accountDirectory(this.ports.assistants.groups()));
+  }
+  /** A bot's reading of the library: one skill in full by name, or the names and descriptions that match the query. */
+  private skillsFor(name?: string, query?: string) {
+    if (name) { const { history: _history, ...skill } = this.library.get(name) ?? fail(`No skill is named ${name}.`); return { skill }; }
+    return { skills: this.library.find(query).map(({ name, description, version, by }) => ({ name, description, version, ...(by ? { by } : {}) })) };
   }
   /** Where a bot's main session is: a standing bot's view. */
   private botSession(botId: string): { hostId: string; providerId: string; nativeSessionId: string } | undefined {
@@ -251,7 +269,7 @@ export class TeamBroker {
       if (!this.assistants) return { bots: [] };
       await this.inboxes!.place(hostId);
       await this.inboxes!.ensure(this.assistants.hostBots(hostId));
-      return { bots: this.assistants.bots(hostId) };
+      return { bots: this.assistants.bots(hostId), library: { ...this.library.share(this.unattended.settings().timeZone) } };
     }
     if (call.action === 'create_sub_session') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.createSub(hostId, call)); }
     if (call.action === 'send_to_sub_session') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.sendSub(hostId, call)); }
@@ -313,6 +331,11 @@ export class TeamBroker {
     if (call.action === 'read_page') return (this.bots ?? fail(unavailableAssistants)).readPage(hostId, call);
     if (call.action === 'remember') return (this.bots ?? fail(unavailableAssistants)).remember(hostId, call);
     if (call.action === 'forget') return (this.bots ?? fail(unavailableAssistants)).forget(hostId, call);
+    if (call.action === 'remember_about_person') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.remember(by, call.text, call.replace); await this.libraryChanged(); return result; }
+    if (call.action === 'forget_about_person') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); const result = await this.library.forget(call.fact); await this.libraryChanged(); return result; }
+    if (call.action === 'list_skills') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); return this.skillsFor(call.name, call.query); }
+    if (call.action === 'save_skill') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.saveSkill(by, call, call.baseVersion); await this.libraryChanged(); return result; }
+    if (call.action === 'skill_library') return { skills: this.library.view().skills.map(({ history: _history, ...skill }) => skill) };
     if (call.action === 'set_chief') return (this.bots ?? fail(unavailableAssistants)).setChief(hostId, call);
     if (call.action === 'update_mission') return (this.bots ?? fail(unavailableAssistants)).updateMission(hostId, call);
     if (call.action === 'list_hosts') return (this.bots ?? fail(unavailableAssistants)).listHosts(hostId, call);

@@ -1,0 +1,50 @@
+import { act } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import type { ChainAction, ChainView } from '@orchardworks/agent-remote-protocol';
+import { render } from '../../test/setup.js';
+import { AboutSettings } from './AboutSettings.js';
+
+const view = (about: Array<{ id: string; text: string; by?: string }>, timeZone?: string): ChainView => ({ chains: [], paused: [], thresholds: {}, names: {},
+  library: { about: about.map(fact => ({ ...fact, at: 1 })), skills: [], ...(timeZone ? { timeZone } : {}) } });
+const flush = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+const click = (element: Element | null | undefined) => act(async () => { (element as HTMLElement).click(); });
+const type = (input: HTMLInputElement, value: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
+const blur = (input: HTMLInputElement) => act(async () => { input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+function setup(initial: ChainView) {
+  let current = initial; const acted: ChainAction[] = [];
+  return { acted, client: { list: vi.fn(async () => current), act: vi.fn(async (action: ChainAction) => { acted.push(action); }) }, set: (next: ChainView) => { current = next; } };
+}
+
+describe('Settings > About you', () => {
+  it('shows each fact with the bot that added it and the time zone every bot reads', async () => {
+    const s = setup(view([{ id: 'f00000001', text: 'Prefers short answers.', by: 'Chief' }, { id: 'f00000002', text: 'Name: Xian.' }], 'Europe/Berlin'));
+    const container = await render(<AboutSettings baseUrl="/" client={s.client} />);
+    await flush();
+    expect([...container.querySelectorAll('li input')].map(input => (input as HTMLInputElement).value)).toEqual(['Prefers short answers.', 'Name: Xian.']);
+    expect(container.textContent).toContain('Added by Chief');
+    expect(container.textContent).toContain('Time zone: Europe/Berlin');
+  });
+
+  it('adds, edits and removes a fact by sending the whole list, keeping the ids of the others', async () => {
+    const s = setup(view([{ id: 'f00000001', text: 'Prefers short answers.', by: 'Chief' }]));
+    const container = await render(<AboutSettings baseUrl="/" client={s.client} />);
+    await flush();
+    await type(container.querySelector('form input') as HTMLInputElement, 'Replies in Chinese.');
+    await click([...container.querySelectorAll('form button')].find(button => button.textContent === 'Add'));
+    await type(container.querySelector('li input') as HTMLInputElement, 'Prefers one-line answers.');
+    await blur(container.querySelector('li input') as HTMLInputElement);
+    await click([...container.querySelectorAll('li button')].find(button => button.textContent === 'Remove'));
+    expect(s.acted).toEqual([
+      { action: 'about_set', about: [{ id: 'f00000001', text: 'Prefers short answers.' }, { text: 'Replies in Chinese.' }] },
+      { action: 'about_set', about: [{ id: 'f00000001', text: 'Prefers one-line answers.' }] },
+      { action: 'about_set', about: [] },
+    ]);
+  });
+
+  it('says when the time zone is not set, and when nothing is known yet', async () => {
+    const container = await render(<AboutSettings baseUrl="/" client={setup(view([])).client} />);
+    await flush();
+    expect(container.textContent).toContain('Time zone: not set');
+    expect(container.textContent).toContain('Nothing yet.');
+  });
+});

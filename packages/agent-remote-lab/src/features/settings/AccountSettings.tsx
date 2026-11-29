@@ -1,5 +1,5 @@
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { Pill } from '@orchardworks/agent-client-web/primitives';
+import { Button } from '@orchardworks/agent-client-web/primitives';
 import type { AccountFacts } from '../../kernel/account.js';
 import type { RemoteHost } from '../../kernel/remote-host.js';
 import { runningDeploymentEntry } from '../computers/deployment-update.js';
@@ -19,8 +19,8 @@ export function AccountSettings({ items, account, hosts }: { items: readonly Set
   return <>
     {account && items.includes('account') ? <SettingsSection>
       <SettingsRow label={who ? t('settings.account.signedInAs', { name: who }) : t('settings.account.none')} hint={account.name && account.email ? account.email : undefined} />
-      {items.includes('security') ? <SettingsRow label={t('settings.account.security')}><Pill disabled={!account.ready} onClick={account.openSecurity}>{t('common.open')}</Pill></SettingsRow> : null}
-      {items.includes('signOut') ? <SettingsRow label={t('common.signOut')}><Pill onClick={account.signOut}>{t('common.signOut')}</Pill></SettingsRow> : null}
+      {items.includes('security') ? <SettingsRow label={t('settings.account.security')}><Button size="small" disabled={!account.ready} onClick={account.openSecurity}>{t('common.open')}</Button></SettingsRow> : null}
+      {items.includes('signOut') ? <SettingsRow label={t('common.signOut')}><Button size="small" variant="destructive" onClick={account.signOut}>{t('common.signOut')}</Button></SettingsRow> : null}
     </SettingsSection> : null}
     <SettingsSection title={t('settings.account.versions')}>
       <SettingsRow label={t('settings.account.web')} hint={webBuild() ?? t('settings.account.webUnknown')} />

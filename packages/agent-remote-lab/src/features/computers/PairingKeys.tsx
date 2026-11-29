@@ -5,6 +5,8 @@ import type { HostPairingService, PairingHistory, PairingInvitation, PairingPurp
 import { needsReauthentication } from '../../kernel/security-client.js';
 import { ReauthenticationNotice } from '../../conversation/ReauthenticationNotice.js';
 import { ControllerInstallGuide } from './ControllerInstallGuide.js';
+import { Button } from '../../ui/Button.js';
+import { Disclosure, Field, Select, TextArea } from '@orchardworks/agent-client-web/primitives';
 
 const purposeLabel = (t: Translate, purpose: PairingPurpose) => purpose === 'host-only' ? t('hosts.pairing.purposeHostOnly') : t('hosts.pairing.purposeGateway');
 const statusLabel = (t: Translate, status: PairingRecord['status']) => t(({ unused: 'hosts.pairing.statusUnused', used: 'hosts.pairing.statusUsed', obsolete: 'hosts.pairing.statusObsolete', revoked: 'hosts.pairing.statusRevoked' } as const)[status]);
@@ -91,27 +93,28 @@ export function PairingKeys({ service }: { service: HostPairingService }) {
 
   return <div className="lab-pairing-details">
     <ControllerInstallGuide serverUrl={invitation?.serverUrl ?? service.serverUrl} />
-    <details><summary>{t('hosts.pairing.installedSummary')}</summary>
+    <Disclosure summary={t('hosts.pairing.installedSummary')}>
     <p className="lab-control-note">{t('hosts.pairing.installedBefore')}<code>agent-remote-controller start</code>{t('hosts.pairing.installedMiddle1')}<code>agent-remote-controller pair</code>{t('hosts.pairing.installedMiddle2')}</p>
-    </details>
-    <label htmlFor="pairing-purpose">{t('hosts.pairing.purpose')}</label>
-    <select id="pairing-purpose" value={purpose} disabled={busy || loading} onChange={event => setPurpose(event.target.value as PairingPurpose)} aria-describedby="pairing-purpose-help">
-      <option value="host-only">{purposeLabel(t, 'host-only')}</option>
-      {availablePurposes.includes('gateway-setup') ? <option value="gateway-setup">{purposeLabel(t, 'gateway-setup')}</option> : null}
-    </select>
-    <p id="pairing-purpose-help" className="lab-control-note">{purpose === 'host-only' ? t('hosts.pairing.purposeHostHelp') : t('hosts.pairing.purposeGatewayHelp')}</p>
+    </Disclosure>
+    <Field label={t('hosts.pairing.purpose')} hint={purpose === 'host-only' ? t('hosts.pairing.purposeHostHelp') : t('hosts.pairing.purposeGatewayHelp')}>
+      <Select value={purpose} disabled={busy || loading} onChange={event => setPurpose(event.target.value as PairingPurpose)}>
+        <option value="host-only">{purposeLabel(t, 'host-only')}</option>
+        {availablePurposes.includes('gateway-setup') ? <option value="gateway-setup">{purposeLabel(t, 'gateway-setup')}</option> : null}
+      </Select>
+    </Field>
     {reauthenticate ? <ReauthenticationNotice /> : null}
     {failure ? <p role="alert" className="lab-control-note">{failure}</p> : null}
     {invitation?.command ? <p className="lab-control-note">{t('hosts.pairing.commandNote')}</p> : null}
     {invitation ? <>
-      <label htmlFor="pairing-configuration">{t('hosts.pairing.configuration')}{invitation.purpose ? ` · ${purposeLabel(t, invitation.purpose)}` : ''}</label>
-      <textarea id="pairing-configuration" readOnly value={configuration} rows={5} spellCheck={false} />
+      <Field label={`${t('hosts.pairing.configuration')}${invitation.purpose ? ` · ${purposeLabel(t, invitation.purpose)}` : ''}`}>
+        <TextArea readOnly value={configuration} rows={5} maxRows={10} spellCheck={false} />
+      </Field>
       <p className="lab-control-note" role="status">{expired ? t('hosts.pairing.expired') : t('hosts.pairing.validUntil', { time: new Date(invitation.expiresAt).toLocaleString() })}</p>
-      <button type="button" disabled={expired} onClick={() => { void navigator.clipboard.writeText(configuration).then(() => setCopied(true)).catch(() => setFailure(t('hosts.pairing.copyConfigFailed'))); }}>{copied ? t('common.copied') : t('hosts.pairing.copyConfiguration')}</button>
+      <Button disabled={expired} onClick={() => { void navigator.clipboard.writeText(configuration).then(() => setCopied(true)).catch(() => setFailure(t('hosts.pairing.copyConfigFailed'))); }}>{copied ? t('common.copied') : t('hosts.pairing.copyConfiguration')}</Button>
     </> : null}
-    <button type="button" disabled={busy || loading} onClick={() => void create()}>{busy ? t('hosts.pairing.working') : invitation ? t('hosts.pairing.generateNew') : t('hosts.pairing.generate')}</button>
+    <Button disabled={busy || loading} onClick={() => void create()}>{busy ? t('hosts.pairing.working') : invitation ? t('hosts.pairing.generateNew') : t('hosts.pairing.generate')}</Button>
     {service.pairings ? <section className="lab-pairing-history" aria-label={t('hosts.pairing.historyLabel')}>
-      <div className="lab-directory-heading"><h3>{t('hosts.pairing.historyLabel')}</h3><button type="button" disabled={loading || busy} onClick={() => void refresh()}>{t('hosts.pairing.refresh')}</button></div>
+      <div className="lab-directory-heading"><h3>{t('hosts.pairing.historyLabel')}</h3><Button disabled={loading || busy} onClick={() => void refresh()}>{t('hosts.pairing.refresh')}</Button></div>
       <p className="lab-control-note">{t('hosts.pairing.historyNote')}</p>
       {loading ? <p role="status">{t('hosts.pairing.loading')}</p> : null}
       {historyFailure ? <p role="alert">{historyFailure}</p> : null}
@@ -127,15 +130,15 @@ export function PairingKeys({ service }: { service: HostPairingService }) {
             {record.revokedAt ? <><dt>{t('hosts.pairing.revokedAt')}</dt><dd>{new Date(record.revokedAt).toLocaleString()}</dd></> : null}
           </dl>
           <div className="lab-pairing-record-actions">
-            {status === 'unused' && service.revokePairing ? <button type="button" disabled={busy} onClick={() => setConfirmation({ record, action: 'revoke' })}>{t('hosts.pairing.revokeKey')}</button> : null}
-            {service.deletePairing ? <button type="button" disabled={busy} onClick={() => setConfirmation({ record: { ...record, status }, action: 'delete' })}>{t('hosts.pairing.deleteHistory')}</button> : null}
+            {status === 'unused' && service.revokePairing ? <Button disabled={busy} onClick={() => setConfirmation({ record, action: 'revoke' })}>{t('hosts.pairing.revokeKey')}</Button> : null}
+            {service.deletePairing ? <Button disabled={busy} onClick={() => setConfirmation({ record: { ...record, status }, action: 'delete' })}>{t('hosts.pairing.deleteHistory')}</Button> : null}
           </div>
         </li>;
       })}</ul>
       {confirmation ? <div role="group" aria-label={confirmation.action === 'delete' ? t('hosts.pairing.confirmDeleteLabel') : t('hosts.pairing.confirmRevokeLabel')} className="gateway-security-confirmation">
         <p>{confirmation.action === 'revoke' ? t('hosts.pairing.confirmRevoke') : confirmation.record.status === 'unused' ? t('hosts.pairing.confirmDeleteUnused') : t('hosts.pairing.confirmDelete')}</p>
-        <button type="button" disabled={busy} onClick={() => void confirm()}>{confirmation.action === 'delete' ? t('hosts.pairing.confirmDeletion') : t('hosts.pairing.confirmRevocation')}</button>
-        <button type="button" disabled={busy} onClick={() => setConfirmation(undefined)}>{confirmation.action === 'delete' ? t('hosts.pairing.cancelDeletion') : t('hosts.pairing.cancelRevocation')}</button>
+        <Button disabled={busy} onClick={() => void confirm()}>{confirmation.action === 'delete' ? t('hosts.pairing.confirmDeletion') : t('hosts.pairing.confirmRevocation')}</Button>
+        <Button disabled={busy} onClick={() => setConfirmation(undefined)}>{confirmation.action === 'delete' ? t('hosts.pairing.cancelDeletion') : t('hosts.pairing.cancelRevocation')}</Button>
       </div> : null}
     </section> : null}
   </div>;

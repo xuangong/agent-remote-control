@@ -7,6 +7,7 @@ import type { ChainAction, ChainView, Routine } from '@orchardworks/agent-remote
 import { LocaleProvider } from '@orchardworks/agent-client-web/react';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
 import { RoutinesList } from '../../src/conversation/assistant/RoutinesList.js';
+import { SettingsLayout } from '../../src/ui/SettingsRow.js';
 import { UnattendedSettings } from '../../src/features/settings/UnattendedSettings.js';
 import '../../src/session-view-styles';
 import '../../src/features/settings/settings.css';
@@ -27,7 +28,7 @@ let routines: Routine[] = [
 ];
 if (new URLSearchParams(location.search).has('empty')) routines = [];
 const actions: unknown[] = (window as unknown as { routineActions: unknown[] }).routineActions = [];
-const view = (): ChainView => ({ chains: [], paused: [], thresholds: {}, names: { [chief]: 'Chief of staff' }, unattended: { settings: { budget: { perDay: 5, perMonth: 60 }, timeZone: 'Asia/Shanghai', prices: {} }, timeZone: 'Asia/Shanghai', day: '2026-11-30',
+const view = (): ChainView => ({ chains: [], paused: [], thresholds: {}, names: { [chief]: 'Chief of staff' }, unattended: { settings: { budget: { perDay: 5, perMonth: 60 }, timeZone: 'Asia/Shanghai', prices: { 'claude-haiku-4-5': { input: 1, cacheWrite: 1.25, cacheRead: 0.1, output: 5 }, 'gpt-5.1-codex-mini': { input: 0.25, cacheWrite: 0, cacheRead: 0.03, output: 2 } } }, timeZone: 'Asia/Shanghai', day: '2026-11-30',
   today: { usd: 5.4, bots: { [chief]: { usd: 5.4, tokens: 1_840_000, turns: 12, runs: 7 } } }, month: { usd: 22.15, bots: { [chief]: { usd: 22.15, tokens: 9_100_000, turns: 80, runs: 44 } } },
   limits: [{ provider: 'mac/claude', resetsAt: now + 3 * 3_600_000 }], tripped: [{ scope: 'account', period: 'day' }], unpriced: ['my-local-model'] } });
 const client = { list: async () => view(), act: async (action: ChainAction) => { actions.push(action); } };
@@ -44,5 +45,5 @@ function Details() {
     test: name => change({ test: name }, () => { routines = routines.map(item => item.name === name ? { ...item, runs: [...item.runs, { n: item.runCount + 1, trigger: 'test' as const, dueAt: Date.now(), state: 'waiting' as const }] } : item); }) }} /></main>;
 }
 createRoot(document.getElementById('root')!).render(<LocaleProvider language={bindLanguage(document, localStorage, window)}>
-  {new URLSearchParams(location.search).has('settings') ? <main className="lab-settings" aria-label="Unattended work" style={{ padding: 16, maxWidth: 720 }}><UnattendedSettings baseUrl="/" client={client} /></main> : <Details />}
+  {new URLSearchParams(location.search).has('settings') ? <main className="lab-settings" aria-label="Unattended work" style={{ padding: 16, maxWidth: 720 }}><SettingsLayout><UnattendedSettings baseUrl="/" client={client} /></SettingsLayout></main> : <Details />}
 </LocaleProvider>);

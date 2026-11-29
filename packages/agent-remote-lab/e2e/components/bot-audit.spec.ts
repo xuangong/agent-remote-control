@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 // at any width without the page scrolling sideways.
 const actions = (page: Page) => page.evaluate(() => (window as unknown as { auditActions: unknown[] }).auditActions);
 const fitsWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
-  && [...document.querySelectorAll('.lab-bot-audit li')].every(row => row.getBoundingClientRect().right <= innerWidth && [...row.querySelectorAll('small, .lab-assistant-session-title')].every(part => { const box = part.getBoundingClientRect(); return box.width > 0 && box.right <= row.getBoundingClientRect().right + 1; })));
+  && [...document.querySelectorAll('.lab-setting-item, .lab-setting-sublist > li')].every(row => row.getBoundingClientRect().right <= innerWidth && [...row.querySelectorAll('small, strong')].every(part => { const box = part.getBoundingClientRect(); return box.width > 0 && box.right <= row.getBoundingClientRect().right + 1; })));
 
 test('lists chains by cause, marks a stopped chain and a passed threshold, and acts on a chain and its bots', async ({ page }, testInfo) => {
   await page.goto('/e2e/fixtures/bot-audit.html');
@@ -18,8 +18,7 @@ test('lists chains by cause, marks a stopped chain and a passed threshold, and a
   expect(await fitsWidth(page)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('audit.png'), fullPage: true });
 
-  await audit.locator('.lab-assistant-session-toggle').first().click();
-  const first = audit.locator('.lab-bot-audit > ul > li').first();
+  const first = audit.locator('ul[aria-label="Bots\' work"] > li').first();
   await expect(first.getByRole('button', { name: 'Stop Log reviewer here', exact: true })).toBeVisible();
   await first.getByRole('button', { name: 'Pause Release tracker', exact: true }).click();
   await expect(first.getByRole('button', { name: 'Resume Release tracker', exact: true })).toBeVisible();
@@ -39,8 +38,7 @@ test('lists chains by cause, marks a stopped chain and a passed threshold, and a
 test('lists what the person allowed for a chain and takes it back from the keyboard, at any width', async ({ page }) => {
   await page.goto('/e2e/fixtures/bot-audit.html');
   const audit = page.getByRole('main', { name: 'Audit' });
-  await audit.locator('.lab-assistant-session-toggle').first().click();
-  const approvals = audit.locator('.lab-bot-audit-approvals').filter({ visible: true });
+  const approvals = audit.locator('ul[aria-label="Allowed for this chain"]').filter({ visible: true });
   await expect(approvals).toContainText('Any tool in /Users/someone/projects/agent-remote-control/packages/agent-remote-lab');
   await expect(approvals).toContainText('applied 3 times');
   expect(await fitsWidth(page)).toBe(true);

@@ -14,7 +14,7 @@ function button(view: HTMLElement, label: string) { return [...view.querySelecto
 it('defaults to Host only and requires choosing Gateway token + CLI setup explicitly', async () => {
   const pair = vi.fn(async (purpose: PairingPurpose = 'host-only') => ({ ...invitation, purpose }));
   const view = await open({ hosts: async () => ({ hosts: [] }), pair, pairings: async () => ({ pairings: [record('new', 'unused')], availablePurposes: ['host-only', 'gateway-setup'] }) });
-  const select = view.querySelector<HTMLSelectElement>('#pairing-purpose')!;
+  const select = view.querySelector<HTMLSelectElement>('select')!;
   expect(select?.value).toBe('host-only');
   await act(async () => button(view, 'Generate pairing key').click());
   expect(pair).toHaveBeenLastCalledWith('host-only');

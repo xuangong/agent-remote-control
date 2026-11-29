@@ -97,7 +97,7 @@ it('opens the pairing keys from Pair a computer', async () => {
   await act(async () => button(container, 'Pair a computer').click());
   await act(async () => button(container, 'Generate pairing key').click());
   expect(pair).toHaveBeenCalledOnce();
-  expect(container.querySelector<HTMLTextAreaElement>('#pairing-configuration')?.value).toContain('remoteKey: temporary-secret');
+  expect(container.querySelector<HTMLTextAreaElement>('textarea[readonly]')?.value).toContain('remoteKey: temporary-secret');
 });
 
 it('speaks Chinese when the device does', async () => {

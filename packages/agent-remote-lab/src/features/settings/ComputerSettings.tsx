@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HttpPreviewClient } from '@orchardworks/agent-client';
-import { Pill } from '@orchardworks/agent-client-web/primitives';
+import { Button } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { ControllerUpdates } from '../computers/ControllerUpdates.js';
 import { HostCodexDaemon } from '../computers/HostCodexDaemon.js';
@@ -16,7 +16,7 @@ import { VscodeTunnelScope, type VscodeTunnelService } from '../../kernel/vscode
 import { Icon } from '../../ui/Icon.js';
 import { usePhoneLayout } from '../../kernel/usePhoneLayout.js';
 import { computerItems } from './settings-groups.js';
-import { SettingsRow, SettingsSection } from './SettingsRow.js';
+import { SettingsBody, SettingsNote, SettingsRow, SettingsSection } from './SettingsRow.js';
 import { SmartReading, type SmartReadingService } from './SmartReading.js';
 import { hostSummary, hostsState } from './host-summary.js';
 
@@ -60,8 +60,8 @@ export function ComputerSettings({ services, visible }: { services: ComputerServ
     if (scroller) scroller.scrollTop = host ? 0 : listScroll.current;
   }, [host?.id]);
   const state = hostsState(services.hosts);
-  return <div ref={root} className="lab-computers">
-    <div hidden={Boolean(host)}>
+  return <div ref={root} className="lab-computers lab-settings-layout">
+    <div hidden={Boolean(host)} className="lab-settings-layout">
       <HostOverview hosts={services.hosts} service={services.service} visible={visible && !host} compact={phone} onOpenHost={open}
         lead={<p className="lab-host-lead"><span className="lab-host-dot-lead" data-host-state={state} aria-hidden="true" />{hostSummary(services.hosts, services.loaded, t)}</p>} />
     </div>
@@ -76,24 +76,24 @@ function HostPage({ host, services, visible, onBack }: { host: RemoteHost; servi
   const has = (item: (typeof items)[number]) => items.includes(item);
   const { service } = services;
   const subtitle = [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch, host.controller ? t('settings.computer.version', { version: host.controller.version }) : undefined].filter(Boolean).join(' · ');
-  return <div className="lab-host-page" data-host-id={host.id}>
-    <div className="lab-host-page-head">
-      <Pill className="lab-host-back" onClick={onBack}><Icon name="chevron-left" size={16} />{t('settings.computers.back')}</Pill>
+  return <div className="lab-host-page lab-settings-layout" data-host-id={host.id}>
+    <header className="lab-host-page-head">
+      <Button size="small" className="lab-host-back" onClick={onBack}><Icon name="chevron-left" size={16} />{t('settings.computers.back')}</Button>
       <div className="lab-host-page-title"><h2>{host.name}</h2><p><span className="lab-host-dot-lead" data-host-state={host.online ? 'online' : 'offline'} aria-hidden="true" />{host.online ? t('settings.computer.online') : t('settings.computer.offline')}{subtitle ? ` · ${subtitle}` : ''}</p></div>
-    </div>
-    <SettingsSection title={t('settings.computer.system')}><div className="lab-setting-legacy"><HostEnvironmentDetails host={host} /></div></SettingsSection>
+    </header>
+    <SettingsSection title={t('settings.computer.system')}><SettingsBody><HostEnvironmentDetails host={host} /></SettingsBody></SettingsSection>
     {has('agents') ? <SettingsSection title={t('settings.computer.agents')}>
-      {host.providers?.length ? host.providers.map(provider => <SettingsRow key={provider.providerId} label={provider.displayName} />) : <p className="lab-setting-note">{t('settings.computer.agentsNone')}</p>}
-      <div className="lab-setting-legacy"><HostProviders host={host} service={service} visible={visible} />{has('hostSecurity') && host.managed ? <HostCodexDaemon host={host} service={service} visible={visible} /> : null}</div>
+      {host.providers?.length ? host.providers.map(provider => <SettingsRow key={provider.providerId} label={provider.displayName} />) : <SettingsNote>{t('settings.computer.agentsNone')}</SettingsNote>}
+      <SettingsBody><HostProviders host={host} service={service} visible={visible} />{has('hostSecurity') && host.managed ? <HostCodexDaemon host={host} service={service} visible={visible} /> : null}</SettingsBody>
     </SettingsSection> : null}
     {has('smartReading') && service.smartReading && service.setSmartReading ? <SmartReading host={host} service={service as SmartReadingService} /> : null}
-    {has('controllerUpdates') ? <SettingsSection title={t('settings.computer.updates')}><div className="lab-setting-legacy"><ControllerUpdates service={service} hosts={[host]} /></div></SettingsSection> : null}
-    {has('vscodeTunnel') ? <SettingsSection><div className="lab-setting-legacy">
-      <VscodeTunnelScope service={services.tunnelService} host={host} polling={visible}><HostVscodeTunnel key={host.id} /></VscodeTunnelScope></div></SettingsSection> : null}
-    {has('previews') ? <SettingsSection title={t('settings.computer.previews')}><div className="lab-setting-legacy">
-      <HostPreviewGroups client={services.previewClient} hosts={[host]} {...(services.activePreviewHostId ? { activeHostId: services.activePreviewHostId } : {})} polling={visible} onOpen={() => undefined} onOpenSource={services.openPreviewSource} /></div></SettingsSection> : null}
-    {has('hostSecurity') ? <SettingsSection title={t('settings.computer.security')}><div className="lab-setting-legacy">
+    {has('controllerUpdates') ? <SettingsSection title={t('settings.computer.updates')}><SettingsBody><ControllerUpdates service={service} hosts={[host]} /></SettingsBody></SettingsSection> : null}
+    {has('vscodeTunnel') ? <SettingsSection><SettingsBody>
+      <VscodeTunnelScope service={services.tunnelService} host={host} polling={visible}><HostVscodeTunnel key={host.id} /></VscodeTunnelScope></SettingsBody></SettingsSection> : null}
+    {has('previews') ? <SettingsSection title={t('settings.computer.previews')}><SettingsBody>
+      <HostPreviewGroups client={services.previewClient} hosts={[host]} {...(services.activePreviewHostId ? { activeHostId: services.activePreviewHostId } : {})} polling={visible} onOpen={() => undefined} onOpenSource={services.openPreviewSource} /></SettingsBody></SettingsSection> : null}
+    {has('hostSecurity') ? <SettingsSection title={t('settings.computer.security')}><SettingsBody>
       <HostSecurityActions host={host} service={service} />
-      <HostRevoke host={host} service={service} onRevoked={() => { services.onRevoked(); onBack(); }} /></div></SettingsSection> : null}
+      <HostRevoke host={host} service={service} onRevoked={() => { services.onRevoked(); onBack(); }} /></SettingsBody></SettingsSection> : null}
   </div>;
 }

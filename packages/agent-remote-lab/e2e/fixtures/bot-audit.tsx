@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { BotChain, ChainAction, ChainView } from '@orchardworks/agent-remote-protocol';
 import { LocaleProvider } from '@orchardworks/agent-client-web/react';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
+import { SettingsLayout } from '../../src/ui/SettingsRow.js';
 import { BotAudit } from '../../src/features/settings/BotAudit.js';
 import '../../src/session-view-styles';
 import '../../src/features/settings/settings.css';
@@ -34,5 +35,5 @@ const client = {
   },
 };
 createRoot(document.getElementById('root')!).render(<LocaleProvider language={bindLanguage(document, localStorage, window)}>
-  <main className="lab-settings" aria-label="Audit" style={{ padding: 16, maxWidth: 720 }}><BotAudit baseUrl="/" client={client} /></main>
+  <main className="lab-settings" aria-label="Audit" style={{ padding: 16, maxWidth: 720 }}><SettingsLayout><BotAudit baseUrl="/" client={client} /></SettingsLayout></main>
 </LocaleProvider>);

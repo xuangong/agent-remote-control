@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 // without the page scrolling sideways.
 const actions = (page: Page) => page.evaluate(() => (window as unknown as { routineActions: unknown[] }).routineActions);
 const fitsWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
-  && [...document.querySelectorAll('.lab-routines-list li, .lab-unattended form')].every(row => row.getBoundingClientRect().right <= innerWidth + 1));
+  && [...document.querySelectorAll('.lab-routines-list li, .lab-setting-section form, .orchard-table-wrap')].every(row => row.getBoundingClientRect().right <= innerWidth + 1));
 
 test('reads each routine as schedule, next run, who set it and its last run, and acts on it', async ({ page }, testInfo) => {
   await page.goto('/e2e/fixtures/routines.html');
@@ -82,7 +82,7 @@ test('makes a webhook routine with a warning, shows its address once with Copy, 
 test('shows the budget, what was used, the cap reached and the provider window, and saves the caps', async ({ page }, testInfo) => {
   await page.goto('/e2e/fixtures/routines.html?settings');
   const settings = page.getByRole('main', { name: 'Unattended work' });
-  await expect(settings.getByText('Today · ≈ $5.40')).toBeVisible();
+  await expect(settings.getByRole('table', { name: 'Today' }).getByRole('cell', { name: '≈ $5.40' })).toBeVisible();
   await expect(settings.getByText('Limit reached: all bots, today')).toBeVisible();
   await expect(settings.getByText('No price for: my-local-model')).toBeVisible();
   await expect(settings.getByText('claude: resumes')).toBeVisible();

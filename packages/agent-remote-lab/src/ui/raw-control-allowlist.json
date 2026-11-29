@@ -303,41 +303,10 @@
     "packages/agent-remote-lab/src/features/computers/AccessPage.tsx": {
       "button": 1
     },
-    "packages/agent-remote-lab/src/features/computers/ControllerInstallGuide.tsx": {
-      "button": 1
-    },
-    "packages/agent-remote-lab/src/features/computers/ControllerUpdates.tsx": {
-      "button": 6
-    },
-    "packages/agent-remote-lab/src/features/computers/HostCodexDaemon.tsx": {
-      "button": 4
-    },
-    "packages/agent-remote-lab/src/features/computers/HostOverview.tsx": {
-      "button": 1
-    },
     "packages/agent-remote-lab/src/features/computers/HostPairing.tsx": {
-      "button": 5,
+      "button": 2,
       "input": 1,
       "select": 1
-    },
-    "packages/agent-remote-lab/src/features/computers/HostPreviewList.tsx": {
-      "button": 6
-    },
-    "packages/agent-remote-lab/src/features/computers/HostProviders.tsx": {
-      "button": 1,
-      "input": 1
-    },
-    "packages/agent-remote-lab/src/features/computers/HostSecurityActions.tsx": {
-      "button": 4
-    },
-    "packages/agent-remote-lab/src/features/computers/HostVscodeTunnel.tsx": {
-      "button": 4,
-      "input": 1
-    },
-    "packages/agent-remote-lab/src/features/computers/PairingKeys.tsx": {
-      "button": 7,
-      "select": 1,
-      "textarea": 1
     },
     "packages/agent-remote-lab/src/features/computers/SecurityPanel.tsx": {
       "button": 6
@@ -405,29 +374,6 @@
     },
     "packages/agent-remote-lab/src/features/sessions/SessionUseDialog.tsx": {
       "input": 1
-    },
-    "packages/agent-remote-lab/src/features/settings/AboutSettings.tsx": {
-      "button": 2,
-      "input": 2
-    },
-    "packages/agent-remote-lab/src/features/settings/BotAudit.tsx": {
-      "button": 2,
-      "input": 1
-    },
-    "packages/agent-remote-lab/src/features/settings/LayoutDiagnosticsSettings.tsx": {
-      "textarea": 1
-    },
-    "packages/agent-remote-lab/src/features/settings/SettingsPage.tsx": {
-      "button": 1
-    },
-    "packages/agent-remote-lab/src/features/settings/SkillsSettings.tsx": {
-      "button": 4,
-      "input": 1,
-      "textarea": 1
-    },
-    "packages/agent-remote-lab/src/features/settings/UnattendedSettings.tsx": {
-      "button": 5,
-      "input": 5
     },
     "packages/agent-remote-lab/src/features/team/AskButton.tsx": {
       "button": 1

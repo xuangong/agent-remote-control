@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { Pill } from '@orchardworks/agent-client-web/primitives';
+import { Button } from '@orchardworks/agent-client-web/primitives';
 import { LayoutDiagnosticsSettings } from './LayoutDiagnosticsSettings.js';
-import { SettingsRow, SettingsSection } from './SettingsRow.js';
+import { SettingsBody, SettingsRow, SettingsSection } from './SettingsRow.js';
 
 /** Settings > Advanced: layout diagnostics, Trace and the Replica Inspector; `playback` carries a recorded fixture's controls. */
 export function AdvancedSettings({ openTrace, openInspector, playback }: { openTrace(): void; openInspector(): void; playback?: ReactNode }) {
@@ -10,9 +10,9 @@ export function AdvancedSettings({ openTrace, openInspector, playback }: { openT
   return <>
     <LayoutDiagnosticsSettings />
     <SettingsSection title={t('settings.advanced.diagnosis')}>
-      <SettingsRow label={t('settings.advanced.trace')}><Pill onClick={openTrace}>{t('common.open')}</Pill></SettingsRow>
-      <SettingsRow label={t('settings.advanced.inspector')}><Pill onClick={openInspector}>{t('common.show')}</Pill></SettingsRow>
+      <SettingsRow label={t('settings.advanced.trace')}><Button size="small" onClick={openTrace}>{t('common.open')}</Button></SettingsRow>
+      <SettingsRow label={t('settings.advanced.inspector')}><Button size="small" onClick={openInspector}>{t('common.show')}</Button></SettingsRow>
     </SettingsSection>
-    {playback ? <SettingsSection><div className="lab-setting-legacy">{playback}</div></SettingsSection> : null}
+    {playback ? <SettingsSection><SettingsBody>{playback}</SettingsBody></SettingsSection> : null}
   </>;
 }

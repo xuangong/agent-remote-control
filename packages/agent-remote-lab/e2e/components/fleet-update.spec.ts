@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 // cards keep their places while the states change.
 declare global { interface Window { fleet: { requests: string[]; restart(): void; releaseStatus(): void; back(ids: string[]): void } } }
 
-const cardTops = (page: Page) => page.locator('.lab-host-card').evaluateAll(cards => { const list = cards[0]!.closest('.lab-host-overview')!.getBoundingClientRect().top; return cards.map(item => Math.round(item.getBoundingClientRect().top - list)); });
+const cardTops = (page: Page) => page.locator('.lab-host-card').evaluateAll(cards => { const list = cards[0]!.closest('.lab-host-grid')!.getBoundingClientRect().top; return cards.map(item => Math.round(item.getBoundingClientRect().top - list)); });
 const cardHeights = (page: Page) => page.locator('.lab-host-card').evaluateAll(cards => cards.map(card => Math.round(card.getBoundingClientRect().height)));
 const card = (page: Page, name: string) => page.locator('.lab-host-card', { hasText: name });
 

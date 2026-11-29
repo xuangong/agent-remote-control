@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from 'react';
-import { Pill, SegmentedControl, Toggle } from '@orchardworks/agent-client-web/primitives';
+import { Button, SegmentedControl } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { Appearance, LanguageBinding } from '@orchardworks/agent-client-web/browser';
 import { deviceChoices } from '../../kernel/device-choices.js';
 import { DEFAULT_VIEWS, DEFAULT_VIEW_STORAGE_KEY, readDefaultView, type DefaultView } from '../../kernel/destinations.js';
 import { MobileDisplaySettings } from './MobileDisplaySettings.js';
 import { promptInstall, useInstallOffer } from '../../kernel/app-install.js';
-import { SettingsRow, SettingsSection } from './SettingsRow.js';
+import { SettingsRow, SettingsSection, SwitchRow } from './SettingsRow.js';
 import { useDeviceChoice } from './device-choice.js';
 
 const APPEARANCES: readonly Appearance[] = ['system', 'light', 'dark'];
@@ -36,7 +36,7 @@ function InstallSection() {
   const hint = offer === 'home-screen' ? t('settings.install.homeScreen') : offer === 'dock' ? t('settings.install.dock') : t('settings.install.hint');
   return <SettingsSection title={t('settings.app')}>
     <SettingsRow id="settings-install" label={t('settings.install')} hint={hint}>
-      {offer === 'prompt' ? <Pill variant="primary" onClick={() => void promptInstall()}>{t('settings.install.action')}</Pill> : null}
+      {offer === 'prompt' ? <Button size="small" variant="primary" onClick={() => void promptInstall()}>{t('settings.install.action')}</Button> : null}
     </SettingsRow>
   </SettingsSection>;
 }
@@ -58,9 +58,7 @@ export function GeneralSettings() {
       <SettingsRow label={t('settings.language')} hint={t('settings.language.hint')}>
         <SegmentedControl<LanguageChoice> label={t('settings.language')} options={LANGUAGES.map(value => ({ value, label: t(`settings.language.${value}` as const) }))} value={lang} onChange={language.set} />
       </SettingsRow>
-      <SettingsRow label={t('settings.motion')} hint={systemReduced ? t('settings.motion.system') : t('settings.motion.hint')}>
-        <Toggle label={t('settings.motion')} checked={reduced} disabled={systemReduced} onChange={next => motion.set(next ? 'reduce' : 'system')} />
-      </SettingsRow>
+      <SwitchRow label={t('settings.motion')} hint={systemReduced ? t('settings.motion.system') : t('settings.motion.hint')} checked={reduced} disabled={systemReduced} onChange={next => motion.set(next ? 'reduce' : 'system')} />
     </SettingsSection>
     <SettingsSection title={t('settings.general.opening')}>
       <SettingsRow label={t('settings.defaultView')} hint={t('settings.defaultView.hint')}>

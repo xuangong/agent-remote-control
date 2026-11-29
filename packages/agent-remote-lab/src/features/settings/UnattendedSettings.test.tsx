@@ -15,7 +15,7 @@ function setup(initial: ChainView) {
   const client = { list: vi.fn(async () => current), act: vi.fn(async (action: ChainAction) => { acted.push(action); }) };
   return { client, acted, set: (next: ChainView) => { current = next; } };
 }
-const field = (container: Element, label: string) => [...container.querySelectorAll('label')].find(item => item.textContent!.startsWith(label))!.querySelector('input') as HTMLInputElement;
+const field = (container: Element, label: string) => { const named = [...container.querySelectorAll('label')].find(item => item.textContent!.startsWith(label))!; return container.querySelector(`[id="${named.htmlFor}"]`) as HTMLInputElement; };
 
 describe('the unattended work settings', () => {
   it('pauses everything with one switch and shows how the work is going: usage by bot in ≈ $, the provider windows that stand, and the cap reached with a way to allow more', async () => {
@@ -24,9 +24,12 @@ describe('the unattended work settings', () => {
     const container = await render(<UnattendedSettings baseUrl="/" client={s.client} />);
     await flush();
     const text = container.textContent!;
-    expect(text).toContain('Today · ≈ $6.50');
-    expect(text).toContain('Chief');
-    expect(text).toContain('≈ $6.50 · 1,200,000 tokens · 3 runs');
+    const stats = [...container.querySelectorAll('.orchard-stat')].map(item => item.textContent);
+    expect(stats).toHaveLength(2);
+    expect(stats[0]).toContain('≈ $6.50');
+    expect(stats[0]).toContain('3 runs');
+    const today = container.querySelector('table[aria-label="Today"]')!;
+    expect([...today.querySelectorAll('tbody .orchard-table-value')].map(cell => cell.textContent)).toEqual(['Chief', '≈ $6.50', '1,200,000', '3 runs']);
     expect(text).toContain('Limit reached: all bots, today');
     expect(text).toContain('claude: waiting (reset time unknown)');
     await click([...container.querySelectorAll('button')].find(item => item.textContent === 'Allow $5 more today'));
@@ -51,14 +54,22 @@ describe('the unattended work settings', () => {
     await flush();
     expect(container.textContent).toContain('No price for: my-local-model');
     const prices = container.querySelector('section[aria-label^="Prices"]')!;
+    expect([...prices.querySelectorAll('tbody td')].map(cell => cell.querySelector('.orchard-table-value')?.textContent ?? cell.textContent)).toEqual(['old-model', '$1', '$1', '$0.1', '$5', 'Delete']);
     await click(prices.querySelector('button[aria-label="Remove old-model"]'));
     await type(field(prices, 'Model id'), 'my-local-model');
     for (const [label, value] of [['Input', '1'], ['Cache write', '1.25'], ['Cache read', '0.1'], ['Output', '5']] as const) await type(field(prices, label), value);
     await click([...prices.querySelectorAll('button')].find(item => item.textContent === 'Add price'));
     await type(field(container, 'Time zone'), 'Asia/Tokyo'); await type(field(container, 'Pause after days'), '30');
-    await click([...container.querySelectorAll('form:not([aria-label]) button')].find(item => item.textContent === 'Save'));
+    await click([...container.querySelectorAll('form[aria-label="Time zone and absence"] button')].find(item => item.textContent === 'Save'));
     expect(s.acted).toEqual([{ action: 'set_unattended', patch: { prices: { 'old-model': null } } }, { action: 'set_unattended', patch: { prices: { 'my-local-model': { input: 1, cacheWrite: 1.25, cacheRead: 0.1, output: 5 } } } },
       { action: 'set_unattended', patch: { timeZone: 'Asia/Tokyo', absenceDays: 30 } }]);
+  });
+  it('counts one run in the singular, in English', async () => {
+    const s = setup(view({ today: { usd: 1, bots: { [bot]: { usd: 1, tokens: 10, turns: 1, runs: 1 } } } }));
+    const container = await render(<UnattendedSettings baseUrl="/" client={s.client} />);
+    await flush();
+    expect(container.querySelector('table[aria-label="Today"] tbody')!.textContent).toContain('1 run');
+    expect(container.querySelector('table[aria-label="Today"] tbody')!.textContent).not.toContain('1 runs');
   });
   it('says so when it cannot load', async () => {
     const container = await render(<UnattendedSettings baseUrl="/" client={{ list: async () => { throw new Error('x'); }, act: async () => {} }} />);

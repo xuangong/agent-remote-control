@@ -8,11 +8,11 @@ export interface DebuggerInputIo {
 type DebuggerEnvironment = Readonly<Record<string, string | undefined>>;
 
 export function resolveRelayUrl(option: string | undefined, environment: DebuggerEnvironment): string {
-  return option ?? environment.AGENT_REMOTE_URL ?? environment.BORGEE_REMOTE_URL ?? 'http://127.0.0.1:5910';
+  return option ?? environment.AGENT_REMOTE_URL ?? 'http://127.0.0.1:5910';
 }
 
 export function resolveOrigin(option: string | undefined, environment: DebuggerEnvironment): string {
-  return option ?? environment.AGENT_REMOTE_ORIGIN ?? environment.BORGEE_REMOTE_ORIGIN ?? 'http://127.0.0.1:6175';
+  return option ?? environment.AGENT_REMOTE_ORIGIN ?? 'http://127.0.0.1:6175';
 }
 
 export async function readTextInput(

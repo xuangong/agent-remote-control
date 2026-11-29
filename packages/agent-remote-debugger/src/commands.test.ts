@@ -167,7 +167,7 @@ function harness(transport = new FakeTransport()) {
   let stdout = '';
   let stderr = '';
   let stdinValue = '{"providerId":"provider-one","sessionId":"provider-session-one","opaque":"opaque"}';
-  const environmentVariables: Record<string, string | undefined> = { BORGEE_REMOTE_URL: 'http://relay.example' };
+  const environmentVariables: Record<string, string | undefined> = { AGENT_REMOTE_URL: 'http://relay.example' };
   const writes: Array<{ path: string; bytes: Uint8Array }> = [];
   let sigint: (() => void) | undefined;
   const runtimeOptions: Array<Record<string, unknown>> = [];
@@ -529,7 +529,7 @@ describe('ardb command surface', () => {
 
   it('rejects options outside their command and propagates Relay and Origin precedence', async () => {
     const h = harness();
-    h.setEnvironment({ BORGEE_REMOTE_URL: 'http://relay-env', BORGEE_REMOTE_ORIGIN: 'http://origin-env' });
+    h.setEnvironment({ AGENT_REMOTE_URL: 'http://relay-env', AGENT_REMOTE_ORIGIN: 'http://origin-env' });
 
     expect(await runCli(['provider', 'list', '--output', '/tmp/nope', '--json'], h.io, h.environment)).toBe(2);
     expect(await runCli(['cancel', 'agent-one', '--file', '/tmp/nope', '--json'], h.io, h.environment)).toBe(2);
@@ -703,7 +703,8 @@ describe('ardb command surface', () => {
     expect(await runCli(['session', 'resume', 'agent-one', '--persistence-file', '-', '--json'], h.io, h.environment)).toBe(2);
     expect(await runCli(['--help'], h.io, h.environment)).toBe(0);
     expect(h.stdout()).toContain('--reasoning-effort');
-    expect(h.stdout()).toContain('BORGEE_REMOTE_URL');
+    expect(h.stdout()).toContain('AGENT_REMOTE_URL');
+    expect(h.stdout()).not.toContain('BORGEE');
     expect(h.stdout()).toContain('--until <idle|interaction|failed>');
     expect(h.stdout()).not.toContain('--no-color');
     expect(await runCli(['provider', 'list', '--no-color'], h.io, h.environment)).toBe(2);

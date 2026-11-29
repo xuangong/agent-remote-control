@@ -82,7 +82,7 @@ flowchart LR
 - `packages/agent-remote-debugger/src/records.ts:31-174`
 - `packages/agent-remote-debugger/src/output.ts:9-93`
 
-The standalone connection resolves explicit options before `AGENT_REMOTE_URL` and `AGENT_REMOTE_ORIGIN`, then the compatible `BORGEE_REMOTE_*` environment names, then local defaults (`packages/agent-remote-debugger/src/input.ts:10`).
+The standalone connection resolves explicit options before `AGENT_REMOTE_URL` and `AGENT_REMOTE_ORIGIN`, then local defaults (`packages/agent-remote-debugger/src/input.ts:10`).
 
 ## Sensitive interaction output
 

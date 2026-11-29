@@ -302,8 +302,8 @@ export class TaskGroups {
       if (!live(item.state)) fail('This sub-session has ended; start a new one for more work.');
       const worker = team.members[0]!, native = keepsGoalNatively(worker.providerId);
       if (call.op === 'set') {
-        if (!call.goal) fail('Give the goal an objective.');
-        item.goal = newGoal(call.goal, native ? 'native' : 'loop', now);
+        const ask = call.goal ?? fail('Give the goal an objective.');
+        item.goal = newGoal(ask, native ? 'native' : 'loop', now);
         if (native) bump(item); else startGoalTurn(team, item, now);
         touch(team, item, now);
         return { taskId: team.id, goal: goalView(item.goal), message: native ? 'The goal is set; the agent works toward it by itself and reports when it ends.' : 'The goal is set; the sub-session works toward it turn after turn and reports when it ends.' };

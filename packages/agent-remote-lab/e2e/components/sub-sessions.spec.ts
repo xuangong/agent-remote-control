@@ -12,26 +12,29 @@ const fitsWidth = (page: Page) => page.evaluate(() => {
   const outer = dialog ?? new DOMRect(0, 0, innerWidth, innerHeight);
   return document.documentElement.scrollWidth <= innerWidth
     && [...document.querySelectorAll('.lab-assistant-tasks li')].every(row => inside(row.getBoundingClientRect(), outer)
-      && [...row.querySelectorAll('small, button, .lab-assistant-session-title')].every(part => inside(part.getBoundingClientRect(), row.getBoundingClientRect())));
+      && [...row.querySelectorAll('.ui-list-row-title, .ui-list-row-subtitle, button')].every(part => inside(part.getBoundingClientRect(), row.getBoundingClientRect())));
 });
-const row = (page: Page, title: string): Locator => page.locator('.lab-assistant-tasks li').filter({ has: page.locator('.lab-assistant-session-title', { hasText: title }) }).filter({ visible: true });
+const row = (page: Page, title: string): Locator => page.locator('.lab-assistant-tasks li').filter({ has: page.locator('.ui-list-row-title', { hasText: title }) }).filter({ visible: true });
 async function expand(page: Page, title: string): Promise<Locator> {
   const bot = row(page, title);
-  await bot.locator('.lab-assistant-session-toggle').click();
+  await bot.locator('.lab-detail-row-toggle').click();
   return bot;
 }
 
 test('groups sub-sessions by what they need, shows a step, the last work and the idle time, and stops one by keyboard', async ({ page }, testInfo) => {
   await page.goto('/e2e/fixtures/sub-sessions.html');
   for (const name of ['Needs you', 'Working', 'Idle', 'Ended']) await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
+  // The staff is on the Setup tab.
+  await page.locator('.lab-details-tabs').getByRole('button', { name: 'Setup' }).click();
   await expect(page.getByText('Release tracker').filter({ visible: true }).first()).toBeVisible();
+  await page.locator('.lab-details-tabs').getByRole('button', { name: 'Now' }).click();
   expect(await fitsWidth(page)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('sub-sessions.png'), fullPage: true });
 
   const logs = await expand(page, 'Log reader');
   await expect(logs.getByText('Now: Reading the build logs')).toBeVisible();
   const tests = await expand(page, 'Test runner');
-  await expect(tests.locator('small')).toContainText('Idle for');
+  await expect(tests.locator('.ui-list-row-subtitle').first()).toContainText('Idle for');
   await expect(tests.getByText('All green.')).toBeVisible();
   // The old ways to end a bot are gone: no Keep, no Mark done.
   await expect(page.getByRole('button', { name: 'Keep as a bot' })).toHaveCount(0);

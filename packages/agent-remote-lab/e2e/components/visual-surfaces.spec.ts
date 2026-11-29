@@ -18,7 +18,9 @@ interface Surface { name: string; url: string; full?: boolean; zh?: boolean }
 const surfaces: Surface[] = [
   { name: 'design-kit', url: '/e2e/fixtures/design-kit.html', full: true, zh: true },
   { name: 'chats-conversation', url: '/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes&bot=chief&pending=none' },
-  { name: 'bot-details', url: '/e2e/fixtures/board-details.html' },
+  { name: 'bot-details', url: '/e2e/fixtures/bot-details.html', zh: true },
+  { name: 'bot-details-routines', url: '/e2e/fixtures/bot-details.html?tab=routines' },
+  { name: 'bot-details-setup', url: '/e2e/fixtures/bot-details.html?tab=setup', zh: true },
   { name: 'workbench', url: '/e2e/fixtures/window-tiles.html?tiles=3&bots=1' },
   { name: 'settings-assistants', url: '/e2e/fixtures/push-settings.html', zh: true },
   { name: 'settings-unattended', url: '/e2e/fixtures/routines.html?settings', full: true, zh: true },

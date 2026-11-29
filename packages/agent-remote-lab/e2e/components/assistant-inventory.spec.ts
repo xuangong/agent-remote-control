@@ -340,10 +340,10 @@ const checks: Record<string, Check> = {
     await openBot(page, 'history=1');
     const sessions = details(page).locator('ol.lab-assistant-chain');
     // One compact row per session, newest first: its title, then its time and state.
-    await expect(sessions.locator('li .lab-assistant-session-title')).toHaveText(['Chief', 'Earlier notes', 'Oldest notes']);
+    await expect(sessions.locator('li .ui-list-row-title')).toHaveText(['Chief', 'Earlier notes', 'Oldest notes']);
     // The session on screen says when its last turn was.
-    await expect(sessions.locator('li .lab-assistant-session small')).toHaveText(['current', /.+ · earlier$/, 'earlier']);
-    await expect(sessions.locator('li[aria-current] .lab-assistant-session-title')).toHaveText('Earlier notes');
+    await expect(sessions.locator('li .ui-list-row-subtitle')).toHaveText(['current', /^earlier · .+/, 'earlier']);
+    await expect(sessions.locator('li [aria-current="true"] .ui-list-row-title')).toHaveText('Earlier notes');
     await expect(details(page).getByRole('link', { name: 'Return to current' })).toBeVisible();
   },
   H5: async page => {
@@ -361,7 +361,7 @@ const checks: Record<string, Check> = {
       await press(tile.getByRole('button', { name: 'More session actions' }));
       await press(tile.locator('button.lab-tile-who'));
       const sheet = page.locator('dialog.orchard-sheet[open]');
-      await press(sheet.locator('ol.lab-assistant-chain .lab-assistant-session-toggle').first());
+      await press(sheet.locator('ol.lab-assistant-chain li').first().getByRole('button').first());
       await expect(sheet.getByRole('button', { name: /^Star / })).toBeVisible();
       await press(sheet.getByRole('button', { name: 'Close', exact: false }).first());
       await press(tile.getByRole('button', { name: 'More session actions' }));
@@ -376,16 +376,17 @@ const checks: Record<string, Check> = {
     await press(tile.getByRole('button', { name: /^Details of / }));
     // Over the window on a wide screen, a sheet on a phone.
     const panel = page.locator('.lab-tile-details:visible, dialog.orchard-sheet[open]').first();
-    await expect(panel.locator('.lab-assistant-row').first()).toBeVisible();
-    await expect.poll(async () => Object.fromEntries(await panel.locator('.lab-assistant-row').evaluateAll(nodes => nodes.map(row => [row.firstElementChild?.textContent, row.lastElementChild?.textContent])))).toMatchObject({ Agent: 'Recorded', Machine: 'Work Mac' });
-    // The session's row opens to its ID.
-    await press(panel.locator('.lab-assistant-chain .lab-assistant-session-toggle').first());
-    await expect(panel.locator('.lab-assistant-identity')).toContainText('tile-1');
+    // The session's row opens to its ID; the tabs of the details then show where it works.
+    await press(panel.locator('.lab-assistant-chain li').first().getByRole('button').first());
+    await expect(panel.locator('.lab-details-more input').last()).toHaveValue(/tile-1/);
+    await press(panel.locator('.lab-details-tabs').getByRole('button', { name: 'Setup' }));
+    await expect.poll(async () => Object.fromEntries(await panel.locator('.lab-setting-row').evaluateAll(nodes => nodes.map(row => [row.querySelector('.lab-setting-text strong')?.textContent, row.querySelector('.lab-setting-control')?.textContent])))).toMatchObject({ Agent: 'Recorded', Machine: 'Work Mac' });
   },
   W3: async page => {
     await openBot(page);
     // The details load with the sheet: read their rows once they are there.
-    await expect.poll(async () => Object.fromEntries(await details(page).locator('.lab-assistant-row').evaluateAll(nodes => nodes.map(row => [row.firstElementChild?.textContent, row.lastElementChild?.textContent])))).toMatchObject({ Agent: 'Claude Codebefore: Codex', Machine: 'Mac mini' });
+    await press(details(page).locator('.lab-details-tabs').getByRole('button', { name: 'Setup' }));
+    await expect.poll(async () => Object.fromEntries(await details(page).locator('.lab-setting-row').evaluateAll(nodes => nodes.map(row => [row.querySelector('.lab-setting-text strong')?.textContent, row.querySelector('.lab-setting-control')?.textContent])))).toMatchObject({ Agent: 'Claude Code', Machine: 'Mac mini' });
     // The group is a heading of the Assistants directory, which `section` opens at that group.
     await page.goto('/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes');
     await expect(page.locator('.lab-bot-section-head h2')).toContainText('Notes');
@@ -409,6 +410,7 @@ const checks: Record<string, Check> = {
   },
   W6: async page => {
     await openBot(page);
+    await press(details(page).locator('.lab-details-tabs').getByRole('button', { name: 'Setup' }));
     const settings = details(page).locator('.lab-assistant-settings');
     await expect(settings.getByTestId('session-model-button')).toBeVisible();
     await expect(settings.getByTestId('session-permissions-button')).toBeVisible();

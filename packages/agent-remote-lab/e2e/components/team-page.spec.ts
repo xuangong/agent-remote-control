@@ -2,9 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 
 // The team page and the primary bot, at desktop width and on the phone. The chief's conversation carries its team page as one card, closed to
 // its title and who wrote it when; opening it shows the table inside the card, and a rewrite changes the card where it stands (it stays open, no
-// second card, the conversation does not move). The bot's details list its pages read only and offer Make primary, which they then replace with Clear.
+// second card, the conversation does not move). The bot's details list its pages read only and offer the primary switch, on and off.
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth
-  && [...document.querySelectorAll('.agent-page-card, .agent-page-card table, .lab-assistant-section')].every(node => node.getBoundingClientRect().right <= document.documentElement.clientWidth + 1));
+  && [...document.querySelectorAll('.agent-page-card, .agent-page-card table, .lab-setting-section')].every(node => node.getBoundingClientRect().right <= document.documentElement.clientWidth + 1));
 
 test('shows the team page as one card that opens to its table and is rewritten in place', async ({ page }, testInfo) => {
   await page.goto('/e2e/fixtures/team-page.html');
@@ -41,10 +41,13 @@ test('lists a bot\'s pages in its details, read only, and marks it primary and c
   await pages.first().getByRole('button').click();
   await expect(pages.first().locator('table')).toBeVisible();
   await expect(page.locator('[data-pages] textarea, [data-pages] input')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Make primary' }).click();
+  await page.locator('.lab-details-tabs').getByRole('button', { name: 'Setup' }).click();
+  const primary = page.getByRole('switch', { name: 'Primary assistant' });
+  await primary.click();
   await expect(page.getByText('This is your primary bot.')).toBeVisible();
-  await page.getByRole('button', { name: 'Clear the mark' }).click();
-  await expect(page.getByRole('button', { name: 'Make primary' })).toBeVisible();
+  await expect(primary).toHaveAttribute('aria-checked', 'true');
+  await primary.click();
+  await expect(primary).toHaveAttribute('aria-checked', 'false');
   expect(await page.evaluate(() => (window as unknown as { primaryMarks: boolean[] }).primaryMarks)).toEqual([true, false]);
   expect(await fits(page)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('team-page-details.png'), fullPage: true });

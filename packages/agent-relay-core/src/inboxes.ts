@@ -125,7 +125,9 @@ export class BotInboxes {
   async ensure(bots: readonly Assistant[]): Promise<void> {
     const pending = (teams: readonly SavedTeam[]) => bots.filter(bot => {
       const sent = this.current(teams, bot)?.inbox?.instructions;
-      return sent ? sent !== instructionsHash(bot.mission, bot.memory, bot, this.account(bot.providerId)) : !!bot.mission || !!bot.memory?.length || !!bot.primary;
+      const account = this.account(bot.providerId);
+      // The time zone alone wakes no bot: a deployment sends nothing until the account shares facts or skills with it.
+      return sent ? sent !== instructionsHash(bot.mission, bot.memory, bot, account) : !!bot.mission || !!bot.memory?.length || !!bot.primary || !!account.about?.length || !!account.skills?.length;
     });
     if (pending(this.broker.ports.read()).length) await this.broker.change(teams => { const now = this.broker.ports.now(); for (const bot of pending(plain(teams))) this.prepare(teams, bot, now); });
     // Binding a main session where it is never creates anything, so a Host that was offline is asked again at its next poll.

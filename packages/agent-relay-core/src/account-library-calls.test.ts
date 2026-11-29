@@ -9,9 +9,9 @@ import { memoryAttachmentStorage, PortableAttachmentStore } from './attachments.
 const botId = (n: number) => 'b_' + n.toString(16).padStart(32, '0');
 const people = [{ name: 'Chief', provider: 'claude' }, { name: 'Reviewer', provider: 'codex' }, { name: 'Scribe', provider: 'opencode' }];
 
-function fixture() {
+function fixture(missions = true) {
   let state: SavedTeam[] = [], now = 100;
-  const members: Record<string, Record<string, unknown>> = Object.fromEntries(people.map((person, index) => [`v${index}`, { botId: botId(index + 1), name: person.name, mission: `${person.name} works.` }]));
+  const members: Record<string, Record<string, unknown>> = Object.fromEntries(people.map((person, index) => [`v${index}`, { botId: botId(index + 1), name: person.name, ...(missions ? { mission: `${person.name} works.` } : {}) }]));
   const group = { window: { id: 'g', title: 'g', revision: 1, views: people.map((person, index) => ({ id: `v${index}`, placement: 'primary',
     binding: { hostId: 'mac', providerId: person.provider, nativeSessionId: `s${index}`, title: `s${index}` } })) }, bots: { rank: 'm', members } } as unknown as WindowGroup;
   const broker = new TeamBroker({
@@ -55,6 +55,16 @@ describe('facts about the person, shared by the bots of an account', () => {
     const fact = f.view().library!.about[0]!;
     await f.call({ action: 'forget_about_person', owner: f.as('Scribe'), fact: fact.id });
     expect(f.standing('Reviewer').at(-1)).not.toContain('Name: Xian.');
+  });
+
+  it('wakes a bot that has no mission and was never sent instructions only when facts are shared, never for the time zone alone', async () => {
+    const f = fixture(false);
+    await f.act({ action: 'set_unattended', patch: { timeZone: 'Europe/Berlin' } });
+    await f.enable();
+    expect(f.standing('Reviewer')).toHaveLength(0);
+    await f.act({ action: 'about_set', about: [{ text: 'Name: Xian.' }] });
+    expect(f.standing('Reviewer')).toHaveLength(1);
+    expect(f.standing('Reviewer').at(-1)).toContain('Name: Xian.');
   });
 
   it('is written by standing bots only', async () => {

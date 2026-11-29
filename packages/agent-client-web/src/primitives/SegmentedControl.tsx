@@ -32,7 +32,14 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
     const node = root.current;
     if (!node) return;
     node.removeAttribute('data-stacked');
-    if (node.scrollWidth > node.clientWidth + 1) node.setAttribute('data-stacked', '');
+    // Equal segments need the widest label's width times the count: measure each segment at its own width, then compare.
+    node.style.gridAutoColumns = 'max-content';
+    const segments = Array.from(node.children) as HTMLElement[];
+    const widest = Math.max(0, ...segments.map(segment => segment.getBoundingClientRect().width));
+    const style = getComputedStyle(node);
+    const chrome = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.columnGap || '0') * Math.max(0, segments.length - 1);
+    node.style.gridAutoColumns = '';
+    if (widest * segments.length + chrome > node.clientWidth + 1) node.setAttribute('data-stacked', '');
   };
   useLayoutEffect(fit);
   useEffect(() => {

@@ -135,11 +135,11 @@
 
 /* Segmented control: an orange pill on a fill track. Segments are keyed on [aria-pressed] so the Lab's bare button rules
    cannot restyle them; the selected one is the brand fill with dark ink. */
-/* Equal segments, each at least as wide as its own label: a zero minimum would split the row evenly and cut the longest label. SegmentedControl.tsx
+/* Equal segments as wide as the widest label (1fr tracks size to the largest item; a segment's min-width keeps its label whole). SegmentedControl.tsx
    sets data-stacked when the row does not fit, and the segments stack in one column. */
-.orchard-segmented.orchard-segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: var(--orchard-space-2xs); padding: 3px; border-radius: var(--orchard-radius-pill); background: var(--orchard-fill); }
+.orchard-segmented.orchard-segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--orchard-space-2xs); padding: 3px; border-radius: var(--orchard-radius-pill); background: var(--orchard-fill); }
 .orchard-segmented.orchard-segmented > button[aria-pressed] {
-  position: relative; flex: 1; min-width: 0; min-height: 28px; margin: 0; padding: var(--orchard-space-xs) var(--orchard-space-xl); border: 0;
+  position: relative; flex: 1; min-width: min-content; min-height: 28px; margin: 0; padding: var(--orchard-space-xs) var(--orchard-space-xl); border: 0;
   border-radius: var(--orchard-radius-pill); color: var(--orchard-text); background: transparent; cursor: pointer; opacity: 1; transform: none;
   font: var(--orchard-type-headline-weight) var(--orchard-type-callout-size) / 1.2 var(--orchard-font-text);
   white-space: nowrap;
@@ -306,7 +306,7 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
 /* Badge: at most 40% of its row, the first to shrink; icon only, or a dot, when asked or when its row is narrow. */
 .orchard-row-container { container: orchard-row / inline-size; }
 .orchard-badge.orchard-badge {
-  display: inline-flex; align-items: center; gap: var(--orchard-space-xs); flex: 0 100 auto; min-width: 0; max-width: 40%; padding: var(--orchard-space-2xs) var(--orchard-space-m); overflow: hidden;
+  display: inline-flex; align-items: center; gap: var(--orchard-space-xs); flex: 0 100 auto; min-width: 4.5em; max-width: 40%; padding: var(--orchard-space-2xs) var(--orchard-space-m); overflow: hidden;
   border-radius: var(--orchard-radius-pill); white-space: nowrap; color: var(--orchard-text); background: var(--orchard-fill-strong);
   font: var(--orchard-type-headline-weight) var(--orchard-type-caption-size) / var(--orchard-type-caption-leading) var(--orchard-font-text);
 }
@@ -317,11 +317,11 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
 .orchard-badge-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .orchard-badge-icon { display: inline-flex; flex: none; }
 .orchard-badge-dot { display: none; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.orchard-badge[data-icon-only] { padding: var(--orchard-space-xs); }
+.orchard-badge[data-icon-only] { min-width: 0; padding: var(--orchard-space-xs); }
 .orchard-badge[data-icon-only] .orchard-badge-dot { display: block; }
 .orchard-badge[data-icon-only] .orchard-badge-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @container orchard-row (max-width: 520px) {
-  .orchard-badge[data-collapse] { padding: var(--orchard-space-xs); }
+  .orchard-badge[data-collapse] { min-width: 0; padding: var(--orchard-space-xs); }
   .orchard-badge[data-collapse] .orchard-badge-dot { display: block; }
   .orchard-badge[data-collapse] .orchard-badge-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
@@ -340,9 +340,9 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
 .orchard-table td { border-bottom: 1px solid var(--orchard-separator); }
 .orchard-table tbody tr:last-child td { border-bottom: 0; }
 .orchard-table [data-numeric] { text-align: right; font-variant-numeric: tabular-nums; }
-.orchard-table .orchard-table-actions { width: 1%; text-align: right; white-space: nowrap; }
+.orchard-table .orchard-table-actions { width: 0; text-align: right; white-space: nowrap; }
 @container orchard-table (max-width: 600px) {
-  .orchard-table-wrap[data-collapse="cards"] :is(.orchard-table, thead, tbody, tr, td) { display: block; }
+  .orchard-table-wrap[data-collapse="cards"] :is(.orchard-table, thead, tbody, tr) { display: block; }
   .orchard-table-wrap[data-collapse="cards"] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .orchard-table-wrap[data-collapse="cards"] tbody tr {
     margin: 0 0 var(--orchard-gap-field); padding: var(--orchard-space-m) var(--orchard-inset-card); border-radius: var(--orchard-radius-card); background: var(--orchard-fill); box-shadow: var(--orchard-elevation-card);

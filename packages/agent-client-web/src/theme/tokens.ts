@@ -50,7 +50,7 @@ export const orchardColors = {
   success: { light: '#1a7431', dark: '#4cd07a' },
   /** The empty part of a meter. */
   'meter-track': { light: 'rgb(0 0 0 / 0.08)', dark: 'rgb(255 255 255 / 0.12)' },
-  'danger-text': { light: '#c4321f', dark: '#ff7a6b' },
+  'danger-text': { light: '#bd2d1a', dark: '#ff8a7c' },
   /** The machine's online dot (non-text). */
   online: both('#39b56a'),
   separator: { light: 'rgb(0 0 0 / 0.06)', dark: 'rgb(255 255 255 / 0.07)' },
@@ -155,7 +155,7 @@ export const textPairs: readonly (readonly [OrchardColorName, OrchardColorName, 
   ...(['ground', 'surface', 'fill', 'fill-strong', 'tint'] as const).flatMap(surface => [
     ['text', surface, 4.5] as const, ['text-strong', surface, 4.5] as const]),
   ...(['ground', 'surface', 'fill', 'tint'] as const).map(surface => ['text-secondary', surface, 4.5] as const),
-  ...(['surface', 'fill', 'tint'] as const).map(surface => ['danger-text', surface, 4.5] as const),
+  ...(['surface', 'fill', 'fill-strong', 'tint'] as const).map(surface => ['danger-text', surface, 4.5] as const),
   ['on-mine', 'mine', 4.5], ['on-brand', 'brand', 4.5], ['on-brand', 'brand-hover', 4.5], ['on-brand', 'brand-pressed', 4.5],
   ...(['ground', 'surface', 'fill', 'fill-strong', 'tint'] as const).map(surface => ['link', surface, 4.5] as const),
   ...(['ground', 'surface', 'fill', 'tint'] as const).flatMap(surface => [['warning', surface, 4.5] as const, ['success', surface, 4.5] as const]),

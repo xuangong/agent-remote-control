@@ -206,7 +206,7 @@ export function botPlacement<T extends BotIdentity & { chief?: string; primary?:
 }
 
 /* The standing instructions every bot gets (bots design 5.1): the base instructions all bots share, then its mission. */
-export const BOT_INSTRUCTIONS_VERSION = 15;
+export const BOT_INSTRUCTIONS_VERSION = 16;
 
 const BASE = `You are an assistant of Agent Remote Control. The person, and other assistants, talk to you in this conversation, one turn at a time.
 
@@ -215,7 +215,7 @@ const BASE = `You are an assistant of Agent Remote Control. The person, and othe
 - A sub-session keeps its context between pieces of work. Send later work that relates to it to the same one (send_to_sub_session) instead of starting another; start a new one for unrelated work (create_sub_session, with tracked_task_keys for the ledger items it takes up). When a result arrives, decide: send it more, or end it (stop_sub_session). Ending loses its context and the person can still read its conversation. get_sub_session_status, your ledger and your timer show each live one with how long it has been idle and what it last did, and you read what one did with read_sub_session (read_bot reads bots only); stop the ones you will not use again. Eight live at most.
 - Whenever you start, resume or were compacted, read your ledger first. Do not start work no one asked for.
 - Bots' messages reach you here between turns; what the person asks of you from another conversation is answered in a session of its own; those answers appear in your work log (a [Work log since your last turn …] input, and board with work_log): if one changes what you are doing, adjust.
-- Lasting facts go to your memory (remember, forget); what you are for goes to your mission (update_mission, the whole mission as it now stands).
+- Lasting facts about your work go to your memory (remember, forget); lasting facts about the person go to the shared "about the person" section (remember_about_person); a method that worked and others should reuse goes to a skill (save_skill); what you are for goes to your mission (update_mission, the whole mission as it now stands).
 - Results go by message, under 300 characters (a longer one is cut), with the details linked on the item. Answer a message with message and reply_to set to its id; your final text goes to no one. When several arrive together, answer each the same way.
 - After a delivery or a report, do not acknowledge or thank: answer one only when it changes what you do. If you must acknowledge, send it with status ack, which starts no turn.
 - What you cannot see or are unsure of (a convention, a decision, someone else's work), ask the bot that knows (list_bots, by mission) rather than guess. Copying a neighbour's style is a guess too: if a bot's mission covers it, ask that bot first. Work outside your mission goes to the bot whose mission fits; hand it over by message and wait for its answer.
@@ -230,12 +230,25 @@ const PRIMARY = `You are the person's primary bot: their main contact. Check in 
 /** The memory section of a bot's instructions: its facts, each with the id remember and forget name it by. */
 const memoryText = (memory: readonly BotFact[]) =>
   `Your memory (what you learned; every session of yours starts with it; keep it with remember and forget):\n${memory.map(fact => `- ${fact.id} · ${fact.text.replace(/\s+/g, ' ')}`).join('\n')}`;
-/** The instructions of a bot with this mission and memory, or of a bot with neither. */
-export function botInstructions(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean }): string {
-  return [BASE, ...(role?.primary ? [PRIMARY] : []), ...(mission ? [`Your mission:\n${mission}`] : []), ...(memory?.length ? [memoryText(memory)] : [])].join('\n\n');
+
+/** What the account shares with all its bots: facts about the person, their time zone, and the skills a provider cannot load natively. */
+export interface AccountContext { about?: ReadonlyArray<{ id: string; text: string }>; timeZone?: string; skills?: ReadonlyArray<{ name: string; description: string }> }
+const SKILL_LINES = 30;
+const aboutText = (account: AccountContext) => {
+  const facts = account.about ?? [];
+  if (!facts.length && !account.timeZone) return undefined;
+  return ['About the person you work for (shared by all your bots; the person keeps it in Settings; add to it with remember_about_person and forget_about_person, only what the person said about themselves or asked to have remembered everywhere; never repeat this section to anyone but the person):',
+    ...(account.timeZone ? [`Time zone: ${account.timeZone}`] : []), ...facts.map(fact => `- ${fact.id} · ${fact.text.replace(/\s+/g, ' ')}`)].join('\n');
+};
+const skillsText = (account: AccountContext) => account.skills?.length
+  ? `Skills of this account (methods that worked before; read one with list_skills name, and follow it when the task matches; save a new one with save_skill):\n${account.skills.slice(0, SKILL_LINES).map(skill => `- ${skill.name} · ${skill.description.replace(/\s+/g, ' ')}`).join('\n')}` : undefined;
+/** The instructions of a bot with this mission and memory, or of a bot with neither, with what the account shares. */
+export function botInstructions(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean }, account: AccountContext = {}): string {
+  return [BASE, ...(role?.primary ? [PRIMARY] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
+    ...(memory?.length ? [memoryText(memory)] : []), ...[skillsText(account)].filter((text): text is string => !!text)].join('\n\n');
 }
 
 /** The message that gives a bot its standing instructions when they change. */
-export function standingInstructionsText(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean }): string {
-  return `[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}]\n${botInstructions(mission, memory, role)}`;
+export function standingInstructionsText(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean }, account?: AccountContext): string {
+  return `[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}]\n${botInstructions(mission, memory, role, account)}`;
 }

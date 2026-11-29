@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { NativeSessionRef } from './session-succession.js';
+import { SkillBody, SkillDescription, SkillFiles, SkillName } from './account-library.js';
 import { Value } from '@sinclair/typebox/value';
 import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttachment, BotId, BotFact, BotMission, BotName, Board, BOARD_ITEM_LIMIT, BOARD_PLAN_LIMIT, BoardItem, BoardItemEdit, BoardPlanEdit, Page, PageId, PAGES_PER_BOT } from './bots.js';
 import { ChainId, StandingApproval, TurnCause } from './chains.js';
@@ -237,6 +238,13 @@ export const TeamHostCall = Type.Union([
   // A bot keeps its own memory, and no one else's: the caller is the only bot a call names. `replace` is the id or the exact text of the fact the new text takes the place of.
   Type.Object({ action: Type.Literal('remember'), owner: BotCaller, text: BotFact.properties.text, replace: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),
   Type.Object({ action: Type.Literal('forget'), owner: BotCaller, fact: Type.String({ minLength: 1, maxLength: 300 }) }, object),
+  // The account's shared memory of the person and its skill library: any standing bot of the account writes them. The Host reads the active skills with skill_library to place them where its native CLIs load them.
+  Type.Object({ action: Type.Literal('remember_about_person'), owner: BotCaller, text: BotFact.properties.text, replace: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),
+  Type.Object({ action: Type.Literal('forget_about_person'), owner: BotCaller, fact: Type.String({ minLength: 1, maxLength: 300 }) }, object),
+  Type.Object({ action: Type.Literal('list_skills'), owner: BotCaller, name: Type.Optional(SkillName), query: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })) }, object),
+  // baseVersion: the version an update read; a stale one is refused with the current version.
+  Type.Object({ action: Type.Literal('save_skill'), owner: BotCaller, name: SkillName, description: SkillDescription, body: SkillBody, files: Type.Optional(SkillFiles), baseVersion: Type.Optional(Type.Integer({ minimum: 1 })) }, object),
+  Type.Object({ action: Type.Literal('skill_library') }, object),
   // A standing bot's chief moves it to another standing bot, or to the person (`chief` person).
   Type.Object({ action: Type.Literal('set_chief'), owner: BotCaller, bot: Type.String({ minLength: 1, maxLength: 300 }), chief: Type.String({ minLength: 1, maxLength: 300 }) }, object),
   // A bot reads its own board, or the board of a standing bot it is chief of (read only); item names one item with its whole brief.

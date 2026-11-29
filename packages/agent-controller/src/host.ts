@@ -27,6 +27,7 @@ import { SessionRoles } from './session-role-succession.js';
 import { roleSessionConfig } from './role-session-creation.js';
 import { headCommit } from './worktrees.js';
 import { BotTools, botToolsGiven } from './bot-tools.js';
+import { syncSkillLibrary, type LibrarySkill } from './skill-library.js';
 import { botFiles } from './bot-files.js';
 import { createControllerPreviews } from './previews.js';
 import { createVscodeTunnelManager, type VscodeTunnelOptions } from './vscode-tunnel.js';
@@ -494,7 +495,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     const lease = await automationAccess.acquire(ref.providerId, ref.nativeSessionId);
     try { return lease.agent.snapshot().payload.runtimeInfo.cwd; } finally { lease.release(); }
   };
-  const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref),
+  const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref),
     takesTools: ref => {
       const binding = sessions.byNative(ref.providerId, ref.nativeSessionId);
       return botToolsGiven({ capability: providers.require(ref.providerId).adapter.descriptor.sessionExtensions?.toolNamespaces,

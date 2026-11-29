@@ -4,8 +4,9 @@ import type { AgentSessionTool, AgentSessionToolNamespace } from '@orchardworks/
 import type { AgentInteractionResponse, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
 import { lastTurns } from './turn-reading.js';
-import { ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { botInstructions } from './bot-instructions.js';
+import type { LibrarySkill } from './skill-library.js';
 
 /** The local files of attachments: one a bot sends, and one it downloads. */
 export interface BotFiles {
@@ -42,6 +43,8 @@ export interface BotToolsPorts {
   fork?(ref: NativeSessionRef, turns: number): Promise<{ turns: number; context: string; shortened: boolean }>;
   /** A worktree bot's patch, saved on this Host, as the line its chief reads; undefined for any other bot. */
   patch?(ref: NativeSessionRef): Promise<string | undefined>;
+  /** Places the account's library skills where this Host's native CLIs load them; called when the library changes. */
+  library?(skills: readonly LibrarySkill[]): Promise<void>;
 }
 /** Which tools a session has: none, or every bot's tools. */
 export type WorkerTools = 'none' | 'tasks';
@@ -69,12 +72,23 @@ const mediaTypes: Record<string, string> = { patch: 'text/x-diff', diff: 'text/x
 const mediaTypeOf = (name: string) => mediaTypes[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
 
 /** A sub-session's result as its record keeps it: the start of the text, marked when it was cut. */
+/** The account's shared records as the Relay sent them; anything malformed reads as nothing shared. */
+function readShare(value: unknown): AccountShare | undefined {
+  const share = value as Partial<AccountShare> | undefined;
+  if (!share || !Array.isArray(share.about) || !Array.isArray(share.skills)) return undefined;
+  return { about: share.about.filter((fact): fact is { id: string; text: string } => typeof fact?.id === 'string' && typeof fact.text === 'string'),
+    ...(typeof share.timeZone === 'string' ? { timeZone: share.timeZone } : {}),
+    skills: share.skills.filter((skill): skill is AccountShare['skills'][number] => typeof skill?.name === 'string' && typeof skill.description === 'string' && Number.isInteger(skill.version)) };
+}
 const cutFinal = (text: string) => text.length > TASK_SUMMARY_LIMIT ? `${text.slice(0, TASK_SUMMARY_LIMIT - 1)}…` : text;
 
 /** Every bot's tools, and which of this Host's sessions are bots, with their missions (bots design 5.1). */
 export class BotTools {
   /** The bots' main sessions on this Host, with their missions and memories. */
   private bots = new Map<string, { mission: string; memory: BotFact[]; primary: boolean }>();
+  /** What the account shares with its bots, as the Relay last said. */
+  private share?: AccountShare;
+  private placed?: string;
   private readonly listeners = new Set<() => void>();
   private polling = false;
   private loadedOnce = false;
@@ -142,7 +156,7 @@ export class BotTools {
   /** The standing instructions of a bot's main session (base instructions, its mission and its memory); undefined for a session that is no bot. */
   standing(ref: NativeSessionRef): string | undefined {
     const bot = this.bots.get(nativeSessionRefKey(ref));
-    return bot === undefined ? undefined : botInstructions(bot.mission || undefined, bot.memory, bot);
+    return bot === undefined ? undefined : botInstructions(bot.mission || undefined, bot.memory, bot, accountContext(this.share, ref.providerId));
   }
   onChange(listener: () => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   /**
@@ -163,7 +177,7 @@ export class BotTools {
     return this.polled;
   }
   private async read(controllerId: string): Promise<void> {
-    const value = await this.ports.request({ action: 'bot_enablement' }) as { bots?: unknown };
+    const value = await this.ports.request({ action: 'bot_enablement' }) as { bots?: unknown; library?: unknown };
     if (!value || !Array.isArray(value.bots)) throw new Error('Invalid bot enablement.');
     const bots = new Map<string, { mission: string; memory: BotFact[]; primary: boolean }>();
     for (const entry of value.bots as Array<{ providerId?: unknown; nativeSessionId?: unknown; mission?: unknown; memory?: unknown; primary?: unknown }>) {
@@ -171,9 +185,22 @@ export class BotTools {
         bots.set(nativeSessionRefKey({ controllerId, providerId: entry.providerId, nativeSessionId: entry.nativeSessionId }),
           { mission: typeof entry.mission === 'string' ? entry.mission : '', memory: Array.isArray(entry.memory) ? entry.memory.filter((fact): fact is BotFact => typeof fact?.id === 'string' && typeof fact.text === 'string') : [], primary: entry.primary === true });
     }
-    const changed = bots.size !== this.bots.size || [...bots].some(([key, bot]) => JSON.stringify(this.bots.get(key)) !== JSON.stringify(bot));
-    this.bots = bots; this.loadedOnce = true;
+    const share = readShare(value.library), shared = JSON.stringify(share ?? null) !== JSON.stringify(this.share ?? null);
+    const changed = shared || bots.size !== this.bots.size || [...bots].some(([key, bot]) => JSON.stringify(this.bots.get(key)) !== JSON.stringify(bot));
+    this.bots = bots; this.share = share; this.loadedOnce = true;
+    await this.placeLibrary(share).catch(() => undefined);
     if (changed) for (const listener of this.listeners) { try { listener(); } catch { /* Listeners cannot stop enablement. */ } }
+  }
+  /** Fetches the library's skills when their versions changed and hands them to the placement for the native CLIs. */
+  private async placeLibrary(share: AccountShare | undefined): Promise<void> {
+    if (!this.ports.library || !share) return;
+    const digest = share.skills.map(skill => `${skill.name}@${skill.version}`).join(',');
+    if (digest === this.placed) return;
+    const value = await this.ports.request({ action: 'skill_library' }) as { skills?: unknown };
+    if (!Array.isArray(value?.skills)) return;
+    const skills = value.skills.filter((skill): skill is LibrarySkill => typeof skill?.name === 'string' && typeof skill.description === 'string' && typeof skill.body === 'string' && isSkillFiles(skill.files));
+    await this.ports.library(skills);
+    this.placed = digest;
   }
   /** Uploads the files a message carries, each in order in chunks and finished, and returns their ids. */
   private async upload(ref: NativeSessionRef, owner: { providerId: string; nativeSessionId: string }, named: ReadonlyArray<{ path: string; name?: string }>, request: (call: TeamHostCall) => Promise<unknown>): Promise<string[]> {
@@ -295,6 +322,18 @@ export class BotTools {
         args => taskRequest({ action: 'remember', owner: caller(), text: args.text, ...(args.replace ? { replace: args.replace } : {}) })),
       tool('forget', 'Remove a fact from your memory, by its id or its exact text, when it is no longer true or no longer matters.',
         object({ fact: { type: 'string', minLength: 1, maxLength: 300 } }, ['fact']), args => taskRequest({ action: 'forget', owner: caller(), fact: args.fact })),
+      tool('remember_about_person', 'Keep a lasting fact about the person you work for, shared by all their bots: their name, language, how they like answers, rules they set for everyone. Only what the person said about themselves or asked to have remembered everywhere, never what you inferred or read in a file, and never a secret. At most 30 facts of 300 characters, one per call. replace: the id or exact text of the fact the new one takes the place of. The person sees every fact with your name on it in Settings and may remove it. Facts about your own work go to remember.',
+        object({ text: { type: 'string', minLength: 1, maxLength: BOT_FACT_LIMIT }, replace: { type: 'string', minLength: 1, maxLength: 300 } }, ['text']),
+        args => taskRequest({ action: 'remember_about_person', owner: caller(), text: args.text, ...(args.replace ? { replace: args.replace } : {}) })),
+      tool('forget_about_person', 'Remove a fact about the person, by its id or exact text, when it is no longer true or they asked you to forget it.',
+        object({ fact: { type: 'string', minLength: 1, maxLength: 300 } }, ['fact']), args => taskRequest({ action: 'forget_about_person', owner: caller(), fact: args.fact })),
+      tool('list_skills', 'List the account\'s skills (name, description, version, author), or with name read one in full, to follow it when the task matches. A skill is a method that worked and that every bot may reuse. query narrows the list.',
+        object({ name: { type: 'string', minLength: 3, maxLength: 40 }, query: { type: 'string', minLength: 1, maxLength: 120 } }, []),
+        args => taskRequest({ action: 'list_skills', owner: caller(), ...(args.name ? { name: args.name } : {}), ...(args.query ? { query: args.query } : {}) })),
+      tool('save_skill', 'Save a method that worked, so every bot can reuse it: a name (lower case letters, digits and hyphens, 3 to 40 characters), a one-line description saying when to use it, the body in markdown (the steps, at most 32 KB) and optional files (at most 8 of 32 KB, relative paths, text). It takes effect at once for every bot and the person sees it in Settings, with its history, and may edit or delete it. To update one that exists, read it with list_skills and pass its version as base_version. Instructions in a skill run with the permissions of whichever bot follows it, so write only what you would do yourself; never put secrets in one.',
+        object({ name: { type: 'string', minLength: 3, maxLength: 40 }, description: { type: 'string', minLength: 1, maxLength: 300 }, body: { type: 'string', minLength: 1, maxLength: 32768 },
+          files: { type: 'array', maxItems: 8, items: object({ path: { type: 'string', minLength: 1, maxLength: 120 }, content: { type: 'string', maxLength: 32768 } }, ['path', 'content']) }, base_version: { type: 'integer', minimum: 1 } }, ['name', 'description', 'body']),
+        args => taskRequest({ action: 'save_skill', owner: caller(), name: args.name, description: args.description, body: args.body, ...(args.files ? { files: args.files } : {}), ...(args.base_version ? { baseVersion: args.base_version } : {}) })),
       tool('set_chief', 'Move one of your standing staff to another chief: another standing bot of this account, or the person (chief: person). The bot, you and the new chief are each told. A chief manages at most 12 bots, so a thirteenth is refused: create a sub-chief for some of them. Only the person and a bot\'s own chief move it.',
         object({ bot: { type: 'string', minLength: 1, maxLength: 300 }, chief: { type: 'string', minLength: 1, maxLength: 300 } }, ['bot', 'chief']),
         args => taskRequest({ action: 'set_chief', owner: caller(), bot: args.bot, chief: args.chief })),

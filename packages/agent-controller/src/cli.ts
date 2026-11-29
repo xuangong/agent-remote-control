@@ -47,7 +47,7 @@ import { runHostCommand } from './host-command.js';
 import { runRoleCommand } from './role-command.js';
 import { runApiCommand } from './api-command.js';
 import { relayCall } from './command-client.js';
-import { controllerSkills } from './session-skills.js';
+import { composedSkills, controllerSkills } from './session-skills.js';
 
 interface DaemonState { launcherPid?: number; pid: number; token: string; socket: string; startedAt: string; supervisor?: 'launchd' | 'systemd' | 'windows' }
 const args = process.argv.slice(2);
@@ -329,10 +329,10 @@ async function prepareSessionCallers(diagnostic: (line: string) => void) {
   try {
     const store = new SessionCallerStore(join(stateDir, 'session-callers.json'), atomicWriteFile);
     await store.ready;
-    const skills = await controllerSkills();
+    const composed = await composedSkills(stateDir), skills = composed?.path;
     const sessionBin = process.env.AGENT_HOST_SESSION_BIN;
     if (sessionBin && !isAbsolute(sessionBin)) throw new Error('AGENT_HOST_SESSION_BIN must be an absolute directory.');
-    return { store, endpoint: await sessionCallerEndpoint(stateDir), ...(skills ? { skills } : {}), ...(sessionBin ? { sessionBin } : {}) };
+    return { store, endpoint: await sessionCallerEndpoint(stateDir), ...(skills ? { skills } : {}), ...(composed?.library ? { skillLibrary: true as const } : {}), ...(sessionBin ? { sessionBin } : {}) };
   } catch (error) {
     diagnostic(JSON.stringify({ event: 'session_calls_unavailable', message: error instanceof Error ? error.message.slice(0, 200) : 'unknown', timestamp: new Date().toISOString() }));
     return undefined;

@@ -131,7 +131,7 @@ export const accessWordmark = 'orchard';
 export const accessPageStyle = `
 :root{color-scheme:light dark}
 body{margin:0}
-.arc-access{--arc-ground:light-dark(#f3efe9,#151517);--arc-surface:light-dark(#ffffff,#232327);--arc-fill:light-dark(#f4f4f6,#2f2f34);--arc-text:light-dark(#2a2b30,#dcdde2);--arc-strong:light-dark(#1d1d1f,#f2f2f5);--arc-secondary:light-dark(#696d75,#9a9da4);--arc-brand:light-dark(#ff7f45,#ff7f45);--arc-on-brand:light-dark(#1d1d1f,#1d1d1f);--arc-focus:light-dark(#d9581c,#ff7f45);--arc-danger:light-dark(#c4321f,#ff7a6b);--arc-separator:light-dark(rgb(0 0 0 / 0.06),rgb(255 255 255 / 0.07));
+.arc-access{--arc-ground:light-dark(#f3efe9,#151517);--arc-surface:light-dark(#ffffff,#232327);--arc-fill:light-dark(#f4f4f6,#2f2f34);--arc-text:light-dark(#2a2b30,#dcdde2);--arc-strong:light-dark(#1d1d1f,#f2f2f5);--arc-secondary:light-dark(#696d75,#9a9da4);--arc-brand:light-dark(#ff7f45,#ff7f45);--arc-on-brand:light-dark(#1d1d1f,#1d1d1f);--arc-focus:light-dark(#d9581c,#ff7f45);--arc-danger:light-dark(#bd2d1a,#ff8a7c);--arc-separator:light-dark(rgb(0 0 0 / 0.06),rgb(255 255 255 / 0.07));
   box-sizing:border-box;min-height:100svh;width:100%;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
   background:var(--arc-ground);color:var(--arc-text);font:400 14.5px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 .arc-access *,.arc-access *::before,.arc-access *::after{box-sizing:border-box}

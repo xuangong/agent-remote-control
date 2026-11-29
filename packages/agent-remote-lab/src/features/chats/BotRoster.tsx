@@ -7,8 +7,10 @@ import { groupSections, showsGroupHeadings } from '../../kernel/assistant-groups
 import type { BotPlace } from '../../kernel/workbench-mode.js';
 import { sessionKey } from '../../kernel/session-tree.js';
 import { Icon } from '../../ui/Icon.js';
+import { ListRow } from '../../ui/ListRow.js';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
 import { LocaleContext, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
+import { Button, EmptyState } from '@orchardworks/agent-client-web/primitives';
 import { useChainAlerts } from '../../kernel/chain-alerts.js';
 import { contextMenuEvents } from '../../ui/ContextMenu.js';
 import { listPresentation, type Knowledge } from '../../kernel/known-list.js';
@@ -48,30 +50,36 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
     if (!anchor) return false;
     menu(anchor, point); return true;
   }) : undefined;
+  const tags = [row.role ? <span key="role" className="lab-bot-role">{row.role}</span> : null,
+    row.details.label ? <span key="label" className="lab-bot-label">{row.details.label}</span> : null,
+    staffOf ? <span key="staff" className="lab-bot-label" data-chief>{staffOf}</span> : null].filter(Boolean);
+  const hasMarks = marks !== undefined && marks !== null && marks !== false;
+  // The name is the row's only first-line text beside the time: roles, labels and marks are second-level cues that give way before the
+  // sentence does, never before the name.
   return <div className="lab-bot-member">
-    <button type="button" className="lab-bot-row" aria-label={name} aria-description={description || undefined} {...menuEvents}
-      title={`${hostName(row.binding.hostId)} · ${row.binding.providerId}`} data-state={row.assistant.state}
-      data-bot-place={botPlaceKey(destination)} data-asleep={row.details.asleep || undefined} data-unread={row.unread || undefined} data-needs-you={needsYou || undefined} data-muted={row.muted || undefined} aria-current={current || undefined} onClick={() => onSelect(destination)}>
-      <BotPicture id={row.viewId} picture={row.details.picture} size={compact ? 44 : 40} mood={row.assistant.mood} />
-      <span className="lab-bot-row-text">
-        <span className="lab-bot-name-line"><strong className="lab-bot-name">{name}</strong>
-          {row.role ? <span className="lab-bot-role">{row.role}</span> : null}
-          {row.details.primary ? <span className="lab-bot-role" data-primary="">{t('assistants.primary')}</span> : null}
-          {row.details.label ? <span className="lab-bot-label">{row.details.label}</span> : null}
-          {staffOf ? <span className="lab-bot-label" data-chief>{staffOf}</span> : null}
-          {marks}
+    <ListRow className="lab-bot-row" aria-label={name} aria-description={description || undefined} aria-labelledby={undefined} aria-describedby={undefined} {...menuEvents}
+      tooltip={`${hostName(row.binding.hostId)} · ${row.binding.providerId}`} data-state={row.assistant.state}
+      data-bot-place={botPlaceKey(destination)} data-asleep={row.details.asleep || undefined} data-unread={row.unread || undefined} data-needs-you={needsYou || undefined} data-muted={row.muted || undefined}
+      selected={current} onClick={() => onSelect(destination)}
+      leading={<BotPicture id={row.viewId} picture={row.details.picture} size={compact ? 44 : 40} mood={row.assistant.mood} />}
+      title={<span className="lab-bot-title">
+        <strong className="lab-bot-name">{name}</strong>
+        {row.details.primary ? <span className="lab-bot-primary" data-primary="" role="img" aria-label={t('assistants.primary')}><Icon name="star" size={12} /></span> : null}
+        <span className="lab-bot-marks">
           {row.muted ? <span className="lab-bot-muted" aria-hidden="true"><Icon name="bell-off" size={13} /></span> : null}
-          {time ? <span className="lab-bot-time" aria-hidden="true">{time}</span> : null}</span>
-        {/* One sentence of what the assistant is doing; an unread reply is a dot, never a number, and needs you a ringed dot in its place. */}
-        {/* The line is always there, empty or not, so a sentence that arrives later takes its place without moving the rows below. */}
-        <span className="lab-bot-summary" aria-hidden="true">
-          {sentence ? <span className="lab-bot-sentence" data-state={row.assistant.state}>{sentence}</span> : null}
-          {draft ? <span className="lab-bot-draft"><span className="lab-bot-draft-label">{t('assistants.draft')}</span>{draft}</span> : null}
-          {needsYou ? <span className="lab-bot-needs-you" /> : row.unread ? <span className="lab-bot-unread" /> : null}
+          {row.details.pinned ? <span className="lab-bot-pinned" role="img" aria-label={t('assistants.pinned')}><Icon name="pin" size={13} /></span> : null}
+          {time ? <span className="lab-bot-time" aria-hidden="true">{time}</span> : null}
         </span>
-      </span>
-      {row.details.pinned ? <span className="lab-bot-pinned" role="img" aria-label={t('assistants.pinned')}><Icon name="pin" size={14} /></span> : null}
-    </button>
+      </span>}
+      subtitle={<span className="lab-bot-summary" aria-hidden="true">
+        {tags.length || hasMarks ? <span className="lab-bot-tags">{tags}{marks}</span> : null}
+        {/* The line is always there, empty or not, so a sentence that arrives later takes its place without moving the rows below. */}
+        {sentence ? <span className="lab-bot-sentence" data-state={row.assistant.state}>{sentence}</span> : null}
+        {draft ? <span className="lab-bot-draft"><span className="lab-bot-draft-label">{t('assistants.draft')}</span>{draft}</span> : null}
+        {!sentence && !draft ? <span className="lab-bot-sentence" data-empty="">{t('assistants.noMessages')}</span> : null}
+        {/* An unread reply is a dot, never a number, and needs you a ringed dot in its place. */}
+        {needsYou ? <span className="lab-bot-needs-you" /> : row.unread ? <span className="lab-bot-unread" /> : null}
+      </span>} />
     {extra}
     {row.asks.length ? <ul className="lab-bot-asks" data-bot-asks={row.viewId} aria-label={t('assistants.asks', { name })}>
       {/* An Ask opens inside its bot's conversation. */}
@@ -85,10 +93,12 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
  * Chats: the assistants Bot mode shows, by group in the groups' order with the default group last, each group by activity
  * (pinned first, then by latest reply); no headings while the default group is all there is. Then Other sessions.
  */
-export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSelect, directoryControls, hostName = id => id, compact = false, menu }: {
+export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSelect, onNew, directoryControls, hostName = id => id, compact = false, menu }: {
   model: BotRosterModel; groups: readonly WindowGroup[];
   /** What is known of the list: only a confirmed empty roster says so; one nothing has answered yet keeps a quiet shell and no words. */
   knowledge?: Knowledge; place?: BotPlace; onSelect(place: BotPlace): void; directoryControls: ReactNode;
+  /** Starts an assistant: the action of the empty roster. */
+  onNew?(): void;
   /** Opens an assistant's context menu (pin, mute, rename, move). */
   menu?(row: BotRow, anchor: HTMLElement, point?: { x: number; y: number }): void;
   /** A phone's roster: larger pictures and taller rows, as in a native chat list. */
@@ -103,7 +113,8 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
   const member = (row: BotRow) => <BotMember key={`${row.groupId}/${row.viewId}`} row={row} compact={compact} hostName={hostName} onSelect={onSelect}
     current={place?.kind === 'bot' && place.groupId === row.groupId && place.viewId === row.viewId} {...(menu ? { menu: (anchor, point) => menu(row, anchor, point) } : {})} />;
   return <nav aria-label={t('navigation.chats')} className="lab-bot-roster-list">
-    {presentation === 'empty' ? <p className="lab-bot-empty">{t('navigation.chatsEmpty')}</p>
+    {presentation === 'empty' ? <EmptyState className="lab-bot-empty" icon={<Icon name="chat" size={28} />} title={t('navigation.chatsEmpty')}
+      action={onNew ? <Button variant="primary" onClick={onNew}>{t('assistants.startFirst')}</Button> : undefined} />
       : presentation === 'quiet' ? <div className="lab-bot-quiet" data-compact={compact || undefined} aria-hidden="true">{[0, 1, 2].map(index => <div key={index} className="lab-bot-quiet-row"><span className="lab-bot-quiet-picture" /><span className="lab-bot-quiet-lines" /></div>)}</div>
       : headings ? sections.map(section => { const key = section.groupId ?? 'default';
         return <section key={key} className="lab-bot-chats lab-chat-group" aria-labelledby={`chat-group-${key}`} data-chat-group={key} data-muted={section.muted || undefined}>
@@ -115,11 +126,10 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
     <details className="lab-bot-section lab-bot-other">
       <summary><h2>{t('assistants.other')}</h2></summary>
       {model.other.map(session => { const destination: BotPlace = { kind: 'session', session }; const host = hostName(session.hostId ?? 'local');
-        return <button key={sessionKey(session)} type="button" className="lab-bot-row"
-          aria-label={`${readableTitle(session.title) || session.nativeSessionId} · ${host} · ${session.providerId}`}
-          data-bot-place={botPlaceKey(destination)} aria-current={place?.kind === 'session' && sessionKey(place.session) === sessionKey(session) || undefined} onClick={() => onSelect(destination)}>
-          <span className="lab-bot-row-text"><strong>{readableTitle(session.title) || session.nativeSessionId}</strong><small>{host} · {session.providerId}</small></span>
-        </button>; })}
+        return <ListRow key={sessionKey(session)} className="lab-bot-row" aria-label={`${readableTitle(session.title) || session.nativeSessionId} · ${host} · ${session.providerId}`}
+          aria-labelledby={undefined} aria-describedby={undefined} title={<span className="lab-bot-name">{readableTitle(session.title) || session.nativeSessionId}</span>}
+          subtitle={`${host} · ${session.providerId}`}
+          data-bot-place={botPlaceKey(destination)} selected={place?.kind === 'session' && sessionKey(place.session) === sessionKey(session)} onClick={() => onSelect(destination)} />; })}
       {directoryControls}
     </details>
   </nav>;

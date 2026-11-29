@@ -230,6 +230,7 @@ export const composer = {
   'composer.view.emptyTitle': 'Start with a Provider',
   'composer.view.emptyDetail': 'Open a registered Agent to observe its Timeline, interactions, and durable resources.',
   'composer.view.latest': 'Back to latest',
+  'composer.view.latestNew': { one: '{count} new message', other: '{count} new messages' },
   'composer.action.session': 'Session action',
   'composer.action.unconfirmed': 'The action could not be confirmed. Check its status before retrying.',
   'composer.action.send': 'Send message',

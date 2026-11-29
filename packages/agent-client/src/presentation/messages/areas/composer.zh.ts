@@ -222,6 +222,7 @@ export const composer: AreaMessages<typeof english> = {
   'composer.view.emptyTitle': '先选一个 Provider',
   'composer.view.emptyDetail': '打开一个已注册的 Agent，就能看到它的时间线、交互和保存的资源。',
   'composer.view.latest': '回到最新',
+  'composer.view.latestNew': '{count} 条新消息',
   'composer.action.session': '会话操作',
   'composer.action.unconfirmed': '没能确认这个操作的结果。重试之前，先看看它的状态。',
   'composer.action.send': '发送消息',

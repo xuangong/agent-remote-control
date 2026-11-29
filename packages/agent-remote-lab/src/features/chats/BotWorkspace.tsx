@@ -204,7 +204,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
       {creation.state === 'unknown' ? <p className="lab-bot-notice" role="status">{t('navigation.botWorkspace.groupUnconfirmed')} <button type="button" onClick={() => void retryGroup()}>{t('common.retry')}</button></p> : null}
       {actions.notice}
       {groupActions.error ? <p className="lab-bot-notice" role="alert">{groupActions.error}</p> : groupActions.notice ? <p className="lab-bot-notice" role="status">{groupActions.notice}</p> : null}
-      <div className="lab-bot-roster-scroll" onClickCapture={event => { keyboardOpen.current = event.detail === 0; }}>{rooms ? <BotRooms scope={scope} rooms={rooms} /> : null}<SharedBotRoster model={roster} groups={workspace.groups} knowledge={workspace.groupsKnowledge} project={projectRoster} place={place} onSelect={open} hostName={hostName} compact={phone} menu={chatMenu}
+      <div className="lab-bot-roster-scroll" onClickCapture={event => { keyboardOpen.current = event.detail === 0; }}>{rooms ? <BotRooms scope={scope} rooms={rooms} /> : null}<SharedBotRoster model={roster} groups={workspace.groups} knowledge={workspace.groupsKnowledge} project={projectRoster} place={place} {...(onNewBot ? { onNew: onNewBot } : {})} onSelect={open} hostName={hostName} compact={phone} menu={chatMenu}
         directoryControls={<div className="lab-bot-directory-controls">
           {directory.sources.map(source => <div key={source.id}><small>{hostName(source.hostId)} · {source.providerId}</small>
             {!source.online ? <p>{t('navigation.botWorkspace.hostOffline')}</p> : null}{source.loading ? <p role="status">{t('navigation.botWorkspace.loadingSessions')}</p> : null}
@@ -242,7 +242,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
         : <div className="lab-bot-welcome">
           <OrchardMark size={56} />
           <h2>{t('assistants.chooseTitle')}</h2>
-          <p>{place?.kind === 'section' ? t('assistants.chooseInGroup') : t('assistants.chooseHint', { keys: shortcutKeys('search', applePlatform()).shown })}</p>
+          <p>{place?.kind === 'section' ? t('assistants.chooseInGroup') : (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? t('assistants.chooseHintTouch') : t('assistants.chooseHint', { keys: shortcutKeys('search', applePlatform()).shown }))}</p>
         </div>}
     </section>
     <aside ref={setDetailsSlot} id={detailsId} className="lab-assistant-details orchard-panel" aria-label={t('details.title')} hidden={!detailsShown || phone}>

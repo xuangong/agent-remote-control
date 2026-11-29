@@ -58,6 +58,7 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.standingInstructions': '常驻指令已更新',
   'timeline.routineDue': '例行任务“{name}”已运行',
   'timeline.routineQuiet': '例行任务“{name}”到期',
+  'timeline.activity.events': '{count} 条后台事件',
   'timeline.personWrote': '用户给 {bot} 发了消息',
   'timeline.itemChanged': '事项“{title}”有变化',
   'timeline.chiefChanged': '主管有变化',

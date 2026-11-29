@@ -41,28 +41,22 @@
 .lab-bot-section small, .lab-bot-empty { color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
 .lab-bot-empty { margin: var(--orchard-space-l); line-height: 1.5; }
 
-/* An assistant's row: its avatar, its name with the role and label tags and the reply time, then one sentence of what it is
-   doing; the selected one takes the brand's tint, an unread reply is a dot. The hover rule outranks the global button:hover. */
-.lab-bot-row { display: flex; align-items: center; gap: var(--orchard-space-l); width: 100%; min-height: 56px; padding: var(--orchard-space-l); text-align: left; border: 0;
-  border-radius: var(--orchard-radius-row); background: transparent; color: var(--orchard-text); font: inherit;
-  transition: background-color var(--orchard-duration-fast) var(--orchard-ease-standard); -webkit-tap-highlight-color: transparent; }
-.lab-bot-row:not([aria-current="true"]):hover:not(:disabled) { border-color: transparent; color: inherit; background: var(--orchard-fill); }
-.lab-bot-row[aria-current="true"], .lab-bot-row[aria-current="true"]:hover { background: var(--orchard-tint); }
-.lab-bot-row-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
-.lab-bot-row-text > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.lab-bot-row-text > small { color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
-.lab-bot-name-line { display: flex; align-items: center; gap: var(--orchard-space-s); min-width: 0; }
-.lab-bot-name-line .lab-bot-name { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--orchard-text-strong); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.lab-bot-role, .lab-bot-label { flex: none; max-width: 9em; overflow: hidden; padding: 0 var(--orchard-space-s); border-radius: var(--orchard-radius-pill); font-size: var(--orchard-type-caption-size);
-  line-height: 18px; text-overflow: ellipsis; white-space: nowrap; color: var(--orchard-text-secondary); background: var(--orchard-fill); }
-.lab-bot-label { background: transparent; box-shadow: inset 0 0 0 1px var(--orchard-separator); }
-/* The chief mark gives way before the name does. */
-.lab-bot-label[data-chief] { flex: 0 100 auto; min-width: 1.5em; text-overflow: ellipsis; }
-.lab-bot-time { flex: none; margin-inline-start: auto; padding-inline-start: var(--orchard-space-s); color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size);
-  font-weight: 400; font-variant-numeric: tabular-nums; }
-.lab-bot-summary { display: flex; min-height: 1lh; align-items: center; gap: var(--orchard-space-s); min-width: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+/* An assistant's row is a ListRow (64 px, hover and selected tint from the kit): its avatar, then two lines. Line one is the name (a star
+   after it for the primary assistant) and the time at its end; line two is the sentence, led by the role, label or marks as quiet text that
+   gives way before the sentence does. Nothing but the time and the star share the name's line, so a name is cut only by its own length. */
+.lab-bot-row.lab-bot-row { align-items: center; }
+.lab-bot-title { display: flex; align-items: baseline; gap: var(--orchard-space-xs); min-width: 0; }
+.lab-bot-name { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--orchard-text-strong); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.lab-bot-primary { flex: none; align-self: center; display: inline-flex; color: var(--orchard-text-secondary); }
+.lab-bot-marks { flex: none; display: inline-flex; align-items: center; gap: var(--orchard-space-xs); margin-inline-start: auto; padding-inline-start: var(--orchard-space-s); color: var(--orchard-text-secondary); }
+.lab-bot-time { font-size: var(--orchard-type-caption-size); font-weight: 400; font-variant-numeric: tabular-nums; }
+.lab-bot-summary { display: flex; align-items: center; gap: var(--orchard-space-s); min-width: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+.lab-bot-tags { flex: 0 1 auto; max-width: 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-bot-tags > * + *::before { content: '·'; margin-inline: var(--orchard-space-xs); }
+.lab-bot-tags + .lab-bot-sentence::before, .lab-bot-tags + .lab-bot-draft::before { content: '·'; margin-inline-end: var(--orchard-space-xs); }
 .lab-bot-sentence, .lab-bot-draft { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lab-bot-sentence { flex: 0 1 auto; }
+.lab-bot-sentence { flex: 1 1 0; }
+.lab-bot-sentence[data-empty] { color: var(--orchard-ink-faint); }
 .lab-bot-draft { flex: 1 1 0; }
 .lab-bot-sentence + .lab-bot-draft::before { content: '·'; margin-inline-end: var(--orchard-space-s); }
 /* Needs you is the one sentence that asks for something; a failure is said in the danger ink. */
@@ -73,7 +67,9 @@
 .lab-bot-row[data-unread] .lab-bot-sentence { color: var(--orchard-text); }
 .lab-bot-row[data-asleep] .lab-bot-name { opacity: .6; }
 .lab-bot-row[data-asleep] .lab-bot-unread { opacity: .5; }
-.lab-bot-pinned { flex: none; color: var(--orchard-text-secondary); }
+.lab-bot-pinned { display: inline-flex; flex: none; }
+.lab-bot-muted { display: inline-flex; flex: none; }
+.lab-bot-empty { padding: var(--orchard-space-3xl) var(--orchard-space-l); }
 /* Asks are the only second level: listed under their assistant, past its avatar. */
 .lab-bot-asks { margin: 0 0 var(--orchard-space-2xs); padding: 0 0 0 50px; list-style: none; }
 .lab-bot-ask { display: flex; align-items: center; gap: var(--orchard-space-s); width: 100%; min-width: 0; padding: var(--orchard-space-xs) var(--orchard-space-m); border: 0;
@@ -90,14 +86,15 @@
 }
 @media (prefers-reduced-motion: reduce) { .lab-bot-row, .lab-bot-ask { transition: none; } }
 
-/* The conversation's top bar: a title pill with the avatar, the name and its sentence, centred between the bar's ends. The ends
-   keep their controls whole; a long name is cut short instead. */
-.lab-assistant-top-bar { display: flex; flex: none; align-items: center; gap: var(--orchard-space-m); box-sizing: border-box; min-height: 58px; padding: var(--orchard-space-s) var(--orchard-space-l); }
-.lab-assistant-top-bar-leading, .lab-assistant-top-bar-trailing { display: flex; flex: 1 1 0; align-items: center; gap: var(--orchard-space-xs); min-width: max-content; }
-.lab-assistant-top-bar-trailing { justify-content: flex-end; }
-.lab-assistant-heading { flex: 0 1 auto; min-width: 0; margin: 0; font: inherit; }
-.lab-assistant-title { display: inline-flex; align-items: center; gap: var(--orchard-space-m); box-sizing: border-box; max-width: 100%; min-height: 44px;
-  padding: var(--orchard-space-xs) var(--orchard-space-xl) var(--orchard-space-xs) var(--orchard-space-s); border: 0; border-radius: var(--orchard-radius-pill);
+/* The conversation's top bar: a flat 56 px bar with a hairline. Its start is the way back (a phone), then the assistant's avatar, name and
+   state, left-aligned, and its actions at the end as 36 px targets. A long name is cut short; the controls stay whole. */
+.lab-assistant-top-bar { display: flex; flex: none; align-items: center; gap: var(--orchard-space-s); box-sizing: border-box; min-height: var(--orchard-pane-header); padding: 0 var(--orchard-space-m);
+  border-bottom: 1px solid var(--orchard-separator); }
+.lab-assistant-top-bar-leading, .lab-assistant-top-bar-trailing { display: flex; flex: none; align-items: center; gap: var(--orchard-space-xs); }
+.lab-assistant-top-bar-leading:empty { display: none; }
+.lab-assistant-heading { flex: 1 1 auto; min-width: 0; margin: 0; font: inherit; }
+.lab-assistant-title { display: inline-flex; align-items: center; gap: var(--orchard-space-m); box-sizing: border-box; max-width: 100%; min-height: var(--orchard-control-height-touch);
+  padding: var(--orchard-space-xs) var(--orchard-space-m) var(--orchard-space-xs) var(--orchard-space-xs); border: 0; border-radius: var(--orchard-radius-control);
   background: transparent; color: var(--orchard-text-strong); font: inherit; text-align: left; }
 button.lab-assistant-title { cursor: pointer; transition: background-color var(--orchard-duration-fast) var(--orchard-ease-standard); }
 button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { border-color: transparent; color: var(--orchard-text-strong); background: var(--orchard-fill); }

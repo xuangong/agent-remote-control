@@ -6,7 +6,7 @@
       "fontShorthand": 6
     },
     "packages/agent-remote-lab/src/app.css": {
-      "fontSize": 6
+      "fontSize": 5
     },
     "packages/agent-remote-lab/src/features/diagnostics/trace.css": {
       "fontSize": 1,

@@ -11,10 +11,12 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
  */
 export const ListRow = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title' | 'children'> & {
   leading?: ReactNode; title: ReactNode; subtitle?: ReactNode; trailing?: ReactNode; selected?: boolean; chevron?: boolean;
-}>(function ListRow({ leading, title, subtitle, trailing, selected, chevron = false, className, type = 'button', ...props }, ref) {
+  /** A hover tooltip for the whole row (the row's `title` is its name). */
+  tooltip?: string;
+}>(function ListRow({ leading, title, subtitle, trailing, selected, chevron = false, tooltip, className, type = 'button', ...props }, ref) {
   const id = useId();
   const describedBy = [subtitle ? `${id}-subtitle` : null, trailing ? `${id}-trailing` : null].filter(Boolean).join(' ');
-  return <button aria-labelledby={`${id}-title`} aria-describedby={describedBy || undefined} {...props} ref={ref} type={type}
+  return <button aria-labelledby={`${id}-title`} aria-describedby={describedBy || undefined} {...props} ref={ref} type={type} title={tooltip}
     className={className ? `ui-list-row orchard-row-container ${className}` : 'ui-list-row orchard-row-container'} aria-current={selected || undefined}
     data-density={subtitle ? 'roomy' : 'compact'}>
     {leading ? <span className="ui-list-row-leading">{leading}</span> : null}

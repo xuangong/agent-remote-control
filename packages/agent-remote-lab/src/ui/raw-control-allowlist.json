@@ -85,16 +85,10 @@
     "packages/agent-client-web/src/react/items/MessageItem.tsx": {
       "button": 2
     },
-    "packages/agent-client-web/src/react/items/PageCards.tsx": {
-      "button": 1
-    },
     "packages/agent-client-web/src/react/items/ReasoningItem.tsx": {
       "button": 1
     },
     "packages/agent-client-web/src/react/items/ReceiptLine.tsx": {
-      "button": 1
-    },
-    "packages/agent-client-web/src/react/items/SessionGoalLine.tsx": {
       "button": 1
     },
     "packages/agent-client-web/src/react/items/SideCards.tsx": {
@@ -247,7 +241,7 @@
       "button": 1
     },
     "packages/agent-remote-lab/src/conversation/ConversationTimeline.tsx": {
-      "button": 2
+      "button": 1
     },
     "packages/agent-remote-lab/src/conversation/DraftRecoveryNotice.tsx": {
       "button": 1
@@ -288,7 +282,7 @@
       "button": 1
     },
     "packages/agent-remote-lab/src/features/chats/BotRoster.tsx": {
-      "button": 3
+      "button": 1
     },
     "packages/agent-remote-lab/src/features/chats/BotWorkspace.tsx": {
       "button": 4

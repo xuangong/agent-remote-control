@@ -252,7 +252,43 @@ it('marks the primary bot in Chats and lists it first', async () => {
   const container = await render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />);
   const rows = [...container.querySelectorAll('.lab-bot-chats .lab-bot-row')];
   expect(rows.map(row => row.getAttribute('aria-label'))).toEqual(['A2', 'A1']);
-  expect(rows[0]!.querySelector('[data-primary]')?.textContent).toBe('Primary');
+  expect(rows[0]!.querySelector('[data-primary]')?.getAttribute('aria-label')).toBe('Primary');
   expect(rows[0]!.getAttribute('aria-description')).toContain('Primary');
   expect(rows[1]!.querySelector('[data-primary]')).toBeNull();
+});
+
+it('keeps the name line to the name, a star and the time: roles, labels and chief marks are second-level cues on the sentence line', async () => {
+  const group = botGroup('A');
+  group.bots!.members = { A1: { name: 'Reviewer', label: 'Release manager', primary: true }, A2: { name: 'Builder' } };
+  const model = projectBotRoster([group], [], { status: () => 'idle', reply: () => ({ replyAt: Date.now(), preview: 'Done.' }) });
+  const container = await render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />);
+  const row = container.querySelector('.lab-bot-chats .lab-bot-row')!;
+  const nameLine = row.querySelector('.ui-list-row-title')!, sentenceLine = row.querySelector('.ui-list-row-subtitle')!;
+  expect(nameLine.querySelector('.lab-bot-label, .lab-bot-role')).toBeNull();
+  expect(sentenceLine.querySelector('.lab-bot-tags .lab-bot-label')?.textContent).toBe('Release manager');
+  expect(nameLine.querySelector('.lab-bot-name')?.textContent).toBe('Reviewer');
+  expect(nameLine.querySelector('[data-primary]')).not.toBeNull();
+  expect(nameLine.querySelector('.lab-bot-time')).not.toBeNull();
+});
+
+it('gives every row a second line: a row without a message says so in the same place', async () => {
+  const group = botGroup('A');
+  const model = projectBotRoster([group], [], { status: () => 'unknown' });
+  const container = await render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />);
+  const rows = [...container.querySelectorAll('.lab-bot-chats .lab-bot-row')];
+  expect(rows.length).toBeGreaterThan(1);
+  for (const row of rows) {
+    expect(row.getAttribute('data-density')).toBe('roomy');
+    expect(row.querySelector('.ui-list-row-subtitle .lab-bot-sentence')?.textContent).toBe('No messages yet');
+  }
+});
+
+it('offers to start an assistant from an empty roster', async () => {
+  const empty = botGroup('E'); empty.window.views = []; empty.window.selectedPrimaryViewId = null; empty.window.selectedViewId = null;
+  const model = projectBotRoster([empty], [], { status: () => 'idle' });
+  let started = 0;
+  const container = await render(<BotRoster model={model} groups={[empty]} onSelect={() => {}} onNew={() => { started++; }} directoryControls={null} />);
+  const action = [...container.querySelectorAll('button')].find(button => button.textContent === 'Start an assistant')!;
+  await act(async () => action.click());
+  expect(started).toBe(1);
 });

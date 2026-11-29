@@ -58,6 +58,7 @@ export const timeline = {
   'timeline.standingInstructions': 'Standing instructions updated',
   'timeline.routineDue': 'Routine "{name}" ran',
   'timeline.routineQuiet': 'Routine "{name}" is due',
+  'timeline.activity.events': { one: '{count} background event', other: '{count} background events' },
   'timeline.personWrote': 'The person wrote to {bot}',
   'timeline.itemChanged': 'Item "{title}" changed',
   'timeline.chiefChanged': 'Chief changed',

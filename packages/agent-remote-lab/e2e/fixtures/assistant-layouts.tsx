@@ -29,10 +29,10 @@ const binding = (id: string, title: string) => ({ hostId: 'mac', providerId: 'cl
 /** The sample data in the reader's language: a Chinese fixture shows Chinese sample data, an English one English. */
 export const SAMPLE = browserLocale() === 'zh'
   ? { names: ['团团', '软糖', '石子'], group: '笔记', ask: '为什么慢了？', reply: '看完啦，有 3 点想法', earlier: '之前的笔记', oldest: '最早的笔记', current: '整理 IM 原则',
-    subagent: '看看 notes 文件夹', helper: (index: number) => `助手 ${index}`, label: '测试',
+    subagent: '看看 notes 文件夹', helper: (index: number) => `助手 ${index}`, label: '测试', longLabel: '发布工程与值班负责人',
     research: '研究', researchers: ['小探', '量尺'], own: [['墨点', '起草发布说明'], ['米粒', '检查周报']] as const }
   : { names: ['Chief', 'Builder', 'Reviewer'], group: 'Notes', ask: 'Why the delay?', reply: 'Done reading, I have 3 thoughts', earlier: 'Earlier notes', oldest: 'Oldest notes',
-    current: 'Chief', subagent: 'Explore the notes folder', helper: (index: number) => `Helper ${index}`, label: 'Tester',
+    current: 'Chief', subagent: 'Explore the notes folder', helper: (index: number) => `Helper ${index}`, label: 'Tester', longLabel: 'Release engineering and on-call lead',
     research: 'Research', researchers: ['Scout', 'Gauge'], own: [['Ink', 'Draft the release notes'], ['Rice', 'Check the weekly report']] as const };
 export const ASSISTANTS = [
   { id: 'chief', title: SAMPLE.names[0]!, picture: { shape: 'triangle', color: '#ff8a3d', gaze: 1 }, activity: 'waiting' },
@@ -47,6 +47,8 @@ const longName = new URLSearchParams(location.search).has('longName');
 const LONG = 'Reply with the words LOCAL and OK joined by a hyphen, and nothing else';
 const chiefName = longName ? LONG : SAMPLE.names[0]!;
 const currentTitle = longName ? LONG : SAMPLE.current;
+// ?longTags=1 gives Builder a long label and makes Chief the primary assistant: the tags a row must keep off its name's line.
+const longTags = new URLSearchParams(location.search).has('longTags');
 const quiet = Array.from({ length: extra }, (_, index) => ({ id: `helper-${index + 1}`, title: SAMPLE.helper(index + 1) }));
 // Chief is pinned and has an Ask; Builder carries a label; Reviewer is Chief's Side, so its row shows the role tag.
 // A Side follows the view it is attached to, as a Window keeps it, so the group stays valid for the group operations.
@@ -57,7 +59,8 @@ const initialGroup: WindowGroup = {
   window: { schemaVersion: 3, id: 'notes', revision: 0, title: SAMPLE.group, selectedPrimaryViewId: 'chief', selectedViewId: 'chief', views },
   // Each assistant has its own name, stored with its details as a bot's first edit stores it.
   bots: { rank: 'm', members: { ...Object.fromEntries(quiet.map(item => [item.id, { name: item.title }])), ...Object.fromEntries(ASSISTANTS.map(item => [item.id, { name: item.title, picture: item.picture }])),
-    chief: { name: chiefName, picture: ASSISTANTS[0].picture, pinned: true }, builder: { name: ASSISTANTS[1].title, picture: ASSISTANTS[1].picture, label: SAMPLE.label } } },
+    chief: { name: chiefName, picture: ASSISTANTS[0].picture, pinned: true, ...(longTags ? { primary: true } : {}) },
+    builder: { name: ASSISTANTS[1].title, picture: ASSISTANTS[1].picture, label: longTags ? SAMPLE.longLabel : SAMPLE.label } } },
 };
 // ?groups=1 adds a group of two assistants and two assistants in groups of their own, which the default group holds; ?muted=1
 // mutes the second group.

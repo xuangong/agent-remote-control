@@ -1,3 +1,4 @@
+import { isFramedInput } from '@orchardworks/agent-remote-protocol';
 import { useEffect, useRef, useState } from 'react';
 import { sessionKey, type SessionEntry } from '../../kernel/session-tree.js';
 
@@ -5,7 +6,7 @@ import { sessionKey, type SessionEntry } from '../../kernel/session-tree.js';
  * Titles a view starts with before anything names its session: opened from a link ("Session"), created on the page
  * ("New session"), or created on its Host before the native agent named it ("New Claude Code session").
  */
-const placeholder = (title: string) => title === 'Session' || title === 'New session' || /^New [^\n]{1,40} session$/.test(title);
+const placeholder = (title: string) => title === 'Session' || title === 'New session' || /^New [^\n]{1,40} session$/.test(title) || isFramedInput(title);
 /** Enough for a session created on the page to receive its first message and its native title. */
 const MAX_ATTEMPTS = 8;
 /** How long to wait before asking again for a session that has no native title yet. */

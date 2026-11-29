@@ -1,3 +1,4 @@
+import { readableTitle } from '../../kernel/readable-title.js';
 // The dock rail: the primary groups of a Window, or the main conversation with its Side conversations.
 import { isBotView, windowPrimaryViewId } from '@orchardworks/agent-remote-protocol';
 import { SessionFamily } from '../../conversation/SessionFamily.js';
@@ -43,7 +44,7 @@ export function SessionDocks({ scope }: { readonly scope: Pick<AppScope, 'access
                 .some(source => sessionKey(source) === sessionKey(view.binding!)) ? pendingSlot : undefined);
             const additionalWidth = sharedWindow.views.filter(child => child.id !== view.id && windowPrimaryViewId(sharedWindow, child.id) === view.id && !child.collapsed).reduce((total, child) => total + child.width, 0);
             const missing = !!view.binding && missingSessions.has(sessionKey(view.binding));
-            return { id: view.id, title: view.binding && !missing ? view.binding.title : t('windows.selectSession'), width: view.width, additionalWidth,
+            return { id: view.id, title: view.binding && !missing ? readableTitle(view.binding.title, t('windows.selectSession')) : t('windows.selectSession'), width: view.width, additionalWidth,
               // A sleeping bot stands folded and dimmed; restoring it wakes it for every device.
               selected: view.id === presentedPrimaryViewId && !workbench.selected, collapsed: view.collapsed || asleepBot(view),
               // A folded bot shows who it is and how it is doing, from the shared channel, while its conversation is released.

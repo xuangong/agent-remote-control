@@ -99,3 +99,11 @@ it('asks again after a turn while the native session has no title yet, and stops
   // The refused session is not asked again.
   expect(describe.mock.calls.filter(call => call[2] === 'shared')).toHaveLength(1);
 });
+
+it('asks the Host again for a session titled after an input the Relay framed, so a rename done elsewhere shows', async () => {
+  const describe = vi.fn<Describe>(async () => 'Atlas: shop-web lead');
+  const h = harness([entry('framed', '[Message from Reviewer · m2fbe591d179b] Reviewer ready on shop-web')], describe);
+  await h.render();
+  await vi.waitFor(() => expect(h.applied).toHaveLength(1));
+  expect(h.applied[0]!.title).toBe('Atlas: shop-web lead');
+});

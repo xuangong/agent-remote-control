@@ -16,6 +16,8 @@ export const SKILL_FILES = 8;
 export const SKILL_FILE_BYTES = 32 * 1024;
 export const SKILL_LIBRARY_BYTES = 1024 * 1024;
 export const SKILL_HISTORY = 10;
+/** The providers whose native CLI loads the library's skills from a folder; the others read them from their instructions. */
+export const NATIVE_SKILL_PROVIDERS: readonly string[] = ['claude', 'codex'];
 /** Names the Controller keeps for its own skills. */
 export const RESERVED_SKILL_NAMES: readonly string[] = ['agent-remote'];
 
@@ -77,3 +79,6 @@ export const LibraryAction = Type.Union([
   Type.Object({ action: Type.Literal('skill_restore'), name: SkillName, version: Type.Integer({ minimum: 1 }) }, strict),
 ]);
 export type LibraryAction = Static<typeof LibraryAction>;
+export const isSkillName = (value: unknown): value is string => Value.Check(SkillName, value);
+export const isSkillDescription = (value: unknown): value is string => Value.Check(SkillDescription, value);
+export const isSkillBody = (value: unknown): value is string => Value.Check(SkillBody, value);

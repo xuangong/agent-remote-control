@@ -12,7 +12,7 @@ export const newFactId = () => 'f' + randomUUID().replaceAll('-', '').slice(0, 8
 const find = (memory: readonly BotFact[], ref: string) => memory.find(fact => fact.id === ref) ?? memory.find(fact => fold(fact.text) === fold(ref));
 
 /** Adds a fact, or replaces the one `replace` names; the same text twice is one fact. */
-export function remembered(memory: readonly BotFact[], text: string, replace?: string, id: () => string = newFactId): { memory: BotFact[]; fact: BotFact } {
+export function remembered(memory: readonly BotFact[], text: string, replace?: string, id: () => string = newFactId, limit = BOT_MEMORY_FACTS): { memory: BotFact[]; fact: BotFact } {
   const clean = text.replace(/\s+/g, ' ').trim() || fail('A fact needs some text.');
   if (replace !== undefined) {
     const old = find(memory, replace) ?? fail('No fact of yours has that id or text; read your memory in your standing instructions.');
@@ -21,7 +21,7 @@ export function remembered(memory: readonly BotFact[], text: string, replace?: s
   }
   const same = memory.find(fact => fold(fact.text) === fold(clean));
   if (same) return { memory: [...memory], fact: same };
-  if (memory.length >= BOT_MEMORY_FACTS) fail(`Your memory holds ${BOT_MEMORY_FACTS} facts; forget one first.`);
+  if (memory.length >= limit) fail(`Your memory holds ${limit} facts; forget one first.`);
   const fact = { id: id(), text: clean };
   return { memory: [...memory, fact], fact };
 }

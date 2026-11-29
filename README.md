@@ -1,54 +1,56 @@
 # Agent Remote Control
 
-Run your coding agents on your own machines and work with them from one browser workspace. Agent Remote Control connects to Codex, Claude Code, GitHub Copilot, OpenCode, pi, and DSH, with shared session views, saved Window layouts, and collaboration across Hosts.
+**Your team of AI bots, on your own computers, in one app on your phone and desktop.**
 
-Use a wide screen to work across several conversations, or open the same workspace on a phone to focus on one at a time. Self-host the website with Docker or Cloudflare Workers; Controller connects the machines where your agents and project directories live.
+Agent Remote Control turns the coding agents you already use — Claude Code, Codex, GitHub Copilot, OpenCode and pi — into bots you
+talk to like contacts. They run on your own machines, in your own folders, with your own subscriptions; the app organises them:
+who does what, what runs while you are away, what it costs, and what needs you.
 
-**New here? Read the [guide](docs/guide.md)** ([中文](docs/guide.zh.md)): what the system is, what makes it different, and how to use it, by example.
+**Read the guide:** [English](docs/guide.md) · [中文](docs/guide.zh.md) — what it is, how to set it up, and how to use it, step by step with screenshots.
 
-[Feature tour](#feature-tour) · [Try the Devbox](#local-devbox) · [Private deployment](#private-deployment) · [Install Controller](#install-controller) · [Pair a Host](#pair-controller-with-your-site)
+[Highlights](#highlights) · [Try the Devbox](#local-devbox) · [Private deployment](#private-deployment) · [Install Controller](#install-controller) · [Pair a Host](#pair-controller-with-your-site)
 
-## Feature tour
+<table>
+<tr>
+<td valign="top"><img src="docs/images/guide/desktop-workbench.png" width="560" alt="Desktop: a bot workbench with the bot's conversation, a work session whose goal is done, and the ledger"></td>
+<td valign="top"><img src="docs/images/guide/phone-chats.png" width="190" alt="Phone: Chats with the primary bot and its staff"></td>
+</tr>
+</table>
 
-### Work across sessions without losing your place
+## Highlights
 
-[![Several Session Views arranged side by side, with Host and provider discovery in the sidebar.](docs/images/session-workspace.png)](docs/images/session-workspace.png)
+- **Your machines, your agents.** A small Controller on each computer (macOS, Linux, Windows) runs the real CLIs where your projects
+  live. Bots pick the computer and folder that fit the job.
+- **Bots that organise themselves.** A bot keeps one conversation with you, a ledger of the work it handed out, and a team page. It
+  recruits bots for lasting jobs — each introduces itself when ready — and does heavy work in **work sessions** it opens, sends more
+  work, sets goals on and ends, so its own conversation stays short.
+- **Work that continues without you, within a budget.** Routines run on a schedule or a webhook; goals keep a work session going until
+  a condition holds. Unattended work is priced per model (input, cache write, cache read, output) and stops at your caps.
+- **A primary bot that briefs you.** Mark one bot primary; it reads every bot's ledger, goals and spend, and can send you a briefing
+  every morning.
+- **Shared memory and skills.** "Remember that I prefer short answers" reaches every bot; a method saved as a skill is reused by every
+  bot and loaded natively by Claude Code and Codex.
+- **Native on every screen.** Install it from Safari (Add to Home Screen) or Chrome/Edge. It opens instantly from the device, shows
+  your chats offline, keeps your place, and does not jump. Workbenches put a bot, its work sessions and its ledger side by side.
+- **From the terminal too.** `agent-remote-controller` does what the app does; `session link --here --bot … --qr` hands a terminal
+  session to the app with a QR code.
+- **Self-hosted, in control.** Run the site on Cloudflare Workers or Docker. Approvals per chain and folder, an audit of every chain of
+  bot work, pauses, budgets, and **Update all** for every computer's Controller.
 
-Keep an implementation conversation, a review, and another project's work open together. Each **Session View** has its own conversation, composer, runtime status, and display mode. On wide screens, resize panes and scroll the workspace horizontally; attached Sides and subagents stay beside their source view as a group, and opening another Side from the same source adds it beside the ones already open.
+<table>
+<tr>
+<td valign="top"><img src="docs/images/guide/desktop-sub-sessions.png" width="560" alt="Desktop: a bot's work sessions listed by state"></td>
+<td valign="top"><img src="docs/images/guide/phone-team-page.png" width="190" alt="Phone: the team page pinned at the top of the chief's conversation"></td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/images/guide/desktop-unattended.png" width="560" alt="Desktop: Unattended work settings with caps, usage by bot and the price table"></td>
+<td valign="top"><img src="docs/images/guide/phone-routines.png" width="190" alt="Phone: a bot's routines with next run, Test and Pause"></td>
+</tr>
+</table>
 
-Click a pane's title, conversation, or composer to select it. Choosing a session from the sidebar, Favorites, or Track, or creating a new session, opens it beside the selected pane, so the conversation there stays open; an empty pane, a history view, or a pane of a group hidden in Bot mode takes it in place. Ask and Team panes stay attached to their own conversations.
-
-Use **Ask** for a separate contextual discussion and **/side** for a related working conversation. A session's references sit above its composer: remove a Side's source to make it an independent session, or add other sessions of the Host with **+** or **/ref**; the agent reads them with `agent-remote-controller session read`. Show the Ask entry with **View → Ask view** or **/ask**. Both use the same Session View as other sessions. Ask can float above the workspace or **Dock** alongside it when there is enough room. On narrow screens, the foreground conversation is already selected; switch views through the Window list instead of navigating a horizontal canvas.
-
-*Screenshots show real working sessions. Click any image to view it at full size.*
-
-### Talk to your agents like a chat list
-
-Switch to **Bot mode** to see every session of your Windows as a bot in a list, grouped by Window, with its place in the group (chief or staff), its latest reply, an unread dot and its draft, then open one conversation at a time; on a phone it is a list and a chat, like a messaging app. Bots can live on different Hosts in one group. Fold or put a bot to sleep, label it, hand it off to another provider, or start a temporary bot beside it; send to a bot whose Host is offline and the message waits on every device until the Host is back. See [Bots and Windows](docs/guides/bot-window-workbench.md).
-
-### Keep and share your Window layouts
-
-<a href="docs/images/window-manager.png"><img src="docs/images/window-manager.png" alt="Window manager with two saved Windows and a list of selectable, closable Session Views." width="360"></a>
-
-A **Window** holds a layout of Session Views. Use the floating **Window** button to switch workspaces, add an empty view, or return to an existing pane. For example, keep one Window for a feature and another for deployment work, each with the conversations you need.
-
-Layouts restore on refresh and reopen. Pane changes appear locally first while saving and synchronization happen in the background. Opening the same Window link in another page shares its layout and selection. Closing panes changes the layout without stopping native sessions; dependent views close together, such as a Leader and its member panes. To delete a Window, switch to another valid Window first, then delete the inactive one from the list.
-
-An agent can also inspect and arrange a Window through `agent-remote-controller window` commands. See [Shared Window workspaces](#shared-window-workspaces) and the [Window command guide](docs/guides/window-agent-operations.md).
-
-### Do it from the command line
-
-Everything the website does, `agent-remote-controller` does from a shell, for you and for your agents: list, read, create and drive sessions on any of your Hosts, answer their requests, hand them off, manage references, Windows and Hosts, and run the tools of a session's bot role. Agents learn the commands from the `agent-remote` skill the Controller gives them. On a computer without a running Controller, or for other Hosts and Windows, run `agent-remote-controller login` once and approve it in your browser. See [command line](docs/current/agent-remote/cli.md).
-
-### Put a chief and its staff on work that spans machines
-
-A bot recruits other bots for lasting jobs and becomes their **chief**; each recruit introduces itself when it is ready and works in its own environment, on this Host or another. Heavy or long work goes to the bot's **work sessions**, which it opens, sends more work, sets goals on and ends. Bots keep a ledger of who does what, share a team page, run routines on a schedule or a webhook within a priced budget, and share memory about you and reusable skills. See the [guide](docs/guide.md) and the [bots design](docs/superpowers/specs/2026-11-23-bots-design.md).
-
-### Attach files and share results
-
-Use **… → Resource** in the composer to attach ordinary files as `[resource #N]` references. Agents receive verified Host-local files, and sent messages provide downloads. Team members can exchange archives and reports through `upload_team_resource`, `send_team_message`, and `download_team_resource` without encoding file contents in message text. See [Resource attachments](docs/resource-attachments.md) for usage, storage, and limits.
-
-To try the full product on one machine, start with the [Local Devbox](#local-devbox). For your own site and multiple Hosts, follow [Private deployment](#private-deployment), then install and pair Controller on each participating machine. Available session controls and collaboration features depend on the provider and the Host's advertised capabilities.
+To try the full product on one machine, start with the [Local Devbox](#local-devbox). For your own site and several computers, follow
+[Private deployment](#private-deployment), then install and pair the Controller on each machine. What a bot can do depends on its
+agent and the computer's advertised capabilities; the [guide](docs/guide.md#limits-worth-knowing) lists the limits.
 
 ## Local Devbox
 

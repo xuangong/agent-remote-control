@@ -1,0 +1,35 @@
+/** 账户为所有机器人共享的记录：关于你的事实和技能库（设置）。 */
+import type { AreaMessages } from '../types.js';
+import type { library as english } from './library.en.js';
+
+export const library: AreaMessages<typeof english> = {
+  'library.about.title': '关于你',
+  'library.about.hint': '你所有机器人都知道的事实：名字、语言、你喜欢的回答方式。你让机器人记住关于你的事时，它可以添加一条，并标上它的名字；你可以在这里修改或删除。不要在这里放密钥。',
+  'library.about.empty': '还没有。可以对机器人说“记住我喜欢简短的回答”，或在这里添加。',
+  'library.about.add': '添加一条',
+  'library.about.addButton': '添加',
+  'library.about.fact': '事实',
+  'library.about.remove': '删除',
+  'library.about.by': '由 {name} 添加',
+  'library.about.zone': '时区：{zone}',
+  'library.about.zoneUnset': '时区：未设置（在“无人值守工作”里设置）',
+  'library.about.full': '已达到 {count} 条的上限。',
+  'library.about.failed': '没能保存。请重试。',
+  'library.skills.title': '技能',
+  'library.skills.hint': '做成过一次、所有机器人都可以复用的方法。机器人学到方法时会保存一条；它立即生效，并被放进每台电脑的原生工具里。技能按遵循它的机器人的权限运行，所以请看看机器人保存了什么。你可以编辑、恢复旧版本或删除。',
+  'library.skills.empty': '还没有技能。可以让机器人“把这个存成技能”。',
+  'library.skills.meta': '版本 {version} · {by}',
+  'library.skills.byPerson': '你',
+  'library.skills.open': '打开',
+  'library.skills.close': '收起',
+  'library.skills.description': '什么时候用',
+  'library.skills.body': '步骤',
+  'library.skills.files': '文件：{paths}',
+  'library.skills.save': '保存',
+  'library.skills.delete': '删除',
+  'library.skills.confirmDelete': '对所有机器人删除 {name}',
+  'library.skills.history': '旧版本',
+  'library.skills.restore': '恢复版本 {version}',
+  'library.skills.revision': '版本 {version} · {by}',
+  'library.skills.failed': '没能保存技能。请重试。',
+};

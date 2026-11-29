@@ -2,7 +2,7 @@
 
 This optional authentication mode reuses your main site's account and login
 system with the existing Agent Host uplink protocol. The main site is the identity
-authority and must implement the [API and data contract](../../../README.md#main-site-api-and-data-requirements).
+authority and must implement the [API and data contract](../../main-site-contract.md).
 It does not need to provide model APIs unless you enable model-key setup.
 The hosted Relay serves the built Controller through Node/Docker or Cloudflare
 Workers. See [private deployment](../../self-hosted-deployment.md) for runtime and
@@ -168,7 +168,7 @@ and cloud authentication are outside this integration's test scope.
 ## Shared Hosts and session creation allowance
 
 Main sites can provide a Host-sharing UI using the optional APIs in the
-[main-site contract](../../../README.md#main-site-api-and-data-requirements).
+[main-site contract](../../main-site-contract.md).
 The reference UI offers **Agent Remote → Manage sharing** on an owned Host:
 enter an existing user's email and set a total session creation limit from
 0 to 10000. The recipient sees the Host and its used/total allowance in both

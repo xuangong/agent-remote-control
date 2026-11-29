@@ -4,7 +4,7 @@ The independent Agent Host manages a separate `codex app-server` process for eac
 
 ## Install and launch
 
-Run from the Agent Remote Control repository root with Node 22 or newer. Complete the repository dependency install and `pnpm build` from the [root setup](../../README.md#run-locally) before invoking Agent Host commands. Install the verified CLI locally using the Tencent registry:
+Run from the Agent Remote Control repository root with Node 22 or newer. Complete the repository dependency install and `pnpm build` from the [root setup](../../README.md#run-from-source) before invoking Agent Host commands. Install the verified CLI locally using the Tencent registry:
 
 ```bash
 npm install --prefix .runtime/codex --registry=https://mirrors.cloud.tencent.com/npm/ --no-audit --no-fund @openai/codex@0.162.0

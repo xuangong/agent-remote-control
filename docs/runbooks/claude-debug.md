@@ -4,7 +4,7 @@ Agent Host runs Claude Code through `@anthropic-ai/claude-agent-sdk` 0.3.247. Ea
 
 ## Install and launch
 
-Use Node 22 or later. Complete the dependency install and `pnpm build` from the [root setup](../../README.md#run-locally). Select a Claude Code executable at version 2.1.247 or newer. The pinned compatibility target is 2.1.247; newer versions pass the startup check but are not covered by that pinned target.
+Use Node 22 or later. Complete the dependency install and `pnpm build` from the [root setup](../../README.md#run-from-source). Select a Claude Code executable at version 2.1.247 or newer. The pinned compatibility target is 2.1.247; newer versions pass the startup check but are not covered by that pinned target.
 
 For an isolated executable installation using the Tencent registry:
 

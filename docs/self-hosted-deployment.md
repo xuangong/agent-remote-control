@@ -6,7 +6,7 @@ site login using your own configuration and credentials.
 No provider CLI runs on the Relay.
 
 Start with the [README deployment walkthrough](../README.md#private-deployment)
-for authentication, Docker or Workers, [Caddy with Let's Encrypt](../README.md#caddy-and-lets-encrypt),
+for authentication, Docker or Workers, [Caddy with Let's Encrypt](#caddy-and-lets-encrypt),
 and [Controller installation](../README.md#install-controller). This guide adds
 runtime and backup details to that operator-facing flow.
 
@@ -118,7 +118,7 @@ Node deliberately validates it against the configured public origin. The contain
 healthcheck connects locally with the configured public Host, so it needs no
 public DNS or TLS route to test process health.
 
-Use the [README Caddy configuration](../README.md#caddy-and-lets-encrypt) for
+Use the [Caddy configuration](#caddy-and-lets-encrypt) for
 Let's Encrypt issuance and renewal, host-installed versus container upstreams,
 and the matching Relay origin and Google callback. Preserve Caddy's certificate
 data separately from Relay state. TLS certificate renewal does not rotate
@@ -129,6 +129,71 @@ Verify the public site and `/health` through HTTPS after configuring DNS/proxy.
 Sign-in, browser secure context, Host WSS registration and reconnection need an
 end-to-end check; a healthy container alone does not establish those properties.
 Optional preview hostnames additionally need matching DNS/TLS/proxy routing.
+
+## Caddy and Let's Encrypt
+
+Point the domain's DNS A record, and AAAA record if used, at this server. Allow
+inbound TCP ports **80 and 443** to Caddy. The following example assumes Caddy runs
+**on the Docker host**, with its Caddyfile at `/etc/caddy/Caddyfile`:
+
+```caddyfile
+{
+    email admin@example.com
+    acme_ca https://acme-v02.api.letsencrypt.org/directory
+}
+
+agents.example.com {
+    reverse_proxy 127.0.0.1:5910
+}
+```
+
+Replace the domain and contact email. If a global `{ ... }` block already exists,
+merge these options into it rather than adding a second block. `acme_ca` selects
+Let's Encrypt for the sites using this global default. Caddy obtains and renews
+certificates automatically and redirects HTTP to HTTPS; a separate Certbot process
+is unnecessary. Keep the same public origin in all three places:
+
+| Configuration | Example |
+| --- | --- |
+| Caddy site address | `agents.example.com` |
+| Docker `.env` | `AGENT_REMOTE_RELAY_URL=https://agents.example.com` |
+| Google authorized redirect URI | `https://agents.example.com/auth/callback` |
+
+Validate and reload an existing host-installed Caddy:
+
+```sh
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+```
+
+Caddy's HTTP upstream preserves the public `Host` and browser `Origin` and supports
+WebSocket upgrades by default. Do not rewrite `Host` to `127.0.0.1`: Relay validates
+it against `AGENT_REMOTE_RELAY_URL`. If you change the published HTTP port, update
+the upstream port too. Existing WebSockets may reconnect when Caddy reloads.
+
+If **Caddy also runs in Docker**, attach Caddy and `relay` to the same Docker
+network and use `reverse_proxy relay:5910` instead. A Caddy container's
+`127.0.0.1` refers to itself. Keep the Relay's internal port at 5910; the
+`AGENT_REMOTE_HTTP_PORT` setting only changes the host-side port. Publish 80/443
+from Caddy and persist its certificate data (`/data` in the official Caddy image),
+separately from the Relay's state volume. The supplied Compose file runs Relay
+only; it does not create or configure a Caddy container or their shared network.
+
+Certificate renewal needs the validation route to remain reachable and Caddy's
+data directory to remain writable. Preserve that directory during upgrades instead
+of requesting new certificates on every restart. See [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https),
+[ACME configuration](https://caddyserver.com/docs/caddyfile/options#acme-ca) and
+[reverse proxy behavior](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
+
+Verify through the public address:
+
+```sh
+curl -fsS https://agents.example.com/health
+```
+
+Expect `{"status":"ok","service":"agent-remote-gateway-relay"}`. Open the site
+and sign in before proceeding to Controller pairing. For startup failures, use
+the same Compose options with `logs --tail=100 relay`.
 
 ## Cloudflare Workers
 
@@ -182,7 +247,7 @@ Workers template, replace Google vars with `AGENT_REMOTE_AUTH_PROVIDER` and
 `AGENT_REMOTE_ISSUER`. The main site must implement the Agent Remote signed login
 and authority APIs. A model API alone does not provide this identity integration;
 a model API is not required for authentication-only integration. Follow the
-[main-site API and data contract](../README.md#main-site-api-and-data-requirements)
+[main-site API and data contract](main-site-contract.md)
 and [integration guide](current/agent-remote/gateway-relay.md).
 
 The Relay serves `/auth/login`, and your main site handles `/agent-remote` before
@@ -205,7 +270,7 @@ macOS/Linux and Windows installers. The Relay build publishes them at the site
 paths below. For commands that run directly from a checkout, see
 [Install Controller](../README.md#install-controller).
 
-Open your deployment, select **Sign in**, then **Settings → Pair Agent Host**.
+Open your deployment, select **Sign in**, then **Settings → Computers → Pair a computer**.
 The account label and installer target refer to this site. Choose **Host only**
 unless you intentionally want the optional **Gateway token + CLI setup**. Generate
 a key and run the displayed command on the computer that will execute agents:

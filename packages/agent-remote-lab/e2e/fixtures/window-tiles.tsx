@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 // A Window of 1 to 4 tiles in the real Workbench (?tiles=N, default 3; ?bots=1 makes its group a group of bots), each tile a
-// long conversation; ?docks=N docks 1 or 2 more sessions beside them, and ?working=tile-2,… names the sessions that are working.
+// long conversation; ?workbench=1 makes the Window the workbench of the standing bot Reviewer, with its main tile first and a kept sub-session second; ?docks=N docks 1 or 2 more sessions beside them, and ?working=tile-2,… names the sessions that are working.
 // ?settings gives each session a model and an effort setting, and ?users=N makes every Nth row a message of the person's.
 // The Window workspace answers from memory and the sessions from a recorded transport; no Relay runs.
 import { createRoot } from 'react-dom/client';
@@ -28,7 +28,13 @@ const settings = params.has('settings') ? [
   { id: 'effort', category: 'model' as const, label: 'Reasoning effort', value: 'medium', mutable: true, scope: 'session' as const, options: [{ value: 'low', label: 'low' }, { value: 'medium', label: 'medium' }] },
 ] : undefined;
 const userEvery = Math.max(0, Number(params.get('users') ?? 0));
-const views = [...Array.from({ length: count }, (_, index) => createWindowView(`v${index + 1}`, binding(index + 1), 'primary')),
+const workbench = params.has('workbench');
+const views = [...Array.from({ length: count }, (_, index) => {
+  const view = createWindowView(`v${index + 1}`, binding(index + 1), 'primary');
+  // A bot's workbench: the first tile is the bot's main session, the second a sub-session the person kept; neither is named by its place in the Window.
+  return workbench && index === 0 ? { ...view, feature: { kind: 'bot', id: 'b_' + '1'.repeat(32) }, bindingPolicy: 'managed' as const }
+    : workbench && index === 1 ? { ...view, binding: { ...view.binding!, title: 'Fix the tests' }, feature: { kind: 'sub', id: 't1' } } : view;
+}),
   ...Array.from({ length: docks }, (_, index) => createWindowView(`d${index + 1}`, binding(count + index + 1), 'dock'))];
 let group: WindowGroup = { window: { schemaVersion: 3, id: 'tiles', revision: 1, title: zh ? '窗口' : 'Tiles', selectedPrimaryViewId: 'v1', selectedViewId: 'v1', views },
   ...(params.has('bots') ? { bots: { rank: 'm', members: {} } } : {}) };
@@ -36,7 +42,10 @@ localStorage.setItem(`agent-remote:recovery:${baseUrl}:shared-window:tiles`, JSO
 if (!params.has('window')) history.replaceState(null, '', `${location.pathname}${location.search ? `${location.search}&` : '?'}window=tiles`);
 
 // The Window workspace, from memory.
-WindowWorkspaceClient.prototype.listGroups = async () => [group];
+const reviewer: WindowGroup = { window: { schemaVersion: 3, id: 'reviewer-chat', revision: 1, title: 'Reviewer', selectedPrimaryViewId: 'r1', selectedViewId: 'r1',
+  views: [createWindowView('r1', { hostId: 'host', providerId: 'recorded', nativeSessionId: 'reviewer-main', title: 'Reply with the words LOCAL and OK' }, 'primary')] },
+  bots: { rank: 'a', members: { r1: { botId: 'b_' + '1'.repeat(32), name: 'Reviewer' } } } as never };
+WindowWorkspaceClient.prototype.listGroups = async () => workbench ? [reviewer, group] : [group];
 WindowWorkspaceClient.prototype.inspect = async () => group as never;
 WindowWorkspaceClient.prototype.changes = (_id, _revision, signal) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });
 WindowWorkspaceClient.prototype.mutate = async (_id, mutation) => {

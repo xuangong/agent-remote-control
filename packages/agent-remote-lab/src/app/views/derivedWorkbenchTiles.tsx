@@ -73,6 +73,6 @@ function DerivedTile({ tile, target, scope, t, onKeep }: { tile: WorkbenchTile; 
       // A subagent opens beside a stored tile, so a derived tile is kept first; the person keeps what they open.
       navigation={(source, state, actions) => { const navigation = viewNavigation(source, state, actions); const open = navigation.onOpenChildSession;
         return open ? { ...navigation, onOpenChildSession: async child => { await onKeep(); await open(child); } } : navigation; }}
-      sessionPresentation={presentSessionView} />
+      sessionPresentation={(context, options) => presentSessionView(context, { ...options, name: tile.title })} />
   </div>;
 }

@@ -352,7 +352,8 @@
         "E19",
         "E20",
         "E21",
-        "E23"
+        "E23",
+        "E24"
       ],
       "invariants": [
         "lease-single-owner",
@@ -431,7 +432,8 @@
         "E20",
         "E21",
         "E22",
-        "E23"
+        "E23",
+        "E24"
       ],
       "invariants": [
         "journal-reopen-recovery",

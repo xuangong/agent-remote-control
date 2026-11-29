@@ -13,7 +13,7 @@ async function harness(toolNamespaces = false) { const h = await botsHarness({ t
 const owner = { providerId: 'codex', nativeSessionId: 'worker', title: 'Chief' };
 const createSub = { action: 'create_sub_session' as const, owner, operationId: 'op', name: 'Collect logs', prompt: 'Collect the build logs of the last run.' };
 /** Every bot's tools, as the Host gives them while the Relay runs tasks. */
-const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_bot', 'update_mission', 'remember', 'forget', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'pause_routine', 'delete_routine', 'open_room'];
+const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_bot', 'update_mission', 'remember', 'forget', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'pause_routine', 'delete_routine', 'open_room'];
 const tool = (tools: readonly AgentSessionTool[] | undefined, name: string) => tools?.find(item => item.name === name) ?? (() => { throw new Error(`No ${name} tool.`); })();
 
 describe('a sub-session and its bot', () => {
@@ -26,7 +26,7 @@ describe('a sub-session and its bot', () => {
     expect(h.created).toHaveLength(1);
     const worker = h.created[0]!;
     expect(worker.creation.cwd).toBe(h.directory);
-    expect(worker.extensions.tools?.map(item => item.name)).toEqual(['read_main_session', 'communicate_update', 'board', 'update_board']);
+    expect(worker.extensions.tools?.map(item => item.name)).toEqual(['read_main_session', 'communicate_update', 'update_goal', 'board', 'update_board']);
     expect(worker.extensions.instructions).toContain('You are a sub-session of the bot');
     expect(worker.extensions.instructions).not.toContain('Your mission');
     await h.runtime.tick();
@@ -68,7 +68,7 @@ describe('a sub-session and its bot', () => {
     await h.host(createSub);
     const { extensions } = h.created[0]!;
     expect(extensions.tools).toBeUndefined();
-    expect(extensions.toolNamespaces?.map(namespace => [namespace.name, namespace.tools.map(item => item.name)])).toEqual([['agent_remote_sub', ['communicate_update', 'board', 'update_board', 'read_main_session']]]);
+    expect(extensions.toolNamespaces?.map(namespace => [namespace.name, namespace.tools.map(item => item.name)])).toEqual([['agent_remote_sub', ['communicate_update', 'update_goal', 'board', 'update_board', 'read_main_session']]]);
     const report = tool(extensions.toolNamespaces![0]!.tools, 'communicate_update');
     expect(JSON.parse(await report.execute({ current_step: 'Reading the logs' }) as string)).toEqual({ message: 'Recorded.' });
     expect(taskOf(h).task).toMatchObject({ currentStep: 'Reading the logs' });
@@ -369,5 +369,61 @@ describe('messages between assistants', () => {
     expect(turn).toEqual([{ kind: 'room', roomId, name: 'Release', count: 1, body: 'Chief: Ready?' }]);
     await tool(tools(support('Tracker'), 'tracker'), 'message').execute({ to: roomId, text: 'Yes.', status: 'done' });
     expect(h.team(roomId).room).toMatchObject({ state: 'done', result: { text: 'Yes.' } });
+  });
+});
+
+describe('the goal of a sub-session on this Host', () => {
+  const taskOf = (h: Awaited<ReturnType<typeof harness>>) => h.teams().find(team => team.task)!;
+  const workerId = (h: Awaited<ReturnType<typeof harness>>) => taskOf(h).members[0]!.nativeSessionId!;
+  const goal = { objective: 'every test passes', tokenBudget: 9000 };
+  const setGoal = (h: Awaited<ReturnType<typeof harness>>, extra: Record<string, unknown>) => h.host({ action: 'sub_session_goal', owner, subSessionId: 'Collect logs', ...extra } as never);
+
+  it('shows the Relay\'s loop goal as the session\'s own goal, with the figures, and takes it away when the goal is cleared', async () => {
+    const h = await harness();
+    await h.host({ ...createSub, provider: 'claude', goal });
+    await h.runtime.tick();
+    const shown = h.overlays.filter(item => item.id === workerId(h)).at(-1)!.goal!;
+    expect(shown).toMatchObject({ objective: 'every test passes', status: 'active', iterations: 0, tokenBudget: 9000 });
+    expect(shown.actions).toBeUndefined();
+    await h.host({ action: 'sub_turn_end', teamId: taskOf(h).id, memberId: taskOf(h).members[0]!.id, outcome: 'finished', tools: 2, tokens: 1200, text: 'Two tests fail.' });
+    await h.runtime.tick();
+    expect(h.overlays.at(-1)!.goal).toMatchObject({ iterations: 1, tokensUsed: 1200, lastReason: 'Two tests fail.' });
+    await setGoal(h, { op: 'clear' });
+    await h.runtime.tick();
+    expect(h.overlays.at(-1)!.goal).toBeUndefined();
+    expect(h.goalRequests).toEqual([]);
+  });
+
+  it('asks a CLI that keeps its own goal to set, pause, resume and clear it, once for each change the Relay made', async () => {
+    const h = await harness();
+    await h.host({ ...createSub, goal });
+    await h.runtime.tick(); await h.runtime.tick();
+    expect(h.goalRequests).toEqual([{ id: workerId(h), request: { kind: 'set', objective: 'every test passes', tokenBudget: 9000 } }]);
+    await setGoal(h, { op: 'pause' });
+    await h.runtime.tick();
+    await setGoal(h, { op: 'resume' });
+    await h.runtime.tick(); await h.runtime.tick();
+    await setGoal(h, { op: 'clear' });
+    await h.runtime.tick(); await h.runtime.tick();
+    expect(h.goalRequests.map(item => item.request.kind)).toEqual(['set', 'pause', 'resume', 'clear']);
+    expect(h.overlays.every(item => item.goal === undefined)).toBe(true);
+  });
+
+  it('tells the Relay when the CLI cannot take the goal, so the bot learns of it, and does not ask again', async () => {
+    const failing = await botsHarness({ tasks: true, failGoal: 'This Codex has no goals.' });
+    cleanups.push(() => failing.close());
+    await failing.host({ ...createSub, goal });
+    await failing.runtime.tick(); await failing.runtime.tick();
+    expect(failing.teams().find(team => team.task)!.task!.goal).toMatchObject({ status: 'blocked', lastReason: 'This Codex has no goals.' });
+    expect(failing.goalRequests).toEqual([]);
+  });
+
+  it('clears the CLI\'s goal when its sub-session is stopped, before the session is let go', async () => {
+    const h = await harness();
+    await h.host({ ...createSub, goal });
+    await h.runtime.tick();
+    await h.host({ action: 'stop_sub_session', owner, subSessionId: 'Collect logs' });
+    await h.runtime.tick();
+    expect(h.goalRequests.map(item => item.request.kind)).toEqual(['set', 'clear']);
   });
 });

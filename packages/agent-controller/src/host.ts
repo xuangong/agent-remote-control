@@ -506,6 +506,10 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       try { await lease.agent.respondToInteraction(requestId, response); } finally { lease.release(); }
     },
     title: async ref => await providers.require(ref.providerId).directory.sessionTitle?.(ref.nativeSessionId),
+    goal: async ref => {
+      const lease = await automationAccess.acquire(ref.providerId, ref.nativeSessionId);
+      try { return lease.agent.snapshot().payload.runtimeInfo.goal; } finally { lease.release(); }
+    },
     models: async ref => {
       const lease = await automationAccess.acquire(ref.providerId, ref.nativeSessionId);
       try { return lease.agent.snapshot().payload.runtimeInfo.settings?.find(setting => setting.id === 'model' && setting.category === 'model')?.options.map(option => option.value); } finally { lease.release(); }

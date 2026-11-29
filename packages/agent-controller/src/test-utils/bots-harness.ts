@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentMessageOptions, AgentSessionExtensions } from '@orchardworks/agent-provider-sdk';
+import type { AgentGoalRequest, AgentMessageOptions, AgentSessionExtensions, AgentSessionGoal } from '@orchardworks/agent-provider-sdk';
 import type { AgentSnapshotPayload, NativeSessionRef, Team, TeamHostCall, WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { createOperationCache, createOperationExecutor, type AgentManagerEvent, type SessionWireAgent } from '@orchardworks/agent-session-runtime';
 import { memoryAttachmentStorage, PortableAttachmentStore, TeamBroker } from '@orchardworks/agent-relay-core/testing';
@@ -13,7 +13,7 @@ import { TeamRuntime, type TeamRuntimeAccess } from '../team.js';
 import type { SessionCreation } from '../role-session-creation.js';
 
 /** A Relay Team broker with bots and a Controller Team runtime over fake native sessions. */
-export async function botsHarness(options: { groups?: WindowGroup[]; sessions?: string[]; tasks?: boolean; toolNamespaces?: boolean; failCreate?: (creation: SessionCreation) => boolean;
+export async function botsHarness(options: { /** A session's goal request throws this. */ failGoal?: string; groups?: WindowGroup[]; sessions?: string[]; tasks?: boolean; toolNamespaces?: boolean; failCreate?: (creation: SessionCreation) => boolean;
   /** Sees each Relay call from the Controller, which forward completes. */
   intercept?: (call: TeamHostCall, forward: (call: TeamHostCall) => Promise<unknown>) => Promise<unknown> } = {}) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'bots-'))), cache = createOperationCache();
@@ -31,6 +31,7 @@ export async function botsHarness(options: { groups?: WindowGroup[]; sessions?: 
   };
   session('worker');
   for (const id of options.sessions ?? []) session(id);
+  const goalRequests: Array<{ id: string; request: AgentGoalRequest }> = [], overlays: Array<{ id: string; goal: AgentSessionGoal | undefined }> = [];
   const acquired: string[] = [], released: string[] = [], cancelled: string[] = [];
   const listeners = new Map<string, Set<(event: AgentManagerEvent) => void>>();
   const agent = (id: string): SessionWireAgent => ({
@@ -38,6 +39,8 @@ export async function botsHarness(options: { groups?: WindowGroup[]; sessions?: 
     subscribe: (listener: (event: AgentManagerEvent) => void) => { const set = listeners.get(id) ?? new Set(); set.add(listener); listeners.set(id, set); return () => { set.delete(listener); }; },
     async fetchTimeline() { return { payload: { entries: [] } } as never; }, async respondToInteraction() {},
     async cancel() { cancelled.push(id); },
+    async setGoal(request: AgentGoalRequest) { if (options.failGoal) throw new Error(options.failGoal); goalRequests.push({ id, request }); },
+    setGoalOverlay(goal: AgentSessionGoal | undefined) { overlays.push({ id, goal }); },
     async sendMessage(text: string, messageOptions?: AgentMessageOptions) { sessions.get(id)!.deliveries.push({ text, delivery: messageOptions?.delivery }); return { disposition: 'started' }; },
   } as unknown as SessionWireAgent);
   let teams: SavedTeam[] = [];
@@ -73,7 +76,7 @@ export async function botsHarness(options: { groups?: WindowGroup[]; sessions?: 
   const forward = (call: TeamHostCall) => broker.hostCall('host', call);
   runtime = new TeamRuntime(join(state, 'team'), access, call => options.intercept ? options.intercept(call, forward) : forward(call), 1_000_000);
   return {
-    directory, commit, git, broker, runtime, sessions, created, acquired, released, cancelled, ref,
+    directory, commit, git, broker, runtime, sessions, created, acquired, released, cancelled, ref, goalRequests, overlays,
     team: (id: string): Team => structuredClone(teams.find(team => team.id === id)!) as Team,
     teams: (): Team[] => structuredClone(teams) as Team[],
     host: (call: TeamHostCall) => broker.hostCall('host', call) as Promise<any>,

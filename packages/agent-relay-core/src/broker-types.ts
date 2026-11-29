@@ -59,6 +59,8 @@ export type Host = {
   environment?: HostEnvironment;
   controller?: ControllerIdentity;
   tunnelToken?: string;
+  /** When the Controller's connection last ended; cleared when it registers again. */
+  offlineAt?: number;
   ready?: boolean; credentialRotation?: boolean; gatewayKeyRequested?: boolean; issueCredential?(): Promise<void>;
   id: string; installationId: string; name: string; providers: ProviderDescriptor[]; legacyDsh: boolean; generation: number; socket?: RelaySocket;
   pending: Map<string, { resolve(value: RpcResponse): void; reject(error: Error): void; timer: unknown; method: 'GET' | 'POST'; path: string; diagnostic: boolean; startedAt: number }>;

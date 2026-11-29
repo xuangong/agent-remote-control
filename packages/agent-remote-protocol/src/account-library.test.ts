@@ -58,6 +58,6 @@ describe('what the account adds to a bot\'s instructions', () => {
   it('is unchanged for an account that shares nothing, and the version moved to 17', () => {
     expect(botInstructions('Review.')).toBe(botInstructions('Review.', undefined, undefined, {}));
     expect(botInstructions('Review.', undefined, undefined, { about: [] })).not.toContain('About the person');
-    expect(standingInstructionsText('Review.')).toContain('v17]');
+    expect(standingInstructionsText('Review.')).toContain('v18]');
   });
 });

@@ -268,6 +268,14 @@ describe('reading a sub-session and reading a bot', () => {
     expect(named(tools, 'read_sub_session').description).toMatch(/not a bot/);
   });
 
+  it('puts the bot\'s availability ahead of its conversation in read_bot, and reads no status for a reader that is given none', async () => {
+    const answers: unknown[] = [{ providerId: 'codex', nativeSessionId: 'worker-1', status: 'waiting on the person', for: '4 min', queued_input: 1 }, { providerId: 'codex', nativeSessionId: 'worker-1' }];
+    const tools = new BotTools({ request: async () => answers.shift() as never, tasks: () => true, read: async () => page }).namespace(() => ref('main'), false).tools;
+    const read = async () => JSON.parse(await named(tools, 'read_bot').execute({ bot: 'Tracker' }) as string);
+    expect(await read()).toEqual({ status: 'waiting on the person', for: '4 min', queued_input: 1, ...page });
+    expect(await read()).toEqual(page);
+  });
+
   it('is offered with the other sub-session tools, and to no session that is not a bot', async () => {
     const { tools } = reader();
     const names = tools.map(item => item.name);

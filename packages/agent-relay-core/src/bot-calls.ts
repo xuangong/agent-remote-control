@@ -6,6 +6,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { type ChainAction, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { peerStatus, peerStatusOut } from './peer-status.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
 import { botLive, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
 import type { GoalTurn } from './sub-goal.js';
@@ -50,7 +51,9 @@ const goalOut = (goal: TaskGoalView) => ({ objective: goal.objective, status: go
 const NOT_FOUND = 'No bot of this account answers to that name. List them with list_bots.';
 
 export class BotCalls {
-  constructor(private readonly broker: AssistantBrokerPorts, private readonly ports: AssistantPorts, private readonly tasks: TaskGroups, private readonly messages: AssistantMessages, private readonly inboxes: BotInboxes, private readonly rooms: Rooms, private readonly work: BotRoutines, private readonly board: BotBoard, private readonly asks: BotAsks, private readonly pages: BotPages, private readonly places?: HostPlaces) {}
+  constructor(private readonly broker: AssistantBrokerPorts, private readonly ports: AssistantPorts, private readonly tasks: TaskGroups, private readonly messages: AssistantMessages, private readonly inboxes: BotInboxes, private readonly rooms: Rooms, private readonly work: BotRoutines, private readonly board: BotBoard, private readonly asks: BotAsks, private readonly pages: BotPages, private readonly places?: HostPlaces,
+    /** Whether the person paused this bot's unattended work, or all of it. */
+    private readonly unattendedPaused: (botId: string) => boolean = () => false) {}
   private key(hostId: string, providerId: string, nativeSessionId: string): string | undefined {
     try { return nativeSessionRefKey(this.broker.ports.resolveSession(hostId, providerId, nativeSessionId)); } catch { return undefined; }
   }
@@ -567,11 +570,19 @@ export class BotCalls {
     const standing = accountDirectory(this.ports.groups()).find(item => item.key === key && key.startsWith('b_'));
     return standing ? { key: standing.key, name: standing.name, standing } : undefined;
   }
+  /** Whether a standing bot can answer now: the Relay's facts about its Host, its inbox and the person's pause, as the status a bot reads. */
+  private peer(bot: Assistant) {
+    const inbox = this.inboxes.current(this.broker.ports.read(), bot), seat = inbox?.members[0], host = this.ports.host?.(bot.hostId) ?? { online: true };
+    const unpicked = (inbox?.messages ?? []).filter(message => message.to === seat?.id && (message.status === 'queued' || message.status === 'dispatching'));
+    return peerStatusOut(peerStatus({ now: this.broker.ports.now(), hostOnline: host.online, ...('offlineSince' in host && host.offlineSince !== undefined ? { offlineSince: host.offlineSince } : {}),
+      paused: inbox?.inbox?.paused === true || this.unattendedPaused(bot.key), waitingOnPerson: inbox?.inbox?.waiting === true, activity: seat?.activity ?? 'unknown', ...(seat ? { activitySince: seat.updatedAt } : {}),
+      queued: unpicked.length, ...(unpicked.length ? { oldestQueuedAt: Math.min(...unpicked.map(message => message.createdAt)) } : {}) }));
+  }
   /** The standing bots of the account the caller may message, each with its name, label and mission; a sub-session is never among them. */
   list(hostId: string, call: Call<'list_bots'>) {
     const self = this.caller(hostId, call.owner);
     const standing = accountDirectory(this.ports.groups()).filter(item => item.key.startsWith('b_') && item.key !== self.key && !item.hidden)
-      .map((item): BotListing => ({ id: item.key, name: item.name, ...(item.label ? { label: item.label } : {}), ...(item.mission ? { mission: item.mission } : {}), ...(item.primary ? { primary: true as const } : {}),
+      .map((item): BotListing => ({ id: item.key, name: item.name, ...(item.label ? { label: item.label } : {}), ...(item.mission ? { mission: item.mission } : {}), ...(item.primary ? { primary: true as const } : {}), ...this.peer(item),
         ...(item.hostId === hostId && item.nativeSessionId ? { session: { providerId: item.providerId, nativeSessionId: item.nativeSessionId } } : {}) }));
     // A standing bot also reads where its open board items stand here.
     const open = (self.standing && this.board.read(self.standing)?.items.filter(entry => boardItemOpen(entry.status)).map(summary)) || [];
@@ -583,13 +594,14 @@ export class BotCalls {
     return { hosts: await (this.places ?? fail('Choosing a Host is not available on this Relay.')).list() };
   }
   /** Where a bot's conversation is, for `read_bot`: any standing bot of the account (the person's bots are not secret from each other). A sub-session is no bot: `readSub` reads it. */
-  readSession(hostId: string, call: Call<'bot_session'>): { providerId: string; nativeSessionId: string } {
+  readSession(hostId: string, call: Call<'bot_session'>): { providerId: string; nativeSessionId: string; status?: string; for?: string; queued_input?: number } {
     const self = this.caller(hostId, call.owner);
     // An answer session reads the conversation it was asked from ("asking") and its bot's main session ("main").
     const own = self.answer && fold(call.bot) === 'asking' ? self.answer.ask!.from : self.answer && fold(call.bot) === 'main' ? self.standing : undefined;
     const found = own ?? (() => { const bot = this.named(call.bot, self); return typeof bot === 'object' ? bot.standing : undefined; })();
     if (!found?.nativeSessionId || found.hostId !== hostId) fail(found ? 'That bot runs on another computer; ask it with message instead.' : NOT_FOUND);
     const current = this.broker.ports.resolveSession(found!.hostId, found!.providerId, found!.nativeSessionId!);
-    return { providerId: current.providerId, nativeSessionId: current.nativeSessionId };
+    // Reading another bot also says whether it can answer now.
+    return { providerId: current.providerId, nativeSessionId: current.nativeSessionId, ...(own ? {} : this.peer(found!)) };
   }
 }

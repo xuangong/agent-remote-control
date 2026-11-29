@@ -10,7 +10,7 @@
 import { validChains } from './broker-state.js';
 import { isAccountLibrary, isUnattendedState, type AccountLibrary, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
 import { emptyUnattended } from './unattended.js';
-import { defaultBrokerScheduler } from './transport.js';
+import { defaultBrokerScheduler, RELAY_SOCKET_OPEN } from './transport.js';
 import { isDeepStrictEqual } from 'node:util';
 import { resolveRoleSuccession, type NativeSessionRef } from '@orchardworks/agent-remote-protocol';
 import type { BrokerState } from './broker-state.js';
@@ -113,6 +113,7 @@ export function createTeamService(ports: TeamServicePorts) {
     },
     // Hosts that run tasks also bind assistants' main sessions to links.
     ...(options.assistantGroups ? { assistants: { groups: options.assistantGroups, capable: (hostId: string) => brokerState.hosts.get(hostId)?.tasks === 1,
+      host: (hostId: string) => { const host = brokerState.hosts.get(hostId); return host?.ready === true && host.socket?.readyState === RELAY_SOCKET_OPEN ? { online: true } : { online: false, ...(host?.offlineAt !== undefined ? { offlineSince: host.offlineAt } : {}) }; },
       models: async (hostId: string, providerId: string, nativeSessionId: string) => {
         const result = await ports.rpc(ports.requireHost(hostId), 'POST', '/remote/team/session-models', undefined, JSON.stringify({ providerId, nativeSessionId }));
         if (result.status !== 200) return undefined;

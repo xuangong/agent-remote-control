@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import type { WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { TeamBroker } from './teams.js';
+import type { SavedTeam } from './team-delivery.js';
+import { committed, detached } from './drafts.js';
+import { NOT_RESPONDING_AFTER_MS } from './peer-status.js';
+
+// What a bot reads of another bot: its availability, how long, and the input waiting. Groups and Hosts are stubs; the broker and inboxes are real.
+const ids = { chief: 'b_' + '1'.repeat(32), tracker: 'b_' + '2'.repeat(32), scribe: 'b_' + '3'.repeat(32) };
+const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1', 'chief', 'mac'], ['v2', 'tracker', 'mac'], ['v3', 'scribe', 'lab']].map(([id, nativeSessionId, hostId]) => ({ id, placement: 'primary',
+  binding: { hostId, providerId: 'claude', nativeSessionId, title: nativeSessionId } })) },
+  bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief' }, v2: { botId: ids.tracker, name: 'Tracker' }, v3: { botId: ids.scribe, name: 'Scribe' } } } }) as unknown as WindowGroup;
+
+/** A bot's first message arrives with its standing instructions, so two inputs wait for it. */
+function fixture() {
+  let state: SavedTeam[] = [], now = 1_000_000;
+  const offline = new Map<string, number>();
+  const groups = [group()];
+  const broker = new TeamBroker({
+    resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
+    read: () => state, now: () => now, assertHost: () => {},
+    change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
+    createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo' }),
+    tasks: { capable: () => true, assertHost: () => {} },
+    assistants: { groups: () => groups, capable: () => true, host: hostId => offline.has(hostId) ? { online: false, offlineSince: offline.get(hostId)! } : { online: true } },
+  });
+  const as = (nativeSessionId: string) => ({ providerId: 'claude', nativeSessionId });
+  const call = (who: string, action: Record<string, unknown>) => broker.hostCall('mac', { ...action, owner: as(who) } as never) as Promise<any>;
+  const peer = async (id: string, from = 'chief') => ((await call(from, { action: 'list_bots' })).bots as Array<Record<string, unknown>>).find(bot => bot.id === id)!;
+  const inbox = (botId: string) => state.find(team => team.inbox?.botId === botId)!;
+  const presence = (botId: string, activity: 'idle' | 'busy', interaction?: string) => { const team = inbox(botId);
+    return broker.hostCall('mac', { action: 'presence', teamId: team.id, memberId: team.members[0]!.id, activity, ...(interaction ? { interaction } : {}) } as never); };
+  let sent = 0;
+  const say = (to: string) => call('chief', { action: 'bot_message', operationId: `op-${++sent}`, to, text: 'Hello.' });
+  return { broker, call, peer, inbox, presence, say, advance: (ms: number) => { now += ms; }, goOffline: (host: string) => { offline.set(host, now); }, state: () => state };
+}
+
+describe('peer status in list_bots', () => {
+  it('shows an idle bot with nothing waiting as available', async () => {
+    const f = fixture();
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'available', queued_input: 0 });
+  });
+
+  it('shows a running turn with how long it has run', async () => {
+    const f = fixture();
+    await f.say('Tracker'); await f.presence(ids.tracker, 'busy'); f.advance(125_000);
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'working', for: '2 min', queued_input: 2 });
+  });
+
+  it('shows a pending approval as waiting on the person, until it is answered', async () => {
+    const f = fixture();
+    await f.say('Tracker'); await f.presence(ids.tracker, 'busy', 'Allow rm -rf build?');
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'waiting on the person' });
+    await f.presence(ids.tracker, 'busy');
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'working' });
+  });
+
+  it('shows a paused bot, whether the person paused the bot or its unattended work', async () => {
+    const f = fixture();
+    await f.say('Tracker'); await f.say('Scribe');
+    await f.broker.chainAction({ action: 'pause_bot', botId: ids.tracker });
+    await f.broker.chainAction({ action: 'set_unattended', patch: { bots: { [ids.scribe]: { paused: true } } } } as never);
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'paused' });
+    expect(await f.peer(ids.scribe)).toMatchObject({ status: 'paused' });
+    await f.broker.chainAction({ action: 'resume_bot', botId: ids.tracker });
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'available' });
+  });
+
+  it('shows a bot on an offline Host with since when', async () => {
+    const f = fixture();
+    await f.say('Scribe'); f.goOffline('lab'); f.advance(3 * 3_600_000);
+    expect(await f.peer(ids.scribe)).toMatchObject({ status: 'offline', for: '3 h', queued_input: 2 });
+  });
+
+  it('shows input that was not picked up within the bound as not responding', async () => {
+    const f = fixture();
+    await f.say('Tracker'); await f.presence(ids.tracker, 'idle'); f.advance(NOT_RESPONDING_AFTER_MS - 1);
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'available' });
+    f.advance(1);
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'not responding', queued_input: 2 });
+  });
+
+  it('gives the same status to read_bot', async () => {
+    const f = fixture();
+    await f.say('Tracker'); await f.presence(ids.tracker, 'busy'); f.advance(60_000);
+    expect(await f.call('chief', { action: 'bot_session', bot: 'Tracker' })).toMatchObject({ nativeSessionId: 'tracker', status: 'working', for: '1 min', queued_input: 2 });
+  });
+});

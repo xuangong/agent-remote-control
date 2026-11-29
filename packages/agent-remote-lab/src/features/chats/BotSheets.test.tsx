@@ -38,6 +38,15 @@ it('speaks Chinese in the New assistant sheet', async () => {
   expect(text).toContain('开始');
 });
 
+it('renders no hard-coded English in the New assistant sheet in Chinese', async () => {
+  const container = await render(zh(<NewBotSheet open onClose={() => {}} hosts={[{ id: 'h', name: 'Lab' }, { id: 'g', name: 'Mini' }]} hostId="h" onHostChange={() => {}}
+    providers={[{ id: 'p', name: 'Claude' }]} providerId="p" nativeProviderId="" onProviderChange={() => {}} options={{}} onOptionsChange={() => {}} canBrowse={false} starting={false} onStart={() => {}} />));
+  const names = /Lab|Mini|Claude/g;
+  const words = [container.textContent ?? '', ...[...container.querySelectorAll('[aria-label],[title],[placeholder]')].flatMap(element => ['aria-label', 'title', 'placeholder'].map(name => element.getAttribute(name) ?? ''))]
+    .flatMap(text => text.replace(names, ' ').match(/[A-Za-z][A-Za-z'-]+/g) ?? []);
+  expect(words).toEqual([]);
+});
+
 it('speaks Chinese in the View options panel', async () => {
   const container = await render(zh(<ViewOptions triggerRef={{ current: null }} headerVisible sidebarVisible inspectorVisible={false} compact={false} inert={false}
     onSetAllVisible={() => {}} onToggleHeader={() => {}} onToggleSidebar={() => {}} onToggleInspector={() => {}} />));

@@ -2,6 +2,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {expect, it} from 'vitest';
+import {assistantMessageText, standingInstructionsText} from '@orchardworks/agent-remote-protocol';
 import type {AgentSession} from '@orchardworks/agent-provider-sdk';
 import {createManagedStdioDirectory} from './stdio-directory.js';
 import {acquireNativeSession, inspectNativeOwner} from './native-session-owner.js';
@@ -228,4 +229,15 @@ it('offers no Claude prompt edit without a complete capability, or in a Side or 
     await expect(directory.validatePromptEdit!(target)).rejects.toThrow(/side or Ask/i);
     expect(creates).toBe(0);
   } finally {await directory.close();}
+});
+
+it('titles a session after what a person asked, never after an input the Relay framed', async () => {
+  const framed = assistantMessageText({messageId: 'm' + 'a'.repeat(12), from: 'Reviewer', body: 'Please look at the build.'});
+  const entry = (nativeSessionId: string, title: string) => ({nativeSessionId, providerId: 'claude', title, createdAt: '2026-11-30T00:00:00Z', updatedAt: '2026-11-30T00:00:00Z', state: 'unknown' as const});
+  const titles: Record<string, string> = {a: framed, b: standingInstructionsText('Review code.'), c: 'Fix the failing build'};
+  const unused = async () => { throw new Error('unused'); };
+  const directory = createManagedStdioDirectory('claude', 'Claude', {listSessions: async () => Object.entries(titles).map(([id, title]) => entry(id, title)), createSession: unused, resumeSession: unused,
+    readSessionTitle: async (id: string) => titles[id]} as never, [], {root: tmpdir()});
+  expect((await directory.list()).map(item => item.title)).toEqual(['Claude session', 'Claude session', 'Fix the failing build']);
+  expect(await Promise.all(['a', 'b', 'c'].map(id => directory.sessionTitle!(id)))).toEqual([undefined, undefined, 'Fix the failing build']);
 });

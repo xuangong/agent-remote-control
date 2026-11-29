@@ -56,3 +56,19 @@ describe('the Host guards of Teams', () => {
   });
 });
 
+
+describe('the refusals of a Team save', () => {
+  const inbox = (botId: string) => ({ id: 't1', operationId: 'op', revision: 1, title: 'Inbox', status: 'active', source: { hostId: 'h', providerId: 'codex', nativeSessionId: 's', title: 'Inbox' },
+    members: [{ id: 'm', role: 'requester', hostId: 'h', providerId: 'codex', name: 'Inbox', responsibility: 'Main session.', creation: 'reserved', activity: 'unknown', summary: '', updatedAt: NOW }],
+    messages: [], inbox: { botId }, createdAt: NOW, updatedAt: NOW });
+  const save = (record: unknown) => (service().teams as any).ports.change((teams: unknown[]) => { teams.push(record); });
+
+  it('says a record that fails validation is invalid, not that storage is full', async () => {
+    await expect(save(inbox('not-a-bot-id'))).rejects.toThrow('A Team record is invalid.');
+  });
+
+  it('keeps saying that storage is full only when a bound is reached', async () => {
+    const oversized = { ...inbox('b_' + '1'.repeat(32)), messages: Array.from({ length: 12 }, (_, index) => ({ id: `m${index}`, from: 'm', to: 'm', text: 'x'.repeat(16_000), status: 'queued', createdAt: NOW })) };
+    await expect(save(oversized)).rejects.toThrow('Team storage capacity reached.');
+  });
+});

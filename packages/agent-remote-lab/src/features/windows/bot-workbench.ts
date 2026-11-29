@@ -72,6 +72,16 @@ export function workbenchMainView(window: Pick<WorkspaceWindow, 'views'>): Windo
 }
 export const workbenchBotId = (window: Pick<WorkspaceWindow, 'views'>): string | undefined => workbenchMainView(window)?.feature?.id;
 
+/**
+ * The name a tile's conversation answers under: the bot's own for the main tile, the sub-session's for a kept one. Another view of the
+ * Window is an ordinary session and has none; a tile never takes the generated nickname of its place in the Window.
+ */
+export function workbenchTileName(view: Pick<WindowView, 'feature' | 'binding'> | undefined, botName: (botId: string) => string | undefined): string | undefined {
+  if (view?.feature?.kind === WORKBENCH_FEATURE) return botName(view.feature.id);
+  if (view?.feature?.kind === 'sub') return view.binding?.title;
+  return undefined;
+}
+
 const identity = (locator: WorkbenchLocator) => windowSessionIdentity(locator);
 const needRank: Record<WorkbenchState, number> = { needs_input: 0, working: 1, queued: 1, idle: 2, ended: 3 };
 

@@ -36,6 +36,18 @@ describe('who answers in a session view', () => {
     expect(setup().props.headingMode).toBe('tile');
   });
 
+  it('names the tiles of a bot workbench by the bot and by the sub-session, never by the generated nickname of their place', () => {
+    const bots = buildGroup(buildWindow([buildView('B')], 'B', { id: 'G' }));
+    (bots.bots!.members as Record<string, object>).B = { botId: 'b1' };
+    const named = { assistantNames: { view: (groupId: string, viewId: string) => groupId === 'G' && viewId === 'B' ? 'Reviewer' : `Cocoa:${groupId}/${viewId}`, session: () => 'Plum' },
+      windowWorkspace: { readGroup: () => group, operateGroup: vi.fn(), groups: [bots] } };
+    const main = { ...view, feature: { kind: 'bot', id: 'b1' } }, kept = { ...view, feature: { kind: 'sub', id: 't1' }, binding: { ...view.binding!, title: 'Fix the tests' } };
+    expect(setup(named, { view: main }).props.assistant?.name).toBe('Reviewer');
+    expect(setup(named, { view: kept }).props.assistant?.name).toBe('Fix the tests');
+    expect(setup(named, { view: undefined, options: { name: 'Look at the build' } }).props.assistant?.name).toBe('Look at the build');
+    expect(setup(named).props.assistant?.name).toBe('Cocoa:W/v1');
+  });
+
   it('draws the picture of the view that works while the agent runs', () => {
     expect(botWorking(replicaState)).toBe(false);
     const running = { ...replicaState, agent: { ...replicaState.agent!, status: 'running' as const } };

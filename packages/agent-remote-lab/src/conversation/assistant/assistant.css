@@ -76,7 +76,8 @@ input.lab-assistant-card-name { width: 100%; background: var(--orchard-surface);
   .lab-assistant-copy, .lab-avatar-picker button, .lab-assistant-session-toggle { min-width: 44px; }
 }
 .lab-assistant-tasks .lab-assistant-identity p { white-space: pre-wrap; }
-.lab-assistant-task-actions { display: flex; gap: var(--orchard-space-xs); }
+.lab-assistant-task-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-xs); }
+.lab-assistant-task-actions .lab-assistant-action { flex: none; white-space: nowrap; overflow-wrap: normal; }
 
 /* A bot's board in its details: the plan note, the open items as a tree, finished items under Done. Everything wraps; nothing widens the panel or the sheet. */
 .lab-board { gap: var(--orchard-space-m); }

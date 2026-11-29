@@ -4,6 +4,8 @@ import { isBotView, type WindowBotDetails } from '@orchardworks/agent-remote-pro
 import type { SessionViewContribution, SessionViewContext } from '../../conversation/session-view-contribution.js';
 import { StarButton } from '../../features/sessions/SessionFavorites.js';
 import { BotPicture } from '../../kernel/BotPicture.js';
+import { standingBots } from '../../features/windows/bot-workbench-binding.js';
+import { workbenchTileName } from '../../features/windows/bot-workbench.js';
 import { botRole } from '../../kernel/bot-roster.js';
 import { rankInPlace } from '../../kernel/assistant-groups.js';
 import { SessionLink } from '../../kernel/SessionLink.js';
@@ -43,7 +45,8 @@ export const identityContribution = (inputs: IdentityContributionInputs) => (vie
   // never the session's title, which stays the conversation's subtitle.
   const providerName = (providerId: string, hostId = source.hostId) => remoteHosts.find(item => item.id === hostId)?.providers?.find(provider => provider.providerId === providerId)?.displayName;
   const nameGroupId = options.bot?.groupId ?? (windowView ? sharedWindow?.id : undefined), nameViewId = options.bot?.viewId ?? windowView?.id;
-  const assistant = { name: nameGroupId && nameViewId ? assistantNames.view(nameGroupId, nameViewId) : assistantNames.session(source),
+  const botName = (botId: string) => { const bot = standingBots(windowWorkspace.groups).find(item => item.botId === botId); return bot && assistantNames.view(bot.groupId, bot.viewId); };
+  const assistant = { name: options.name ?? workbenchTileName(windowView, botName) ?? (nameGroupId && nameViewId ? assistantNames.view(nameGroupId, nameViewId) : assistantNames.session(source)),
     session: { hostId: source.hostId, providerId: source.providerId, nativeSessionId: source.nativeSessionId },
     avatar: <BotPicture id={botViewId ?? windowView?.id ?? source.viewId} picture={botDetails?.picture} size={26} mood={botWorking(context.state) ? 'working' : 'idle'} /> };
   // Where it works and the sessions behind it, for its details: the Host and agent, the agents before a handoff, the chain.

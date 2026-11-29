@@ -21,7 +21,8 @@ export type SessionViewCommand = NonNullable<SessionViewProps['consoleCommands']
 /** The props that several contributions combine; the merge sets them. */
 export type MergedSessionViewProp = 'actions' | 'consoleCommands' | 'onExecuteConsoleCommand' | 'composerStatus' | 'composerContext' | 'composerNotice' | 'mutationBlocked';
 
-export interface SessionViewOptions { bot?: { groupId: string; viewId: string }; fallback?: boolean }
+/** `name`: the name its conversation answers under, for a tile of a bot workbench that no group of bots names. */
+export interface SessionViewOptions { bot?: { groupId: string; viewId: string }; fallback?: boolean; name?: string }
 
 /** The session a view presents, with the view that holds it and, in Bot mode, the bot it belongs to. */
 export type SessionViewSource = OpenedSession & { hostId: string; viewId: string; bot?: { groupId: string; viewId: string }; fallback?: true };

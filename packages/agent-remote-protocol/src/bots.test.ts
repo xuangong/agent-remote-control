@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Value } from '@sinclair/typebox/value';
-import { assistantMessageText, attachmentLines, Board, BoardItem, BOT_MISSION_LIMIT, BOT_INSTRUCTIONS_VERSION, itemChangedText, itemTagText, quoteFrames, routineText, BotAttachment, BotMessageResult, BotRecord, BotFact, BotMemory, BOT_MEMORY_FACTS, botInstructions, chiefChangedText, isChainAction, isBoardWriteResult, standingInstructionsText, isTeamHostCall, isTeam, isTeamSeat, isTeamAskRequest, askText, workLogText, workLogLine, WORK_LOG_ENTRY_LIMIT, WORK_LOG_FRAME_ENTRIES, parseTaskInputs, botIdentity, botPlacement, WindowBotDetails, Page, PAGE_CONTENTS_LIMIT, PAGES_PER_BOT, TeamInbox } from './index.js';
+import { isFramedInput, taskBriefText, taskResultText, personWroteText, roomTurnText, assistantMessageText, attachmentLines, Board, BoardItem, BOT_MISSION_LIMIT, BOT_INSTRUCTIONS_VERSION, itemChangedText, itemTagText, quoteFrames, routineText, BotAttachment, BotMessageResult, BotRecord, BotFact, BotMemory, BOT_MEMORY_FACTS, botInstructions, chiefChangedText, isChainAction, isBoardWriteResult, standingInstructionsText, isTeamHostCall, isTeam, isTeamSeat, isTeamAskRequest, askText, workLogText, workLogLine, WORK_LOG_ENTRY_LIMIT, WORK_LOG_FRAME_ENTRIES, parseTaskInputs, botIdentity, botPlacement, WindowBotDetails, Page, PAGE_CONTENTS_LIMIT, PAGES_PER_BOT, TeamInbox } from './index.js';
 
 const id = 'b_' + 'a'.repeat(32);
 
@@ -282,5 +282,22 @@ describe('the primary bot', () => {
   it('teaches the page habit in the base instructions', () => {
     const text = botInstructions(undefined);
     for (const habit of ['write_page', 'only you edit', 'team set']) expect(text).toContain(habit);
+  });
+});
+
+describe('inputs the system frames, which never name a session', () => {
+  it('recognizes every kind of framed input and none of what a person types', () => {
+    const framed = [
+      assistantMessageText({ messageId: 'm' + 'a'.repeat(12), from: 'Reviewer', body: 'Please look at the build.' }),
+      standingInstructionsText('Review code.'),
+      taskBriefText({ taskId: 't1', from: 'Chief', title: 'Fix', brief: 'Make the tests pass.' }),
+      taskResultText({ taskId: 't1', outcome: 'done', title: 'Fix', summary: 'Done.' }),
+      personWroteText({ bot: 'Chief', text: 'Hello' }),
+      roomTurnText({ roomId: 'r1', name: 'Review', messages: [{ name: 'Chief', text: 'Hi' }], minutesLeft: 5 }),
+      itemChangedText({ title: 'Fix', what: 'done' }),
+      chiefChangedText({ to: 'bot', bot: 'Chief', from: 'Dango', chief: 'Pebbles' }),
+    ];
+    for (const text of framed) expect(isFramedInput(text), text.slice(0, 40)).toBe(true);
+    for (const text of ['Fix the failing build', '[x] ship it', 'Message from my sister', '  [draft] notes']) expect(isFramedInput(text), text).toBe(false);
   });
 });

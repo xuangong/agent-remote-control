@@ -1,4 +1,5 @@
 import { successionResumeHandle, nativePrefixResumeHandle } from './local-succession-preparation.js';
+import { readableTitle } from './session-title.js';
 import { AgentSessionInUseError, serializeAgentEmptyCreationResult, resolveAgentNativePrefixCapability } from '@orchardworks/agent-provider-sdk';
 import { NativeSessionOwnerError } from './native-session-owner.js';
 import { SessionReferenceStore, disposeAfterSourceGrantFailure, setSourceReferenceRemoved, sourceReferenceGuard, sourceReferenceState, sourceSessionExtensions, type SourceBindingReader } from './session-reference.js';
@@ -46,7 +47,7 @@ export function createCodexSessionDirectory(
   }
   const listing = new SessionListing(query => provider.listSessions(query), listingOptions);
   async function discover(): Promise<CodexSessionSummary[]> {
-    const summaries = new Map((await listing.sessions()).map(summary => [summary.nativeSessionId, summary]));
+    const summaries = new Map((await listing.sessions()).map(summary => [summary.nativeSessionId, { ...summary, title: readableTitle(summary.title, 'Codex session') }]));
     for (const [nativeSessionId, entry] of opened) {
       const info = await entry.session.runtimeInfo();
       const previous = summaries.get(nativeSessionId);
@@ -86,7 +87,7 @@ export function createCodexSessionDirectory(
       if (summary) await listing.record(summary);
       return summary;
     } } : {}),
-    ...(provider.readSessionTitle ? { sessionTitle: provider.readSessionTitle.bind(provider) } : {}),
+    ...(provider.readSessionTitle ? { async sessionTitle(id: string) { return readableTitle(await provider.readSessionTitle!(id)); } } : {}),
     ...(provider.renameSession ? { async renameSession(nativeSessionId: string, title: string) {
       const renamed = await provider.renameSession!(nativeSessionId, title);
       await listing.retitle(nativeSessionId, renamed);

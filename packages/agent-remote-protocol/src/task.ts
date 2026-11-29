@@ -154,8 +154,13 @@ export function taskView(team: Team): TaskView {
     owner: { hostId: main.hostId, providerId: main.providerId, nativeSessionId: main.nativeSessionId ?? team.source.nativeSessionId }, createdAt: item.createdAt, updatedAt: item.updatedAt };
 }
 
+/** The first words inside the brackets of an input the Relay frames for a bot. */
+const FRAME_HEADS = 'Task|Tasks|Sub-session|Team|Support|Message from|Room|Routine|The person wrote to|The person asks from|Work log since your last turn|Item|Chief';
 /** A payload line that would read as a frame is quoted, so only the Relay opens one. */
-export const quoteFrames = (text: string) => text.replace(/^\[(?=(Task|Tasks|Sub-session|Team|Support|Message from|Room|Routine|The person wrote to|The person asks from|Work log since your last turn|Item|Chief)\b)/gm, '(');
+export const quoteFrames = (text: string) => text.replace(new RegExp(`^\\[(?=(${FRAME_HEADS})\\b)`, 'gm'), '(');
+const framedInput = new RegExp(`^\\s*\\[(?:${FRAME_HEADS}|Your standing instructions)\\b`);
+/** Whether a session's first prompt is an input the system or another assistant framed, not something a person typed: it never names the session. */
+export const isFramedInput = (text: string): boolean => framedInput.test(text);
 const heading = (text: string) => text.replace(/[\r\n\]]+/g, ' ').trim() || '…';
 /**
  * How a brief names the session that started the task: the first line of its title, at most 80 characters. A CLI may title a
@@ -163,7 +168,7 @@ const heading = (text: string) => text.replace(/[\r\n\]]+/g, ' ').trim() || '…
  */
 export function taskSenderName(title: string | undefined): string {
   const line = title?.split('\n')[0]?.trim() ?? '';
-  if (!line || /^[[(](Task|Tasks|Sub-session|Team|Support|Message from|Room)\b/.test(line)) return 'the main session';
+  if (!line || isFramedInput(line)) return 'the main session';
   return line.length <= 80 ? line : `${line.slice(0, 79)}…`;
 }
 

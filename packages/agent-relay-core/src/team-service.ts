@@ -93,7 +93,10 @@ export function createTeamService(ports: TeamServicePorts) {
         next.forEach((team, index) => { if (changed(team)) trimTeamDeliveryReceipts(teams[index]!, TEAM_RECORD_BYTES, teamBytes(team)); });
       });
       if (next === brokerState.teams || next.length === brokerState.teams.length && next.every((team, index) => team === brokerState.teams[index] || isDeepStrictEqual(team, brokerState.teams[index]))) return { value, unchanged: true, publish() {} };
-      if (!next.every(team => brokerState.validTeams.has(team) || validSavedTeam(team) && teamMessageBudgetBytes(team) <= 128 * 1024 && brokerState.validTeams.add(team))) throw new Error('Team storage capacity reached.');
+      const unchecked = next.filter(team => !brokerState.validTeams.has(team));
+      if (!unchecked.every(validSavedTeam)) throw new Error('A Team record is invalid.');
+      if (unchecked.some(team => teamMessageBudgetBytes(team) > 128 * 1024)) throw new Error('Team storage capacity reached.');
+      for (const team of unchecked) brokerState.validTeams.add(team);
       // A change may not grow a Team beyond its bound, nor the Relay beyond its own; it may still shrink either.
       const grown = (team: SavedTeam) => teamBytes(team) > (previous.has(team.id) ? teamBytes(previous.get(team.id)!) : 0);
       if (next.some(team => changed(team) && teamBytes(team) > TEAM_RECORD_BYTES && grown(team))) throw new Error('Team storage capacity reached.');

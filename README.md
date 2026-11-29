@@ -4,6 +4,8 @@ Run your coding agents on your own machines and work with them from one browser 
 
 Use a wide screen to work across several conversations, or open the same workspace on a phone to focus on one at a time. Self-host the website with Docker or Cloudflare Workers; Controller connects the machines where your agents and project directories live.
 
+**New here? Read the [guide](docs/guide.md)**: what the system is, what makes it different, and how to use it, by example.
+
 [Feature tour](#feature-tour) · [Try the Devbox](#local-devbox) · [Private deployment](#private-deployment) · [Install Controller](#install-controller) · [Pair a Host](#pair-controller-with-your-site)
 
 ## Feature tour
@@ -40,7 +42,7 @@ Everything the website does, `agent-remote-controller` does from a shell, for yo
 
 ### Put a chief and its staff on work that spans machines
 
-A bot can start other bots: a temporary bot for one job, or a standing bot that joins its group. The bot that starts them is their **chief**, and the bots it runs are its **staff**. Staff work in their own environments and permissions, on this Host or another; the chief messages them, and they report back between their turns. An organizer from an earlier version, a Leader with members, became a chief with its staff when the Relay loaded its state. Design: [bots](docs/superpowers/specs/2026-11-23-bots-design.md).
+A bot recruits other bots for lasting jobs and becomes their **chief**; each recruit introduces itself when it is ready and works in its own environment, on this Host or another. Heavy or long work goes to the bot's **work sessions**, which it opens, sends more work, sets goals on and ends. Bots keep a ledger of who does what, share a team page, run routines on a schedule or a webhook within a priced budget, and share memory about you and reusable skills. See the [guide](docs/guide.md) and the [bots design](docs/superpowers/specs/2026-11-23-bots-design.md).
 
 ### Attach files and share results
 

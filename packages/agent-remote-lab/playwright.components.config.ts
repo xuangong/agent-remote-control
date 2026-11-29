@@ -45,6 +45,10 @@ export default defineConfig({
   workers: 1,
   // Under load a layout assertion can miss its window once in many runs; a failure that repeats is still a failure.
   retries: 1,
+  // Screenshots of the visual-regression scene (visual-surfaces.spec.ts) live beside the specs, one folder per platform: fonts differ
+  // between systems, so a platform without recorded baselines skips the comparison instead of failing it.
+  snapshotPathTemplate: '{testDir}/__screenshots__/{platform}/{testFileName}/{arg}{ext}',
+  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.002, animations: 'disabled', caret: 'hide' }, toMatchSnapshot: { maxDiffPixelRatio: 0.002 } },
   use: {
     baseURL: `http://127.0.0.1:${webPort}`,
     launchOptions: browserExecutable ? { executablePath: browserExecutable } : undefined,

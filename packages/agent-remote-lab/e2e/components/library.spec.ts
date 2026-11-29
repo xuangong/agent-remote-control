@@ -37,7 +37,6 @@ test('shows the facts and skills, and the person edits, removes, restores and de
   await skill.getByLabel('Steps').fill('1. List.\n2. Write.');
   await skill.getByRole('button', { name: 'Save' }).click();
   await expect(skill).toContainText('Version 4');
-  await skill.getByRole('button', { name: 'Open' }).click();
   await skill.getByRole('button', { name: 'Delete', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(skill.getByRole('button', { name: 'Delete release-notes for every bot' })).toBeVisible();

@@ -68,3 +68,7 @@
 .lab-library-editor textarea { width: 100%; min-width: 0; box-sizing: border-box; font-family: var(--orchard-font-mono, monospace); }
 .lab-library-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); }
 @media (max-width: 640px) { .lab-library .lab-assistant-action { min-height: 44px; } }
+.lab-library-editor section ul { display: grid; gap: var(--orchard-space-xs); margin: 0; padding: 0; list-style: none; }
+.lab-library-editor section li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orchard-space-s); }
+.lab-library-editor section h5 { margin: 0; }
+.lab-library-list > li { padding-block: var(--orchard-space-xs); }

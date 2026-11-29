@@ -101,7 +101,7 @@ export class TeamBroker {
           }
         } });
       this.asks = new BotAsks(lent, ports.assistants, this.chains, this.inboxes);
-      if (this.tasks) this.bots = new BotCalls(lent, ports.assistants, this.tasks, this.assistants, this.inboxes, this.rooms, this.work, new BotBoard(lent, this.inboxes, this.work), this.asks, new BotPages(lent, this.inboxes), ports.places);
+      if (this.tasks) this.bots = new BotCalls(lent, ports.assistants, this.tasks, this.assistants, this.inboxes, this.rooms, this.work, new BotBoard(lent, this.inboxes, this.work), this.asks, new BotPages(lent, this.inboxes), ports.places, botId => this.unattended.settings().bots?.[botId]?.paused === true || this.unattended.settings().paused === true);
       this.rooms.arm(); this.work.arm(); this.asks.arm();
     }
   }
@@ -381,6 +381,8 @@ export class TeamBroker {
       if (call.action === 'presence') {
         const before = self.activity;
         if (team.task) { self.activity = call.activity; taskPresence(team, self, before, call.interaction, now); if (before !== call.activity) self.updatedAt = now; return team.status; }
+        // A bot's session waits on the person while an interaction is pending; the other bots read it.
+        if (team.inbox && !!team.inbox.waiting !== !!call.interaction) { if (call.interaction) team.inbox.waiting = true; else delete team.inbox.waiting; self.updatedAt = now; }
         if (self.activity === call.activity) return team.status; self.activity = call.activity; self.updatedAt = now; return team.status;
       }
       if (call.action === 'settle' || call.action === 'claim') {

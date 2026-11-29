@@ -77,6 +77,8 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   worklog: Type.Optional(Type.Array(WorkLogEntry, { maxItems: WORK_LOG_KEEP })), logSeen: Type.Optional(Type.Integer({ minimum: 0 })),
   /** The person paused the bot: its messages wait until resumed (bots design 7). */
   paused: Type.Optional(Type.Literal(true)),
+  /** The bot's session shows a pending approval or question that only the person answers; other bots read it in `list_bots`. */
+  waiting: Type.Optional(Type.Literal(true)),
   /** The bot's board and timers (bots design 6). */
   board: Type.Optional(Board),
   /** The bot's pages (bots design: pages), at most PAGES_PER_BOT. */

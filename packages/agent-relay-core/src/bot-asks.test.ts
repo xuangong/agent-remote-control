@@ -160,7 +160,7 @@ describe('answer sessions for the person\'s mentions', () => {
     const owner = answerSession(await f.ask('Tracker', 'Notes', 'Look around.'));
     expect(await f.call({ action: 'bot_session', owner, bot: 'asking' })).toEqual({ providerId: 'codex', nativeSessionId: 'conversation-Notes' });
     expect(await f.call({ action: 'bot_session', owner, bot: 'main' })).toEqual({ providerId: 'codex', nativeSessionId: 's1' });
-    expect(await f.call({ action: 'bot_session', owner, bot: 'Reviewer' })).toEqual({ providerId: 'codex', nativeSessionId: 's2' });
+    expect(await f.call({ action: 'bot_session', owner, bot: 'Reviewer' })).toEqual({ providerId: 'codex', nativeSessionId: 's2', status: 'available', queued_input: 0 });
     // A main session has no "asking".
     await expect(f.call({ action: 'bot_session', owner: f.as('Tracker'), bot: 'asking' })).rejects.toThrow();
   });

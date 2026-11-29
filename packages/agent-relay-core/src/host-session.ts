@@ -126,7 +126,7 @@ export function createHostSession(ports: HostSessionPorts) {
     host.stopDiagnostics?.(); host.stopDiagnostics=undefined;
     diagnostic(host, {event:'host_disconnected',reason,closeCode,heartbeatAgeMs,wasClean,pendingRequests:[...host.pending.values()].filter(p=>!p.diagnostic).length,streams:host.streams.size});
     previews.disconnect(host.id); host.tunnelToken = undefined;
-    host.socket = undefined; host.ready = false; host.sessionStates = undefined;
+    host.socket = undefined; host.ready = false; host.offlineAt = now(); host.sessionStates = undefined;
     host.journal?.close(); host.journal = undefined; host.journalShown = undefined; host.control = undefined;
     notifySessionStates();
     for (const [requestId, pending] of host.pending) {
@@ -203,7 +203,7 @@ export function createHostSession(ports: HostSessionPorts) {
         : undefined;
       send(host, { uplinkVersion: 2, type: 'registered', ...(statesRequested ? { sessionStates: statesRequested } : {}), ...(host.outbox === 1 ? { outbox: 1 as const } : {}), ...(controlRequested ? { control: 1 as const } : {}), ...(host.journal ? { journal: JOURNAL_VERSION } : {}), ...(host.teamSuccession === 1 ? { teamSuccession: 1 } : {}), ...(host.tasks === 1 ? { tasks: 1 as const } : {}), ...(host.teamManagement ? {teamManagement: true} : {}), hostId: host.id, ...(host.successionEnrollmentVersion && options.successionEnrollment ? { successionEnrollment: options.successionEnrollment, ...(host.successionEnrollmentVersion !== 1 ? { successionEnrollmentVersion: host.successionEnrollmentVersion } : {}) } : {}), pairingPurpose: host.pairingPurpose ?? (host.gatewayKeyRequested ? 'gateway-setup' : 'host-only'), heartbeat, tunnelToken: host.tunnelToken });
       if (retired || host.socket !== socket) return;
-      host.ready = true;
+      host.ready = true; host.offlineAt = undefined;
       host.control = controlRequested ? true : undefined;
       host.journalShown = shownRequested && host.journal ? true : undefined;
       if (brokerState.journalDeletions.length > 0) deletion.drain();

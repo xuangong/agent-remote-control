@@ -1,7 +1,6 @@
 import { useId } from 'react';
 import type { CreateSessionOptions, SessionDirectoryClient } from '../../kernel/directory-client.js';
-import { Sheet } from '@orchardworks/agent-client-web/primitives';
-import { Button } from '../../ui/Button.js';
+import { Button, Dialog, Field, Notice, Select, TextInput } from '@orchardworks/agent-client-web/primitives';
 import { WorkspaceSelect } from '../../kernel/WorkspaceSelect.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 
@@ -10,7 +9,7 @@ export interface NewBotChoice { id: string; name: string; disabled?: boolean }
 /**
  * Bot mode's New assistant: where the session runs (Host, provider, workspace), nothing more; model and permissions are set in
  * its composer like any conversation's. Starting it creates the session and a group named after it, which then follows
- * the session's title until renamed.
+ * the session's title until renamed. A dialog: centred on a desktop, a sheet on a phone.
  */
 export function NewBotSheet({ open, onClose, hosts, hostId, onHostChange, providers, providerId, nativeProviderId, onProviderChange, directory, options, onOptionsChange,
   canBrowse, unavailableReason, starting, failure, onStart }: {
@@ -22,32 +21,26 @@ export function NewBotSheet({ open, onClose, hosts, hostId, onHostChange, provid
   unavailableReason?: string; starting: boolean; failure?: string; onStart(): void;
 }) {
   const t = useTranslate();
-  const hostField = useId(), providerField = useId();
+  const form = useId();
   const ready = !!providerId && providers.some(provider => provider.id === providerId) && !unavailableReason;
-  return <Sheet open={open} title={t('assistants.new')} detent="content" onClose={() => { if (!starting) onClose(); }}>
-    <form className="lab-new-bot" aria-label={t('assistants.new')} onSubmit={event => { event.preventDefault(); if (ready && !starting) onStart(); }}>
-      <div className="lab-new-bot-fields">
-        {hosts.length > 1 ? <div className="lab-new-bot-field"><label htmlFor={hostField}>{t('navigation.host')}</label>
-          <select id={hostField} aria-label={t('navigation.host')} value={hostId} disabled={starting} onChange={event => onHostChange(event.target.value)}>
-            {hosts.map(host => <option key={host.id} value={host.id} disabled={host.disabled}>{host.name}</option>)}
-          </select></div>
-          // One Host is still named: the bot runs there.
-          : hosts.length === 1 ? <div className="lab-new-bot-field"><span>{t('navigation.host')}</span><span className="lab-new-bot-value">{hosts[0]!.name}</span></div> : null}
-        <div className="lab-new-bot-field"><label htmlFor={providerField}>{t('navigation.provider')}</label>
-          <select id={providerField} aria-label={t('navigation.provider')} value={providerId} disabled={starting || !providers.length} onChange={event => onProviderChange(event.target.value)}>
-            {!providers.length ? <option value="">{t('navigation.newBot.noProvider')}</option> : null}
-            {providers.map(provider => <option key={provider.id} value={provider.id} disabled={provider.disabled}>{provider.name}</option>)}
-          </select></div>
-        {directory && nativeProviderId ? <div className="lab-new-bot-field lab-new-bot-workspace"><WorkspaceSelect directory={directory} providerId={nativeProviderId} disabled={starting} canBrowse={canBrowse}
-          value={{ workspaceId: options.cwd ? undefined : options.workspaceId, path: options.cwd }}
-          onChange={selection => onOptionsChange({ ...options, workspaceId: selection.workspaceId, cwd: selection.workspaceId ? undefined : selection.path })} /></div> : null}
-      </div>
+  return <Dialog open={open} title={t('assistants.new')} onClose={() => { if (!starting) onClose(); }} footer={<>
+      <Button variant="plain" disabled={starting} onClick={onClose}>{t('common.cancel')}</Button>
+      <Button type="submit" form={form} variant="primary" disabled={!ready || starting} aria-busy={starting || undefined}>{starting ? t('navigation.newBot.starting') : t('navigation.newBot.start')}</Button>
+    </>}>
+    <form id={form} className="lab-new-bot" aria-label={t('assistants.new')} onSubmit={event => { event.preventDefault(); if (ready && !starting) onStart(); }}>
+      {hosts.length > 1
+        ? <Field label={t('navigation.host')}><Select value={hostId} disabled={starting} onChange={event => onHostChange(event.target.value)}>
+          {hosts.map(host => <option key={host.id} value={host.id} disabled={host.disabled}>{host.name}</option>)}</Select></Field>
+        // One Host is still named: the bot runs there.
+        : hosts.length === 1 ? <Field label={t('navigation.host')}><TextInput readOnly value={hosts[0]!.name} /></Field> : null}
+      <Field label={t('navigation.provider')}><Select value={providerId} disabled={starting || !providers.length} onChange={event => onProviderChange(event.target.value)}>
+        {!providers.length ? <option value="">{t('navigation.newBot.noProvider')}</option> : null}
+        {providers.map(provider => <option key={provider.id} value={provider.id} disabled={provider.disabled}>{provider.name}</option>)}</Select></Field>
+      {directory && nativeProviderId ? <WorkspaceSelect directory={directory} providerId={nativeProviderId} disabled={starting} canBrowse={canBrowse}
+        value={{ workspaceId: options.cwd ? undefined : options.workspaceId, path: options.cwd }}
+        onChange={selection => onOptionsChange({ ...options, workspaceId: selection.workspaceId, cwd: selection.workspaceId ? undefined : selection.path })} /> : null}
       <p className="lab-sheet-note">{unavailableReason ?? t('navigation.newBot.note')}</p>
-      {failure ? <p className="lab-sheet-message" role="alert">{failure}</p> : null}
-      <div className="lab-sheet-actions">
-        <Button disabled={starting} onClick={onClose}>{t('common.cancel')}</Button>
-        <Button type="submit" variant="primary" disabled={!ready || starting} aria-busy={starting || undefined}>{starting ? t('navigation.newBot.starting') : t('navigation.newBot.start')}</Button>
-      </div>
+      {failure ? <Notice tone="danger">{failure}</Notice> : null}
     </form>
-  </Sheet>;
+  </Dialog>;
 }

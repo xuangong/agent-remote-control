@@ -133,25 +133,8 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 @media (prefers-reduced-motion: reduce) { .lab-bot-notice { animation: none; } }
 
 /* New assistant: an inset grouped form, label on the left and the control on the right, as in native settings sheets. */
-.lab-new-bot { display: grid; gap: var(--orchard-space-m); padding-top: var(--orchard-space-xs); }
-.lab-new-bot-fields { padding: 0 var(--orchard-space-xl); border-radius: var(--orchard-radius-group); background: var(--orchard-fill); }
-.lab-new-bot-field { display: flex; align-items: center; gap: var(--orchard-space-2xl); min-height: 44px; padding: var(--orchard-space-s) 0; box-sizing: border-box; }
-.lab-new-bot-field + .lab-new-bot-field { border-top: 0.5px solid var(--orchard-separator); }
-.lab-new-bot-field > :is(label, span:first-child), .lab-new-bot-workspace .lab-workspace-selection > label { flex: none; color: var(--orchard-text); font: var(--orchard-type-body-size) / 1.35 var(--orchard-font-text); }
-.lab-new-bot-field > select, .lab-new-bot-workspace .lab-workspace-field select { flex: 1; min-width: 0; min-height: 32px; padding: var(--orchard-space-xs) var(--orchard-space-m); border: 0;
-  border-radius: var(--orchard-radius-group); background: transparent; color: var(--orchard-text-secondary); font: var(--orchard-type-body-size) / 1.3 var(--orchard-font-text);
-  text-align: end; text-align-last: end; cursor: pointer; }
-.lab-new-bot-field > select:focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: 0; }
-.lab-new-bot-field > select:disabled { cursor: default; opacity: .6; }
-/* The workspace field keeps its own layout (a menu and Browse…) on one row. */
-.lab-new-bot-workspace .lab-workspace-selection { display: flex; align-items: center; gap: var(--orchard-space-2xl); flex: 1; min-width: 0; }
-.lab-new-bot-workspace .lab-workspace-field { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: var(--orchard-space-m); min-width: 0; }
-.lab-new-bot-workspace .lab-workspace-field button { flex: none; min-height: 32px; padding: var(--orchard-space-xs) var(--orchard-space-l); border: 0; border-radius: var(--orchard-radius-pill);
-  background: var(--orchard-surface); color: var(--orchard-text-strong); font: inherit; font-size: var(--orchard-type-callout-size); cursor: pointer; }
-.lab-new-bot-workspace .lab-workspace-field button:hover:not(:disabled) { background: var(--orchard-fill-strong); }
-@media (pointer: coarse) { .lab-new-bot-field > select, .lab-new-bot-workspace .lab-workspace-field :is(select, button) { min-height: 44px; } }
-.lab-new-bot-value { flex: 1; min-width: 0; overflow: hidden; padding-right: var(--orchard-space-m); color: var(--orchard-text-secondary); font: var(--orchard-type-body-size) / 1.35 var(--orchard-font-text);
-  text-align: end; text-overflow: ellipsis; white-space: nowrap; }
+/* New assistant: Host, Provider and Workspace as fields in one column, then what starting does. */
+.lab-new-bot { display: grid; gap: var(--orchard-space-xl); min-width: 0; }
 
 /* At phone width one panel fills the screen: the list is home, a chat slides over it and Back slides it away. The layers share one grid cell, the
    list under the chat; while they move (stack-transition.ts) the list shifts and dims under the chat, which carries a shadow on its leading edge. */

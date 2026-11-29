@@ -24,6 +24,7 @@ const surfaces: Surface[] = [
   { name: 'settings-unattended', url: '/e2e/fixtures/routines.html?settings', full: true, zh: true },
   { name: 'routines', url: '/e2e/fixtures/routines.html' },
   { name: 'team-page', url: '/e2e/fixtures/team-page.html' },
+  { name: 'dialog-new-assistant', url: '/e2e/fixtures/dialogs.html?dialog=new', zh: true },
   { name: 'computers', url: '/e2e/fixtures/controller-updates.html' },
   { name: 'bot-audit', url: '/e2e/fixtures/bot-audit.html' },
 ];

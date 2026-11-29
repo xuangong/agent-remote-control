@@ -1,7 +1,6 @@
-import { useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import { useId } from 'react';
+import { Button, Dialog, Field, Notice, TextInput } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { Button } from '../../ui/Button.js';
 import './session-use.css';
 
 export type SessionUsePhase = 'confirm' | 'working' | 'held' | 'failed';
@@ -19,26 +18,21 @@ export function SessionUseDialog({ title, providerId, name, phase, failure, onNa
   onCancel(): void;
 }) {
   const t = useTranslate();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  const form = useId();
   const working = phase === 'working';
-  return createPortal(<dialog ref={dialog} className="lab-session-use-dialog" aria-label={t('sessions.use.label')} onClose={onCancel} onCancel={event => { if (working) event.preventDefault(); }}>
-    <form className="lab-session-use-body" onSubmit={event => { event.preventDefault(); if (phase === 'held') onTakeOver(); else if (!working) onConfirm(); }}>
-      <h2>{phase === 'held' ? t('sessions.use.heldTitle') : t('sessions.use.botTitle', { title })}</h2>
+  return <Dialog open title={phase === 'held' ? t('sessions.use.heldTitle') : t('sessions.use.botTitle', { title })} onClose={() => { if (!working) onCancel(); }} footer={<>
+      <Button variant="plain" disabled={working} onClick={onCancel}>{t('sessions.use.cancel')}</Button>
+      <Button type="submit" form={form} variant="primary" disabled={working}>{phase === 'held' ? t('sessions.use.takeOver') : t('sessions.use.confirmBot')}</Button>
+    </>}>
+    <form id={form} className="lab-session-use-body" aria-label={t('sessions.use.label')} onSubmit={event => { event.preventDefault(); if (phase === 'held') onTakeOver(); else if (!working) onConfirm(); }}>
       {phase === 'held'
-        ? <p className="lab-session-use-held" role="status">{t('sessions.use.held', { provider: providerId })}</p>
+        ? <Notice tone="warning">{t('sessions.use.held', { provider: providerId })}</Notice>
         : <>
-          <p>{t('sessions.use.botBody')}</p>
-          <label>{t('sessions.use.nameLabel')}<input value={name} maxLength={60} disabled={working} onChange={event => onName(event.target.value)} autoComplete="off" /></label>
+          <p className="lab-session-use-text">{t('sessions.use.botBody')}</p>
+          <Field label={t('sessions.use.nameLabel')}><TextInput value={name} maxLength={60} disabled={working} onChange={event => onName(event.target.value)} autoComplete="off" /></Field>
         </>}
-      {working ? <p role="status">{t('sessions.use.working')}</p> : null}
-      {failure ? <p role="alert">{failure}</p> : null}
-      <div className="lab-session-use-actions">
-        <Button variant="plain" disabled={working} onClick={() => dialog.current?.close()}>{t('sessions.use.cancel')}</Button>
-        {phase === 'held'
-          ? <Button type="submit" variant="primary" disabled={working}>{t('sessions.use.takeOver')}</Button>
-          : <Button type="submit" variant="primary" disabled={working}>{t('sessions.use.confirmBot')}</Button>}
-      </div>
+      {working ? <p className="lab-session-use-text" role="status">{t('sessions.use.working')}</p> : null}
+      {failure ? <Notice tone="danger">{failure}</Notice> : null}
     </form>
-  </dialog>, document.body);
+  </Dialog>;
 }

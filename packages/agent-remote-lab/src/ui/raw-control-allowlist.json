@@ -85,9 +85,6 @@
     "packages/agent-client-web/src/react/items/MessageItem.tsx": {
       "button": 2
     },
-    "packages/agent-client-web/src/react/items/PageCards.tsx": {
-      "button": 1
-    },
     "packages/agent-client-web/src/react/items/ReasoningItem.tsx": {
       "button": 1
     },
@@ -225,12 +222,6 @@
     "packages/agent-remote-lab/src/conversation/assistant/PrimaryControl.tsx": {
       "button": 1
     },
-    "packages/agent-remote-lab/src/conversation/assistant/RoutinesList.tsx": {
-      "button": 11,
-      "input": 7,
-      "select": 2,
-      "textarea": 1
-    },
     "packages/agent-remote-lab/src/conversation/assistant/SessionsList.tsx": {
       "button": 3
     },
@@ -296,9 +287,6 @@
     "packages/agent-remote-lab/src/features/chats/GroupSheets.tsx": {
       "button": 2,
       "input": 1
-    },
-    "packages/agent-remote-lab/src/features/chats/NewBotSheet.tsx": {
-      "select": 2
     },
     "packages/agent-remote-lab/src/features/computers/AccessPage.tsx": {
       "button": 1
@@ -403,9 +391,6 @@
     "packages/agent-remote-lab/src/features/sessions/SessionTree.tsx": {
       "button": 1
     },
-    "packages/agent-remote-lab/src/features/sessions/SessionUseDialog.tsx": {
-      "input": 1
-    },
     "packages/agent-remote-lab/src/features/settings/AboutSettings.tsx": {
       "button": 2,
       "input": 2
@@ -507,10 +492,6 @@
     "packages/agent-remote-lab/src/kernel/WorkspaceFolderPicker.tsx": {
       "button": 14,
       "input": 4
-    },
-    "packages/agent-remote-lab/src/kernel/WorkspaceSelect.tsx": {
-      "button": 2,
-      "select": 1
     },
     "packages/agent-remote-lab/src/shell/CommandPalette.tsx": {
       "input": 1

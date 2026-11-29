@@ -11,10 +11,12 @@ const lastEntryTop = (page: Page) => page.locator('.agent-timeline-entries').las
   return (node.lastElementChild as HTMLElement).getBoundingClientRect().bottom - at!.getBoundingClientRect().bottom; });
 
 for (const layout of ['', 'layout=bot&mode=bot&section=notes&bot=chief']) {
-  test(`pins the team page line in a long conversation read at its end (${layout ? 'Bot mode' : 'free tile'}), opens over it and shifts nothing`, async ({ page }, testInfo) => {
+  test(`pins the team page line in a long conversation read at its end (${layout ? 'Bot mode' : 'free tile'}), opens over it and shifts nothing`, async ({ page, isMobile }, testInfo) => {
     await page.goto(`/e2e/fixtures/assistant-conversation.html?pages=1&${layout}`);
     const card = page.locator('[data-page-card]').first();
     await expect(card).toHaveCount(1);
+    // On a phone the opened page is a sheet over the screen, outside the card.
+    const reader = isMobile ? page.locator('dialog.orchard-dialog') : card;
     const holder = await scroller(page);
     // A conversation opens at its end, far below the card's natural place at its top.
     expect(await holder.evaluate(node => (node as HTMLElement).scrollHeight - (node as HTMLElement).clientHeight)).toBeGreaterThan(600);
@@ -24,14 +26,14 @@ for (const layout of ['', 'layout=bot&mode=bot&section=notes&bot=chief']) {
     await expect.poll(async () => { const first = await lastEntryTop(page); await page.waitForTimeout(150); return first === await lastEntryTop(page); }).toBe(true);
     const before = await lastEntryTop(page), box = (await card.boundingBox())!;
     await card.getByRole('button', { name: 'Show page' }).dispatchEvent('click');
-    await expect(card.locator('table')).toBeVisible();
+    await expect(reader.locator('table')).toBeVisible();
     expect(await lastEntryTop(page)).toBe(before);
     expect((await card.boundingBox())!.y).toBe(box.y);
     await page.evaluate(() => (window as unknown as { rewritePage(): void }).rewritePage());
-    await expect(card.locator('tbody tr')).toHaveCount(3);
+    await expect(reader.locator('tbody tr')).toHaveCount(3);
     expect(await lastEntryTop(page)).toBe(before);
     expect(await inView()).toBe(true);
-    await card.getByRole('button', { name: 'Hide page' }).dispatchEvent('click');
+    if (isMobile) await reader.getByRole('button', { name: 'Close' }).click(); else await card.getByRole('button', { name: 'Hide page' }).dispatchEvent('click');
     expect(await lastEntryTop(page)).toBe(before);
     await page.screenshot({ path: testInfo.outputPath('pinned.png') });
   });

@@ -3,7 +3,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { render } from '../../test/setup.js';
 import { SessionUseDialog } from './SessionUseDialog.js';
 
-beforeEach(() => { Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: vi.fn() }); });
+beforeEach(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } });
+});
 
 const base = { title: 'Fix the build', providerId: 'claude', name: 'Fix the build', phase: 'confirm' as const, onName: vi.fn(), onConfirm: vi.fn(), onTakeOver: vi.fn(), onCancel: vi.fn() };
 const button = (label: string) => [...document.querySelectorAll('dialog button')].find(item => item.textContent === label) as HTMLButtonElement;

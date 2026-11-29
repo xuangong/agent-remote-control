@@ -1042,10 +1042,10 @@ textarea {
 /* Dialogs and panels restore focus without turning pointer actions into keyboard highlights. */
 html[data-input-modality="pointer"] :focus { outline: none !important; }
 
-.lab-workspace-selection { display: grid; gap: 6px; min-width: 0; }
-.lab-workspace-field { display: flex; gap: 6px; min-width: 0; }
-.lab-workspace-field select { flex: 1; min-width: 0; }
-.lab-workspace-field button { flex: none; }
+.lab-workspace-selection { display: grid; gap: var(--orchard-space-s); min-width: 0; }
+.lab-workspace-field { display: flex; align-items: center; gap: var(--orchard-space-s); min-width: 0; }
+.lab-workspace-field > .orchard-control { flex: 1; min-width: 0; }
+.lab-workspace-field > .ui-icon-button { flex: none; }
 .lab-folder-dialog { box-sizing: border-box; width: min(640px, calc(100vw - 24px)); max-height: min(760px, calc(100dvh - 32px)); padding: 20px; border: 1px solid var(--obs-border); border-radius: var(--orchard-radius-card); color: var(--obs-text); background: var(--obs-surface); box-shadow: var(--ui-shadow-overlay); }
 .lab-folder-dialog[open] { display: flex; flex-direction: column; gap: 14px; }
 .lab-folder-dialog::backdrop { background: var(--ui-backdrop); }

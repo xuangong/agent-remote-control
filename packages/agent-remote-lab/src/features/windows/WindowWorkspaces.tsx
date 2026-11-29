@@ -17,7 +17,7 @@ import { useAssistantNames } from '../../kernel/names-context.js';
 import { windowOutline } from './window-outline.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { Button } from '../../ui/Button.js';
-import { Sheet } from '@orchardworks/agent-client-web/primitives';
+import { Dialog } from '@orchardworks/agent-client-web/primitives';
 import { revealView, viewSelection } from './window-view-selection.js';
 import { useSharedStates } from '../../kernel/shared-feeds.js';
 
@@ -248,14 +248,13 @@ export function WindowWorkspaces({ workspace, current, active = true, sessionSta
         </details> : null}
       </details>
     </> : null}
-    {deleteTarget ? <Sheet open title={t('windows.delete.title')} detent="content" onClose={closeDelete}>
+    {deleteTarget ? <Dialog open size="small" title={t('windows.delete.title')} onClose={closeDelete} footer={<>
+        <Button variant="plain" disabled={busy} onClick={closeDelete}>{t('common.cancel')}</Button>
+        <Button variant="destructive" disabled={busy} aria-busy={busy || undefined} onClick={() => void confirmDelete()}>{t('windows.delete.action')}</Button>
+      </>}>
       <p className="lab-sheet-message">{t('windows.delete.message', { title: deleteTarget.title })}</p>
       {notice && noticeTone !== 'info' ? <p className="lab-sheet-message" role="alert">{notice}</p> : null}
-      <div className="lab-sheet-actions">
-        <Button disabled={busy} onClick={closeDelete}>{t('common.cancel')}</Button>
-        <Button variant="destructive" disabled={busy} aria-busy={busy || undefined} onClick={() => void confirmDelete()}>{t('windows.delete.action')}</Button>
-      </div>
-    </Sheet> : null}
+    </Dialog> : null}
     {workspace.error || notice && !sharedActions ? <p className="lab-window-note" role="status">{workspace.error ?? notice}</p> : null}
   </div>;
 }

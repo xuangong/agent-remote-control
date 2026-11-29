@@ -1,4 +1,5 @@
 import { nativePrefixResumeHandle, successionResumeHandle } from './local-succession-preparation.js';
+import {readableTitle} from './session-title.js';
 import { resolveAgentNativePrefixCapability, resolveAgentProviderBehaviour, serializeAgentEmptyCreationResult, type AgentNativePrefixTarget, type AgentProviderDescriptor } from '@orchardworks/agent-provider-sdk';
 import {acquireNativeSession, inspectNativeOwner, NativeSessionOwnerError, type NativeSessionLease, type NativeOwnerDiagnostic, type NativeOwnerIdentity, type NativeHandoffGrant} from './native-session-owner.js';
 import { divergedByContent, mayReleaseDiverged } from './transcript-divergence.js';
@@ -161,7 +162,7 @@ export function createManagedStdioDirectory(
   let closed = false;
   let closing: Promise<void> | undefined;
   async function discover(): Promise<RemoteSessionSummary[]> {
-    const summaries = new Map((await provider.listSessions()).map((summary) => [summary.nativeSessionId, summary]));
+    const summaries = new Map((await provider.listSessions()).map((summary) => [summary.nativeSessionId, { ...summary, title: readableTitle(summary.title, `${displayName} session`) }]));
     for (const summary of summaries.values()) { const at = Date.parse(summary.updatedAt); if (Number.isFinite(at)) listedAt.set(summary.nativeSessionId, at); }
     for (const [nativeSessionId, entry] of opened) {
       const info = await entry.session.runtimeInfo();
@@ -302,7 +303,7 @@ export function createManagedStdioDirectory(
     } : {}),
     list() { if (closed) throw new Error(`${displayName} directory is closed.`); return discovery ??= discover().finally(() => { discovery = undefined; }); },
     workspaces: () => [...workspaces],
-    ...(provider.readSessionTitle ? {sessionTitle: provider.readSessionTitle.bind(provider)} : {}),
+    ...(provider.readSessionTitle ? {async sessionTitle(id: string) { return readableTitle(await provider.readSessionTitle!(id)); }} : {}),
     ...(provider.renameSession ? {
       async validateSessionRename(id: string, title: string) {
         if (closed) throw new Error(`${displayName} directory is closed.`);

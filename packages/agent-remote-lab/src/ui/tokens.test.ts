@@ -171,3 +171,17 @@ it('maps the Lab variables and the Session View code colors onto the tokens', ()
   expect(shared).toMatch(/\.agent-markdown pre \{[^}]*background: var\(--agent-code-block-background\)/);
   expect(shared).toMatch(/\.agent-markdown pre \{[^}]*color: var\(--agent-code-block-text\)/);
 });
+
+it('holds the legacy accent, type and radius tokens equal to the Orchard tokens, so there is one accent and one scale', async () => {
+  const { orchardColors, orchardRadii, orchardType } = await import('@orchardworks/agent-client-web/theme');
+  const colors = [['--ui-accent', 'brand'], ['--ui-accent-text', 'link'], ['--ui-accent-hover', 'brand-hover'], ['--ui-on-accent', 'on-brand'],
+    ['--ui-focus-ring', 'focus'], ['--ui-selection', 'tint'], ['--ui-status-working', 'link']] as const;
+  for (const [legacy, orchard] of colors) {
+    expect(light.get(legacy), `${legacy} in light`).toBe(orchardColors[orchard].light);
+    expect(dark.get(legacy), `${legacy} in dark`).toBe(orchardColors[orchard].dark);
+  }
+  const sizes = [['--ui-size-title', 'title'], ['--ui-size-headline', 'headline'], ['--ui-size-body', 'body'], ['--ui-size-callout', 'footnote'], ['--ui-size-caption', 'caption']] as const;
+  for (const [legacy, step] of sizes) expect(light.get(legacy), legacy).toBe(`${orchardType[step].size}px`);
+  expect([light.get('--ui-radius-control'), light.get('--ui-radius-pane'), light.get('--ui-radius-sheet')])
+    .toEqual([`${orchardRadii.control}px`, `${orchardRadii.card}px`, `${orchardRadii.panel}px`]);
+});

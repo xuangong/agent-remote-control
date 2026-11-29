@@ -15,7 +15,7 @@
   box-shadow: 0 4px 20px color-mix(in oklab, var(--orchard-shadow-ink) 16%, transparent), inset 0 0 0 1px var(--orchard-focus);
 }
 .lab-session-dock-pane [data-session-title-draggable], .lab-session-dock-pane [data-session-title-draggable] .agent-session-title,
-[data-session-title-draggable]:focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: 2px; border-radius: 3px; }
+[data-session-title-draggable]:focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: 2px; border-radius: var(--orchard-radius-pill); }
 .lab-session-dock-pane[data-dragging] [data-session-title-draggable],
 .lab-session-dock-pane[data-dragging] [data-session-title-draggable] * { cursor: grabbing; }
 @media (prefers-reduced-motion: reduce) {
@@ -41,13 +41,13 @@
 .lab-session-main-restore:hover { background: var(--orchard-fill); color: var(--orchard-text); }
 .lab-session-main-restore:focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: -3px; }
 .lab-session-main-restore svg { flex: none; }
-.lab-session-main-label { font-size: 11px; font-weight: 600; }
-.lab-session-main-title { writing-mode: vertical-rl; font-size: 12px; max-height: calc(100% - 90px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-session-main-label { font-size: var(--orchard-type-caption-size); font-weight: 600; }
+.lab-session-main-title { writing-mode: vertical-rl; font-size: var(--orchard-type-caption-size); max-height: calc(100% - 90px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .lab-minimized-view-slot .lab-view-options-trigger { width: 43px; min-height: 40px; padding: 0; justify-content: center; }
 .lab-minimized-view-slot .lab-view-options-trigger > span { display: none; }
 
-.lab-session-dock-add { flex: 0 0 32px; align-self: flex-start; width: 32px; height: 32px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--orchard-text-secondary); font-size: 20px; line-height: 1; transition: background-color var(--orchard-duration-fast) var(--orchard-ease-standard); }
+.lab-session-dock-add { flex: 0 0 32px; align-self: flex-start; width: 32px; height: 32px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--orchard-text-secondary); font-size: var(--orchard-type-title-size); line-height: 1; transition: background-color var(--orchard-duration-fast) var(--orchard-ease-standard); }
 .lab-session-dock-add:hover { color: var(--orchard-text); background: var(--orchard-fill); }
 /* Compact layouts already identify the selected pane by showing it in the foreground. */
 @media (min-width: 1181px) {
@@ -73,7 +73,7 @@
 .lab-empty-session-body { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; color: var(--orchard-text-secondary); text-align: center; }
 .lab-empty-session-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .lab-primary-group-content > .lab-empty-session-view { display: flex; flex-direction: column; height: 100%; }
-.lab-session-open-target { display: flex; gap: 5px; padding: 8px 16px; min-width: 0; color: var(--orchard-text-secondary); font-size: 12px; border-bottom: 1px solid var(--orchard-separator); }
+.lab-session-open-target { display: flex; gap: 5px; padding: 8px 16px; min-width: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); border-bottom: 1px solid var(--orchard-separator); }
 .lab-session-open-target strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--orchard-text); font-weight: 500; }
 
 .lab-primary-group { position: relative; flex: none; min-width: 0; min-height: 0; height: 100%; background: var(--orchard-surface);
@@ -117,7 +117,7 @@
 .lab-folded-bot-status[data-failed] { background: var(--orchard-danger-text); }
 .lab-folded-bot-name { writing-mode: vertical-rl; max-height: calc(100% - 120px); overflow: hidden; color: var(--orchard-text-strong); font: 600 12px/1.2 var(--orchard-font-text);
   text-overflow: ellipsis; white-space: nowrap; }
-.lab-folded-bot-role { writing-mode: vertical-rl; padding: 6px 1px; border-radius: 4px; background: var(--orchard-fill); color: var(--orchard-text-secondary);
+.lab-folded-bot-role { writing-mode: vertical-rl; padding: 6px 1px; border-radius: var(--orchard-radius-control); background: var(--orchard-fill); color: var(--orchard-text-secondary);
   font: 500 10px/1.2 var(--orchard-font-text); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .lab-folded-bot { transition: none; } }
 .lab-folded-bot[data-asleep] .lab-folded-bot-name { opacity: .5; }
@@ -159,7 +159,7 @@
 /* A pane is resized from the gap after it; the line shows under the pointer or keyboard focus. */
 .lab-window-workbench .lab-session-dock-rail[data-primary-groups]:not([data-compact]) > * > .lab-session-dock-resize { inset: 10px -7px 10px auto; }
 .lab-window-workbench .lab-session-dock-rail[data-primary-groups]:not([data-compact]) > * > .lab-session-dock-resize::before {
-  border-radius: 1px; background: transparent; transition: background-color var(--orchard-duration-fast) var(--orchard-ease-standard);
+  border-radius: var(--orchard-radius-pill); background: transparent; transition: background-color var(--orchard-duration-fast) var(--orchard-ease-standard);
 }
 .lab-window-workbench .lab-session-dock-rail[data-primary-groups]:not([data-compact]) > * > .lab-session-dock-resize:is(:hover, :focus-visible)::before { background: var(--orchard-focus); }
 /* A folded card's × (removing the bot from its group, after asking) shows under the pointer or keyboard focus, at its foot. */

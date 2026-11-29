@@ -51,7 +51,7 @@
 }
 
 @container session-composer (max-width: 760px) {
-  .lab-composer-dock .agent-composer :is(textarea, .agent-composer-editor) { font-size: 16px; }
+  .lab-composer-dock .agent-composer :is(textarea, .agent-composer-editor) { font-size: var(--orchard-type-headline-size); }
 }
 
 /* Short views keep the session panel usable by letting it cover the composer. The command menu stays above the composer, so the person

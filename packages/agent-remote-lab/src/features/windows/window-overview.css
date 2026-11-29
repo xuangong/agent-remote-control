@@ -13,12 +13,12 @@
 .lab-window-overview-body { display: flex; flex-direction: column; align-items: center; gap: 14px; height: 100%; min-height: 0; padding-top: max(28px, env(safe-area-inset-top)); }
 .lab-window-overview-heading {
   display: flex; align-items: center; gap: 12px; flex: none; max-width: calc(100% - 48px); padding: 4px 4px 4px 16px;
-  border: 1px solid var(--obs-border); border-radius: 999px; background: color-mix(in oklab, var(--obs-surface) 88%, transparent); box-shadow: var(--obs-overlay-shadow);
+  border: 1px solid var(--obs-border); border-radius: var(--orchard-radius-panel); background: color-mix(in oklab, var(--obs-surface) 88%, transparent); box-shadow: var(--obs-overlay-shadow);
 }
-.lab-window-overview-heading > h2 { margin: 0; font-size: 14px; font-weight: 600; }
-.lab-window-overview-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--obs-text-secondary); font-size: 12px; }
-.lab-window-overview-heading > button { flex: none; min-width: 32px; min-height: 32px; padding: 2px; border-color: transparent; border-radius: 999px; color: var(--obs-text-secondary); font-size: 18px; }
-.lab-window-overview-notice { flex: none; margin: 0 24px; padding: 6px 12px; border-radius: 8px; background: var(--obs-surface); box-shadow: var(--obs-overlay-shadow); color: var(--obs-text-secondary); font-size: 12px; }
+.lab-window-overview-heading > h2 { margin: 0; font-size: var(--orchard-type-body-size); font-weight: 600; }
+.lab-window-overview-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--obs-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-window-overview-heading > button { flex: none; min-width: 32px; min-height: 32px; padding: 2px; border-color: transparent; border-radius: var(--orchard-radius-panel); color: var(--obs-text-secondary); font-size: 18px; }
+.lab-window-overview-notice { flex: none; margin: 0 24px; padding: 6px 12px; border-radius: var(--orchard-radius-control); background: var(--obs-surface); box-shadow: var(--obs-overlay-shadow); color: var(--obs-text-secondary); font-size: var(--orchard-type-caption-size); }
 .lab-window-overview-notice[role="alert"] { color: var(--obs-danger); }
 .lab-window-overview-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 340px)); justify-content: center; align-content: start; gap: 24px;
@@ -26,7 +26,7 @@
 }
 .lab-window-card {
   display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 10px; text-align: left;
-  border: 1px solid var(--obs-border); border-radius: 12px; background: var(--obs-surface); color: inherit; cursor: pointer;
+  border: 1px solid var(--obs-border); border-radius: var(--orchard-radius-card); background: var(--obs-surface); color: inherit; cursor: pointer;
   box-shadow: var(--obs-overlay-shadow); transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
 }
 .lab-window-card:hover { border-color: var(--obs-border-strong); transform: translateY(-2px); }
@@ -37,29 +37,29 @@
 /* The Window's rail in miniature: every pane keeps its share of the rail's width. */
 .lab-window-card-layout {
   display: flex; gap: 2px; height: 128px; min-width: 0; overflow: hidden; padding: 2px;
-  border-radius: 6px; background: var(--obs-border);
+  border-radius: var(--orchard-radius-control); background: var(--obs-border);
 }
 .lab-window-card-pane {
   display: flex; flex-direction: column; gap: 4px; flex-basis: 0; min-width: 6px; overflow: hidden; padding: 6px;
-  border-radius: 4px; background: var(--obs-surface);
+  border-radius: var(--orchard-radius-control); background: var(--obs-surface);
 }
 .lab-window-card-pane[data-attached] { background: color-mix(in oklab, var(--obs-surface) 92%, var(--obs-text)); }
 .lab-window-card-pane[data-collapsed] { flex-grow: 0 !important; flex-basis: 10px; padding: 0; }
 .lab-window-card-pane[data-selected] { box-shadow: inset 0 0 0 1.5px var(--obs-action); }
 .lab-window-card-pane-title {
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
-  font-size: 11px; line-height: 1.35; color: var(--obs-text);
+  font-size: var(--orchard-type-caption-size); line-height: 1.35; color: var(--obs-text);
 }
-.lab-window-card-provider { margin-top: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--obs-text-secondary); }
-.lab-window-card-empty { display: grid; place-items: center; flex: 1; border-radius: 4px; background: var(--obs-surface); color: var(--obs-text-secondary); font-size: 12px; }
+.lab-window-card-provider { margin-top: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--orchard-type-caption-size); color: var(--obs-text-secondary); }
+.lab-window-card-empty { display: grid; place-items: center; flex: 1; border-radius: var(--orchard-radius-control); background: var(--obs-surface); color: var(--obs-text-secondary); font-size: var(--orchard-type-caption-size); }
 .lab-window-card-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
-.lab-window-card-caption > strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
-.lab-window-card-caption > small { order: 3; flex-basis: 100%; color: var(--obs-text-secondary); font-size: 11px; }
-.lab-window-card-current { flex: none; color: var(--obs-action); font-size: 11px; font-weight: 600; }
+.lab-window-card-caption > strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--orchard-type-footnote-size); font-weight: 600; }
+.lab-window-card-caption > small { order: 3; flex-basis: 100%; color: var(--obs-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-window-card-current { flex: none; color: var(--obs-action); font-size: var(--orchard-type-caption-size); font-weight: 600; }
 /* Shared session states: only what needs attention or is working stands out. */
 .lab-window-card-state {
   align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 1.5;
+  padding: 1px 6px; border-radius: var(--orchard-radius-panel); font-size: var(--orchard-type-caption-size); font-weight: 600; line-height: 1.5;
   color: var(--obs-text-secondary); background: color-mix(in oklab, var(--obs-text-secondary) 12%, var(--obs-surface));
 }
 .lab-window-card-pane[data-state="running"] .lab-window-card-state { color: var(--obs-action); background: color-mix(in oklab, var(--obs-action) 12%, var(--obs-surface)); }

@@ -21,6 +21,9 @@ describe.each(themes)('the %s theme', theme => {
       'on-brand/brand/4.5', 'on-mine/mine/4.5',
       ...['surface', 'fill', 'tint'].map(surface => `danger-text/${surface}/4.5`),
       'focus/ground/3', 'focus/surface/3',
+      ...['ground', 'surface', 'fill', 'fill-strong', 'tint'].map(surface => `link/${surface}/4.5`),
+      ...['ground', 'surface', 'fill', 'tint'].flatMap(surface => [`warning/${surface}/4.5`, `success/${surface}/4.5`, `control-border/${surface}/3`]),
+      'on-brand/brand-hover/4.5', 'on-brand/brand-pressed/4.5', 'warning/warning-fill/4.5',
     ];
     expect(required.filter(pair => !promised.has(pair))).toEqual([]);
   });

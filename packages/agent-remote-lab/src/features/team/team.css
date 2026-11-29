@@ -1,5 +1,5 @@
 /* A room: its transcript and the person's message. */
-.lab-room { display: grid; gap: var(--orchard-space-s); padding: 4px 10px 10px; font-size: 12px; }
+.lab-room { display: grid; gap: var(--orchard-space-s); padding: 4px 10px 10px; font-size: var(--orchard-type-caption-size); }
 .lab-room-state { margin: 0; color: var(--orchard-text-secondary); }
 .lab-room-transcript { display: grid; gap: var(--orchard-space-xs); max-height: 320px; margin: 0; padding: 0; overflow: auto; list-style: none; }
 .lab-room-transcript strong { display: block; color: var(--orchard-text-strong); }

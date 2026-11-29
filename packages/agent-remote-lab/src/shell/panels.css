@@ -6,12 +6,12 @@
    Bot mode's panels, the details' only while the details are open. */
 .lab-panel-handle { position: fixed; z-index: 30; top: calc(var(--lab-title-bar-height, 0px) + var(--orchard-space-l)); bottom: var(--orchard-space-l);
   width: var(--orchard-space-l); cursor: col-resize; touch-action: none; -webkit-tap-highlight-color: transparent; }
-.lab-panel-handle::after { content: ''; position: absolute; inset: var(--orchard-radius-panel) 4px; border-radius: 1px; background: transparent;
+.lab-panel-handle::after { content: ''; position: absolute; inset: var(--orchard-radius-panel) 4px; border-radius: var(--orchard-radius-pill); background: transparent;
   transition: background-color var(--orchard-duration-fast) var(--orchard-ease-standard); }
 .lab-panel-handle:hover::after, .lab-panel-handle[data-resizing]::after { background: var(--orchard-ink-faint); }
 /* A handle takes focus as it is dragged, so its focus line shows only after the keyboard moved there (focus-modality.ts). */
 .lab-panel-handle:focus-visible { outline: none; }
-:root:not([data-input-modality="pointer"]) .lab-panel-handle:focus-visible::after { inset-inline: 3px; border-radius: 2px; background: var(--orchard-focus); }
+:root:not([data-input-modality="pointer"]) .lab-panel-handle:focus-visible::after { inset-inline: 3px; border-radius: var(--orchard-radius-pill); background: var(--orchard-focus); }
 .lab-panel-handle[data-panel="rail"] { left: calc(var(--orchard-space-l) + var(--lab-panel-rail, 60px)); }
 .lab-panel-handle[data-panel="sidebar"] { left: calc(2 * var(--orchard-space-l) + var(--lab-panel-rail, 60px) + var(--lab-panel-sidebar, 260px)); }
 .lab-panel-handle[data-panel="details"] { display: none; right: calc(var(--orchard-space-l) + var(--lab-panel-details, 300px)); }

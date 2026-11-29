@@ -7,7 +7,7 @@
   --ui-background-grouped: light-dark(#f2f2f7, #000000);
   --ui-background-elevated: light-dark(#ffffff, #2c2c2e);
   --ui-sidebar: light-dark(#f2f2f7, #2c2c2e);
-  --ui-selection: light-dark(#e8f0fc, #16304d);
+  --ui-selection: light-dark(#fff1e6, #3a2d24);
 
   --ui-label: light-dark(#1d1d1f, #f5f5f7);
   --ui-label-secondary: light-dark(#636366, #98989d);
@@ -17,18 +17,20 @@
   --ui-fill: light-dark(rgb(120 120 128 / 0.12), rgb(118 118 128 / 0.24));
   --ui-fill-strong: light-dark(rgb(120 120 128 / 0.2), rgb(118 118 128 / 0.36));
 
-  --ui-accent: #0071e3;
-  --ui-accent-text: light-dark(#0066cc, #409cff);
-  --ui-accent-hover: #0064c8; /* Primary buttons under the pointer: the accent moved toward black */
+  /* The one accent is the Orchard brand orange (--orchard-brand in agent-client-web/theme): these are its values for pages that load only this file;
+     tokens.test.ts holds them equal. Text in the accent uses the darker --ui-accent-text; the fill carries dark ink, as white is 2.5:1 on orange. */
+  --ui-accent: #ff7f45;
+  --ui-accent-text: light-dark(#b5420f, #ff8f5a);
+  --ui-accent-hover: light-dark(#f06f31, #ff8e5c); /* Primary buttons under the pointer */
   --ui-failure-on-fill: light-dark(#b8000e, #ffa39e); /* Destructive text on a gray fill */
   --ui-row-hover: light-dark(rgb(120 120 128 / 0.12), rgb(118 118 128 / 0.06)); /* A hovered sidebar or list row */
-  --ui-on-accent: #ffffff;
-  --ui-focus-ring: light-dark(#0071e3, #409cff);
+  --ui-on-accent: #1d1d1f;
+  --ui-focus-ring: light-dark(#d9581c, #ff7f45);
 
   --ui-status-attention: light-dark(#c93400, #ffb340);
   --ui-on-attention: light-dark(#ffffff, #000000);
   --ui-on-failure: light-dark(#ffffff, #1d1d1f); /* Ink on the failure fill: white is 2.8:1 on the dark failure red */
-  --ui-status-working: light-dark(#0066cc, #409cff); /* Used as text (running state), so it shares the accessible accent text color */
+  --ui-status-working: light-dark(#b5420f, #ff8f5a); /* Used as text (running state), so it shares the accessible accent text color */
   --ui-status-success: light-dark(#1a7431, #30d158);
   --ui-status-failure: light-dark(#d70015, #ff6961);
 
@@ -50,17 +52,17 @@
   --ui-shadow-overlay-edge: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.12));
   --ui-shadow-overlay: 0 12px 40px var(--ui-shadow-overlay-ink), 0 0 0 0.5px var(--ui-shadow-overlay-edge);
 
-  --ui-radius-control: 6px;
-  --ui-radius-pane: 10px;
-  --ui-radius-sheet: 16px;
+  --ui-radius-control: 8px;
+  --ui-radius-pane: 14px;
+  --ui-radius-sheet: 22px;
 
   --ui-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --ui-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --ui-size-title: 20px;
-  --ui-size-headline: 15px;
-  --ui-size-body: 14px;
+  --ui-size-headline: 16px;
+  --ui-size-body: 14.5px;
   --ui-size-callout: 13px;
-  --ui-size-caption: 11px;
+  --ui-size-caption: 12px;
 
   --ui-duration-short: 150ms;
   --ui-ease: cubic-bezier(0.2, 0.8, 0.2, 1);

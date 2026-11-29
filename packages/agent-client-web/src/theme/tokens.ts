@@ -35,7 +35,21 @@ export const orchardColors = {
   brand: both('#ff7f45'),
   /** Ink on a brand fill: white is 2.5:1 on the orange, this dark ink 6.7:1. */
   'on-brand': both('#1d1d1f'),
+  /** The primary action under the pointer and pressed: ink on them keeps 4.5:1. */
+  'brand-hover': { light: '#f06f31', dark: '#ff8e5c' },
+  'brand-pressed': { light: '#e5602a', dark: '#ff6f33' },
+  /** Links, the selected label and any brand-coloured text: the orange darkened to AA on every surface. */
+  link: { light: '#b5420f', dark: '#ff8f5a' },
   focus: { light: '#d9581c', dark: '#ff7f45' },
+  /** A control's own edge (input, select, checkbox): 3:1 against the surfaces it sits on. */
+  'control-border': { light: '#7e818a', dark: '#86898f' },
+  /** A caution sentence, and the fill it sits on. */
+  warning: { light: '#8a5300', dark: '#ffc266' },
+  'warning-fill': { light: '#fff4d6', dark: '#3b3017' },
+  'danger-fill': { light: '#fdecea', dark: '#3d201d' },
+  success: { light: '#1a7431', dark: '#4cd07a' },
+  /** The empty part of a meter. */
+  'meter-track': { light: 'rgb(0 0 0 / 0.08)', dark: 'rgb(255 255 255 / 0.12)' },
   'danger-text': { light: '#c4321f', dark: '#ff7a6b' },
   /** The machine's online dot (non-text). */
   online: both('#39b56a'),
@@ -71,19 +85,38 @@ export const avatarPalette: readonly AvatarColor[] = [
 
 /** Pixels. The mark's tile corner is 15/64 of its size (mark.ts). */
 export const orchardRadii = {
-  panel: 22, bubble: 20, 'bubble-tail': 6, card: 18, row: 18, group: 16, composer: 24, toggle: 10, pill: 999,
+  /** Controls: input, select, button. */
+  control: 8,
+  /** Cards, rows and grouped lists share one corner. */
+  card: 14, row: 14, group: 14,
+  panel: 22, bubble: 20, 'bubble-tail': 6, composer: 24, toggle: 10, pill: 999,
 } as const;
 /** Pixels: `l` is the gap between panels, `xl` between messages, `2xl` a panel's padding, `3xl` the conversation column's. */
 export const orchardSpace = { '2xs': 2, xs: 4, s: 6, m: 8, l: 10, xl: 14, '2xl': 16, '3xl': 24, '4xl': 32, column: 580 } as const;
 
+/** Pixels: the rhythm of forms and settings, and the sizes of controls, rows and panes. Written as `--orchard-<name>`. */
+export const orchardLayout = {
+  /** A card's inner padding: every child of a card starts on this edge. */
+  'inset-card': 16,
+  /** Between a settings section or a card and the next. */
+  'gap-section': 24,
+  /** Between two fields of a form, and between a field and its hint. */
+  'gap-field': 12,
+  /** Between a block title and its content. */
+  'gap-title': 8,
+  /** A control's height; the touch height applies to a coarse pointer and at phone width. */
+  'control-height-small': 28, 'control-height': 36, 'control-height-phone': 40, 'control-height-touch': 44,
+  'pane-header': 56, 'row-compact': 48, 'row-roomy': 64,
+} as const;
+
 export interface TypeStep { readonly size: number; readonly leading: number; readonly weight: number }
 export const orchardType = {
-  caption: { size: 11.5, leading: 1.4, weight: 400 },
-  footnote: { size: 12.5, leading: 1.5, weight: 400 },
-  callout: { size: 13, leading: 1.5, weight: 400 },
+  caption: { size: 12, leading: 1.4, weight: 400 },
+  footnote: { size: 13, leading: 1.5, weight: 400 },
+  callout: { size: 13.5, leading: 1.5, weight: 400 },
   body: { size: 14.5, leading: 1.6, weight: 400 },
-  headline: { size: 15, leading: 1.4, weight: 600 },
-  title: { size: 18, leading: 1.3, weight: 700 },
+  headline: { size: 16, leading: 1.4, weight: 600 },
+  title: { size: 20, leading: 1.3, weight: 700 },
   'large-title': { size: 26, leading: 1.2, weight: 700 },
   wordmark: { size: 17, leading: 1, weight: 750 },
 } as const satisfies Record<string, TypeStep>;
@@ -94,9 +127,11 @@ export const orchardFonts = {
   mono: 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
 } as const;
 
-/** Shadows over `shadow-ink`; panels on the ground are flat. */
+/** Shadows over `shadow-ink`; panels on the ground are flat. Three levels for content: flat, a card's hairline, a popover; the
+ * heavier shadows belong to menus and dialogs only, never to in-flow content. */
 export const orchardElevation = {
   flat: 'none',
+  card: '0 0 0 1px var(--orchard-separator)',
   popover: '0 8px 24px var(--orchard-shadow-ink)',
   lifted: '0 -8px 32px var(--orchard-shadow-ink)',
   floating: '0 20px 48px var(--orchard-shadow-ink)',
@@ -111,8 +146,9 @@ export const orchardMotion = {
   flowSpline: '.45 0 .55 1',
 } as const;
 
-/** Viewport widths in pixels at or below which a layout applies; written into primitive media queries, not variables. */
-export const orchardBreakpoints = { phone: 760, compact: 1180 } as const;
+/** Widths in pixels at or below which a layout applies; written into primitive media and container queries, not variables. `narrow` is a row
+ * or card that is narrow (container query), `table` where a data table becomes cards, `phone` and `compact` the viewport. */
+export const orchardBreakpoints = { narrow: 520, table: 600, phone: 760, compact: 1180 } as const;
 
 /** Text pairs the theme promises: [text, surface, minimum ratio]. The contrast test reads this. */
 export const textPairs: readonly (readonly [OrchardColorName, OrchardColorName, 4.5 | 3])[] = [
@@ -120,7 +156,12 @@ export const textPairs: readonly (readonly [OrchardColorName, OrchardColorName, 
     ['text', surface, 4.5] as const, ['text-strong', surface, 4.5] as const]),
   ...(['ground', 'surface', 'fill', 'tint'] as const).map(surface => ['text-secondary', surface, 4.5] as const),
   ...(['surface', 'fill', 'tint'] as const).map(surface => ['danger-text', surface, 4.5] as const),
-  ['on-mine', 'mine', 4.5], ['on-brand', 'brand', 4.5],
+  ['on-mine', 'mine', 4.5], ['on-brand', 'brand', 4.5], ['on-brand', 'brand-hover', 4.5], ['on-brand', 'brand-pressed', 4.5],
+  ...(['ground', 'surface', 'fill', 'fill-strong', 'tint'] as const).map(surface => ['link', surface, 4.5] as const),
+  ...(['ground', 'surface', 'fill', 'tint'] as const).flatMap(surface => [['warning', surface, 4.5] as const, ['success', surface, 4.5] as const]),
+  ['warning', 'warning-fill', 4.5], ['danger-text', 'danger-fill', 4.5],
+  // Non-text: a control's edge and the focus ring.
+  ...(['ground', 'surface', 'fill', 'tint'] as const).map(surface => ['control-border', surface, 3] as const),
   ['focus', 'ground', 3], ['focus', 'surface', 3],
 ];
 
@@ -157,6 +198,7 @@ export function renderThemeCss(): string {
       `--orchard-${name}: light-dark(${light}, ${dark});`),
     ...Object.entries(orchardRadii).map(([name, value]) => `--orchard-radius-${name}: ${px(value)};`),
     ...Object.entries(orchardSpace).map(([name, value]) => `--orchard-space-${name}: ${px(value)};`),
+    ...Object.entries(orchardLayout).map(([name, value]) => `--orchard-${name}: ${px(value)};`),
     ...Object.entries(orchardFonts).map(([name, value]) => `--orchard-font-${name}: ${value};`),
     ...Object.entries(orchardType).flatMap(([name, step]) => [
       `--orchard-type-${name}-size: ${px(step.size)};`, `--orchard-type-${name}-leading: ${step.leading};`, `--orchard-type-${name}-weight: ${step.weight};`]),

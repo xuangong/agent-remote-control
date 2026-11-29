@@ -169,7 +169,7 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 .lab-bot-slot { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .lab-bot-slot[hidden] { display: none; }
 .lab-bot-workspace[data-phone] .lab-bot-row { min-height: 64px; }
-.lab-bot-workspace[data-phone] .lab-bot-name { font-size: 16px; }
+.lab-bot-workspace[data-phone] .lab-bot-name { font-size: var(--orchard-type-headline-size); }
 .lab-bot-workspace[data-phone] .lab-bot-asks { padding-left: 54px; }
 @media (prefers-reduced-motion: reduce) { .lab-bot-workspace * { scroll-behavior: auto; } }
 

@@ -2,12 +2,12 @@ import { createInterface } from 'node:readline/promises';
 import { readFile, readdir, rm, rmdir, stat } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { join, posix, win32 } from 'node:path';
-import { findControllerCodexSkills } from '@orchardworks/agent-provider-codex';
 import { createAgentRemoteRelay, createRemoteHostUplinkClient, type RemoteHostUplinkClientOptions } from '@orchardworks/agent-session-runtime';
 import type { ControllerIdentity, HostEnvironment } from '@orchardworks/agent-remote-protocol';
 import { CliError, EXIT_FAILED, EXIT_OK, EXIT_USAGE } from './command-output.js';
 import { resolveHostConnection, resolveHostEnvironment, saveIssuedCredential, type HostConnection } from './connection-config.js';
 import { formatPlan, formatReport, planUninstall, prefixFromLauncher, reportFailed, runUninstall, SHIM_MARKER, type FileSystemPort, type OwnedProcess, type UninstallLocations, type UninstallPlatform, type UninstallPorts } from './uninstall.js';
+import { findControllerCodexSkills } from './providers.js';
 import { uplinkUrl } from './uplink-url.js';
 
 const USAGE = 'Usage: agent-remote-controller uninstall [--keep-data] [--yes] [--bin-dir DIR] [--prefix DIR]\n';

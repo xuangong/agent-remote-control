@@ -30,7 +30,7 @@ import { runCopilotCommand } from './copilot-command.js';
 import { runPiCommand } from './pi-command.js';
 import { createLoginStartup, systemdUnavailable } from './platform/services/index.js';
 import { autostartEnabled, clearAutostartConnection, prepareAutostartConnection, resolveAutostartConnection } from './autostart-state.js';
-import { serveWindowsCodexDaemon } from './providers.js';
+import { readWindowsCodexDaemon, serveWindowsCodexDaemon } from './providers.js';
 import { spawnWindowsJob } from './platform/processes/windows-job.js';
 import { createAgentRemoteRelay, createRemoteHostUplinkClient } from '@orchardworks/agent-session-runtime';
 import { configureGatewayProviders } from './gateway-setup.js';
@@ -51,7 +51,6 @@ import { uplinkUrl } from './uplink-url.js';
 import { askOnTerminal, realUninstallPorts, runUninstallCommand } from './cli-uninstall.js';
 import { openCodeServerLocation, openCodeServerOwners, OpenCodeServerError, readOpenCodeServerPreference, writeOpenCodeServerPreference } from './opencode-server-state.js';
 import { openCodeServerCommand } from './opencode-server.js';
-import { readWindowsCodexDaemon } from '@orchardworks/agent-provider-codex';
 import { composedSkills, controllerSkills } from './session-skills.js';
 
 interface DaemonState { launcherPid?: number; pid: number; token: string; socket: string; startedAt: string; supervisor?: 'launchd' | 'systemd' | 'windows' }

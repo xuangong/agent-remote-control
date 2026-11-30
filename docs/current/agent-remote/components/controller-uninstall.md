@@ -1,5 +1,5 @@
 # Controller uninstall
-Module: `agent-controller/src/uninstall.ts` (the plan and the run, over ports), `uninstall-command.ts` (the command line and the real ports), `agent-provider-codex/src/host-access.ts` (`findControllerCodexSkills`, which folders of the Codex home the Controller wrote), `agent-session-runtime/src/transport/remote-host-uplink-client.ts` (`uninstalling`); tests: `uninstall.test.ts`, `uninstall-command.test.ts`, `host-access-skills.test.ts`, `uninstall.transport.test.ts`.
+Module: `agent-controller/src/uninstall.ts` (the plan and the run, over ports), `cli-uninstall.ts` (the command line, the real ports and the Relay notice), `agent-provider-codex/src/host-access.ts` (`findControllerCodexSkills`, which folders of the Codex home the Controller wrote), `agent-session-runtime/src/transport/remote-host-uplink-client.ts` (`uninstalling`); tests: `uninstall.test.ts`, `uninstall-command.test.ts`, `host-access-skills.test.ts`, `agent-relay-node/src/uninstall-notice.test.ts`.
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
@@ -38,7 +38,7 @@ Module: `agent-controller/src/uninstall.ts` (the plan and the run, over ports), 
 | U3 | `uninstall.test.ts` > "plans the macOS, Linux and Windows locations" |
 | U4 | `uninstall-command.test.ts` > "refuses without --yes and without a terminal, and changes nothing", "asks on a terminal and stops on no" |
 | U5 | `uninstall.test.ts` > "stops first and keeps the state when the Controller does not stop" |
-| U6 | `uninstall.test.ts` > "warns and continues when the Relay cannot be told"; `uninstall.transport.test.ts` > "the Relay records the Host as uninstalled over a real WebSocket" |
+| U6 | `uninstall.test.ts` > "warns and continues when the Relay cannot be told"; `agent-relay-node/src/uninstall-notice.test.ts`.> "the Relay records the Host as uninstalled over a real WebSocket" |
 | U7 | `uninstall.test.ts` > "keeps the state directory with --keep-data" |
 | U8 | `uninstall.test.ts` > "leaves a shim that is not ours", "takes the prefix only from the launcher, the option or the shim" |
 | U9 | `host-access-skills.test.ts` > "finds only the folders the Controller wrote in the Codex home" |

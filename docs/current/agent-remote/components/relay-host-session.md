@@ -94,6 +94,6 @@ Closed on 2026-11-21. The clause table above names each test by its title; this 
 | Host-session C15, C19 (`stream_message`) | `host-session.test.ts` | the buffered bound one byte lower; 1013 and 1008 replaced |
 | Host-session C16, C18 | `host-session.test.ts` | `>= 128` as `> 128`; each close code of the 401, 429 and other mapping |
 | Host-session C17 | `host-session.test.ts` | each acknowledgement guard disabled; a reason shortened |
-| C24 | `host-session.test.ts` > "host session uninstall" > "records the uninstall through the state commit and answers with the saved time", "records nothing and answers nothing when the save fails"; `uplink-wire.integration.test.ts` > uninstall transcript, both directions; `uninstall.transport.test.ts` (real WebSocket) |
+| C24 | `host-session.test.ts` > "host session uninstall" > "records the uninstall through the state commit and answers with the saved time", "records nothing and answers nothing when the save fails"; `uplink-wire.integration.test.ts` > uninstall transcript, both directions; `agent-relay-node/src/uninstall-notice.test.ts` (real HTTP server and WebSocket) |
 | C25 | `host-session.test.ts` > "host session uninstall" > "lists the Host as uninstalled, never online, and keeps it listed", "clears the mark when the same installation registers again, and a new installation is a new Host" |
 | C26 | `broker-state.test.ts` > "keeps uninstalledAt in the saved state"; `agent-relay-cloudflare/test/storage-previous-hosts-state.test.ts` (old state loads on the SQLite store, the mark commits and reloads) |

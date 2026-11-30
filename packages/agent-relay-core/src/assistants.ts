@@ -23,8 +23,8 @@ export interface AssistantPorts {
   groups(): readonly WindowGroup[];
   /** The Host runs links; others never see them. */
   capable(hostId: string): boolean;
-  /** Whether the Host's Controller is connected, and since when it is not. */
-  host?(hostId: string): { online: boolean; offlineSince?: number };
+  /** Whether the Host's Controller is connected, and since when it is not; or since when its Controller is uninstalled. */
+  host?(hostId: string): { online: boolean; offlineSince?: number; uninstalledAt?: number };
   /** The models a session's provider offers (its model setting), or undefined when the Host cannot say; the person's routine takes one of them. */
   models?(hostId: string, providerId: string, nativeSessionId: string): Promise<string[] | undefined>;
   /** Places a bot another bot created in a group of the account. */

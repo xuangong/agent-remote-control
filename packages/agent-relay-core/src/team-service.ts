@@ -116,7 +116,7 @@ export function createTeamService(ports: TeamServicePorts) {
     },
     // Hosts that run tasks also bind assistants' main sessions to links.
     ...(options.assistantGroups ? { assistants: { groups: options.assistantGroups, capable: (hostId: string) => brokerState.hosts.get(hostId)?.tasks === 1,
-      host: (hostId: string) => { const host = brokerState.hosts.get(hostId); return host?.ready === true && host.socket?.readyState === RELAY_SOCKET_OPEN ? { online: true } : { online: false, ...(host?.offlineAt !== undefined ? { offlineSince: host.offlineAt } : {}) }; },
+      host: (hostId: string) => { const host = brokerState.hosts.get(hostId); if (host?.uninstalledAt !== undefined) return { online: false, uninstalledAt: host.uninstalledAt }; return host?.ready === true && host.socket?.readyState === RELAY_SOCKET_OPEN ? { online: true } : { online: false, ...(host?.offlineAt !== undefined ? { offlineSince: host.offlineAt } : {}) }; },
       models: async (hostId: string, providerId: string, nativeSessionId: string) => {
         const result = await ports.rpc(ports.requireHost(hostId), 'POST', '/remote/team/session-models', undefined, JSON.stringify({ providerId, nativeSessionId }));
         if (result.status !== 200) return undefined;

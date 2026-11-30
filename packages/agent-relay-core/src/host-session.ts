@@ -286,6 +286,8 @@ export function createHostSession(ports: HostSessionPorts) {
             outbox: outboxRequested && options.outbox ? 1 as const : undefined,
             ...(existing?.gatewayKeyRequested ? { gatewayKeyRequested: true } : {}),
             ...(existing?.smartReading ? { smartReading: existing.smartReading } : {}),
+            // A Controller that registers again is installed: it clears the uninstalled mark.
+            uninstalledAt: undefined,
             providers, legacyDsh: 'providerId' in message, ...(message.credentialRotation ? {credentialRotation:true} : {credentialRotation:undefined}) };
           draft.hosts = draft.hosts.filter(value => value.id !== next.id); draft.hosts.push(next);
           const pairing = draft.pairings?.find(value => value.id === credential.pairingId);
@@ -332,6 +334,17 @@ export function createHostSession(ports: HostSessionPorts) {
           }};
         });
         registered();
+      } else if (message.type === 'uninstalling') {
+        const currentHost = host, generation = host.generation, uninstalledAt = now();
+        await brokerState.commit(draft => {
+          brokerState.assertHostCurrent(currentHost, generation);
+          if (retired || currentHost.socket !== socket) throw new BrokerError(409, 'host_replaced', 'Host connection changed.');
+          const saved = draft.hosts.find(value => value.id === currentHost.id);
+          if (!saved) throw new BrokerError(404, 'host_unavailable', 'Host is unavailable.');
+          saved.uninstalledAt = uninstalledAt;
+          return { value: undefined, publish() { currentHost.uninstalledAt = uninstalledAt; } };
+        });
+        send(currentHost, { uplinkVersion: 2, type: 'uninstall_recorded', requestId: message.requestId, uninstalledAt });
       } else if (message.type === 'heartbeat_ack') {
         if (pendingNonce === message.nonce) { clearTimeout(heartbeatDeadline); pendingNonce = undefined; lastHeartbeatAck=now(); }
       } else if (message.type === 'outbox_request') {

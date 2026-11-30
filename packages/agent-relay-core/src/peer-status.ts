@@ -1,13 +1,15 @@
 /**
  * What a bot sees of another bot before it writes to it: whether the other one can answer now. One pure rule over the facts the
  * Relay holds (its Host, its inbox, the person's pause), so `list_bots` and `read_bot` say the same thing. The first matching state wins:
- * offline, paused, waiting on the person, not responding, working, available.
+ * uninstalled, offline, paused, waiting on the person, not responding, working, available.
  */
-export type PeerState = 'available' | 'working' | 'waiting on the person' | 'paused' | 'offline' | 'not responding';
+export type PeerState = 'available' | 'working' | 'waiting on the person' | 'paused' | 'offline' | 'uninstalled' | 'not responding';
 
 export interface PeerFacts {
   now: number;
   hostOnline: boolean;
+  /** When the Host's Controller said it was uninstalled: the bot cannot come back until the person reinstalls it or removes the computer. */
+  hostUninstalledAt?: number;
   /** When the Host went offline, if the Relay saw it. */
   offlineSince?: number;
   /** The person paused the bot, or paused its unattended work. */
@@ -30,6 +32,7 @@ const since = (facts: PeerFacts, at: number | undefined) => at === undefined ? {
 
 export function peerStatus(facts: PeerFacts): PeerStatus {
   const { queued } = facts;
+  if (facts.hostUninstalledAt !== undefined) return { state: 'uninstalled', ...since(facts, facts.hostUninstalledAt), queued };
   if (!facts.hostOnline) return { state: 'offline', ...since(facts, facts.offlineSince), queued };
   if (facts.paused) return { state: 'paused', queued };
   if (facts.waitingOnPerson) return { state: 'waiting on the person', ...since(facts, facts.activitySince), queued };

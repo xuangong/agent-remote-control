@@ -62,6 +62,10 @@ export const RemoteHostUplinkMessage = Type.Union([
   ]),
   Type.Object({ uplinkVersion: version, type: Type.Literal('credential_issued'), credential: Type.String({ minLength: 1, maxLength: 512, pattern: '^[!-~]+$' }) }, object),
   Type.Object({ uplinkVersion: version, type: Type.Literal('credential_saved') }, object),
+  // The uninstall command's Controller says this computer's Controller is being removed; the Relay records the Host as uninstalled and
+  // answers with the time it recorded. A Relay that predates it closes the connection, which the command reports as not recorded.
+  Type.Object({ ...rpc, type: Type.Literal('uninstalling') }, object),
+  Type.Object({ ...rpc, type: Type.Literal('uninstall_recorded'), uninstalledAt: Type.Number({ minimum: 0 }) }, object),
   // control: the Relay owns the session-control leases of this Host's streams. It answers the `control=1` offer, per connection.
   // teamSuccession: Team recipients follow a generic succession of their session, including one to another provider.
   // tasks: the Host runs bots: temporary bots as tasks (main sessions as requester seats and workers as Leaders), inboxes, links and rooms.
@@ -102,7 +106,7 @@ export const RemoteHostUplinkMessage = Type.Union([
 
 export type RemoteHostUplinkMessage = Static<typeof RemoteHostUplinkMessage>;
 export type RemoteHostUplinkBrokerMessage = Extract<RemoteHostUplinkMessage,
-  { type: 'team_response' | 'outbox_response' | 'journal_opened' | 'journal_open_refused' | 'journal_ack' | 'journal_refused' | 'journal_fill_request' | 'journal_older_request' | 'journal_shown' | 'outbox_ready' | 'credential_issued' | 'registered' | 'heartbeat' | 'rpc_request' | 'rpc_cancel' | 'stream_open' | 'stream_message' | 'stream_close' }>;
+  { type: 'team_response' | 'outbox_response' | 'journal_opened' | 'journal_open_refused' | 'journal_ack' | 'journal_refused' | 'journal_fill_request' | 'journal_older_request' | 'journal_shown' | 'outbox_ready' | 'uninstall_recorded' | 'credential_issued' | 'registered' | 'heartbeat' | 'rpc_request' | 'rpc_cancel' | 'stream_open' | 'stream_message' | 'stream_close' }>;
 
 /** The journal messages the Relay sends to a Controller that holds the journal grant. */
 export type JournalRelayMessage = Extract<RemoteHostUplinkMessage,

@@ -121,6 +121,11 @@ export interface RemoteHostUplinkClient {
   teamRequest(call: TeamHostCall): Promise<unknown>;
   /** A call for the messages waiting for this Host; rejects with the Relay's status and code when it refuses. */
   outboxRequest(call: OutboxHostCall): Promise<unknown>;
+  /**
+   * Tells the Relay this computer's Controller is being uninstalled, on this registered connection. Resolves with the time the Relay
+   * recorded; rejects when the connection is not registered, ends first, the Relay does not answer, or it predates the message.
+   */
+  uninstalling(): Promise<{ uninstalledAt: number }>;
   /** The Relay routes Team recipients across a generic succession of their session, including a provider change. */
   readonly teamSuccession: boolean;
   /** The Relay runs tasks for this Host's sessions. Absent on clients that predate tasks. */
@@ -155,6 +160,13 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
   let sendTeam: ((json: string) => void) | undefined;
   const outboxPending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
   let sendOutbox: ((json: string) => void) | undefined;
+  const uninstallPending = new Map<string, { resolve(value: { uninstalledAt: number }): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
+  let sendUninstall: ((json: string) => void) | undefined;
+  const rejectUninstall = () => {
+    sendUninstall = undefined;
+    for (const pending of uninstallPending.values()) { clearTimeout(pending.timer); pending.reject(new Error('The connection ended before the Relay recorded the uninstall.')); }
+    uninstallPending.clear();
+  };
   const rejectOutbox = () => {
     const available = !!sendOutbox; sendOutbox = undefined;
     for (const pending of outboxPending.values()) { clearTimeout(pending.timer); pending.reject(new Error('The outbox connection closed; the Relay keeps the messages.')); }
@@ -248,7 +260,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     });
     function retire(cause: DisconnectCause): void {
       if (retired) return;
-      rejectTeam(); rejectOutbox();
+      rejectTeam(); rejectOutbox(); rejectUninstall();
       if (journalWriter) { journalWriter = undefined; options.journal?.available(undefined); }
       retired = true;
       unsubscribeProviders?.(); unsubscribeProviders = undefined; unsubscribePreviews?.();
@@ -339,6 +351,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
         teamSuccession = options.teamManagement === true && decoded.value.teamManagement === true && decoded.value.teamSuccession === 1;
         tasks = teamSuccession && options.tasks === true && decoded.value.tasks === 1;
         sendTeam = decoded.value.teamManagement ? json => { writer.send(json); } : undefined;
+        sendUninstall = json => { writer.send(json); };
         registeredHostId = decoded.value.hostId;
         sessionControl = decoded.value.control === 1;
         registeredEnrollmentIdentity = decoded.value.successionEnrollment && JSON.stringify([successionAuthorityKey(decoded.value.successionEnrollment), decoded.value.successionEnrollmentVersion]);
@@ -408,6 +421,11 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
         }
         return;
       }
+      if (decoded.value.type === 'uninstall_recorded') {
+        const pending = uninstallPending.get(decoded.value.requestId);
+        if (pending) { uninstallPending.delete(decoded.value.requestId); clearTimeout(pending.timer); pending.resolve({ uninstalledAt: decoded.value.uninstalledAt }); }
+        return;
+      }
       if (decoded.value.type === 'outbox_ready') { if (sendOutbox) options.outbox?.onReady(); return; }
       if (decoded.value.type === 'team_response') {
         const pending = teamPending.get(decoded.value.requestId);
@@ -441,6 +459,16 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
         outboxPending.set(requestId, { resolve, reject, timer });
         try { sendOutbox!(JSON.stringify({ uplinkVersion: 2, type: 'outbox_request', requestId, call })); }
         catch (error) { clearTimeout(timer); outboxPending.delete(requestId); reject(error instanceof Error ? error : new Error('The outbox write failed.')); }
+      });
+    },
+    uninstalling() {
+      if (!sendUninstall || closed || uninstallPending.size >= 1) return Promise.reject(new Error('The Relay connection is not registered.'));
+      const requestId = randomUUID();
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { uninstallPending.delete(requestId); reject(new Error('The Relay did not confirm the uninstall in time.')); }, 10000);
+        uninstallPending.set(requestId, { resolve, reject, timer });
+        try { sendUninstall!(JSON.stringify({ uplinkVersion: 2, type: 'uninstalling', requestId })); }
+        catch (error) { clearTimeout(timer); uninstallPending.delete(requestId); reject(error instanceof Error ? error : new Error('The uninstall write failed.')); }
       });
     },
     teamRequest(call) {

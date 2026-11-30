@@ -125,12 +125,14 @@ function HostCard({ host, reading, fleet, onOpenHost }: { host: RemoteHost; read
     host.controller ? t('settings.computer.version', { version: host.controller.version }) : undefined].filter(Boolean).join(' · ');
   const locale = useContext(LocaleContext);
   const condition = hostCondition(host);
+  // The Controller is gone, so its version is not said; the system it ran on is.
+  const system = [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch].filter(Boolean).join(' · ');
   if (condition.state === 'uninstalled') {
     const date = condition.uninstalledAt === undefined ? undefined : uninstalledDate(condition.uninstalledAt, locale);
     return <article className="lab-host-card" data-host-id={host.id} data-uninstalled="true">
-      <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={host.name} {...(subtitle ? { subtitle } : {})}
-        trailing={<Badge tone="warning" label={t('settings.computer.uninstalled')} />} chevron onClick={() => onOpenHost(host.id)} />
-      <Notice tone="warning" className="lab-host-uninstalled-note" action={shared ? undefined : <Button size="small" onClick={() => onOpenHost(host.id)}>{t('settings.computer.uninstalledManage')}</Button>}>
+      <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={host.name} {...(system ? { subtitle: system } : {})}
+        chevron onClick={() => onOpenHost(host.id)} />
+      <Notice tone="warning" className="lab-host-uninstalled-note" title={<Badge tone="neutral" label={t('settings.computer.uninstalled')} />} action={shared ? undefined : <Button size="small" onClick={() => onOpenHost(host.id)}>{t('settings.computer.uninstalledManage')}</Button>}>
         {date ? t('settings.computer.uninstalledNote', { date }) : t('settings.computer.uninstalledNoteUndated')}</Notice>
     </article>;
   }

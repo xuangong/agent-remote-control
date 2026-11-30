@@ -1,5 +1,5 @@
 # Uninstalled Host in the page
-Module: `agent-client/src/presentation/host-uninstalled.ts` (the one rule: which words a Host's state gets), the Computers card (`agent-remote-lab/src/features/settings/ComputerSettings.tsx`), the session notice and composer (`sessions/`), the bot conversation and the details Now tab (`features/chats/`); tests named in the table.
+Module: `agent-client/src/presentation/host-uninstalled.ts` (the one rule: which words a Host's state gets), the Computers card (`agent-remote-lab/src/features/settings/ComputerSettings.tsx`), the session notice (`conversation/UninstalledHostNotice.tsx`) and composer block (`session-presentation.ts`), the bot's conversation (the same notice) and the details Now tab (`conversation/assistant/AssistantDetails.tsx`), the page's one way out (`kernel/host-uninstallations.ts`, Settings > Computers); tests named in the table.
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
@@ -25,11 +25,11 @@ Module: `agent-client/src/presentation/host-uninstalled.ts` (the one rule: which
 
 | Clause | Test(s) that prove it |
 |---|---|
-| H1 | `host-condition.test.ts` |
+| H1 | `host-condition.test.ts`; `assistant-status.test.ts` > "an assistant on an uninstalled Host" |
 | H2 | `host-condition.test.ts` |
-| H3 | `ComputerSettings.uninstalled.test.tsx`; component spec `uninstalled-host.spec.ts` |
-| H4 | `session-presentation.test.ts` > "uninstalled Host"; component spec `uninstalled-host.spec.ts` |
-| H5 | `BotWorkspace.uninstalled.test.tsx`; component spec `uninstalled-host.spec.ts` |
-| H6 | `session-presentation.test.ts` > "offline Host keeps its words"; `ComputerSettings.uninstalled.test.tsx` |
-| H7 | `messages` catalogue tests (en/zh keys equal); screenshots |
-| H8 | `pnpm lint:style` and the component spec |
+| H3 | `ComputerSettings.uninstalled.test.tsx`; `host-summary.test.ts`; component spec `uninstalled-host.spec.ts` > "the card says Uninstalled with the day" |
+| H4 | `session-presentation.test.ts` > "an uninstalled Host"; component spec `uninstalled-host.spec.ts` > "a session on it shows the uninstalled notice" |
+| H5 | `AssistantDetails.uninstalled.test.tsx`; component spec `uninstalled-host.spec.ts` > "a bot on it says so" |
+| H6 | `session-presentation.test.ts` > "an uninstalled Host" (offline keeps its notice and enabled composer); `AssistantDetails.uninstalled.test.tsx` > "shows no notice for an offline machine"; `ComputerSettings.uninstalled.test.tsx` |
+| H7 | `messages.test.ts` (en and zh keys equal); `host-condition.test.ts` (dates); the component spec in `zh-CN` |
+| H8 | `node scripts/lint-style-literals.mjs`, `node scripts/lint-raw-controls.mjs` and the component spec |

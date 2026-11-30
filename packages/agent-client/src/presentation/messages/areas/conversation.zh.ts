@@ -162,6 +162,7 @@ export const conversation: AreaMessages<typeof english> = {
   'details.machine': '电脑',
   'details.offline': '离线',
   'details.uninstalled': 'Controller 已卸载',
+  'details.uninstalledShort': '已卸载',
   'details.uninstalled.body': '{host} 上的 Controller 已于 {date} 卸载，在那里重新安装之前，这位助手无法运行。你可以移除这位助手，或打开电脑设置移除这台电脑、重新安装。',
   'details.uninstalled.bodyUndated': '{host} 上的 Controller 已卸载，在那里重新安装之前，这位助手无法运行。你可以移除这位助手，或打开电脑设置移除这台电脑、重新安装。',
   'details.sessions': '会话',

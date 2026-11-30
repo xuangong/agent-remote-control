@@ -147,6 +147,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
       ...(onPinToWindow ? { action: { label: t('card.pin'), icon: 'window' as const, onSelect: () => onPinToWindow({ groupId: botRow.groupId, viewId: botRow.viewId }) } } : {}),
       setPicture: (picture: BotPicture) => actions.setPicture(botRow, picture), rename: (name: string) => actions.rename(botRow, name) } : {}),
     ...(info ? { where: info } : {}),
+    ...(info?.uninstalledAt !== undefined ? { uninstalled: { host: info.host, at: info.uninstalledAt, ...(botRow && botSection ? { remove: () => actions.requestRemove(botRow, botSection.title) } : {}) } } : {}),
     ...(botRow?.reply?.preview ? { latestReply: botRow.reply.preview } : {}),
   };
   // Choosing another bot dismisses a notice about the last one.

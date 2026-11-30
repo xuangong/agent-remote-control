@@ -141,7 +141,8 @@ export function composerAvailability(facts: SessionFacts, t: Translate = transla
   const notice = sessionNotice(facts);
   const blocking = notice?.kind === 'host_uninstalled' || session.connection === 'unavailable' || notice?.kind === 'failed' || notice?.kind === 'ended' ? notice
     : leaseNotice(session.control);
-  if (blocking) return { input: 'disabled', reason: blocking.kind as ComposerBlock, words: sessionNoticeWords(blocking, t) };
+  // The notice above the composer says the whole story; the composer gives the short reason.
+  if (blocking) return { input: 'disabled', reason: blocking.kind as ComposerBlock, words: blocking.kind === 'host_uninstalled' ? t('composer.hostUninstalled') : sessionNoticeWords(blocking, t) };
   if (facts.replica?.agent?.capabilities.sendMessage === false) return { input: 'disabled', reason: 'unsupported', words: t('client.notice.unsupported') };
   // A usage limit with a known reset holds sends until then (R7).
   if (usageLimit(facts)?.resetsAt !== undefined) return { input: 'enabled', dispatch: 'when_ready' };

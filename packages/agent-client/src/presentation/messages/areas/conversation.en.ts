@@ -172,6 +172,7 @@ export const conversation = {
   'details.machine': 'Machine',
   'details.offline': 'offline',
   'details.uninstalled': 'Controller uninstalled',
+  'details.uninstalledShort': 'uninstalled',
   'details.uninstalled.body': "{host}'s Controller was uninstalled on {date}. This assistant can't run until the Controller is reinstalled there. Remove the assistant, or open Computers to remove the computer or reinstall.",
   'details.uninstalled.bodyUndated': "{host}'s Controller was uninstalled. This assistant can't run until the Controller is reinstalled there. Remove the assistant, or open Computers to remove the computer or reinstall.",
   'details.sessions': 'Sessions',

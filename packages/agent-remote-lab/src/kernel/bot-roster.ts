@@ -53,7 +53,7 @@ export interface BotRosterOptions {
   /** Whether messages to a session wait in the outbox for its Host. */
   waiting?(session: BotSessionRef): boolean;
   /** Whether a Host is online and its name, as far as this page knows. */
-  host?(hostId: string): { online: boolean; name?: string } | undefined;
+  host?(hostId: string): { online: boolean; name?: string; uninstalled?: true; uninstalledAt?: number } | undefined;
   /** The words of the reader's locale for the assistants' sentences; English by default. */
   t?: Translate;
   /** The names the account's assistants are called by; by default those of `groups`. */

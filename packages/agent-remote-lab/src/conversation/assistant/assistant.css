@@ -191,3 +191,4 @@
   .lab-assistant-action, .lab-assistant-copy, .lab-assistant-session-toggle { min-height: 44px; }
   .lab-assistant-copy, .lab-assistant-session-toggle { min-width: 44px; }
 }
+.lab-notice-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); }

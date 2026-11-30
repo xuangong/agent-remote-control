@@ -86,8 +86,16 @@ const charTop = (page: Page, line: { text: string; offset: number }) => page.loc
   }
   return undefined;
 }, line);
+/** The height of one line of message text, which is as far as a character may move when the line it stood on wraps at other words. */
+const textLine = (page: Page) => page.locator('[data-workbench-mode="bot"] .lab-timeline-scroll:visible .agent-markdown').first().evaluate(node => {
+  const style = getComputedStyle(node);
+  return Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5;
+});
 /** The character the reader was on stays within a line of where it was. */
-const sameLine = (page: Page, before: { text: string; offset: number; top: number }) => expect.poll(async () => { const now = await charTop(page, before); return now !== undefined && Math.abs(now - before.top) <= 20; }, { timeout: 8000 }).toBe(true);
+const sameLine = (page: Page, before: { text: string; offset: number; top: number }) => expect.poll(async () => {
+  const now = await charTop(page, before);
+  return now !== undefined && Math.abs(now - before.top) <= Math.ceil(await textLine(page)) + 1;
+}, { timeout: 8000 }).toBe(true);
 
 test('opens a chat at the same line of text after a reload with the text wrapped differently', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });

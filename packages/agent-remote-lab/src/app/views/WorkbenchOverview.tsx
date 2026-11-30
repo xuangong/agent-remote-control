@@ -4,6 +4,7 @@ import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { AvatarMood } from '@orchardworks/agent-client-web/theme';
 import type { WorkbenchModel, WorkbenchTile } from '../../features/windows/bot-workbench.js';
 import { answerTileId } from '../../features/windows/bot-workbench.js';
+import type { BotPicture as BotPictureDetails } from '@orchardworks/agent-remote-protocol';
 import { BotPicture } from '../../kernel/BotPicture.js';
 import { ListRow } from '../../ui/ListRow.js';
 import { SettingsSection } from '../../ui/SettingsRow.js';
@@ -19,15 +20,15 @@ const MOODS: Readonly<Record<string, AvatarMood>> = { needs_input: 'needs_you', 
  * and under Sessions a row per piece of work, grouped by need with each group's count; the Answers and Ended groups are folded
  * disclosures. A row pushes its conversation full screen and the system Back returns here; nothing here is a tile swiped through.
  */
-export function WorkbenchOverview({ name, model, chief, staff, section, ledger, onSection, onOpenTile, onOpenAnswer, onOpenWorkbench, onOpenChat }: {
-  name: string; model: WorkbenchModel; chief?: BotChip; staff: readonly BotChip[]; section: WorkbenchSection; ledger: ReactNode;
+export function WorkbenchOverview({ name, model, chief, staff, pictureOf, section, ledger, onSection, onOpenTile, onOpenAnswer, onOpenWorkbench, onOpenChat }: {
+  name: string; model: WorkbenchModel; chief?: BotChip; staff: readonly BotChip[]; /** A standing bot's stored picture, as Chats draws it. */ pictureOf?(botId: string): BotPictureDetails | undefined; section: WorkbenchSection; ledger: ReactNode;
   onSection(next: WorkbenchSection): void; onOpenTile(id: string): void; onOpenAnswer(id: string): void; onOpenWorkbench(botId: string): void; onOpenChat(): void;
 }) {
   const t = useTranslate();
   const live = (state: 'needs_input' | 'working' | 'idle') => model.derived.filter(tile => !tile.ended && (state === 'working' ? tile.state === 'working' || tile.state === 'queued' : tile.state === state));
   // The bot's own conversation is named by the bot, with its session's title beneath; any other row is named by its session.
   const row = (tile: WorkbenchTile) => <li key={tile.id}><ListRow data-tile={tile.id} data-state={tile.state} chevron title={tile.id === model.main?.id ? name : tile.title}
-    leading={<BotPicture id={tile.taskId ?? tile.id} size={32} mood={MOODS[tile.state ?? ''] ?? 'idle'} />}
+    leading={<BotPicture id={tile.taskId ?? tile.id} picture={tile.id === model.main?.id && model.botId ? pictureOf?.(model.botId) : undefined} size={32} mood={MOODS[tile.state ?? ''] ?? 'idle'} />}
     subtitle={[tile.id === model.main?.id ? tile.title : '', tile.mark ? t('windows.workbench.mine') : '', tile.currentStep ?? tile.lastWork ?? (tile.state ? tileStateWords(tile, t) : '')].filter(Boolean).join(' · ') || undefined}
     onClick={() => onOpenTile(tile.id)} /></li>;
   const group = (title: string, tiles: readonly WorkbenchTile[], counted = true) => tiles.length
@@ -50,7 +51,7 @@ export function WorkbenchOverview({ name, model, chief, staff, section, ledger, 
       {model.ended.length ? <Disclosure summary={t('windows.workbench.groupCount', { title: t('details.subSessionsEnded'), count: model.ended.length })} className="lab-workbench-fold">
         <ul className="lab-workbench-rows">{model.ended.map(row)}</ul></Disclosure> : null}
       {botRows.length ? <SettingsSection title={t('windows.workbench.staff')}><ul className="lab-workbench-rows">{botRows.map(bot => <li key={bot.botId}>
-        <ListRow chevron title={bot === chief ? t('windows.workbench.chief', { name: bot.name }) : bot.name} leading={<BotPicture id={bot.botId} size={32} />} onClick={() => onOpenWorkbench(bot.botId)} /></li>)}</ul></SettingsSection> : null}
+        <ListRow chevron title={bot === chief ? t('windows.workbench.chief', { name: bot.name }) : bot.name} leading={<BotPicture id={bot.botId} picture={pictureOf?.(bot.botId)} size={32} />} onClick={() => onOpenWorkbench(bot.botId)} /></li>)}</ul></SettingsSection> : null}
     </>}
   </div>;
 }

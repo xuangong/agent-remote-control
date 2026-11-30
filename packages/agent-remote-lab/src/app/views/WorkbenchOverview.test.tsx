@@ -35,6 +35,17 @@ it('names the main conversation by the bot, with its session title beneath', asy
   expect(row.querySelector('.ui-list-row-subtitle')!.textContent).toContain('Plan the 2.0 release');
 });
 
+it('draws the bot own row with its stored picture, as Chats does', async () => {
+  const picture = { shape: 'triangle', color: '#ff8a3d', gaze: 1 } as const;
+  const pictureOf = (botId: string) => botId === 'b1' ? picture : botId === 's' ? { shape: 'circle', color: '#3d8bff', gaze: 2 } as const : undefined;
+  const plain = await render(<WorkbenchOverview {...props()} />);
+  const generated = plain.querySelector('[data-tile="main"] .orchard-avatar')!.outerHTML;
+  const container = await render(<WorkbenchOverview {...props()} pictureOf={pictureOf} />);
+  expect(container.querySelector('[data-tile="main"] .orchard-avatar')!.outerHTML).not.toBe(generated);
+  expect(container.querySelector('[data-tile="main"] .orchard-avatar')!.outerHTML).toContain('#ff8a3d');
+  expect(container.querySelector('.lab-workbench-rows [data-tile="sub:s2"] .orchard-avatar')!.outerHTML).not.toContain('#ff8a3d');
+});
+
 it('heads each group with its count, except the main conversation', async () => {
   const container = await render(<WorkbenchOverview {...props()} />);
   const heads = [...container.querySelectorAll('h3')].map(head => head.textContent);

@@ -27,7 +27,7 @@ export function WorkbenchPhone({ workbench, panes, openStored }: { workbench: Re
   const shown = panes.filter(pane => pane.id === screen).map(pane => ({ ...pane, collapsed: false, selected: true }));
   const pushed = shown.length > 0;
   return <div className="lab-workbench-phone" data-pushed={pushed || undefined} data-workbench-screen={pushed ? screen : 'home'}>
-    {!pushed ? <WorkbenchOverview name={name} model={model} {...(directory?.chief?.(botId).current ? { chief: directory.chief(botId).current! } : {})} staff={directory?.staff?.(botId) ?? []}
+    {!pushed ? <WorkbenchOverview name={name} model={model} {...(directory?.chief?.(botId).current ? { chief: directory.chief(botId).current! } : {})} staff={directory?.staff?.(botId) ?? []} pictureOf={id => actions.bots.find(bot => bot.botId === id)?.picture}
       section={section} onSection={setSection}
       ledger={<WorkbenchLedger botId={botId} heading={false} canOpenOwner={id => !!target(id)}
         onOpenOwner={id => { const found = target(id); if (found?.kind === 'tile') openTile(found.id); else if (found) void actions.openWorkbench(found.botId); }} />}

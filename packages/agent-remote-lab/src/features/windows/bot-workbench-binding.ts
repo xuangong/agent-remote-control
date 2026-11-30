@@ -1,4 +1,4 @@
-import { createWindowView, type WindowGroup, type WindowLayout, type WindowSessionBinding, type WindowView, type WorkspaceWindow } from '@orchardworks/agent-remote-protocol';
+import { createWindowView, type BotPicture, type WindowGroup, type WindowLayout, type WindowSessionBinding, type WindowView, type WorkspaceWindow } from '@orchardworks/agent-remote-protocol';
 import { WORKBENCH_FEATURE, workbenchBotId, workbenchMainView, type WorkbenchTile } from './bot-workbench.js';
 
 /**
@@ -53,12 +53,12 @@ export function resolveWorkbench(groups: readonly WindowGroup[], botId: string, 
 }
 
 /** A standing bot as a workbench needs it: its record id, where its conversation is, and the session it started in. */
-export interface StandingBot { readonly botId: string; readonly groupId: string; readonly viewId: string; readonly binding: WindowSessionBinding; readonly chief?: string }
+export interface StandingBot { readonly botId: string; readonly groupId: string; readonly viewId: string; readonly binding: WindowSessionBinding; readonly chief?: string; readonly picture?: BotPicture }
 
 /** Every standing bot of the groups with bot details, in catalog order; a bot hidden in Bot mode is still a bot. */
 export function standingBots(groups: readonly WindowGroup[]): StandingBot[] {
   return groups.flatMap(group => group.window.views.flatMap(view => {
     const details = group.bots?.members[view.id];
-    return details?.botId && view.binding ? [{ botId: details.botId, groupId: group.window.id, viewId: view.id, binding: view.binding, ...(details.chief ? { chief: details.chief } : {}) }] : [];
+    return details?.botId && view.binding ? [{ botId: details.botId, groupId: group.window.id, viewId: view.id, binding: view.binding, ...(details.chief ? { chief: details.chief } : {}), ...(details.picture ? { picture: details.picture } : {}) }] : [];
   }));
 }

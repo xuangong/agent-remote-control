@@ -163,7 +163,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ nativeT
           </div>}
         </div>
       </div>
-      {/* A row of its own between the timeline and the composer, so the pill never covers a message; it says how many arrived while the reader was away. */}
+      {/* A pill 8 px above the composer; it says how many entries arrived while the reader was away. */}
       {scroll.showLatest ? <div className="lab-latest-row"><Button className="lab-back-to-latest" variant="secondary" size="small" onClick={scroll.scrollToLatest}>
         {t('composer.view.latest')} <span aria-hidden="true">↓</span>{arrived > 0 ? <span className="lab-latest-count" aria-label={t('composer.view.latestNew', { count: arrived })}>{arrived}</span> : null}</Button></div> : null}
       {messageMenu.menu}

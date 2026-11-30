@@ -19,7 +19,8 @@ async function chats(page: Page) {
   /** The row at the top of the conversation and its distance from the top: the place the reader sees. */
   const place = () => scroller.evaluate(node => {
     const top = node.getBoundingClientRect().top;
-    const row = [...node.querySelectorAll<HTMLElement>('[data-entry-key]')].find(item => item.getBoundingClientRect().bottom > top + 1);
+    const rendered = (item: HTMLElement) => typeof item.checkVisibility !== 'function' || item.checkVisibility({ contentVisibilityAuto: true });
+    const row = [...node.querySelectorAll<HTMLElement>('[data-entry-key]')].find(item => rendered(item) && item.getBoundingClientRect().bottom > top + 1);
     return { key: row?.dataset.entryKey, offset: Math.round((row?.getBoundingClientRect().top ?? 0) - top), latest: Math.abs(node.scrollTop) < 2 };
   });
   /**

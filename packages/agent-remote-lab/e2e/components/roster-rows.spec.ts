@@ -23,7 +23,7 @@ for (const width of widths) {
       const name = row.querySelector<HTMLElement>('.lab-bot-name')!, tags = row.querySelector<HTMLElement>('.lab-bot-tags'), time = row.querySelector<HTMLElement>('.lab-bot-time');
       const rect = (node: Element | null) => node?.getBoundingClientRect();
       return { name: name.textContent, cut: name.scrollWidth > name.clientWidth, height: Math.round(row.getBoundingClientRect().height),
-        tagsBelowName: tags ? rect(tags)!.top >= rect(name)!.bottom - 2 : true, timeAfterName: time ? rect(time)!.left >= rect(name)!.right - 1 : true,
+        tagsBelowName: tags ? rect(tags)!.top >= rect(name)!.bottom - 2 : true, timeAfterName: time && time.getClientRects().length ? rect(time)!.left >= rect(name)!.right - 1 : true,
         withinRow: name.getBoundingClientRect().right <= row.getBoundingClientRect().right };
     }));
     expect(measured.length).toBeGreaterThanOrEqual(6);

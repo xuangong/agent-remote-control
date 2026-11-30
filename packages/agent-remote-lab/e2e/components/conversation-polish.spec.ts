@@ -122,18 +122,20 @@ test('opens the team page in a bounded panel on a desktop and a sheet on a phone
   await expect(body).toHaveCount(0);
 });
 
-test('shows Back to latest as a row between the timeline and the composer, over no message', async ({ page }) => {
+test('shows Back to latest as a centred pill just above the composer, and moves no line when it appears', async ({ page }) => {
   await page.goto(PAGE);
   await expect(page.getByRole('button', { name: 'Back to latest' })).toHaveCount(0);
   await scrollTo(page, 0.5);
   const button = page.getByRole('button', { name: 'Back to latest' });
   await expect(button).toBeVisible();
   const [buttonBox, scrollBox] = [await box(button), await box(scroller(page))];
-  expect(buttonBox.y).toBeGreaterThanOrEqual(scrollBox.y + scrollBox.height - 1);
+  // Inside the foot of the timeline, 8 px above the composer, which it does not touch.
+  expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(scrollBox.y + scrollBox.height + 1);
+  expect(buttonBox.y + buttonBox.height).toBeGreaterThan(scrollBox.y + scrollBox.height - 20);
   const composer = await box(page.getByTestId('prompt-input'));
   expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(composer.y + 1);
-  const centre = buttonBox.x + buttonBox.width / 2, middle = scrollBox.x + scrollBox.width / 2;
-  expect(Math.abs(centre - middle)).toBeLessThanOrEqual(2);
+  expect(Math.abs(buttonBox.x + buttonBox.width / 2 - (scrollBox.x + scrollBox.width / 2))).toBeLessThanOrEqual(2);
+  expect(Math.round(scrollBox.height)).toBe(Math.round((await box(scroller(page))).height));
   await button.click();
   await expect(button).toHaveCount(0);
 });

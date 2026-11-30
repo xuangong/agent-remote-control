@@ -49,6 +49,9 @@
 .lab-bot-name { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--orchard-text-strong); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .lab-bot-primary { flex: none; align-self: center; display: inline-flex; color: var(--orchard-text-secondary); }
 .lab-bot-marks { flex: none; display: inline-flex; align-items: center; gap: var(--orchard-space-xs); margin-inline-start: auto; padding-inline-start: var(--orchard-space-s); color: var(--orchard-text-secondary); }
+.lab-bot-member { container-type: inline-size; }
+/* In a narrow list the time gives way, so a name keeps its room. */
+@container (max-width: 220px) { .lab-bot-time { display: none; } }
 .lab-bot-time { font-size: var(--orchard-type-caption-size); font-weight: 400; font-variant-numeric: tabular-nums; }
 .lab-bot-summary { display: flex; align-items: center; gap: var(--orchard-space-s); min-width: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
 .lab-bot-tags { flex: 0 1 auto; max-width: 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

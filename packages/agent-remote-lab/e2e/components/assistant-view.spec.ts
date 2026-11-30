@@ -32,8 +32,9 @@ test.describe('desktop', () => {
       // The ground shows between the panels.
       const ground = await page.locator('.lab-bot-workspace').evaluate(node => getComputedStyle(node).backgroundColor);
       expect(ground).not.toBe(await page.locator('.lab-bot-conversation').evaluate(node => getComputedStyle(node).backgroundColor));
-      // The top bar says what the assistant is doing, the same sentence as its row.
-      await expect(page.locator('.lab-assistant-top-bar .lab-assistant-sentence')).toHaveText(await page.locator('.lab-bot-row[aria-current="true"] .lab-bot-sentence').innerText());
+      // The top bar says the assistant's state; its row says what it wants in a sentence.
+      await expect(page.locator('.lab-assistant-top-bar .lab-assistant-sentence')).toHaveText('Waiting for you');
+      await expect(page.locator('.lab-bot-row[aria-current="true"] .lab-bot-sentence')).toHaveText('Wants to ask you something');
       expect(await contrastFailures(page)).toEqual([]);
       expect(await coveringControls(page)).toEqual([]);
       await page.screenshot({ path: testInfo.outputPath(`bot-mode-${theme}.png`) });

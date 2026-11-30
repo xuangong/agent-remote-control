@@ -42,6 +42,6 @@
 .lab-workbench-rows [data-state="needs_input"] .ui-list-row-title { color: var(--orchard-text-strong); }
 .lab-workbench-fold { flex: none; }
 .lab-workbench-phone { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-.lab-workbench-back { display: flex; align-items: center; flex: none; min-height: 44px; padding: 0 var(--orchard-space-l); border: 0; border-bottom: 1px solid var(--orchard-fill-strong); background: transparent; color: var(--orchard-text-strong); font: inherit; text-align: left; cursor: pointer; }
+.lab-workbench-back.orchard-button.orchard-button { display: flex; align-items: center; justify-content: flex-start; flex: none; width: 100%; min-height: 44px; padding: 0 var(--orchard-space-l); border: 0; border-radius: 0; border-bottom: 1px solid var(--orchard-fill-strong); background: transparent; color: var(--orchard-text-strong); font: inherit; text-align: left; cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) { .lab-workbench-phone[data-pushed] { animation: lab-workbench-push var(--orchard-duration-pop, 240ms) var(--orchard-ease-standard, ease-out) both; } }
 @keyframes lab-workbench-push { from { transform: translateX(32%); opacity: 0.4; } to { transform: none; opacity: 1; } }

@@ -1,6 +1,7 @@
 // A bot workbench on a phone: its list of work, and the conversation a row pushes. The Window's tile stack is not used here.
 import { useContext, useState } from 'react';
 import { useTaskDirectory } from '@orchardworks/agent-client-web/react';
+import { Button } from '../../ui/Button.js';
 import { BotWorkbenchContext } from '../../features/windows/BotWorkbenchContext.js';
 import { ownerTarget } from '../../features/windows/bot-workbench-teams.js';
 import { SessionDockRail, type PrimarySessionGroupPane } from '../../kernel/SessionDock.js';
@@ -33,7 +34,7 @@ export function WorkbenchPhone({ workbench, panes, openStored }: { workbench: Re
       onOpenTile={openTile} onOpenAnswer={openTile}
       onOpenWorkbench={id => void actions.openWorkbench(id)} onOpenChat={() => void actions.openChat(botId)} />
     : <>
-      <button type="button" className="lab-workbench-back" onClick={workbench.back}>‹ {name}</button>
+      <Button variant="plain" className="lab-workbench-back" onClick={workbench.back}>‹ {name}</Button>
       <SessionDockRail compact primaryGroups={shown} onSelectPrimaryGroup={() => {}} />
     </>}
   </div>;

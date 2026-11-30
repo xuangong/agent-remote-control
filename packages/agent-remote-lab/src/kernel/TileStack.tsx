@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { Button } from '../ui/Button.js';
 
 /**
  * A window on a phone (I3 plan, decision 14): its tiles side by side, one per screen, swiped through with scroll snapping,
@@ -34,8 +35,8 @@ export function TileStack({ tiles, selectedId, onSelect }: {
   return <div className="lab-tile-stack">
     <div ref={track} className="lab-tile-stack-track">{tiles.map(tile => <div key={tile.id} className="lab-tile-stack-page" data-tile-id={tile.id}>{tile.node}</div>)}</div>
     {tiles.length > 1 ? <nav className="lab-tile-stack-pages" aria-label={t('tiles.pages')}>
-      {tiles.map((tile, position) => <button key={tile.id} type="button" aria-label={t('tiles.page', { position: position + 1, count: tiles.length, title: tile.title })}
-        aria-current={position === index || undefined} onClick={() => onSelect(tile.id)}><span aria-hidden="true" /></button>)}
+      {tiles.map((tile, position) => <Button key={tile.id} variant="plain" aria-label={t('tiles.page', { position: position + 1, count: tiles.length, title: tile.title })}
+        aria-current={position === index || undefined} onClick={() => onSelect(tile.id)}><span aria-hidden="true" /></Button>)}
     </nav> : null}
   </div>;
 }

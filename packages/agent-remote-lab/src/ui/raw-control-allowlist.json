@@ -173,9 +173,6 @@
     "packages/agent-remote-lab/src/app/views/SessionDocks.tsx": {
       "button": 6
     },
-    "packages/agent-remote-lab/src/app/views/WorkbenchPhone.tsx": {
-      "button": 1
-    },
     "packages/agent-remote-lab/src/conversation/AsleepNotice.tsx": {
       "button": 1
     },
@@ -244,14 +241,6 @@
     },
     "packages/agent-remote-lab/src/features/computers/AccessPage.tsx": {
       "button": 1
-    },
-    "packages/agent-remote-lab/src/features/computers/HostPairing.tsx": {
-      "button": 2,
-      "input": 1,
-      "select": 1
-    },
-    "packages/agent-remote-lab/src/features/computers/SecurityPanel.tsx": {
-      "button": 6
     },
     "packages/agent-remote-lab/src/features/diagnostics/RecordedPlaybackControls.tsx": {
       "button": 3
@@ -372,9 +361,6 @@
       "button": 2
     },
     "packages/agent-remote-lab/src/kernel/SessionScanner.tsx": {
-      "button": 1
-    },
-    "packages/agent-remote-lab/src/kernel/TileStack.tsx": {
       "button": 1
     },
     "packages/agent-remote-lab/src/kernel/Toast.tsx": {

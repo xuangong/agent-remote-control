@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorWords, type Translate } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { Button } from '../../ui/Button.js';
 import { browserSessions, revokeAllBrowserSessions, revokeBrowserSession, securityAudit, SecurityError,
   type BrowserSession, type BrowserSessions, type SecurityEvent } from '../../kernel/security-client.js';
 import { ReauthenticationNotice } from '../../conversation/ReauthenticationNotice.js';
@@ -56,13 +57,13 @@ export function SecurityPanel({ onClose, onSignedOut }: { onClose(): void; onSig
             <p>{t('settings.security.lastActive')}<time dateTime={session.lastSeenAt ? new Date(session.lastSeenAt).toISOString() : undefined}>{time(session.lastSeenAt, t)}</time></p>
             <p>{identifiedBrowser(session) ? t('settings.security.browser') : t('settings.security.signInRecord')} {session.id.replace(/^browser:/, '').slice(0, 8)}{session.sessionCount && session.sessionCount > 1 ? ` · ${t('settings.security.signIns', { count: session.sessionCount })}` : ''}</p>
             {session.activity?.length ? <details><summary>{t('settings.security.activity7')}</summary><ul>{session.activity.map(at => <li key={at}><time dateTime={new Date(at).toISOString()}>{time(at, t)}</time></li>)}</ul><p>{t('settings.security.perUtcDay')}</p></details> : null}</div>
-          <button type="button" disabled={busy} aria-label={session.current ? undefined : t('settings.security.signOutNamed', { label: session.label })} onClick={() => setConfirmation(session)}>{session.current ? t('settings.security.signOutThis') : identifiedBrowser(session) ? t('settings.security.signOutBrowser') : t('settings.security.signOutLogin')}</button>
+          <Button size="small" variant="destructive" disabled={busy} aria-label={session.current ? undefined : t('settings.security.signOutNamed', { label: session.label })} onClick={() => setConfirmation(session)}>{session.current ? t('settings.security.signOutThis') : identifiedBrowser(session) ? t('settings.security.signOutBrowser') : t('settings.security.signOutLogin')}</Button>
         </li>;
   return <main className="gateway-security" aria-labelledby="security-title" onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.stopPropagation(); onClose(); } }}>
     <div className="gateway-security-content">
-      <header className="gateway-security-header"><button type="button" disabled={busy} onClick={onClose}>{t('settings.security.back')}</button><h1 id="security-title" ref={heading} tabIndex={-1}>{t('settings.security.title')}</h1></header>
+      <header className="gateway-security-header"><Button size="small" disabled={busy} onClick={onClose}>{t('settings.security.back')}</Button><h1 id="security-title" ref={heading} tabIndex={-1}>{t('settings.security.title')}</h1></header>
       <section aria-labelledby="browser-sessions-title">
-        <div className="gateway-security-heading"><h2 id="browser-sessions-title">{t('settings.security.browsersTitle')}</h2><button type="button" disabled={busy} onClick={() => setAttempt(value => value + 1)}>{t('common.refresh')}</button></div>
+        <div className="gateway-security-heading"><h2 id="browser-sessions-title">{t('settings.security.browsersTitle')}</h2><Button size="small" disabled={busy} onClick={() => setAttempt(value => value + 1)}>{t('common.refresh')}</Button></div>
         <p>{t('settings.security.browsersNote')}</p>
         {failure ? <p role="alert">{failure}</p> : null}
         {notice ? <p role="status">{notice}</p> : null}
@@ -75,11 +76,11 @@ export function SecurityPanel({ onClose, onSignedOut }: { onClose(): void; onSig
           <ul className="gateway-security-list">{sessions.sessions.filter(session => !identifiedBrowser(session)).map(renderSession)}</ul>
         </details> : null}
         <p>{t('settings.security.revokeNote')}</p>
-        {sessions?.sessions.length ? <button type="button" disabled={busy} onClick={() => setConfirmation('all')}>{t('settings.security.signOutAll')}</button> : null}
+        {sessions?.sessions.length ? <Button variant="destructive" disabled={busy} onClick={() => setConfirmation('all')}>{t('settings.security.signOutAll')}</Button> : null}
         {confirmation ? <div className="gateway-security-confirmation" role="group" aria-label={t('settings.security.confirmLabel')}>
           <p>{confirmation === 'all' ? t('settings.security.confirmAll') : t('settings.security.confirmOne', { label: confirmation.label, kind: confirmation.current ? t('settings.security.kindCurrent') : identifiedBrowser(confirmation) ? '' : t('settings.security.kindEarlier') })}</p>
-          <button type="button" disabled={busy} onClick={() => void revoke()}>{busy ? t('settings.security.signingOut') : t('settings.security.confirmSignOut')}</button>
-          <button type="button" disabled={busy} onClick={() => setConfirmation(undefined)}>{t('common.cancel')}</button>
+          <Button variant="destructive" disabled={busy} onClick={() => void revoke()}>{busy ? t('settings.security.signingOut') : t('settings.security.confirmSignOut')}</Button>
+          <Button variant="plain" disabled={busy} onClick={() => setConfirmation(undefined)}>{t('common.cancel')}</Button>
         </div> : null}
       </section>
       <section aria-labelledby="sensitive-actions-title"><h2 id="sensitive-actions-title">{t('settings.security.sensitive')}</h2>

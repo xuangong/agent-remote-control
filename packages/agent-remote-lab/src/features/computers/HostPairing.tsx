@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '../../ui/Button.js';
 import { errorWords } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { Select, TextInput } from '@orchardworks/agent-client-web/primitives';
 
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
 
@@ -74,7 +75,7 @@ export function HostPairing({ selectedHostId, selectionLocked, onSelect, hosts, 
 
   const hostFilter = <>
     <label htmlFor="host-environment-filter">{t('hosts.picker.filterLabel')}</label>
-    <input id="host-environment-filter" type="search" value={filter} disabled={selectionLocked}
+    <TextInput id="host-environment-filter" type="search" value={filter} disabled={selectionLocked}
       placeholder={t('hosts.picker.filterPlaceholder')} autoComplete="off" spellCheck={false}
       onChange={event => setFilter(event.target.value)} />
     {filter.trim() ? <small role="status">{matchingHosts.length ? t('hosts.picker.matching', { count: matchingHosts.length }) : t('hosts.picker.noMatch')}</small> : null}
@@ -82,17 +83,17 @@ export function HostPairing({ selectedHostId, selectionLocked, onSelect, hosts, 
   const environment = selectedHost ? <HostEnvironmentDetails host={selectedHost} /> : null;
 
   return <section className={`lab-host-pairing${compact ? ' lab-host-pairing-compact' : ''}`} aria-label={t('hosts.picker.label')}>
-    <div className="lab-directory-heading"><h2>{t('hosts.picker.title')}</h2><button type="button" onClick={onRetryHosts}>{t('hosts.picker.retry')}</button></div>
+    <div className="lab-directory-heading"><h2>{t('hosts.picker.title')}</h2><Button size="small" variant="plain" onClick={onRetryHosts}>{t('hosts.picker.retry')}</Button></div>
     {!compact ? hostFilter : null}
     <label className={compact ? 'agent-visually-hidden' : undefined} htmlFor="remote-host">{t('hosts.picker.connected')}</label>
-    <select id="remote-host" title={selectedHost ? hostDisplayLabel(selectedHost, t) : undefined} value={selectedHostId} disabled={selectionLocked} onChange={(event) => { const host = hosts.find((item) => item.id === event.target.value); if (host) onSelect(host); }}>
+    <Select id="remote-host" title={selectedHost ? hostDisplayLabel(selectedHost, t) : undefined} value={selectedHostId} disabled={selectionLocked} onChange={(event) => { const host = hosts.find((item) => item.id === event.target.value); if (host) onSelect(host); }}>
       {hosts.length > 0 && !selectedHost ? <option value={selectedHostId}>{t('hosts.picker.select')}</option> : null}
       {selectedHost && !matchingHosts.includes(selectedHost) ? <option value={selectedHost.id} disabled>{t('hosts.picker.filteredOut', { name: selectedHost.name })}</option> : null}
       {hosts.length ? matchingHosts.map((host) => <option key={host.id} value={host.id}>{hostDisplayLabel(host, t)}</option>) : <option value={selectedHostId}>{t('hosts.picker.none')}</option>}
-    </select>
+    </Select>
     {compact ? <details className="lab-host-disclosure"><summary>{t('hosts.picker.disclosure')}{filter.trim() ? <span>{t('hosts.picker.filtered')}</span> : null}</summary><div>{hostFilter}{environment}</div></details> : environment}
     {quota ? <p className="lab-control-note" role="status">{t('hosts.picker.quota', { used: quota.used, limit: quota.limit })}{quotaExhausted ? ` ${t('hosts.picker.quotaReached')}` : ''}</p> : null}
-    {onNewSession ? <button type="button" disabled={quotaExhausted} onClick={onNewSession}>{t('hosts.picker.newSession')}</button> : null}
+    {onNewSession ? <Button disabled={quotaExhausted} onClick={onNewSession}>{t('hosts.picker.newSession')}</Button> : null}
     {hostError ? <p className="lab-control-note" role="alert">{hostError}</p> : null}
   </section>;
 }

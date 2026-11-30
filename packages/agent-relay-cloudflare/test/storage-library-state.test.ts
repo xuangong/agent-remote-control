@@ -64,3 +64,16 @@ test('keeps a library near its largest size (fifty skills, a megabyte) across a 
   await store.commit(state);
   expect(new SqliteRelayStore(storage, auth).initial.tenants[0]!.broker.library).toEqual(library);
 });
+
+test('loads a library and a bot record from before Style and Personality, and keeps both fields across a reload', async () => {
+  const { storage } = storePreviousState({ library: { about: [], skills: [] } });
+  const store = new SqliteRelayStore(storage, auth);
+  expect(store.initial.tenants[0]!.broker.library).toEqual({ about: [], skills: [] });
+  const state = structuredClone(store.initial) as any;
+  state.tenants[0].broker.library = { style: 'Answer briefly, in Chinese.', about: [], skills: [] };
+  state.bots[0].personality = 'A dry, precise reviewer.';
+  await store.commit(state);
+  const reloaded = new SqliteRelayStore(storage, auth).initial as any;
+  expect(reloaded.tenants[0].broker.library.style).toBe('Answer briefly, in Chinese.');
+  expect(reloaded.bots[0].personality).toBe('A dry, precise reviewer.');
+});

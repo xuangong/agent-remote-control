@@ -324,7 +324,7 @@ export class TeamRuntime implements SessionRole {
     // A bot's answer session: its bot's mission and memory, and its tools, which the Relay narrows to reading, the board and the memory.
     if (seat.ask) {
       const bots = this.access.botTools?.(actual);
-      const instructions = `${botInstructions(seat.ask.mission, seat.ask.memory)}\n\nThis session is an answer session of this bot, not its main session: the person asks you questions from their other conversations, and you answer in your final text. Your main session keeps coordinating. ${locationInstructions(seat)}`;
+      const instructions = `${botInstructions(seat.ask.mission, seat.ask.memory, seat.ask, seat.ask.style ? { style: seat.ask.style } : {})}\n\nThis session is an answer session of this bot, not its main session: the person asks you questions from their other conversations, and you answer in your final text. Your main session keeps coordinating. ${locationInstructions(seat)}`;
       const access = member.access ? { access: member.access } : {};
       return this.access.toolNamespaces?.(member.providerId) ? { instructions, ...access, ...(bots ? { toolNamespaces: [bots] } : {}) } : { instructions, ...access, ...(bots ? { tools: bots.tools } : {}) };
     }

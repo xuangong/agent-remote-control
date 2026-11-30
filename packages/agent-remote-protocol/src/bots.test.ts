@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Value } from '@sinclair/typebox/value';
-import { isFramedInput, taskBriefText, taskResultText, personWroteText, roomTurnText, assistantMessageText, attachmentLines, Board, BoardItem, BOT_MISSION_LIMIT, BOT_INSTRUCTIONS_VERSION, itemChangedText, itemTagText, quoteFrames, routineText, BotAttachment, BotMessageResult, BotRecord, BotFact, BotMemory, BOT_MEMORY_FACTS, botInstructions, chiefChangedText, isChainAction, isBoardWriteResult, standingInstructionsText, isTeamHostCall, isTeam, isTeamSeat, isTeamAskRequest, askText, workLogText, workLogLine, WORK_LOG_ENTRY_LIMIT, WORK_LOG_FRAME_ENTRIES, parseTaskInputs, botIdentity, botPlacement, WindowBotDetails, Page, PAGE_CONTENTS_LIMIT, PAGES_PER_BOT, TeamInbox } from './index.js';
+import { isFramedInput, taskBriefText, taskResultText, personWroteText, roomTurnText, assistantMessageText, attachmentLines, Board, BoardItem, BOT_MISSION_LIMIT, BOT_INSTRUCTIONS_VERSION, itemChangedText, itemTagText, quoteFrames, routineText, BotAttachment, BotMessageResult, BotRecord, BotFact, BotMemory, BOT_MEMORY_FACTS, botInstructions, chiefChangedText, isChainAction, isBoardWriteResult, standingInstructionsText, isTeamHostCall, isTeam, isTeamSeat, isTeamAskRequest, askText, workLogText, workLogLine, WORK_LOG_ENTRY_LIMIT, WORK_LOG_FRAME_ENTRIES, parseTaskInputs, botIdentity, botPlacement, WindowBotDetails, Page, PAGE_CONTENTS_LIMIT, PAGES_PER_BOT, TeamInbox, STYLE_LIMIT, PERSONALITY_LIMIT, accountContext, coreInstructions } from './index.js';
+const styleFixture = JSON.parse(readFileSync(new URL('./fixtures/style.v1.json', import.meta.url), 'utf8'));
 
 const id = 'b_' + 'a'.repeat(32);
 
@@ -299,5 +300,42 @@ describe('inputs the system frames, which never name a session', () => {
     ];
     for (const text of framed) expect(isFramedInput(text), text.slice(0, 40)).toBe(true);
     for (const text of ['Fix the failing build', '[x] ship it', 'Message from my sister', '  [draft] notes']) expect(isFramedInput(text), text).toBe(false);
+  });
+});
+
+describe('Style and Personality in the standing instructions', () => {
+  const { account, bot, order, headings } = styleFixture;
+  const text = botInstructions(bot.mission, [{ id: 'f00000001', text: 'Uses pnpm.' }], bot, accountContext(account.share, 'codex'));
+  it('composes Style, Personality, base, primary role, About, mission, memory in that order', () => {
+    const at = order.map((part: string) => text.indexOf(part));
+    expect(at.every((index: number) => index >= 0)).toBe(true);
+    expect([...at].sort((a: number, b: number) => a - b)).toEqual(at);
+    expect(text.indexOf('Uses pnpm.')).toBeGreaterThan(at.at(-1));
+    for (const heading of headings) expect(text).toContain(heading);
+  });
+  it('omits each section when empty, so a bot with neither is told today\'s text byte for byte', () => {
+    const plain = botInstructions('Mission.', undefined, {}, {});
+    expect(botInstructions('Mission.', undefined, { personality: undefined }, { style: undefined })).toBe(plain);
+    expect(plain.startsWith('You are an assistant of Agent Remote Control.')).toBe(true);
+    expect(botInstructions('Mission.', undefined, { personality: 'Dry.' }, {}).startsWith('Your personality')).toBe(true);
+    expect(botInstructions('Mission.', undefined, {}, { style: 'Brief.' }).startsWith('How you speak')).toBe(true);
+    expect(botInstructions('Mission.', undefined, { personality: 'Dry.' }, { style: 'Brief.' })).toMatch(/Brief\.\n\nYour personality[^]*Dry\.\n\nYou are an assistant/);
+  });
+  it('is part of the core text, so a change of either is a core change and the lists are not', () => {
+    const base = coreInstructions('Mission.', {});
+    expect(coreInstructions('Mission.', {}, 'Brief.')).not.toBe(base);
+    expect(coreInstructions('Mission.', { personality: 'Dry.' })).not.toBe(base);
+    expect(coreInstructions('Mission.', {}, undefined)).toBe(base);
+    expect(standingInstructionsText('Mission.', undefined, {}, accountContext({ about: [], skills: [] }, 'codex'))).toBe(standingInstructionsText('Mission.'));
+  });
+  it('limits Style to 600 characters and Personality to 200 on one line', () => {
+    expect([STYLE_LIMIT, PERSONALITY_LIMIT]).toEqual([600, 200]);
+    const record = { botId: id, chief: { kind: 'person' }, createdAt: 1, updatedAt: 1 };
+    expect(Value.Check(BotRecord, { ...record, personality: 'a'.repeat(200) })).toBe(true);
+    expect(Value.Check(BotRecord, { ...record, personality: 'a'.repeat(201) })).toBe(false);
+    expect(Value.Check(BotRecord, { ...record, personality: 'two\nlines' })).toBe(false);
+    expect(Value.Check(WindowBotDetails, { botId: id, personality: 'Dry.' })).toBe(true);
+    expect(botIdentity({ name: 'Chief', personality: 'Dry.' })).toEqual({ name: 'Chief', personality: 'Dry.' });
+    expect(botPlacement({ botId: id, personality: 'Dry.' } as never)).toEqual({ botId: id });
   });
 });

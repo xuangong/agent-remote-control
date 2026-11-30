@@ -61,3 +61,16 @@ describe('what the account adds to a bot\'s instructions', () => {
     expect(standingInstructionsText('Review.')).toContain('v19]');
   });
 });
+
+describe('the account Style', () => {
+  it('is an optional text of 1 to 600 characters in the library, changed by the person\'s style_set action alone', () => {
+    expect(isAccountLibrary({ about: [], skills: [] })).toBe(true);
+    expect(isAccountLibrary({ style: 'Brief.', about: [], skills: [] })).toBe(true);
+    expect(isAccountLibrary({ style: 'a'.repeat(601), about: [], skills: [] })).toBe(false);
+    expect(isAccountLibrary({ style: '', about: [], skills: [] })).toBe(false);
+    expect(isChainAction({ action: 'style_set', style: 'Brief.' })).toBe(true);
+    expect(isChainAction({ action: 'style_set' })).toBe(true);
+    expect(isChainAction({ action: 'style_set', style: 'a'.repeat(601) })).toBe(false);
+    expect(isTeamHostCall({ action: 'style_set', owner: { providerId: 'codex', nativeSessionId: 's' }, style: 'x' })).toBe(false);
+  });
+});

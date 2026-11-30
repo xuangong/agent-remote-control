@@ -78,7 +78,7 @@ const mediaTypeOf = (name: string) => mediaTypes[name.split('.').pop()?.toLowerC
 function readShare(value: unknown): AccountShare | undefined {
   const share = value as Partial<AccountShare> | undefined;
   if (!share || !Array.isArray(share.about) || !Array.isArray(share.skills)) return undefined;
-  return { about: share.about.filter((fact): fact is { id: string; text: string } => typeof fact?.id === 'string' && typeof fact.text === 'string'),
+  return { ...(typeof share.style === 'string' && share.style ? { style: share.style } : {}), about: share.about.filter((fact): fact is { id: string; text: string } => typeof fact?.id === 'string' && typeof fact.text === 'string'),
     ...(typeof share.timeZone === 'string' ? { timeZone: share.timeZone } : {}),
     skills: share.skills.filter((skill): skill is AccountShare['skills'][number] => typeof skill?.name === 'string' && typeof skill.description === 'string' && Number.isInteger(skill.version)) };
 }
@@ -87,7 +87,7 @@ const cutFinal = (text: string) => text.length > TASK_SUMMARY_LIMIT ? `${text.sl
 /** Every bot's tools, and which of this Host's sessions are bots, with their missions (bots design 5.1). */
 export class BotTools {
   /** The bots' main sessions on this Host, with their missions and memories. */
-  private bots = new Map<string, { mission: string; memory: BotFact[]; primary: boolean }>();
+  private bots = new Map<string, { mission: string; personality?: string; memory: BotFact[]; primary: boolean }>();
   /** What the account shares with its bots, as the Relay last said. */
   private share?: AccountShare;
   private placed?: string;
@@ -192,11 +192,11 @@ export class BotTools {
   private async read(controllerId: string): Promise<void> {
     const value = await this.ports.request({ action: 'bot_enablement' }) as { bots?: unknown; library?: unknown };
     if (!value || !Array.isArray(value.bots)) throw new Error('Invalid bot enablement.');
-    const bots = new Map<string, { mission: string; memory: BotFact[]; primary: boolean }>();
-    for (const entry of value.bots as Array<{ providerId?: unknown; nativeSessionId?: unknown; mission?: unknown; memory?: unknown; primary?: unknown }>) {
+    const bots = new Map<string, { mission: string; personality?: string; memory: BotFact[]; primary: boolean }>();
+    for (const entry of value.bots as Array<{ providerId?: unknown; nativeSessionId?: unknown; mission?: unknown; personality?: unknown; memory?: unknown; primary?: unknown }>) {
       if (typeof entry?.providerId === 'string' && typeof entry.nativeSessionId === 'string')
         bots.set(nativeSessionRefKey({ controllerId, providerId: entry.providerId, nativeSessionId: entry.nativeSessionId }),
-          { mission: typeof entry.mission === 'string' ? entry.mission : '', memory: Array.isArray(entry.memory) ? entry.memory.filter((fact): fact is BotFact => typeof fact?.id === 'string' && typeof fact.text === 'string') : [], primary: entry.primary === true });
+          { mission: typeof entry.mission === 'string' ? entry.mission : '', ...(typeof entry.personality === 'string' ? { personality: entry.personality } : {}), memory: Array.isArray(entry.memory) ? entry.memory.filter((fact): fact is BotFact => typeof fact?.id === 'string' && typeof fact.text === 'string') : [], primary: entry.primary === true });
     }
     const share = readShare(value.library), shared = JSON.stringify(share ?? null) !== JSON.stringify(this.share ?? null);
     const changed = shared || bots.size !== this.bots.size || [...bots].some(([key, bot]) => JSON.stringify(this.bots.get(key)) !== JSON.stringify(bot));
@@ -339,7 +339,7 @@ export class BotTools {
           // Whether the bot can answer now comes first: a bot never waits on one that cannot.
           return page && typeof page === 'object' && peer.status ? { ...peer, ...page } : page;
         }),
-      tool('update_mission', 'Record a lasting change to how you work in your own mission, when the person or your chief told you something meant to last. Write the whole mission as it now stands.',
+      tool('update_mission', 'Record a lasting change to how you work in your own mission, when the person or your chief told you something meant to last. Write the whole mission as it now stands. Tone, language and manner are the person\'s Style, not part of the mission.',
         object({ mission: { type: 'string', minLength: 1, maxLength: 4000 } }, ['mission']), args => taskRequest({ action: 'update_mission', owner: caller(), mission: args.mission })),
       tool('remember', 'Keep a lasting fact in your memory: something you learned that every session of yours should start with (a preference of the person, how a project does things, a decision). Your memory is separate from your mission: the mission is what you are for, the memory is what you learned. At most 50 facts of 300 characters each, one fact per call, short and standing alone. replace: the id or exact text of the fact the new one takes the place of, to correct or update it. The same text twice is one fact. Only you and the person write your memory; it is yours alone, and the person sees and edits it.',
         object({ text: { type: 'string', minLength: 1, maxLength: BOT_FACT_LIMIT }, replace: { type: 'string', minLength: 1, maxLength: 300 } }, ['text']),

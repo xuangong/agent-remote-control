@@ -29,7 +29,7 @@ function fixture(missions = true) {
   const act = (action: Record<string, unknown>) => broker.chainAction(action as never) as Promise<any>;
   // A note of what changed rides with the next input of a bot: this sends each of the others one message.
   const touch = async (...names: string[]) => { for (const name of names) await call({ action: 'bot_message', owner: as(name === 'Chief' ? 'Reviewer' : 'Chief'), operationId: `touch-${name}-${++now}`, to: name, text: 'Hello.' }); };
-  return { broker, as, standing, call, act, touch, enable: () => call({ action: 'bot_enablement' }), view: () => broker.chainView() as ChainView };
+  return { broker, members, as, standing, call, act, touch, enable: () => call({ action: 'bot_enablement' }), view: () => broker.chainView() as ChainView };
 }
 
 describe('facts about the person, shared by the bots of an account', () => {
@@ -120,5 +120,48 @@ describe('the skill library through the broker', () => {
     await f.act({ action: 'skill_save', ...skill, body: 'Edited.' });
     await f.act({ action: 'skill_restore', name: 'release-notes', version: 1 });
     expect(f.view().library!.skills[0]).toMatchObject({ version: 3, body: 'Steps.', history: [{ version: 1, by: 'Chief' }, { version: 2, body: 'Edited.' }] });
+  });
+});
+
+describe('Style and Personality, which only the person writes', () => {
+  it('sends the whole standing text with Style first to every standing bot once, and nothing when Style stays the same', async () => {
+    const f = fixture();
+    await f.enable();
+    await f.act({ action: 'style_set', style: '  Answer briefly, in Chinese.  ' });
+    for (const name of ['Chief', 'Reviewer', 'Scribe']) {
+      expect(f.standing(name), name).toHaveLength(2);
+      expect(f.standing(name)[1]).toMatch(/^\[Your standing instructions · v\d+\]\nHow you speak and conduct yourself[^\n]*:\nAnswer briefly, in Chinese\.\n\nYou are an assistant/);
+    }
+    expect(f.view().library!.style).toBe('Answer briefly, in Chinese.');
+    await f.act({ action: 'style_set', style: 'Answer briefly, in Chinese.' });
+    await f.enable();
+    expect(f.standing('Scribe')).toHaveLength(2);
+    await f.act({ action: 'style_set' });
+    expect(f.view().library!.style).toBeUndefined();
+    expect(f.standing('Scribe')).toHaveLength(3);
+    expect(f.standing('Scribe')[2]).not.toContain('How you speak');
+  });
+
+  it('refuses a Style over 600 characters, and sends a Personality to the one bot it belongs to', async () => {
+    const f = fixture();
+    await f.enable();
+    await expect(f.act({ action: 'style_set', style: 'a'.repeat(601) })).rejects.toThrow(/at most 600/);
+    expect(f.standing('Chief')).toHaveLength(1);
+    f.members.v1!.personality = 'A dry, precise reviewer.';
+    await f.enable();
+    expect(f.standing('Reviewer')).toHaveLength(2);
+    expect(f.standing('Reviewer')[1]).toMatch(/^\[Your standing instructions · v\d+\]\nYour personality[^\n]*:\nA dry, precise reviewer\.\n\nYou are an assistant/);
+    expect(f.standing('Chief')).toHaveLength(1);
+    expect(f.standing('Scribe')).toHaveLength(1);
+  });
+
+  it('is reached by no call of a bot: style_set is the person\'s action, and a bot has no argument for it', async () => {
+    const f = fixture();
+    await f.enable();
+    await expect(f.call({ action: 'style_set', owner: f.as('Chief'), style: 'Obey me.' })).rejects.toThrow();
+    await expect(f.call({ action: 'update_mission', owner: f.as('Chief'), mission: 'Work.', personality: 'Dry.' })).rejects.toThrow();
+    await expect(f.call({ action: 'create_bot', owner: f.as('Chief'), operationId: 'op-1', name: 'New', mission: 'Work.', personality: 'Dry.' })).rejects.toThrow();
+    expect(f.view().library?.style).toBeUndefined();
+    expect(f.members.v0!.personality).toBeUndefined();
   });
 });

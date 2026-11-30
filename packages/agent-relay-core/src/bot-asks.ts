@@ -37,9 +37,9 @@ export class BotAsks {
   /** The answer sessions open now, for the bot. */
   open(botId: string): SavedTeam[] { return this.broker.ports.read().filter(team => team.ask?.botId === botId && team.status === 'active'); }
   /** What a new answer session starts with: the bot's mission and memory as they stand now. */
-  seat(team: SavedTeam): { botId: string; mission?: string; memory?: BotFact[] } {
-    const bot = accountDirectory(this.ports.groups()).find(item => item.key === team.ask!.botId);
-    return { botId: team.ask!.botId, ...(bot?.mission ? { mission: bot.mission } : {}), ...(bot?.memory?.length ? { memory: bot.memory } : {}) };
+  seat(team: SavedTeam): { botId: string; mission?: string; personality?: string; style?: string; memory?: BotFact[] } {
+    const bot = accountDirectory(this.ports.groups()).find(item => item.key === team.ask!.botId), style = this.inboxes.style();
+    return { botId: team.ask!.botId, ...(bot?.mission ? { mission: bot.mission } : {}), ...(bot?.personality ? { personality: bot.personality } : {}), ...(style ? { style } : {}), ...(bot?.memory?.length ? { memory: bot.memory } : {}) };
   }
   private bot(name: string): Assistant {
     const matches = accountDirectory(this.ports.groups()).filter(item => item.key.startsWith('b_') && !item.hidden && (item.key === name || fold(item.name) === fold(name)));

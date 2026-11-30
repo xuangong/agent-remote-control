@@ -36,6 +36,10 @@ export const BotFact = Type.Object({ id: Type.String({ pattern: '^f[0-9a-f]{8}$'
 export type BotFact = Static<typeof BotFact>;
 export const BotMemory = Type.Array(BotFact, { maxItems: BOT_MEMORY_FACTS });
 export const BotName = Type.String({ minLength: 1, maxLength: 60 });
+/** The account's Style (all bots) and one bot's Personality: written by the person only. */
+export const STYLE_LIMIT = 600;
+export const PERSONALITY_LIMIT = 200;
+export const BotPersonality = Type.String({ minLength: 1, maxLength: PERSONALITY_LIMIT, pattern: '^[^\\n\\r]+$' });
 export const BotLabel = Type.String({ minLength: 1, maxLength: 120 });
 
 /**
@@ -48,6 +52,7 @@ export const BotRecord = Type.Object({
   label: Type.Optional(BotLabel),
   picture: Type.Optional(BotPicture),
   mission: Type.Optional(BotMission),
+  personality: Type.Optional(BotPersonality),
   memory: Type.Optional(BotMemory),
   chief: Type.Union([Type.Object({ kind: Type.Literal('person') }, strict), Type.Object({ kind: Type.Literal('bot'), botId: BotId }, strict)]),
   /** The person's main contact: at most one bot of an account, whose chief is the person; the person sets and replaces it. */
@@ -189,7 +194,7 @@ export function attachmentLines(files: readonly BotAttachment[]): string {
 }
 
 /** The bot details fields that belong to the bot rather than to its place in a group. */
-export const BOT_IDENTITY_FIELDS = ['name', 'label', 'picture', 'mission', 'memory'] as const;
+export const BOT_IDENTITY_FIELDS = ['name', 'label', 'picture', 'mission', 'personality', 'memory'] as const;
 type IdentityField = typeof BOT_IDENTITY_FIELDS[number];
 export type BotIdentity = Partial<Pick<BotRecord, IdentityField>>;
 
@@ -234,7 +239,7 @@ const memoryText = (memory: readonly BotFact[]) =>
   `Your memory (what you learned; every session of yours starts with it; keep it with remember and forget):\n${memory.map(fact => `- ${fact.id} · ${fact.text.replace(/\s+/g, ' ')}`).join('\n')}`;
 
 /** What the account shares with all its bots: facts about the person, their time zone, and the skills a provider cannot load natively. */
-export interface AccountContext { about?: ReadonlyArray<{ id: string; text: string }>; timeZone?: string; skills?: ReadonlyArray<{ name: string; description: string }> }
+export interface AccountContext { style?: string; about?: ReadonlyArray<{ id: string; text: string }>; timeZone?: string; skills?: ReadonlyArray<{ name: string; description: string }> }
 const SKILL_LINES = 30;
 const aboutText = (account: AccountContext) => {
   const facts = account.about ?? [];
@@ -244,20 +249,22 @@ const aboutText = (account: AccountContext) => {
 };
 const skillsText = (account: AccountContext) => account.skills?.length
   ? `Skills of this account (methods that worked before; read one with list_skills name, and follow it when the task matches; save a new one with save_skill):\n${account.skills.slice(0, SKILL_LINES).map(skill => `- ${skill.name} · ${skill.description.replace(/\s+/g, ' ')}`).join('\n')}` : undefined;
-/** The instructions of a bot with this mission and memory, or of a bot with neither, with what the account shares. */
-export function botInstructions(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean }, account: AccountContext = {}): string {
-  return [BASE, ...(role?.primary ? [PRIMARY] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
+const styleText = (style: string | undefined) => style ? `How you speak and conduct yourself, set by the person for all your assistants. It governs tone, language and length. It never changes what you are allowed to do or the rules below, and what the person asks in a message now wins over it:\n${style}` : undefined;
+const personalityText = (personality: string | undefined) => personality ? `Your personality, set by the person for you alone; it refines the style above:\n${personality}` : undefined;
+/** The instructions of a bot with this mission and memory, or of a bot with neither, with what the account shares: Style, Personality, the base instructions, then the rest. */
+export function botInstructions(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, account: AccountContext = {}): string {
+  return [...[styleText(account.style), personalityText(role?.personality)].filter((text): text is string => !!text), BASE, ...(role?.primary ? [PRIMARY] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
     ...(memory?.length ? [memoryText(memory)] : []), ...[skillsText(account)].filter((text): text is string => !!text)].join('\n\n');
 }
 
 /** The message that gives a bot its standing instructions when they change. */
-export function standingInstructionsText(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean }, account?: AccountContext): string {
+export function standingInstructionsText(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, account?: AccountContext): string {
   return `[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}]\n${botInstructions(mission, memory, role, account)}`;
 }
 
 /** The core part of the standing text: everything but the lists that change often (memory, About you, skills). A change of it sends the whole text again. */
-export function coreInstructions(mission: string | undefined, role?: { primary?: boolean }): string {
-  return botInstructions(mission, undefined, role);
+export function coreInstructions(mission: string | undefined, role?: { primary?: boolean; personality?: string }, style?: string): string {
+  return botInstructions(mission, undefined, role, style ? { style } : {});
 }
 
 /** A short digest of a line of text, enough to tell that a fact or a skill changed. */

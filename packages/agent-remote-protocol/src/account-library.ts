@@ -1,6 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import { BotFact, type AccountContext } from './bots.js';
+import { BotFact, STYLE_LIMIT, type AccountContext } from './bots.js';
 
 /**
  * What an account keeps for all its bots (shared-memory-and-skills design): facts about the person, and a library of skills.
@@ -40,7 +40,7 @@ export type SkillRevision = Static<typeof SkillRevision>;
 export const Skill = Type.Object({ name: SkillName, ...SkillRevision.properties, history: Type.Array(SkillRevision, { maxItems: SKILL_HISTORY }) }, strict);
 export type Skill = Static<typeof Skill>;
 
-export const AccountLibrary = Type.Object({ about: Type.Array(AboutFact, { maxItems: ABOUT_FACTS }), skills: Type.Array(Skill, { maxItems: SKILL_LIMIT }) }, strict);
+export const AccountLibrary = Type.Object({ style: Type.Optional(Type.String({ minLength: 1, maxLength: STYLE_LIMIT })), about: Type.Array(AboutFact, { maxItems: ABOUT_FACTS }), skills: Type.Array(Skill, { maxItems: SKILL_LIMIT }) }, strict);
 export type AccountLibrary = Static<typeof AccountLibrary>;
 export const emptyLibrary = (): AccountLibrary => ({ about: [], skills: [] });
 
@@ -69,11 +69,12 @@ export function renderSkillMarkdown(skill: Pick<Skill, 'name' | 'description' | 
 }
 
 /** What the person sees of the library: skills in full with the history as bare revisions. */
-export interface LibraryView { about: AboutFact[]; skills: Skill[]; timeZone?: string }
+export interface LibraryView { style?: string; about: AboutFact[]; skills: Skill[]; timeZone?: string }
 
 /** The calls of the person that change the library (sent as chain actions). */
 export const LibraryAction = Type.Union([
   Type.Object({ action: Type.Literal('about_set'), about: Type.Array(Type.Object({ id: Type.Optional(BotFact.properties.id), text: BotFact.properties.text }, strict), { maxItems: ABOUT_FACTS }) }, strict),
+  Type.Object({ action: Type.Literal('style_set'), style: Type.Optional(Type.String({ maxLength: STYLE_LIMIT })) }, strict),
   Type.Object({ action: Type.Literal('skill_save'), name: SkillName, description: SkillDescription, body: SkillBody, files: Type.Optional(SkillFiles) }, strict),
   Type.Object({ action: Type.Literal('skill_delete'), name: SkillName }, strict),
   Type.Object({ action: Type.Literal('skill_restore'), name: SkillName, version: Type.Integer({ minimum: 1 }) }, strict),
@@ -84,10 +85,10 @@ export const isSkillDescription = (value: unknown): value is string => Value.Che
 export const isSkillBody = (value: unknown): value is string => Value.Check(SkillBody, value);
 
 /** What the Relay tells a Controller about the account: the shared facts, the time zone, and each skill's name, description and version. */
-export interface AccountShare { about: Array<{ id: string; text: string }>; timeZone?: string; skills: Array<{ name: string; description: string; version: number }> }
+export interface AccountShare { style?: string; about: Array<{ id: string; text: string }>; timeZone?: string; skills: Array<{ name: string; description: string; version: number }> }
 /** What a bot of this provider is told: the facts and the time zone always, the skills only when its CLI cannot load them itself. */
 export function accountContext(share: AccountShare | undefined, providerId: string): AccountContext {
   if (!share) return {};
-  return { ...(share.about.length ? { about: share.about.map(({ id, text }) => ({ id, text })) } : {}), ...(share.timeZone ? { timeZone: share.timeZone } : {}),
+  return { ...(share.style ? { style: share.style } : {}), ...(share.about.length ? { about: share.about.map(({ id, text }) => ({ id, text })) } : {}), ...(share.timeZone ? { timeZone: share.timeZone } : {}),
     ...(!NATIVE_SKILL_PROVIDERS.includes(providerId) && share.skills.length ? { skills: share.skills.map(({ name, description }) => ({ name, description })) } : {}) };
 }

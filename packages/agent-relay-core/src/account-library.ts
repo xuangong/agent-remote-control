@@ -2,7 +2,7 @@
  * What the account keeps for all its bots (shared-memory-and-skills design): facts about the person and the skill library. A bot
  * writes either as itself and the person edits both; a skill takes effect when saved, and each write keeps the revision it replaced.
  */
-import { ABOUT_FACTS, accountContext, RESERVED_SKILL_NAMES, SKILL_HISTORY, SKILL_LIBRARY_BYTES, SKILL_LIMIT, isAccountLibrary, isSkillBody, isSkillDescription, isSkillFiles, isSkillName, skillBytes,
+import { ABOUT_FACTS, STYLE_LIMIT, accountContext, RESERVED_SKILL_NAMES, SKILL_HISTORY, SKILL_LIBRARY_BYTES, SKILL_LIMIT, isAccountLibrary, isSkillBody, isSkillDescription, isSkillFiles, isSkillName, skillBytes,
   type AboutFact, type AccountContext, type AccountShare, type AccountLibrary, type Skill, type SkillFile, type SkillRevision } from '@orchardworks/agent-remote-protocol';
 import { assertWritable, forgotten, newFactId, remembered } from './bot-memory.js';
 
@@ -39,6 +39,12 @@ export class Library {
       library.about = this.merge(library.about, memory, undefined);
       return { fact: gone, count: library.about.length };
     });
+  }
+  /** The account's Style, written by the person only: empty clears it. */
+  async setStyle(style: string | undefined): Promise<void> {
+    const text = style?.replace(/\r\n?/g, '\n').trim() ?? '';
+    if (text.length > STYLE_LIMIT) fail(`Style is at most ${STYLE_LIMIT} characters.`);
+    await this.store.change(library => { if (text) library.style = text; else delete library.style; });
   }
   /** The person's whole list: a fact whose text is unchanged keeps its author and moment. */
   async setAbout(list: ReadonlyArray<{ id?: string; text: string }>): Promise<void> {
@@ -102,8 +108,8 @@ export class Library {
 
   /** What the Controllers are told, and what a bot's instructions are made of. */
   share(timeZone: string | undefined): AccountShare {
-    const { about, skills } = this.store.read();
-    return { about: about.map(({ id, text }) => ({ id, text })), ...(timeZone ? { timeZone } : {}), skills: skills.map(({ name, description, version }) => ({ name, description, version })) };
+    const { about, skills, style } = this.store.read();
+    return { ...(style ? { style } : {}), about: about.map(({ id, text }) => ({ id, text })), ...(timeZone ? { timeZone } : {}), skills: skills.map(({ name, description, version }) => ({ name, description, version })) };
   }
   context(providerId: string, timeZone: string | undefined): AccountContext { return accountContext(this.share(timeZone), providerId); }
 }

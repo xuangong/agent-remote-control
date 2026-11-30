@@ -14,11 +14,13 @@ import { pushBackQuietRoutines } from './routines.js';
 
 const digest = (value: unknown) => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
 /** Which core of the standing instructions a bot was sent: the hash of its text (the base, the primary role and the mission). The lists are tracked by `told`. */
-export const instructionsHash = (mission: string | undefined, role?: { primary?: boolean }) => digest(coreInstructions(mission, role));
+export const instructionsHash = (mission: string | undefined, role?: { primary?: boolean; personality?: string }, style?: string) => digest(coreInstructions(mission, role, style));
 
 export class BotInboxes {
   /** account: what the account shares with a bot of a provider (facts about the person, the time zone, skills its CLI cannot load); part of the standing instructions. */
   constructor(private readonly broker: AssistantBrokerPorts, private readonly ports?: Pick<AssistantPorts, 'placeBot'>, private readonly account: (providerId: string) => AccountContext = () => ({})) {}
+  /** The account's Style, which every bot's standing text starts with. */
+  style(): string | undefined { return this.account('').style; }
   private sessionKey(hostId: string, providerId: string, nativeSessionId: string): string | undefined {
     try { return nativeSessionRefKey(this.broker.ports.resolveSession(hostId, providerId, nativeSessionId)); } catch { return undefined; }
   }
@@ -43,8 +45,7 @@ export class BotInboxes {
         members: [assistantSeat(bot, now)], messages: [], inbox: { botId: bot.key }, createdAt: now, updatedAt: now };
       teams.push(inbox);
     }
-    const hash = instructionsHash(bot.mission, bot);
-    const box = inbox.inbox!, account = this.account(bot.providerId), seat = inbox.members[0]!;
+    const box = inbox.inbox!, account = this.account(bot.providerId), hash = instructionsHash(bot.mission, bot, account.style), seat = inbox.members[0]!;
     const queue = (id: string, text: string) => {
       const message = { id: digest([id, inbox.id, hash, JSON.stringify(box.told ?? null), text.length]), from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now };
       if (!inbox.messages.some(item => item.id === message.id)) { assertTeamQueueCapacity(inbox, message); inbox.messages.push(message); pushBackQuietRoutines(inbox, now); }
@@ -104,7 +105,7 @@ export class BotInboxes {
       if (!inbox?.inbox) return;
       const box = inbox.inbox, account = this.account(bot.providerId);
       // Only what the bot wrote is known to it: a list the person changed meanwhile is still to be told.
-      if (written.mission !== undefined || box.instructions === undefined) box.instructions = instructionsHash(written.mission ?? bot.mission, bot);
+      if (written.mission !== undefined || box.instructions === undefined) box.instructions = instructionsHash(written.mission ?? bot.mission, bot, account.style);
       const was = box.told ?? toldOf(undefined, {}), current = toldOf(written.memory ?? bot.memory, account);
       box.told = box.told ? { ...was, ...(written.memory ? { memory: current.memory } : {}), ...(written.about ? { about: current.about } : {}), ...(written.skills ? { skills: current.skills } : {}) } : current;
       inbox.revision++; inbox.updatedAt = this.broker.ports.now();
@@ -138,7 +139,7 @@ export class BotInboxes {
       const sent = this.current(teams, bot)?.inbox?.instructions;
       const account = this.account(bot.providerId);
       // The time zone alone wakes no bot: a deployment sends nothing until the account shares facts or skills with it.
-      return sent ? sent !== instructionsHash(bot.mission, bot) : !!bot.mission || !!bot.memory?.length || !!bot.primary || !!account.about?.length || !!account.skills?.length;
+      return sent ? sent !== instructionsHash(bot.mission, bot, account.style) : !!bot.mission || !!account.style || !!bot.personality || !!bot.memory?.length || !!bot.primary || !!account.about?.length || !!account.skills?.length;
     });
     if (pending(this.broker.ports.read()).length) await this.broker.change(teams => { const now = this.broker.ports.now(); for (const bot of pending(plain(teams))) this.prepare(teams, bot, now); });
     // Binding a main session where it is never creates anything, so a Host that was offline is asked again at its next poll.

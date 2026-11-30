@@ -2,7 +2,7 @@ import { Type, type Static } from '@sinclair/typebox';
 import { NativeSessionRef } from './session-succession.js';
 import { SkillBody, SkillDescription, SkillFiles, SkillName } from './account-library.js';
 import { Value } from '@sinclair/typebox/value';
-import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttachment, BotId, BotFact, BotMission, BotName, Board, BOARD_ITEM_LIMIT, BOARD_PLAN_LIMIT, BoardItem, BoardItemEdit, BoardPlanEdit, Page, PageId, PAGES_PER_BOT } from './bots.js';
+import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttachment, BotId, BotFact, BotMission, BotName, BotPersonality, STYLE_LIMIT, Board, BOARD_ITEM_LIMIT, BOARD_PLAN_LIMIT, BoardItem, BoardItemEdit, BoardPlanEdit, Page, PageId, PAGES_PER_BOT } from './bots.js';
 import { ChainId, StandingApproval, TurnCause } from './chains.js';
 import { Routine, ROUTINES_PER_BOT, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
@@ -311,7 +311,7 @@ export const TeamSeat = Type.Object({ teamId: id, source: TeamSource, member: Te
   /** The seat is one assistant's main session in a room. */
   room: Type.Optional(Type.Object({ name: Type.String({ minLength: 1, maxLength: 120 }) }, object)),
   /** The seat is a bot's answer session: it starts with the bot's mission and memory, and works where its main session works. */
-  ask: Type.Optional(Type.Object({ botId: BotId, mission: Type.Optional(BotMission), memory: Type.Optional(Type.Array(BotFact, { maxItems: 50 })) }, object)) }, object);
+  ask: Type.Optional(Type.Object({ botId: BotId, mission: Type.Optional(BotMission), personality: Type.Optional(BotPersonality), style: Type.Optional(Type.String({ minLength: 1, maxLength: STYLE_LIMIT })), memory: Type.Optional(Type.Array(BotFact, { maxItems: 50 })) }, object)) }, object);
 export type TeamSeat = Static<typeof TeamSeat>;
 /** What a member of a temporary bot's Team may carry about how its session works; any other member carries none. */
 const workerFields = ['model', 'reasoningEffort', 'access', 'workspace'] as const;

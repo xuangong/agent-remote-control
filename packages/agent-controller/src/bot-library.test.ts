@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { accountContext, botInstructions, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { BotTools } from './bot-tools.js';
 import type { LibrarySkill } from './skill-library.js';
 
@@ -9,10 +10,10 @@ const ref = (providerId: string, nativeSessionId: string) => ({ controllerId: 'c
 function fixture() {
   const calls: TeamHostCall[] = [], synced: LibrarySkill[][] = [];
   let library: any = { about: [{ id: 'f0a1b2c3d', text: 'Prefers short answers.' }], timeZone: 'Europe/Berlin', skills: [{ name: 'release-notes', description: 'Write release notes.', version: 1 }] };
-  const bots = [{ providerId: 'codex', nativeSessionId: 'chief', mission: 'Lead.' }, { providerId: 'opencode', nativeSessionId: 'scribe', mission: 'Write.' }];
+  let bots: any[] = [{ providerId: 'codex', nativeSessionId: 'chief', mission: 'Lead.' }, { providerId: 'opencode', nativeSessionId: 'scribe', mission: 'Write.' }];
   const tools = new BotTools({ tasks: () => true, takesTools: () => true, library: async skills => { synced.push([...skills]); },
     request: async call => { calls.push(call); if (call.action === 'skill_library') return { skills: library.skills.map((skill: any) => ({ ...skill, body: `Body of ${skill.name} v${skill.version}.`, files: [] })) }; return { bots, library }; } });
-  return { tools, calls, synced, set: (next: any) => { library = next; } };
+  return { tools, calls, synced, set: (next: any) => { library = next; }, setBots: (next: any[]) => { bots = next; } };
 }
 
 describe('what the account shares with a bot', () => {
@@ -34,6 +35,20 @@ describe('what the account shares with a bot', () => {
     await f.tools.refresh('controller');
     expect(changes).toBe(2);
     expect(f.tools.standing(ref('codex', 'chief'))).not.toContain('About the person');
+  });
+});
+
+describe('Style and Personality', () => {
+  it('start the standing instructions of a bot in the order the shared fixture names, the same text the Relay composes', async () => {
+    const fixtureJson = JSON.parse(readFileSync(new URL('../../agent-remote-protocol/src/fixtures/style.v1.json', import.meta.url), 'utf8'));
+    const f = fixture();
+    f.set({ ...fixtureJson.account.share, skills: [] });
+    f.setBots([{ providerId: 'codex', nativeSessionId: 'chief', ...fixtureJson.bot }]);
+    await f.tools.refresh('controller');
+    const text = f.tools.standing(ref('codex', 'chief'))!;
+    expect(text).toBe(botInstructions(fixtureJson.bot.mission, [], fixtureJson.bot, accountContext(fixtureJson.account.share, 'codex')));
+    expect(text.indexOf(fixtureJson.account.style)).toBeLessThan(text.indexOf(fixtureJson.bot.personality));
+    expect(text.indexOf(fixtureJson.bot.personality)).toBeLessThan(text.indexOf('You are an assistant'));
   });
 });
 

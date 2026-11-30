@@ -27,7 +27,9 @@ function fixture(missions = true) {
   const standing = (name: string) => state.find(team => team.inbox?.botId === botId(people.findIndex(person => person.name === name) + 1))?.messages.map(message => message.text).filter(text => text.startsWith('[Your standing instructions')) ?? [];
   const call = (action: Record<string, unknown>) => broker.hostCall('mac', action as never) as Promise<any>;
   const act = (action: Record<string, unknown>) => broker.chainAction(action as never) as Promise<any>;
-  return { broker, as, standing, call, act, enable: () => call({ action: 'bot_enablement' }), view: () => broker.chainView() as ChainView };
+  // A note of what changed rides with the next input of a bot: this sends each of the others one message.
+  const touch = async (...names: string[]) => { for (const name of names) await call({ action: 'bot_message', owner: as(name === 'Chief' ? 'Reviewer' : 'Chief'), operationId: `touch-${name}-${++now}`, to: name, text: 'Hello.' }); };
+  return { broker, as, standing, call, act, touch, enable: () => call({ action: 'bot_enablement' }), view: () => broker.chainView() as ChainView };
 }
 
 describe('facts about the person, shared by the bots of an account', () => {
@@ -36,11 +38,15 @@ describe('facts about the person, shared by the bots of an account', () => {
     await f.enable();
     expect(f.standing('Reviewer')).toHaveLength(1);
     await f.call({ action: 'remember_about_person', owner: f.as('Chief'), text: 'Prefers short answers.' });
-    for (const name of ['Chief', 'Reviewer', 'Scribe']) {
+    // The writer holds it already; the others are told by a note with their next input, not by the whole text.
+    await f.touch('Chief', 'Reviewer', 'Scribe');
+    expect(f.standing('Chief')).toHaveLength(1);
+    for (const name of ['Reviewer', 'Scribe']) {
       expect(f.standing(name), name).toHaveLength(2);
-      expect(f.standing(name)[1]).toMatch(/About the person[^\n]*\n- f[0-9a-f]{8} · Prefers short answers\./);
+      expect(f.standing(name)[1]).toMatch(/^\[Your standing instructions · v\d+ · update\]/);
+      expect(f.standing(name)[1]).toMatch(/About the person:\n\+ f[0-9a-f]{8} · Prefers short answers\./);
     }
-    await f.enable();
+    await f.enable(); await f.touch('Reviewer');
     expect(f.standing('Reviewer')).toHaveLength(2);
     expect(f.view().library!.about).toMatchObject([{ text: 'Prefers short answers.', by: 'Chief' }]);
   });
@@ -49,12 +55,15 @@ describe('facts about the person, shared by the bots of an account', () => {
     const f = fixture();
     await f.enable();
     await f.act({ action: 'about_set', about: [{ text: 'Name: Xian.' }] });
-    expect(f.standing('Reviewer').at(-1)).toContain('Name: Xian.');
+    await f.touch('Reviewer');
+    expect(f.standing('Reviewer').at(-1)).toContain('+ ' + f.view().library!.about[0]!.id + ' · Name: Xian.');
     await f.act({ action: 'set_unattended', patch: { timeZone: 'Europe/Berlin' } });
-    expect(f.standing('Reviewer').at(-1)).toContain('Time zone: Europe/Berlin');
+    await f.touch('Reviewer');
+    expect(f.standing('Reviewer').at(-1)).toContain('+ timezone · Time zone: Europe/Berlin');
     const fact = f.view().library!.about[0]!;
     await f.call({ action: 'forget_about_person', owner: f.as('Scribe'), fact: fact.id });
-    expect(f.standing('Reviewer').at(-1)).not.toContain('Name: Xian.');
+    await f.touch('Reviewer');
+    expect(f.standing('Reviewer').at(-1)).toContain('- ' + fact.id);
   });
 
   it('wakes a bot that has no mission and was never sent instructions only when facts are shared, never for the time zone alone', async () => {
@@ -93,13 +102,15 @@ describe('the skill library through the broker', () => {
     const f = fixture();
     await f.enable();
     await f.call({ action: 'save_skill', owner: f.as('Chief'), ...skill });
+    await f.touch('Scribe', 'Reviewer', 'Chief');
     expect(f.standing('Scribe')).toHaveLength(2);
-    expect(f.standing('Scribe')[1]).toContain('- release-notes · Write release notes.');
+    expect(f.standing('Scribe')[1]).toContain('Skills:\n+ release-notes · Write release notes.');
     expect(f.standing('Chief')).toHaveLength(1);
     expect(f.standing('Reviewer')).toHaveLength(1);
     await f.act({ action: 'skill_delete', name: 'release-notes' });
+    await f.touch('Scribe');
     expect(f.standing('Scribe')).toHaveLength(3);
-    expect(f.standing('Scribe')[2]).not.toContain('release-notes');
+    expect(f.standing('Scribe')[2]).toContain('- release-notes');
     expect((await f.call({ action: 'skill_library' })).skills).toEqual([]);
   });
 

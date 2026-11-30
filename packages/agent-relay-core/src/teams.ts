@@ -358,10 +358,10 @@ export class TeamBroker {
     if (call.action === 'read_page') return (this.bots ?? fail(unavailableAssistants)).readPage(hostId, call);
     if (call.action === 'remember') return (this.bots ?? fail(unavailableAssistants)).remember(hostId, call);
     if (call.action === 'forget') return (this.bots ?? fail(unavailableAssistants)).forget(hostId, call);
-    if (call.action === 'remember_about_person') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.remember(by, call.text, call.replace); await this.libraryChanged(); return result; }
-    if (call.action === 'forget_about_person') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); const result = await this.library.forget(call.fact); await this.libraryChanged(); return result; }
+    if (call.action === 'remember_about_person') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.remember(by, call.text, call.replace); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
+    if (call.action === 'forget_about_person') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); const result = await this.library.forget(call.fact); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
     if (call.action === 'list_skills') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); return this.skillsFor(call.name, call.query); }
-    if (call.action === 'save_skill') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.saveSkill(by, call, call.baseVersion); await this.libraryChanged(); return result; }
+    if (call.action === 'save_skill') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.saveSkill(by, call, call.baseVersion); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { skills: true }); return result; }
     if (call.action === 'skill_library') return { skills: this.library.view().skills.map(({ history: _history, ...skill }) => skill) };
     if (call.action === 'set_chief') return (this.bots ?? fail(unavailableAssistants)).setChief(hostId, call);
     if (call.action === 'update_mission') return (this.bots ?? fail(unavailableAssistants)).updateMission(hostId, call);

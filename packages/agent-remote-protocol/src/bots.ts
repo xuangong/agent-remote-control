@@ -254,3 +254,52 @@ export function botInstructions(mission: string | undefined, memory?: readonly B
 export function standingInstructionsText(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean }, account?: AccountContext): string {
   return `[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}]\n${botInstructions(mission, memory, role, account)}`;
 }
+
+/** The core part of the standing text: everything but the lists that change often (memory, About you, skills). A change of it sends the whole text again. */
+export function coreInstructions(mission: string | undefined, role?: { primary?: boolean }): string {
+  return botInstructions(mission, undefined, role);
+}
+
+/** A short digest of a line of text, enough to tell that a fact or a skill changed. */
+const lineDigest = (text: string): string => {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) { hash ^= text.charCodeAt(index); hash = Math.imul(hash, 0x01000193) >>> 0; }
+  return hash.toString(16).padStart(8, '0');
+};
+/** What a session of a bot has been told of the lists: a digest per memory fact, fact about the person (the time zone is the fact `timezone`) and skill. */
+export interface StandingTold { memory: Record<string, string>; about: Record<string, string>; skills: Record<string, string> }
+const aboutLines = (account: AccountContext): Array<[string, string]> => [...(account.timeZone ? [['timezone', `Time zone: ${account.timeZone}`] as [string, string]] : []), ...(account.about ?? []).map(fact => [fact.id, fact.text] as [string, string])];
+const digestOf = (rows: ReadonlyArray<readonly [string, string]>): Record<string, string> => Object.fromEntries(rows.map(([key, text]) => [key, lineDigest(text.replace(/\s+/g, ' '))]));
+export function toldOf(memory: readonly BotFact[] | undefined, account: AccountContext): StandingTold {
+  return { memory: digestOf((memory ?? []).map(fact => [fact.id, fact.text] as const)), about: digestOf(aboutLines(account)),
+    skills: digestOf((account.skills ?? []).slice(0, SKILL_LINES).map(skill => [skill.name, skill.description] as const)) };
+}
+/** At most this many lines in a note; a longer one, or one longer than half the lists, is the whole text instead. */
+export const STANDING_NOTE_LINES = 40;
+export type StandingDelta = { kind: 'none' } | { kind: 'full' } | { kind: 'note'; text: string };
+/**
+ * What a session that was told `told` must be told now so that it holds the same lists as `botInstructions` would write: one line per
+ * fact or skill added (+), replaced (~) or removed (-). The whole text when the note would be longer than half of the base instructions and the lists.
+ */
+export function standingDelta(told: StandingTold, memory: readonly BotFact[] | undefined, account: AccountContext): StandingDelta {
+  const now = toldOf(memory, account);
+  const section = (title: string, before: Record<string, string>, after: Record<string, string>, text: Map<string, string>) => {
+    const lines = [...text].filter(([key]) => after[key] !== undefined && before[key] !== after[key]).map(([key, value]) => `${before[key] === undefined ? '+' : '~'} ${key} · ${value.replace(/\s+/g, ' ')}`);
+    const removed = Object.keys(before).filter(key => after[key] === undefined).map(key => `- ${key}`);
+    return lines.length || removed.length ? [title, ...lines, ...removed] : [];
+  };
+  const lines = [
+    ...section('Memory:', told.memory, now.memory, new Map((memory ?? []).map(fact => [fact.id, fact.text]))),
+    ...section('About the person:', told.about, now.about, new Map(aboutLines(account))),
+    ...section('Skills:', told.skills, now.skills, new Map((account.skills ?? []).map(skill => [skill.name, skill.description]))),
+  ];
+  if (!lines.length) return { kind: 'none' };
+  const note = lines.join('\n');
+  if (lines.length > STANDING_NOTE_LINES || note.length * 2 > botInstructions(undefined, memory, undefined, account).length) return { kind: 'full' };
+  return { kind: 'note', text: standingUpdateText(note) };
+}
+const UPDATE_EXPLANATION = 'Your memory, the facts about the person or the skills list changed. This takes the place of those lists in your standing instructions where they differ; the latest wins.';
+/** The message that tells a bot what changed in its lists, after its standing instructions. */
+export function standingUpdateText(changes: string): string {
+  return `[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION} · update]\n${UPDATE_EXPLANATION}\n${changes}`;
+}

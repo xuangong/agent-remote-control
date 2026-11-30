@@ -66,9 +66,13 @@ export const WorkLogEntry = Type.Object({ seq: Type.Integer({ minimum: 1 }), at:
 export type WorkLogEntry = Static<typeof WorkLogEntry>;
 /**
  * One bot's inbox (bots design 3): its main session as the only seat, bound where it is. Whatever reaches the bot arrives here as a
- * message the Relay framed, delivered between turns. `instructions`: the hash of the standing instructions it was last sent.
+ * message the Relay framed, delivered between turns. `instructions`: the hash of the core of the standing instructions it was last sent.
  */
 export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional(Type.String({ pattern: '^[0-9a-f]{64}$' })),
+  /** What its session was told of the lists (memory, facts about the person, skills): a digest per item, so a change is sent as a note of what differs. */
+  told: Type.Optional(Type.Object({ memory: Type.Record(Type.String({ maxLength: 60 }), Type.String({ pattern: '^[0-9a-f]{8}$' }), { maxProperties: 60 }),
+    about: Type.Record(Type.String({ maxLength: 60 }), Type.String({ pattern: '^[0-9a-f]{8}$' }), { maxProperties: 60 }),
+    skills: Type.Record(Type.String({ maxLength: 60 }), Type.String({ pattern: '^[0-9a-f]{8}$' }), { maxProperties: 60 }) }, object)),
   /** The latest messages other bots sent here, with their hop along a reply chain, so a reply names a message it answers. */
   recent: Type.Optional(Type.Array(Type.Object({ id: AssistantMessageId, from: BotId, hop: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }), operationId: id,
     /** The bot answered its sender during the turn this message started, so that turn's final text sends no reply. */

@@ -87,26 +87,39 @@ describe('a bot\'s memory', () => {
     expect(f.memoryOf('Reviewer')).toEqual([fact(1)]);
   });
 
-  it('starts every session with the memory: the standing instructions carry it, and a change by the person is resent', async () => {
+  it('starts every session with the memory; a change by the person is a small update note that rides with the next input and wakes no one', async () => {
     const f = fixture();
     f.person.setMemory('Tracker', [{ id: 'f0000000a', text: 'Releases ship on Thursdays.' }]);
     expect((await f.enable()).bots.find(bot => bot.botId === f.id('Tracker'))!.memory).toHaveLength(1);
     const standing = () => f.texts('Tracker').filter(text => text.startsWith('[Your standing instructions'));
     expect(standing()).toHaveLength(1);
     expect(parseTaskInputs(standing()[0]!)![0]).toMatchObject({ kind: 'standing' });
-    expect(standing()[0]).toContain('Your memory');
     expect(standing()[0]).toContain('- f0000000a · Releases ship on Thursdays.');
-    // The same memory is not sent again; the person's change to it is, with the new fact in it.
     await f.enable();
     expect(standing()).toHaveLength(1);
+    // The person's change sends nothing by itself: a bot that is idle is not woken for it.
     f.person.setMemory('Tracker', [{ id: 'f0000000a', text: 'Releases ship on Fridays.' }]);
     await f.enable();
+    expect(standing()).toHaveLength(1);
+    // The next input of the bot carries the change, as a note and not the whole text, once.
+    const hello = (operationId: string) => f.call({ action: 'bot_message', owner: f.as('Chief'), operationId, to: 'Tracker', text: 'Hello.' });
+    await hello('one');
     expect(standing()).toHaveLength(2);
-    expect(standing()[1]).toContain('Releases ship on Fridays.');
-    // The bot's own write is known to it: nothing is sent back to it, and the mission stays out of the memory section.
+    expect(parseTaskInputs(standing()[1]!)![0]).toMatchObject({ kind: 'standing', update: true });
+    expect(standing()[1]).toContain('~ f0000000a · Releases ship on Fridays.');
+    expect(standing()[1]).not.toContain('Your mission');
+    await hello('two');
+    expect(standing()).toHaveLength(2);
+    // The bot's own write is known to it: nothing is sent back.
     await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'The build takes 9 minutes.' });
-    await f.enable();
+    await f.enable(); await hello('three');
     expect(standing()).toHaveLength(2);
+    // A change of the core part, the mission, is the whole text again, and wakes the bot.
+    f.members.v1!.mission = 'Track the releases.';
+    await f.enable();
+    expect(standing()).toHaveLength(3);
+    expect(standing()[2]).toContain('Your mission:\nTrack the releases.');
+    expect(standing()[2]).toContain('The build takes 9 minutes.');
   });
 });
 

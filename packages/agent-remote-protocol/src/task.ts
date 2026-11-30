@@ -332,7 +332,7 @@ export function splitItemTag(body: string): { item?: { key: number; title: strin
   return tag ? { item: { key: Number(tag[1]), title: tag[2]!, from: tag[3]! }, body: rest.join('\n') } : { body };
 }
 /** The frame of a bot's standing instructions, written by `standingInstructionsText`. */
-const standingFrame = /^\[Your standing instructions · v(\d+)\]$/;
+const standingFrame = /^\[Your standing instructions · v(\d+)( · update)?\]$/;
 const routineFrame = /^\[Routine "(.+?)" · (.+)\]$/;
 const askFrame = /^\[The person asks from ([^\]]+)\]$/;
 const workLogFrame = /^\[Work log since your last turn · (\d+) new\]$/;
@@ -350,7 +350,7 @@ export type TaskInput =
   /** A room asking this member to speak. */
   | { kind: 'room'; roomId: string; name: string; count: number; body: string }
   /** The bot's standing instructions, sent when they changed (bots design 5.1). */
-  | { kind: 'standing'; version: number; body: string }
+  | { kind: 'standing'; version: number; update?: true; body: string }
   /** One of the bot's routines came due, with its prompt and, on a quiet one, its open work. */
   | { kind: 'routine'; name: string; detail: string; quiet: boolean; body: string }
   /** What the person wrote to one of the receiver's bots. */
@@ -368,7 +368,7 @@ const framePattern = new RegExp(`^\\[Sub-session (\\S+) · (${Object.values(kind
 /** Reads one brief or update the Relay framed; any other text, or a frame without its closing guidance, is not a task input. */
 function parseOne(lines: string[]): TaskInput | undefined {
   const standing = standingFrame.exec(lines[0] ?? '');
-  if (standing) return lines.length >= 2 ? { kind: 'standing', version: Number(standing[1]), body: lines.slice(1).join('\n').trimEnd() } : undefined;
+  if (standing) return lines.length >= 2 ? { kind: 'standing', version: Number(standing[1]), ...(standing[2] ? { update: true as const } : {}), body: lines.slice(1).join('\n').trimEnd() } : undefined;
   const wrote = personWroteFrame.exec(lines[0] ?? '');
   if (wrote) return lines.length === 2 && lines[1] === PERSON_WROTE_GUIDANCE ? { kind: 'person_wrote', bot: wrote[1]!, body: wrote[2]! } : undefined;
   const changed = itemChangedFrame.exec(lines[0] ?? '');

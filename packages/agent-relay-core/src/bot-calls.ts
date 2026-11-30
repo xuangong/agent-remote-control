@@ -65,6 +65,11 @@ export class BotCalls {
     const standing = this.caller(hostId, owner).standing ?? fail('Only a standing bot writes the account\'s shared records.');
     return { name: standing.name };
   }
+  /** The bot wrote the account's lists itself (facts about the person, skills), so its session holds them as they are now. */
+  async knowsLists(hostId: string, owner: Owner, lists: { about?: true; skills?: true }): Promise<void> {
+    const standing = this.caller(hostId, owner).standing;
+    if (standing) await this.inboxes.known(standing, lists);
+  }
   /** The calling bot's id. */
   callerKey(hostId: string, owner: Owner): string { return this.caller(hostId, owner).key; }
   private subSession(team: SavedTeam): Bot { return { key: subSessionId(team.id), name: team.task!.title, task: team }; }

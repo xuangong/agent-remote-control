@@ -5,7 +5,7 @@
  * appended when it opens (design 5.1).
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { botInstructions, type AccountContext, type BotFact, nativeSessionRefKey, standingInstructionsText, workLogLine, workLogText, WORK_LOG_ANSWER_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, type TeamMember, type WorkLogEntry } from '@orchardworks/agent-remote-protocol';
+import { coreInstructions, standingDelta, toldOf, type AccountContext, type BotFact, nativeSessionRefKey, standingInstructionsText, workLogLine, workLogText, WORK_LOG_ANSWER_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, type TeamMember, type WorkLogEntry } from '@orchardworks/agent-remote-protocol';
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import { assistantSeat, type Assistant, type AssistantBrokerPorts, type AssistantPorts } from './assistants.js';
@@ -13,8 +13,8 @@ import { pruneCoordination } from './coordination-retention.js';
 import { pushBackQuietRoutines } from './routines.js';
 
 const digest = (value: unknown) => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
-/** Which standing instructions a bot was sent: the hash of their text. */
-export const instructionsHash = (mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean }, account?: AccountContext) => digest(botInstructions(mission, memory, role, account));
+/** Which core of the standing instructions a bot was sent: the hash of its text (the base, the primary role and the mission). The lists are tracked by `told`. */
+export const instructionsHash = (mission: string | undefined, role?: { primary?: boolean }) => digest(coreInstructions(mission, role));
 
 export class BotInboxes {
   /** account: what the account shares with a bot of a provider (facts about the person, the time zone, skills its CLI cannot load); part of the standing instructions. */
@@ -43,14 +43,17 @@ export class BotInboxes {
         members: [assistantSeat(bot, now)], messages: [], inbox: { botId: bot.key }, createdAt: now, updatedAt: now };
       teams.push(inbox);
     }
-    const hash = instructionsHash(bot.mission, bot.memory, bot, this.account(bot.providerId));
-    if (inbox.inbox!.instructions !== hash) {
-      const seat = inbox.members[0]!;
-      const message = { id: digest(['standing', inbox.id, hash, inbox.inbox!.instructions ?? '']), from: seat.id, to: seat.id, text: standingInstructionsText(bot.mission, bot.memory, bot, this.account(bot.providerId)), status: 'queued' as const, createdAt: now };
+    const hash = instructionsHash(bot.mission, bot);
+    const box = inbox.inbox!, account = this.account(bot.providerId), seat = inbox.members[0]!;
+    const queue = (id: string, text: string) => {
+      const message = { id: digest([id, inbox.id, hash, JSON.stringify(box.told ?? null), text.length]), from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now };
       if (!inbox.messages.some(item => item.id === message.id)) { assertTeamQueueCapacity(inbox, message); inbox.messages.push(message); pushBackQuietRoutines(inbox, now); }
-      inbox.inbox!.instructions = hash;
       inbox.revision++; inbox.updatedAt = now;
-    }
+    };
+    // The core (base, primary role, mission) changed or was never sent: the whole text. A change of the lists alone: a note of what differs, never the whole text unless that is shorter.
+    const delta = box.instructions === hash && box.told ? standingDelta(box.told, bot.memory, account) : { kind: 'full' as const };
+    if (delta.kind === 'full') { queue('standing', standingInstructionsText(bot.mission, bot.memory, bot, account)); box.instructions = hash; box.told = toldOf(bot.memory, account); }
+    else if (delta.kind === 'note') { queue('standing-update', delta.text); box.told = toldOf(bot.memory, account); }
     // Whatever is queued next carries what the bot's answer sessions did since it was last told: one frame ahead of it.
     const log = inbox.inbox!.worklog ?? [], seen = inbox.inbox!.logSeen ?? 0, fresh = log.filter(entry => entry.seq > seen);
     if (fresh.length) {
@@ -89,16 +92,22 @@ export class BotInboxes {
       await this.broker.change(teams => {
         const current = teams.find(item => item.id === team.id);
         if (!current?.inbox?.pending) return;
-        current.inbox = { botId: current.inbox.botId, instructions: instructionsHash(pending.mission), ...(current.inbox.recent ? { recent: current.inbox.recent } : {}) };
+        current.inbox = { botId: current.inbox.botId, instructions: instructionsHash(pending.mission), told: toldOf(undefined, this.account(seat.providerId)), ...(current.inbox.recent ? { recent: current.inbox.recent } : {}) };
         current.revision++; current.updatedAt = this.broker.ports.now();
       });
     }
   }
   /** The bot wrote this mission and memory itself, so it has these standing instructions already: they count as sent. */
-  async known(bot: Assistant, written: { mission?: string; memory?: readonly BotFact[] }): Promise<void> {
+  async known(bot: Assistant, written: { mission?: string; memory?: readonly BotFact[]; about?: true; skills?: true }): Promise<void> {
     await this.broker.change(teams => {
       const inbox = this.current(teams, bot);
-      if (inbox?.inbox) { inbox.inbox.instructions = instructionsHash(written.mission ?? bot.mission, written.memory ?? bot.memory, bot, this.account(bot.providerId)); inbox.revision++; inbox.updatedAt = this.broker.ports.now(); }
+      if (!inbox?.inbox) return;
+      const box = inbox.inbox, account = this.account(bot.providerId);
+      // Only what the bot wrote is known to it: a list the person changed meanwhile is still to be told.
+      if (written.mission !== undefined || box.instructions === undefined) box.instructions = instructionsHash(written.mission ?? bot.mission, bot);
+      const was = box.told ?? toldOf(undefined, {}), current = toldOf(written.memory ?? bot.memory, account);
+      box.told = box.told ? { ...was, ...(written.memory ? { memory: current.memory } : {}), ...(written.about ? { about: current.about } : {}), ...(written.skills ? { skills: current.skills } : {}) } : current;
+      inbox.revision++; inbox.updatedAt = this.broker.ports.now();
     });
   }
   /** The bot answered these messages of its inbox, from the senders named: a reply from its final text then has nothing left to answer. */
@@ -129,7 +138,7 @@ export class BotInboxes {
       const sent = this.current(teams, bot)?.inbox?.instructions;
       const account = this.account(bot.providerId);
       // The time zone alone wakes no bot: a deployment sends nothing until the account shares facts or skills with it.
-      return sent ? sent !== instructionsHash(bot.mission, bot.memory, bot, account) : !!bot.mission || !!bot.memory?.length || !!bot.primary || !!account.about?.length || !!account.skills?.length;
+      return sent ? sent !== instructionsHash(bot.mission, bot) : !!bot.mission || !!bot.memory?.length || !!bot.primary || !!account.about?.length || !!account.skills?.length;
     });
     if (pending(this.broker.ports.read()).length) await this.broker.change(teams => { const now = this.broker.ports.now(); for (const bot of pending(plain(teams))) this.prepare(teams, bot, now); });
     // Binding a main session where it is never creates anything, so a Host that was offline is asked again at its next poll.

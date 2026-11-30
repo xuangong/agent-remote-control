@@ -467,6 +467,11 @@ textarea {
 }
 :is(.lab-shell, .lab-session-view) .lab-composer-dock[data-collapsed] .lab-composer-toggle { bottom: max(0px, var(--lab-composer-bottom-inset, env(safe-area-inset-bottom))); }
 .lab-composer-toggle svg { width: 12px; height: 12px; }
+/* With a mouse the tab that hides the composer shows while the pointer or focus is in the composer, so it is not a loose chevron at rest. */
+@media (hover: hover) and (pointer: fine) {
+  :is(.lab-shell, .lab-session-view) .lab-composer-dock:not([data-collapsed]) .lab-composer-toggle { opacity: 0; transition: opacity var(--orchard-duration-fast) var(--orchard-ease-standard); }
+  :is(.lab-shell, .lab-session-view) .lab-composer-dock:is(:hover, :focus-within) .lab-composer-toggle, :is(.lab-shell, .lab-session-view) .lab-composer-dock .lab-composer-toggle:focus-visible { opacity: 1; }
+}
 :is(.lab-shell, .lab-session-view) .lab-composer-dock .lab-composer-toggle:is(:hover, :focus-visible) { color: var(--orchard-text-strong); background: var(--orchard-fill-strong); }
 .lab-composer-toggle:active:not(:disabled) { transform: none; }
 @media (pointer: coarse) {

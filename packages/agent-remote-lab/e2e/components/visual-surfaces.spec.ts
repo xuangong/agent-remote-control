@@ -14,10 +14,13 @@ const sizes = {
   phone: { viewport: { width: 390, height: 844 }, isMobile: true },
 } as const;
 
-interface Surface { name: string; url: string; full?: boolean; zh?: boolean }
+/** `top`: the conversation scrolled to its first message; `roster`: a phone's list of chats, which its conversation covers. */
+interface Surface { name: string; url: string; full?: boolean; zh?: boolean; prepare?: 'top' | 'roster' }
 const surfaces: Surface[] = [
   { name: 'design-kit', url: '/e2e/fixtures/design-kit.html', full: true, zh: true },
-  { name: 'chats-conversation', url: '/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes&bot=chief&pending=none' },
+  { name: 'chats-conversation', url: '/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes&bot=chief&pending=none&goal=active&pages=1', zh: true },
+  { name: 'chats-activity', url: '/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes&bot=chief&pending=none&events=1', zh: true, prepare: 'top' },
+  { name: 'chats-roster', url: '/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes&bot=chief&pending=none&assistants=6&longTags=1', zh: true, prepare: 'roster' },
   { name: 'bot-details', url: '/e2e/fixtures/board-details.html' },
   { name: 'workbench', url: '/e2e/fixtures/window-tiles.html?tiles=3&bots=1' },
   { name: 'settings-assistants', url: '/e2e/fixtures/push-settings.html', zh: true },
@@ -38,6 +41,8 @@ async function capture(browser: Browser, surface: Surface, size: keyof typeof si
   await page.goto(surface.url);
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);
+  if (surface.prepare === 'top') await page.locator('.lab-timeline-scroll:visible').first().evaluate(node => { node.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true })); node.scrollTop = -(node.scrollHeight - node.clientHeight); node.dispatchEvent(new Event('scroll')); });
+  if (surface.prepare === 'roster') { const back = page.getByRole('button', { name: /^(Back to chats|返回聊天)$/ }); if (await back.first().isVisible()) await back.first().click(); }
   await page.waitForTimeout(400);
   const shot = await page.screenshot({ fullPage: Boolean(surface.full), animations: 'disabled', caret: 'hide' });
   await context.close();

@@ -90,7 +90,8 @@
 @media (pointer: coarse) { .agent-task-open { min-height: 44px; padding: 0 8px; } }
 /* The goal and the team page pin above the conversation as banners in the column's flow (ConversationPins): the timeline scrolls below them,
    so they never cover a message. The summary is the first thing to give way in a narrow column. */
-.agent-pins { flex: none; display: grid; min-width: 0; container-type: inline-size; }
+.agent-pins { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; container-type: inline-size; }
+.agent-pins > *, .agent-page-card { min-width: 0; }
 .agent-page-cards { display: grid; }
 .agent-goal-kicker { color: var(--orchard-text-secondary); font-weight: 400; }
 .agent-goal-objective { font-weight: var(--orchard-type-headline-weight); color: var(--orchard-text-strong); }

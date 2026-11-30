@@ -81,6 +81,22 @@ for (const [name, fraction] of [['top', 1], ['middle', 0.5], ['foot', 0]] as con
   });
 }
 
+test('keeps a long goal to one line inside the column, with its actions in reach', async ({ page }) => {
+  await page.goto(PAGE.replace('goal=active', 'goal=long'));
+  const goal = page.locator('[data-goal-line]');
+  await expect(goal).toBeVisible();
+  const [goalBox, scrollBox] = [await box(goal), await box(scroller(page))];
+  expect(goalBox.width).toBeLessThanOrEqual(scrollBox.width + 1);
+  for (const button of await goal.getByRole('button').all()) {
+    const rect = await box(button);
+    expect(rect.x).toBeGreaterThanOrEqual(goalBox.x);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(goalBox.x + goalBox.width + 1);
+  }
+  await expect(goal.getByRole('button', { name: 'Pause' })).toBeVisible();
+  const objective = goal.locator('.orchard-pinned-banner-title');
+  expect(await objective.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+});
+
 test('opens the team page in a bounded panel on a desktop and a sheet on a phone, and leaves the conversation where it was', async ({ page, isMobile }) => {
   await page.goto(PAGE);
   await expect(scroller(page).locator('[data-entry-key]').first()).toBeAttached();

@@ -5,13 +5,17 @@
 // The Window workspace answers from memory and the sessions from a recorded transport; no Relay runs.
 import { createRoot } from 'react-dom/client';
 import { applyGroupOperation, createWindowView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
-import { WindowWorkspaceClient, type HttpWebSocketTransport, type RemoteAgentTransport, type RemoteTransportListener } from '@orchardworks/agent-client';
+import { RemoteTeamClient, WindowWorkspaceClient, type HttpWebSocketTransport, type RemoteAgentTransport, type RemoteTransportListener } from '@orchardworks/agent-client';
 import { App } from '../../src/App.js';
 import { SessionDirectoryClient } from '../../src/kernel/directory-client.js';
 import { SessionStarsClient } from '../../src/features/sessions/session-stars-client.js';
 import { replicaState } from '../../src/test/fixtures.js';
 import { browserLocale } from '@orchardworks/agent-client-web/react';
 import '../../src/session-view-styles.js';
+import { trackFocusModality } from '../../src/kernel/focus-modality.js';
+
+const stopTrackingFocus = trackFocusModality(document);
+if (import.meta.hot) import.meta.hot.dispose(stopTrackingFocus);
 
 const params = new URLSearchParams(location.search);
 const count = Math.max(1, Math.min(4, Number(params.get('tiles') ?? 3)));
@@ -62,9 +66,9 @@ localStorage.setItem(`agent-remote:recovery:${baseUrl}:shared-window:tiles`, JSO
 if (!params.has('window')) history.replaceState(null, '', `${location.pathname}${location.search ? `${location.search}&` : '?'}window=tiles`);
 
 // The Window workspace, from memory.
-const reviewer: WindowGroup = { window: { schemaVersion: 3, id: 'reviewer-chat', revision: 1, title: guide ? 'Atlas' : 'Reviewer', selectedPrimaryViewId: 'r1', selectedViewId: 'r1',
+const reviewer: WindowGroup = { window: { schemaVersion: 3, id: 'reviewer-chat', revision: 1, title: guide ? (zh ? '和 Atlas 聊天' : 'Chat with Atlas') : 'Reviewer', selectedPrimaryViewId: 'r1', selectedViewId: 'r1',
   views: [createWindowView('r1', { hostId: 'host', providerId: 'recorded', nativeSessionId: 'reviewer-main', title: 'Reply with the words LOCAL and OK' }, 'primary')] },
-  bots: { rank: 'a', members: { r1: { botId: 'b_' + '1'.repeat(32), name: guide ? 'Atlas' : 'Reviewer' } } } as never };
+  bots: { rank: 'a', members: { r1: { botId: 'b_' + '1'.repeat(32), name: guide ? 'Atlas' : 'Reviewer' }, ...(guide ? { r2: { botId: 'b_' + '2'.repeat(32), name: 'Reviewer' } } : {}) } } as never };
 WindowWorkspaceClient.prototype.listGroups = async () => workbench ? [reviewer, group] : [group];
 WindowWorkspaceClient.prototype.inspect = async () => group as never;
 WindowWorkspaceClient.prototype.changes = (_id, _revision, signal) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });
@@ -73,6 +77,16 @@ WindowWorkspaceClient.prototype.mutate = async (_id, mutation) => {
   return { ...group, result: { operationId: mutation.operationId, status: 'committed', revision: group.window.revision, committedAt: Date.now(), expiresAt: Date.now() + 86_400_000 } } as never;
 };
 
+// ?cast=guide gives Atlas's inbox the board the ledger beside the workbench shows.
+if (guide) {
+  const at = Date.now(), item = (key: number, title: string, status: string, assignee: string, extra: object = {}) => ({ key, title, status, assignee, links: [], version: 1, changedAt: {}, updatedBy: 'b_' + '1'.repeat(32), updatedAt: at - 30 * 60_000, ...extra });
+  const items = zh ? [item(1, 'CSV 导出的后端', 'done', 'self', { result: '已合并。', closedAt: at - 3_600_000 }), item(2, 'CSV 导出的界面', 'working', 'b_' + '2'.repeat(32)), item(3, '更新发布说明', 'open', 'self')]
+    : [item(1, 'CSV export backend', 'done', 'self', { result: 'Merged.', closedAt: at - 3_600_000 }), item(2, 'CSV export UI', 'working', 'b_' + '2'.repeat(32)), item(3, 'Update the release notes', 'open', 'self')];
+  const inbox = { id: 'inbox-atlas', status: 'active', title: 'Atlas', createdAt: at, updatedAt: at, revision: 1, operationId: 'inbox-atlas', messages: [],
+    members: [{ id: 'm1', hostId: 'host', providerId: 'recorded', role: 'leader', name: 'Atlas', nativeSessionId: 'tile-1', creation: 'ready', responsibility: '', activity: 'idle', summary: '', updatedAt: at }],
+    inbox: { botId: 'b_' + '1'.repeat(32), board: { next: 4, plan: { text: zh ? '给订单页加 CSV 导出，审过之后告诉 Sam。' : 'Add CSV export to the orders page and tell Sam when it is reviewed.', version: 1, changes: [] }, items } } };
+  RemoteTeamClient.prototype.list = async () => [inbox as never];
+}
 // Every directory client of the page, the ones a Window makes per Host included.
 SessionDirectoryClient.prototype.list = async () => ({ items: views.map(view => ({ ...view.binding!, state: statusOf(view.binding!.nativeSessionId), createdAt: '2026-11-20', updatedAt: '2026-11-20' })), hasMore: false, revision: '1' });
 SessionDirectoryClient.prototype.workspaces = async () => ({ workspaces: [] });

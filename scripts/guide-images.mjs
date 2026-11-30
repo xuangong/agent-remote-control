@@ -57,12 +57,12 @@ const byText = (page, text) => page.getByText(text, { exact: true }).first();
 async function scrollTo(page, text) {
   const target = byText(page, text);
   await target.waitFor({ state: 'visible', timeout: 10_000 });
-  // The title lands just under the sticky header of the details, or 16 px from the top of a Settings page.
+  // The title lands just under the sticky header of the details or of the Settings page.
   await target.evaluate(node => {
     let scroller = node.parentElement;
     while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     if (!scroller) return;
-    const sticky = document.querySelector('.lab-details-top');
+    const sticky = document.querySelector('.lab-details-top, .lab-settings-head');
     const offset = (sticky && scroller.contains(sticky) ? sticky.getBoundingClientRect().height : 0) + 16;
     scroller.scrollTop += node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - offset;
   });
@@ -108,7 +108,7 @@ const scenes = [
   { name: 'make-bot', url: '/e2e/fixtures/dialogs.html?dialog=make-bot&cast=guide' },
   { name: 'mission', url: scene(), steps: async (page, size, t) => { await openDetails(page, size, t); await detailsTab(page, t, 'setup'); await scrollTo(page, t('details.mission')); } },
   { name: 'ledger', url: scene(), steps: async (page, size, t) => { await openDetails(page, size, t); await scrollTo(page, t('details.work')); } },
-    { name: 'workbench', url: '/e2e/fixtures/window-tiles.html?tiles=2&workbench=1&cast=guide', steps: closeDrawer },
+    { name: 'workbench', url: '/e2e/fixtures/window-tiles.html?tiles=2&workbench=1&cast=guide&width=360', steps: closeDrawer },
   { name: 'team-page', url: scene('pages=1'), steps: async (page, size, t) => { await page.getByRole('button', { name: t('timeline.page.open') }).first().click(); await page.waitForTimeout(300); } },
   { name: 'goal', sizes: ['phone'], url: scene('goal=1') },
   { name: 'sub-sessions', url: scene(), steps: async (page, size, t) => { await openDetails(page, size, t); await scrollTo(page, t('details.subSessions')); } },

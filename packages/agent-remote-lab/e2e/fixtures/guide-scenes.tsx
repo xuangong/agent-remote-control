@@ -17,6 +17,10 @@ import { taskDirectory } from '../../src/features/tasks/task-directory.js';
 import { ToastProvider } from '../../src/kernel/Toast.js';
 import '../../src/session-view-styles';
 import { BotFixture } from './assistant-layouts.js';
+import { trackFocusModality } from '../../src/kernel/focus-modality.js';
+
+const stopTrackingFocus = trackFocusModality(document);
+if (import.meta.hot) import.meta.hot.dispose(stopTrackingFocus);
 
 const params = new URLSearchParams(location.search);
 bindAppearance(document, localStorage).set('light');
@@ -33,8 +37,8 @@ const words = zh ? {
   briefing: ['**早报，Sam（工作日 8:00）**', '', '- **昨天完成：** 订单页 CSV 导出的后端（Reviewer 已审），登录跳转的修复', '- **正在做：** Windows Worker 在做桌面版构建；Reviewer 在审 CSV 导出的界面',
     '- **在等你：** 批准 CSV 导出上线到生产环境', '- **无人值守的花费，今天：** ≈ $1.01', '', '主分支是绿的。'].join('\n'),
   mentionQuestion: 'CSV 导出这个改动可以发布吗？', mentionAnswer: '可以。它只动了导出模块，有测试覆盖，也不碰生产数据。发布后看一小时的错误率就行。',
-  pageTitle: '团队页', rows: [['任务', '负责人', '电脑', '状态'], ['CSV 导出后端', 'Atlas', 'Studio Mac / shop-web', '已完成'], ['CSV 导出界面', 'Reviewer', 'Studio Mac / shop-web', '审查中'],
-    ['桌面版构建', 'Windows Worker', 'Build box / shop-web', '进行中']], goal: 'pnpm test 连续三次通过',
+  pageTitle: '团队页', rows: [['任务', '负责人', '状态'], ['CSV 导出后端', 'Atlas，Studio Mac', '已完成'], ['CSV 导出界面', 'Reviewer，Studio Mac', '审查中'],
+    ['桌面版构建', 'Windows Worker，Build box', '进行中']], goal: 'pnpm test 连续三次通过',
   mission: '你是 Atlas，是 `shop-web` 仓库的技术负责人。保持主分支一直是绿的，合并前先审查改动，大一点的任务交给子会话去做。动到生产环境之前先问我。',
   plan: '给订单页加 CSV 导出：后端和界面分成两个子会话，都审过之后告诉 Sam。', items: ['CSV 导出的后端', 'CSV 导出的界面', '桌面版构建', '更新发布说明'], done: ['修复登录跳转'],
   subs: ['csv-backend', 'csv-ui', 'flaky-tests'], steps: ['正在写导出的界面', '在修不稳定的测试'], routines: ['工作日早报', '安静时检查', 'GitHub 推送'], routinePrompt: '审查推送的提交，并对有风险的改动留言。',
@@ -44,8 +48,8 @@ const words = zh ? {
   briefing: ['**Morning briefing, Sam (weekdays 8:00)**', '', '- **Finished since yesterday:** the CSV export backend (reviewed), the login redirect fix', '- **Working now:** Windows Worker on the desktop build; Reviewer on the CSV export UI',
     '- **Waiting for you:** approve the CSV export for production', '- **Unattended work, today:** ≈ $1.01', '', 'The main branch is green.'].join('\n'),
   mentionQuestion: 'Is the CSV export change safe to ship?', mentionAnswer: 'Yes. It only touches the export module, it has tests, and it never reads production data. Watch the error rate for the first hour.',
-  pageTitle: 'Team page', rows: [['Task', 'Owner', 'Machine', 'Status'], ['CSV export backend', 'Atlas', 'Studio Mac / shop-web', 'done'], ['CSV export UI', 'Reviewer', 'Studio Mac / shop-web', 'in review'],
-    ['Desktop build', 'Windows Worker', 'Build box / shop-web', 'working']], goal: 'pnpm test passes three times in a row',
+  pageTitle: 'Team page', rows: [['Task', 'Owner', 'Status'], ['CSV export backend', 'Atlas on Studio Mac', 'done'], ['CSV export UI', 'Reviewer on Studio Mac', 'in review'],
+    ['Desktop build', 'Windows Worker on Build box', 'working']], goal: 'pnpm test passes three times in a row',
   mission: 'You are Atlas, my engineering lead for the `shop-web` repository. Keep the main branch green, review changes before they merge, and hand larger tasks to sub-sessions. Ask me before anything that touches production.',
   plan: 'Add CSV export to the orders page: the backend and the UI in separate sub-sessions, and tell Sam when both are reviewed.', items: ['CSV export backend', 'CSV export UI', 'Desktop build', 'Update the release notes'], done: ['Fix the login redirect'],
   subs: ['csv-backend', 'csv-ui', 'flaky-tests'], steps: ['Writing the export UI', 'Fixing the flaky tests'], routines: ['Weekday briefing', 'Quiet-time check', 'GitHub push'], routinePrompt: 'Review the pushed commits and comment on risky changes.',
@@ -92,7 +96,7 @@ let routines: Routine[] = [
 ];
 const choices = [{ botId: ids.reviewer, name: 'Reviewer' }, { botId: ids.worker, name: 'Windows Worker' }];
 
-const asks: AskLine[] = params.has('mention') ? [{ id: 'ask-1', botId: ids.reviewer, bot: 'Reviewer', text: words.mentionQuestion, at: now - 4 * MIN, answer: { text: words.mentionAnswer, at: now - 3 * MIN } }] : [];
+const asks: AskLine[] = params.has('mention') ? [{ id: 'ask-1', botId: ids.reviewer, bot: 'Reviewer', avatarId: 'builder', picture: { shape: 'circle', color: '#3d8bff', gaze: 2 }, text: words.mentionQuestion, at: now - 4 * MIN, answer: { text: words.mentionAnswer, at: now - 3 * MIN } }] : [];
 const directory: TaskDirectory = { ...taskDirectory(teams, () => {}), pages: () => params.has('pages') ? [teamPage] : [], asks: () => asks,
   bots: () => choices, ask: async () => {} };
 

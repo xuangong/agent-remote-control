@@ -16,7 +16,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createAgentHost, type AgentHost } from '@orchardworks/agent-remote-controller';
+import { createAgentHost, planUninstall, runUninstall, tellRelayUninstalled, type AgentHost, type UninstallPorts } from '@orchardworks/agent-remote-controller';
 import { runSessionCommand } from '@orchardworks/agent-remote-controller/session-command';
 import { controllerPath } from '@orchardworks/agent-remote-protocol/model';
 import type { ControllerRelease } from '@orchardworks/agent-remote-protocol';
@@ -168,6 +168,24 @@ export async function startStack(options: StackOptions = {}) {
         sessionUrl: (nativeSessionId: string) => origin + controllerPath({ hostId: pairedHostId, providerId: paired.providerId, nativeSessionId }),
         async close() { await host.close(); await paired.registration.directory.close?.(); },
       };
+    },
+    /**
+     * The Controller is uninstalled as `agent-remote-controller uninstall` does it: the plan over an in-memory file system and fake service ports, the Controller
+     * stopped, and the Relay told with the real notice on the Controller's own device credential. The Host stays listed, uninstalled.
+     */
+    async uninstallController() {
+      const removed: string[] = [];
+      const stateDir = join(state, 'controller-state');
+      const ports: UninstallPorts = {
+        fs: { exists: async () => true, read: async () => undefined, list: async () => [], remove: async path => { removed.push(path); }, removeIfEmpty: async () => false },
+        controller: { pid: async () => 1, stop: stopController }, owned: { list: async () => [], stop: async () => undefined }, skills: async () => ({ written: [], foreign: [] }),
+        relay: { server: async () => origin, notify: () => tellRelayUninstalled({ connection: { serverUrl: origin, remoteKey: credential ?? connection.remoteKey, environment: {} }, installationId, name: 'E2E Host',
+          onCredential: async issued => { credential = issued; } }) },
+      };
+      const plan = await planUninstall({ platform: 'linux', stateDir, binDir: join(state, 'bin'), codexHome: join(state, 'codex') }, { keepData: false }, ports);
+      const report = await runUninstall(plan, ports);
+      if (report.failures.length || report.warnings.length) throw new Error(`The uninstall did not finish: ${[...report.failures, ...report.warnings].join(' ')}`);
+      return { removed, uninstalledAt: report.relayRecordedAt! };
     },
     /** The sign-in issuer of a stack started with `signIn`. */
     gateway,

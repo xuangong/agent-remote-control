@@ -3,6 +3,7 @@ import { leaseNoticeLabel, leaseView, type NativeRefusalReason } from './lease-v
 import type { RemoteSessionState } from './session-state.js';
 import { translator, type Locale, type Translate } from '../presentation/messages.js';
 import { momentWords } from '../presentation/day-line.js';
+import { hostCondition, uninstalledDate } from '../presentation/host-condition.js';
 
 /**
  * What a person sees of a session: its one business notice, whether the composer takes input and whether a send goes now,
@@ -15,7 +16,8 @@ import { momentWords } from '../presentation/day-line.js';
  * - R2. The composer is disabled only for a business reason: read-only, a native owner, an ended or failed session,
  *   a session the Relay refused for good, or an agent that takes no messages.
  * - R3. A send goes now exactly when the session is synchronized, the control check is over and `send_message` is allowed.
- * - R4. An offline Host is a notice and leaves the composer enabled.
+ * - R4. An offline Host is a notice and leaves the composer enabled. A Host whose Controller was uninstalled (`hostCondition`) is a
+ *   different notice, with a disabled composer: it does not come back by itself, so nothing waits for it.
  * - R5. The words for a native owner come from `leaseNoticeLabel`.
  * - R6. A session the CLI refuses as a client (`cli_refused`: another process writes it) is read-only with the CLI's reason; its
  *   composer is disabled and nothing offers to take it over (O48).
@@ -26,7 +28,7 @@ import { momentWords } from '../presentation/day-line.js';
 export interface SessionFacts {
   readonly session: RemoteSessionState;
   /** The session's Host as the Relay last said (SessionStatesView.host); undefined before it said anything. */
-  readonly host?: { readonly online: boolean; readonly name?: string };
+  readonly host?: { readonly online: boolean; readonly name?: string; readonly uninstalled?: true; readonly uninstalledAt?: number };
   /** The replica, read only for the words of a failure (the runtime failure and the last non-recoverable diagnostic) and the usage limit. */
   readonly replica?: AgentReplicaState;
   /** When the facts are read, in milliseconds since the epoch; without it a usage limit counts as long as the runtime reports it. */
@@ -35,6 +37,8 @@ export interface SessionFacts {
 
 export type SessionNotice =
   | { readonly kind: 'host_offline'; readonly hostName?: string }
+  /** The Host's Controller was uninstalled, on `uninstalledAt` when the Relay said. */
+  | { readonly kind: 'host_uninstalled'; readonly hostName?: string; readonly uninstalledAt?: number }
   | { readonly kind: 'ended' }
   | { readonly kind: 'failed'; readonly message: string }
   | { readonly kind: 'terminal_in_control' }
@@ -53,7 +57,7 @@ export type SessionNotice =
 const ITS_HOST = 'its Host';
 const AGENT_UNAVAILABLE = /^The agent is not available on (.+)\.$/;
 
-export type ComposerBlock = 'read_only' | 'terminal_in_control' | 'other_controller' | 'cli_refused' | 'ended' | 'failed' | 'unavailable' | 'unsupported';
+export type ComposerBlock = 'host_uninstalled' | 'read_only' | 'terminal_in_control' | 'other_controller' | 'cli_refused' | 'ended' | 'failed' | 'unavailable' | 'unsupported';
 export type ComposerAvailability =
   /** `dispatch: 'now'` when a send may go to the session at once; otherwise it waits in the send queue. */
   | { readonly input: 'enabled'; readonly dispatch: 'now' | 'when_ready' }
@@ -84,6 +88,8 @@ function leaseNotice(control: SessionFacts['session']['control']): SessionNotice
 export function sessionNotice(facts: SessionFacts): SessionNotice | undefined {
   const { session, host, replica } = facts;
   const failure = lastFailure(replica);
+  const condition = host && hostCondition(host);
+  if (condition?.state === 'uninstalled') return { kind: 'host_uninstalled', ...(host!.name ? { hostName: host!.name } : {}), ...(condition.uninstalledAt === undefined ? {} : { uninstalledAt: condition.uninstalledAt }) };
   // Only a refusal for good is a notice. Diagnostics outlive reconnects, so an older one never speaks for a later attempt.
   if (session.connection === 'unavailable') return { kind: 'unavailable', message: failure ?? UNAVAILABLE };
   if (session.activity === 'failed') {
@@ -104,8 +110,13 @@ export function sessionNotice(facts: SessionFacts): SessionNotice | undefined {
  * Plain words for a notice, for example "Mac mini is offline. Messages will be delivered when it is back." A usage limit's reset is said
  * in `locale`, as today, tomorrow or a date with the time.
  */
-export function sessionNoticeWords(notice: SessionNotice, t: Translate = translator('en'), locale: Locale = 'en'): string {
+export function sessionNoticeWords(notice: SessionNotice, t: Translate = translator('en'), locale: Locale = 'en', timeZone?: string): string {
   switch (notice.kind) {
+    case 'host_uninstalled': {
+      const host = notice.hostName ?? t('client.notice.theHost');
+      return notice.uninstalledAt === undefined ? t('client.notice.hostUninstalledUndated', { host })
+        : t('client.notice.hostUninstalled', { host, date: uninstalledDate(notice.uninstalledAt, locale, timeZone) });
+    }
     case 'host_offline': return t('client.notice.hostOffline', { host: notice.hostName ?? t('client.notice.theHost') });
     case 'ended': return t('client.notice.ended');
     case 'terminal_in_control': return leaseNoticeLabel('native_cli', t);
@@ -128,7 +139,7 @@ export function sessionNoticeWords(notice: SessionNotice, t: Translate = transla
 export function composerAvailability(facts: SessionFacts, t: Translate = translator('en')): ComposerAvailability {
   const { session } = facts;
   const notice = sessionNotice(facts);
-  const blocking = session.connection === 'unavailable' || notice?.kind === 'failed' || notice?.kind === 'ended' ? notice
+  const blocking = notice?.kind === 'host_uninstalled' || session.connection === 'unavailable' || notice?.kind === 'failed' || notice?.kind === 'ended' ? notice
     : leaseNotice(session.control);
   if (blocking) return { input: 'disabled', reason: blocking.kind as ComposerBlock, words: sessionNoticeWords(blocking, t) };
   if (facts.replica?.agent?.capabilities.sendMessage === false) return { input: 'disabled', reason: 'unsupported', words: t('client.notice.unsupported') };

@@ -116,6 +116,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
 
   function updatePosition(): void {
     let anchorRestored = true;
+    let textLineHeld = false;
     const viewport = viewportRef.current;
     if (!viewport || !isVisible.current || !viewport.clientHeight) return;
     if (following.current) {
@@ -127,6 +128,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       const entry = entryIndex.current.refresh(viewport).get(saved.key) ?? renamedAnchorRow(viewport);
       if (entry) {
         const textTop = saved.text ? readingTextTop(entry, saved.text) : undefined;
+        textLineHeld = textTop !== undefined && entry.dataset.entryKey === saved.key;
+        if (textLineHeld) anchorRow.current = entry;
         const adjustment = (textTop ?? entry.getBoundingClientRect().top) - viewport.getBoundingClientRect().top
           - (textTop !== undefined ? saved.text!.top : saved.offset);
         if (Math.abs(adjustment) > 1) {
@@ -148,7 +151,10 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     lastScrollTop.current = viewport.scrollTop;
     // A reader's line is taken again only from a position that restored it: a clamped write (the viewport grew or shrank at the end of
     // the scroll range) leaves the line displaced, and taking that for the new line would keep the displacement.
-    if (following.current || !anchor.current || anchorRestored) captureAnchor();
+    // A text line that was found again stays the reader's line: taking it anew from the reflowed text would name the line that now starts
+    // at the same character, and a wrap that changes and changes back would then end a line away from where it began.
+    if (textLineHeld && anchorRestored) captureReadingContinuity(readingOffset(viewport));
+    else if (following.current || !anchor.current || anchorRestored) captureAnchor();
     updateLatest(viewport);
   }
   /**

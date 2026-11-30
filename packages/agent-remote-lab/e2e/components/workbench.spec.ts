@@ -71,6 +71,8 @@ test('protects earlier reading from live updates and resumes following on reques
   await expect(page.getByRole('button', { name: 'Back to latest' })).toBeVisible();
   const before = await readingOffset(timeline);
   await page.getByRole('button', { name: 'Append live' }).click();
+  // The button says how many entries arrived while the reader was away.
+  await expect(page.locator('.lab-latest-count')).toHaveText('1');
   await page.getByRole('button', { name: 'Grow last message' }).click();
   await expect.poll(async () => Math.abs(await readingOffset(timeline) - before)).toBeLessThan(1);
   await page.getByRole('button', { name: 'Back to latest' }).click();

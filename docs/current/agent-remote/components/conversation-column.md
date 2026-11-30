@@ -1,0 +1,41 @@
+# Chats roster and the conversation column
+Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/ListRow`), header `AssistantTopBar.tsx`; the column `agent-client-web/src/react/` (`ConversationPins`, `ActivityRun`, `activity-runs.ts`, `AgentTimeline`, `items/AnswerLines`, `items/TaskInputItem`, `useTimelineScroll`) and `agent-remote-lab/src/conversation/ConversationTimeline.tsx`; kit parts `primitives/PinnedBanner`, `Disclosure` (`ActivityGroup`), `EmptyState`. Audit: `docs/superpowers/reviews/2026-11-30-ui-design-audit.md` (phase 1).
+
+| Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
+|---:|---:|---:|---:|
+| 10 | 0 | 10 | 0 |
+
+## Purpose
+- V1. A roster row is the avatar and two lines of one height (64 px). Line one is the name, a star after it for the primary assistant, and the time at its end; line two is the sentence, led by the role, label, chief mark or a directory mark as quiet text. A name is cut only by its own length, never by a tag, at 390, 768 and 1440 px; a row with no message says so ("No messages yet"), so the list never jumps. An empty roster offers "Start an assistant"; the touch welcome names no keyboard shortcut. (Tests: `BotRoster.test.tsx`, `roster-rows.spec.ts`.)
+- V2. The conversation header is a flat 56 px bar with a hairline. Its second line is the assistant's state ("Working", "Idle", "Waiting for you"), never the text of a message. (Tests: `BotWorkspace.test.tsx`, `chats-conversation` baselines.)
+- V3. The goal and the team page are banners in the column's flow, between the header and the scrolling timeline, so no message is drawn under them at any scroll position. Each is one 40 px row (44 on a touch screen) of one height in every state; its summary gives way first in a narrow column. The opened page is a panel bounded to under half the window and scrolling inside it, a full-height sheet with one header on a phone, and it leaves out a first heading that only repeats its title. Opening it or a rewrite moves no entry of the timeline. (Tests: `ConversationPins.test.tsx`, `conversation-polish.spec.ts`, `team-page-pinned.spec.ts`, `session-goal-pinned.spec.ts`, `design-kit.spec.ts`.)
+- V4. The conversation shows messages, approvals, questions and failures. Bookkeeping events (standing instructions, routines that ran or are due, item and chief changes, other assistants' messages) fold into one Activity line per run of consecutive events ("3 background events"), on the left edge of the bubbles; a lone event keeps its own line. A turn that said nothing joins the run; a turn with an answer, a failed step, an answered request, a letter or a card does not, and a turn holding a search or Trace target stays on screen. Open, the run shows each event plainly as its own entry. (Tests: `activity-runs.test.ts`, `AgentTimeline.activity.test.tsx`, `TaskInputItem.test.tsx`, `conversation-polish.spec.ts`.)
+- V5. An answer a bot gave to what the person asked it is a bubble with the bot's avatar, who answered, and the question quoted; one still being answered is a quiet line. (Tests: `AgentTimeline.answers.test.tsx`, `mention-answer.spec.ts`, `conversation-polish.spec.ts`.)
+- V6. "Back to latest" is a row of its own between the timeline and the composer, centred, over no message, with the count of entries that arrived while the reader was away; it is gone at the latest message. (Tests: `conversation-polish.spec.ts`, `workbench.spec.ts`.)
+- V7. The send button is the brand accent when there is something to send and quiet when there is not; it is the only accent in the composer. (Test: `conversation-polish.spec.ts`.)
+
+## Guarantees
+- V8. Message text sets in the body size of the type scale. On a phone a bubble takes the width its row leaves beside the avatar, lists indent 20 px per level, and the line height is 1.5 (1.65 in Chinese). (Tests: `chats-conversation` and `chats-activity` baselines, desktop and phone, light and dark, English and Chinese.)
+- V9. A reading position is a line of text, not an offset: when only the foot of a message shows under the top, the position is kept against the next message, and the character the reader was on stays on its line after a reload with another type size and after the window narrows. It never reads a row of a turn the browser has not rendered. (Tests: `chat-scroll-memory.spec.ts` on Chromium and WebKit, desktop and phone; `useTimelineScroll.test.tsx`, `timeline-entry-index.test.ts`.)
+
+## Errors and refusals
+- V10. A failed goal action stays visible in a narrow column, where the rest of the summary is dropped. (Tests: `ConversationPins.test.tsx`, `session-goal-pinned.spec.ts`.)
+
+| Clause | Test(s) that prove it |
+|---|---|
+| V1 | `BotRoster.test.tsx` (name line holds name, star, time; second line for every row; empty action), `roster-rows.spec.ts` (390, 768, 1440; Chromium and WebKit) |
+| V2 | `BotWorkspace.test.tsx`; `visual-surfaces.spec.ts` `chats-conversation` |
+| V3 | `ConversationPins.test.tsx`, `conversation-polish.spec.ts` (top, middle and foot; panel and sheet; long goal), `team-page-pinned.spec.ts`, `session-goal-pinned.spec.ts`, `design-kit.spec.ts` |
+| V4 | `activity-runs.test.ts`, `AgentTimeline.activity.test.tsx`, `TaskInputItem.test.tsx`, `conversation-polish.spec.ts` |
+| V5 | `AgentTimeline.answers.test.tsx`, `mention-answer.spec.ts` |
+| V6 | `conversation-polish.spec.ts`, `workbench.spec.ts`, `mobile-viewport-reflow.spec.ts` |
+| V7 | `conversation-polish.spec.ts` |
+| V8 | `visual-surfaces.spec.ts` `chats-conversation`, `chats-activity`, `chats-roster` |
+| V9 | `chat-scroll-memory.spec.ts` (a reload with another type size; a narrower window), `useTimelineScroll.test.tsx` |
+| V10 | `ConversationPins.test.tsx`, `session-goal-pinned.spec.ts` |
+
+## Mutations the tests catch
+| Clause | Mutation | Test that fails |
+|---|---|---|
+| V4 | events never folded (`activityBlocks` finds no event) | `activity-runs.test.ts`, `AgentTimeline.activity.test.tsx` |
+| V9 | the top message kept by its pixel offset when only its foot shows (`FOOT_ONLY = 0`) | `chat-scroll-memory.spec.ts` rewrap and narrow tests on Chromium |

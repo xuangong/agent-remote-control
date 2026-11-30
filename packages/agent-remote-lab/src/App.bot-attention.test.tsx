@@ -92,13 +92,14 @@ it('shows the live line while a bot works, in its conversation, and says it in i
     await until(() => expect(typing()).not.toBeNull());
     await act(async () => app.emitStatus('agent-A1', 'idle'));
     await until(() => expect(typing()).toBeNull());
-    // A working bot's row says so in its sentence, and its avatar works; the top bar says the same sentence as the row.
+    // A working bot's row says so in its sentence, and its avatar works; the top bar says its state.
     await act(async () => app.emitStates({ snapshot: true, hosts: [host], states: [state('A1', 'waiting'), state('A2', 'running', { replyAt: 1, preview: 'Looking.' })] }));
     await until(() => expect(row('A2')?.querySelector('.lab-bot-sentence')?.textContent).toBe('Working on it'));
     expect(row('A2')!.querySelector<HTMLElement>('.orchard-avatar')?.dataset.mood).toBe('working');
     expect(row('A2')!.getAttribute('aria-description')).toContain('Working on it');
-    await until(() => expect(app.container.querySelector('.lab-assistant-top-bar .lab-assistant-sentence')?.textContent).toBe(row('A1')!.querySelector('.lab-bot-sentence')!.textContent));
-    expect(app.container.querySelector('.lab-assistant-top-bar .lab-assistant-sentence')?.textContent).toBe('Wants to ask you something');
+    // The row says what it wants in a sentence; the top bar says the state, from the same shared feeds.
+    await until(() => expect(app.container.querySelector('.lab-assistant-top-bar .lab-assistant-sentence')?.textContent).toBe('Waiting for you'));
+    expect(row('A1')!.querySelector('.lab-bot-sentence')!.textContent).toBe('Wants to ask you something');
   } finally { await app.close(); }
 });
 

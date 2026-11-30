@@ -1,6 +1,6 @@
 # Bot reflection, style versus mission, and a frozen standing snapshot: design
 
-Status: proposed 2026-11-30 for the owner's review; nothing is built. Branch `feat/bot-reflection`.
+Status: approved 2026-11-30 and built on branch `feat/bot-reflection`. Owner decisions: reflection on by default; the review may write About you with the verbatim-quote rule and may replace entries with the undo journal; the write scan applies to every bot write and has no credential category; Style at most 600 characters and Personality at most 200; no base-instructions version bump. Built differences from the text below: the scan has no credentials rule and no credential-location rule for skills; the review routine is created at a bot's first counted turn; the Host, not the Relay, verifies the About quote (the call carries `verified`); the Routines tab shows the review as one card instead of a list row.
 
 It extends [shared memory and skills](2026-11-29-shared-memory-and-skills-design.md), [routines and budget](2026-11-28-routines-and-budget-design.md),
 the [sub-sessions plan](../plans/2026-11-27-sub-sessions-plan.md) and the [bots design](2026-11-23-bots-design.md) (5.1, standing instructions).

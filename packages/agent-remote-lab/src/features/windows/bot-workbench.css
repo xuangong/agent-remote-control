@@ -33,18 +33,18 @@
 .lab-workbench-group button:hover { background: var(--orchard-fill); }
 .lab-workbench-group small { color: var(--orchard-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* A bot workbench on a phone: its work as a list, with a back bar above a pushed conversation. */
-.lab-workbench-overview { display: grid; align-content: start; gap: var(--orchard-space-l); flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--orchard-space-l); padding-bottom: max(var(--orchard-space-l), env(safe-area-inset-bottom)); color: var(--orchard-text); }
-.lab-workbench-overview > header { display: flex; align-items: center; justify-content: space-between; gap: var(--orchard-space-m); }
-.lab-workbench-overview h2 { margin: 0; font: var(--orchard-type-footnote-weight) var(--orchard-type-title-size) / 1.2 var(--orchard-font-text); color: var(--orchard-text-strong); }
-.lab-workbench-overview h3 { margin: 0 0 var(--orchard-space-xs); font: var(--orchard-type-footnote-weight) var(--orchard-type-footnote-size) / 1.4 var(--orchard-font-text); color: var(--orchard-text-secondary); }
-.lab-workbench-overview h3 > button { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
-.lab-workbench-overview-ledger > button, .lab-workbench-overview > header > button, .lab-workbench-overview .lab-workbench-chips button { min-height: 36px; padding: 0 var(--orchard-space-l); border: 0; border-radius: var(--orchard-radius-pill); background: var(--orchard-surface); color: var(--orchard-text-strong); }
-.lab-workbench-overview ul { display: grid; gap: var(--orchard-space-2xs); margin: 0; padding: 0; list-style: none; }
-.lab-workbench-overview li > button { display: grid; width: 100%; min-height: 44px; padding: var(--orchard-space-s) var(--orchard-space-m); border: 0; border-radius: var(--orchard-radius-row); background: var(--orchard-fill); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.lab-workbench-overview li > button[data-state="needs_input"] { box-shadow: inset 3px 0 0 var(--orchard-text-strong); }
-.lab-workbench-overview small { color: var(--orchard-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lab-workbench-overview button { cursor: pointer; font: inherit; }
+/* A bot workbench on a phone: a list screen. A large title, one segmented control, and groups of rows on the Settings card. */
+.lab-workbench-overview { display: flex; flex-direction: column; gap: var(--orchard-space-l); flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--orchard-space-l); padding-bottom: max(var(--orchard-space-l), env(safe-area-inset-bottom)); color: var(--orchard-text); }
+.lab-workbench-overview-head { display: flex; align-items: center; justify-content: space-between; gap: var(--orchard-space-m); }
+.lab-workbench-overview-head > h2 { min-width: 0; margin: 0; overflow: hidden; color: var(--orchard-text-strong); font: var(--orchard-type-title-weight) var(--orchard-type-large-title-size) / var(--orchard-type-large-title-leading) var(--orchard-font-text); text-overflow: ellipsis; white-space: nowrap; }
+.lab-workbench-overview-head > .orchard-button { flex: none; }
+.lab-workbench-overview > .orchard-segmented { flex: none; }
+.lab-workbench-overview .lab-setting-section { flex: none; }
+.lab-workbench-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.lab-workbench-rows .ui-list-row.ui-list-row { border-radius: 0; }
+.lab-workbench-rows > li + li { border-top: 1px solid var(--orchard-separator); }
+.lab-workbench-rows [data-state="needs_input"] .ui-list-row-title { color: var(--orchard-text-strong); }
+.lab-workbench-fold { flex: none; }
 .lab-workbench-phone { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .lab-workbench-back { display: flex; align-items: center; flex: none; min-height: 44px; padding: 0 var(--orchard-space-l); border: 0; border-bottom: 1px solid var(--orchard-fill-strong); background: transparent; color: var(--orchard-text-strong); font: inherit; text-align: left; cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) { .lab-workbench-phone[data-pushed] { animation: lab-workbench-push var(--orchard-duration-pop, 240ms) var(--orchard-ease-standard, ease-out) both; } }

@@ -3,7 +3,6 @@ import { SessionFamily } from '../../conversation/SessionFamily.js';
 import { tileStatus } from '../../features/windows/bot-workbench-status.js';
 import { answerTileId, type WorkbenchTile } from '../../features/windows/bot-workbench.js';
 import type { PrimarySessionGroupPane } from '../../kernel/SessionDock.js';
-import { Button } from '../../ui/Button.js';
 import type { useBotWorkbench } from '../useBotWorkbench.js';
 import type { AppScope } from '../types.js';
 import type { Translate } from '@orchardworks/agent-client';
@@ -25,7 +24,7 @@ const GROUP_WIDTH = 300;
 
 /** A fold of rows the person opens one at a time: the ended sub-sessions, or the answer sessions. */
 function groupPane(id: string, title: string, rows: readonly { id: string; title: string; meta: string }[], expanded: boolean, open: (id: string) => void): PrimarySessionGroupPane {
-  return { id, title, width: GROUP_WIDTH, collapsed: !expanded, selected: false, permanent: true, fold: { id, name: title, role: String(rows.length) },
+  return { id, title, width: GROUP_WIDTH, collapsed: !expanded, selected: false, permanent: true, fold: { id, name: title, count: rows.length },
     content: <ul className="lab-workbench-group" aria-label={title}>{rows.map(row => <li key={row.id}><button type="button" onClick={() => open(row.id)}><strong>{row.title}</strong><small>{row.meta}</small></button></li>)}</ul> };
 }
 
@@ -46,21 +45,11 @@ export function derivedWorkbenchPanes(workbench: ReturnType<typeof useBotWorkben
   return workbenchPanes(workbench, tile => <DerivedTile tile={tile} target={{ ...tile.locator!, title: tile.title }} scope={scope} t={t} onKeep={() => void workbench.keep(tile)} />, t);
 }
 
-/** The bar above a derived tile's conversation: its state, a note when it has ended, and Keep. */
-export function DerivedTileBar({ tile, t, onKeep }: { tile: WorkbenchTile; t: Translate; onKeep(): void }) {
-  return <div className="lab-derived-tile-bar" data-pane-selection-ignore>
-    <span className="lab-derived-tile-state">{tileStateWords(tile, t)}</span>
-    {tile.ended ? <span className="lab-derived-tile-note">{t('windows.workbench.endedNote')}</span> : null}
-    {tile.id.startsWith('answer:') ? null : <Button title={t('windows.workbench.keepHint')} onClick={onKeep}>{t('windows.workbench.keep')}</Button>}
-  </div>;
-}
-
 function DerivedTile({ tile, target, scope, t, onKeep }: { tile: WorkbenchTile; target: { hostId: string; providerId: string; nativeSessionId: string; title: string }; scope: TileScope; t: Translate; onKeep(): Promise<void> | void }) {
   const { activeView, baseUrl, closeView, compactLayout, directory, draftOwnerBinding, markSessionMissing, messageDrafts, presentSessionView, receiveViewSession, remoteHosts, replicaFor, selectedHost, succession, supportingRailOpen, transport, viewNavigation, windowMode } = scope;
   const slot = succession.ensureView(target);
   const host = remoteHosts.find(candidate => candidate.id === target.hostId);
   return <div className="lab-derived-tile" data-derived-tile={tile.id} data-state={tile.state}>
-    <DerivedTileBar tile={tile} t={t} onKeep={onKeep} />
     <SessionFamily baseUrl={baseUrl} storageScope={baseUrl} target={target} viewId={tile.id} folded={false} onCloseView={closeView}
       sessionIntent={tile.readOnly ? 'history' : undefined}
       successionContext={succession.successionContextFor(slot.id)}
@@ -73,6 +62,6 @@ function DerivedTile({ tile, target, scope, t, onKeep }: { tile: WorkbenchTile; 
       // A subagent opens beside a stored tile, so a derived tile is kept first; the person keeps what they open.
       navigation={(source, state, actions) => { const navigation = viewNavigation(source, state, actions); const open = navigation.onOpenChildSession;
         return open ? { ...navigation, onOpenChildSession: async child => { await onKeep(); await open(child); } } : navigation; }}
-      sessionPresentation={context => presentSessionView(context, { name: tile.title })} />
+      sessionPresentation={context => presentSessionView(context, { name: tile.title, tile: { ended: !!tile.ended, ...(tile.id.startsWith('answer:') ? {} : { keep: { label: t('windows.workbench.keep'), hint: t('windows.workbench.keepHint'), run: () => void onKeep() } }) } })} />
   </div>;
 }

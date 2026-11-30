@@ -9,9 +9,9 @@ export const observerSource = `(() => {
   // conversation only, or nothing while the page does not show it. A page opened on a Window the run created is read whole.
   const none = document.createDocumentFragment();
   const root = () => { const scope = window.__smokeScope; return scope ? document.querySelector(scope) ?? none : document; };
-  // The conversation's status: its heading's, or a Window tile's sentence when it says what the assistant is doing (an idle or
-  // unknown tile quotes the latest reply there, which is the model's text, not the product's).
-  const status = '.lab-conversation-status, .lab-tile-sentence:not([data-state="idle"]):not([data-state="unknown"])';
+  // The conversation's status: its heading's, or a Window tile's status chip when it says what the assistant is doing (an idle
+  // or unknown tile says no state worth reading).
+  const status = '.lab-conversation-status, .lab-tile-chip[data-state]:not([data-state="idle"]):not([data-state="unknown"])';
   const unique = list => [...new Set(list)];
   const texts = selector => unique([...root().querySelectorAll(selector)].map(node => node.textContent.trim()).filter(Boolean));
   const read = () => {

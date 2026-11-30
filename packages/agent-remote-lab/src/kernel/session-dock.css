@@ -82,7 +82,10 @@
   transition-property: none; }
 .lab-primary-group[data-minimized] { display: flex; flex-direction: column; }
 .lab-primary-group-content { height: 100%; min-width: 0; min-height: 0; }
-.lab-primary-group-minimize { position: absolute; top: 4px; right: 6px; z-index: 52; width: 28px; height: 28px; padding: 0; border-color: transparent; background: var(--orchard-surface); color: var(--orchard-text-secondary); }
+.lab-primary-group-minimize { position: absolute; top: 4px; right: 6px; z-index: 52; width: 28px; height: 28px; padding: 0; border-color: transparent; background: var(--orchard-surface); color: var(--orchard-text-secondary); opacity: 0; }
+/* The fold control is the tile's window control: it shows while the pointer or focus is in the tile, and always where there is no hover. */
+.lab-primary-group:is(:hover, :focus-within) > .lab-primary-group-minimize { opacity: 1; }
+@media (hover: none) { .lab-primary-group-minimize { opacity: 1; } }
 /* The group control shares the last visible heading without covering its actions. */
 .lab-primary-group:has(> .lab-primary-group-minimize):not(:has(.lab-ask-viewport:not([hidden]))) > .lab-primary-group-content > .lab-session-family > .lab-session-family-pane:not([hidden]):not(:has(~ .lab-session-family-pane:not([hidden]))) .lab-session-heading-trailing { padding-inline-end: 34px; }
 .lab-primary-group:has(> .lab-primary-group-minimize):not(:has(.lab-ask-viewport:not([hidden]))) > .lab-primary-group-content > .lab-empty-session-view > .lab-empty-session-heading { padding-inline-end: 42px; }
@@ -102,7 +105,7 @@
   .lab-primary-group:has(> .lab-primary-group-minimize):not(:has(.lab-ask-viewport:not([hidden]))) > .lab-primary-group-content > .lab-session-family > .lab-session-family-pane:not([hidden]):not(:has(~ .lab-session-family-pane:not([hidden]))) .lab-session-heading:not(.lab-tile-heading) > .lab-session-heading-trailing { padding-inline-end: 0; }
 }
 
-/* A folded bot: a slim card standing where its pane was, like a collapsed sidebar in a native app. Its conversation is
+/* A folded bot: a 48 px rail standing where its pane was, with its avatar and a badge, like a collapsed sidebar in a native app. Its conversation is
    released; the status comes from the shared channel. */
 .lab-folded-bot { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; padding: 12px 6px;
   border: 0; border-radius: 0; background: transparent; color: var(--orchard-text-strong); cursor: pointer; overflow: hidden;
@@ -115,17 +118,14 @@
   background: var(--orchard-online); }
 .lab-folded-bot-status[data-attention] { background: var(--orchard-brand); }
 .lab-folded-bot-status[data-failed] { background: var(--orchard-danger-text); }
-.lab-folded-bot-name { writing-mode: vertical-rl; max-height: calc(100% - 120px); overflow: hidden; color: var(--orchard-text-strong); font: 600 12px/1.2 var(--orchard-font-text);
-  text-overflow: ellipsis; white-space: nowrap; }
-.lab-folded-bot-role { writing-mode: vertical-rl; padding: 6px 1px; border-radius: var(--orchard-radius-control); background: var(--orchard-fill); color: var(--orchard-text-secondary);
-  font: 500 10px/1.2 var(--orchard-font-text); white-space: nowrap; }
+.lab-folded-bot-count { display: inline-grid; place-items: center; min-width: 28px; height: 28px; border-radius: var(--orchard-radius-row); background: var(--orchard-fill-strong); color: var(--orchard-text-strong); font: 600 12px/1 var(--orchard-font-text); }
 @media (prefers-reduced-motion: reduce) { .lab-folded-bot { transition: none; } }
-.lab-folded-bot[data-asleep] .lab-folded-bot-name { opacity: .5; }
+.lab-folded-bot[data-asleep] .lab-folded-bot-picture { opacity: .5; }
 
 /* A folded dock or float is the same slim card: the conversation stays mounted, unseen and released, beneath it. */
 .lab-session-dock-pane[data-folded] { min-width: 0; }
 .lab-ask-window[data-folded] > :not(.lab-folded-bot, .lab-folded-remove) { display: none !important; }
-.lab-ask-viewport[data-presentation="floating"] > .lab-ask-window[data-folded] { width: 64px; height: min(var(--ask-height, 560px), 360px); }
+.lab-ask-viewport[data-presentation="floating"] > .lab-ask-window[data-folded] { width: 48px; height: min(var(--ask-height, 560px), 360px); }
 .lab-folded-remove { flex: none; width: 100%; min-height: 36px; padding: 4px; border: 0; border-radius: 0; background: transparent; color: var(--orchard-text-secondary); }
 /* A folded bot at work: its status dot breathes, as its row's typing dots do. */
 .lab-folded-bot-status:not([data-attention], [data-failed]) { animation: lab-folded-working 1.6s ease-in-out infinite; }
@@ -170,7 +170,6 @@
 .lab-window-workbench .lab-session-dock-rail[data-primary-groups]:not([data-compact]) > :is(:hover, :focus-within) :is(.lab-folded-remove, .lab-primary-group-close) { opacity: 1; }
 .lab-window-workbench .lab-session-dock-rail[data-primary-groups]:not([data-compact]) :is(.lab-folded-remove, .lab-primary-group-close):hover { color: var(--orchard-danger-text); }
 .lab-window-workbench .lab-session-dock-rail[data-primary-groups]:not([data-compact]) .lab-folded-bot { padding-top: 14px; }
-.lab-window-workbench .lab-session-dock-rail[data-primary-groups]:not([data-compact]) .lab-folded-bot-name { max-height: calc(100% - 140px); }
 @media (prefers-reduced-motion: reduce) {
   .lab-window-workbench .lab-session-dock-rail[data-primary-groups]:not([data-compact]) :is(.lab-folded-remove, .lab-primary-group-close),
   .lab-window-workbench .lab-session-dock-rail[data-primary-groups]:not([data-compact]) > * > .lab-session-dock-resize::before { transition: none; }
@@ -195,26 +194,23 @@
 }
 .lab-workbench-heading.lab-session-heading.lab-tile-heading { flex-wrap: nowrap; gap: var(--orchard-space-m); min-height: 56px; border-bottom: 0; background: var(--orchard-surface); }
 .lab-session-heading.lab-tile-heading > .lab-session-heading-title { position: static; flex: 1 1 0; order: 0; justify-content: flex-start; min-width: 0; padding-inline: 0; pointer-events: auto; }
+.lab-session-heading.lab-tile-heading { align-items: flex-start; padding-block: var(--orchard-space-m); }
+.lab-session-heading.lab-tile-heading > .lab-session-heading-trailing { align-self: flex-start; margin-top: calc(var(--orchard-space-xs) * -1); }
 .lab-tile-identity { display: grid; min-width: 0; text-align: left; }
-.lab-tile-who { display: inline-flex; align-items: center; gap: var(--orchard-space-m); justify-self: start; max-width: 100%; min-width: 0; padding: 0; border: 0; background: none;
+/* The header's four parts, in one row: the avatar and name, which open the details, one status chip, then the menu beside them. */
+.lab-tile-line { display: flex; align-items: center; gap: var(--orchard-space-s); min-width: 0; }
+.lab-tile-who { display: inline-flex; align-items: center; gap: var(--orchard-space-m); flex: 0 1 auto; min-width: 0; padding: 0; border: 0; background: none;
   color: var(--orchard-text-strong); font: var(--orchard-type-headline-weight) var(--orchard-type-headline-size) / 1.25 var(--orchard-font-text); cursor: pointer; }
 .lab-tile-who:hover:not(:disabled) { border-color: transparent; color: var(--orchard-text-strong); background: none; }
 .lab-tile-who:hover .lab-tile-name { text-decoration: underline; }
 .lab-tile-avatar { display: inline-flex; flex: none; }
 .lab-tile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lab-tile-subtitle { display: flex; gap: var(--orchard-space-s); min-width: 0; padding-inline-start: calc(26px + var(--orchard-space-m)); color: var(--orchard-text-secondary);
-  font: var(--orchard-type-caption-size) / 1.35 var(--orchard-font-text); }
-.lab-tile-subtitle > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lab-tile-subtitle > .agent-session-title { flex: 0 1 auto; color: inherit; font-weight: 400; }
-.lab-tile-subtitle > .agent-session-title + .lab-tile-sentence::before { content: '·'; margin-inline-end: var(--orchard-space-s); }
-.lab-tile-sentence { flex: 0 1 auto; }
-.lab-tile-goal { flex: none; padding: 0 var(--orchard-space-s); border-radius: var(--orchard-radius-card); background: color-mix(in srgb, var(--orchard-text) 8%, transparent); color: var(--orchard-text-strong); font-size: var(--orchard-type-caption-size); }
-.lab-tile-goal[data-goal-status="blocked"], .lab-tile-goal[data-goal-status="usage_limited"], .lab-tile-goal[data-goal-status="budget_limited"] { color: var(--orchard-danger-text); }
-.lab-tile-goal[data-goal-status="paused"], .lab-tile-goal[data-goal-status="complete"] { color: var(--orchard-text-secondary); }
+.lab-tile-chip { display: inline-flex; flex: 0 1 auto; min-width: 0; }
+.lab-tile-subtitle { display: block; min-width: 0; padding-inline-start: calc(26px + var(--orchard-space-m)); overflow: hidden; color: var(--orchard-text-secondary);
+  font: var(--orchard-type-caption-size) / 1.35 var(--orchard-font-text); text-overflow: ellipsis; white-space: nowrap; }
+.lab-tile-subtitle > .agent-session-title { color: inherit; font-weight: 400; }
 .lab-session-heading.lab-tile-heading .lab-session-heading-actions[data-always-collapsed] > .lab-session-heading-actions-panel {
   flex-wrap: wrap; justify-content: flex-end; max-width: min(300px, calc(100cqw - 24px)); border: 0; border-radius: var(--orchard-radius-group); box-shadow: var(--orchard-elevation-popover); }
-.lab-tile-sentence[data-state="needs_you"] { color: var(--orchard-text-strong); font-weight: 600; }
-.lab-tile-sentence[data-state="failed"] { color: var(--orchard-danger-text); }
 .lab-tile-details.orchard-panel { position: absolute; z-index: 30; top: 56px; right: var(--orchard-space-m); bottom: var(--orchard-space-m); display: flex; flex-direction: column;
   box-sizing: border-box; width: min(300px, calc(100% - 16px)); overflow: auto; padding: 0; box-shadow: var(--orchard-elevation-floating); }
 /* A window on a phone: its tiles side by side, one per screen, with a page indicator in a row of its own. */

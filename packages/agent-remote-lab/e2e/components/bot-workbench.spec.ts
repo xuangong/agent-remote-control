@@ -59,7 +59,7 @@ test('never expands a tile by itself and expands one when the person asks', asyn
   await expect(page.locator('.lab-derived-tile')).toHaveCount(0);
   await page.locator('[data-primary-group-id="sub:s2"] button.lab-folded-bot').click();
   await expect(page.locator('.lab-derived-tile')).toHaveCount(1);
-  await expect(page.locator('.lab-derived-tile-state')).toHaveText('Working');
+  await expect(page.locator('.lab-tile-chip')).toHaveText('Working');
 });
 
 test('folds ended sub-sessions into one strip whose rows open as tiles and return to it when the person leaves', async ({ page }) => {
@@ -68,7 +68,7 @@ test('folds ended sub-sessions into one strip whose rows open as tiles and retur
   await page.getByRole('button', { name: /Sub-session 5/ }).click();
   const tile = page.locator('[data-primary-group-id="sub:s5"] .lab-derived-tile');
   await expect(tile).toBeVisible();
-  await expect(tile.locator('.lab-derived-tile-state')).toHaveText('Ended');
+  await expect(tile.locator('.lab-tile-chip')).toHaveText('Ended');
   await page.getByLabel('Draft for My notes').click();
   await expect(page.locator('[data-primary-group-id="sub:s5"]')).toHaveCount(0);
 });

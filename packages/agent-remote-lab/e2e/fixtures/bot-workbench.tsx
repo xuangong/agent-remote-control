@@ -12,7 +12,9 @@ import { SessionDockProvider, SessionDockRail } from '../../src/kernel/SessionDo
 import { WindowLayoutContext } from '../../src/kernel/window-workspace-context';
 import { workbenchGroup } from '../../src/features/windows/bot-workbench-binding';
 import { useBotWorkbench } from '../../src/app/useBotWorkbench';
-import { DerivedTileBar, workbenchPanes } from '../../src/app/views/derivedWorkbenchTiles';
+import { workbenchPanes } from '../../src/app/views/derivedWorkbenchTiles';
+import { TileHeader } from '../../src/conversation/assistant/TileHeader';
+import { BotPicture } from '../../src/kernel/BotPicture';
 import { WorkbenchPhone } from '../../src/app/views/WorkbenchPhone';
 import { LabWorkbench } from '../../src/conversation/LabWorkbench';
 import { ReadingPositions, RecoveryScope } from '../../src/kernel/conversation-recovery';
@@ -73,7 +75,11 @@ function Fixture() {
   const stored = group.views.map(view => ({ id: view.id, title: view.binding!.title, width: view.width, collapsed: foldedStored.has(view.id), selected: !workbench.selected && view.id === group.selectedPrimaryViewId,
     // A folded group releases its conversation, as SessionFamily does for a folded primary group.
     content: foldedStored.has(view.id) ? null : <Content title={view.binding!.title} /> }));
-  const derived = workbenchPanes(workbench, tile => <div className="lab-derived-tile"><DerivedTileBar tile={tile} t={t} onKeep={() => workbench.keep(tile)} /><Content title={tile.title} /></div>, t);
+  const derived = workbenchPanes(workbench, tile => <div className="lab-derived-tile" data-state={tile.state}>
+    <TileHeader name={tile.title} avatar={<BotPicture id={tile.id} size={26} />} ended={!!tile.ended} detailsOpen={false} detailsId={`${tile.id}-details`} onToggleDetails={() => {}}
+      facts={{ activity: tile.state === 'needs_input' ? 'waiting' : tile.state === 'idle' ? 'idle' : 'running', asleep: false, waitingToSend: false }}
+      menu={tile.id.startsWith('answer:') ? undefined : <button type="button" className="lab-session-heading-actions-trigger" aria-label="More session actions" onClick={() => workbench.keep(tile)}>···</button>} />
+    <Content title={tile.title} /></div>, t);
   const panes = [...stored, ...derived];
   return <RecoveryScope.Provider value={readingPositions}><BotWorkbenchContext.Provider value={actions}><TaskDirectoryContext.Provider value={directory}>
     <WindowLayoutContext.Provider value={{ window: group, readWindow: () => group, operate: operation => { writes.push(operation); } }}>

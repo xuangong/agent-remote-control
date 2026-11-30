@@ -22,7 +22,11 @@ export type SessionViewCommand = NonNullable<SessionViewProps['consoleCommands']
 export type MergedSessionViewProp = 'actions' | 'consoleCommands' | 'onExecuteConsoleCommand' | 'composerStatus' | 'composerContext' | 'composerNotice' | 'mutationBlocked';
 
 /** `name`: the name its conversation answers under, for a tile of a bot workbench that no group of bots names. */
-export interface SessionViewOptions { bot?: { groupId: string; viewId: string }; fallback?: boolean; name?: string }
+export interface SessionViewOptions {
+  bot?: { groupId: string; viewId: string }; fallback?: boolean; name?: string;
+  /** A tile of a bot workbench that the Window does not store: whether it has ended, and the menu action that keeps it. */
+  tile?: { ended: boolean; keep?: { label: string; hint: string; run(): void } };
+}
 
 /** The session a view presents, with the view that holds it and, in Bot mode, the bot it belongs to. */
 export type SessionViewSource = OpenedSession & { hostId: string; viewId: string; bot?: { groupId: string; viewId: string }; fallback?: true };

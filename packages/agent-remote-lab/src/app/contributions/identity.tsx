@@ -48,6 +48,7 @@ export const identityContribution = (inputs: IdentityContributionInputs) => (vie
   const botName = (botId: string) => { const bot = standingBots(windowWorkspace.groups).find(item => item.botId === botId); return bot && assistantNames.view(bot.groupId, bot.viewId); };
   const assistant = { name: options.name ?? workbenchTileName(windowView, botName) ?? (nameGroupId && nameViewId ? assistantNames.view(nameGroupId, nameViewId) : assistantNames.session(source)),
     session: { hostId: source.hostId, providerId: source.providerId, nativeSessionId: source.nativeSessionId },
+    ...(options.tile?.ended ? { ended: true } : {}),
     avatar: <BotPicture id={botViewId ?? windowView?.id ?? source.viewId} picture={botDetails?.picture} size={26} mood={botWorking(context.state) ? 'working' : 'idle'} /> };
   // Where it works and the sessions behind it, for its details: the Host and agent, the agents before a handoff, the chain.
   const chain = succession.historyNavigationFor(source);

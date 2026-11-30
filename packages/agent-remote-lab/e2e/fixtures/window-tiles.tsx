@@ -29,8 +29,12 @@ const settings = params.has('settings') ? [
 ] : undefined;
 const userEvery = Math.max(0, Number(params.get('users') ?? 0));
 const workbench = params.has('workbench');
+// ?width=N sets every tile's width and ?folded=tile-N,… folds the named tiles, to see a tile at a given width and as a rail.
+const tileWidth = Number(params.get('width') ?? 0);
+const folded = new Set((params.get('folded') ?? '').split(',').filter(Boolean));
 const views = [...Array.from({ length: count }, (_, index) => {
-  const view = createWindowView(`v${index + 1}`, binding(index + 1), 'primary');
+  const created = createWindowView(`v${index + 1}`, binding(index + 1), 'primary');
+  const view = { ...created, ...(tileWidth ? { width: tileWidth } : {}), ...(folded.has(`tile-${index + 1}`) ? { collapsed: true } : {}) };
   // A bot's workbench: the first tile is the bot's main session, the second a sub-session the person kept; neither is named by its place in the Window.
   return workbench && index === 0 ? { ...view, feature: { kind: 'bot', id: 'b_' + '1'.repeat(32) }, bindingPolicy: 'managed' as const }
     : workbench && index === 1 ? { ...view, binding: { ...view.binding!, title: 'Fix the tests' }, feature: { kind: 'sub', id: 't1' } } : view;

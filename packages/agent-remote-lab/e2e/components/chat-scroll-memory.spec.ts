@@ -40,10 +40,13 @@ test('each chat opens again where the reader left it, after another chat and aft
   // Reading back: the conversation scrolls toward its older messages (its scroll origin is the latest message).
   // A wheel turn is the reader's own scroll (the page follows the latest message until the reader scrolls); the scroll is applied
   // in the page, since a phone has no wheel.
-  await scroller.evaluate(node => {
+  // The position is read once the page has the reader's new line (the scroll event delivered and a frame after it): sooner, the rows above
+  // the reader are not laid out yet and the row at the top is not the one the reader is on.
+  await scroller.evaluate(node => new Promise<void>(settled => {
+    node.addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(() => settled())), { once: true });
     node.dispatchEvent(new WheelEvent('wheel', { deltaY: -900, bubbles: true, cancelable: true }));
     node.scrollBy({ top: -900, behavior: 'instant' });
-  });
+  }));
   await expect.poll(async () => (await place()).latest).toBe(false);
   const reading = await place();
   await open(1);

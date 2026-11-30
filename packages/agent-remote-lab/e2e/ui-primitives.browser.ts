@@ -78,7 +78,8 @@ async function open(page: Page) {
 it('renders the primitives the same inside the Lab containers as on their own', async () => {
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
   await open(page);
-  for (const primitive of Object.keys(PRIMITIVES) as Primitive[]) {
+  // A list row keeps its own 48 px outside a container; the container's 44 px floor is the stronger rule inside it, and both reach 44 (below).
+  for (const primitive of (Object.keys(PRIMITIVES) as Primitive[]).filter(name => !name.endsWith('row'))) {
     expect.soft(await styles(page, '#contained', primitive), primitive).toEqual(await styles(page, '#plain', primitive));
   }
   await page.close();
@@ -89,8 +90,8 @@ it('draws each primitive\'s one focus ring on the buttons inside and outside the
   await open(page);
   // A key press first, so a programmatic focus is shown as keyboard focus.
   await page.keyboard.press('Tab');
-  // The Lab's primitives draw a 3 px ring at 1 px; the Orchard primitives their own 2 px ring at 2 px.
-  for (const [primitive, width, offset] of [['secondary', '3px', '1px'], ['primary', '3px', '1px'], ['small', '3px', '1px'], ['icon', '3px', '1px'],
+  // The kit's buttons and controls draw one 2 px ring at 2 px; the Lab's icon button its 3 px ring at 1 px.
+  for (const [primitive, width, offset] of [['secondary', '2px', '2px'], ['primary', '2px', '2px'], ['small', '2px', '2px'], ['icon', '3px', '1px'],
     ['pressed', '2px', '2px'], ['pill', '2px', '2px'], ['pill-primary', '2px', '2px'], ['sheet-close', '2px', '2px'], ['toggle', '2px', '2px']] as const) {
     const rings = [];
     for (const scope of ['#plain', '#contained']) {
@@ -110,7 +111,8 @@ it('keeps 44px touch targets in the containers on a coarse pointer', async () =>
   const page = await context.newPage();
   await open(page);
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'a coarse pointer').toBe(true);
-  for (const primitive of Object.keys(PRIMITIVES) as Primitive[]) {
+  // A list row keeps its own 48 px outside a container; the container's 44 px floor is the stronger rule inside it, and both reach 44 (below).
+  for (const primitive of (Object.keys(PRIMITIVES) as Primitive[]).filter(name => !name.endsWith('row'))) {
     expect.soft(await styles(page, '#contained', primitive), `coarse ${primitive}`).toEqual(await styles(page, '#plain', primitive));
   }
   for (const scope of ['#plain', '#contained']) {

@@ -89,7 +89,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
-:is(.lab-shell, .lab-session-view) .agent-remote-surface button:focus-visible,
+:is(.lab-shell, .lab-session-view) .agent-remote-surface button:not(.orchard-button):focus-visible,
 :is(.lab-shell, .lab-session-view) .agent-remote-surface input:focus-visible,
 :is(.lab-shell, .lab-session-view) .agent-remote-surface a:focus-visible {
   outline: 3px solid var(--ui-focus-ring);

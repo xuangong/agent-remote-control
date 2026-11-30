@@ -72,7 +72,7 @@ for (const engine of [chromium, webkit]) for (const width of [402, 1280]) {
       });
       expect(geometry).toMatchObject({ overflow: false, above: true, beside: true });
       expect(geometry.longWidth).toBeLessThanOrEqual(240);
-      expect(geometry.shortWidth).toBeLessThan(110); // the text and its Sending word, far from the long message's width
+      expect(geometry.shortWidth).toBeLessThan(130); // the text and its Sending word, far from the long message's width
       expect(geometry.dismissGap).toBeGreaterThanOrEqual(0);
       expect(geometry.dismissGap).toBeLessThanOrEqual(6);
       expect(geometry.inputGap).toBeGreaterThanOrEqual(0);

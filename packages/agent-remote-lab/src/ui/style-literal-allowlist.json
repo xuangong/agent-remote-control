@@ -19,7 +19,7 @@
       "fontSize": 2
     },
     "packages/agent-remote-lab/src/kernel/session-dock.css": {
-      "fontShorthand": 2
+      "fontShorthand": 1
     },
     "packages/agent-remote-lab/src/shell/shell.css": {
       "fontShorthand": 2

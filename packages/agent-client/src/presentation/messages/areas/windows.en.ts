@@ -189,7 +189,6 @@ export const windows = {
   'windows.workbench.mine': 'Yours',
   'windows.workbench.keep': 'Keep this tile',
   'windows.workbench.keepHint': 'Keep it in this workbench after it ends.',
-  'windows.workbench.endedNote': 'This sub-session has ended.',
   'windows.workbench.needsYou': '{count} need you',
   'windows.workbench.working': '{count} working',
   'windows.workbench.chief': 'Chief: {name}',
@@ -204,4 +203,7 @@ export const windows = {
   'windows.workbench.main': 'Main conversation',
   'windows.workbench.added': 'Added by you',
   'windows.workbench.overview': 'Work of {name}',
+  'windows.workbench.groupCount': '{title} ({count})',
+  'windows.workbench.sections': 'Workbench sections',
+  'windows.workbench.sessions': 'Sessions',
 } as const satisfies Readonly<Record<string, Message>>;

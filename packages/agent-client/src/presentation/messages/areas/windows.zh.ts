@@ -188,7 +188,6 @@ export const windows: AreaMessages<typeof english> = {
   'windows.workbench.mine': '你的',
   'windows.workbench.keep': '保留这个会话',
   'windows.workbench.keepHint': '它结束后仍留在这个工作台。',
-  'windows.workbench.endedNote': '这个子会话已经结束。',
   'windows.workbench.needsYou': '{count} 个等你',
   'windows.workbench.working': '{count} 个在忙',
   'windows.workbench.chief': '上级：{name}',
@@ -203,4 +202,7 @@ export const windows: AreaMessages<typeof english> = {
   'windows.workbench.main': '主对话',
   'windows.workbench.added': '你添加的',
   'windows.workbench.overview': '{name} 的工作',
+  'windows.workbench.groupCount': '{title}（{count}）',
+  'windows.workbench.sections': '工作台分区',
+  'windows.workbench.sessions': '会话',
 };

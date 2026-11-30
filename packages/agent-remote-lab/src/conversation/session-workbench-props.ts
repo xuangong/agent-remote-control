@@ -22,7 +22,7 @@ export interface SessionWorkbenchProps {
   entrySelection?: TimelineEntrySelection;
   /** Who answers in this conversation: the live line's name and the avatar at the foot of the answers. */
   /** Who answers, and the session whose latest reply a tile's sentence says. */
-  assistant?: AgentTimelineProps['assistant'] & { readonly session?: TileSession };
+  assistant?: AgentTimelineProps['assistant'] & { readonly session?: TileSession; /** A tile of a conversation that has ended: its chip says so. */ readonly ended?: boolean };
   /** What the assistant's details show beyond this conversation's own process mode, settings and files: who it is, where it works, its sessions. */
   details?: Partial<AssistantRef>;
   /** The session's title as words; a tile shows it beside the assistant's name when it differs from the name. */

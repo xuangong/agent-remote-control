@@ -211,6 +211,15 @@
   /* The title starts from no width, so a long one shrinks beside Sessions instead of wrapping onto a line of its own. */
   .lab-shell .lab-mobile-navigation > :is(.lab-title-favorites, .lab-mobile-session-title) { flex: 1 1 0; min-width: 0; }
 }
+/* The Sessions entry of the compact navigation is a labelled button of the kit's quiet look, not a bare coloured word. On a bot workbench's
+   list screen the navigation only holds that entry and the labelled Track and Groups capsules in one row: the layout control and the
+   title of a session belong to a conversation, which the list is not. */
+@media (max-width: 1180px) {
+  /* The pill is 36 px inside a 48 px box (a transparent border), so the entries of the row keep one height. */
+  .lab-mobile-navigation > button:first-child { min-height: 48px; padding-inline: var(--orchard-space-m); border: var(--orchard-space-s) solid transparent; border-radius: var(--orchard-radius-pill); background: var(--orchard-fill) padding-box; color: var(--orchard-text-strong); font-weight: 600; }
+  .lab-shell:has(.lab-workbench-overview) .lab-mobile-navigation > :is(.lab-global-view-slot, .lab-title-favorites) { display: none; }
+  .lab-shell:has(.lab-workbench-overview) .lab-mobile-navigation > .lab-launcher-bar { flex: 1 1 0; justify-content: flex-end; padding-block: 0; }
+}
 /* A wide screen without the sidebar keeps the entries in the Window's toolbar: tiles that fill the width cannot be covered. */
 .lab-window-toolbar { position: relative; }
 .lab-toolbar-launchers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }

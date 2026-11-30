@@ -6,6 +6,7 @@ import { SessionTitle } from '../../conversation/SessionTitle.js';
 import { ChatSessionManager } from '../../features/sessions/ChatSessionManager.js';
 import { StarButton } from '../../features/sessions/SessionFavorites.js';
 import { quoteMessagesAction, type QuoteContributionInputs } from '../../features/session-links/quote-contribution.js';
+import { Button } from '../../ui/Button.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { SessionLink } from '../../kernel/SessionLink.js';
 import { sessionKey } from '../../kernel/session-tree.js';
@@ -18,7 +19,7 @@ export type HeadingActionsContributionInputs = Pick<PresentationScope, 'baseUrl'
 
 export const headingActionsContribution = (inputs: HeadingActionsContributionInputs) => (view: SessionViewContext): SessionViewContribution => {
   const { baseUrl, compactLayout, conversationHistory, directory, favorites, openLocalView, openSession, sessionEntries, setRenamingSession, sharedWindow, succession, userScoped, t, foldsOnClose, closeView } = inputs;
-  const { context, botPresentation, source, view: windowView, isPrimary, host, available, openBot } = view;
+  const { context, botPresentation, options, source, view: windowView, isPrimary, host, available, openBot } = view;
   if (botPresentation) return { props: { sessionManager: undefined, conversationPath: undefined } };
   const mayRename = userScoped && host?.online && host.access !== 'shared' && host.providers?.some(provider => provider.providerId === source.providerId && provider.sessionRename);
   return {
@@ -39,6 +40,7 @@ export const headingActionsContribution = (inputs: HeadingActionsContributionInp
           <SessionLink session={available ? source : windowSessionBinding(source)} sessionIntent={context.operationBinding.historical ? 'history' : undefined} />
           {openBot ? <button type="button" className="lab-open-in-bot" onClick={openBot}>{t('card.openInBot')}</button> : null}
           {quoteMessagesAction(inputs)(view)}
+          {options.tile?.keep ? <Button size="small" className="lab-tile-keep" title={options.tile.keep.hint} onClick={options.tile.keep.run}>{options.tile.keep.label}</Button> : null}
         </SessionHeadingActions></>,
       conversationPath: <SessionTitle className={isPrimary ? 'lab-primary-title' : undefined} title={source.title} status={context.state?.agent?.status}
         onRename={mayRename ? () => setRenamingSession({ scope: baseUrl, session: { ...source, hostId: source.hostId ?? 'local' } }) : undefined} />,

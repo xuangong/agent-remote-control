@@ -1,3 +1,4 @@
+import { Badge, Button } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import '../../features/windows/bot-workbench.css';
 
@@ -10,15 +11,15 @@ export function WorkbenchHeader({ name, needsYou, working, chief, staff, ledgerO
   const t = useTranslate();
   return <header className="lab-workbench-header" aria-label={t('windows.workbench.header', { name })}>
     <h2 className="lab-workbench-header-name">{name}</h2>
-    {needsYou ? <button type="button" data-attention="" onClick={onFocusNeedsYou}>{t('windows.workbench.needsYou', { count: needsYou })}</button> : null}
-    {working ? <span>{t('windows.workbench.working', { count: working })}</span> : null}
+    {needsYou ? <Button size="small" data-attention="" onClick={onFocusNeedsYou}>{t('windows.workbench.needsYou', { count: needsYou })}</Button> : null}
+    {working ? <Badge tone="brand" label={t('windows.workbench.working', { count: working })} /> : null}
     {chief || staff.length ? <ul className="lab-workbench-chips" aria-label={t('windows.workbench.staff')}>
-      {chief ? <li><button type="button" title={t('windows.workbench.openStaff', { name: chief.name })} onClick={() => onOpenWorkbench(chief.botId)}>{t('windows.workbench.chief', { name: chief.name })}</button></li> : null}
-      {staff.map(bot => <li key={bot.botId}><button type="button" title={t('windows.workbench.openStaff', { name: bot.name })} onClick={() => onOpenWorkbench(bot.botId)}>{bot.name}</button></li>)}
+      {chief ? <li><Button size="small" title={t('windows.workbench.openStaff', { name: chief.name })} onClick={() => onOpenWorkbench(chief.botId)}>{t('windows.workbench.chief', { name: chief.name })}</Button></li> : null}
+      {staff.map(bot => <li key={bot.botId}><Button size="small" title={t('windows.workbench.openStaff', { name: bot.name })} onClick={() => onOpenWorkbench(bot.botId)}>{bot.name}</Button></li>)}
     </ul> : null}
     <div className="lab-workbench-header-actions">
-      <button type="button" onClick={onOpenChat}>{t('windows.workbench.openChat')}</button>
-      <button type="button" aria-pressed={ledgerOpen} onClick={onToggleLedger}>{t('windows.workbench.ledger')}</button>
+      <Button size="small" onClick={onOpenChat}>{t('windows.workbench.openChat')}</Button>
+      <Button size="small" aria-pressed={ledgerOpen} onClick={onToggleLedger}>{t('windows.workbench.ledger')}</Button>
     </div>
   </header>;
 }

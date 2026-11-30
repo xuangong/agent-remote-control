@@ -31,7 +31,7 @@ export function ConversationHeading({ mode, assistant, conversationPath, session
   if (mode === 'assistant') return null;
   const name = assistant?.name ?? t('conversation.assistant');
   return <div className="lab-workbench-heading-group" hidden={mode === 'toolbar' && !headingContext && !attributionDetails}>
-    {mode === 'tile' ? <TileHeader name={name} avatar={assistant?.avatar} title={conversationPath} {...(assistant?.session ? { session: assistant.session } : {})} {...(goal ? { goal } : {})}
+    {mode === 'tile' ? <TileHeader name={name} avatar={assistant?.avatar} title={conversationPath} {...(assistant?.session ? { session: assistant.session } : {})} {...(goal ? { goal } : {})} {...(assistant?.ended ? { ended: true } : {})}
       facts={{ activity: activity ?? 'unknown', ...(host ? { host } : {}), asleep: false, waitingToSend: false, ...(notice ? { notice } : {}) }}
       detailsOpen={tileDetails.open} detailsId={tileDetails.id} onToggleDetails={() => tileDetails.setOpen(open => !open)}
       // One ⋯ menu holds the tile's controls: its details, search, Info, star, close and the session's own actions.

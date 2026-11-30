@@ -82,11 +82,12 @@ test.describe('window', () => {
       for (let index = 1; index < boxes.length; index++) expect(Math.round(boxes[index]!.left - boxes[index - 1]!.right)).toBe(10);
       const ground = await page.locator('.lab-window-workbench').evaluate(node => getComputedStyle(node).backgroundColor);
       expect(ground).not.toBe(await tiles.first().evaluate(node => getComputedStyle(node).backgroundColor));
-      // Each header: the avatar, the name and one sentence; the session's title is the name of a bot.
+      // Each header: the avatar, the name, one status chip and the menu; the session's title is a line under them.
       const header = tiles.first().locator('.lab-session-heading');
       await expect(header.locator('.lab-tile-avatar .orchard-avatar')).toBeVisible();
       await expect(header.locator('.lab-tile-identity .agent-session-title')).toHaveText('Reply with the words LOCAL and OK, tile 1');
-      await expect(header.locator('.lab-tile-sentence')).toHaveText('Ready when you are');
+      await expect(header.locator('.lab-tile-chip')).toHaveText('Idle');
+      await expect(header.locator('.lab-tile-chip')).toHaveAttribute('title', 'Ready when you are');
       expect(await contrastFailures(page)).toEqual([]);
       expect(await coveringControls(page)).toEqual([]);
       await page.screenshot({ path: testInfo.outputPath(`window-mode-${theme}.png`) });
@@ -110,6 +111,7 @@ test.describe('window', () => {
     await expect(tile.locator('.lab-tile-avatar .orchard-avatar')).toBeVisible();
     const avatar = (scope: ReturnType<Page['locator']>) => scope.evaluate(node => { const svg = node.querySelector('.orchard-avatar'); return [svg?.getAttribute('data-shape'), svg?.querySelector<SVGPathElement>('.orchard-avatar-body')?.style.fill]; });
     const before = await avatar(tile.locator('.lab-tile-avatar'));
+    await tile.hover();
     await tile.getByRole('button', { name: /^Minimize primary group: / }).click();
     await expect(tile.locator('.lab-folded-bot')).toBeVisible();
     expect(await avatar(tile.locator('.lab-folded-bot-picture'))).toEqual(before);

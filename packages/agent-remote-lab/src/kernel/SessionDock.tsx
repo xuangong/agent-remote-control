@@ -186,6 +186,8 @@ export function MinimizeMainSession() {
 export interface FoldedBot {
   /** The bot's view id, which its avatar is generated from. */
   id: string; name: string; picture?: WindowBotDetails['picture']; role?: string; status?: AssistantStatus; asleep?: boolean;
+  /** A fold of several rows (Ended, Answers) shows its count on the rail instead of a picture. */
+  count?: number;
   /** Its status from the shared session states, read by the card itself so a states frame renders only the card. */
   statusOf?(states: SessionStatesView | undefined): FoldedBot['status'];
 }
@@ -196,9 +198,9 @@ export interface PrimarySessionGroupPane {
   /** A tile the Window does not store (a bot workbench's derived tile): it has no remove or close control. */
   permanent?: boolean;
 }
-/** How wide a folded bot's slim card stands: room for its picture, its name running down the card and its role tag. */
-export const FOLDED_BOT_WIDTH = 64;
-/** A folded bot: a slim card standing where its pane was; pressing it restores the pane. */
+/** How wide a collapsed tile stands: a rail with its avatar and a badge; its name and role are its tooltip. */
+export const FOLDED_BOT_WIDTH = 48;
+/** A folded bot: a rail standing where its pane was, with its avatar and a badge; pressing it restores the pane. */
 export function FoldedBotCard({ label, fold: given, controls, onRestore }: { label: string; fold: FoldedBot; controls?: string; onRestore(): void }) {
   // The selector returns words, not a new object per read, so an unchanged state renders nothing.
   const words = useSharedFeed(snapshot => { const status = given.statusOf ? given.statusOf(snapshot.states) : given.status; return status ? `${status.state}\n${status.mood}\n${status.sentence}` : ''; });
@@ -207,13 +209,14 @@ export function FoldedBotCard({ label, fold: given, controls, onRestore }: { lab
   const state = fold.status?.state, marked = state === 'needs_you' || state === 'working' || state === 'failed';
   return <button type="button" className="lab-folded-bot" aria-label={label} aria-controls={controls} aria-expanded={controls ? false : undefined}
     data-asleep={fold.asleep || undefined}
-    aria-description={[fold.role, fold.status?.sentence].filter(Boolean).join(' · ') || undefined} title={fold.name}
+    aria-description={[fold.role, fold.status?.sentence].filter(Boolean).join(' · ') || undefined} title={[fold.name, fold.role].filter(Boolean).join(' · ')}
     onClick={onRestore}>
-    {/* Its picture with a dot for a state that asks for something, then its name and role running down the slim card. */}
-    <span className="lab-folded-bot-picture"><BotPicture id={fold.id} picture={fold.picture} size={28} mood={fold.status?.mood ?? (fold.asleep ? 'resting' : 'idle')} />
-      {marked ? <span className="lab-folded-bot-status" data-state={state} data-attention={state === 'needs_you' || undefined} data-failed={state === 'failed' || undefined} /> : null}</span>
-    <span className="lab-folded-bot-name">{fold.name}</span>
-    {fold.role ? <span className="lab-folded-bot-role">{fold.role}</span> : null}
+    {/* Its picture with a badge: the dot of a state that asks for something, or the count of a fold of rows. */}
+    <span className="lab-folded-bot-picture">
+      {fold.count !== undefined ? <span className="lab-folded-bot-count" aria-hidden="true">{fold.count}</span>
+        : <><BotPicture id={fold.id} picture={fold.picture} size={28} mood={fold.status?.mood ?? (fold.asleep ? 'resting' : 'idle')} />
+          {marked ? <span className="lab-folded-bot-status" data-state={state} data-attention={state === 'needs_you' || undefined} data-failed={state === 'failed' || undefined} /> : null}</>}
+    </span>
   </button>;
 }
 interface SessionDockRailProps {
@@ -298,7 +301,7 @@ function PrimaryGroupPane({ group, compact, stacked = false, minimizedHeader, on
   };
   return <section className="lab-primary-group" data-session-family-shell data-primary-group-id={group.id} data-selected={group.selected || undefined}
     data-minimized={minimized || undefined} hidden={compact && !stacked && !group.selected} aria-label={t('windows.group.label', { title: group.title })}
-    style={compact ? undefined : { width: minimized ? group.fold ? FOLDED_BOT_WIDTH : 44 : group.width + (group.additionalWidth ?? 0) }}
+    style={compact ? undefined : { width: minimized ? FOLDED_BOT_WIDTH : group.width + (group.additionalWidth ?? 0) }}
     onPointerDownCapture={select} onFocusCapture={select}>
     <div id={contentId} className="lab-primary-group-content" hidden={minimized}>{group.content}</div>
     {minimized ? minimizedHeader : null}

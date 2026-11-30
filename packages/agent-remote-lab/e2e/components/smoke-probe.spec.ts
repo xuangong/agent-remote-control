@@ -35,7 +35,7 @@ for (const [tile, place] of [[1, 'the first primary group'], [2, 'the second pri
     const seen = await probe.page.evaluate(() => (window as any).__smoke.read());
     expect(seen).toMatchObject({ composer: 'enabled', entries: 24 });
     // The tile says that its assistant is working; the observer reads that status, and no other tile's.
-    expect(seen.labels).toEqual([await probe.page.locator(`${sessionPane(address(tile))} .lab-tile-sentence`).innerText()]);
+    expect(seen.labels).toEqual([await probe.page.locator(`${sessionPane(address(tile))} .lab-tile-chip`).innerText()]);
     expect(await probe.assistantCount()).toBe(24);
     // What it types goes into this session's composer and stays there.
     await probe.composer().click();

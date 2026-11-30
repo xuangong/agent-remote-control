@@ -160,9 +160,6 @@
     "packages/agent-remote-lab/src/app/views/ContextRail.tsx": {
       "button": 5
     },
-    "packages/agent-remote-lab/src/app/views/derivedWorkbenchTiles.tsx": {
-      "button": 1
-    },
     "packages/agent-remote-lab/src/app/views/EmptyWindow.tsx": {
       "button": 1
     },
@@ -175,12 +172,6 @@
     },
     "packages/agent-remote-lab/src/app/views/SessionDocks.tsx": {
       "button": 6
-    },
-    "packages/agent-remote-lab/src/app/views/WorkbenchHeader.tsx": {
-      "button": 5
-    },
-    "packages/agent-remote-lab/src/app/views/WorkbenchOverview.tsx": {
-      "button": 9
     },
     "packages/agent-remote-lab/src/app/views/WorkbenchPhone.tsx": {
       "button": 1

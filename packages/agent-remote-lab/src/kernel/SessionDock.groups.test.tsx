@@ -28,7 +28,7 @@ it('keeps every primary group mounted while selection, collapse and compact pres
   await act(async () => view.querySelector<HTMLButtonElement>('[aria-label="Minimize primary group: a"]')!.click());
   expect(collapsed).toHaveBeenCalledWith('a', true);
   await act(async () => collapse(true));
-  expect(a().style.width).toBe('44px');
+  expect(a().style.width).toBe('48px');
   expect(a().querySelector<HTMLElement>('.lab-primary-group-content')!.hidden).toBe(true);
   expect(a().querySelector('[aria-label="View options"]')?.closest('[hidden]')).toBeNull();
   expect(a().querySelector('[aria-label="View options"]')).not.toBeNull();
@@ -96,7 +96,7 @@ it('can close a minimized group without restoring or selecting it first', async 
   expect(selected).not.toHaveBeenCalled();
 });
 
-it('folds a primary group into a slim card naming its bot, with picture, role tag and status', async () => {
+it('folds a primary group into a rail with its bot\'s avatar and status badge, naming it in its tooltip', async () => {
   const collapsed = vi.fn();
   const view = await render(<SessionDockProvider enabled><SessionDockRail onCollapsePrimaryGroup={collapsed} primaryGroups={[{ id: 'a', title: 'Release check', width: 400, collapsed: true, selected: false,
     fold: { id: 'a', name: 'Release check', role: 'Team Leader', status: assistantStatus({ activity: 'waiting', asleep: false, waitingToSend: false }) }, content: <textarea aria-label="draft" /> }]} /></SessionDockProvider>);
@@ -106,8 +106,8 @@ it('folds a primary group into a slim card naming its bot, with picture, role ta
   expect(card.getAttribute('aria-description')).toBe('Team Leader · Wants to ask you something');
   expect(card.querySelector<HTMLElement>('.orchard-avatar')?.dataset.mood).toBe('needs_you');
   expect(card.querySelector('.lab-folded-bot-status')?.getAttribute('data-attention')).toBe('true');
-  expect(card.querySelector('.lab-folded-bot-name')?.textContent).toBe('Release check');
-  expect(card.querySelector('.lab-folded-bot-role')?.textContent).toBe('Team Leader');
+  expect(card.getAttribute('title')).toBe('Release check · Team Leader');
+  expect(card.textContent).toBe('');
   // The conversation stays mounted, folded away.
   expect(pane.querySelector<HTMLElement>('.lab-primary-group-content')!.hidden).toBe(true);
   expect(pane.querySelector('[aria-label="draft"]')).not.toBeNull();
@@ -128,17 +128,19 @@ it('dims the folded card of a sleeping bot, which rests unless it needs the owne
   expect(waiting.querySelector<HTMLElement>('button.lab-folded-bot .orchard-avatar')?.dataset.mood).toBe('needs_you');
 });
 
-it('stands a folded bot as a slim card, wider than a minimized view, with its picture, name and role', async () => {
+it('stands a collapsed tile as a 48 px rail, an avatar and a badge, and a fold of rows as its count', async () => {
   const view = await render(<SessionDockProvider enabled><SessionDockRail primaryGroups={[
     { id: 'bot', title: 'Release check', width: 400, collapsed: true, selected: false, content: <div />, fold: { id: 'bot', name: 'Release check', role: 'Side' } },
+    { id: 'ended', title: 'Ended', width: 300, collapsed: true, selected: false, content: <div />, fold: { id: 'ended', name: 'Ended', count: 3 } },
     { id: 'plain', title: 'Notes', width: 400, collapsed: true, selected: false, content: <div /> }]}
     onCollapsePrimaryGroup={vi.fn()} onClosePrimaryGroup={vi.fn()} onRemovePrimaryGroup={vi.fn()} /></SessionDockProvider>);
   const pane = (id: string) => view.querySelector<HTMLElement>(`[data-primary-group-id="${id}"]`)!;
-  // The walkthrough's slim card: room for the picture, the name running down it and the role tag.
-  expect(pane('bot').style.width).toBe('64px');
-  expect(pane('bot').querySelector('.lab-folded-bot-name')?.textContent).toBe('Release check');
-  expect(pane('bot').querySelector('.lab-folded-bot-role')?.textContent).toBe('Side');
-  expect(pane('plain').style.width).toBe('44px');
+  for (const id of ['bot', 'ended', 'plain']) expect(pane(id).style.width).toBe('48px');
+  expect(pane('bot').querySelector('.orchard-avatar')).not.toBeNull();
+  expect(pane('bot').querySelector('.lab-folded-bot')!.getAttribute('title')).toBe('Release check · Side');
+  expect(pane('ended').querySelector('.lab-folded-bot-count')?.textContent).toBe('3');
+  expect(pane('ended').querySelector('.orchard-avatar')).toBeNull();
+  expect(pane('ended').querySelector('.lab-folded-bot')!.getAttribute('title')).toBe('Ended');
 });
 
 it('in a shared Window, brings only the selected view\'s dock into view when docks mount, so a loaded Window starts at its selection', async () => {

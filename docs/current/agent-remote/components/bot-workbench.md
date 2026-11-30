@@ -1,9 +1,9 @@
 # Bot workbench
-Module: `agent-remote-lab/src/features/windows/bot-workbench.ts` (the projection), `bot-workbench-binding.ts` (bind, unbind, create, open), `bot-workbench-teams.ts` (the model from the Teams), `workbench-expansion.ts`; the page: `app/useBotWorkbench.ts`, `app/views/derivedWorkbenchTiles.tsx`, `BotWorkbenchBody.tsx`, `WorkbenchHeader.tsx`, `WorkbenchLedger.tsx`, `WorkbenchOverview.tsx`, `WorkbenchPhone.tsx`, `BotWorkbenchProvider.tsx`; `kernel/team-roster-store.ts`. Design: `docs/superpowers/specs/2026-11-28-bot-workbench-design.md`.
+Module: `agent-remote-lab/src/features/windows/bot-workbench.ts` (the projection), `bot-workbench-binding.ts` (bind, unbind, create, open), `bot-workbench-teams.ts` (the model from the Teams), `workbench-expansion.ts`; the page: `app/useBotWorkbench.ts`, `app/views/derivedWorkbenchTiles.tsx`, `BotWorkbenchBody.tsx`, `WorkbenchHeader.tsx`, `WorkbenchLedger.tsx`, `WorkbenchOverview.tsx`, `WorkbenchPhone.tsx`, the tile header `conversation/assistant/TileHeader.tsx`, the rail `kernel/SessionDock.tsx` (`FoldedBotCard`), `BotWorkbenchProvider.tsx`; `kernel/team-roster-store.ts`. Design: `docs/superpowers/specs/2026-11-28-bot-workbench-design.md`.
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 14 | 0 | 14 | 0 |
+| 16 | 0 | 16 | 0 |
 
 ## Purpose
 - B1. A Window is a free workbench (any sessions, arranged freely) or a bot workbench: a free workbench bound to one bot that also shows the bot's work. The only stored fact of the binding is a tag on the main tile, `feature { kind: 'bot', id }` with a managed binding; nothing else about it is stored.
@@ -27,9 +27,11 @@ Module: `agent-remote-lab/src/features/windows/bot-workbench.ts` (the projection
 
 ## Guarantees
 - B11. The header names the bot, what needs the person, its chief and staff (each opens that bot's workbench) and "Open in chat"; the ledger beside the rail links an item's owner to its tile (a staff bot's to its workbench). (Tests: `WorkbenchHeader.test.tsx`, `WorkbenchLedger.test.tsx`, `bot-workbench-teams.test.ts` owner target; `e17`, ledger.)
-- B12. On a phone the workbench is a list (main, needs you, working, idle, added, Answers and Ended folded, Ledger); a row pushes its conversation full screen and Back returns to the list. (Tests: `phone-bot-workbench.spec.ts`; `e17` phone flow in Chromium and WebKit.)
+- B12. On a phone the workbench is a list screen: a large title with Open in chat, one segmented control (Sessions, Ledger), and under Sessions a row per piece of work (avatar, name, one status line, a chevron) in groups headed with their count (main conversation, Needs you, Working, Idle, Added by you, Staff), the Answers and Ended groups as folded disclosures; Ledger is the other segment. A row pushes its conversation full screen and Back returns to the list. The navigation above it holds a filled Sessions button and the Track and Groups capsules, each with its word; the layout control and the session title are not shown on the list. (Tests: `WorkbenchOverview.test.tsx`, `phone-bot-workbench.spec.ts`, `workbench-tiles.spec.ts` phone list, `shortcut-placement.test.tsx`; `e17` phone flow in Chromium and WebKit.)
 - B13. The sub-sessions, inboxes and answer sessions last read are kept on the device (inside the recovery records the cache setting clears), so the workbench draws at launch before the Relay answers. (Tests: `team-roster-store.test.ts`.)
 - B14. A conversation of a tile keeps its reading position and draft as any conversation does (per session), and only the visible mode holds its composer. A tile folded and expanded again on a desktop, and a conversation popped back to the list and pushed again on a phone, show the same message at the same offset (within 2 px), with or without reduced motion: a group regains its width at once (`transition-property: none` on `.lab-primary-group`), because the reduced-motion rule makes every transition last a frame and a conversation mounting in that frame lost its place. (Test: `bot-workbench-reading.spec.ts`, Chromium and WebKit, desktop and phone.) The live check on a real Claude Code bot did not measure this; the edge swipe is the navigation stack's N12, device only.
+- B15. A tile's header is four parts in one row: the assistant's avatar, its name (one ellipsised line, which opens the details), one status chip (Needs you, Working, Failed, Host offline, Ended or Idle in a word, with the sentence as its tooltip; the session's goal in its place while nothing more urgent is going on) and one ⋯ menu. The session's title is a line under them, and nothing stands above the header. A derived tile of a workbench has the same header; Keep this tile is an item of its menu, never a bar above it. The fold control of a tile shows only while the pointer or focus is in the tile. At tile widths of 280, 360 and 520 px nothing of the header leaves the tile. (Tests: `TileHeader.test.tsx`, `workbench-tiles.spec.ts` desktop tiles, `bot-workbench.spec.ts`, `assistant-view.spec.ts`.)
+- B16. A collapsed tile is a 48 px rail holding its avatar and a badge (the dot of a state that asks for something, or the count of a fold of rows such as Ended), named in its tooltip; a click expands it. (Tests: `SessionDock.groups.test.tsx`, `workbench-tiles.spec.ts` rail, `bot-workbench.spec.ts`.)
 
 | Clause | Test(s) that prove it |
 |---|---|
@@ -43,6 +45,8 @@ Module: `agent-remote-lab/src/features/windows/bot-workbench.ts` (the projection
 | B9 | `workbench-expansion.test.ts`, `team-roster-store.test.ts` |
 | B10 | `bot-workbench.test.ts`, `WorkbenchLedger.test.tsx` |
 | B11 | `WorkbenchHeader.test.tsx`, `WorkbenchLedger.test.tsx`, `bot-workbench-teams.test.ts`, `e17` |
-| B12 | `phone-bot-workbench.spec.ts`, `e17` |
+| B12 | `WorkbenchOverview.test.tsx`, `phone-bot-workbench.spec.ts`, `workbench-tiles.spec.ts`, `e17` |
 | B13 | `team-roster-store.test.ts` |
 | B14 | `bot-workbench-reading.spec.ts` (reading position); draft and composer: live check only |
+| B15 | `TileHeader.test.tsx`, `workbench-tiles.spec.ts`, `bot-workbench.spec.ts`, `assistant-view.spec.ts` |
+| B16 | `SessionDock.groups.test.tsx`, `workbench-tiles.spec.ts`, `bot-workbench.spec.ts` |

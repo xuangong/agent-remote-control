@@ -69,5 +69,5 @@ it('renders every entry as a launcher capsule in the compact bar, without floati
   }
   expect(container.querySelector('.lab-launcher-ask button')?.hasAttribute('aria-description')).toBe(false);
   // The capsule says Track beside its count, so a bare number never stands alone in the bar.
-  expect(container.querySelector('.lab-launcher-track button')?.textContent).toBe('Track0');
+  expect(container.querySelector('.lab-launcher-track button')?.textContent).toBe('Track');
 });

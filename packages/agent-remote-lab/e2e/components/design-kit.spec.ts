@@ -1,6 +1,6 @@
 // Component projects: webkit-desktop, webkit-mobile
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { contrastFailures } from './contrast.js';
+import { contrastFailures, controlBorderFailures } from './contrast.js';
 
 // The shared design kit on its fixture page: the layout rules of each component at the widths where they apply (a name beside a badge,
 // a table that becomes cards, a switch that never stacks, a segmented control that never cuts a label), the one accent, and AA contrast
@@ -233,6 +233,11 @@ for (const theme of ['light', 'dark'] as const) {
     test('every text node passes WCAG AA, in English and Chinese', async ({ page }) => {
       await open(page, `theme=${theme}&dialog`);
       expect(await contrastFailures(page)).toEqual([]);
+    });
+    test('every field, select and text area has a border of at least 3:1 against what is behind it', async ({ page }) => {
+      await open(page, `theme=${theme}`);
+      expect(await page.locator('.orchard-control').count()).toBeGreaterThan(0);
+      expect(await controlBorderFailures(page)).toEqual([]);
     });
   });
 }

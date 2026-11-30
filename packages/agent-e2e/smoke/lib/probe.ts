@@ -180,6 +180,9 @@ export class PageProbe {
     if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
     const details = this.page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`);
     try {
+      // The model and settings are on the details' Setup tab.
+      const setup = details.getByRole('button', { name: 'Setup', exact: true });
+      if (await setup.count()) await setup.first().click();
       await details.locator('.agent-session-settings-list button', { hasText: 'Status' }).click({ timeout: 10_000 });
       // The facts, then the usage, each a list of their own.
       await details.locator('dl.agent-session-facts').first().waitFor({ timeout: 10_000 });

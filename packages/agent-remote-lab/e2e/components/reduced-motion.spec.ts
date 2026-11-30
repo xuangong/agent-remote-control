@@ -26,7 +26,7 @@ for (const source of ['system', 'device'] as const) test(`with reduced motion fr
   // A sheet slides up when motion is allowed: New assistant on a wide screen, the assistant's details on a phone.
   if ((page.viewportSize()?.width ?? 1440) > 760) await bot.getByRole('button', { name: 'New assistant' }).first().click();
   else await bot.locator('button.lab-assistant-title').click();
-  await expect(page.locator('dialog.orchard-sheet[open]')).toBeVisible();
+  await expect(page.locator('dialog.orchard-dialog[open], dialog.orchard-sheet[open]')).toBeVisible();
   expect(await moving(page)).toEqual([]);
 });
 

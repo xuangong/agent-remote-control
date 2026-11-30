@@ -11,7 +11,7 @@ test('shows the team page as one card that opens to its table and is rewritten i
   await page.goto('/e2e/fixtures/team-page.html');
   const card = page.locator('[data-page-card]');
   // On a phone the opened page is a sheet over the screen; on a desktop it is a panel under the card.
-  const reader = isMobile ? page.locator('dialog.orchard-dialog') : card;
+  const reader = isMobile ? page.locator('.orchard-pinned-banner-body') : card;
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('Release 2.0 tracker');
   await expect(card).toContainText('Updated by Release tracker');
@@ -62,19 +62,18 @@ test('opens the page as a bounded panel on a desktop and as a sheet on a phone, 
   await card.getByRole('button', { name: 'Show page' }).click();
   const viewport = page.viewportSize()!;
   if (isMobile) {
-    const sheet = page.locator('dialog.orchard-dialog');
-    await expect(sheet.getByRole('heading', { name: 'Release 2.0 tracker', level: 2 })).toBeVisible();
+    const sheet = page.locator('.orchard-pinned-banner-body');
+    await expect(sheet.locator('.orchard-pinned-banner-sheet-title')).toHaveText('Release 2.0 tracker');
     // The page's own first heading repeated the title; only the sheet's title shows.
-    await expect(sheet.getByRole('heading', { name: 'Release 2.0 tracker' })).toHaveCount(1);
+    await expect(sheet.getByRole('heading', { name: 'Release 2.0 tracker' })).toHaveCount(0);
     const box = (await sheet.boundingBox())!;
     expect(box.x).toBeLessThanOrEqual(1);
     expect(box.width).toBeGreaterThanOrEqual(viewport.width - 2);
     expect(box.y + box.height).toBeGreaterThanOrEqual(viewport.height - 1);
-    expect(box.y).toBeGreaterThan(40);
-    await sheet.getByRole('button', { name: 'Close' }).click();
+    await sheet.locator('.orchard-pinned-banner-sheet-head').getByRole('button', { name: 'Hide page' }).click();
     await expect(sheet).toHaveCount(0);
   } else {
-    const panel = card.locator('.agent-page-card-body');
+    const panel = card.locator('.orchard-pinned-banner-body');
     await expect(panel.getByRole('heading', { name: 'Release 2.0 tracker' })).toHaveCount(0);
     expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(Math.min(viewport.height * 0.6, 480) + 1);
     await expect(page.locator('dialog')).toHaveCount(0);

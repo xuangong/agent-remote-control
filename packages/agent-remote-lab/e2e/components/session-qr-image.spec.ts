@@ -51,7 +51,7 @@ test('reads the session link from a dropped screenshot', async ({ page }) => {
   }, data);
   // A link that asks for a bot is confirmed first: the scanner closes and the question opens.
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('dialog', { name: 'Make a session a bot' })).toBeVisible();
+  await expect(page.getByRole('dialog').filter({ has: page.getByRole('form', { name: 'Make a session a bot' }) })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Make bot' })).toBeVisible();
 });
 
@@ -73,7 +73,7 @@ test('says a QR code that is not a session link of this site opens nothing', asy
 test('a link that asks for a bot is confirmed before anything opens, and leaves the address', async ({ page }) => {
   await page.route('**/v1/favorites', route => route.fulfill({ json: { revision: 0, folders: [], stars: [] } }));
   await page.goto('/e2e/fixtures/session-stars.html?switching&control&host=host&provider=recorded&session=linked-session&as=bot&name=Reuse%20test');
-  const dialog = page.getByRole('dialog', { name: 'Make a session a bot' });
+  const dialog = page.getByRole('dialog').filter({ has: page.getByRole('form', { name: 'Make a session a bot' }) });
   await expect(dialog.getByRole('heading', { name: 'Make Reuse test a bot?' })).toBeVisible();
   await expect(dialog.getByLabel('Bot name')).toHaveValue('Reuse test');
   // The address no longer names the session, so a reload or the app's own navigation cannot open it before the answer.

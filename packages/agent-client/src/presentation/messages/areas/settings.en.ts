@@ -102,7 +102,7 @@ export const settings = {
   'settings.computer.reinstall': 'Reinstall',
   'settings.computer.reinstallNote': 'Generate a pairing key and run the install command on that computer. Installing again with its old state brings this computer back; a fresh install appears as a new computer, and this one stays until you remove it.',
   'settings.computer.removeTitle': 'Remove',
-  'settings.computer.removeNote': 'Removing the computer clears it from this list. Its history stays readable where it is already saved.',
+  'settings.computer.removeNote': 'Removing the computer clears it from this list.',
   'settings.computer.shared': 'Shared with you',
   'settings.computer.version': 'Controller {version}',
   'settings.computer.system': 'System',

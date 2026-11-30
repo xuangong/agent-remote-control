@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { HttpPreviewClient } from '@orchardworks/agent-client';
-import { Button } from '@orchardworks/agent-client-web/primitives';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { hostCondition, uninstalledDate, type HttpPreviewClient } from '@orchardworks/agent-client';
+import { Button, Notice } from '@orchardworks/agent-client-web/primitives';
+import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
+import { PairingKeys } from '../computers/PairingKeys.js';
 import { ControllerUpdates } from '../computers/ControllerUpdates.js';
 import { HostCodexDaemon } from '../computers/HostCodexDaemon.js';
 import { HostEnvironmentDetails, HostRevoke } from '../computers/HostPairing.js';
@@ -75,12 +76,22 @@ function HostPage({ host, services, visible, onBack }: { host: RemoteHost; servi
   const items = computerItems({ owned: host.access !== 'shared' });
   const has = (item: (typeof items)[number]) => items.includes(item);
   const { service } = services;
+  const locale = useContext(LocaleContext);
+  const condition = hostCondition(host);
+  const uninstalled = condition.state === 'uninstalled';
+  const date = condition.state === 'uninstalled' && condition.uninstalledAt !== undefined ? uninstalledDate(condition.uninstalledAt, locale) : undefined;
   const subtitle = [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch, host.controller ? t('settings.computer.version', { version: host.controller.version }) : undefined].filter(Boolean).join(' · ');
   return <div className="lab-host-page lab-settings-layout" data-host-id={host.id}>
     <header className="lab-host-page-head">
       <Button size="small" className="lab-host-back" onClick={onBack}><Icon name="chevron-left" size={16} />{t('settings.computers.back')}</Button>
-      <div className="lab-host-page-title"><h2>{host.name}</h2><p><span className="lab-host-dot-lead" data-host-state={host.online ? 'online' : 'offline'} aria-hidden="true" />{host.online ? t('settings.computer.online') : t('settings.computer.offline')}{subtitle ? ` · ${subtitle}` : ''}</p></div>
+      <div className="lab-host-page-title"><h2>{host.name}</h2><p><span className="lab-host-dot-lead" data-host-state={condition.state} aria-hidden="true" />{condition.state === 'online' ? t('settings.computer.online') : uninstalled ? (date ? t('settings.computer.uninstalledOn', { date }) : t('settings.computer.uninstalled')) : t('settings.computer.offline')}{subtitle ? ` · ${subtitle}` : ''}</p></div>
     </header>
+    {uninstalled ? <>
+      <SettingsSection><SettingsBody><Notice tone="warning">{date ? t('settings.computer.uninstalledNote', { date }) : t('settings.computer.uninstalledNoteUndated')}</Notice></SettingsBody></SettingsSection>
+      {host.access !== 'shared' ? <SettingsSection title={t('settings.computer.reinstall')}><SettingsNote>{t('settings.computer.reinstallNote')}</SettingsNote><SettingsBody><PairingKeys service={service} /></SettingsBody></SettingsSection> : null}
+      {host.access !== 'shared' && host.managed ? <SettingsSection title={t('settings.computer.removeTitle')}><SettingsNote>{t('settings.computer.removeNote')}</SettingsNote>
+        <SettingsBody><HostRevoke uninstalled host={host} service={service} onRevoked={() => { services.onRevoked(); onBack(); }} /></SettingsBody></SettingsSection> : null}
+    </> : <>
     <SettingsSection title={t('settings.computer.system')}><SettingsBody><HostEnvironmentDetails host={host} /></SettingsBody></SettingsSection>
     {has('agents') ? <SettingsSection title={t('settings.computer.agents')}>
       {host.providers?.length ? host.providers.map(provider => <SettingsRow key={provider.providerId} label={provider.displayName} />) : <SettingsNote>{t('settings.computer.agentsNone')}</SettingsNote>}
@@ -95,5 +106,6 @@ function HostPage({ host, services, visible, onBack }: { host: RemoteHost; servi
     {has('hostSecurity') ? <SettingsSection title={t('settings.computer.security')}><SettingsBody>
       <HostSecurityActions host={host} service={service} />
       <HostRevoke host={host} service={service} onRevoked={() => { services.onRevoked(); onBack(); }} /></SettingsBody></SettingsSection> : null}
+    </>}
   </div>;
 }

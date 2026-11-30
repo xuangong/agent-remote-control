@@ -14,6 +14,8 @@ export interface RemoteHost {
   sessionControl?: true;
   /** The Controller delivers messages that waited for this Host while it was offline; the Relay remembers it while offline. */
   outbox?: 1;
+  /** The Controller said it was uninstalled, when `uninstalledAt` says; `online` is then false. Read through `hostCondition`. */
+  uninstalled?: true; uninstalledAt?: number;
   credentialRotation?: boolean; environment?: HostEnvironment;
   access?: 'owner' | 'shared'; sessionQuota?: { limit: number; used: number };
 }

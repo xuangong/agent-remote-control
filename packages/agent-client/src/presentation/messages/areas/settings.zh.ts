@@ -102,7 +102,7 @@ export const settings: AreaMessages<typeof english> = {
   'settings.computer.reinstall': '重新安装',
   'settings.computer.reinstallNote': '生成配对密钥，并在那台电脑上运行安装命令。用原来的状态重新安装会恢复这台电脑；全新安装会显示为一台新电脑，这台会保留到你移除它。',
   'settings.computer.removeTitle': '移除',
-  'settings.computer.removeNote': '移除后这台电脑会从列表中消失。已保存的历史仍可阅读。',
+  'settings.computer.removeNote': '移除后这台电脑会从列表中消失。',
   'settings.computer.shared': '别人分享给你的',
   'settings.computer.version': 'Controller {version}',
   'settings.computer.system': '系统',

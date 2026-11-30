@@ -53,6 +53,7 @@
 .lab-host-dot-lead[data-host-state="online"] { background: var(--orchard-online); }
 .lab-host-dot-lead[data-host-state="partial"] { background: var(--orchard-brand); }
 .lab-host-dot-lead[data-host-state="offline"] { background: var(--orchard-danger-text); }
+.lab-host-dot-lead[data-host-state="uninstalled"] { background: var(--orchard-warning); }
 .lab-host-page-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orchard-space-m) var(--orchard-space-l); }
 /* A computer's name can be one unbroken word: it wraps inside the page instead of widening it. */
 .lab-host-page-title { min-width: 0; }

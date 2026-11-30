@@ -20,3 +20,9 @@ it('summarizes them in Chinese', () => {
 it('gives the dot its state', () => {
   expect([[], [{ online: true }], [{ online: true }, { online: false }], [{ online: false }]].map(hosts => hostsState(hosts))).toEqual(['none', 'online', 'partial', 'offline']);
 });
+
+it('tells uninstalled computers from offline ones', () => {
+  expect(hostSummary([{ online: false, uninstalled: true }, { online: false, uninstalled: true }], true)).toBe('All computers uninstalled');
+  expect(hostSummary([{ online: false, uninstalled: true }, { online: false }], true)).toBe('All computers offline');
+  expect(hostSummary([{ online: true }, { online: false, uninstalled: true }], true)).toBe('1 of 2 online');
+});

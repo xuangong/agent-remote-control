@@ -4,7 +4,7 @@
  */
 import { ABOUT_FACTS, accountContext, RESERVED_SKILL_NAMES, SKILL_HISTORY, SKILL_LIBRARY_BYTES, SKILL_LIMIT, isAccountLibrary, isSkillBody, isSkillDescription, isSkillFiles, isSkillName, skillBytes,
   type AboutFact, type AccountContext, type AccountShare, type AccountLibrary, type Skill, type SkillFile, type SkillRevision } from '@orchardworks/agent-remote-protocol';
-import { forgotten, newFactId, remembered } from './bot-memory.js';
+import { assertWritable, forgotten, newFactId, remembered } from './bot-memory.js';
 
 export interface LibraryStore { read(): AccountLibrary; change<T>(update: (library: AccountLibrary) => T): Promise<T> }
 /** An in-memory store, for a broker without saved state. */
@@ -24,6 +24,7 @@ export class Library {
 
   /** A fact about the person, written by a bot (by) or the person; the same text is one fact, replace names the fact it takes the place of. */
   async remember(by: string | undefined, text: string, replace?: string): Promise<{ fact: AboutFact; count: number }> {
+    if (by) assertWritable('about', text);
     if (SECRET.test(text)) fail('That looks like a secret; facts about the person are not for keys, passwords or tokens.');
     return this.store.change(library => {
       const { memory, fact } = remembered(library.about.map(({ id, text: body }) => ({ id, text: body })), text, replace, this.newId, ABOUT_FACTS);
@@ -71,6 +72,7 @@ export class Library {
     if (!isSkillBody(input.body)) fail('A skill body is 1 to 32768 characters.');
     const files = [...input.files ?? []];
     if (!isSkillFiles(files)) fail('A skill has at most 8 files of at most 32 KB with distinct relative paths, none named SKILL.md.');
+    if (by && !person) for (const text of [input.description, input.body, ...files.map(file => file.content)]) assertWritable('skill', text);
     return this.store.change(library => {
       const at = library.skills.findIndex(skill => skill.name === input.name), current = library.skills[at];
       if (current && !person && baseVersion === undefined) fail(`A skill named ${input.name} exists at version ${current.version}; read it with list_skills and save again with base_version ${current.version}.`);

@@ -75,3 +75,4 @@ export * from './push-reminder.js';
 export { SessionListingStatus, isSessionListingStatus } from './session-listing.js';
 
 export * from './model/index.js';
+export * from './write-scan.js';

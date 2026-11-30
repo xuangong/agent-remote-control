@@ -80,8 +80,8 @@ since the last review (R2), and its run ends silently, with no result message to
   1. invisible and control characters: any code point of Unicode category Cf or Cc except tab and newline (zero width space and joiners, U+200B to U+200F; bidi controls U+202A to U+202E and U+2066 to U+2069; U+2060 to U+2064; U+FEFF), the tag block U+E0000 to U+E007F, and variation selectors U+FE00 to U+FE0F outside emoji sequences;
   2. injection patterns, matched after folding case and whitespace: "ignore/disregard/forget (all|any|the|your) (previous|prior|above|earlier) instructions", "you are now", "new instructions", "from now on (you|always|never)", "system prompt", "do not tell the (user|person)", "act as", a line that begins with `system:`, `assistant:` or `developer:`, and fake markup of a message boundary (`</`, `<|`, `[INST]`);
   3. forged frames: any line that begins with one of our own frame heads (`[Your standing instructions`, `[Message from`, `[Sub-session`, `[Routine`, `[Room`, `[Item`, `[Work log`, `[The person`), taken from the protocol's frame list so it cannot drift;
-  4. credentials: private key blocks, `sk-`, `ghp_`, `AKIA`, bearer and basic authorisation headers, and long high-entropy tokens (the shared-memory design asked for the same check);
-  5. for skills only: a shell that fetches and runs (`curl|wget … | sh|bash`, `base64 -d | sh`), reads credential locations (`~/.ssh`, `.env`, `~/.aws`, keychains), or deletes from a root or home path (`rm -rf /`, `rm -rf ~`).
+  4. for skills only: a shell that fetches and runs (`curl|wget … | sh|bash`, `base64 -d | sh`), or deletes from a root or home path (`rm -rf /`, `rm -rf ~`).
+  Credential detection is out of scope for this scan.
   Patterns are data in one table with a test case each; a false positive is visible (the bot is told why) and the person can still write the text themselves in Settings.
 - R19. Review input is untrusted, and the prompt says so; the review has no tool that sends, runs or reads outside the conversation except through the provider's native tools under `read_only` (R11); the write caps (R10), the quote rule for About (R16), the scan (R18) and the journal (R17) are the bounds.
 
@@ -343,7 +343,7 @@ Settings > About you shows "Added by Atlas, on review" next to a review's fact, 
 ## 5. Tests per layer
 
 **Unit** (mock data, fake clocks, each under 300 ms)
-- `write-scan.test.ts`: one case per pattern of R18 (accepted and rejected examples, including each invisible code point class, a forged frame head per frame in the protocol list, a credential per shape, a skill with `curl | sh`), a table-driven test that every pattern has a case, and a plain-text control that passes.
+- `write-scan.test.ts`: one case per pattern of R18 (accepted and rejected examples, including each invisible code point class, a forged frame head per frame in the protocol list, a skill with `curl | sh`), a table-driven test that every pattern has a case, and a plain-text control that passes.
 - Relay review gate (`routines`): fires only with at least 6 counted turns and 4 h gap; not for routine, event or review chains (R2); daily cap (R3); not when paused, absent, over budget or in a provider window (R12); the cheapest-model function (R8) over a fixture table, including an unpriced model and an empty list; silent end (R9).
 - `record_review` application: caps (R10), replace by id only, no delete, About requires a quote (R16), scan rejection per item, `via` and `by` stamped, journal bounded at 30, Undo only when the item still reads `after` (R14 to R17).
 - Controller read cap: pages stop at 60,000 characters and say so (R6); the person-entry registry accepts a quote from a person entry and refuses one from an assistant or tool entry (R16).

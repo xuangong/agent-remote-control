@@ -159,6 +159,8 @@ const FRAME_HEADS = 'Task|Tasks|Sub-session|Team|Support|Message from|Room|Routi
 /** A payload line that would read as a frame is quoted, so only the Relay opens one. */
 export const quoteFrames = (text: string) => text.replace(new RegExp(`^\\[(?=(${FRAME_HEADS})\\b)`, 'gm'), '(');
 const framedInput = new RegExp(`^\\s*\\[(?:${FRAME_HEADS}|Your standing instructions)\\b`);
+/** Whether a line opens one of the frames the Relay writes (a task, a message, a routine, the standing instructions): only the Relay writes such a line. */
+export const isFrameLine = (line: string): boolean => framedInput.test(line);
 /** Whether a session's first prompt is an input the system or another assistant framed, not something a person typed: it never names the session. */
 export const isFramedInput = (text: string): boolean => framedInput.test(text);
 const heading = (text: string) => text.replace(/[\r\n\]]+/g, ' ').trim() || '…';

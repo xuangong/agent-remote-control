@@ -3,11 +3,16 @@
  * it; a call here always acts on the bot that made it, so no other bot is ever named.
  */
 import { randomUUID } from 'node:crypto';
-import { BOT_MEMORY_FACTS, type BotFact } from '@orchardworks/agent-remote-protocol';
+import { BOT_MEMORY_FACTS, scanWrite, type BotFact, type WriteKind } from '@orchardworks/agent-remote-protocol';
 
 const fail = (message: string): never => { throw new Error(message); };
 const fold = (text: string) => text.replace(/\s+/g, ' ').trim().toLocaleLowerCase('en');
 export const newFactId = () => 'f' + randomUUID().replaceAll('-', '').slice(0, 8);
+/** Refuses a bot's text that fails the write scan, telling it why; the person's own writes never come here. */
+export function assertWritable(kind: WriteKind, text: string): void {
+  const verdict = scanWrite(kind, text);
+  if (!verdict.ok) fail(verdict.reason);
+}
 /** The fact a reference means: its id, or its exact text. */
 const find = (memory: readonly BotFact[], ref: string) => memory.find(fact => fact.id === ref) ?? memory.find(fact => fold(fact.text) === fold(ref));
 

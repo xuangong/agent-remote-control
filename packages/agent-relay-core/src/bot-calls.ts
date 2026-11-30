@@ -21,7 +21,7 @@ import { pageList, type BotPages } from './bot-pages.js';
 import { heldItem, type BotBoard, type ItemEdit, type ItemNotice } from './bot-board.js';
 import { newBotId } from './bot-store.js';
 import type { BotAsks } from './bot-asks.js';
-import { forgotten, remembered } from './bot-memory.js';
+import { assertWritable, forgotten, remembered } from './bot-memory.js';
 import { subSessionId } from './chain-scope.js';
 import { cutReply } from './reply-text.js';
 import type { AttachmentStore } from './attachments.js';
@@ -310,7 +310,10 @@ export class BotCalls {
     await this.inboxes.known(self, { memory });
     return { fact, count: memory.length };
   }
-  remember(hostId: string, call: Call<'remember'>) { return this.keepMemory(hostId, call.owner, memory => remembered(memory, call.text, call.replace)); }
+  remember(hostId: string, call: Call<'remember'>) {
+    assertWritable('memory', call.text);
+    return this.keepMemory(hostId, call.owner, memory => remembered(memory, call.text, call.replace));
+  }
   forget(hostId: string, call: Call<'forget'>) { return this.keepMemory(hostId, call.owner, memory => forgotten(memory, call.fact)); }
   /** The bots one chief manages directly (sub-sessions are not bots and do not count). */
   private span(chief: Assistant): number {

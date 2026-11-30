@@ -94,6 +94,14 @@ describe('the review gate', () => {
     expect(team!.messages[0]!.text).toContain('record_review');
   });
 
+  it('resolves the cheapest model for a review the person starts by hand, whatever the gate says', async () => {
+    const f = fixture({ models: ['claude-opus-4-1', 'claude-haiku-4-5'] }); await f.turn();
+    expect(f.reviewTeam()).toEqual([]);
+    expect(await f.act({ action: 'routine_test', botId: chief, name: 'review' })).toEqual({ run: 1 });
+    expect(f.reviewTeam()[0]!.members[0]).toMatchObject({ access: 'read_only', model: 'claude-haiku-4-5' });
+    expect(f.review()!.runs[0]).toMatchObject({ trigger: 'test', model: 'claude-haiku-4-5' });
+  });
+
   it('ends silently: the bot is sent no result and no turn of its own starts', async () => {
     const f = fixture(); await f.startReview();
     const team = f.reviewTeam()[0]!, before = f.inbox().messages.length;

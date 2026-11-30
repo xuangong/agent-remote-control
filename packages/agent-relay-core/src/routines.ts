@@ -216,6 +216,7 @@ export class BotRoutines {
   /** The person starts a routine now: the same prompt and frame, marked as a test. It ignores the schedule and every pause, not an active run. */
   async test(bot: Assistant, name: string): Promise<{ run: number }> {
     const started: Array<{ id: string; bot: string }> = [];
+    await this.resolveReviewModels({ botKey: bot.key });
     const result = await this.change(bot, (inbox, now) => {
       const routine = inbox.inbox!.routines?.find(item => item.name === name) ?? fail(`No routine of yours is named "${name}".`);
       routine.runs = settledRuns(inbox, routine, now);
@@ -359,13 +360,14 @@ export class BotRoutines {
     }
   }
   /** The model of each review that is about to start, from what its provider lists: asked before the change, which cannot wait for a Host. */
-  private async resolveReviewModels(): Promise<void> {
+  private async resolveReviewModels(forced?: { botKey: string }): Promise<void> {
     const review = this.options.review, now = this.broker.ports.now();
     this.reviewModels.clear();
     if (!review) return;
     for (const team of plain(this.broker.ports.read())) {
-      const routine = team.inbox && team.status === 'active' ? team.inbox.routines?.find(item => item.review && !item.model && !item.paused && item.dueAt !== undefined && item.dueAt <= now) : undefined;
-      if (!routine || !reviewEligible(team.inbox!.review, now)) continue;
+      // A review the person starts by hand is resolved whatever the gate says; a scheduled one only when it is due and eligible.
+      const routine = team.inbox && team.status === 'active' ? team.inbox.routines?.find(item => item.review && !item.model && (forced ? team.inbox!.botId === forced.botKey : !item.paused && item.dueAt !== undefined && item.dueAt <= now)) : undefined;
+      if (!routine || !forced && !reviewEligible(team.inbox!.review, now)) continue;
       const models = await review.models(team.members[0]!).catch(() => undefined);
       this.reviewModels.set(team.id, cheapestModel(models, review.prices()));
     }

@@ -5,7 +5,7 @@
 // The words follow the browser's language. The panel sits in the host's own frame: a sticky "Details" bar over a scrolling column.
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Board, BoardItem, Routine, Team, TeamTask } from '@orchardworks/agent-remote-protocol';
+import type { Board, BoardItem, BotFact, Routine, Team, TeamTask } from '@orchardworks/agent-remote-protocol';
 import { LocaleProvider, TaskDirectoryContext, useTranslate, type PageView } from '@orchardworks/agent-client-web/react';
 import { AgentSessionSettings } from '@orchardworks/agent-client-web/testing';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
@@ -78,7 +78,7 @@ function Fixture() {
   const [mission, setMission] = useState('Keep the 2.0 release on track and tell me when something blocks it.');
   const [personality, setPersonality] = useState('A dry, precise reviewer.');
   const [reviewPaused, setReviewPaused] = useState(false), [reviewModel, setReviewModel] = useState(''), [undone, setUndone] = useState<number[]>([]);
-  const [facts, setFacts] = useState([{ id: 'f3a9c1d2', text: 'The repo uses pnpm workspaces.', via: 'review' as const, at: now - 10_800_000 }, { id: 'f1', text: 'Prefers short status updates in the morning.' }, { id: 'f2', text: 'The staging cluster is called orchard-stage.' }]);
+  const [facts, setFacts] = useState<BotFact[]>([{ id: 'f3a9c1d2', text: 'The repo uses pnpm workspaces.', via: 'review' as const, at: now - 10_800_000 }, { id: 'f1', text: 'Prefers short status updates in the morning.' }, { id: 'f2', text: 'The staging cluster is called orchard-stage.' }]);
   const [primary, setPrimary] = useState(false);
   const [chief, setChief] = useState<string | undefined>();
   const record = (kind: string, value: unknown) => { changes.push({ [kind]: value }); };

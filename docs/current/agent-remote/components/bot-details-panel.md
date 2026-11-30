@@ -3,7 +3,7 @@ Module: `agent-remote-lab/src/conversation/assistant/*` (`AssistantDetails`, `As
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 8 | 0 | 8 | 0 |
+| 9 | 0 | 9 | 0 |
 
 ## Purpose
 - D1. The details of an assistant are one component for the panel and the sheet: a sticky header (avatar, name, role, the card's one action and its menu) over three tabs, Now (board, sub-sessions, sessions, pages, files), Routines (the unattended-work switch and the routines) and Setup (process mode, mission, memory, chief, staff, primary mark, where it works, model and settings). A tab shows only when it has something; with one tab there is no tab control. (Tests: `AssistantDetails.test.tsx`, `bot-details-panel.spec.ts`.)
@@ -15,6 +15,7 @@ Module: `agent-remote-lab/src/conversation/assistant/*` (`AssistantDetails`, `As
 - D5. "Pause this bot's unattended work" is one switch row: its name and hint wrap beside a switch that never stacks, clips or shows a second label, at 280, 360 and 440 px and on a phone. (Tests: `BotPauseRow.test.tsx`, `bot-details-panel.spec.ts`.)
 - D6. The mission and the chief are forms with a label, a hint and an inline save bar that is disabled until the value changed, offers Discard with a change and confirms "Saved"; the mission field grows to 8 rows and has no resize handle. (Tests: `AssistantDetails.test.tsx`, `bot-details-panel.spec.ts`.)
 - D7. The primary mark is a switch row ("Primary assistant") that is disabled, with the reason, for a bot that reports to another bot; memory lists facts as rows with icon buttons and adds one from an input row. (Tests: `PagesAndPrimary.test.tsx`, `AssistantDetails.test.tsx`, `bot-details-panel.spec.ts`.)
+- D9. Beside the mission sits one Personality line of at most 200 characters with its own save bar, which only the person writes; the Routines tab holds the Self-review card (see `bot-reflection.md`). (Tests: `bot-details-panel.spec.ts`.)
 
 ## Errors and refusals
 - D8. A refused change (a sub-session stop, the primary mark, the pause switch, a board save) says so in a notice under its row or form and leaves the control usable. (Tests: `PagesAndPrimary.test.tsx`, `BotPauseRow.test.tsx`, `task-directory.test.tsx`, `BoardList.test.tsx`.)
@@ -29,3 +30,4 @@ Module: `agent-remote-lab/src/conversation/assistant/*` (`AssistantDetails`, `As
 | D6 | `AssistantDetails.test.tsx`, `bot-details-panel.spec.ts` |
 | D7 | `PagesAndPrimary.test.tsx`, `AssistantDetails.test.tsx`, `bot-details-panel.spec.ts` |
 | D8 | `PagesAndPrimary.test.tsx`, `BotPauseRow.test.tsx`, `task-directory.test.tsx`, `BoardList.test.tsx` |
+| D9 | `bot-details-panel.spec.ts` |

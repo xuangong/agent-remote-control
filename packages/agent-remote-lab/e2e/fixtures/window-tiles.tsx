@@ -18,8 +18,23 @@ const count = Math.max(1, Math.min(4, Number(params.get('tiles') ?? 3)));
 const baseUrl = location.origin + '/u/alice/';
 // The sample data is in the reader's language: a Chinese fixture shows Chinese sample data, an English one English.
 const zh = browserLocale() === 'zh';
+// ?cast=guide shows the user guide's workbench: Atlas's conversation, the sub-session csv-backend whose goal is done, and csv-ui.
+const guide = params.get('cast') === 'guide';
+const guideTitles = zh ? ['规划 2.0 发布', 'csv-backend', 'csv-ui'] : ['Plan the 2.0 release', 'csv-backend', 'csv-ui'];
 const binding = (index: number) => ({ hostId: 'host', providerId: 'recorded', nativeSessionId: `tile-${index}`,
-  title: zh ? `用 LOCAL 和 OK 回答，第 ${index} 块` : `Reply with the words LOCAL and OK, tile ${index}` });
+  title: guide && guideTitles[index - 1] ? guideTitles[index - 1]! : zh ? `用 LOCAL 和 OK 回答，第 ${index} 块` : `Reply with the words LOCAL and OK, tile ${index}` });
+/** What each session of the guide's workbench has said. */
+const guideSay = (agentId: string, index: number): string => {
+  const lines = zh ? {
+    'tile-1': ['**早报，Sam**\n\n- 昨天完成：CSV 导出的后端\n- 在等你：批准上线', '我把后端和界面分给了两个子会话，都审过之后告诉你。', '后端已经合并；界面还在写。'],
+    'tile-2': ['导出接口 `/orders/export.csv` 已经写好，按行流式输出。', '新增 14 个测试，`pnpm test` 连续三次通过。', '目标完成：`pnpm test` 连续三次通过。'],
+    'tile-3': ['正在写订单页的“导出”按钮和下载状态。', '按钮在导出时显示进度，失败时给出重试。', '等后端合并后接上真实接口。'] } : {
+    'tile-1': ['**Morning briefing, Sam**\n\n- Finished: the CSV export backend\n- Waiting for you: approve the production deploy', 'I split the work into two sub-sessions and will tell you when both are reviewed.', 'The backend is merged; the UI is still being written.'],
+    'tile-2': ['The export endpoint `/orders/export.csv` is written and streams rows.', 'Added 14 tests; `pnpm test` passes three times in a row.', 'Goal reached: `pnpm test` passes three times in a row.'],
+    'tile-3': ['Writing the Export button and its download state on the orders page.', 'The button shows progress while it exports and offers a retry on failure.', 'Wiring it to the real endpoint once the backend is merged.'] };
+  const own = lines[agentId as keyof typeof lines] ?? lines['tile-1'];
+  return own[index % own.length]!;
+};
 const docks = Math.max(0, Math.min(2, Number(params.get('docks') ?? 0)));
 const working = new Set((params.get('working') ?? '').split(',').filter(Boolean));
 const statusOf = (nativeSessionId: string) => working.has(nativeSessionId) ? 'running' as const : 'idle' as const;
@@ -37,18 +52,19 @@ const views = [...Array.from({ length: count }, (_, index) => {
   const view = { ...created, ...(tileWidth ? { width: tileWidth } : {}), ...(folded.has(`tile-${index + 1}`) ? { collapsed: true } : {}) };
   // A bot's workbench: the first tile is the bot's main session, the second a sub-session the person kept; neither is named by its place in the Window.
   return workbench && index === 0 ? { ...view, feature: { kind: 'bot', id: 'b_' + '1'.repeat(32) }, bindingPolicy: 'managed' as const }
-    : workbench && index === 1 ? { ...view, binding: { ...view.binding!, title: 'Fix the tests' }, feature: { kind: 'sub', id: 't1' } } : view;
+    : workbench && index === 1 ? { ...view, binding: { ...view.binding!, title: guide ? guideTitles[1]! : 'Fix the tests' }, feature: { kind: 'sub', id: 't1' } } : view;
 }),
   ...Array.from({ length: docks }, (_, index) => createWindowView(`d${index + 1}`, binding(count + index + 1), 'dock'))];
-let group: WindowGroup = { window: { schemaVersion: 3, id: 'tiles', revision: 1, title: zh ? '窗口' : 'Tiles', selectedPrimaryViewId: 'v1', selectedViewId: 'v1', views },
-  ...(params.has('bots') ? { bots: { rank: 'm', members: {} } } : {}) };
+let group: WindowGroup = { window: { schemaVersion: 3, id: 'tiles', revision: 1, title: guide ? (zh ? '工作室' : 'Studio') : zh ? '窗口' : 'Tiles', selectedPrimaryViewId: 'v1', selectedViewId: 'v1', views },
+  ...(guide ? { bots: { rank: 'm', members: { v1: { name: 'Atlas' }, v2: { name: guideTitles[1] }, v3: { name: guideTitles[2] } } } as never }
+    : params.has('bots') ? { bots: { rank: 'm', members: {} } } : {}) };
 localStorage.setItem(`agent-remote:recovery:${baseUrl}:shared-window:tiles`, JSON.stringify(group));
 if (!params.has('window')) history.replaceState(null, '', `${location.pathname}${location.search ? `${location.search}&` : '?'}window=tiles`);
 
 // The Window workspace, from memory.
-const reviewer: WindowGroup = { window: { schemaVersion: 3, id: 'reviewer-chat', revision: 1, title: 'Reviewer', selectedPrimaryViewId: 'r1', selectedViewId: 'r1',
+const reviewer: WindowGroup = { window: { schemaVersion: 3, id: 'reviewer-chat', revision: 1, title: guide ? 'Atlas' : 'Reviewer', selectedPrimaryViewId: 'r1', selectedViewId: 'r1',
   views: [createWindowView('r1', { hostId: 'host', providerId: 'recorded', nativeSessionId: 'reviewer-main', title: 'Reply with the words LOCAL and OK' }, 'primary')] },
-  bots: { rank: 'a', members: { r1: { botId: 'b_' + '1'.repeat(32), name: 'Reviewer' } } } as never };
+  bots: { rank: 'a', members: { r1: { botId: 'b_' + '1'.repeat(32), name: guide ? 'Atlas' : 'Reviewer' } } } as never };
 WindowWorkspaceClient.prototype.listGroups = async () => workbench ? [reviewer, group] : [group];
 WindowWorkspaceClient.prototype.inspect = async () => group as never;
 WindowWorkspaceClient.prototype.changes = (_id, _revision, signal) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });
@@ -64,12 +80,15 @@ SessionDirectoryClient.prototype.attach = async (_providerId, nativeSessionId) =
 // No favorites: without an answer the page would say the favorites failed, in a toast over the last tile's composer.
 SessionStarsClient.prototype.snapshot = async () => ({ stars: [], folders: [], revision: 0 });
 const directory = new SessionDirectoryClient(baseUrl, undefined, 'host');
-const entries = (agentId: string) => Array.from({ length: 24 }, (_, index) => ({ providerId: 'recorded', seqStart: index + 1, seqEnd: index + 1, timestamp: '2026-11-20T05:20:00Z',
+const TOTAL = guide ? 3 : 24;
+const entries = (agentId: string) => Array.from({ length: TOTAL }, (_, index) => ({ providerId: 'recorded', seqStart: index + 1, seqEnd: index + 1, timestamp: '2026-11-20T05:20:00Z',
   sourceSeqRanges: [{ startSeq: index + 1, endSeq: index + 1 }], collapsed: [], resources: [],
   item: userEvery && (index + 1) % userEvery === 0
     ? { type: 'user_message' as const, messageId: `${agentId}-${index + 1}`, text: zh ? `${agentId} 的第 ${index + 1} 个问题` : `Question ${index + 1} of ${agentId}` }
+    : guide ? { type: 'assistant_message' as const, messageId: `${agentId}-${index + 1}`, text: guideSay(agentId, index) }
     : { type: 'assistant_message' as const, messageId: `${agentId}-${index + 1}`, text: zh ? `${agentId} 的第 ${index + 1} 条。${'不能被遮住的对话文字。'.repeat(3)}` : `Item ${index + 1} of ${agentId}. ${'Readable conversation text that must stay uncovered. '.repeat(3)}` } }));
-const snapshot = (agentId: string) => ({ ...replicaState.agent!, id: agentId, status: statusOf(agentId), runtimeInfo: { ...replicaState.agent!.runtimeInfo, sessionId: agentId, status: statusOf(agentId), ...(settings ? { settings } : {}) } });
+const snapshot = (agentId: string) => ({ ...replicaState.agent!, id: agentId, status: statusOf(agentId), runtimeInfo: { ...replicaState.agent!.runtimeInfo, sessionId: agentId, status: statusOf(agentId), ...(settings ? { settings } : {}),
+  ...(guide && agentId === 'tile-2' ? { goal: { objective: zh ? 'pnpm test 连续三次通过' : 'pnpm test passes three times in a row', status: 'complete' as const, iterations: 4, tokensUsed: 41_200, timeUsedSeconds: 1260, actions: [] } } : {}) } });
 const transport: RemoteAgentTransport & Pick<HttpWebSocketTransport, 'listProviders' | 'createAgent' | 'resumeAgent'> = {
   listProviders: async () => [{ providerId: 'recorded', displayName: 'Recorded' }],
   createAgent: async () => { throw new Error('Creation is not used'); },
@@ -77,7 +96,7 @@ const transport: RemoteAgentTransport & Pick<HttpWebSocketTransport, 'listProvid
   fetchSnapshot: async agentId => ({ protocolVersion: '1.8.0', type: 'agent_snapshot', payload: snapshot(agentId) }),
   fetchTimeline: async agentId => ({ protocolVersion: '1.8.0', type: 'timeline_page', payload: {
     requestId: 'history', agentId, direction: 'tail', epoch: 'fixture', reset: false, staleCursor: false, gap: false,
-    window: { minSeq: 1, maxSeq: 24, nextSeq: 25 }, startCursor: { epoch: 'fixture', seq: 1 }, endCursor: { epoch: 'fixture', seq: 24 },
+    window: { minSeq: 1, maxSeq: TOTAL, nextSeq: TOTAL + 1 }, startCursor: { epoch: 'fixture', seq: 1 }, endCursor: { epoch: 'fixture', seq: TOTAL },
     hasOlder: false, hasNewer: false, error: null, entries: entries(agentId),
   } }),
   onDiagnostic: () => () => {}, onProtocolMessage: () => () => {},

@@ -3,7 +3,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 10 | 0 | 10 | 0 |
+| 11 | 0 | 11 | 0 |
 
 ## Purpose
 - V1. A roster row is the avatar and two lines of one height (64 px). Line one is the name, a star after it for the primary assistant, and the time at its end; line two is the sentence, led by the role, label, chief mark or a directory mark as quiet text. A name is cut only by its own length, never by a tag, at 390, 768 and 1440 px; a row with no message says so ("No messages yet"), so the list never jumps. An empty roster offers "Start an assistant"; the touch welcome names no keyboard shortcut. (Tests: `BotRoster.test.tsx`, `roster-rows.spec.ts`.)
@@ -20,6 +20,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 
 ## Errors and refusals
 - V10. A failed goal action stays visible in a narrow column, where the rest of the summary is dropped. (Tests: `ConversationPins.test.tsx`, `session-goal-pinned.spec.ts`.)
+- V11. A conversation whose first page arrived and that holds nothing shows the kit's EmptyState, centred in the column; before the first page it shows the skeleton, never this. (Tests: `AgentTimeline.unloaded.test.tsx`.)
 
 | Clause | Test(s) that prove it |
 |---|---|
@@ -33,6 +34,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 | V8 | `visual-surfaces.spec.ts` `chats-conversation`, `chats-activity`, `chats-roster` |
 | V9 | `chat-scroll-memory.spec.ts` (a reload with another type size; a narrower window), `useTimelineScroll.test.tsx` |
 | V10 | `ConversationPins.test.tsx`, `session-goal-pinned.spec.ts` |
+| V11 | `AgentTimeline.unloaded.test.tsx` |
 
 ## Mutations the tests catch
 | Clause | Mutation | Test that fails |

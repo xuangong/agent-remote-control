@@ -46,6 +46,7 @@
     "test:local-env": "node scripts/run-tests.mjs local-env",
     "compatibility:update": "node scripts/compatibility.mjs",
     "compatibility:check": "node scripts/compatibility.mjs --check",
+    "docs:guide-images": "node scripts/guide-images.mjs",
     "lint:docs": "bash scripts/lint-mermaid.sh docs",
     "brand:assets": "pnpm --filter @orchardworks/agent-client-web build && node scripts/brand-assets.mjs",
     "ardb": "node packages/agent-remote-debugger/dist/cli.js",

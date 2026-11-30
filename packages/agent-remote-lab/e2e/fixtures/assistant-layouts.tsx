@@ -24,10 +24,16 @@ import { usePhoneLayout } from '../../src/kernel/usePhoneLayout.js';
 import type { RemoteHost } from '../../src/kernel/remote-host.js';
 import { DesktopFrame, useDetailsBeside } from '../../src/shell/DesktopFrame.js';
 import { shownAssistantName } from '../../src/kernel/window-title.js';
+import { settingsChainClient } from './settings-chain-view.js';
 
+// ?cast=guide gives the page the cast of the user guide (docs/guide.md): Atlas the primary bot with its staff Reviewer and Windows Worker.
+const guide = new URLSearchParams(location.search).get('cast') === 'guide';
 const binding = (id: string, title: string) => ({ hostId: 'mac', providerId: 'claude', nativeSessionId: `${id}-session`, title });
 /** The sample data in the reader's language: a Chinese fixture shows Chinese sample data, an English one English. */
-export const SAMPLE = browserLocale() === 'zh'
+export const SAMPLE = guide ? { names: ['Atlas', 'Reviewer', 'Windows Worker'], group: browserLocale() === 'zh' ? '工作室' : 'Studio', ask: browserLocale() === 'zh' ? '为什么慢了？' : 'Why the delay?', reply: browserLocale() === 'zh' ? '桌面版构建通过了' : 'The desktop build is green',
+    earlier: 'Earlier notes', oldest: 'Oldest notes', current: browserLocale() === 'zh' ? '规划 2.0 发布' : 'Plan the 2.0 release', subagent: 'Explore the notes folder', helper: (index: number) => `Helper ${index}`, label: 'Tester',
+    longLabel: 'Release engineering and on-call lead', research: 'Research', researchers: ['Scout', 'Gauge'], own: [['Ink', 'Draft the release notes'], ['Rice', 'Check the weekly report']] as const }
+  : browserLocale() === 'zh'
   ? { names: ['团团', '软糖', '石子'], group: '笔记', ask: '为什么慢了？', reply: '看完啦，有 3 点想法', earlier: '之前的笔记', oldest: '最早的笔记', current: '整理 IM 原则',
     subagent: '看看 notes 文件夹', helper: (index: number) => `助手 ${index}`, label: '测试', longLabel: '发布工程与值班负责人',
     research: '研究', researchers: ['小探', '量尺'], own: [['墨点', '起草发布说明'], ['米粒', '检查周报']] as const }
@@ -35,7 +41,7 @@ export const SAMPLE = browserLocale() === 'zh'
     current: 'Chief', subagent: 'Explore the notes folder', helper: (index: number) => `Helper ${index}`, label: 'Tester', longLabel: 'Release engineering and on-call lead',
     research: 'Research', researchers: ['Scout', 'Gauge'], own: [['Ink', 'Draft the release notes'], ['Rice', 'Check the weekly report']] as const };
 export const ASSISTANTS = [
-  { id: 'chief', title: SAMPLE.names[0]!, picture: { shape: 'triangle', color: '#ff8a3d', gaze: 1 }, activity: 'waiting' },
+  { id: 'chief', title: SAMPLE.names[0]!, picture: { shape: 'triangle', color: '#ff8a3d', gaze: 1 }, activity: guide ? 'idle' : 'waiting' },
   { id: 'builder', title: SAMPLE.names[1]!, picture: { shape: 'circle', color: '#3d8bff', gaze: 2 }, activity: 'running' },
   { id: 'reviewer', title: SAMPLE.names[2]!, picture: { shape: 'sideways', color: '#8b6cff', gaze: 3 }, activity: 'idle', reply: SAMPLE.reply },
 ] as const;
@@ -52,15 +58,17 @@ const longTags = new URLSearchParams(location.search).has('longTags');
 const quiet = Array.from({ length: extra }, (_, index) => ({ id: `helper-${index + 1}`, title: SAMPLE.helper(index + 1) }));
 // Chief is pinned and has an Ask; Builder carries a label; Reviewer is Chief's Side, so its row shows the role tag.
 // A Side follows the view it is attached to, as a Window keeps it, so the group stays valid for the group operations.
-const views = [ASSISTANTS[0], ASSISTANTS[2], ASSISTANTS[1], ...quiet].map(item => item.id === 'reviewer' ? { ...createWindowView(item.id, binding(item.id, item.title), 'attached'), attachedTo: 'chief' }
+const views = [ASSISTANTS[0], ...(guide ? [ASSISTANTS[1], ASSISTANTS[2]] : [ASSISTANTS[2], ASSISTANTS[1]]), ...quiet].map(item => item.id === 'reviewer' && !guide ? { ...createWindowView(item.id, binding(item.id, item.title), 'attached'), attachedTo: 'chief' }
   : createWindowView(item.id, binding(item.id, item.id === 'chief' ? chiefName : item.title), 'primary'));
 views.push({ ...createWindowView('chief-ask', { ...binding('chief-ask', SAMPLE.ask) }, 'float'), bindingPolicy: 'managed', closeWith: 'chief', feature: { kind: 'ask', id: 'ask-1' } });
+const GUIDE_BOTS = { atlas: 'b_' + '1'.repeat(32), reviewer: 'b_' + '2'.repeat(32), worker: 'b_' + '3'.repeat(32) };
 const initialGroup: WindowGroup = {
   window: { schemaVersion: 3, id: 'notes', revision: 0, title: SAMPLE.group, selectedPrimaryViewId: 'chief', selectedViewId: 'chief', views },
   // Each assistant has its own name, stored with its details as a bot's first edit stores it.
   bots: { rank: 'm', members: { ...Object.fromEntries(quiet.map(item => [item.id, { name: item.title }])), ...Object.fromEntries(ASSISTANTS.map(item => [item.id, { name: item.title, picture: item.picture }])),
-    chief: { name: chiefName, picture: ASSISTANTS[0].picture, pinned: true, ...(longTags ? { primary: true } : {}) },
-    builder: { name: ASSISTANTS[1].title, picture: ASSISTANTS[1].picture, label: longTags ? SAMPLE.longLabel : SAMPLE.label } } },
+    chief: { name: chiefName, picture: ASSISTANTS[0].picture, pinned: true, ...(longTags || guide ? { primary: true } : {}), ...(guide ? { botId: GUIDE_BOTS.atlas } : {}) },
+    builder: { name: ASSISTANTS[1].title, picture: ASSISTANTS[1].picture, ...(guide ? { botId: GUIDE_BOTS.reviewer, chief: GUIDE_BOTS.atlas } : { label: longTags ? SAMPLE.longLabel : SAMPLE.label }) },
+    ...(guide ? { reviewer: { name: ASSISTANTS[2].title, picture: ASSISTANTS[2].picture, botId: GUIDE_BOTS.worker, chief: GUIDE_BOTS.atlas } } : {}) } },
 };
 // ?groups=1 adds a group of two assistants and two assistants in groups of their own, which the default group holds; ?muted=1
 // mutes the second group.
@@ -82,9 +90,11 @@ const chain = (history: boolean) => ({ roleKey: 'chief', history, session: histo
   current: sessionOf('chief-session', currentTitle), ...(history ? { ancestors: [sessionOf('chief-oldest', SAMPLE.oldest)] } : { predecessor: sessionOf('chief-earlier', SAMPLE.earlier), ancestors: [sessionOf('chief-oldest', SAMPLE.oldest)] }) });
 
 const hosts: RemoteHost[] = [
-  { id: 'mac', name: 'Mac mini', online: true, hostStatus: true, sessionControl: true, managed: true, credentialRotation: true, providers: [{ providerId: 'claude', displayName: 'Claude Code' }, { providerId: 'codex', displayName: 'Codex' }],
+  { id: 'mac', name: guide ? 'Studio Mac' : 'Mac mini', online: true, hostStatus: true, sessionControl: true, managed: true, credentialRotation: true, providers: [{ providerId: 'claude', displayName: 'Claude Code' }, { providerId: 'codex', displayName: 'Codex' }],
     controller: { version: '0.3.0', platform: 'darwin', arch: 'arm64', nodeMajor: 22 } as RemoteHost['controller'] },
-  { id: 'studio', name: 'Studio', online: false, managed: true, access: 'shared', providers: [{ providerId: 'claude', displayName: 'Claude Code' }] },
+  guide ? { id: 'studio', name: 'Build box', online: true, hostStatus: true, sessionControl: true, managed: true, providers: [{ providerId: 'claude', displayName: 'Claude Code' }],
+      controller: { version: '0.3.0', platform: 'win32', arch: 'x64', nodeMajor: 22 } as RemoteHost['controller'] }
+    : { id: 'studio', name: 'Studio', online: false, managed: true, access: 'shared', providers: [{ providerId: 'claude', displayName: 'Claude Code' }] },
 ];
 const GiB = 2 ** 30, MiB = 2 ** 20;
 const macStatus = { sampledAt: 1, sessions: { running: 2, waiting: 0, idle: 1, failed: 0 }, cpu: { cores: 8, usage: 0.31 }, memory: { total: 16 * GiB, used: 9 * GiB },
@@ -96,7 +106,7 @@ const settingsContext: SettingsContext = {
   facts: { account: true, notificationsAvailable: !matchMedia('(pointer: coarse)').matches },
   account: { name: SAMPLE.names[0]!, email: 'chief@example.com', ready: true, openSecurity: () => {}, signOut: () => {} }, baseUrl: 'http://fixture/',
   notifications: { enabled: true, available: true, permission: 'granted', requestFailed: false, request: () => {}, set: () => {} },
-  openTrace: () => {}, openInspector: () => {},
+  openTrace: () => {}, openInspector: () => {}, ...(guide ? { chainClient: settingsChainClient() } : {}),
   computers: { hosts, loaded: true, previewClient: new HttpPreviewClient('http://fixture/'),
     tunnelService: { status: noService, start: noService, stop: noService }, openPreviewSource: () => {}, onRevoked: () => {},
     service: { hosts: async () => ({ hosts }), pair: noService, hostStatus: async () => macStatus, smartReading: async () => ({ providers: ['claude'] }), setSmartReading: async (_host: string, provider: string, enabled: boolean) => ({ providers: enabled ? ['claude', provider] : [] }) } },

@@ -14,8 +14,8 @@ needs you.
 </tr>
 </table>
 
-This guide is a short manual with the pitch on top. Every screenshot comes from a real instance with real Claude Code bots working on
-a small demo repository (`shop-web`); the desktop shot is on the left, the phone on the right.
+This guide is a short manual with the pitch on top. Every screenshot is rendered by `pnpm docs:guide-images` from the Workbench's fixture pages: the bots Atlas, Reviewer and Windows Worker
+working on a small demo repository (`shop-web`), so the images always show the current interface. The desktop shot is on the left, the phone on the right.
 
 - [Why it is different](#why-it-is-different)
 - [The ideas in one page](#the-ideas-in-one-page)
@@ -63,7 +63,7 @@ a small demo repository (`shop-web`); the desktop shot is on the left, the phone
 | **Computer (Host)** | A machine where the Controller runs your agents. Settings → Computers lists them, with load, versions and **Update all**. |
 | **Bot (assistant)** | A coding-agent session with a name, mission and memory. You talk to its **main session**; bot-to-bot messages arrive there too. |
 | **Chief and staff** | A bot can recruit bots for lasting jobs; it becomes their chief and they show as "Staff of …". A new bot introduces itself when it is ready. |
-| **Primary bot** | The one bot you mark as your main contact (details → **Make primary**). It may check in on its own and coordinates your other bots. |
+| **Primary bot** | The one bot you mark as your main contact (details → **Setup** → **Primary assistant**). It may check in on its own and coordinates your other bots. |
 | **Sub-session** | A separate agent session a bot opens for heavy or long work. It is not a bot: the bot sends it more work, reads it, sets it a goal and ends it. You can open it and talk to it. |
 | **Answer session** | When you @mention a bot in another conversation, it answers there in a session of its own; what it said reaches its main session through its **Work log**. |
 | **Ledger (Board)** | A bot's board of work items: what it handed to which sub-session or bot, and where each stands. |
@@ -124,8 +124,9 @@ No website yet? See [Private deployment](../README.md#private-deployment), or tr
 1. Open **Assistants** (or the **+** at the top of Chats) and press **New assistant**.
 2. Choose the **Provider** (for example Claude Code) and the **Workspace** folder — press **Browse…** to pick it on the computer — then
    **Start**.
-3. Open the bot's details (the **Details** panel on a desktop; on a phone tap the bot's name at the top of its chat). Click the name
-   to rename it, write its **Mission**, press **Save mission**.
+3. Open the bot's details (the **Details** panel on a desktop; on a phone tap the bot's name at the top of its chat). The details have
+   three tabs: **Now** (the board, sub-sessions, sessions, pages), **Routines** and **Setup**. Click the name to rename it; on **Setup**
+   write its **Mission** and press **Save** (it is enabled once you changed the text).
 
 <table>
 <tr>
@@ -143,8 +144,8 @@ The bot reads its mission before every conversation, and other bots can see it.
 
 <table>
 <tr>
-<td valign="top"><img src="images/guide/desktop-mission.png" width="560" alt="Desktop: Details: the Mission field and the Save mission button"></td>
-<td valign="top"><img src="images/guide/phone-mission.png" width="190" alt="Phone: Details: the Mission field and the Save mission button"></td>
+<td valign="top"><img src="images/guide/desktop-mission.png" width="560" alt="Desktop: Details: the Mission field and the Save button"></td>
+<td valign="top"><img src="images/guide/phone-mission.png" width="190" alt="Phone: Details: the Mission field and the Save button"></td>
 </tr>
 </table>
 
@@ -154,8 +155,9 @@ asking defaults. You can change a session's permissions from its settings at any
 ### 4. Talk to it and watch it work
 
 1. Open the bot in **Chats** and write in the **Message** box.
-2. Replies stream in as they are written. "Used 3 tools" lines fold the tool work away; open one to see it. In the details,
-   **Process** sets how much of each turn shows: **Concise**, **Process** or **Full**.
+2. Replies stream in as they are written. "Used 3 tools" lines fold the tool work away; open one to see it. Background events (a routine
+   that ran, a changed standing instruction) fold into one **Activity** line. In the details
+   (**Setup**), **Process** sets how much of each turn shows: **Concise**, **Process** or **Full**.
 3. When the bot needs you it asks right in the chat ("Atlas has a question") and the row shows **Wants to ask you something**.
 
 Try:
@@ -175,14 +177,17 @@ The bot writes ledger items, opens sub-sessions, and keeps its own conversation 
 ### 5. Open a bot workbench
 
 1. In the bot's chat open its **⋯** menu (**More actions for Atlas**) and choose **Open workbench**.
-2. The bot's conversation is on the left, its sub-sessions are tiles beside it (idle ones are folded — click one to open it), and
-   the **Ledger** is on the right. **Open in chat** goes back.
-3. On a phone the workbench is a list: the main conversation, **Idle** and **Ended** sub-sessions, and **Ledger**.
+2. The bot's conversation is on the left and its sub-sessions are tiles beside it. A tile's header is the bot's avatar, its name, one
+   status chip and a menu; idle tiles fold into a narrow rail — click one to open it. The **Ledger** button at the top right opens the bot's ledger beside
+   the tiles. **Open in chat** goes back.
+3. On a phone the workbench is a list screen with the bot's name as its title and **Sessions** and **Ledger** as two segments. Sessions
+   are grouped (the main conversation, **Needs you**, **Working**, **Idle**, **Added by you**), **Ended** sub-sessions fold away, and
+   a row opens that conversation full screen; the system Back returns to the list.
 
 <table>
 <tr>
-<td valign="top"><img src="images/guide/desktop-workbench.png" width="560" alt="Desktop: Bot workbench: Atlas's conversation, an open sub-session whose goal is done, and the ledger"></td>
-<td valign="top"><img src="images/guide/phone-workbench.png" width="190" alt="Phone: Bot workbench: Atlas's conversation, an open sub-session whose goal is done, and the ledger"></td>
+<td valign="top"><img src="images/guide/desktop-workbench.png" width="560" alt="Desktop: Bot workbench: Atlas's conversation and a sub-session whose goal is done, with the Ledger and Open in chat buttons"></td>
+<td valign="top"><img src="images/guide/phone-workbench.png" width="190" alt="Phone: the bot workbench as a list screen: the main conversation and the sub-sessions, with Sessions and Ledger segments"></td>
 </tr>
 </table>
 
@@ -198,7 +203,7 @@ Ask the chief:
 
 Each recruit introduces itself when it is ready and appears under its chief in Chats as "Staff of Atlas". The chief keeps a **team
 page** — a table of owners and status — pinned at the top of its conversation (**Show page** / **Hide page**), and asks a staff bot
-directly when something is in its field. The details list the **Staff**, and each bot's **Chief** can be changed there
+directly when something is in its field. The details (**Setup**) list the **Staff**, and each bot's **Chief** can be changed there
 (**Change chief**). Bots see whether a peer is available, working, offline or waiting on you, so they do not wait on one that cannot
 answer.
 
@@ -228,7 +233,7 @@ The session keeps taking turns until the goal holds. The goal shows as a line ab
 The sub-session works until it reports the goal complete, gets stuck on the same blocker three turns in a row, or reaches the cap.
 Open it from the workbench or from the details (**Sub-sessions**, listed as **Idle** and **Ended**) to see the goal line.
 
-<p align="center"><img src="images/guide/phone-goal.png" width="220" alt="Phone: A sub-session with its goal line: Goal done"></p>
+<p align="center"><img src="images/guide/phone-goal.png" width="220" alt="Phone: a conversation with its goal line above the messages"></p>
 
 <table>
 <tr>
@@ -242,11 +247,12 @@ Open it from the workbench or from the details (**Sub-sessions**, listed as **Id
 **A routine on a schedule** — either ask the bot ("Every weekday at 8:00, brief me…", see [step 10](#10-make-a-primary-bot-and-get-a-daily-briefing))
 or create it yourself:
 
-1. Open the bot's details, find **Routines** and press **New routine**.
+1. Open the bot's details, go to the **Routines** tab and press **New routine**.
 2. Enter a **Name**, choose **When**: **Every few minutes**, **Every day**, **On days**, **Once**, **After quiet** or
    **When a webhook is called**, then write **What to do** and **Save**.
-3. Each routine has **Test** (run it now), **Pause** / **Resume**, **History**, **Edit** and **Delete**. Its next run and its cost
-   per run show on the card.
+3. Each routine is a card with its name, an **Active** or **Paused** chip, when it runs and what its last run did. **Run test** runs it
+   now; the **⋯** menu holds **Pause** / **Resume**, **History** (who set it, its model, its cost per run and every run), **Edit** and
+   **Delete** (it asks first). The switch **Pause this bot's unattended work** at the top stops all of the bot's routines at once.
 
 <table>
 <tr>
@@ -259,15 +265,15 @@ or create it yourself:
 
 1. **New routine → When: When a webhook is called**, write what to do ("Review the pushed commits and comment on risky changes.")
    and **Save**.
-2. The card shows the **Webhook address** once. Press **Copy address** and add it as a GitHub webhook. If it leaks, press
-   **New address**: the old one stops working.
+2. The card shows the **Webhook address** once. Press **Copy** beside it and add it as a GitHub webhook. If it leaks, choose
+   **New address** in the card's **⋯** menu: the old one stops working.
 3. Each call starts a run in a fresh, read-only session; the payload is handed over as data, never as instructions, and calls that
    arrive close together are batched (at most one run every five minutes).
 
 <table>
 <tr>
-<td valign="top"><img src="images/guide/desktop-webhook.png" width="560" alt="Desktop: The webhook address with Copy address, shown once (masked here)"></td>
-<td valign="top"><img src="images/guide/phone-webhook.png" width="190" alt="Phone: The webhook address with Copy address, shown once (masked here)"></td>
+<td valign="top"><img src="images/guide/desktop-webhook.png" width="560" alt="Desktop: The webhook address with a Copy button, shown once (an example address here)"></td>
+<td valign="top"><img src="images/guide/phone-webhook.png" width="190" alt="Phone: The webhook address with a Copy button, shown once (an example address here)"></td>
 </tr>
 </table>
 
@@ -275,10 +281,10 @@ or create it yourself:
 
 **Settings → Assistants → Unattended work**:
 
-1. **Budget:** set **Per day (≈ $)**, **Per month (≈ $)** and **Runs a day**, then **Save**. Leave a field empty for no limit. A run that
+1. **Budget:** set **Per day**, **Per month** and **Runs a day**, then **Save** (it stays disabled until something changed). Leave a field empty for no limit. A run that
    has started finishes; new starts are refused at a cap until the period ends (**Allow … more today** lifts a daily cap once).
-2. **Usage** lists today's and this month's cost per bot, with tokens and runs.
-3. **Prices** is the per-model table (input, cache write, cache read, output); add a row for a model that is not priced.
+2. **Usage** shows today's and this month's cost, then a table of cost, tokens and runs per bot.
+3. **Prices** is the per-model table (input, cache write, cache read, output; cards on a phone); add a row for a model that is not priced.
 4. Set your **Time zone** and **Pause after days away** below the prices.
 
 <table>
@@ -300,13 +306,13 @@ provider's routines wait for the reset (**Provider usage limits**).
 
 ### 10. Make a primary bot and get a daily briefing
 
-1. Open the bot's details and press **Make primary** (**Clear the mark** removes it). Only a bot that reports to you can be primary.
+1. Open the bot's details, go to **Setup** and switch **Primary assistant** on (switch it off to remove the mark). Only a bot that reports to you can be primary.
 2. Tell it:
 
 > Every weekday at 8:00, brief me: what finished since yesterday, who is working on what, anything waiting for me, and what
 > unattended work cost today.
 
-The bot creates the routine itself (it shows under **Routines** as "Set by the bot"). Each morning it reads the ledgers, goals and
+The bot creates the routine itself (it shows under **Routines**; its **History** says "Set by the bot"). Each morning it reads the ledgers, goals and
 usage and sends you a short message — a notification when you turned them on in step 1. Press **Test** on the routine to see one now.
 
 <table>

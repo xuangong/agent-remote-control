@@ -3,7 +3,7 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 15 | 0 | 15 | 0 |
+| 18 | 0 | 18 | 0 |
 
 ## Purpose
 - K1. There is one accent, the brand orange `#ff7f45`: primary buttons, the selected segment, toggles that are on, the focus ring, native checkboxes (`accent-color`) and the legacy `--ui-accent*` names all read it. Text in the accent uses the darker `--orchard-link` (AA on every surface). Ink on the orange is dark. No rendered control is system blue. (Tests: `tokens.test.ts` of both packages, `design-kit.spec.ts`.)
@@ -23,6 +23,9 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 - K13. EmptyState, Notice (danger announced as an alert, the others politely), Skeleton (hidden from assistive technology; still under reduced motion), Stat/StatStrip and Disclosure/ActivityGroup render their states from props. (Tests: `kit.test.tsx`.)
 
 - K15. Settings pages are lists of `SettingsSection`s: every direct child of a section's card (row, note, body, form, list, actions) carries `data-inset="card"` and starts on the 16 px card inset; every input, select or text area sits in a Field (or is a Checkbox or Copy field) that names it; budget, price and time-zone forms save through SaveBar and a table of figures (usage, prices) is a DataTable that becomes cards on a phone; a block with no content leaves no band and a section with none leaves no card. (Tests: `settings-structure.test.tsx`, `settings-pages.spec.ts`, `raw-controls.test.ts` for the Settings and Computers feature files.)
+- K16. Every field, select and text area has a border of at least 3:1 against what is behind it in both themes (WCAG 1.4.11), and a left-rail button with a shortcut (Chats, Windows, Search) names it in its tooltip. (Tests: `design-kit.spec.ts` border contrast in both themes, `NavigationRail.test.tsx`.)
+- K17. A control that cannot be used here (push notifications on a browser that blocks them) shows disabled with its reason beneath it, never as a row without a control; on a phone a computer's page has one back control, the page's own. (Tests: `AssistantSettings.test.tsx`, `settings-pages.spec.ts`.)
+- K18. The guides' screenshots are rendered from the Relay-free fixture pages by one command, `pnpm docs:guide-images` (desktop 1440 x 900 and phone 390 x 844, light, English and Chinese, the guide's cast of Atlas, Reviewer and Windows Worker), and every image the guides and the README link exists. (Check: `node scripts/guide-images.mjs --links`.)
 
 ## Errors and refusals
 - K14. The key surfaces are compared by pixels at desktop 1440 x 900 and phone 390 x 844, light and dark, English (and Chinese for the longest labels), threshold 0.2%, baselines per platform in `e2e/components/__screenshots__/`; a platform without baselines skips instead of failing, and only a task that says so updates them. (Tests: `visual-surfaces.spec.ts`.)
@@ -39,3 +42,6 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 | K13 | `kit.test.tsx` |
 | K14 | `visual-surfaces.spec.ts` |
 | K15 | `settings-structure.test.tsx`, `settings-pages.spec.ts` |
+| K16 | `design-kit.spec.ts`, `NavigationRail.test.tsx` |
+| K17 | `AssistantSettings.test.tsx`, `settings-pages.spec.ts` |
+| K18 | `scripts/guide-images.mjs --links` |

@@ -23,7 +23,8 @@ function Page() {
   const [name, setName] = useState('Fix the failing build on the shop-web checkout');
   const close = () => { events.push('close'); setOpen(false); };
   if (!open) return <p>Closed</p>;
-  const page = <main style={{ padding: 16 }}><h1>Chats</h1><p>The page behind the dialog.</p></main>;
+  // ?cast=guide leaves the page behind the dialog empty, as the user guide's screenshots show it.
+  const page = new URLSearchParams(location.search).get('cast') === 'guide' ? <main /> : <main style={{ padding: 16 }}><h1>Chats</h1><p>The page behind the dialog.</p></main>;
   const dialog = which === 'new' ? <NewBotSheet open onClose={close} hosts={[{ id: 'h1', name: 'Studio Mac' }, { id: 'h2', name: 'Build box' }]} hostId="h1" onHostChange={id => events.push(`host:${id}`)}
       providers={[{ id: 'p1', name: 'Claude' }, { id: 'p2', name: 'Codex' }]} providerId="p1" nativeProviderId="claude" onProviderChange={id => events.push(`provider:${id}`)} directory={directory} options={options} onOptionsChange={setOptions}
       canBrowse starting={false} onStart={() => events.push('start')} />

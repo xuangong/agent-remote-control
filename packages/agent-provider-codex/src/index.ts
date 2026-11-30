@@ -8,3 +8,4 @@ export { codexBehaviour } from './behaviour.js';
 export * from './catalog.js';
 export * from './session.js';
 export { serveWindowsCodexDaemon, readWindowsCodexDaemon, requestWindowsCodexDaemon, windowsCodexSharedEndpoint, windowsCodexDaemonDirectory } from './platform/windows/daemon.js';
+export { findControllerCodexSkills } from './host-access.js';

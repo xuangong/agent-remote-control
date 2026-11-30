@@ -189,6 +189,18 @@ describe('what a review writes', () => {
   });
 });
 
+describe('the note of a review waits for an input', () => {
+  const standing = (f: ReturnType<typeof fixture>) => f.inbox().messages.map(message => message.text).filter(text => text.startsWith('[Your standing instructions'));
+  it('is not sent by what the person does to the bot\'s routines, which queue no input: it rides with the next message', async () => {
+    const f = fixture(); await f.startReview();
+    await f.record({ memory: [{ text: 'The repo uses pnpm workspaces.' }] });
+    const before = standing(f).length;
+    await f.act({ action: 'routine_pause', botId: chief, name: 'review', paused: true });
+    await f.act({ action: 'routine_pause', botId: chief, name: 'review', paused: false });
+    expect(standing(f)).toHaveLength(before);
+  });
+});
+
 describe('undoing a review', () => {
   const entries = (f: ReturnType<typeof fixture>) => f.view().reviews![chief] as ReviewLogEntry[];
   it('takes back an added fact and a replaced one while they still read what the review wrote, and says so when they changed since', async () => {

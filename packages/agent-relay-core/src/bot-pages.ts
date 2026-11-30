@@ -44,7 +44,7 @@ export class BotPages {
   read(bot: Assistant): readonly Page[] { return this.inboxes.current(this.broker.ports.read(), bot)?.inbox?.pages ?? []; }
   async write(bot: Assistant, edit: PageEdit): Promise<{ page: Page; created: boolean }> {
     return this.broker.change(teams => {
-      const now = this.broker.ports.now(), inbox = this.inboxes.prepare(teams, bot, now) ?? fail('Team capacity reached.');
+      const now = this.broker.ports.now(), inbox = this.inboxes.prepare(teams, bot, now, false) ?? fail('Team capacity reached.');
       const written = writePage(inbox.inbox!, edit, now);
       inbox.revision++; inbox.updatedAt = now;
       return { page: { ...written.page }, created: written.created };

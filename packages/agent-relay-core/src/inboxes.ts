@@ -34,7 +34,7 @@ export class BotInboxes {
    * In a change: the bot's inbox bound to its current main session, created when it has none (an inbox left on a session the bot no
    * longer shows is archived), with its standing instructions queued when it was not sent this text yet. Undefined at capacity.
    */
-  prepare(teams: SavedTeam[], bot: Assistant, now: number): SavedTeam | undefined {
+  prepare(teams: SavedTeam[], bot: Assistant, now: number, notes = true): SavedTeam | undefined {
     let inbox = this.current(teams, bot);
     if (!inbox) {
       for (const stale of teams) if (stale.inbox?.botId === bot.key && stale.status === 'active') { stale.status = 'archiving'; stale.revision++; stale.updatedAt = now; }
@@ -54,7 +54,8 @@ export class BotInboxes {
     // The core (base, primary role, mission) changed or was never sent: the whole text. A change of the lists alone: a note of what differs, never the whole text unless that is shorter.
     const delta = box.instructions === hash && box.told ? standingDelta(box.told, bot.memory, account) : { kind: 'full' as const };
     if (delta.kind === 'full') { queue('standing', standingInstructionsText(bot.mission, bot.memory, bot, account)); box.instructions = hash; box.told = toldOf(bot.memory, account); }
-    else if (delta.kind === 'note') { queue('standing-update', delta.text); box.told = toldOf(bot.memory, account); }
+    // A caller that queues no input of its own (a routine's setting, a page) passes `notes: false`: a note alone would start a turn, so it waits for the next input.
+    else if (delta.kind === 'note' && notes) { queue('standing-update', delta.text); box.told = toldOf(bot.memory, account); }
     // Whatever is queued next carries what the bot's answer sessions did since it was last told: one frame ahead of it.
     const log = inbox.inbox!.worklog ?? [], seen = inbox.inbox!.logSeen ?? 0, fresh = log.filter(entry => entry.seq > seen);
     if (fresh.length) {

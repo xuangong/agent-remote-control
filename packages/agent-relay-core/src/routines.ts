@@ -108,7 +108,7 @@ export class BotRoutines {
   private zone(routine?: { timeZone?: string }): string { return routine?.timeZone ?? this.options.zone?.() ?? 'UTC'; }
   private async change<T>(bot: Assistant, update: (inbox: SavedTeam, now: number) => T): Promise<T> {
     const value = await this.broker.change(teams => {
-      const now = this.broker.ports.now(), inbox = this.inboxes.prepare(teams, bot, now) ?? fail('Team capacity reached.');
+      const now = this.broker.ports.now(), inbox = this.inboxes.prepare(teams, bot, now, false) ?? fail('Team capacity reached.');
       const result = update(inbox, now);
       inbox.revision++; inbox.updatedAt = now;
       return result;

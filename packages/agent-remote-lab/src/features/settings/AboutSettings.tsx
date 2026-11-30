@@ -40,7 +40,7 @@ export function AboutSettings({ baseUrl, client: given }: { baseUrl: string; cli
       {about.map(fact => <SettingsItem key={`${fact.id}:${fact.text}`} title={<Field label={t('library.about.fact')} className="lab-field-quiet">
         <TextInput defaultValue={fact.text} maxLength={300} disabled={busy}
           onBlur={event => { const text = event.target.value.trim(); if (text && text !== fact.text) void save(keep.map(item => item.id === fact.id ? { id: fact.id, text } : item)); }} /></Field>}
-        {...(fact.by ? { meta: fact.via === 'review' ? t('review.addedBy', { name: fact.by }) : t('library.about.by', { name: fact.by }) } : {})}
+        {...(fact.by ? { meta: fact.via === 'review' ? t('library.review.addedBy', { name: fact.by }) : t('library.about.by', { name: fact.by }) } : {})}
         actions={<Button size="small" variant="destructive" disabled={busy} onClick={() => void save(keep.filter(item => item.id !== fact.id))}>{t('library.about.remove')}</Button>} />)}
     </SettingsList> : <SettingsBody><EmptyState title={t('library.about.empty')} /></SettingsBody>}
     <SettingsForm label={t('library.about.add')} onSubmit={add}>

@@ -121,7 +121,7 @@ export function AssistantDetails({ assistant, surface, onClose, defaultTab = 'no
   ].filter(Boolean);
   const routines = assistant.routines ? [
     assistant.routines.pauseBot ? section(t('routines.unattended.title'), <BotPauseRow routines={assistant.routines} />) : null,
-    assistant.review ? section(t('review.title'), <ReviewCard review={assistant.review} />) : null,
+    assistant.review ? section(t('library.review.title'), <ReviewCard review={assistant.review} />) : null,
     <section key="routines" className="lab-setting-section" aria-label={t('routines.details')}><SettingsGroupTitle>{t('routines.details')}</SettingsGroupTitle><RoutinesList choice={assistant.routines} /></section>,
   ].filter(Boolean) : [];
   const setup = [

@@ -9,10 +9,10 @@ import { shortcutKeys } from '../kernel/shortcuts.js';
 import { applePlatform } from '../kernel/platform.js';
 import './shell.css';
 
-const PLACES: readonly { destination: Exclude<Destination, 'settings'>; icon: IconName; label: 'navigation.chats' | 'navigation.assistants' | 'navigation.windows' }[] = [
-  { destination: 'chats', icon: 'chat', label: 'navigation.chats' },
+const PLACES: readonly { destination: Exclude<Destination, 'settings'>; icon: IconName; label: 'navigation.chats' | 'navigation.assistants' | 'navigation.windows'; shortcut?: 'chats' | 'windows' }[] = [
+  { destination: 'chats', icon: 'chat', label: 'navigation.chats', shortcut: 'chats' },
   { destination: 'assistants', icon: 'team', label: 'navigation.assistants' },
-  { destination: 'windows', icon: 'grid', label: 'navigation.windows' },
+  { destination: 'windows', icon: 'grid', label: 'navigation.windows', shortcut: 'windows' },
 ];
 
 /** The link's state as the rail's avatar dot shows it. */
@@ -33,7 +33,12 @@ export function NavigationRail({ current, onGo, onSearch, accountName, notice }:
   return <FloatingPanel as="aside" className="lab-rail">
     <nav aria-label={t('navigation.main')}>
       <OrchardMark size={34} className="lab-rail-mark" />
-      {PLACES.map(place => <span key={place.destination} className="lab-rail-item">{button(place.icon, t(place.label), current.destination === place.destination, () => onGo({ destination: place.destination }))}</span>)}
+      {PLACES.map(place => {
+        // A place with a shortcut names it in its tooltip, as Search does.
+        const keys = place.shortcut ? shortcutKeys(place.shortcut, applePlatform()) : undefined, label = t(place.label);
+        return <span key={place.destination} className="lab-rail-item">{button(place.icon, label, current.destination === place.destination, () => onGo({ destination: place.destination }),
+          keys ? t('navigation.shortcutTitle', { label, keys: keys.shown }) : label, keys?.aria)}</span>;
+      })}
       {button('search', t('navigation.search'), false, onSearch, t('navigation.searchShortcut', { keys: search.shown }), search.aria)}
       <span className="lab-rail-spacer" />
       {button('gear', t('common.settings'), current.destination === 'settings', () => onGo({ destination: 'settings' }))}

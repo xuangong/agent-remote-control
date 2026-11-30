@@ -9,6 +9,7 @@ export const navigation: AreaMessages<typeof english> = {
   'navigation.me': '我',
   'navigation.search': '搜索',
   'navigation.searchShortcut': '搜索（{keys}）',
+  'navigation.shortcutTitle': '{label}（{keys}）',
   'navigation.mark': 'Orchard',
   'navigation.account': '账户：{name}',
   'navigation.accountUnknown': '这台设备',

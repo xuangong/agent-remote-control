@@ -30,6 +30,9 @@ it('goes to a destination when its button is pressed and opens search with its s
     await act(async () => button(label).click());
     expect(onGo).toHaveBeenLastCalledWith({ destination });
   }
+  expect(button('Chats').title).toBe('Chats (⌥⌘2)');
+  expect(button('Windows').title).toBe('Windows (⌥⌘1)');
+  expect(button('Assistants').title).toBe('Assistants');
   expect(button('Search').title).toBe('Search (⌘K)');
   expect(button('Search').getAttribute('aria-keyshortcuts')).toBe('Meta+K');
   await act(async () => button('Search').click());

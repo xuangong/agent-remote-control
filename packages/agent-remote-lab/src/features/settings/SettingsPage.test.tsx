@@ -46,6 +46,13 @@ it('shows a signed-out device no account, security or sign out, and a device tha
   expect(container.textContent).not.toContain('When an assistant finishes or needs you');
 });
 
+it('shows the push switch disabled with its reason when the browser cannot notify, never a row without a control', async () => {
+  const container = await mount(<Harness initial="assistants" />);
+  const push = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(item => item.textContent === 'Notify me on this device')!;
+  expect(push.disabled).toBe(true);
+  expect(container.textContent).toContain('This browser cannot notify you while Orchard is closed.');
+});
+
 it('applies each general choice at once: Theme sets data-theme, Language re-renders in Chinese, Reduce motion sets data-motion', async () => {
   const container = await mount(<Harness />);
   const group = (name: string) => container.querySelector<HTMLElement>(`[role="group"][aria-label="${name}"]`)!;

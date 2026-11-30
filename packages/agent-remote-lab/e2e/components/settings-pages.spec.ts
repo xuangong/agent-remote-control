@@ -55,6 +55,14 @@ test('the process-display control shows full labels at 768 px', async ({ page })
   expect(labels.filter(item => item.cut)).toEqual([]);
 });
 
+test('a computer\'s page on a phone has one back control: its own, to the list of computers', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'group=computers&host=mac');
+  await expect(page.locator('.lab-host-page')).toBeVisible();
+  await expect(page.locator('.lab-host-back')).toBeVisible();
+  await expect(page.locator('.lab-settings-head > button:visible')).toHaveCount(0);
+});
+
 test('counts one run as "1 run" in English', async ({ page }) => {
   await open(page, 'group=assistants');
   const today = page.getByRole('table', { name: 'Today' });

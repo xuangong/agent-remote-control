@@ -9,6 +9,7 @@ export const navigation = {
   'navigation.me': 'Me',
   'navigation.search': 'Search',
   'navigation.searchShortcut': 'Search ({keys})',
+  'navigation.shortcutTitle': '{label} ({keys})',
   'navigation.mark': 'Orchard',
   'navigation.account': 'Account: {name}',
   'navigation.accountUnknown': 'This device',

@@ -31,6 +31,10 @@
 /* The chosen group: a heading, then cards of rows (name and help on the left, the control on the right). */
 .lab-settings-body { display: flex; flex-direction: column; gap: var(--orchard-gap-section); max-width: 720px; width: 100%; margin-inline: auto; padding-bottom: var(--orchard-space-3xl); }
 .lab-settings-head { display: flex; align-items: center; gap: var(--orchard-space-m); }
+/* The page title, the section captions and the rows' content share one left edge: the card's inset. */
+.lab-settings-head:not(:has(> button)) { padding-inline: var(--orchard-inset-card); }
+/* On a wide screen the column keeps its readable 720 px and sits against the groups list, not in the middle of the empty pane. */
+@media (min-width: 1600px) { .lab-settings-body { max-width: calc(720px + 2 * var(--orchard-space-4xl)); margin-inline: 0 auto; padding-inline: var(--orchard-space-4xl); } }
 .lab-settings-head p { margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
 /* Turning device privacy on: what it removes and costs, then Cancel or Enable, in a sheet. */
 .lab-cache-confirmation { display: flex; flex-direction: column; gap: var(--orchard-space-l); padding-bottom: var(--orchard-space-m); line-height: 1.5; }
@@ -54,3 +58,6 @@
 .lab-host-page-head h2 { margin: 0; color: var(--orchard-text-strong); font: var(--orchard-type-headline-weight) var(--orchard-type-headline-size) / 1.3 var(--orchard-font-text); overflow-wrap: anywhere; }
 .lab-host-page-head p { display: flex; flex-wrap: wrap; align-items: center; margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); overflow-wrap: anywhere; }
 .lab-host-back.lab-host-back { flex: none; gap: var(--orchard-space-2xs); }
+
+/* A computer's page on a phone has its own back control (Computers); the group's back control would be a second one beside it. */
+.lab-settings-body:has(.lab-host-page) > .lab-settings-head:has(> button) { display: none; }

@@ -67,9 +67,9 @@ function PushRow({ push, paused, blockedSaid }: { push: PushDeviceControls; paus
   const why = push.availability === 'install' ? 'push.install' : push.availability === 'unsupported' ? 'push.unsupported' : push.availability === 'server' ? 'push.server'
     : blocked ? 'push.blocked' : undefined;
   return <>
-    <SettingsRow label={t('push.title')} hint={t('push.hint')} switchRow={usable}>
-      {usable ? <Toggle label={t('push.title')} checked={push.status === 'on'} disabled={push.status === 'working' || push.status === 'checking'}
-        onChange={next => { if (next) push.enable(); else push.disable(); }} /> : null}
+    <SettingsRow label={t('push.title')} hint={t('push.hint')} switchRow>
+      <Toggle label={t('push.title')} checked={push.status === 'on'} disabled={!usable || push.status === 'working' || push.status === 'checking'}
+        onChange={next => { if (next) push.enable(); else push.disable(); }} />
     </SettingsRow>
     {why && push.status !== 'on' ? <SettingsNote data-push-note={push.availability}>{t(why)}</SettingsNote> : null}
     {push.status === 'on' && paused ? <SettingsNote>{t('push.paused')}</SettingsNote> : null}

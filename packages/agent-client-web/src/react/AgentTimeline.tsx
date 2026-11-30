@@ -1,4 +1,5 @@
 import { ResourceDownloadContext, type DownloadResource } from './ResourceDownload.js';
+import { EmptyState } from '../primitives/EmptyState.js';
 import { TimelineSkeleton } from './TimelineSkeleton.js';
 import type { ResourceResponseState } from '@orchardworks/agent-remote-protocol';
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -288,7 +289,7 @@ export function AgentTimeline({
       {turns.length === 0 && outgoing.length === 0
         // Until the timeline's first page or the device's copy arrived, nothing is known of it: the shape of a conversation shows, never that it is empty.
         ? !state.timeline.initialized ? <TimelineSkeleton />
-          : timelineStart && !state.timeline.hasOlder ? null : <p className="agent-timeline-empty">{t('timeline.empty')}</p>
+          : timelineStart && !state.timeline.hasOlder ? null : <EmptyState className="agent-timeline-empty" title={t('timeline.empty')} />
         : blocks.map(block => {
             if (block.kind === 'activity') {
               const rows = block.entries.map(entry => ({ entry, key: timelineEntryKey(entry) }));

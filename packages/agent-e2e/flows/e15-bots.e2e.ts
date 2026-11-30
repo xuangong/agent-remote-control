@@ -288,6 +288,9 @@ it('E15: the person mentions a busy bot from another conversation, and the answe
   await expect.poll(() => inputs('tracker').find(input => input.kind === 'work_log'), { timeout: 30_000 }).toMatchObject({ count: 1, body: expect.stringContaining('What is the build status? → The build is green.') });
   const received = inputs('tracker'), at = received.findIndex(input => input.kind === 'work_log');
   expect(received.slice(at + 1).find(input => input.kind === 'assistant')).toMatchObject({ body: expect.stringContaining('Where does the build stand?') });
+  // Bookkeeping events fold into one Activity line per run; the log line is one of them, so the person opens the lines to read it.
+  const closedRuns = page.getByRole('button', { name: /^\d+ background events?$/, expanded: false });
+  while (await closedRuns.count()) await closedRuns.first().click();
   await holdsText(page, 'Work log: 1 new entry');
   await context.close();
 }, 90_000);

@@ -14,8 +14,8 @@ const sizes = {
   phone: { viewport: { width: 390, height: 844 }, isMobile: true },
 } as const;
 
-/** `top`: the conversation scrolled to its first message; `roster`: a phone's list of chats, which its conversation covers. */
-interface Surface { name: string; url: string; full?: boolean; zh?: boolean; prepare?: 'top' | 'roster' }
+/** `top`: the conversation scrolled to its first message; `roster`: a phone's list of chats, which its conversation covers; `drawer`: a phone's Sessions & Hosts drawer closed. */
+interface Surface { name: string; url: string; full?: boolean; zh?: boolean; prepare?: 'top' | 'roster' | 'drawer' }
 const surfaces: Surface[] = [
   { name: 'design-kit', url: '/e2e/fixtures/design-kit.html', full: true, zh: true },
   { name: 'chats-conversation', url: '/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes&bot=chief&pending=none&goal=active&pages=1', zh: true },
@@ -24,7 +24,9 @@ const surfaces: Surface[] = [
   { name: 'bot-details', url: '/e2e/fixtures/bot-details.html', zh: true },
   { name: 'bot-details-routines', url: '/e2e/fixtures/bot-details.html?tab=routines' },
   { name: 'bot-details-setup', url: '/e2e/fixtures/bot-details.html?tab=setup', zh: true },
-  { name: 'workbench', url: '/e2e/fixtures/window-tiles.html?tiles=3&bots=1' },
+  { name: 'workbench', url: '/e2e/fixtures/window-tiles.html?tiles=3&bots=1', prepare: 'drawer' },
+  { name: 'workbench-bot', url: '/e2e/fixtures/window-tiles.html?tiles=3&workbench=1', zh: true, prepare: 'drawer' },
+  { name: 'workbench-rails', url: '/e2e/fixtures/window-tiles.html?tiles=3&bots=1&width=280&folded=tile-3', prepare: 'drawer' },
   { name: 'settings-general', url: '/e2e/fixtures/settings-page.html?group=general', full: true, zh: true },
   { name: 'settings-assistants', url: '/e2e/fixtures/settings-page.html?group=assistants', full: true, zh: true },
   { name: 'settings-unattended', url: '/e2e/fixtures/routines.html?settings', full: true, zh: true },
@@ -50,6 +52,7 @@ async function capture(browser: Browser, surface: Surface, size: keyof typeof si
   await page.evaluate(() => document.fonts.ready);
   if (surface.prepare === 'top') await page.locator('.lab-timeline-scroll:visible').first().evaluate(node => { node.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true })); node.scrollTop = -(node.scrollHeight - node.clientHeight); node.dispatchEvent(new Event('scroll')); });
   if (surface.prepare === 'roster') { const back = page.getByRole('button', { name: /^(Back to chats|返回聊天)$/ }); if (await back.first().isVisible()) await back.first().click(); }
+  if (surface.prepare === 'drawer') { const close = page.locator('.lab-rail-close'); if (await close.isVisible()) await close.click(); }
   await page.waitForTimeout(400);
   const shot = await page.screenshot({ fullPage: Boolean(surface.full), animations: 'disabled', caret: 'hide' });
   await context.close();

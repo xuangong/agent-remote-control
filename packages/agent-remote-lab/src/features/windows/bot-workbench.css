@@ -19,19 +19,15 @@
 .lab-workbench-main > .lab-session-dock-rail { flex: 1; min-width: 0; }
 .lab-workbench-header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--orchard-space-s) var(--orchard-space-l); flex: none; padding: var(--orchard-space-xs) var(--orchard-space-l); border-bottom: 1px solid var(--orchard-fill-strong); color: var(--orchard-text); font-size: var(--orchard-type-footnote-size); }
 .lab-workbench-header-name { margin: 0; font: var(--orchard-type-footnote-weight) var(--orchard-type-title-size) / 1.2 var(--orchard-font-text); color: var(--orchard-text-strong); }
-.lab-workbench-header button { min-height: 28px; padding: 0 var(--orchard-space-m); border: 0; border-radius: var(--orchard-radius-pill); background: var(--orchard-surface); color: var(--orchard-text-strong); font: inherit; cursor: pointer; }
-.lab-workbench-header button[aria-pressed="true"] { background: var(--orchard-fill-strong); }
-.lab-workbench-header [data-attention] { background: var(--orchard-fill-strong); font-weight: 600; }
+.lab-workbench-header .orchard-button[aria-pressed="true"] { background: var(--orchard-fill-strong); }
+.lab-workbench-header .orchard-button[data-attention] { font-weight: 600; }
 .lab-workbench-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orchard-space-xs); margin: 0; padding: 0; list-style: none; }
 .lab-workbench-header-actions { display: flex; gap: var(--orchard-space-xs); margin-left: auto; }
 .lab-workbench-ledger { box-sizing: border-box; flex: none; width: 340px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--orchard-space-m) var(--orchard-space-l); border-left: 1px solid var(--orchard-fill-strong); }
 .lab-workbench-ledger > h2 { margin: 0 0 var(--orchard-space-s); font: var(--orchard-type-footnote-weight) var(--orchard-type-footnote-size) / 1.4 var(--orchard-font-text); color: var(--orchard-text-secondary); }
 
 /* The Answers and Ended folds: rows that open one tile at a time. */
-.lab-workbench-group { display: grid; align-content: start; gap: var(--orchard-space-2xs); margin: 0; padding: var(--orchard-space-m); list-style: none; overflow-y: auto; }
-.lab-workbench-group button { display: grid; width: 100%; padding: var(--orchard-space-s) var(--orchard-space-m); border: 0; border-radius: var(--orchard-radius-row); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.lab-workbench-group button:hover { background: var(--orchard-fill); }
-.lab-workbench-group small { color: var(--orchard-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-workbench-group { display: grid; align-content: start; margin: 0; padding: var(--orchard-space-m); list-style: none; overflow-y: auto; }
 
 /* A bot workbench on a phone: a list screen. A large title, one segmented control, and groups of rows on the Settings card. */
 .lab-workbench-overview { display: flex; flex-direction: column; gap: var(--orchard-space-l); flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--orchard-space-l); padding-bottom: max(var(--orchard-space-l), env(safe-area-inset-bottom)); color: var(--orchard-text); }

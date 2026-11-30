@@ -4,6 +4,7 @@ import { tileStatus } from '../../features/windows/bot-workbench-status.js';
 import { answerTileId, type WorkbenchTile } from '../../features/windows/bot-workbench.js';
 import type { PrimarySessionGroupPane } from '../../kernel/SessionDock.js';
 import type { useBotWorkbench } from '../useBotWorkbench.js';
+import { ListRow } from '../../ui/ListRow.js';
 import type { AppScope } from '../types.js';
 import type { Translate } from '@orchardworks/agent-client';
 import type { ReactNode } from 'react';
@@ -25,7 +26,7 @@ const GROUP_WIDTH = 300;
 /** A fold of rows the person opens one at a time: the ended sub-sessions, or the answer sessions. */
 function groupPane(id: string, title: string, rows: readonly { id: string; title: string; meta: string }[], expanded: boolean, open: (id: string) => void): PrimarySessionGroupPane {
   return { id, title, width: GROUP_WIDTH, collapsed: !expanded, selected: false, permanent: true, fold: { id, name: title, count: rows.length },
-    content: <ul className="lab-workbench-group" aria-label={title}>{rows.map(row => <li key={row.id}><button type="button" onClick={() => open(row.id)}><strong>{row.title}</strong><small>{row.meta}</small></button></li>)}</ul> };
+    content: <ul className="lab-workbench-group" aria-label={title}>{rows.map(row => <li key={row.id}><ListRow chevron title={row.title} subtitle={row.meta || undefined} onClick={() => open(row.id)} /></li>)}</ul> };
 }
 
 /** The panes of the derived tiles, each expanded one holding what `content` draws for it, then the Answers and Ended folds. */

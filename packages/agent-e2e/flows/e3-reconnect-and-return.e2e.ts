@@ -148,7 +148,8 @@ it('E3: the page shows its rows when the first fetch of the application chunk fa
     if (refused < 1) { refused += 1; await route.fulfill({ status: 502, body: 'Bad Gateway' }); } else await route.continue();
   });
   await page.goto(stack.sessionUrl('work'), { waitUntil: 'domcontentloaded' });
-  await showsText(page, 'Started');
+  // By now earlier flows have grown the conversation, so its first row sits above the reader's line, not in the rendered text.
+  await holdsText(page, 'Started');
   expect(refused).toBe(1);
   await context.close();
 });

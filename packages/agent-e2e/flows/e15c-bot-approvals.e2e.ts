@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools as hasToolsOf, team as teamOf } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { holdsText, showsText } from './page.js';
+import { auditChains, holdsText, showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -62,10 +62,8 @@ it('E15c: allowing a tool for the chain in this folder answers any tool of anoth
 
   // The audit lists what was allowed, how many times it applied, and revokes it.
   await page.goto(stack.origin + '/?page=settings&group=assistants');
-  const rows = page.locator('.lab-bot-audit > ul > li');
-  await rows.first().waitFor({ timeout: 20_000 });
-  for (const toggle of await page.locator('.lab-bot-audit .lab-assistant-session-toggle').all()) await toggle.click();
-  const approvals = page.locator('.lab-bot-audit-approvals');
+  await auditChains(page).first().waitFor({ timeout: 20_000 });
+  const approvals = page.getByRole('list', { name: 'Allowed for this chain', exact: true });
   await expect.poll(() => approvals.count(), { timeout: 20_000 }).toBe(1);
   expect(await approvals.innerText()).toContain('Any tool in');
   expect(await approvals.innerText()).toContain('applied 1 time');

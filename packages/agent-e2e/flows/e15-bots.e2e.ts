@@ -11,7 +11,7 @@ import { parseTaskInputs } from '@orchardworks/agent-remote-protocol';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools as hasToolsOf, inputs as inputsOf, team as teamOf } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { holdsText, pairSecondHost, showsText, waitForEntries } from './page.js';
+import { auditChains, holdsText, pairSecondHost, showsText, waitForEntries } from './page.js';
 
 /**
  * Enter submits what the page has rendered of the draft: a key that comes in the same frame as the last typed character reaches a
@@ -227,11 +227,10 @@ it('E15: the person stops a chain from the audit in Settings, and a bot\'s next 
   // The new group opened in the page; the person goes to Settings > Assistants.
   await page.goto(stack.origin + '/?page=settings&group=assistants');
   // The newest chain is the one this message continued; it lists Tracker among its bots.
-  const row = page.locator('.lab-bot-audit > ul > li').first();
-  await row.locator('.lab-assistant-session-toggle').click();
+  const row = auditChains(page).first();
   await expect.poll(() => row.innerText(), { timeout: 20_000 }).toContain('Tracker');
   await row.getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect.poll(() => row.locator('small').innerText(), { timeout: 20_000 }).toContain('Stopped');
+  await expect.poll(() => row.innerText(), { timeout: 20_000 }).toContain('Stopped');
   // The refusal is an outcome the bot reads, with the reason.
   await expect(stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Notes drafted.', reply_to: sent.messageId })).resolves.toMatchObject({ outcome: 'forbidden', reason: expect.stringContaining('The person stopped this work') });
   await context.close();
@@ -259,9 +258,11 @@ it('E15: the person mentions a busy bot from another conversation, and the answe
   await holdsComposerText(page, 'Chief', '@Tracker What is the build status?');
   await page.keyboard.press('Enter');
   await showsText(page, 'Tracker answered');
-  await page.locator('summary', { hasText: 'Tracker answered' }).click();
-  await holdsText(page, 'The build is green.');
-  await holdsText(page, 'What is the build status?');
+  // The answer is a bubble that quotes the question it answers; nothing needs opening.
+  const answer = page.getByRole('article', { name: 'Tracker answered' });
+  await answer.waitFor();
+  expect(await answer.innerText()).toContain('The build is green.');
+  expect(await answer.getByRole('blockquote').innerText()).toContain('What is the build status?');
   // The answer came from a session of its own, started with the bot's mission and the framed question.
   const answering = () => stack.provider.known().filter(id => id.includes('-new-')).find(id => stack.provider.given(id)?.instructions?.includes('answer session'));
   await expect.poll(answering, { timeout: 20_000 }).toBeDefined();
@@ -287,6 +288,6 @@ it('E15: the person mentions a busy bot from another conversation, and the answe
   await expect.poll(() => inputs('tracker').find(input => input.kind === 'work_log'), { timeout: 30_000 }).toMatchObject({ count: 1, body: expect.stringContaining('What is the build status? → The build is green.') });
   const received = inputs('tracker'), at = received.findIndex(input => input.kind === 'work_log');
   expect(received.slice(at + 1).find(input => input.kind === 'assistant')).toMatchObject({ body: expect.stringContaining('Where does the build stand?') });
-  await showsText(page, 'Work log: 1 new entry');
+  await holdsText(page, 'Work log: 1 new entry');
   await context.close();
 }, 90_000);

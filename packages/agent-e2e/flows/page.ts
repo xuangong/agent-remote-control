@@ -39,6 +39,9 @@ export async function detailsTab(page: Page, tab: 'Now' | 'Routines' | 'Setup'):
   await assistantDetails(page).getByRole('group', { name: 'Details sections', exact: true }).getByRole('button', { name: tab, exact: true }).click();
 }
 
+/** The chains of Settings > Assistants > Bots' work, newest first; each lists its approvals and its bots as lists of its own. */
+export const auditChains = (page: Page) => page.getByRole('list', { name: 'Bots\' work', exact: true }).locator(':scope > li');
+
 /** The Sessions list of the assistant on screen, from its details: opened from its tile or its top bar as needed. */
 export async function sessionsList(page: Page) {
   const list = assistantDetails(page).locator('.lab-assistant-sessions');

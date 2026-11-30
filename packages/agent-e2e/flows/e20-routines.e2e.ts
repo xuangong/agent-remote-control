@@ -57,7 +57,7 @@ it('E20: a bot\'s routine is tested, costs what its model costs, is refused at t
 
   // Settings shows what it cost and that the day's cap is reached.
   await page.goto(stack.origin + '/?page=settings&group=assistants');
-  await expect.poll(() => page.getByText('Today · ≈ $4.50').count(), { timeout: 15_000 }).toBeGreaterThan(0);
+  await expect.poll(() => page.getByRole('region', { name: 'Usage', exact: true }).filter({ hasText: /Today\s*≈ \$4\.50/ }).count(), { timeout: 15_000 }).toBeGreaterThan(0);
   await expect.poll(() => page.getByText('Limit reached: all bots, today').count(), { timeout: 15_000 }).toBeGreaterThan(0);
 
   // The next scheduled start is refused and recorded; the chief is not woken.

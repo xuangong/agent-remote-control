@@ -26,7 +26,7 @@ it('E15e: the link made in the session’s directory asks once, then shows the b
   const url = await link('--bot', 'Reused');
   expect(new URL(url).searchParams.get('as')).toBe('bot');
   const { context, page } = await openPage(browser, url);
-  const dialog = page.getByRole('dialog', { name: 'Make a session a bot' });
+  const dialog = page.getByRole('dialog');
   // The question names the session by its own title once the directory has answered (until then it falls back to the link's name), so wait for
   // the settled heading; the name the link gave is what the bot is offered under.
   await dialog.getByRole('heading', { name: 'Make Reuse test a bot?' }).waitFor();
@@ -44,14 +44,14 @@ it('E15e: the link made in the session’s directory asks once, then shows the b
   // A reload does not ask again, and the bot is still there with its history.
   await page.reload();
   await showsText(page, 'The notes are kept.');
-  expect(await page.getByRole('dialog', { name: 'Make a session a bot' }).count()).toBe(0);
+  expect(await page.getByRole('dialog').count()).toBe(0);
   await context.close();
 });
 
 it('E15e: a terminal that still holds the session is named, and taking it over makes the bot', async () => {
   await stack.provider.terminalTakes('reuse');
   const { context, page } = await openPage(browser, await link('--bot'));
-  const dialog = page.getByRole('dialog', { name: 'Make a session a bot' });
+  const dialog = page.getByRole('dialog');
   // Without a name the bot starts with the session's own title.
   await dialog.getByRole('heading', { name: /^Make .* a bot\?$/ }).waitFor();
   await dialog.getByRole('button', { name: 'Make bot' }).click();
@@ -66,7 +66,7 @@ it('E15e: a terminal that still holds the session is named, and taking it over m
 
 it('E15e: cancelling the question opens nothing', async () => {
   const { context, page } = await openPage(browser, await link('--bot', 'Reused'));
-  const dialog = page.getByRole('dialog', { name: 'Make a session a bot' });
+  const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await dialog.waitFor({ state: 'hidden' });
   expect(stack.provider.session('reuse')).toBeUndefined();

@@ -10,7 +10,7 @@ import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { startPushService, type PushService } from '@orchardworks/agent-remote-fixtures/push-service';
 import { hasTools, inputs, team } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { chooseSetting, goTo } from './page.js';
+import { auditChains, chooseSetting, goTo } from './page.js';
 import { modelBrowserPush } from './push-device.js';
 
 const SESSIONS = {
@@ -54,7 +54,7 @@ it('E15b: a chain that passes the reply-depth threshold is shown as passed and s
   // The audit shows the chain as passed.
   const audit = await context.newPage();
   await audit.goto(stack.origin + '/?page=settings&group=assistants');
-  await expect.poll(() => audit.locator('.lab-bot-audit > ul > li').filter({ hasText: 'Passed: Reply depth' }).count(), { timeout: 20_000 }).toBeGreaterThan(0);
+  await expect.poll(() => auditChains(audit).filter({ hasText: 'Passed: Reply depth' }).count(), { timeout: 20_000 }).toBeGreaterThan(0);
   // Nothing stopped: the answer in the same chain is delivered, and it sends no second reminder.
   expect(await stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Cut and tagged.', reply_to: sent.messageId })).toMatchObject({ outcome: 'delivered' });
   await expect.poll(() => inputs(stack, 'chief').some(input => input.kind === 'assistant' && input.body === 'Cut and tagged.'), { timeout: 20_000 }).toBe(true);
@@ -92,7 +92,7 @@ it('E15b: a page left open on Settings learns that a chain passed a threshold, m
     // The audit shows the chain, which is seeing it: the count and the mark are gone afterwards.
     await goTo(page, 'Settings');
     await chooseSetting(page, 'Assistants');
-    await expect.poll(() => page.locator('.lab-bot-audit > ul > li').filter({ hasText: 'Passed: Reply depth' }).count(), { timeout: 20_000 }).toBeGreaterThan(0);
+    await expect.poll(() => auditChains(page).filter({ hasText: 'Passed: Reply depth' }).count(), { timeout: 20_000 }).toBeGreaterThan(0);
     expect(await page.locator('.lab-settings-count').count()).toBe(0);
     await goTo(page, 'Chats');
     await chief(false).first().waitFor({ timeout: 20_000 });

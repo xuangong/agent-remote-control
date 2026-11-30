@@ -128,12 +128,13 @@ export class Unattended {
     return { today: day, month, caps: this.caps(state, bot), paused: bot !== undefined ? state.settings.bots?.[bot]?.paused === true : state.settings.paused === true };
   }
   /** The person's patch of the settings. */
-  patch(patch: { timeZone?: string; paused?: boolean; absenceDays?: number; budget?: UnattendedBudget | null; defaultPrice?: ModelRates | null; prices?: Record<string, ModelRates | null>;
+  patch(patch: { timeZone?: string; paused?: boolean; reflection?: boolean; absenceDays?: number; budget?: UnattendedBudget | null; defaultPrice?: ModelRates | null; prices?: Record<string, ModelRates | null>;
     bots?: Record<string, { paused?: boolean; budget?: UnattendedBudget | null }>; allowMoreToday?: number }): Promise<UnattendedSettings> {
     return this.store.change(state => {
       const settings = state.settings;
       if (patch.timeZone !== undefined) settings.timeZone = patch.timeZone;
       if (patch.paused !== undefined) { if (patch.paused) settings.paused = true; else delete settings.paused; }
+      if (patch.reflection !== undefined) { if (patch.reflection) delete settings.reflection; else settings.reflection = false; }
       if (patch.absenceDays !== undefined) settings.absenceDays = patch.absenceDays;
       if (patch.budget !== undefined) { const next = mergeBudget(settings.budget, patch.budget); if (next) settings.budget = next; else delete settings.budget; }
       if (patch.defaultPrice !== undefined) { if (patch.defaultPrice) settings.defaultPrice = patch.defaultPrice; else delete settings.defaultPrice; }

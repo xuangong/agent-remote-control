@@ -53,7 +53,7 @@ export const Routine = Type.Object({
   id: Type.String({ minLength: 1, maxLength: 40 }), name: Type.String({ minLength: 1, maxLength: 60 }), prompt: Type.Optional(Type.String({ minLength: 1, maxLength: ROUTINE_PROMPT_LIMIT })),
   schedule: RoutineSchedule, by: Type.Union([Type.Literal('person'), Type.Literal('bot'), Type.Literal('system')]),
   model: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })), timeZone: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-  paused: Type.Optional(Type.Literal(true)), work: Type.Optional(Type.Literal(true)), finished: Type.Optional(Type.Literal(true)),
+  paused: Type.Optional(Type.Literal(true)), work: Type.Optional(Type.Literal(true)), review: Type.Optional(Type.Literal(true)), finished: Type.Optional(Type.Literal(true)),
   /** A webhook routine's address: its id (in the URL) and the hash of its secret, which is never kept. */
   hook: Type.Optional(Type.Object({ id: Type.String({ pattern: '^[0-9a-f]{12}$' }), hash: Type.String({ pattern: '^[0-9a-f]{64}$' }) }, strict)),
   /** Events received and not yet run (at most HOOK_BATCH_LIMIT), how many more were left out, and when the last event run started. */

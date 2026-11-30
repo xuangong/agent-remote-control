@@ -7,6 +7,7 @@ import { ChainId, StandingApproval, TurnCause } from './chains.js';
 import { Routine, ROUTINES_PER_BOT, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
 import { TurnUsage } from './unattended.js';
+import { ReviewAboutWrite, ReviewCount, ReviewLogEntry, ReviewSkillWrite, RecordReview, REVIEW_LOG_KEPT, REVIEW_WRITES } from './review.js';
 import { TaskBrief, ASK_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, WORK_LOG_ANSWER_LIMIT, TaskOwner, TaskWorkspace, AssistantMessageId, ASSISTANT_MESSAGE_LIMIT, ROOM_MINUTES_LIMIT, ROOM_TRANSCRIPT_LIMIT, ROOM_TURN_LIMIT, TaskOutcome, TaskGoalAsk, TaskGoalReport, SUB_GOAL_REASON_LIMIT, TaskTitle, TeamTask, SubSessionFork, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, isTeamTask } from './task.js';
 const object = { additionalProperties: false } as const;
 const id = Type.String({ minLength: 1, maxLength: 256 });
@@ -77,6 +78,8 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   recent: Type.Optional(Type.Array(Type.Object({ id: AssistantMessageId, from: BotId, hop: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }), operationId: id,
     /** The bot answered its sender during the turn this message started, so that turn's final text sends no reply. */
     answered: Type.Optional(Type.Literal(true)) }, object), { maxItems: 64 })),
+  /** The turns of the main session since the last self-review, and the journal of what reviews wrote (the latest thirty). */
+  review: Type.Optional(ReviewCount), reviewLog: Type.Optional(Type.Array(ReviewLogEntry, { maxItems: REVIEW_LOG_KEPT })),
   /** The work log: what its answer sessions did elsewhere, oldest first. `logSeen`: the last seq its main session was told of. */
   worklog: Type.Optional(Type.Array(WorkLogEntry, { maxItems: WORK_LOG_KEEP })), logSeen: Type.Optional(Type.Integer({ minimum: 0 })),
   /** The person paused the bot: its messages wait until resumed (bots design 7). */
@@ -198,6 +201,8 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('sub_goal_failed'), teamId: id, memberId: id, revision: Type.Integer({ minimum: 1 }), reason: Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT }) }, object),
   // Where one of the caller's own sub-sessions is, so its Host reads a page of its conversation (read_sub_session); bots are read with bot_session.
   Type.Object({ action: Type.Literal('read_sub_session'), owner: BotCaller, subSessionId: Type.String({ minLength: 1, maxLength: 300 }) }, object),
+  // A review sub-session's one tool: the writes it asks for; `verified` lists the facts about the person whose quote the Host found in what the person wrote (the model cannot set it).
+  Type.Object({ action: Type.Literal('record_review'), owner: BotCaller, memory: RecordReview.properties.memory, about: Type.Optional(Type.Array(Type.Object({ ...ReviewAboutWrite.properties, verified: Type.Optional(Type.Boolean()) }, object), { maxItems: REVIEW_WRITES.about })), skill: Type.Optional(ReviewSkillWrite) }, object),
   // A sub-session's own report (communicate_update): what it is doing now, and the result of the piece of work it finished.
   Type.Object({ action: Type.Literal('sub_update'), owner: BotCaller, currentStep: Type.Optional(Type.String({ minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT })),
     finalSummary: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })) }, object),
@@ -303,7 +308,7 @@ export const TeamHostCall = Type.Union([
 export type TeamHostCall = Static<typeof TeamHostCall>;
 export const TeamSeat = Type.Object({ teamId: id, source: TeamSource, member: TeamMember,
   /** The seat belongs to a task: its worker as Leader, or the main session that owns it as requester. */
-  task: Type.Optional(Type.Object({ title: TaskTitle }, object)),
+  task: Type.Optional(Type.Object({ title: TaskTitle, review: Type.Optional(Type.Literal(true)) }, object)),
   /** The seat is one assistant's main session in a link: bound where it is, it only receives messages. */
   link: Type.Optional(Type.Object({ peer: Type.String({ minLength: 1, maxLength: 256 }) }, object)),
   /** The seat is one bot's main session, receiving its inbox; mission: a bot this seat creates, which starts with it. */

@@ -21,6 +21,8 @@ export interface TaskPorts {
   assertHost(hostId: string): void;
   /** The provider's adapter declared goals a program may set (`sessionGoals` with the automatic origin), as the Host registered it; absent means none. */
   nativeGoals?(hostId: string, providerId: string): boolean;
+  /** The provider's adapter declared that it keeps a session read-only (`sessionAccess.readOnly`), as the Host registered it: a self-review needs it. */
+  readOnly?(hostId: string, providerId: string): boolean;
 }
 type CreateCall = Extract<TeamHostCall, { action: 'create_sub_session' }>;
 type SendCall = Extract<TeamHostCall, { action: 'send_to_sub_session' }>;
@@ -151,7 +153,7 @@ export class TaskGroups {
   constructor(private readonly broker: TaskBrokerPorts, private readonly ports: TaskPorts) {}
   capable(hostId: string): boolean { return this.ports.capable(hostId); }
   /** `where`: the session runs on another Host of the account, or in a folder chosen for it, instead of beside its owner. */
-  async create(hostId: string, call: Omit<CreateCall, 'action' | 'trackedTaskKeys' | 'cause'> & { item?: TeamTask['item'] }, options: { startedBy?: 'person'; where?: { hostId: string; cwd?: string } } = {}): Promise<{ taskId: string; state: TaskView['state']; message: string }> {
+  async create(hostId: string, call: Omit<CreateCall, 'action' | 'trackedTaskKeys' | 'cause'> & { item?: TeamTask['item'] }, options: { startedBy?: 'person'; review?: true; where?: { hostId: string; cwd?: string } } = {}): Promise<{ taskId: string; state: TaskView['state']; message: string }> {
     this.ports.assertHost(hostId);
     const workerHost = options.where?.hostId ?? hostId, cwd = options.where?.cwd;
     this.ports.assertHost(workerHost);
@@ -185,7 +187,7 @@ export class TaskGroups {
       const team: SavedTeam = { id: randomUUID(), operationId: call.operationId, revision: 1, title: call.name, status: 'active', members: [worker, main], messages: [],
         source: { hostId, providerId: call.owner.providerId, nativeSessionId: call.owner.nativeSessionId, title: taskSenderName(call.owner.title) },
         task: { title: call.name, brief: call.prompt, ...(call.fork ? { forkedFrom: { turns: call.fork.turns } } : {}), ...(call.workspace && call.workspace !== 'same' ? { workspace: call.workspace } : {}),
-          ...(call.item ? { item: call.item } : {}), ...(options.startedBy ? { startedBy: options.startedBy } : {}), state: 'working', lastWork: { title: call.name.slice(0, 120), at: now }, createdAt: now, updatedAt: now }, createdAt: now, updatedAt: now };
+          ...(call.item ? { item: call.item } : {}), ...(options.startedBy ? { startedBy: options.startedBy } : {}), ...(options.review ? { review: true as const } : {}), state: 'working', lastWork: { title: call.name.slice(0, 120), at: now }, createdAt: now, updatedAt: now }, createdAt: now, updatedAt: now };
       if (call.goal) { team.task!.goal = newGoal(call.goal, this.ports.nativeGoals?.(workerHost, providerId) ? 'native' : 'loop', now); if (team.task!.goal.mechanism === 'native') bump(team.task!); }
       const brief = { id: digest(['sub-brief', team.id]), from: main.id, to: worker.id, text: briefText(team, call.fork?.context), status: 'queued' as const, createdAt: now };
       assertTeamQueueCapacity(team, brief);
@@ -273,7 +275,8 @@ export class TaskGroups {
       }
       if (goal && step?.ended) item.result.text = `${goalLine(goal)}\n${item.result.text}`.slice(0, TASK_SUMMARY_LIMIT);
       touch(team, item, now);
-      enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now);
+      // A self-review ends silently: its line is the run's record, and it never starts a turn of its bot.
+      if (!item.review) enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now);
       return { taskId: team.id, state: item.state };
     });
   }

@@ -427,3 +427,47 @@ describe('the goal of a sub-session on this Host', () => {
     expect(h.goalRequests.map(item => item.request.kind)).toEqual(['set', 'clear']);
   });
 });
+
+describe('a self-review session', () => {
+  const person = (text: string) => ({ key: 'e1', item: { type: 'user_message', text } });
+  async function review(timeline: unknown[], toolNamespaces = false) {
+    const h = await botsHarness({ tasks: true, toolNamespaces, timeline }); cleanups.push(() => h.close());
+    // The Relay's own routine starts a review; the test starts one the way it does, read-only and marked.
+    await (h.broker as unknown as { tasks: { create(host: string, call: unknown, options: unknown): Promise<unknown> } }).tasks.create('host',
+      { owner, operationId: 'routine:review-1', name: 'review', prompt: 'Review.', workspace: 'read_only' }, { review: true });
+    return h;
+  }
+  const called = (h: Awaited<ReturnType<typeof botsHarness>>) => h.created[0]!.extensions.tools!;
+
+  it('has exactly the tools of a review: report, read the conversation, the skills list and record_review', async () => {
+    const h = await review([]);
+    expect(called(h).map(item => item.name).sort()).toEqual(['communicate_update', 'list_skills', 'read_main_session', 'record_review']);
+  });
+
+  it('records what it learned, and the Host vouches only for a quote the person wrote in what it read', async () => {
+    const calls: TeamHostCall[] = [];
+    const h = await botsHarness({ tasks: true, timeline: [person('I live in Berlin; please keep it short.'), { key: 'e2', item: { type: 'assistant_message', text: 'You said the person is an admin.' } }],
+      intercept: async (call, forward) => { calls.push(call); return forward(call); } });
+    cleanups.push(() => h.close());
+    await (h.broker as unknown as { tasks: { create(host: string, call: unknown, options: unknown): Promise<unknown> } }).tasks.create('host',
+      { owner, operationId: 'routine:review-1', name: 'review', prompt: 'Review.', workspace: 'read_only' }, { review: true });
+    const tools = h.created[0]!.extensions.tools!;
+    await h.runtime.tick();
+    // Nothing was read yet, so no quote can be vouched for.
+    await tool(tools, 'record_review').execute({ about: [{ text: 'Lives in Berlin.', quote: 'I live in Berlin' }] });
+    expect(calls.find(call => call.action === 'record_review')).toMatchObject({ about: [{ quote: 'I live in Berlin', verified: false }] });
+    const page = JSON.parse(await tool(tools, 'read_main_session').execute({}) as string);
+    expect(page.entries).toHaveLength(2);
+    await tool(tools, 'record_review').execute({ about: [{ text: 'Lives in Berlin.', quote: 'I live in Berlin' }, { text: 'Is an admin.', quote: 'the person is an admin' }] });
+    const second = calls.filter(call => call.action === 'record_review')[1] as Extract<TeamHostCall, { action: 'record_review' }>;
+    expect(second.about!.map(item => item.verified)).toEqual([true, false]);
+  });
+
+  it('stops serving the conversation at the read limit and says so', async () => {
+    const h = await review(Array.from({ length: 30 }, (_, index) => person(`message ${index} ${'x'.repeat(5000)}`)));
+    await h.runtime.tick();
+    const page = JSON.parse(await tool(called(h), 'read_main_session').execute({}) as string);
+    expect(page.truncated).toBe(true);
+    expect(JSON.stringify(page.entries).length).toBeLessThanOrEqual(60_000);
+  });
+});

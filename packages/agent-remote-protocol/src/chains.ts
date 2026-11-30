@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { LibraryAction, type LibraryView } from './account-library.js';
+import type { ReviewLogEntry } from './review.js';
 import { BoardItemEdit, BoardPlanEdit, BotId } from './bots.js';
 import { Routine, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
@@ -100,7 +101,7 @@ export const ChainAction = Type.Union([
   Type.Object({ action: Type.Literal('routine_rotate_hook'), botId: BotId, name: Type.String({ minLength: 1, maxLength: 60 }) }, object),
   // The person changes the unattended settings: the fields given are replaced, null removes one; bots and prices are merged by key.
   Type.Object({ action: Type.Literal('set_unattended'), patch: Type.Object({
-    timeZone: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })), paused: Type.Optional(Type.Boolean()), absenceDays: Type.Optional(Type.Integer({ minimum: 0, maximum: 365 })),
+    timeZone: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })), paused: Type.Optional(Type.Boolean()), reflection: Type.Optional(Type.Boolean()), absenceDays: Type.Optional(Type.Integer({ minimum: 0, maximum: 365 })),
     budget: Type.Optional(Type.Union([UnattendedBudget, Type.Null()])), defaultPrice: Type.Optional(Type.Union([ModelRates, Type.Null()])),
     prices: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 256 }), Type.Union([ModelRates, Type.Null()]), { maxProperties: 50 })),
     bots: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 64 }), Type.Object({ paused: Type.Optional(Type.Boolean()), budget: Type.Optional(Type.Union([UnattendedBudget, Type.Null()])) }, object), { maxProperties: 50 })),
@@ -108,6 +109,8 @@ export const ChainAction = Type.Union([
   Type.Object({ action: Type.Literal('routine_pause'), botId: BotId, name: Type.String({ minLength: 1, maxLength: 60 }), paused: Type.Boolean() }, object),
   Type.Object({ action: Type.Literal('routine_delete'), botId: BotId, name: Type.String({ minLength: 1, maxLength: 60 }) }, object),
   Type.Object({ action: Type.Literal('routine_test'), botId: BotId, name: Type.String({ minLength: 1, maxLength: 60 }) }, object),
+  // The person undoes one entry of a review's journal: the item goes back to what it read before, unless it changed since.
+  Type.Object({ action: Type.Literal('review_undo'), botId: BotId, entry: Type.Integer({ minimum: 0, maximum: 1000 }) }, object),
   ...LibraryAction.anyOf,
 ]);
 export type ChainAction = Static<typeof ChainAction>;
@@ -122,4 +125,6 @@ export interface UnattendedView {
   limits: Array<{ provider: string; resetsAt?: number }>; tripped: Array<{ scope: string; period: 'day' | 'month' }>; unpriced: string[]; absent?: true;
 }
 /** The audit's view: the account's chains, newest first, the names of their bots, and which standing bots are paused. */
-export interface ChainView { chains: BotChain[]; names: Record<string, string>; paused: string[]; thresholds: ChainThresholds; routines?: Record<string, Routine[]>; unattended?: UnattendedView; library?: LibraryView }
+export interface ChainView { chains: BotChain[]; names: Record<string, string>; paused: string[]; thresholds: ChainThresholds; routines?: Record<string, Routine[]>; unattended?: UnattendedView; library?: LibraryView;
+  /** What each bot's self-reviews wrote, newest last, as the person undoes it. */
+  reviews?: Record<string, ReviewLogEntry[]> }

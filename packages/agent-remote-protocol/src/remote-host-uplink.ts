@@ -25,6 +25,8 @@ const rpc = { uplinkVersion: version, requestId: identity };
 const stream = { uplinkVersion: version, streamId: identity };
 const provider = Type.Object({ providerId: identity, displayName: identity, promptEditing: Type.Optional(Type.Literal(true)), sessionRename: Type.Optional(Type.Literal(true)),
   sessionReferences: Type.Optional(Type.Literal(true)), referenceNotes: Type.Optional(Type.Literal(true)), sessionCommands: Type.Optional(Type.Literal(true)), daemonControl: Type.Optional(Type.Literal(true)),
+  /** The adapter can keep a session read-only (`sessionAccess.readOnly`), which a self-review needs. */
+  sessionAccess: Type.Optional(Type.Object({ readOnly: Type.Literal(true) }, object)),
   sessionGoals: Type.Optional(Type.Object({ native: Type.Literal(true), origins: Type.Array(Type.Union([Type.Literal('user'), Type.Literal('automatic')]), { maxItems: 2 }) }, object)) }, object);
 export const PreviewRegistrationSnapshot = Type.Object({
   epoch: identity, revision: Type.Integer({ minimum: 0 }),

@@ -23,13 +23,14 @@ export class Library {
   view(): AccountLibrary { return this.store.read(); }
 
   /** A fact about the person, written by a bot (by) or the person; the same text is one fact, replace names the fact it takes the place of. */
-  async remember(by: string | undefined, text: string, replace?: string): Promise<{ fact: AboutFact; count: number }> {
+  async remember(by: string | undefined, text: string, replace?: string, via?: 'review'): Promise<{ fact: AboutFact; count: number; before?: string }> {
     if (by) assertWritable('about', text);
     if (SECRET.test(text)) fail('That looks like a secret; facts about the person are not for keys, passwords or tokens.');
     return this.store.change(library => {
+      const before = replace === undefined ? undefined : library.about.find(item => item.id === replace || fold(item.text) === fold(replace))?.text;
       const { memory, fact } = remembered(library.about.map(({ id, text: body }) => ({ id, text: body })), text, replace, this.newId, ABOUT_FACTS);
-      library.about = this.merge(library.about, memory, by);
-      return { fact: library.about.find(item => item.id === fact.id)!, count: library.about.length };
+      library.about = this.merge(library.about, memory, by, via);
+      return { fact: library.about.find(item => item.id === fact.id)!, count: library.about.length, ...(before !== undefined ? { before } : {}) };
     });
   }
   async forget(ref: string): Promise<{ fact: AboutFact; count: number }> {
@@ -55,9 +56,9 @@ export class Library {
       library.about = this.merge(library.about, list.map(item => { const id = item.id && !ids.has(item.id) ? item.id : this.newId(); ids.add(id); return { id, text: item.text.replace(/\s+/g, ' ').trim() }; }).filter(item => item.text), undefined);
     });
   }
-  private merge(previous: readonly AboutFact[], next: ReadonlyArray<{ id: string; text: string }>, by: string | undefined): AboutFact[] {
+  private merge(previous: readonly AboutFact[], next: ReadonlyArray<{ id: string; text: string }>, by: string | undefined, via?: 'review'): AboutFact[] {
     const old = new Map(previous.map(item => [item.id, item]));
-    return next.map(item => { const kept = old.get(item.id); return kept && kept.text === item.text ? kept : { id: item.id, text: item.text, ...(by ? { by } : {}), at: this.now() }; });
+    return next.map(item => { const kept = old.get(item.id); return kept && kept.text === item.text ? kept : { id: item.id, text: item.text, ...(by ? { by } : {}), ...(via ? { via } : {}), at: this.now() }; });
   }
 
   /** The skills whose name or description mentions the query, or all of them. */
@@ -71,7 +72,7 @@ export class Library {
    * Creates or updates a skill, effective at once. A bot updating one names the version it read (baseVersion); the person edits the current
    * one. The revision replaced stays in the history, the last ten.
    */
-  async saveSkill(by: string | undefined, input: SkillInput, baseVersion?: number, person = false): Promise<{ name: string; version: number }> {
+  async saveSkill(by: string | undefined, input: SkillInput, baseVersion?: number, person = false, via?: 'review'): Promise<{ name: string; version: number }> {
     if (!isSkillName(input.name)) fail('A skill name is 3 to 40 characters of lower case letters, digits and hyphens.');
     if (RESERVED_SKILL_NAMES.includes(input.name)) fail(`The name ${input.name} is reserved for the Controller.`);
     if (!isSkillDescription(input.description)) fail('A skill description is one line of at most 300 characters.');
@@ -84,8 +85,8 @@ export class Library {
       if (current && !person && baseVersion === undefined) fail(`A skill named ${input.name} exists at version ${current.version}; read it with list_skills and save again with base_version ${current.version}.`);
       if (current && baseVersion !== undefined && baseVersion !== current.version) fail(`${input.name} is at version ${current.version}, not ${baseVersion}; read it again before saving.`);
       if (!current && library.skills.length >= SKILL_LIMIT) fail(`The library holds ${SKILL_LIMIT} skills; ask the person to delete one.`);
-      const revision: SkillRevision = { version: (current?.version ?? 0) + 1, description: input.description, body: input.body, files, ...(by ? { by } : {}), at: this.now() };
-      const history = current ? [...current.history, { version: current.version, description: current.description, body: current.body, files: current.files, ...(current.by ? { by: current.by } : {}), at: current.at }].slice(-SKILL_HISTORY) : [];
+      const revision: SkillRevision = { version: (current?.version ?? 0) + 1, description: input.description, body: input.body, files, ...(by ? { by } : {}), ...(via ? { via } : {}), at: this.now() };
+      const history = current ? [...current.history, { version: current.version, description: current.description, body: current.body, files: current.files, ...(current.by ? { by: current.by } : {}), ...(current.via ? { via: current.via } : {}), at: current.at }].slice(-SKILL_HISTORY) : [];
       const next: Skill = { name: input.name, ...revision, history };
       if (current) library.skills[at] = next; else library.skills.push(next);
       if (library.skills.reduce((sum, skill) => sum + skillBytes(skill), 0) > SKILL_LIBRARY_BYTES) fail('The library would pass 1 MB; ask the person to delete a skill.');
@@ -109,7 +110,7 @@ export class Library {
   /** What the Controllers are told, and what a bot's instructions are made of. */
   share(timeZone: string | undefined): AccountShare {
     const { about, skills, style } = this.store.read();
-    return { ...(style ? { style } : {}), about: about.map(({ id, text }) => ({ id, text })), ...(timeZone ? { timeZone } : {}), skills: skills.map(({ name, description, version }) => ({ name, description, version })) };
+    return { ...(style ? { style } : {}), about: about.map(({ id, text, via }) => ({ id, text, ...(via ? { via } : {}) })), ...(timeZone ? { timeZone } : {}), skills: skills.map(({ name, description, version }) => ({ name, description, version })) };
   }
   context(providerId: string, timeZone: string | undefined): AccountContext { return accountContext(this.share(timeZone), providerId); }
 }

@@ -23,7 +23,7 @@ export const RESERVED_SKILL_NAMES: readonly string[] = ['agent-remote'];
 
 /** Who wrote a fact or a revision: a bot's name when a bot did, absent for the person. */
 const Author = Type.Optional(Type.String({ minLength: 1, maxLength: 60 }));
-export const AboutFact = Type.Object({ id: BotFact.properties.id, text: BotFact.properties.text, by: Author, at: time }, strict);
+export const AboutFact = Type.Object({ id: BotFact.properties.id, text: BotFact.properties.text, by: Author, at: time, via: Type.Optional(Type.Literal('review')) }, strict);
 export type AboutFact = Static<typeof AboutFact>;
 
 export const SkillName = Type.String({ pattern: '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$' });
@@ -34,7 +34,7 @@ export type SkillFile = Static<typeof SkillFile>;
 export const SkillFiles = Type.Array(SkillFile, { maxItems: SKILL_FILES });
 
 /** One written version of a skill. */
-export const SkillRevision = Type.Object({ version: Type.Integer({ minimum: 1 }), description: SkillDescription, body: SkillBody, files: SkillFiles, by: Author, at: time }, strict);
+export const SkillRevision = Type.Object({ version: Type.Integer({ minimum: 1 }), description: SkillDescription, body: SkillBody, files: SkillFiles, by: Author, at: time, via: Type.Optional(Type.Literal('review')) }, strict);
 export type SkillRevision = Static<typeof SkillRevision>;
 /** A skill as it stands, with the revisions it replaced (newest last). */
 export const Skill = Type.Object({ name: SkillName, ...SkillRevision.properties, history: Type.Array(SkillRevision, { maxItems: SKILL_HISTORY }) }, strict);
@@ -85,10 +85,10 @@ export const isSkillDescription = (value: unknown): value is string => Value.Che
 export const isSkillBody = (value: unknown): value is string => Value.Check(SkillBody, value);
 
 /** What the Relay tells a Controller about the account: the shared facts, the time zone, and each skill's name, description and version. */
-export interface AccountShare { style?: string; about: Array<{ id: string; text: string }>; timeZone?: string; skills: Array<{ name: string; description: string; version: number }> }
+export interface AccountShare { style?: string; about: Array<{ id: string; text: string; via?: 'review' }>; timeZone?: string; skills: Array<{ name: string; description: string; version: number }> }
 /** What a bot of this provider is told: the facts and the time zone always, the skills only when its CLI cannot load them itself. */
 export function accountContext(share: AccountShare | undefined, providerId: string): AccountContext {
   if (!share) return {};
-  return { ...(share.style ? { style: share.style } : {}), ...(share.about.length ? { about: share.about.map(({ id, text }) => ({ id, text })) } : {}), ...(share.timeZone ? { timeZone: share.timeZone } : {}),
+  return { ...(share.style ? { style: share.style } : {}), ...(share.about.length ? { about: share.about.map(({ id, text, via }) => ({ id, text, ...(via ? { via } : {}) })) } : {}), ...(share.timeZone ? { timeZone: share.timeZone } : {}),
     ...(!NATIVE_SKILL_PROVIDERS.includes(providerId) && share.skills.length ? { skills: share.skills.map(({ name, description }) => ({ name, description })) } : {}) };
 }

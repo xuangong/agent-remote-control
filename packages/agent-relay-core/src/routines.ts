@@ -10,7 +10,7 @@
  * A due time that finds the run working is skipped. A routine with its own daily limit stops there.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { HOOK_BATCH_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { assertTeamQueueCapacity, pendingTeamMessage, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
@@ -18,6 +18,7 @@ import type { BotInboxes } from './inboxes.js';
 import { routineChainId, type BotChains } from './chains.js';
 import { chainScope, inChain } from './chain-scope.js';
 import { ownerTasks } from './tasks.js';
+import { cheapestModel, reviewEligible } from './review.js';
 
 type Call<A extends TeamHostCall['action']> = Extract<TeamHostCall, { action: A }>;
 const fail = (message: string): never => { throw new Error(message); };
@@ -32,7 +33,16 @@ const DAY_MS = 24 * 60 * 60_000;
 
 /** What a person or a bot asks of a routine: the fields `set_routine` carries. */
 export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?: string; model?: string; maxRunsPerDay?: number; untilMinutes?: number; timeZone?: string; paused?: boolean; workspace?: 'same' }
+/** What a bot's self-review needs of the Relay: whether its provider can run one, whether the account has them on, the models to choose from, and the prompt. */
+export interface ReviewOptions {
+  available(hostId: string, providerId: string): boolean;
+  on(): boolean;
+  models(seat: { hostId: string; providerId: string; nativeSessionId?: string }): Promise<string[] | undefined>;
+  prices(): Parameters<typeof cheapestModel>[1];
+  prompt(inbox: SavedTeam, lastAt: number | undefined): string;
+}
 export interface RoutineOptions {
+  review?: ReviewOptions;
   /** The account's time zone, where daily and weekdays times are read. */
   zone?: () => string;
   /** Why an unattended start must not happen now (a budget, a pause, a provider limit), or undefined. */
@@ -40,10 +50,10 @@ export interface RoutineOptions {
   /** A run was queued for the bot: the account counts it. */
   started?: (bot: string) => Promise<void>;
   /** Starts a sub-session of the bot's own, with the model a routine names, to do a run's work; its result reaches the bot as a sub-session's does. */
-  startSub?: (start: { hostId: string; providerId: string; nativeSessionId: string; title: string; operationId: string; name: string; prompt: string; model?: string; workspace?: 'read_only' }) => Promise<void>;
+  startSub?: (start: { hostId: string; providerId: string; nativeSessionId: string; title: string; operationId: string; name: string; prompt: string; model?: string; workspace?: 'read_only'; review?: true }) => Promise<void>;
 }
 /** A run that goes to a sub-session of its own: the routine names a model, and the bot's own session is never switched to it. */
-interface SubStart { chain: string; bot: string; hostId: string; providerId: string; nativeSessionId: string; title: string; name: string; model?: string; readOnly: boolean; text: string }
+interface SubStart { chain: string; bot: string; hostId: string; providerId: string; nativeSessionId: string; title: string; name: string; model?: string; readOnly: boolean; review?: true; text: string }
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 /** A webhook's secret and what the routine keeps of it: its id and the secret's hash. The token is the id and the secret, shown to the person once. */
 function newHook(keep?: string): { hook: NonNullable<Routine['hook']>; token: string } {
@@ -91,6 +101,9 @@ export class BotRoutines {
   private timer: unknown;
   /** Runs a change decided to send to sub-sessions; they start once the change has committed. */
   private subs: SubStart[] = [];
+  /** The model each review about to start was resolved to, by inbox, and when the previous review began. */
+  private reviewModels = new Map<string, { model?: string; flag?: string }>();
+  private lastReview = new Map<string, number>();
   constructor(private readonly broker: AssistantBrokerPorts, private readonly inboxes: BotInboxes, private readonly chains?: BotChains, private readonly options: RoutineOptions = {}) {}
   private zone(routine?: { timeZone?: string }): string { return routine?.timeZone ?? this.options.zone?.() ?? 'UTC'; }
   private async change<T>(bot: Assistant, update: (inbox: SavedTeam, now: number) => T): Promise<T> {
@@ -118,6 +131,15 @@ export class BotRoutines {
     if (by === 'bot' && unattended) fail('A routine or event cannot set routines; it can pause or delete them.');
     if (by === 'bot' && spec.schedule.kind === 'event') fail('Only the person sets a routine that an event starts.');
     if (spec.name === 'work') fail('The work routine follows your open board items; name your routine otherwise.');
+    if (spec.name === 'review') {
+      if (by === 'bot') fail('Self-review follows the person\'s settings; name your routine otherwise.');
+      return this.change(bot, inbox => {
+        const routine = inbox.inbox!.routines?.find(item => item.review) ?? fail('Self-review is not available for this bot.');
+        if (spec.model) routine.model = spec.model; else delete routine.model;
+        if (spec.paused) routine.paused = true; else delete routine.paused;
+        return { routines: inbox.inbox!.routines! };
+      });
+    }
     if (spec.timeZone !== undefined) this.zone(spec);
     return this.change(bot, (inbox, now) => {
       const box = inbox.inbox!, zone = this.zone(spec), others = (box.routines ?? []).filter(routine => routine.name !== spec.name), previous = box.routines?.find(routine => routine.name === spec.name);
@@ -186,6 +208,7 @@ export class BotRoutines {
     return this.change(bot, inbox => {
       const box = inbox.inbox!, routine = box.routines?.find(item => item.name === name) ?? fail(`No routine of yours is named "${name}".`);
       if (routine.work) fail('The work routine follows your open board items.');
+      if (routine.review) fail('Self-review is switched off by pausing it.');
       box.routines = box.routines!.filter(item => item !== routine);
       return { routines: box.routines };
     });
@@ -218,6 +241,30 @@ export class BotRoutines {
       }
     });
   }
+  /** Brings the bot's self-review routine in line with what its provider can do; inside a change. */
+  private syncReview(inbox: SavedTeam, now: number): void {
+    const box = inbox.inbox!, seat = inbox.members[0]!, current = box.routines?.find(routine => routine.review);
+    if (this.options.review?.available(seat.hostId, seat.providerId) !== true) { if (current) box.routines = box.routines!.filter(routine => !routine.review); return; }
+    if (current) return;
+    box.routines = [...box.routines ?? [], { id: 'review', name: 'review', schedule: { kind: 'quiet', minutes: REVIEW_QUIET_MINUTES }, by: 'system', review: true, maxRunsPerDay: REVIEW_RUNS_PER_DAY, anchor: now, runCount: 0, runs: [] }];
+  }
+  /** A turn of the bot's main session ended in a chain the person or another bot started: it counts toward the next review, and the review routine is kept for the bot. */
+  async countTurn(botKey: string): Promise<void> {
+    if (!this.options.review) return;
+    await this.broker.change(teams => {
+      const inbox = teams.find(team => team.inbox?.botId === botKey && team.status === 'active');
+      if (!inbox) return;
+      const now = this.broker.ports.now(), box = inbox.inbox!;
+      box.review = { turns: (box.review?.turns ?? 0) + 1, ...(box.review?.at !== undefined ? { at: box.review.at } : {}) };
+      this.syncReview(inbox, now);
+      const routine = box.routines?.find(item => item.review);
+      if (routine && !routine.paused && routine.dueAt === undefined && box.review.turns >= 6) routine.dueAt = now + REVIEW_QUIET_MINUTES * 60_000;
+      inbox.revision++; inbox.updatedAt = now;
+    });
+    this.arm();
+  }
+  /** The reason line of a run the Relay did not ask the bot to explain: what a review saved. */
+  noteRun(chain: string, reason: string): Promise<void> { return this.changeRun(chain, run => { run.reason = reason; }); }
   /** Sets the one timer for the next routine due, as rooms do theirs. */
   arm(): void {
     const scheduler = this.broker.ports.scheduler;
@@ -239,6 +286,7 @@ export class BotRoutines {
   }
   /** The text a run delivers, written from the record. */
   private frame(inbox: SavedTeam, teams: readonly SavedTeam[], routine: Routine, run: RoutineRun, now: number): string {
+    if (routine.review && this.options.review) return this.options.review.prompt(inbox, this.lastReview.get(inbox.id));
     const seat = inbox.members[0]!, zone = this.zone(routine), quiet = routine.schedule.kind === 'quiet';
     const open = (inbox.inbox!.board?.items ?? []).filter(item => boardItemOpen(item.status)).map(item => ({ title: item.title, status: item.status, ...(item.report ? { report: item.report } : {}) }));
     const late = clockText(run.dueAt, zone) !== clockText(now, zone);
@@ -249,13 +297,14 @@ export class BotRoutines {
   /** Queues a run of a routine for its bot; inside a change. */
   private queue(inbox: SavedTeam, teams: readonly SavedTeam[], routine: Routine, dueAt: number, now: number, trigger: RoutineRun['trigger'], missed: number, started: Array<{ id: string; bot: string }>, event?: { events: string[]; dropped: number }): RoutineRun {
     const seat = inbox.members[0]!, chain = routineChainId(inbox.id, routine.id, now, routine.runCount + 1);
-    const run: RoutineRun = { n: ++routine.runCount, trigger, dueAt, state: 'waiting', chain, ...(routine.model ? { model: routine.model } : {}), ...(missed ? { missed } : {}),
+    const chosen = routine.review ? (routine.model ? { model: routine.model } : this.reviewModels.get(inbox.id) ?? {}) : { model: routine.model };
+    const run: RoutineRun = { n: ++routine.runCount, trigger, dueAt, state: 'waiting', chain, ...(chosen.model ? { model: chosen.model } : {}), ...(chosen.flag ? { flags: [chosen.flag] } : {}), ...(missed ? { missed } : {}),
       ...(event ? { events: Math.max(1, event.events.length), payloads: event.events, ...(event.dropped ? { left: event.dropped } : {}) } : {}) };
     const text = this.frame(inbox, teams, routine, run, now);
     routine.runs = [...routine.runs, run].slice(-ROUTINE_RUNS_KEPT);
     // A routine that names a model, and every routine an event starts, works in a sub-session of its own: the bot's own session is never switched
     // to another model, and an event's text, which anyone with the address can write, reaches a session that cannot change files unless the person allowed it.
-    if ((routine.model || routine.schedule.kind === 'event') && this.options.startSub) {
+    if ((routine.model || routine.review || routine.schedule.kind === 'event') && this.options.startSub) {
       run.tried = now;
       this.subs.push(this.subStart(inbox, routine, run, text));
       return run;
@@ -267,7 +316,7 @@ export class BotRoutines {
   }
   private subStart(inbox: SavedTeam, routine: Routine, run: RoutineRun, text: string): SubStart {
     const seat = inbox.members[0]!;
-    return { chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(routine.model ? { model: routine.model } : {}), readOnly: routine.schedule.kind === 'event' && routine.workspace !== 'same', text };
+    return { chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(run.model ? { model: run.model } : {}), readOnly: routine.review === true || routine.schedule.kind === 'event' && routine.workspace !== 'same', ...(routine.review ? { review: true as const } : {}), text };
   }
   private skip(routine: Routine, dueAt: number, now: number, reason: string, trigger: RoutineRun['trigger'] = 'schedule'): void {
     routine.runs = [...routine.runs, { n: ++routine.runCount, trigger, dueAt, state: 'skipped' as const, endedAt: now, reason }].slice(-ROUTINE_RUNS_KEPT);
@@ -279,7 +328,7 @@ export class BotRoutines {
       const scope = chainScope(item.chain); scope.bots.add(item.bot);
       try {
         await inChain(scope, () => this.options.startSub!({ hostId: item.hostId, providerId: item.providerId, nativeSessionId: item.nativeSessionId, title: item.title,
-          operationId: `routine:${item.chain}`, name: item.name, prompt: item.text, ...(item.model ? { model: item.model } : {}), ...(item.readOnly ? { workspace: 'read_only' as const } : {}) }));
+          operationId: `routine:${item.chain}`, name: item.name, prompt: item.text, ...(item.model ? { model: item.model } : {}), ...(item.readOnly ? { workspace: 'read_only' as const } : {}), ...(item.review ? { review: true as const } : {}) }));
         await this.chains?.record(scope, { cause: 'routine', bot: item.bot }).catch(() => undefined);
         await this.options.started?.(item.bot).catch(() => undefined);
         await this.changeRun(item.chain, (run, now) => { delete run.tried; delete run.payloads; run.state = 'running'; run.startedAt = now; });
@@ -309,7 +358,37 @@ export class BotRoutines {
       await this.options.started?.(chain.bot).catch(() => undefined);
     }
   }
+  /** The model of each review that is about to start, from what its provider lists: asked before the change, which cannot wait for a Host. */
+  private async resolveReviewModels(): Promise<void> {
+    const review = this.options.review, now = this.broker.ports.now();
+    this.reviewModels.clear();
+    if (!review) return;
+    for (const team of plain(this.broker.ports.read())) {
+      const routine = team.inbox && team.status === 'active' ? team.inbox.routines?.find(item => item.review && !item.model && !item.paused && item.dueAt !== undefined && item.dueAt <= now) : undefined;
+      if (!routine || !reviewEligible(team.inbox!.review, now)) continue;
+      const models = await review.models(team.members[0]!).catch(() => undefined);
+      this.reviewModels.set(team.id, cheapestModel(models, review.prices()));
+    }
+  }
+  /**
+   * A review's quiet window passed. It runs only when enough work happened and enough time passed since the last one, and says nothing otherwise:
+   * no run row, and the next message arms it again. A start the account refuses, or past the day's limit, is a skipped run like any routine's.
+   */
+  private reviewDue(inbox: SavedTeam, teams: readonly SavedTeam[], routine: Routine, now: number, started: Array<{ id: string; bot: string }>): void {
+    const box = inbox.inbox!;
+    delete routine.dueAt;
+    if (!settled(inbox)) { routine.dueAt = now + REVIEW_QUIET_MINUTES * 60_000; return; }
+    if (this.options.review?.on() === false || !reviewEligible(box.review, now)) return;
+    if (routine.runs.some(run => run.state === 'waiting' || run.state === 'running')) return;
+    const refused = this.options.refuse?.(inbox, routine, now);
+    if (refused) { this.skip(routine, now, now, refused); return; }
+    if (routine.runs.filter(run => run.state !== 'skipped' && now - run.dueAt < DAY_MS).length >= (routine.maxRunsPerDay ?? REVIEW_RUNS_PER_DAY)) { this.skip(routine, now, now, 'daily limit'); return; }
+    if (box.review?.at !== undefined) this.lastReview.set(inbox.id, box.review.at); else this.lastReview.delete(inbox.id);
+    box.review = { turns: 0, at: now };
+    this.queue(inbox, teams, routine, now, now, 'schedule', 0, started);
+  }
   private async due(): Promise<void> {
+    await this.resolveReviewModels();
     // Each run starts a chain of its own (bots design 7).
     const started: Array<{ id: string; bot: string }> = [];
     await this.broker.change(teams => {
@@ -323,8 +402,15 @@ export class BotRoutines {
           routine.runs = settledRuns(inbox, routine, now);
           // A run that could not start in its sub-session is tried again, with the due times that passed since counted in it.
           const retry = routine.runs.find(run => run.state === 'waiting' && run.tried !== undefined && run.tried + SUB_RETRY_MS <= now);
+          if (retry && routine.review && now - retry.dueAt > REVIEW_HOST_AWAY_MS) {
+            // The computer stayed away too long for the review to be worth running: it ends, and the counters stay so the next quiet window reviews.
+            retry.state = 'failed'; delete retry.tried; retry.endedAt = now; retry.reason = 'host away';
+            box.review = { turns: Math.max(box.review?.turns ?? 0, 6) };
+            continue;
+          }
           if (retry) { retry.tried = now; this.subs.push(this.subStart(inbox, routine, retry, this.frame(inbox, teams, routine, retry, now))); }
           if (routine.dueAt === undefined || routine.dueAt > now) continue;
+          if (routine.review) { this.reviewDue(inbox, teams, routine, now, started); continue; }
           if (routine.schedule.kind === 'event') {
             // The events that came in run together once nothing of this routine is waiting or working; the next event run starts at least five minutes later.
             delete routine.dueAt;

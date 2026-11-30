@@ -109,6 +109,8 @@ export const TeamTask = Type.Object({ title: Type.String({ minLength: 1, maxLeng
   /** The board item it works on now. */
   item: Type.Optional(Type.Object({ board: BotId, key: Type.Integer({ minimum: 1 }), title: Type.String({ minLength: 1, maxLength: 120 }) }, object)),
   startedBy: Type.Optional(Type.Literal('person')),
+  /** A bot's self-review: it reads the conversation, writes with record_review, and ends silently. */
+  review: Type.Optional(Type.Literal(true)),
   waiting: Type.Optional(TaskWaiting), workspace: Type.Optional(TaskWorkspace),
   /** It started with the last `turns` turns of its main conversation. */
   forkedFrom: Type.Optional(Type.Object({ turns: Type.Integer({ minimum: 1, maximum: FORK_TURNS_LIMIT }) }, object)),

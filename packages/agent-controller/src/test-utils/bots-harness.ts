@@ -13,7 +13,7 @@ import { TeamRuntime, type TeamRuntimeAccess } from '../team.js';
 import type { SessionCreation } from '../role-session-creation.js';
 
 /** A Relay Team broker with bots and a Controller Team runtime over fake native sessions. */
-export async function botsHarness(options: { /** A session's goal request throws this. */ failGoal?: string; groups?: WindowGroup[]; sessions?: string[]; tasks?: boolean; toolNamespaces?: boolean; failCreate?: (creation: SessionCreation) => boolean;
+export async function botsHarness(options: { /** The timeline entries the main session's history serves. */ timeline?: unknown[]; /** A session's goal request throws this. */ failGoal?: string; groups?: WindowGroup[]; sessions?: string[]; tasks?: boolean; toolNamespaces?: boolean; failCreate?: (creation: SessionCreation) => boolean;
   /** Sees each Relay call from the Controller, which forward completes. */
   intercept?: (call: TeamHostCall, forward: (call: TeamHostCall) => Promise<unknown>) => Promise<unknown> } = {}) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'bots-'))), cache = createOperationCache();
@@ -37,7 +37,7 @@ export async function botsHarness(options: { /** A session's goal request throws
   const agent = (id: string): SessionWireAgent => ({
     agentId: id, snapshot: () => ({ protocolVersion: '1.8.0', type: 'agent_snapshot', payload: structuredClone(sessions.get(id)!.payload) }),
     subscribe: (listener: (event: AgentManagerEvent) => void) => { const set = listeners.get(id) ?? new Set(); set.add(listener); listeners.set(id, set); return () => { set.delete(listener); }; },
-    async fetchTimeline() { return { payload: { entries: [] } } as never; }, async respondToInteraction() {},
+    async fetchTimeline() { return { payload: { entries: options.timeline ?? [] } } as never; }, async respondToInteraction() {},
     async cancel() { cancelled.push(id); },
     async setGoal(request: AgentGoalRequest) { if (options.failGoal) throw new Error(options.failGoal); goalRequests.push({ id, request }); },
     setGoalOverlay(goal: AgentSessionGoal | undefined) { overlays.push({ id, goal }); },

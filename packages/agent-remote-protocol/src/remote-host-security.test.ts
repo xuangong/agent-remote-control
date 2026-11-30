@@ -55,3 +55,11 @@ it('carries the goals an adapter declares in a Host\'s registration, and refuses
   expect(register({ native: false, origins: [] })).toBe('rejected');
   expect(register({ native: true, origins: ['robot'] })).toBe('rejected');
 });
+
+it('carries the read-only sessions an adapter declares, which a self-review needs, and refuses a declaration that is not one', () => {
+  const register = (sessionAccess: unknown) => decodeRemoteHostUplinkMessage(JSON.stringify({ uplinkVersion: 2, type: 'register', installationId: 'host', name: 'Host',
+    providers: [{ providerId: 'claude', displayName: 'Claude Code', sessionAccess }] })).status;
+  expect(register({ readOnly: true })).toBe('ok');
+  expect(register({ readOnly: false })).toBe('rejected');
+  expect(register({ readOnly: true, write: true })).toBe('rejected');
+});

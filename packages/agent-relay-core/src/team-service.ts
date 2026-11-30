@@ -111,6 +111,7 @@ export function createTeamService(ports: TeamServicePorts) {
     },
     tasks: {
       capable: hostId => brokerState.hosts.get(hostId)?.tasks === 1,
+      readOnly: (hostId, providerId) => !!brokerState.hosts.get(hostId)?.providers.some(provider => provider.providerId === providerId && provider.sessionAccess?.readOnly),
       nativeGoals: (hostId, providerId) => !!brokerState.hosts.get(hostId)?.providers.some(provider => provider.providerId === providerId && provider.sessionGoals?.native && provider.sessionGoals.origins.includes('automatic')),
       assertHost(hostId) { if (ports.requireHost(hostId).tasks !== 1) throw new BrokerError(409, 'tasks_upgrade_required', 'Update the Controller to use tasks.'); },
     },

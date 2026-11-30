@@ -78,7 +78,7 @@ const mediaTypeOf = (name: string) => mediaTypes[name.split('.').pop()?.toLowerC
 function readShare(value: unknown): AccountShare | undefined {
   const share = value as Partial<AccountShare> | undefined;
   if (!share || !Array.isArray(share.about) || !Array.isArray(share.skills)) return undefined;
-  return { ...(typeof share.style === 'string' && share.style ? { style: share.style } : {}), about: share.about.filter((fact): fact is { id: string; text: string } => typeof fact?.id === 'string' && typeof fact.text === 'string'),
+  return { ...(typeof share.style === 'string' && share.style ? { style: share.style } : {}), about: share.about.filter((fact): fact is { id: string; text: string; via?: 'review' } => typeof fact?.id === 'string' && typeof fact.text === 'string').map(fact => ({ id: fact.id, text: fact.text, ...(fact.via === 'review' ? { via: 'review' as const } : {}) })),
     ...(typeof share.timeZone === 'string' ? { timeZone: share.timeZone } : {}),
     skills: share.skills.filter((skill): skill is AccountShare['skills'][number] => typeof skill?.name === 'string' && typeof skill.description === 'string' && Number.isInteger(skill.version)) };
 }

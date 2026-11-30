@@ -1,0 +1,17 @@
+{
+  "record": {
+    "memory": [{ "text": "The repo uses pnpm workspaces." }],
+    "about": [{ "text": "Prefers short answers.", "quote": "keep it short" }],
+    "skill": { "name": "release-notes", "description": "Write release notes from merged pull requests.", "body": "1. List merged pull requests.\n2. Group them by area." }
+  },
+  "hostCall": { "action": "record_review", "owner": { "providerId": "claude", "nativeSessionId": "review-session" },
+    "memory": [{ "text": "The repo uses pnpm workspaces." }], "about": [{ "text": "Prefers short answers.", "quote": "keep it short", "verified": true }] },
+  "fact": { "id": "f0a1b2c3d", "text": "The repo uses pnpm workspaces.", "via": "review", "at": 5 },
+  "routine": { "id": "review", "name": "review", "schedule": { "kind": "quiet", "minutes": 10 }, "by": "system", "review": true, "maxRunsPerDay": 3, "anchor": 1, "runCount": 0, "runs": [] },
+  "log": [{ "at": 5, "run": 1, "kind": "memory", "op": "add", "id": "f0a1b2c3d", "after": "The repo uses pnpm workspaces." },
+    { "at": 6, "run": 1, "kind": "memory", "op": "replace", "id": "f0a1b2c3d", "before": "Builds take 9 minutes.", "after": "Builds take 4 minutes." },
+    { "at": 7, "run": 1, "kind": "skill", "op": "add", "id": "release-notes", "after": "v1", "undone": true }],
+  "rejected": [{ "call": { "memory": [{ "text": "a" }, { "text": "b" }, { "text": "c" }, { "text": "d" }] } },
+    { "call": { "memory": [{ "text": "a", "extra": true }] } }, { "call": { "about": [{ "text": "no quote" }] } }, { "call": { "forget": "f0a1b2c3d" } },
+    { "call": { "about": [{ "text": "t", "quote": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq" }] } }]
+}

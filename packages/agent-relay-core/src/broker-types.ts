@@ -25,7 +25,7 @@ import type { HostStreamEntry } from './journal-host-stream.js';
 
 export type SharedCreation = { subject: string; operationId: string; fingerprint: string; reservation: ReturnType<HostSharing['reserve']> };
 export type RpcResponse = { status: number; body: string; requestId?: string };
-export type ProviderDescriptor = { providerId: string; displayName: string; promptEditing?: true; sessionRename?: true; sessionReferences?: true; referenceNotes?: true; sessionCommands?: true; daemonControl?: true; sessionGoals?: { native: true; origins: readonly ('user' | 'automatic')[] } };
+export type ProviderDescriptor = { providerId: string; displayName: string; promptEditing?: true; sessionRename?: true; sessionReferences?: true; referenceNotes?: true; sessionCommands?: true; daemonControl?: true; sessionAccess?: { readOnly: true }; sessionGoals?: { native: true; origins: readonly ('user' | 'automatic')[] } };
 export type DeviceCredential = { recovery?: HostRecoverySelection; pairingId?: string; purpose?: PairingPurpose; claimedAt?: number; expires: number; installationId?: string; kind?: 'device'; requiresRotation?: boolean };
 /** A Host's latest session states, kept in memory while it is connected. changedAt: when the state last changed. */
 export type HostStates = { confirmedAt?: number; states: Map<string, HostSessionState & { changedAt: number }> };

@@ -6,6 +6,7 @@ import type { SessionExecutionRouting } from './session-succession-service.js';
 import type { RoleSuccessionDecision, SessionRole } from './session-role-succession.js';
 import type { SessionCreation } from './role-session-creation.js';
 import { TASK_WORKER_NAMESPACE, subSessionInstructions } from './sub-session-roles.js';
+import { ReviewReader } from './review-reading.js';
 import { botInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -305,10 +306,13 @@ export class TeamRuntime implements SessionRole {
     const tool = (name: string, description: string, properties: Record<string, unknown>, required: string[], execute: (args: Record<string, string>) => Promise<unknown>): AgentSessionTool => ({
       name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false }, execute: async args => JSON.stringify(await execute(args as Record<string, string>)),
     });
+    // A self-review reads at most a bounded amount of its bot's conversation, and keeps what the person wrote there to check quotes against.
+    const reader = seat.task?.review ? new ReviewReader() : undefined;
     const readSource = tool('read_main_session', 'Read a bounded page from the source conversation for context. The source agent has no Team tools and receives no automatic Team messages.', { before: { type: 'object', properties: { epoch: { type: 'string' }, seq: { type: 'integer' } }, required: ['epoch','seq'], additionalProperties: false } }, [], async args => {
       assertCurrent();
       const source = await this.access.acquire(seat.source.providerId, seat.source.nativeSessionId);
       try { assertCurrent(); const request = { requestId: randomUUID(), agentId: source.agent.agentId, direction: args.before ? 'before' as const : 'tail' as const, limit: 20, ...(args.before ? { cursor: args.before as unknown as {epoch:string;seq:number} } : {}) }; const page = (await source.agent.fetchTimeline(request)).payload; assertCurrent();
+        if (reader) { const served = reader.serve(page.entries); return { ...page, entries: served.entries, truncated: served.capped || served.entries.length !== page.entries.length, ...(served.capped ? { note: 'The review read limit is reached; nothing more is served.' } : {}) }; }
         let remaining = 48000; const entries = page.entries.filter(entry => { remaining -= JSON.stringify(entry).length; return remaining >= 0; });
         return { ...page, entries, truncated: entries.length !== page.entries.length }; }
       finally { source.release(); }
@@ -334,6 +338,27 @@ export class TeamRuntime implements SessionRole {
       const instructions = `${subSessionInstructions(seat)} ${locationInstructions(seat)}`;
       const access = member.access ? { access: member.access } : {};
       const own = bindAgentSessionTools([readSource], assertCurrent);
+      // A self-review has exactly these tools: report, read its bot's conversation, read the skills, and record what it learned.
+      if (reader) {
+        const owner = () => { const ref = actual() ?? (() => { throw new Error('The review is not attached yet.'); })(); return { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }; };
+        const listSkills = tool('list_skills', 'List the account\'s skills (name, description, version), or with name read one in full. query narrows the list.', { name: { type: 'string', minLength: 3, maxLength: 40 }, query: { type: 'string', minLength: 1, maxLength: 120 } }, [],
+          args => request({ action: 'list_skills', owner: owner(), ...(args.name ? { name: args.name } : {}), ...(args.query ? { query: args.query } : {}) }));
+        const record = tool('record_review', 'Save what is worth keeping, once, at the end of your review: memory (lasting facts for the assistant), about (facts the person said about themselves, each with a verbatim quote of at most 120 characters from what the person wrote in what you read), skill (one reusable method). Nothing else is written; write nothing when nothing qualifies.',
+          { memory: { type: 'array', maxItems: 3, items: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 300 }, replace: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['text'], additionalProperties: false } },
+            about: { type: 'array', maxItems: 2, items: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 300 }, quote: { type: 'string', minLength: 1, maxLength: 120 }, replace: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['text', 'quote'], additionalProperties: false } },
+            skill: { type: 'object', properties: { name: { type: 'string', minLength: 3, maxLength: 40 }, description: { type: 'string', minLength: 1, maxLength: 300 }, body: { type: 'string', minLength: 1, maxLength: 32768 },
+              files: { type: 'array', maxItems: 8, items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false } }, base_version: { type: 'integer', minimum: 1 } }, required: ['name', 'description', 'body'], additionalProperties: false } }, [],
+          async args => {
+            const given = args as unknown as { memory?: unknown[]; about?: Array<{ text: string; quote: string; replace?: string }>; skill?: unknown };
+            return request({ action: 'record_review', owner: owner(), ...(given.memory ? { memory: given.memory as never } : {}),
+              ...(given.about ? { about: given.about.map(item => ({ ...item, verified: reader.verified(item.quote) })) } : {}), ...(given.skill ? { skill: given.skill as never } : {}) });
+          });
+        const report = (sub?.tools ?? []).filter(item => item.name === 'communicate_update');
+        const tools = [...report, ...own, ...bindAgentSessionTools([listSkills, record], assertCurrent)];
+        return this.access.toolNamespaces?.(member.providerId)
+          ? { instructions, ...access, toolNamespaces: [{ name: TASK_WORKER_NAMESPACE, description: 'Agent Remote Control: read the conversation you review and record what is worth keeping.', tools }] }
+          : { instructions, ...access, tools };
+      }
       return this.access.toolNamespaces?.(member.providerId)
         ? { instructions, ...access, toolNamespaces: [{ name: TASK_WORKER_NAMESPACE, description: 'Agent Remote Control: report to your bot, read the conversation you were started from, and keep the items you own on its board.', tools: [...(sub?.tools ?? []), ...own] }] }
         : { instructions, ...access, tools: [...own, ...(sub?.tools ?? [])] };

@@ -22,6 +22,8 @@ export const UnattendedSettings = Type.Object({
   timeZone: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
   /** The person paused all unattended work. */
   paused: Type.Optional(Type.Literal(true)),
+  /** Self-review of the bots: on unless the person turned it off. */
+  reflection: Type.Optional(Type.Literal(false)),
   /** Days without the person before unattended work pauses by itself; 0 turns it off. Default 14. */
   absenceDays: Type.Optional(Type.Integer({ minimum: 0, maximum: 365 })),
   budget: Type.Optional(UnattendedBudget),

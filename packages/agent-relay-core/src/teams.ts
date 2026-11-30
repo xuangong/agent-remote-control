@@ -9,6 +9,8 @@ import { BotInboxes } from './inboxes.js';
 import { BotCalls } from './bot-calls.js';
 import { BotAsks } from './bot-asks.js';
 import { BotRoutines } from './routines.js';
+import { BotReviews } from './bot-review.js';
+import { reviewPrompt } from './review.js';
 import type { GoalTurn } from './sub-goal.js';
 import { Unattended, memoryUnattended, type UnattendedStore } from './unattended.js';
 import { Library, memoryLibrary, type LibraryStore } from './account-library.js';
@@ -18,7 +20,7 @@ import { BotChains, editChainId, goalChainId, memoryChains, type ChainStore } fr
 import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './chain-scope.js';
 import { actOnBot, stopInTeams } from './audit.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, type TaskPorts } from './tasks.js';
-import { estimateCost, nativeSessionRefKey, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { estimateCost, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
 export interface TeamBrokerPorts {
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
@@ -71,6 +73,7 @@ export class TeamBroker {
   private readonly bots?: BotCalls;
   private readonly work?: BotRoutines;
   private readonly asks?: BotAsks;
+  private readonly reviews?: BotReviews;
   readonly chains: BotChains;
   readonly unattended: Unattended;
   readonly library: Library;
@@ -88,20 +91,27 @@ export class TeamBroker {
       const lent = { ports, change: <T>(update: (teams: SavedTeam[]) => T) => this.change(update), provision: (teamId: string, memberId: string) => this.provision(teamId, memberId) };
       this.inboxes = new BotInboxes(lent, ports.assistants, providerId => this.library.context(providerId, this.unattended.settings().timeZone)); this.assistants = new AssistantMessages(lent, ports.assistants, this.inboxes); this.rooms = new Rooms(lent, ports.assistants);
       this.work = new BotRoutines(lent, this.inboxes, this.chains, { zone: () => this.unattended.zone(),
+        review: { available: (hostId, providerId) => ports.tasks?.readOnly?.(hostId, providerId) === true, on: () => this.unattended.settings().reflection !== false,
+          models: seat => ports.assistants!.models?.(seat.hostId, seat.providerId, seat.nativeSessionId ?? '') ?? Promise.resolve(undefined), prices: () => this.unattended.settings(),
+          prompt: (inbox, lastAt) => {
+            const bot = accountDirectory(ports.assistants!.groups()).find(item => item.key === inbox.inbox!.botId), library = this.library.view();
+            return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: library.about, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
+          } },
         refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
         startSub: async start => { const created = await (this.tasks ?? fail(unavailableTasks)).create(start.hostId, { owner: { providerId: start.providerId, nativeSessionId: start.nativeSessionId, title: start.title }, operationId: start.operationId,
-          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) });
+          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, start.review ? { review: true } : {});
           // A session that could not be created (a provider that cannot run read only, say) fails the run with the Host's reason, and the sub-session ends.
           const team = this.ports.read().find(item => item.id === created.taskId), seat = team?.members[0];
           if (team && seat && (seat.creation === 'unknown' || seat.creation === 'abandoned')) {
             const reason = (seat as { error?: string }).error ?? 'The sub-session could not be created.';
-            await this.change(teams => { const own = find(teams, team.id); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), 'person'); }).catch(() => undefined);
+            await this.change(teams => { const own = find(teams, team.id); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), start.review ? 'chain' : 'person'); }).catch(() => undefined);
             throw new Error(reason);
           }
         } });
       this.asks = new BotAsks(lent, ports.assistants, this.chains, this.inboxes);
       if (this.tasks) this.bots = new BotCalls(lent, ports.assistants, this.tasks, this.assistants, this.inboxes, this.rooms, this.work, new BotBoard(lent, this.inboxes, this.work), this.asks, new BotPages(lent, this.inboxes), ports.places, botId => this.unattended.settings().bots?.[botId]?.paused === true || this.unattended.settings().paused === true, this.unattended);
+      this.reviews = new BotReviews(lent, ports.assistants, this.library, { reviewCaller: (hostId, owner) => this.bots?.reviewCaller(hostId, owner), noteRun: (chain, reason) => this.work!.noteRun(chain, reason), libraryChanged: () => this.libraryChanged() });
       this.rooms.arm(); this.work.arm(); this.asks.arm();
     }
   }
@@ -188,9 +198,11 @@ export class TeamBroker {
     const chains = this.chains.list(), wanted = new Set(chains.flatMap(chain => chain.bots)), names: Record<string, string> = {};
     for (const bot of this.ports.assistants ? accountDirectory(this.ports.assistants.groups()) : []) if (wanted.has(bot.key)) names[bot.key] = bot.name;
     const routines: Record<string, Routine[]> = {};
+    const reviews: Record<string, ReviewLogEntry[]> = {};
     for (const team of this.ports.read()) if (team.inbox && team.status === 'active' && team.inbox.routines?.length) routines[team.inbox.botId] = this.work?.list(team.inbox.botId) ?? [];
+    for (const team of this.ports.read()) if (team.inbox?.reviewLog?.length && team.status === 'active') reviews[team.inbox.botId] = structuredClone(team.inbox.reviewLog);
     void this.unattended.touch()?.catch(() => undefined);
-    return { chains, names, unattended: this.unattended.view(), library: { ...this.library.view(), ...(this.unattended.settings().timeZone ? { timeZone: this.unattended.settings().timeZone } : {}) }, thresholds: this.chains.thresholds(), paused: this.ports.read().filter(team => team.inbox?.paused).map(team => team.inbox!.botId), routines };
+    return { chains, names, unattended: this.unattended.view(), library: { ...this.library.view(), ...(this.unattended.settings().timeZone ? { timeZone: this.unattended.settings().timeZone } : {}) }, ...(Object.keys(reviews).length ? { reviews } : {}), thresholds: this.chains.thresholds(), paused: this.ports.read().filter(team => team.inbox?.paused).map(team => team.inbox!.botId), routines };
   }
   /** The person mentions a bot from a conversation: the bot answers in its answer session for that conversation (bots plan 8b). */
   async ask(input: TeamAskRequest): Promise<Team> { return this.project(await (this.asks ?? fail(unavailableAssistants)).ask(input)); }
@@ -221,6 +233,7 @@ export class TeamBroker {
     if (action.action === 'routine_set' || action.action === 'routine_pause' || action.action === 'routine_delete' || action.action === 'routine_test' || action.action === 'routine_rotate_hook') return (this.bots ?? fail(unavailableAssistants)).personRoutine(action);
     if (action.action === 'set_unattended') { const result = await this.unattended.patch(action.patch); if (action.patch.timeZone !== undefined) await this.libraryChanged(); return result; }
     if (action.action === 'style_set') { await this.library.setStyle(action.style); await this.libraryChanged(); return { style: this.library.view().style ?? '' }; }
+    if (action.action === 'review_undo') return (this.reviews ?? fail(unavailableAssistants)).undo(action.botId, action.entry);
     if (action.action === 'about_set') { await this.library.setAbout(action.about); await this.libraryChanged(); return { about: this.library.view().about }; }
     if (action.action === 'skill_save') { const result = await this.library.saveSkill(undefined, action, undefined, true); await this.libraryChanged(); return result; }
     if (action.action === 'skill_delete') { await this.library.deleteSkill(action.name); await this.libraryChanged(); return { name: action.name }; }
@@ -316,7 +329,7 @@ export class TeamBroker {
         }
         await this.work?.turnEnded(chainId, { tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd, flags: estimate.flags }, call.outcome, call.text);
         // The sub-session did its one piece of work: it ends, so a routine that runs often does not fill the bot's sub-sessions.
-        await this.change(teams => { const own = find(teams, call.teamId); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), 'person'); }).catch(() => undefined);
+        await this.change(teams => { const own = find(teams, call.teamId); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), own.task?.review ? 'chain' : 'person'); }).catch(() => undefined);
       }
       return result;
     }
@@ -337,6 +350,7 @@ export class TeamBroker {
         const session = this.botSession(bot), day = this.unattended.view().day;
         if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
       }
+      else await this.work?.countTurn(bot).catch(() => undefined);
       return { chain: found.id }; }
     if (call.action === 'provider_limit') {
       const bots = this.bots ?? fail(unavailableAssistants), bot = bots.callerKey(hostId, call.owner), provider = `${hostId}/${call.owner.providerId}`;
@@ -361,7 +375,8 @@ export class TeamBroker {
     if (call.action === 'forget') return (this.bots ?? fail(unavailableAssistants)).forget(hostId, call);
     if (call.action === 'remember_about_person') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.remember(by, call.text, call.replace); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
     if (call.action === 'forget_about_person') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); const result = await this.library.forget(call.fact); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
-    if (call.action === 'list_skills') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); return this.skillsFor(call.name, call.query); }
+    if (call.action === 'list_skills') { const bots = this.bots ?? fail(unavailableAssistants); if (!bots.reviewCaller(hostId, call.owner)) bots.standingCaller(hostId, call.owner); return this.skillsFor(call.name, call.query); }
+    if (call.action === 'record_review') return (this.reviews ?? fail(unavailableAssistants)).record(hostId, call);
     if (call.action === 'save_skill') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.saveSkill(by, call, call.baseVersion); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { skills: true }); return result; }
     if (call.action === 'skill_library') return { skills: this.library.view().skills.map(({ history: _history, ...skill }) => skill) };
     if (call.action === 'set_chief') return (this.bots ?? fail(unavailableAssistants)).setChief(hostId, call);
@@ -426,7 +441,7 @@ export class TeamBroker {
     let result: TeamMember;
     try {
       result = await this.ports.createSeat(item.hostId, { teamId, source: team.source, member: item,
-        ...(team.task ? { task: { title: team.task.title } } : {}), ...(team.link ? { link: { peer: team.members.find(other => other.id !== item.id)!.name } } : {}), ...(team.room ? { room: { name: team.room.name } } : {}), ...(team.ask ? { ask: this.asks!.seat(team) } : {}), ...(team.inbox ? { inbox: { botId: team.inbox.botId, ...(team.inbox.pending ? { mission: team.inbox.pending.mission } : {}) } } : {}) });
+        ...(team.task ? { task: { title: team.task.title, ...(team.task.review ? { review: true as const } : {}) } } : {}), ...(team.link ? { link: { peer: team.members.find(other => other.id !== item.id)!.name } } : {}), ...(team.room ? { room: { name: team.room.name } } : {}), ...(team.ask ? { ask: this.asks!.seat(team) } : {}), ...(team.inbox ? { inbox: { botId: team.inbox.botId, ...(team.inbox.pending ? { mission: team.inbox.pending.mission } : {}) } } : {}) });
       if (!isTeamMember(result) || result.id !== item.id || result.hostId !== item.hostId || result.providerId !== item.providerId || result.role !== item.role || result.creation !== 'ready' || !result.nativeSessionId) fail('Invalid Host member registration.');
     } catch (error) { result = { ...item, creation: 'unknown', error: error instanceof Error ? error.message.slice(0, 2048) : 'Member creation is uncertain.' }; }
     return this.change(teams => {

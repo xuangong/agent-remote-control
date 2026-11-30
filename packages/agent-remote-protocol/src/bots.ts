@@ -32,7 +32,9 @@ export const BOT_MEMORY_FACTS = 50;
 export const BOT_FACT_LIMIT = 300;
 /** At most this many bots have one chief (bots design 2.5). */
 export const BOT_SPAN_LIMIT = 12;
-export const BotFact = Type.Object({ id: Type.String({ pattern: '^f[0-9a-f]{8}$' }), text: Type.String({ minLength: 1, maxLength: BOT_FACT_LIMIT }) }, strict);
+/** `via: review`: a self-review wrote it (at, when); the bot's own and the person's writes carry neither. */
+export const BotFact = Type.Object({ id: Type.String({ pattern: '^f[0-9a-f]{8}$' }), text: Type.String({ minLength: 1, maxLength: BOT_FACT_LIMIT }),
+  via: Type.Optional(Type.Literal('review')), at: Type.Optional(Type.Integer({ minimum: 0 })) }, strict);
 export type BotFact = Static<typeof BotFact>;
 export const BotMemory = Type.Array(BotFact, { maxItems: BOT_MEMORY_FACTS });
 export const BotName = Type.String({ minLength: 1, maxLength: 60 });
@@ -239,7 +241,7 @@ const memoryText = (memory: readonly BotFact[]) =>
   `Your memory (what you learned; every session of yours starts with it; keep it with remember and forget):\n${memory.map(fact => `- ${fact.id} · ${fact.text.replace(/\s+/g, ' ')}`).join('\n')}`;
 
 /** What the account shares with all its bots: facts about the person, their time zone, and the skills a provider cannot load natively. */
-export interface AccountContext { style?: string; about?: ReadonlyArray<{ id: string; text: string }>; timeZone?: string; skills?: ReadonlyArray<{ name: string; description: string }> }
+export interface AccountContext { style?: string; about?: ReadonlyArray<{ id: string; text: string; via?: 'review' }>; timeZone?: string; skills?: ReadonlyArray<{ name: string; description: string }> }
 const SKILL_LINES = 30;
 const aboutText = (account: AccountContext) => {
   const facts = account.about ?? [];
@@ -290,14 +292,14 @@ export type StandingDelta = { kind: 'none' } | { kind: 'full' } | { kind: 'note'
  */
 export function standingDelta(told: StandingTold, memory: readonly BotFact[] | undefined, account: AccountContext): StandingDelta {
   const now = toldOf(memory, account);
-  const section = (title: string, before: Record<string, string>, after: Record<string, string>, text: Map<string, string>) => {
-    const lines = [...text].filter(([key]) => after[key] !== undefined && before[key] !== after[key]).map(([key, value]) => `${before[key] === undefined ? '+' : '~'} ${key} · ${value.replace(/\s+/g, ' ')}`);
+  const section = (title: string, before: Record<string, string>, after: Record<string, string>, text: Map<string, string>, review: ReadonlySet<string> = new Set()) => {
+    const lines = [...text].filter(([key]) => after[key] !== undefined && before[key] !== after[key]).map(([key, value]) => `${before[key] === undefined ? '+' : '~'} ${key}${review.has(key) ? ' · on review' : ''} · ${value.replace(/\s+/g, ' ')}`);
     const removed = Object.keys(before).filter(key => after[key] === undefined).map(key => `- ${key}`);
     return lines.length || removed.length ? [title, ...lines, ...removed] : [];
   };
   const lines = [
-    ...section('Memory:', told.memory, now.memory, new Map((memory ?? []).map(fact => [fact.id, fact.text]))),
-    ...section('About the person:', told.about, now.about, new Map(aboutLines(account))),
+    ...section('Memory:', told.memory, now.memory, new Map((memory ?? []).map(fact => [fact.id, fact.text])), new Set((memory ?? []).filter(fact => fact.via === 'review').map(fact => fact.id))),
+    ...section('About the person:', told.about, now.about, new Map(aboutLines(account)), new Set((account.about ?? []).filter(fact => fact.via === 'review').map(fact => fact.id))),
     ...section('Skills:', told.skills, now.skills, new Map((account.skills ?? []).map(skill => [skill.name, skill.description]))),
   ];
   if (!lines.length) return { kind: 'none' };

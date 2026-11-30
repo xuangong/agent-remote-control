@@ -65,6 +65,13 @@ export class BotCalls {
     const standing = this.caller(hostId, owner).standing ?? fail('Only a standing bot writes the account\'s shared records.');
     return { name: standing.name };
   }
+  /** The review a caller is: the bot it reviews and the sub-session, or undefined when the caller is no review. */
+  reviewCaller(hostId: string, owner: Owner): { bot: Assistant; team: SavedTeam } | undefined {
+    const self = this.caller(hostId, owner);
+    if (!self.task?.task?.review) return undefined;
+    const bot = this.ownerOf(self)?.standing;
+    return bot ? { bot, team: self.task } : undefined;
+  }
   /** The bot wrote the account's lists itself (facts about the person, skills), so its session holds them as they are now. */
   async knowsLists(hostId: string, owner: Owner, lists: { about?: true; skills?: true }): Promise<void> {
     const standing = this.caller(hostId, owner).standing;
@@ -253,7 +260,7 @@ export class BotCalls {
     const done = await this.tasks.turnEnded(hostId, { ...call, ...(call.goal ? { goal: call.goal } : {}), ...(goalTurn ? { used: goalTurn.used, ...(goalTurn.halt ? { halt: goalTurn.halt } : {}) } : {}) });
     const team = this.broker.ports.read().find(item => item.id === call.teamId), result = team?.task?.result;
     const owner = team && this.ownerOf(this.subSession(team));
-    if (owner?.standing && result) await this.board.reportOwned(owner.standing, subSessionId(team.id), clip(result.text, 300));
+    if (owner?.standing && result && !team?.task?.review) await this.board.reportOwned(owner.standing, subSessionId(team.id), clip(result.text, 300));
     return done;
   }
   /**

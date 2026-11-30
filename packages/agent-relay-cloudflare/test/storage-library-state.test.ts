@@ -77,3 +77,25 @@ test('loads a library and a bot record from before Style and Personality, and ke
   expect(reloaded.tenants[0].broker.library.style).toBe('Answer briefly, in Chinese.');
   expect(reloaded.bots[0].personality).toBe('A dry, precise reviewer.');
 });
+
+test('loads state from before self-review, and keeps a review routine, its journal, a marked fact and a review sub-session across a reload', async () => {
+  const { storage } = storePreviousState();
+  const store = new SqliteRelayStore(storage, auth);
+  const state = structuredClone(store.initial) as any;
+  const broker = state.tenants[0].broker;
+  const inbox = broker.teams.find((team: any) => team.inbox);
+  inbox.inbox.review = { turns: 6, at: 5 };
+  inbox.inbox.reviewLog = [{ at: 5, run: 1, kind: 'memory', op: 'replace', id: 'f0a1b2c3d', before: 'Builds take 9 minutes.', after: 'Builds take 4 minutes.' }];
+  inbox.inbox.routines = [{ id: 'review', name: 'review', schedule: { kind: 'quiet', minutes: 10 }, by: 'system', review: true, maxRunsPerDay: 3, anchor: 1, runCount: 0, runs: [] }];
+  broker.teams.find((team: any) => team.task).task.review = true;
+  broker.library = { about: [{ id: 'f0a1b2c3d', text: 'Lives in Berlin.', by: 'Chief', at: 4, via: 'review' }], skills: [] };
+  state.bots[0].memory = [{ id: 'f0a1b2c4e', text: 'Uses pnpm.', via: 'review', at: 5 }];
+  broker.unattended = { settings: { reflection: false }, ledger: {}, limits: {} };
+  await store.commit(state);
+  const reloaded = new SqliteRelayStore(storage, auth).initial as any, again = reloaded.tenants[0].broker;
+  expect(again.teams.find((team: any) => team.inbox).inbox).toMatchObject({ review: { turns: 6, at: 5 }, reviewLog: [{ after: 'Builds take 4 minutes.' }], routines: [{ review: true }] });
+  expect(again.teams.find((team: any) => team.task).task.review).toBe(true);
+  expect(again.library.about[0].via).toBe('review');
+  expect(reloaded.bots[0].memory[0].via).toBe('review');
+  expect(again.unattended.settings.reflection).toBe(false);
+});

@@ -209,7 +209,7 @@ test('the Routines tab keeps the bot\'s self-review: a switch, the model, the la
   await expect(on).toHaveAttribute('aria-checked', 'true');
   await expect(card.getByLabel('Model')).toHaveValue('');
   await expect(card.locator('option', { hasText: 'Cheapest available (claude-haiku-4-5)' })).toHaveCount(1);
-  await expect(card).toContainText('saved 3');
+  await expect(card.getByText(/·\s*≈ \$0\.031\s*·\s*Saved 2, rejected 1/)).toBeVisible();
   await expect(card).toContainText('≈');
   // The review routine is the card's, not a row of the routine list.
   await expect(root.locator('li[data-routine="review"]')).toHaveCount(0);
@@ -221,7 +221,9 @@ test('the Routines tab keeps the bot\'s self-review: a switch, the model, the la
   await expect(entries).toHaveCount(3);
   await expect(entries.first()).toContainText('Skill');
   await expect(entries.nth(1)).toContainText('was: Prefers long answers.');
-  await expect(card).toContainText('Saved 2, rejected 1');
+  await expect(entries.first()).toContainText('+ Skill: release-checklist v1');
+  await expect(entries.first()).toContainText('Run ');
+  await expect(card.getByText('Saved 2, rejected 1')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('review.png') });
@@ -252,7 +254,7 @@ test.describe('in Chinese', () => {
     await expect(card.getByRole('switch', { name: '自我复盘' })).toBeVisible();
     await card.getByRole('button', { name: '详情' }).click();
     await expect(card.getByRole('button', { name: '撤销' }).first()).toBeVisible();
-    await expect(card).toContainText('保存 2 条，拒绝 1 条');
+    await expect(card.getByText('保存 2 条，拒绝 1 条')).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('review-zh.png') });

@@ -35,6 +35,14 @@ export class BotInboxes {
    * longer shows is archived), with its standing instructions queued when it was not sent this text yet. Undefined at capacity.
    */
   prepare(teams: SavedTeam[], bot: Assistant, now: number, notes = true): SavedTeam | undefined {
+    const inbox = this.open(teams, bot, now);
+    return inbox && this.tell(inbox, bot, now, notes);
+  }
+  /**
+   * In a change: the bot's inbox, created bare when it has none. A bare inbox holds no standing instructions and queues nothing, so it wakes no
+   * bot: it is where the Relay keeps what it counts for a bot (its turns toward a review) before the bot has anything to be told.
+   */
+  open(teams: SavedTeam[], bot: Assistant, now: number): SavedTeam | undefined {
     let inbox = this.current(teams, bot);
     if (!inbox) {
       for (const stale of teams) if (stale.inbox?.botId === bot.key && stale.status === 'active') { stale.status = 'archiving'; stale.revision++; stale.updatedAt = now; }
@@ -45,6 +53,9 @@ export class BotInboxes {
         members: [assistantSeat(bot, now)], messages: [], inbox: { botId: bot.key }, createdAt: now, updatedAt: now };
       teams.push(inbox);
     }
+    return inbox;
+  }
+  private tell(inbox: SavedTeam, bot: Assistant, now: number, notes: boolean): SavedTeam {
     const box = inbox.inbox!, account = this.account(bot.providerId), hash = instructionsHash(bot.mission, bot, account.style), seat = inbox.members[0]!;
     const queue = (id: string, text: string) => {
       const message = { id: digest([id, inbox.id, hash, JSON.stringify(box.told ?? null), text.length]), from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now };

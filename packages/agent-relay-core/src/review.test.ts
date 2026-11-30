@@ -9,17 +9,17 @@ import { cheapestModel, reviewEligible, reviewPrompt } from './review.js';
 // A bot's self-review: the gate on turns and time, the model, the read-only sub-session that ends silently, and what it writes and the person undoes.
 // Groups and Hosts are stubs; the broker, its timers, inboxes, library and routines are real.
 const chief = 'b_' + '1'.repeat(32);
-const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'chief', title: 'chief' } }] },
-  bots: { rank: 'm', members: { v1: { botId: chief, name: 'Chief', mission: 'Lead the team.' } as Record<string, unknown> } } }) as unknown as WindowGroup;
+const group = (bare = false) => ({ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'chief', title: 'chief' } }] },
+  bots: { rank: 'm', members: { v1: { botId: chief, name: 'Chief', ...(bare ? {} : { mission: 'Lead the team.' }) } as Record<string, unknown> } } }) as unknown as WindowGroup;
 
-function fixture(options: { readOnly?: boolean; models?: string[] } = {}) {
+function fixture(options: { readOnly?: boolean; models?: string[]; bare?: boolean } = {}) {
   const host = { offline: false };
   let state: SavedTeam[] = [], now = 1_000_000, workers = 0;
   const models = { list: options.models as string[] | undefined };
   const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
   const fire = async () => { for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
-  const groups = [group()], members = groups[0]!.bots!.members as Record<string, Record<string, unknown>>;
+  const groups = [group(options.bare)], members = groups[0]!.bots!.members as Record<string, Record<string, unknown>>;
   const broker = new TeamBroker({ scheduler,
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => now, assertHost: () => {},
@@ -51,6 +51,15 @@ describe('the review gate', () => {
     expect(f.review()).toMatchObject({ id: 'review', schedule: { kind: 'quiet', minutes: 10 }, by: 'system', review: true, maxRunsPerDay: 3 });
     const none = fixture({ readOnly: false }); await none.turn();
     expect(none.review()).toBeUndefined();
+  });
+
+  it('reviews a bot that has nothing to be told yet, without sending it anything', async () => {
+    const f = fixture({ bare: true }); await f.turn();
+    expect(f.inbox().messages).toEqual([]);
+    expect(f.review()).toMatchObject({ review: true });
+    await f.turn(REVIEW_MIN_TURNS - 1); f.advance(10 * 60_000); await f.fire();
+    expect(f.reviewTeam()).toHaveLength(1);
+    expect(f.inbox().messages).toEqual([]);
   });
 
   it('runs nothing and writes no run row before six counted turns, then one run once the quiet window passes', async () => {

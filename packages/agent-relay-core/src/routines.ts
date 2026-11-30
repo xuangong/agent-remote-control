@@ -250,12 +250,12 @@ export class BotRoutines {
     box.routines = [...box.routines ?? [], { id: 'review', name: 'review', schedule: { kind: 'quiet', minutes: REVIEW_QUIET_MINUTES }, by: 'system', review: true, maxRunsPerDay: REVIEW_RUNS_PER_DAY, anchor: now, runCount: 0, runs: [] }];
   }
   /** A turn of the bot's main session ended in a chain the person or another bot started: it counts toward the next review, and the review routine is kept for the bot. */
-  async countTurn(botKey: string): Promise<void> {
+  async countTurn(bot: Assistant): Promise<void> {
     if (!this.options.review) return;
     await this.broker.change(teams => {
-      const inbox = teams.find(team => team.inbox?.botId === botKey && team.status === 'active');
+      const now = this.broker.ports.now(), inbox = this.inboxes.open(teams, bot, now);
       if (!inbox) return;
-      const now = this.broker.ports.now(), box = inbox.inbox!;
+      const box = inbox.inbox!;
       box.review = { turns: (box.review?.turns ?? 0) + 1, ...(box.review?.at !== undefined ? { at: box.review.at } : {}) };
       this.syncReview(inbox, now);
       const routine = box.routines?.find(item => item.review);

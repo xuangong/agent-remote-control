@@ -1,7 +1,7 @@
 // E26, a bot's self-review: the real page, Relay and Controller, with scripted sessions that take tools and declare read-only sessions. After the person
 // talked to Chief, its review routine exists; the person starts one (Test, which ignores the schedule). The review is a read-only sub-session that reads
 // the conversation, writes a memory fact and a fact about the person with a verbatim quote (a made-up quote is refused), and ends silently: Chief is sent
-// no result. Chief hears of the changes with its next input, by a note and not by its whole standing text. Settings shows the fact as added on review, the
+// no result. Chief, which had nothing to be told before, is sent its standing instructions with the review's facts in them by its next input. Settings shows the fact as added on review, the
 // person undoes a write, and turns reflection off on the page. `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -40,9 +40,7 @@ it('E26: a review reads the conversation read-only, saves attributed facts with 
   const act = async (action: unknown) => { const response = await context.request.post(`${chains}/action`, { headers: { origin: stack.origin }, data: action }); if (!response.ok()) throw new Error(`${response.status()} ${await response.text()}`); return response.json(); };
   await team(stack, context);
   await hasTools(stack, 'chief');
-  // A bot with a mission has its standing instructions and so an inbox, where a review counts the person's turns.
-  await act({ action: 'about_set', about: [{ text: 'Name: Xian.' }] });
-  await expect.poll(() => inputs(stack, 'chief').some(input => input.kind === 'standing'), { timeout: 20_000 }).toBe(true);
+  // Chief has no mission, memory or fact to be told: it is reviewed all the same, and is sent nothing for it.
 
   // The person talks to Chief: the turn counts, and the review routine is there for the bot.
   await says(page, 'I live in Berlin, please keep it short.');
@@ -51,7 +49,6 @@ it('E26: a review reads the conversation read-only, saves attributed facts with 
   await expect.poll(async () => Object.values((await view()).routines ?? {}).flat().some(routine => routine.review), { timeout: 30_000 }).toBe(true);
   const id = await botId();
   expect(((await view()).routines![id] ?? []).find(routine => routine.review)).toMatchObject({ name: 'review', by: 'system', schedule: { kind: 'quiet', minutes: 10 } });
-  const chiefBefore = stack.provider.session('chief')!.sent.length;
 
   // The person starts a review: a read-only sub-session that is given the prompt and the tools of a review, and no others.
   await act({ action: 'routine_test', botId: id, name: 'review' });
@@ -72,22 +69,18 @@ it('E26: a review reads the conversation read-only, saves attributed facts with 
   expect(after.reviews![id]).toMatchObject([{ kind: 'memory', op: 'add' }, { kind: 'about', op: 'add' }]);
   await expect.poll(async () => ((await view()).routines![id] ?? []).find(routine => routine.review)!.runs.at(-1), { timeout: 40_000 }).toMatchObject({ state: 'done', reason: 'saved 2, rejected 1' });
 
-  // The review ended silently: Chief was sent no result of it and no turn of its own started.
+  // The review ended silently: Chief was sent no result of it.
   expect(inputs(stack, 'chief').filter(input => input.kind === 'done' || input.kind === 'cancelled')).toEqual([]);
-  expect(stack.provider.session('chief')!.sent.length).toBe(chiefBefore);
-  // With its next input from the Relay, Tracker's message, Chief is told what changed by a note, and not by its whole standing text.
-  await stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Build is green.', operationId: 'review-note-1' });
-  await expect.poll(() => inputs(stack, 'chief').filter(input => input.kind === 'standing' && input.update).length, { timeout: 30_000 }).toBe(1);
-  const standing = inputs(stack, 'chief').filter(input => input.kind === 'standing');
-  expect(standing.at(-1)).toMatchObject({ update: true, body: expect.stringContaining('on review · Lives in Berlin.') });
-  expect(standing.filter(input => !input.update)).toHaveLength(1);
+  // Chief was never sent its standing instructions; with a fact about the person now shared, it is sent them whole.
+  await expect.poll(() => inputs(stack, 'chief').filter(input => input.kind === 'standing').length, { timeout: 30_000 }).toBe(1);
+  expect(inputs(stack, 'chief').find(input => input.kind === 'standing')).not.toHaveProperty('update');
 
   // The page shows the fact as added on review; the person undoes the write, and an undo of something changed since says so.
   await page.goto(stack.origin + '/?page=settings&group=assistants');
   await expect.poll(() => page.getByText('Added by Chief, on review').count(), { timeout: 15_000 }).toBeGreaterThan(0);
   const aboutEntry = (await view()).reviews![id]!.findIndex(entry => entry.kind === 'about');
   expect(await act({ action: 'review_undo', botId: id, entry: aboutEntry })).toEqual({ undone: true });
-  expect((await view()).library!.about.map(fact => fact.text)).toEqual(['Name: Xian.']);
+  expect((await view()).library!.about.map(fact => fact.text)).toEqual([]);
   expect(await act({ action: 'review_undo', botId: id, entry: aboutEntry })).toEqual({ undone: false });
 
   // The person turns reflection off on the page.

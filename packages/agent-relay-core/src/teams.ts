@@ -350,7 +350,7 @@ export class TeamBroker {
         const session = this.botSession(bot), day = this.unattended.view().day;
         if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
       }
-      else await this.work?.countTurn(bot).catch(() => undefined);
+      else { const assistant = this.ports.assistants ? accountDirectory(this.ports.assistants.groups()).find(item => item.key === bot && bot.startsWith('b_')) : undefined; if (assistant) await this.work?.countTurn(assistant).catch(() => undefined); }
       return { chain: found.id }; }
     if (call.action === 'provider_limit') {
       const bots = this.bots ?? fail(unavailableAssistants), bot = bots.callerKey(hostId, call.owner), provider = `${hostId}/${call.owner.providerId}`;

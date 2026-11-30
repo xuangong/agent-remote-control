@@ -34,6 +34,11 @@ export async function toggleViewPanel(page: Page, panel: 'Header' | 'Sidebar' | 
 /** An assistant's details: beside the conversation or over the window on a wide screen, a sheet on a phone. */
 export const assistantDetails = (page: Page) => page.locator('.lab-tile-details:visible, .lab-assistant-details:visible, dialog.orchard-sheet[open]').first();
 
+/** Shows one tab of the assistant's details (Now, Routines or Setup). The tab control appears once the details hold more than one tab, so this waits for it. */
+export async function detailsTab(page: Page, tab: 'Now' | 'Routines' | 'Setup'): Promise<void> {
+  await assistantDetails(page).getByRole('group', { name: 'Details sections', exact: true }).getByRole('button', { name: tab, exact: true }).click();
+}
+
 /** The Sessions list of the assistant on screen, from its details: opened from its tile or its top bar as needed. */
 export async function sessionsList(page: Page) {
   const list = assistantDetails(page).locator('.lab-assistant-sessions');

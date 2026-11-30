@@ -6,7 +6,7 @@ import type { Browser, Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type ScriptedStep, type Stack } from '@orchardworks/agent-e2e/stack';
 import { launchBrowser, openPage, openPageIn, type PageOptions } from './browser.js';
-import { assistantDetails, chooseProcessMode, send, showsText, waitForEntries } from './page.js';
+import { assistantDetails, detailsTab, chooseProcessMode, send, showsText, waitForEntries } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => { browser = await launchBrowser(); });
@@ -89,6 +89,7 @@ describe.each(variants)('E10 at %s', (_name, view) => {
       const title = bot.locator('.lab-assistant-top-bar button.lab-assistant-title');
       if (await title.getAttribute('aria-expanded') !== 'true') await title.click();
       const assistantMode = () => assistantDetails(page).getByRole('group', { name: 'This assistant' });
+      await detailsTab(page, 'Setup');
       await assistantMode().getByRole('button', { name: 'Process', exact: true }).click();
       await expect.poll(() => assistantMode().getByRole('button', { name: 'Process', exact: true }).getAttribute('aria-pressed')).toBe('true');
       // The choice is the account's: it survives a reload and shows on another device.
@@ -96,6 +97,7 @@ describe.each(variants)('E10 at %s', (_name, view) => {
       await page.reload();
       await bot.locator('.lab-assistant-top-bar').waitFor();
       if (await title.getAttribute('aria-expanded') !== 'true') await title.click();
+      await detailsTab(page, 'Setup');
       await expect.poll(() => assistantMode().getByRole('button', { name: 'Process', exact: true }).getAttribute('aria-pressed'), { timeout: 10_000 }).toBe('true');
       const other = await browser.newContext({ viewport: view.viewport ?? { width: 1280, height: 800 }, ...(view.mobile ? { isMobile: true, hasTouch: true } : {}) });
       try {
@@ -103,6 +105,7 @@ describe.each(variants)('E10 at %s', (_name, view) => {
         const secondTitle = second.page.locator('[data-workbench-mode="bot"] .lab-assistant-top-bar button.lab-assistant-title');
         await secondTitle.waitFor();
         if (await secondTitle.getAttribute('aria-expanded') !== 'true') await secondTitle.click();
+        await detailsTab(second.page, 'Setup');
         await expect.poll(() => assistantDetails(second.page).getByRole('group', { name: 'This assistant' }).getByRole('button', { name: 'Process', exact: true }).getAttribute('aria-pressed'), { timeout: 10_000 }).toBe('true');
         expect(await second.words.seen()).toEqual([]);
       } finally { await other.close(); }

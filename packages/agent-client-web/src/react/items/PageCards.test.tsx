@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { render, rerender } from '../../test/setup.js';
 import { PageCards, pageTime, withoutTitleHeading } from './PageCards.js';
 import type { PageView } from '../TaskDirectory.js';
@@ -43,36 +43,17 @@ it('leaves out a first heading that only repeats the card title, and keeps any o
   expect(withoutTitleHeading('# Another title\n\ntext', 'Launch tracker')).toBe('# Another title\n\ntext');
   const container = await render(<PageCards pages={[{ ...page, contents: '# Launch tracker\n\nWhere things stand.' }]} />);
   await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
-  expect(container.querySelector('.agent-page-card-body h1')).toBeNull();
-  expect(container.querySelector('.agent-page-card-body')!.textContent).toBe('Where things stand.');
+  expect(container.querySelector('.orchard-pinned-banner-body h1')).toBeNull();
+  expect(container.querySelector('.orchard-pinned-banner-body .agent-page-content')!.textContent).toBe('Where things stand.');
 });
 
-describe('on a phone', () => {
-  const phone = (matches: boolean) => Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches, addEventListener() {}, removeEventListener() {} }) });
-  beforeEach(() => {
-    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } });
-    Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } });
-  });
-  afterEach(() => { Reflect.deleteProperty(window, 'matchMedia'); });
-
-  it('opens the page as a sheet with its title, not as a panel over the conversation, and Close hides it', async () => {
-    phone(true);
-    const container = await render(<PageCards pages={[page]} />);
-    await act(async () => container.querySelector<HTMLButtonElement>('[data-page-card] button')!.click());
-    expect(container.querySelector('.agent-page-card-body')).toBeNull();
-    const dialog = document.querySelector('dialog.orchard-dialog')!;
-    expect(dialog.querySelector('h2')!.textContent).toBe('Launch tracker');
-    expect(dialog.querySelector('table')?.textContent).toContain('Ship');
-    await act(async () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
-    expect(document.querySelector('dialog')).toBeNull();
-    expect(container.querySelector('[data-page-card]')!.getAttribute('data-open')).toBeNull();
-  });
-
-  it('keeps the bounded panel on a wide screen', async () => {
-    phone(false);
-    const container = await render(<PageCards pages={[page]} />);
-    await act(async () => container.querySelector<HTMLButtonElement>('[data-page-card] button')!.click());
-    expect(container.querySelector('.agent-page-card-body table')).not.toBeNull();
-    expect(document.querySelector('dialog')).toBeNull();
-  });
+it('opens with a head of its own (the title and a close button), which a phone shows as a sheet, and the close button hides it', async () => {
+  const container = await render(<PageCards pages={[page]} />);
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-page-card] button')!.click());
+  const head = container.querySelector('.orchard-pinned-banner-sheet-head')!;
+  expect(head.textContent).toContain('Launch tracker');
+  expect(container.querySelector('.orchard-pinned-banner-body table')?.textContent).toContain('Ship');
+  await act(async () => head.querySelector<HTMLButtonElement>('button')!.click());
+  expect(container.querySelector('.orchard-pinned-banner-body')).toBeNull();
+  expect(container.querySelector('[data-page-card]')!.getAttribute('data-open')).toBeNull();
 });

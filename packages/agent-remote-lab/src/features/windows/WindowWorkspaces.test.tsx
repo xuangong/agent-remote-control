@@ -362,7 +362,7 @@ it.each(['panel', 'sidebar'] as const)('confirms deletion from the %s and cancel
   expect(test.remove).not.toHaveBeenCalled();
   let dialog = test.container.querySelector('dialog')!;
   expect(dialog?.open).toBe(true);
-  expect(dialog?.dataset.detent).toBe('content');
+  expect(dialog?.dataset.size).toBe('small');
   expect(dialog?.textContent).toContain('Delete this group?');
   expect(dialog?.textContent).toContain('“Window”');
   expect(dialog?.textContent).toContain('agent sessions keep running');

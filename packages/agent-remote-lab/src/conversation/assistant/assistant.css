@@ -116,18 +116,33 @@ input.lab-assistant-card-name { width: 100%; background: var(--orchard-surface);
 .lab-bot-audit-bots { list-style: none; margin: var(--orchard-space-s) 0 0; padding: 0; display: grid; gap: var(--orchard-space-s); }
 .lab-bot-audit-bots li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--orchard-space-xs); }
 
-/* Routines: one row each (name, schedule and next run, who set it, the last run) with its actions; the form is a grouped list of fields. */
-.lab-routines-list > li { gap: var(--orchard-space-2xs); }
-.lab-routines-list small { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
-.lab-routines-list li[data-paused] .lab-assistant-session-title { color: var(--orchard-text-secondary); }
-.lab-routines-history { display: grid; gap: var(--orchard-space-2xs); margin: 0; padding: 0; list-style: none; font-size: var(--orchard-type-caption-size); }
-.lab-routine-form { display: grid; gap: var(--orchard-space-s); }
-.lab-routine-form label { display: grid; gap: var(--orchard-space-2xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
-.lab-routine-form :is(input, select, textarea) { min-width: 0; font: inherit; color: var(--orchard-text); }
-.lab-routine-days { display: flex; flex-wrap: wrap; gap: var(--orchard-space-2xs); margin: 0; padding: 0; border: 0; }
-.lab-routine-days legend { width: 100%; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
-.lab-routine-days button[aria-pressed="true"] { background: var(--orchard-fill-strong); box-shadow: inset 0 0 0 2px var(--orchard-focus); }
-.lab-routine-warning { margin: 0; color: var(--orchard-danger-text); font-size: var(--orchard-type-caption-size); }
-.lab-routine-address { display: grid; gap: var(--orchard-space-2xs); }
-.lab-routine-address code { overflow-wrap: anywhere; padding: var(--orchard-space-xs) var(--orchard-space-s); border-radius: var(--orchard-radius-row); background: var(--orchard-surface); font-size: var(--orchard-type-caption-size); user-select: all; }
-.lab-routine-check { display: flex !important; grid-template-columns: none; align-items: center; gap: var(--orchard-space-s); }
+/* Routines: a card each (name and status, when it runs, how the last run went) with one Run test button and a menu for the rest. A button never breaks a word: the foot wraps whole buttons. */
+.lab-routines { display: grid; gap: var(--orchard-space-m); min-width: 0; }
+.lab-routines-pause { display: grid; gap: var(--orchard-space-xs); }
+.lab-routines-pause > small { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-routines-list { display: grid; gap: var(--orchard-space-s); margin: 0; padding: 0; list-style: none; }
+.lab-routines-list > li { display: grid; gap: var(--orchard-space-xs); min-width: 0; padding: var(--orchard-space-m) var(--orchard-inset-card); border-radius: var(--orchard-radius-card); background: var(--orchard-fill); }
+.lab-routines-list > li[data-paused] .lab-routine-name { color: var(--orchard-text-secondary); }
+.lab-routines-list p { margin: 0; overflow-wrap: break-word; }
+.lab-routine-head { display: flex; align-items: center; gap: var(--orchard-space-s); min-width: 0; }
+.lab-routine-name { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--orchard-text-strong); font: var(--orchard-type-headline-weight) var(--orchard-type-callout-size) / 1.3 var(--orchard-font-text); text-overflow: ellipsis; white-space: nowrap; }
+.lab-routine-when, .lab-routine-last { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); line-height: 1.4; }
+.lab-routine-last { display: flex; align-items: baseline; gap: var(--orchard-space-xs); }
+.lab-routine-dot { flex: none; width: 8px; height: 8px; border-radius: var(--orchard-radius-pill); background: var(--orchard-text-secondary); }
+.lab-routine-dot[data-tone="success"] { background: var(--orchard-success); }
+.lab-routine-dot[data-tone="warning"] { background: var(--orchard-warning); }
+.lab-routine-dot[data-tone="danger"] { background: var(--orchard-danger-text); }
+.lab-routine-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--orchard-space-s); }
+.lab-routine-history { display: grid; gap: var(--orchard-space-xs); padding-top: var(--orchard-space-xs); border-top: 1px solid var(--orchard-separator); color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-routine-history ol { display: grid; gap: var(--orchard-space-2xs); margin: 0; padding: 0; list-style: none; }
+.lab-routine-history li { display: flex; align-items: baseline; gap: var(--orchard-space-xs); }
+.lab-routines-new { justify-self: start; }
+.lab-routine-form { display: grid; gap: var(--orchard-space-m); min-width: 0; }
+.lab-routines-list > li > .lab-routine-form { padding: 0; }
+.lab-routine-intro { margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); line-height: 1.4; }
+.lab-routine-days { display: flex; flex-wrap: wrap; gap: var(--orchard-space-xs); min-width: 0; margin: 0; padding: 0; border: 0; }
+.lab-routine-days legend { width: 100%; padding: 0 0 var(--orchard-space-xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-routine-days .orchard-button.orchard-button[aria-pressed="true"] { color: var(--orchard-on-brand); background: var(--orchard-brand); }
+.lab-routine-warning { color: var(--orchard-danger-text); font-size: var(--orchard-type-caption-size); }
+.lab-routine-address { min-width: 0; }
+.lab-routine-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--orchard-space-m); }

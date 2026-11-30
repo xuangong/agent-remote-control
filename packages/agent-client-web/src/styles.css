@@ -96,6 +96,10 @@
 .agent-goal-kicker { color: var(--orchard-text-secondary); font-weight: 400; }
 .agent-goal-objective { font-weight: var(--orchard-type-headline-weight); color: var(--orchard-text-strong); }
 .agent-goal-status { color: var(--orchard-text-secondary); }
+/* A team page's own headings stay below the banner's title in size, so an opened page never shouts. */
+.agent-page-content h1 { font-size: var(--orchard-type-title-size); }
+.agent-page-content h2 { font-size: var(--orchard-type-headline-size); }
+.agent-page-content :is(h3, h4, h5, h6) { font-size: var(--orchard-type-body-size); }
 .agent-goal-line[data-goal-status="blocked"] .agent-goal-status, .agent-goal-line[data-goal-status="usage_limited"] .agent-goal-status, .agent-goal-line[data-goal-status="budget_limited"] .agent-goal-status { color: var(--orchard-danger-text); }
 .agent-goal-line[data-goal-status="complete"] .agent-goal-objective { color: var(--orchard-text-secondary); }
 @container (max-width: 480px) { .agent-pins .orchard-pinned-banner-summary:not(:has([role="alert"])), .agent-goal-kicker { display: none; } }
@@ -209,13 +213,33 @@
 .agent-markdown :not(pre) > code { padding: 1px 4px; background: var(--agent-panel-raised); border: 1px solid var(--agent-rule); }
 .agent-markdown pre { overflow: auto; padding: 12px; color: var(--agent-code-block-text); background: var(--agent-code-block-background); border: 1px solid var(--agent-rule); border-radius: var(--agent-radius); }
 .agent-markdown blockquote { margin-inline: 0; padding-left: 14px; border-left: 3px solid var(--agent-rule); color: var(--agent-muted); }
-.agent-markdown-table { max-width: 100%; margin-block: 1em; overflow-x: auto; border: 1px solid var(--agent-rule); border-radius: var(--agent-radius); }
-.agent-markdown-table:focus-visible { outline: 2px solid var(--agent-signal); outline-offset: 2px; }
-.agent-markdown table { width: 100%; border-collapse: collapse; font-size: .93em; }
+.agent-markdown-table { max-width: 100%; margin-block: 1em; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--agent-rule); border-radius: var(--orchard-radius-control); }
+.agent-markdown-table:focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: 2px; }
+.agent-markdown-table[data-fade-end] { mask-image: linear-gradient(to right, black calc(100% - 32px), transparent); }
+.agent-markdown-table[data-fade-start] { mask-image: linear-gradient(to left, black calc(100% - 32px), transparent); }
+.agent-markdown-table[data-fade-start][data-fade-end] { mask-image: linear-gradient(to right, transparent, black 32px, black calc(100% - 32px), transparent); }
+/* A table keeps the width its content asks for and scrolls inside its wrapper: cells wrap between words, never inside one. */
+.agent-markdown table { width: 100%; min-width: max-content; border-collapse: collapse; font-size: .93em; }
 .agent-markdown th,
-.agent-markdown td { min-width: 8ch; padding: 8px 12px; border-bottom: 1px solid var(--agent-rule); text-align: left; vertical-align: top; }
-.agent-markdown th { font-weight: 600; background: var(--agent-surface-muted); }
+.agent-markdown td { min-width: 8ch; max-width: 40ch; padding: 8px 12px; border-bottom: 1px solid var(--agent-rule); overflow-wrap: normal; word-break: normal; text-align: left; vertical-align: top; }
+.agent-markdown th { font-weight: 600; white-space: nowrap; background: var(--agent-surface-muted); }
 .agent-markdown tr:last-child td { border-bottom: 0; }
+/* Small screens: headings step down, code scrolls inside its block, and a table of up to three columns becomes one card per row (first column as its title,
+   the others as labelled values); a wider table keeps scrolling under its fade. */
+@media (max-width: 760px) {
+  .agent-markdown :is(h1, h2, h3, h4, h5, h6) { margin-block: var(--orchard-space-l) var(--orchard-space-s); line-height: 1.25; }
+  .agent-markdown h1 { font-size: var(--orchard-type-title-size); }
+  .agent-markdown h2 { font-size: var(--orchard-type-headline-size); }
+  .agent-markdown :is(h3, h4, h5, h6) { font-size: var(--orchard-type-body-size); }
+  .agent-markdown pre { max-width: 100%; padding: var(--orchard-space-m); font-size: var(--orchard-type-caption-size); overscroll-behavior-x: contain; }
+  .agent-markdown-table[data-cards] { overflow: visible; border: 0; mask-image: none; }
+  .agent-markdown-table[data-cards] :is(table, tbody, tr, td) { display: block; min-width: 0; max-width: none; }
+  .agent-markdown-table[data-cards] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .agent-markdown-table[data-cards] tbody tr { margin-block-end: var(--orchard-space-s); padding: var(--orchard-space-s) var(--orchard-space-m); border: 1px solid var(--agent-rule); border-radius: var(--orchard-radius-control); }
+  .agent-markdown-table[data-cards] td { padding: var(--orchard-space-xs) 0; border-bottom: 0; overflow-wrap: break-word; }
+  .agent-markdown-table[data-cards] td:first-child { font-weight: 600; }
+  .agent-markdown-table[data-cards] td:not(:first-child)[data-label]::before { content: attr(data-label); display: block; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); overflow-wrap: normal; }
+}
 .agent-markdown .contains-task-list { padding-left: 0; list-style: none; }
 .agent-markdown .task-list-item input { margin-right: 6px; }
 

@@ -6,6 +6,7 @@ import { render } from '../../test/setup.js';
 import { NewBotSheet } from './NewBotSheet.js';
 import { RemoveBotSheet } from './RemoveBotSheet.js';
 import { ViewOptions } from '../windows/ViewOptions.js';
+import { BotWorkbenchSheets } from '../windows/BotWorkbenchSheets.js';
 
 const dialogMethods = ['showModal', 'close'] as const;
 const originalDialog = Object.fromEntries(dialogMethods.map(name => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)]));
@@ -53,4 +54,29 @@ it('speaks Chinese in the View options panel', async () => {
   await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="视图选项"]')!.click());
   expect(container.textContent).toContain('面板');
   expect(container.textContent).toContain('全部隐藏');
+});
+
+const footer = () => [...document.querySelectorAll<HTMLButtonElement>('dialog.orchard-dialog footer button')].map(item => [item.textContent, item.getAttribute('data-variant')]);
+
+it('asks in the unified dialog, with a plain Cancel first and the one action last in its own style', async () => {
+  await render(<RemoveBotSheet name="Helper" groupTitle="Research" window={undefined} viewId="v1" onCancel={() => {}} onRemove={() => {}} />);
+  expect(footer()).toEqual([['Cancel', 'plain'], ['Remove', 'destructive']]);
+});
+
+it('shows New assistant as a dialog whose Start is the one primary button and whose Host and Provider are labelled selects', async () => {
+  await render(<NewBotSheet open onClose={() => {}} hosts={[{ id: 'h', name: 'Lab' }, { id: 'g', name: 'Mini' }]} hostId="h" onHostChange={() => {}}
+    providers={[{ id: 'p', name: 'Claude' }]} providerId="p" nativeProviderId="" onProviderChange={() => {}} options={{}} onOptionsChange={() => {}} canBrowse={false} starting={false} onStart={() => {}} />);
+  expect(footer()).toEqual([['Cancel', 'plain'], ['Start', 'primary']]);
+  const dialog = document.querySelector('dialog.orchard-dialog')!;
+  expect([...dialog.querySelectorAll('label')].map(label => label.textContent)).toEqual(['Host', 'Provider']);
+  for (const label of dialog.querySelectorAll<HTMLLabelElement>('label')) expect(document.getElementById(label.htmlFor)!.tagName).toBe('SELECT');
+  expect(dialog.querySelector('footer [data-variant="primary"]')!.getAttribute('form')).toBe(dialog.querySelector('form')!.id);
+});
+
+it('asks before unbinding a workbench, and offers the bots to bind to in a dialog of their own', async () => {
+  const props = { bots: [{ botId: 'b1', name: 'Chief' }], busy: false, onClose: () => {}, onFree: () => {}, onOpenBot: () => {}, onBind: () => {}, onUnbind: () => {} };
+  await render(<BotWorkbenchSheets {...props} sheet="unbind" />);
+  expect(footer()).toEqual([['Cancel', 'plain'], ['Unbind', 'destructive']]);
+  await render(<BotWorkbenchSheets {...props} sheet="bind" />);
+  expect([...document.querySelectorAll('dialog.orchard-dialog')].at(-1)!.querySelector('.lab-workbench-choices')!.textContent).toBe('Chief');
 });

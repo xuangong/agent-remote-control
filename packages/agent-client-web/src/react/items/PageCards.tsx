@@ -33,7 +33,7 @@ export function PageCards({ pages }: { readonly pages: readonly PageView[] }) {
       return <div key={key} className="agent-page-card" data-page-card={page.pageId} data-open={shown || undefined} role="group" aria-label={t('timeline.page.label', { title: page.title })}>
         <PinnedBanner title={page.title} summary={t('timeline.page.updated', { name: page.bot, time: pageTime(page.updatedAt, locale) })} expanded={shown} onToggle={next => toggle(key, next)}
           expandLabel={t('timeline.page.open')} collapseLabel={t('timeline.page.close')}>
-          <MarkdownContent markdown={withoutTitleHeading(page.contents, page.title)} />
+          <MarkdownContent className="agent-page-content" markdown={withoutTitleHeading(page.contents, page.title)} />
         </PinnedBanner>
       </div>;
     })}

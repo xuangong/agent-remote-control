@@ -1,5 +1,6 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { rootClass } from './classes.js';
+import { useScrollFade } from './scrollFade.js';
 
 export interface DataColumn<Row> {
   key: string;
@@ -23,19 +24,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, rowActions, act
   rowActions?: (row: Row) => ReactNode; actionsLabel?: string; collapse?: 'cards' | 'scroll'; className?: string;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const node = wrap.current;
-    if (!node || collapse !== 'scroll') return;
-    const update = () => {
-      node.toggleAttribute('data-fade-end', node.scrollLeft + node.clientWidth < node.scrollWidth - 1);
-      node.toggleAttribute('data-fade-start', node.scrollLeft > 0);
-    };
-    update();
-    node.addEventListener('scroll', update, { passive: true });
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
-    observer?.observe(node);
-    return () => { node.removeEventListener('scroll', update); observer?.disconnect(); };
-  }, [collapse, rows.length]);
+  useScrollFade(wrap, collapse === 'scroll', [rows.length]);
   const labelOf = (column: DataColumn<Row>) => column.label ?? (typeof column.header === 'string' ? column.header : column.key);
   return <div ref={wrap} className={rootClass('orchard-table-wrap', className)} data-collapse={collapse}>
     <table className="orchard-table" role="table" aria-label={caption}>

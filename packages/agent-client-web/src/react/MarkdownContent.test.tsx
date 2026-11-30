@@ -26,6 +26,26 @@ describe('MarkdownContent', () => {
     expect(table!.querySelector<HTMLTableCellElement>('th:last-child')?.style.textAlign).toBe('right');
   });
 
+  it('lets a table of up to three columns become cards on a phone: each cell names its column, and the roles stay written out', async () => {
+    const container = await render(<MarkdownContent markdown={['| Task | Owner | Status |', '|---|---|---|', '| Cut the branch | Chief | done |', '| Run **tests** | Worker | working |'].join('\n')} />);
+    const wrap = container.querySelector('.agent-markdown-table')!;
+    expect(wrap.hasAttribute('data-cards')).toBe(true);
+    const cells = [...wrap.querySelectorAll('tbody tr')].map(row => [...row.querySelectorAll('td')].map(cell => [cell.getAttribute('data-label'), cell.textContent]));
+    expect(cells).toEqual([[['Task', 'Cut the branch'], ['Owner', 'Chief'], ['Status', 'done']], [['Task', 'Run tests'], ['Owner', 'Worker'], ['Status', 'working']]]);
+    expect(wrap.querySelector('table')!.getAttribute('role')).toBe('table');
+    expect([...wrap.querySelectorAll('tr')].map(row => row.getAttribute('role'))).toEqual(['row', 'row', 'row']);
+    expect([...wrap.querySelectorAll('th')].map(cell => cell.getAttribute('role'))).toEqual(['columnheader', 'columnheader', 'columnheader']);
+    expect(wrap.querySelector('td')!.getAttribute('role')).toBe('cell');
+  });
+
+  it('keeps a table of four or more columns a scrolling table, not cards', async () => {
+    const container = await render(<MarkdownContent markdown={['| Task | Owner | Machine | Status |', '|---|---|---|---|', '| Cut | Chief | Studio Mac / shop-web | done |'].join('\n')} />);
+    const wrap = container.querySelector('.agent-markdown-table')!;
+    expect(wrap.hasAttribute('data-cards')).toBe(false);
+    expect(wrap.getAttribute('data-columns')).toBe('4');
+    expect(wrap.querySelector('td:nth-child(3)')!.getAttribute('data-label')).toBe('Machine');
+  });
+
   it('preserves nested formatting in lists and quoted paragraphs', async () => {
     const container = await render(<MarkdownContent markdown={[
       '> **Read** the [guide](https://example.com/guide).',

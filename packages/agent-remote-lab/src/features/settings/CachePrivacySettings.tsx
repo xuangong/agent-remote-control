@@ -1,5 +1,5 @@
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { Pill, Sheet, Toggle } from '@orchardworks/agent-client-web/primitives';
+import { Dialog, Pill, Toggle } from '@orchardworks/agent-client-web/primitives';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '../../ui/Button.js';
 import { SettingsRow, SettingsSection } from './SettingsRow.js';
@@ -32,16 +32,15 @@ export function CachePrivacySettings() {
 /** What protection removes and what it costs, before it is turned on. A sheet: Escape, the backdrop and Cancel keep things as they are. */
 function CacheProtectionConfirmation({ onCancel, onConfirm, busy, error }: { onCancel(): void; onConfirm(): void; busy: boolean; error: boolean }) {
   const t = useTranslate();
-  return <Sheet open title={t('settings.cache.confirmTitle')} detent="content" onClose={() => { if (!busy) onCancel(); }}>
+  return <Dialog open title={t('settings.cache.confirmTitle')} onClose={() => { if (!busy) onCancel(); }} footer={<>
+      <Button variant="plain" autoFocus disabled={busy} onClick={onCancel}>{t('common.cancel')}</Button>
+      <Button variant="primary" disabled={busy} aria-busy={busy || undefined} onClick={onConfirm}>{busy ? t('settings.cache.clearing') : t('settings.cache.enable')}</Button>
+    </>}>
     <div className="lab-cache-confirmation">
       <p><strong>{t('settings.cache.lessLeft')}</strong> {t('settings.cache.lessLeftBody')}</p>
       <p><strong>{t('settings.cache.lessRecovery')}</strong> {t('settings.cache.lessRecoveryBody')}</p>
       <p>{t('settings.cache.confirmNote')}</p>
       {error ? <p role="alert">{t('settings.cache.saveFailed')}</p> : null}
-      <div className="lab-sheet-actions">
-        <Button autoFocus disabled={busy} onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button variant="primary" disabled={busy} aria-busy={busy || undefined} onClick={onConfirm}>{busy ? t('settings.cache.clearing') : t('settings.cache.enable')}</Button>
-      </div>
     </div>
-  </Sheet>;
+  </Dialog>;
 }

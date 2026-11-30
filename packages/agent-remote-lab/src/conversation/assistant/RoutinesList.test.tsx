@@ -1,9 +1,15 @@
+// @vitest-environment jsdom
 import { act } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Routine } from '@orchardworks/agent-remote-protocol';
 import { render } from '../../test/setup.js';
 import { RoutinesList, specOf, type RoutinesChoice, type RoutineSpec } from './RoutinesList.js';
 
+// jsdom has no modal dialogs.
+beforeEach(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } });
+});
 const T = Date.parse('2026-11-30T10:00:00Z');
 const routine = (extra: Partial<Routine> = {}): Routine => ({ id: 'r1', name: 'Morning check', schedule: { kind: 'weekdays', days: [1, 2, 3, 4, 5], time: '08:30' }, by: 'bot', anchor: 0, dueAt: T + 3_600_000, runCount: 2,
   runs: [{ n: 1, trigger: 'schedule', dueAt: T - 86_400_000, state: 'done', usd: 0.0421 }, { n: 2, trigger: 'schedule', dueAt: T - 3_600_000, state: 'skipped', reason: 'budget' }], ...extra });
@@ -18,38 +24,72 @@ const type = (input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
   Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
 });
 const button = (container: Element, label: string) => [...container.querySelectorAll('button')].find(item => item.textContent === label);
+/** Opens a row's ⋯ menu and returns its entries, in the order they are shown. */
+const openMenu = async (row: Element) => { await click(row.querySelector('button[aria-haspopup="menu"]')); return [...[...document.querySelectorAll('[role="menu"]')].at(-1)!.querySelectorAll('[role="menuitem"], [role="separator"]')]; };
+const entry = (label: string) => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === label);
+const choose = async (row: Element, label: string) => { await openMenu(row); await click(entry(label)); };
+const field = (form: Element, label: string) => [...form.querySelectorAll('label')].find(item => item.textContent!.startsWith(label) && !item.closest('button'))!;
+const control = (form: Element, label: string) => { const id = field(form, label).getAttribute('for'); return document.getElementById(id!) as HTMLInputElement; };
 
 describe('a bot\'s routines in its details', () => {
-  it('shows each routine with its schedule in words, who set it, its last run and what the runs cost, and says when there are none', async () => {
-    const container = await render(<RoutinesList choice={choice([routine(), routine({ id: 'r2', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 5 }, runs: [] })]).value} />);
+  it('shows a card for each routine: name and status, one line of schedule and next run, one line for the last run, and says when there are none', async () => {
+    const container = await render(<RoutinesList choice={choice([routine(), routine({ id: 'r2', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 5 }, runs: [], paused: true })]).value} />);
     const rows = [...container.querySelectorAll('li[data-routine]')];
     expect(rows.map(row => row.getAttribute('data-routine'))).toEqual(['Morning check', 'work']);
-    const text = rows[0]!.textContent!;
-    expect(text).toContain('Weekdays at 08:30');
-    expect(text).toContain('Set by the bot');
-    expect(text).toContain('About ≈ $0.042 a run');
-    expect(text).toContain('Run 2 ·');
-    expect(text).toContain('skipped: over budget');
-    // The automatic routine cannot be edited or deleted, only paused and tested.
-    expect([...rows[1]!.querySelectorAll('button')].map(item => item.textContent)).toEqual(['Test', 'Pause', 'History']);
+    expect(rows[0]!.querySelector('.lab-routine-name')!.textContent).toBe('Morning check');
+    expect(rows[0]!.querySelector('.orchard-badge')!.textContent).toBe('Active');
+    expect(rows[1]!.querySelector('.orchard-badge')!.textContent).toBe('Paused');
+    expect(rows[0]!.querySelector('.lab-routine-when')!.textContent).toContain('Weekdays at 08:30');
+    const last = rows[0]!.querySelector('.lab-routine-last')!.textContent!;
+    expect(last).toContain('Run 2 ·');
+    expect(last).toContain('skipped: over budget');
+    expect(rows[0]!.querySelector('.lab-routine-last .lab-routine-dot')!.getAttribute('data-tone')).toBe('warning');
+    // Who set it, the model and what a run costs are the history's, not three more lines on every card.
+    expect(rows[0]!.textContent).not.toContain('Set by the bot');
     const empty = await render(<RoutinesList choice={choice([]).value} />);
-    expect(empty.textContent).toContain('No routines.');
+    expect(empty.textContent).toContain('No routines yet');
+    expect(empty.textContent).toContain('A routine gives this bot work');
   });
-  it('tests, pauses, resumes and deletes a routine, and opens its history', async () => {
+  it('shows one Run test button on a card and keeps every other action in the ⋯ menu, with Delete last', async () => {
+    const hook = { hookUrl: (token: string) => `https://relay.test/${token}`, rotateHook: async () => ({ token: 'x' }) };
+    const shown = async (extra: Partial<Routine>, withHook = false) => {
+      const container = await render(<RoutinesList choice={choice([routine(extra)], withHook ? hook : {}).value} />);
+      const row = container.querySelector('li[data-routine]')!;
+      expect([...row.querySelectorAll('button')].map(item => item.getAttribute('aria-haspopup') ? 'menu' : item.textContent)).toEqual(['Run test', 'menu']);
+      return (await openMenu(row)).map(item => item.getAttribute('role') === 'separator' ? '---' : item.textContent);
+    };
+    expect(await shown({})).toEqual(['Pause', 'History', 'Edit', '---', 'Delete']);
+    // The automatic routine cannot be edited or deleted, only paused and read.
+    expect(await shown({ work: true, by: 'system', schedule: { kind: 'quiet', minutes: 5 }, runs: [] })).toEqual(['Pause', 'History']);
+    expect(await shown({ schedule: { kind: 'event' }, runs: [] }, true)).toEqual(['Pause', 'History', 'Edit', 'New address', '---', 'Delete']);
+  });
+  it('tests, pauses and resumes a routine, opens its history, and deletes only after the person confirms', async () => {
     const c = choice([routine(), routine({ id: 'r3', name: 'Held', paused: true })]);
     const container = await render(<RoutinesList choice={c.value} />);
     const [first, second] = [...container.querySelectorAll('li[data-routine]')] as [HTMLElement, HTMLElement];
-    await click(button(first, 'Test')); await click(button(first, 'Pause')); await click(button(second, 'Resume')); await click(button(first, 'Delete'));
-    expect(c.tested).toEqual(['Morning check']); expect(c.paused).toEqual([['Morning check', true], ['Held', false]]); expect(c.removed).toEqual(['Morning check']);
-    await click(button(first, 'History'));
-    expect([...first.querySelectorAll('ol li')].map(item => item.textContent)).toEqual([expect.stringContaining('Run 2'), expect.stringContaining('Run 1')]);
+    await click(button(first, 'Run test')); await choose(first, 'Pause'); await choose(second, 'Resume');
+    expect(c.tested).toEqual(['Morning check']); expect(c.paused).toEqual([['Morning check', true], ['Held', false]]);
+    await choose(first, 'Delete');
+    expect(c.removed).toEqual([]);
+    const dialog = document.querySelector('dialog')!;
+    expect(dialog.querySelector('h2')!.textContent).toBe('Delete “Morning check”?');
+    await click([...dialog.querySelectorAll('footer button')].find(item => item.textContent === 'Cancel'));
+    expect(c.removed).toEqual([]);
+    await choose(first, 'Delete');
+    await click([...document.querySelectorAll('dialog footer button')].find(item => item.textContent === 'Delete'));
+    expect(c.removed).toEqual(['Morning check']);
+    await choose(first, 'History');
+    const history = first.querySelector('[role="region"]')!;
+    expect(history.textContent).toContain('Set by the bot');
+    expect(history.textContent).toContain('About ≈ $0.042 a run');
+    expect([...history.querySelectorAll('ol li')].map(item => item.textContent)).toEqual([expect.stringContaining('Run 2'), expect.stringContaining('Run 1')]);
   });
   it('says why nothing starts when the account holds unattended work, and when an action did not go through', async () => {
     const held = await render(<RoutinesList choice={choice([routine()], { hold: 'budget' }).value} />);
     expect(held.querySelector('li[data-routine]')!.textContent).toContain('Over budget until the period ends');
     const failing = choice([routine()], { pause: async () => { throw new Error('No.'); } });
     const container = await render(<RoutinesList choice={failing.value} />);
-    await click(button(container, 'Pause'));
+    await choose(container.querySelector('li[data-routine]')!, 'Pause');
     expect(container.querySelector('[role="alert"]')!.textContent).toBe('That did not work. Try again.');
   });
   it('makes a new routine from the form: weekdays with chosen days and a time, a prompt and a model; and edits one without renaming it', async () => {
@@ -57,18 +97,19 @@ describe('a bot\'s routines in its details', () => {
     const container = await render(<RoutinesList choice={c.value} />);
     await click(button(container, 'New routine'));
     const form = container.querySelector('form')!;
-    const field = (label: string) => [...form.querySelectorAll('label')].find(item => item.textContent!.startsWith(label))!.querySelector('input, select, textarea') as HTMLInputElement;
+    expect(form.textContent).toContain('A routine runs without anyone watching');
     expect(button(form, 'Save')!.disabled).toBe(true);
-    await type(field('Name'), 'Standup'); await type(field('When') as unknown as HTMLSelectElement, 'weekdays');
-    await type(field('Time'), '09:15'); await click(button(form, 'Sat')); await click(button(form, 'Fri'));
-    await type(field('What to do'), 'Summarise yesterday.'); await type(field('Model'), 'claude-haiku-4-5'); await type(field('Runs a day'), '2');
+    await type(control(form, 'Name'), 'Standup'); await type(control(form, 'When') as unknown as HTMLSelectElement, 'weekdays');
+    await type(control(form, 'Time'), '09:15'); await click(button(form, 'Sat')); await click(button(form, 'Fri'));
+    await type(control(form, 'What to do'), 'Summarise yesterday.'); await type(control(form, 'Model'), 'claude-haiku-4-5'); await type(control(form, 'Runs a day'), '2');
     await click(button(form, 'Save'));
     expect(c.saved).toEqual([{ name: 'Standup', schedule: { kind: 'weekdays', days: [1, 2, 3, 4, 6], time: '09:15' }, prompt: 'Summarise yesterday.', model: 'claude-haiku-4-5', maxRunsPerDay: 2 }]);
     const edit = await render(<RoutinesList choice={c.value} />);
-    await click(button(edit, 'Edit'));
+    await choose(edit.querySelector('li[data-routine]')!, 'Edit');
     const editForm = edit.querySelector('form')!;
-    expect((editForm.querySelector('input[disabled]') as HTMLInputElement).value).toBe('Morning check');
-    await type([...editForm.querySelectorAll('label')].find(item => item.textContent!.startsWith('Time'))!.querySelector('input')!, '07:45');
+    expect(control(editForm, 'Name').value).toBe('Morning check');
+    expect(control(editForm, 'Name').disabled).toBe(true);
+    await type(control(editForm, 'Time'), '07:45');
     await click(button(editForm, 'Save'));
     expect(c.saved.at(-1)).toMatchObject({ name: 'Morning check', schedule: { kind: 'weekdays', days: [1, 2, 3, 4, 5], time: '07:45' } });
   });
@@ -78,11 +119,9 @@ describe('a bot\'s model and pause in the routines', () => {
   it('offers the models the provider lists in the form, keeps one the list no longer has, and saves the chosen one', async () => {
     const c = choice([routine({ model: 'retired-model' })], { models: [{ value: 'default', label: 'Default' }, { value: 'haiku', label: 'Haiku' }] });
     const container = await render(<RoutinesList choice={c.value} />);
-    await click(button(container, 'Edit'));
-    const select = container.querySelector('form select:not(:first-of-type), form label select[value], form select') as HTMLSelectElement;
-    const model = [...container.querySelectorAll('form label')].find(item => item.textContent!.startsWith('Model'))!.querySelector('select') as HTMLSelectElement;
+    await choose(container.querySelector('li[data-routine]')!, 'Edit');
+    const model = control(container.querySelector('form')!, 'Model') as unknown as HTMLSelectElement;
     expect([...model.options].map(option => option.value)).toEqual(['', 'default', 'haiku', 'retired-model']);
-    expect(select).toBeTruthy();
     await type(model, 'haiku');
     await click(button(container.querySelector('form')!, 'Save'));
     expect(c.saved.at(-1)).toMatchObject({ name: 'Morning check', model: 'haiku' });
@@ -90,7 +129,7 @@ describe('a bot\'s model and pause in the routines', () => {
   it('switches this bot\'s unattended work off and on', async () => {
     const calls: boolean[] = [];
     const container = await render(<RoutinesList choice={choice([routine()], { botPaused: false, pauseBot: async paused => { calls.push(paused); } }).value} />);
-    await click(container.querySelector('[role="switch"], input[type="checkbox"]'));
+    await click(container.querySelector('[role="switch"]'));
     expect(calls).toEqual([true]);
     expect(container.textContent).toContain('Pause this bot\'s unattended work');
   });
@@ -104,7 +143,7 @@ describe('creating every kind of routine from the form', () => {
     const make = async (name: string, kind: string, fill: (form: HTMLFormElement, field: (label: string) => HTMLInputElement) => Promise<void>) => {
       await click(button(container, 'New routine'));
       const form = container.querySelector('form')!;
-      const field = (label: string) => [...form.querySelectorAll('label')].find(item => item.textContent!.startsWith(label))!.querySelector('input, select, textarea') as HTMLInputElement;
+      const field = (label: string) => control(form, label);
       await type(field('Name'), name); await type(field('When') as unknown as HTMLSelectElement, kind);
       await fill(form, field);
       await click(button(form, 'Save'));
@@ -126,12 +165,11 @@ describe('creating every kind of routine from the form', () => {
     const container = await render(<RoutinesList choice={c.value} />);
     await click(button(container, 'New routine'));
     const form = container.querySelector('form')!;
-    const when = [...form.querySelectorAll('label')].find(item => item.textContent!.startsWith('When'))!.querySelector('select') as HTMLSelectElement;
-    await type(when, 'event');
-    expect(form.querySelector('[role="note"]')!.textContent).toContain('full permissions');
-    expect(form.querySelector('[role="note"]')!.textContent).toContain('read-only');
-    await type([...form.querySelectorAll('label')].find(item => item.textContent!.startsWith('Name'))!.querySelector('input')!, 'Deploy failed');
-    await click([...form.querySelectorAll('label')].find(item => item.textContent!.includes('change files'))!.querySelector('input'));
+    await type(control(form, 'When') as unknown as HTMLSelectElement, 'event');
+    expect(form.querySelector('[role="status"]')!.textContent).toContain('full permissions');
+    expect(form.querySelector('[role="status"]')!.textContent).toContain('read-only');
+    await type(control(form, 'Name'), 'Deploy failed');
+    await click([...form.querySelectorAll('[role="switch"]')].find(item => item.textContent!.includes('change files')));
     await click(button(form, 'Save'));
     expect(c.saved).toEqual([{ name: 'Deploy failed', schedule: { kind: 'event' }, workspace: 'same' }]);
   });
@@ -144,11 +182,14 @@ describe('creating every kind of routine from the form', () => {
     expect(container.textContent).toContain('Anyone with its address can start this');
     expect(container.textContent).toContain('2 events waiting');
     expect(container.querySelector('.lab-routine-address')).toBeNull();
-    await click(button(container, 'New address'));
-    expect(container.querySelector('.lab-routine-address code')!.textContent).toBe('https://relay.test/hooks/ns/abc.def');
-    await click(button(container.querySelector('.lab-routine-address')!, 'Copy address'));
+    await choose(container.querySelector('li[data-routine]')!, 'New address');
+    const address = container.querySelector('.lab-routine-address')!;
+    expect(address.querySelector('input')!.value).toBe('https://relay.test/hooks/ns/abc.def');
+    expect(address.querySelector('input')!.readOnly).toBe(true);
+    expect(address.getAttribute('aria-label')).toBe('Webhook address');
+    await click(button(address, 'Copy'));
     expect(written).toEqual(['https://relay.test/hooks/ns/abc.def']);
-    expect(container.querySelector('.lab-routine-address')!.textContent).toContain('Copied');
+    expect(address.textContent).toContain('Copied');
   });
 });
 

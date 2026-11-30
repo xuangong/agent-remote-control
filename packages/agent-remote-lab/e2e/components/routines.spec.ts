@@ -8,31 +8,50 @@ const actions = (page: Page) => page.evaluate(() => (window as unknown as { rout
 const fitsWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
   && [...document.querySelectorAll('.lab-routines-list li, .lab-unattended form')].every(row => row.getBoundingClientRect().right <= innerWidth + 1));
 
-test('reads each routine as schedule, next run, who set it and its last run, and acts on it', async ({ page }, testInfo) => {
+test('reads each routine as a card (name, status, schedule and next run, last run), and acts on it from one button and a menu', async ({ page }, testInfo) => {
   await page.goto('/e2e/fixtures/routines.html');
   const routines = page.getByRole('main', { name: 'Routines' });
   const row = (name: string) => routines.locator(`li[data-routine="${name}"]`);
+  const menu = async (name: string, item: string) => { await row(name).getByRole('button', { name: /^More actions/ }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
   await expect(row('Morning check')).toContainText('Weekdays at 08:30');
   await expect(row('Morning check')).toContainText('Over budget until the period ends');
-  await expect(row('Morning check')).toContainText('Set by the bot');
-  await expect(row('Morning check')).toContainText('Model claude-haiku-4-5');
+  await expect(row('Morning check').locator('.orchard-badge')).toHaveText('Active');
   await expect(row('Morning check')).toContainText('2 missed runs included');
-  await expect(row('Weekly summary')).toContainText('Paused');
+  await expect(row('Weekly summary').locator('.orchard-badge')).toHaveText('Paused');
   await expect(row('Deploy failed')).toContainText('2 events waiting');
   await expect(row('Deploy failed')).toContainText('Anyone with its address can start this');
-  await expect(row('work')).toContainText('Automatic, while it has open work');
-  await expect(row('work').getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
   await expect(routines.locator('li[data-routine^="Look at the failing build"]')).toContainText('skipped: over budget');
+  // One visible action and the menu; the automatic routine offers neither Edit nor Delete.
+  await expect(row('Morning check').getByRole('button')).toHaveText(['Run test', '']);
+  await row('work').getByRole('button', { name: /^More actions/ }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Pause', 'History']);
+  await page.keyboard.press('Escape');
   expect(await fitsWidth(page)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('routines.png'), fullPage: true });
 
   await routines.getByRole('switch', { name: "Pause this bot's unattended work" }).click();
-  await row('Morning check').getByRole('button', { name: 'Test', exact: true }).click();
-  await row('Morning check').getByRole('button', { name: 'History', exact: true }).click();
+  await row('Morning check').getByRole('button', { name: 'Run test', exact: true }).click();
+  await menu('Morning check', 'History');
+  await expect(row('Morning check').getByRole('region', { name: 'History' })).toContainText('Set by the bot');
   await expect(row('Morning check').locator('ol li')).toHaveCount(3);
-  await row('Weekly summary').getByRole('button', { name: 'Resume', exact: true }).focus();
+  await row('Weekly summary').getByRole('button', { name: /^More actions/ }).focus();
   await page.keyboard.press('Enter');
-  await row('Quarter check').getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Resume', exact: true }).click();
+  await expect(row('Weekly summary').locator('.orchard-badge')).toHaveText('Active');
+  // Delete is last in the menu and asks first. The keyboard picks it: a pointer scroll would close a menu opened at the foot of the page.
+  const deleteFrom = async () => {
+    await row('Quarter check').scrollIntoViewIfNeeded();
+    await row('Quarter check').getByRole('button', { name: /^More actions/ }).click();
+    await expect(page.getByRole('menuitem').last()).toHaveText('Delete');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+  };
+  await deleteFrom();
+  await expect(page.getByRole('heading', { name: 'Delete “Quarter check”?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(row('Quarter check')).toHaveCount(1);
+  await deleteFrom();
+  await page.locator('dialog footer').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(row('Quarter check')).toHaveCount(0);
   expect(await actions(page)).toEqual([{ pauseBot: true }, { test: 'Morning check' }, { pause: ['Weekly summary', false] }, { remove: 'Quarter check' }]);
   expect(await fitsWidth(page)).toBe(true);
@@ -41,7 +60,7 @@ test('reads each routine as schedule, next run, who set it and its last run, and
 test('makes a routine from the form with native fields, from the keyboard, and says when there are none', async ({ page }) => {
   await page.goto('/e2e/fixtures/routines.html?empty');
   const routines = page.getByRole('main', { name: 'Routines' });
-  await expect(routines.getByText('No routines.')).toBeVisible();
+  await expect(routines.getByText('No routines yet')).toBeVisible();
   await routines.getByRole('button', { name: 'New routine', exact: true }).click();
   const form = routines.getByRole('form', { name: 'New routine' });
   await form.getByLabel('Name').fill('Standup');
@@ -64,18 +83,19 @@ test('makes a webhook routine with a warning, shows its address once with Copy, 
   await expect(form.getByLabel('When').locator('option')).toHaveText(['Every few minutes', 'Every day', 'On days', 'Once', 'After quiet', 'When a webhook is called']);
   await form.getByLabel('Name').fill('Deploy failed');
   await form.getByLabel('When').selectOption('event');
-  await expect(form.getByRole('note')).toContainText('full permissions');
+  await expect(form.getByRole('status')).toContainText('full permissions');
   expect(await fitsWidth(page)).toBe(true);
   await form.getByLabel('What to do').fill('Triage it.');
   await form.getByRole('button', { name: 'Save', exact: true }).click();
   const row = routines.locator('li[data-routine="Deploy failed"]');
   await expect(row).toContainText('When its webhook is called');
   await expect(row).toContainText('read-only');
-  await expect(row.getByRole('group', { name: 'Webhook address' })).toContainText('https://relay.example/hooks/ns/abc123abc123.' + 'y'.repeat(43));
+  await expect(row.getByRole('group', { name: 'Webhook address' }).getByRole('textbox')).toHaveValue('https://relay.example/hooks/ns/abc123abc123.' + 'y'.repeat(43));
   expect(await fitsWidth(page)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('webhook.png'), fullPage: true });
-  await row.getByRole('button', { name: 'New address', exact: true }).click();
-  await expect(row.getByRole('group', { name: 'Webhook address' })).toContainText('x'.repeat(43));
+  await row.getByRole('button', { name: /^More actions/ }).click();
+  await page.getByRole('menuitem', { name: 'New address', exact: true }).click();
+  await expect(row.getByRole('group', { name: 'Webhook address' }).getByRole('textbox')).toHaveValue(new RegExp('x'.repeat(43)));
   expect((await actions(page)).length).toBe(2);
 });
 

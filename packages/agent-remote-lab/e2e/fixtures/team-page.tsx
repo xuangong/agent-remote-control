@@ -16,7 +16,11 @@ const table = (rows: string[]) => ['| Task | Owner | Status |', '|---|---|---|',
 const first = ['| Cut the release branch | Chief | done |', '| Run the regression on Windows, macOS and Linux with the long suite | Windows Worker 1 | working |'];
 const base = Date.now() - 120_000;
 const page = (contents: string, version: number, updatedAt: number, bot = 'Release tracker'): PageView => ({ pageId: 'pg_0a1b2c3d4e5f', botId: ids.tracker, bot, title: 'Release 2.0 tracker', contents, version, updatedAt, team: true });
-let current = page(table(first), 1, base);
+// `?wide` is the table a real team page holds: four columns with machine and repository names that must not break inside a token.
+const wide = new URLSearchParams(location.search).has('wide');
+const wideBody = ['# Release 2.0 tracker', '', 'Where the release stands on each machine.', '', '| Task | Owner | Machine | Status |', '|---|---|---|---|',
+  '| Cut the release branch | Chief | Studio Mac / shop-web | done |', '| Run the regression suite | Windows Worker 1 | Build box / shop-web | working |', '| Write the announcement | Release tracker | Studio Mac / docs | open |'].join('\n');
+let current = page(wide ? wideBody : table(first), 1, base);
 const notes: PageView = { pageId: 'pg_111111111111', botId: ids.chief, bot: 'Chief of staff', title: 'Meeting notes', contents: 'Agreed to ship on Friday.', version: 1, updatedAt: base - 3_600_000 };
 const marks: boolean[] = (window as unknown as { primaryMarks: boolean[] }).primaryMarks = [];
 const listeners = new Set<() => void>();

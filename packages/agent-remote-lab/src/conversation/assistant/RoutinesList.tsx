@@ -2,7 +2,9 @@ import { useContext, useState, type FormEvent } from 'react';
 import { ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { costWords, nextRunWords, runWords, scheduleWords, weekdayName } from '@orchardworks/agent-client';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
-import { Toggle } from '@orchardworks/agent-client-web/primitives';
+import { Badge, Button, CopyField, EmptyState, Field, NumberInput, Notice, Select, TextArea, TextInput, Toggle } from '@orchardworks/agent-client-web/primitives';
+import { Icon } from '../../ui/Icon.js';
+import { OverflowMenu, type OverflowAction } from '../../ui/OverflowMenu.js';
 
 /** What the person saves of a routine: the fields `routine_set` takes. */
 export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?: string; model?: string; maxRunsPerDay?: number; untilMinutes?: number; workspace?: 'same' }
@@ -62,50 +64,61 @@ export function specOf(draft: Draft, zone: string): RoutineSpec | undefined {
   return { name, schedule, ...(prompt ? { prompt } : {}), ...(model ? { model } : {}), ...(maxRuns >= 1 ? { maxRunsPerDay: maxRuns } : {}), ...(draft.kind === 'event' && draft.writable ? { workspace: 'same' as const } : {}) };
 }
 
+/** The dot before a run's line: how that run ended. */
+const runTone = (run: Routine['runs'][number]) => run.state === 'failed' ? 'danger' : run.state === 'skipped' ? 'warning' : run.state === 'done' ? 'success' : 'neutral';
+
 export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
   const t = useTranslate(), locale = useContext(LocaleContext);
   const [editing, setEditing] = useState<{ name?: string } | undefined>(), [open, setOpen] = useState<string>(), [failed, setFailed] = useState<string>(), [busy, setBusy] = useState(false);
   /** The addresses shown once, by routine: after a webhook routine is made, or its secret replaced. */
-  const [addresses, setAddresses] = useState<Record<string, string>>({}), [copied, setCopied] = useState<string>();
+  const [addresses, setAddresses] = useState<Record<string, string>>({});
   const remember = (name: string, made: { token: string } | undefined) => { const url = made && choice.hookUrl?.(made.token); if (url) setAddresses(current => ({ ...current, [name]: url })); };
   const run = async (action: () => Promise<void>, message = 'routines.failed' as const) => {
     if (busy) return;
     setBusy(true); setFailed(undefined);
     try { await action(); } catch { setFailed(t(message)); } finally { setBusy(false); }
   };
+  const form = (routine?: Routine) => <RoutineForm {...(routine ? { routine } : {})} zone={choice.zone} models={choice.models} hooks={!!choice.hookUrl} busy={busy} cancel={() => setEditing(undefined)}
+    save={spec => run(async () => { remember(spec.name, await choice.save(spec)); setEditing(undefined); })} />;
+  const actionsOf = (routine: Routine): OverflowAction[] => [
+    { label: t(routine.paused ? 'routines.resume' : 'routines.pause'), disabled: busy, onSelect: () => void run(() => choice.pause(routine.name, !routine.paused)) },
+    { label: t('routines.history'), onSelect: () => setOpen(open === routine.name ? undefined : routine.name) },
+    ...(routine.work ? [] : [{ label: t('routines.edit'), onSelect: () => setEditing({ name: routine.name }) }]),
+    ...(routine.schedule.kind === 'event' && choice.rotateHook ? [{ label: t('routines.hook.rotate'), disabled: busy, onSelect: () => void run(async () => remember(routine.name, await choice.rotateHook!(routine.name))) }] : []),
+    ...(routine.work ? [] : [{ label: t('routines.delete'), destructive: true, disabled: busy, confirm: { title: t('routines.delete.title', { name: routine.name }), message: t('routines.delete.message'), actionLabel: t('routines.delete') },
+      onSelect: () => void run(() => choice.remove(routine.name)) }]),
+  ];
   const now = Date.now();
   return <div className="lab-assistant-process lab-routines">
-    {choice.pauseBot ? <div className="lab-assistant-row"><span>{t('routines.botPause')}<small className="lab-assistant-hint">{t('routines.botPause.hint')}</small></span>
-      <Toggle label={t('routines.botPause')} checked={!!choice.botPaused} onChange={paused => void run(() => choice.pauseBot!(paused))} /></div> : null}
-    {choice.routines.length ? <ul className="lab-assistant-memory lab-routines-list">{choice.routines.map(routine => {
+    {choice.pauseBot ? <div className="lab-routines-pause"><Toggle label={t('routines.botPause')} checked={!!choice.botPaused} onChange={paused => void run(() => choice.pauseBot!(paused))} />
+      <small>{t('routines.botPause.hint')}</small></div> : null}
+    {choice.routines.length ? <ul className="lab-routines-list">{choice.routines.map(routine => {
       const last = routine.runs.at(-1), average = routine.runs.filter(item => item.usd !== undefined).slice(-5), cost = average.length ? average.reduce((sum, item) => sum + item.usd!, 0) / average.length : undefined;
+      const address = addresses[routine.name];
       return <li key={routine.id} data-routine={routine.name} data-paused={routine.paused ? '' : undefined}>
-        {editing?.name === routine.name ? <RoutineForm routine={routine} zone={choice.zone} models={choice.models} hooks={!!choice.hookUrl} busy={busy} cancel={() => setEditing(undefined)} save={spec => run(async () => { remember(spec.name, await choice.save(spec)); setEditing(undefined); })} /> : <>
-          <span className="lab-assistant-session-title">{routine.name}</span>
-          <small>{scheduleWords(routine.schedule, choice.zone, locale, t)} · {nextRunWords(routine, now, choice.zone, locale, t, choice.hold)}</small>
-          <small>{[t(`routines.by.${routine.by}` as const), ...(routine.model ? [t('routines.model.is', { model: routine.model })] : []), ...(cost !== undefined ? [t('routines.cost.each', { cost: costWords(cost, locale) })] : [])].join(' · ')}</small>
-          {last ? <small>{runWords(last, choice.zone, locale, t)}</small> : null}
-          <span className="lab-assistant-task-actions">
-            <button type="button" className="lab-assistant-action" disabled={busy} onClick={() => void run(() => choice.test(routine.name), 'routines.test.failed' as never)}>{t('routines.test')}</button>
-            <button type="button" className="lab-assistant-action" disabled={busy} aria-pressed={!!routine.paused} onClick={() => void run(() => choice.pause(routine.name, !routine.paused))}>{t(routine.paused ? 'routines.resume' : 'routines.pause')}</button>
-            <button type="button" className="lab-assistant-action" aria-expanded={open === routine.name} onClick={() => setOpen(open === routine.name ? undefined : routine.name)}>{t('routines.history')}</button>
-            {routine.schedule.kind === 'event' && choice.rotateHook ? <button type="button" className="lab-assistant-action" disabled={busy} onClick={() => void run(async () => remember(routine.name, await choice.rotateHook!(routine.name)))}>{t('routines.hook.rotate')}</button> : null}
-            {routine.work ? null : <button type="button" className="lab-assistant-action" onClick={() => setEditing({ name: routine.name })}>{t('routines.edit')}</button>}
-            {routine.work ? null : <button type="button" className="lab-assistant-action" disabled={busy} onClick={() => void run(() => choice.remove(routine.name))}>{t('routines.delete')}</button>}
-          </span>
-          {routine.schedule.kind === 'event' ? <small className="lab-routine-warning">{t('routines.hook.warning', { where: t(routine.workspace === 'same' ? 'routines.hook.writes' : 'routines.hook.readonly') })}{routine.events?.length ? ` · ${t('routines.hook.waiting', { count: routine.events.length })}` : ''}</small> : null}
-          {addresses[routine.name] ? <div className="lab-routine-address" role="group" aria-label={t('routines.hook.url')}><code>{addresses[routine.name]}</code>
-            <button type="button" className="lab-assistant-action" onClick={() => { void navigator.clipboard?.writeText(addresses[routine.name]!).then(() => setCopied(routine.name), () => undefined); }}>{copied === routine.name ? t('routines.hook.copied') : t('routines.hook.copy')}</button>
-            <small>{t('routines.hook.once')}</small></div> : null}
-          {open === routine.name ? (routine.runs.length ? <ol className="lab-routines-history" aria-label={t('routines.history')}>{[...routine.runs].reverse().map(item => <li key={item.n}>{runWords(item, choice.zone, locale, t)}{item.flags?.length ? <small> · {item.flags.join(', ')}</small> : null}</li>)}</ol>
-            : <p className="lab-assistant-empty">{t('routines.historyEmpty')}</p>) : null}
+        {editing?.name === routine.name ? form(routine) : <>
+          <div className="lab-routine-head"><strong className="lab-routine-name" title={routine.name}>{routine.name}</strong>
+            <Badge tone={routine.paused ? 'neutral' : 'success'} label={t(routine.paused ? 'routines.next.paused' : 'routines.status.active')} /></div>
+          <p className="lab-routine-when">{routine.paused ? scheduleWords(routine.schedule, choice.zone, locale, t) : `${scheduleWords(routine.schedule, choice.zone, locale, t)} · ${nextRunWords(routine, now, choice.zone, locale, t, choice.hold)}`}</p>
+          {last ? <p className="lab-routine-last"><span className="lab-routine-dot" data-tone={runTone(last)} aria-hidden="true" />{runWords(last, choice.zone, locale, t)}</p> : null}
+          {routine.schedule.kind === 'event' ? <p className="lab-routine-warning">{t('routines.hook.warning', { where: t(routine.workspace === 'same' ? 'routines.hook.writes' : 'routines.hook.readonly') })}{routine.events?.length ? ` · ${t('routines.hook.waiting', { count: routine.events.length })}` : ''}</p> : null}
+          {address ? <div className="lab-routine-address" role="group" aria-label={t('routines.hook.url')}>
+            <Field label={t('routines.hook.url')} hint={t('routines.hook.once')}><CopyField value={address} copyLabel={t('routines.hook.copy')} copiedLabel={t('routines.hook.copied')} /></Field></div> : null}
+          <div className="lab-routine-foot">
+            <Button size="small" disabled={busy} onClick={() => void run(() => choice.test(routine.name), 'routines.test.failed' as never)}>{t('routines.test')}</Button>
+            <OverflowMenu label={t('routines.more', { name: routine.name })} cancelLabel={t('common.cancel')} actions={actionsOf(routine)} />
+          </div>
+          {open === routine.name ? <div className="lab-routine-history" role="region" aria-label={t('routines.history')}>
+            <p>{[t(`routines.by.${routine.by}` as const), ...(routine.model ? [t('routines.model.is', { model: routine.model })] : []), ...(cost !== undefined ? [t('routines.cost.each', { cost: costWords(cost, locale) })] : [])].join(' · ')}</p>
+            {routine.runs.length ? <ol aria-label={t('routines.history')}>{[...routine.runs].reverse().map(item => <li key={item.n}><span className="lab-routine-dot" data-tone={runTone(item)} aria-hidden="true" />
+              <span>{runWords(item, choice.zone, locale, t)}{item.flags?.length ? <small> · {item.flags.join(', ')}</small> : null}</span></li>)}</ol>
+              : <p>{t('routines.historyEmpty')}</p>}</div> : null}
         </>}
       </li>;
-    })}</ul> : editing ? null : <p className="lab-assistant-empty">{t('routines.empty')}</p>}
-    {editing && editing.name === undefined ? <RoutineForm zone={choice.zone} models={choice.models} hooks={!!choice.hookUrl} busy={busy} cancel={() => setEditing(undefined)} save={spec => run(async () => { remember(spec.name, await choice.save(spec)); setEditing(undefined); })} /> :
-      editing ? null : <button type="button" className="lab-assistant-action" onClick={() => setEditing({})}>{t('routines.new')}</button>}
-    {failed ? <p role="alert">{failed}</p> : null}
-    <p className="lab-assistant-hint">{t('routines.hint')}</p>
+    })}</ul> : editing ? null : <EmptyState title={t('routines.empty.title')} description={t('routines.empty')} />}
+    {editing && editing.name === undefined ? form() :
+      editing ? null : <Button className="lab-routines-new" onClick={() => setEditing({})}><Icon name="plus" size={16} />{t('routines.new')}</Button>}
+    {failed ? <Notice tone="danger">{failed}</Notice> : null}
   </div>;
 }
 
@@ -116,26 +129,27 @@ function RoutineForm({ routine, zone, models, hooks, busy, save, cancel }: { rou
   const spec = specOf(draft, zone);
   const submit = (event: FormEvent) => { event.preventDefault(); if (spec) save({ ...spec, ...(routine?.endsAt !== undefined ? { untilMinutes: Math.max(1, Math.round((routine.endsAt - Date.now()) / 60_000)) } : {}) }); };
   return <form className="lab-routine-form" onSubmit={submit} aria-label={t(routine ? 'routines.edit' : 'routines.new')}>
-    <label>{t('routines.name')}<input value={draft.name} maxLength={60} disabled={!!routine} onChange={event => set('name', event.target.value)} /></label>
-    <label>{t('routines.when')}<select value={draft.kind} onChange={event => set('kind', event.target.value as Kind)}>{KINDS.filter(kind => kind !== 'event' || hooks || routine?.schedule.kind === 'event').map(kind => <option key={kind} value={kind}>{t(`routines.kind.${kind}` as const)}</option>)}</select></label>
-    {draft.kind === 'every' || draft.kind === 'quiet' ? <label>{t('routines.minutes')}<input type="number" inputMode="numeric" min={draft.kind === 'every' ? ROUTINE_MIN_EVERY_MINUTES : 1} value={draft.minutes} onChange={event => set('minutes', event.target.value)} /></label> : null}
-    {draft.kind === 'daily' || draft.kind === 'weekdays' ? <label>{t('routines.time')}<input type="time" value={draft.time} onChange={event => set('time', event.target.value)} /></label> : null}
-    {draft.kind === 'weekdays' ? <fieldset className="lab-routine-days"><legend>{t('routines.days')}</legend>{DAYS.map(day => <button key={day} type="button" className="lab-assistant-action" aria-pressed={draft.days.includes(day)}
-      onClick={() => set('days', draft.days.includes(day) ? draft.days.filter(item => item !== day) : [...draft.days, day])}>{weekdayName(day, locale)}</button>)}</fieldset> : null}
-    {draft.kind === 'once' ? <label>{t('routines.at')}<input type="datetime-local" value={draft.at} onChange={event => set('at', event.target.value)} /></label> : null}
+    {routine ? null : <p className="lab-routine-intro">{t('routines.hint')}</p>}
+    <Field label={t('routines.name')}><TextInput value={draft.name} maxLength={60} disabled={!!routine} onChange={event => set('name', event.target.value)} /></Field>
+    <Field label={t('routines.when')}><Select value={draft.kind} onChange={event => set('kind', event.target.value as Kind)}>{KINDS.filter(kind => kind !== 'event' || hooks || routine?.schedule.kind === 'event').map(kind => <option key={kind} value={kind}>{t(`routines.kind.${kind}` as const)}</option>)}</Select></Field>
+    {draft.kind === 'every' || draft.kind === 'quiet' ? <Field label={t('routines.minutes')}><NumberInput integer value={draft.minutes} onChange={event => set('minutes', event.target.value)} /></Field> : null}
+    {draft.kind === 'daily' || draft.kind === 'weekdays' ? <Field label={t('routines.time')}><TextInput type="time" value={draft.time} onChange={event => set('time', event.target.value)} /></Field> : null}
+    {draft.kind === 'weekdays' ? <fieldset className="lab-routine-days"><legend>{t('routines.days')}</legend>{DAYS.map(day => <Button key={day} size="small" aria-pressed={draft.days.includes(day)}
+      onClick={() => set('days', draft.days.includes(day) ? draft.days.filter(item => item !== day) : [...draft.days, day])}>{weekdayName(day, locale)}</Button>)}</fieldset> : null}
+    {draft.kind === 'once' ? <Field label={t('routines.at')}><TextInput type="datetime-local" value={draft.at} onChange={event => set('at', event.target.value)} /></Field> : null}
     {draft.kind === 'event' ? <>
-      <p className="lab-routine-warning" role="note">{t('routines.hook.formWarning')}</p>
-      <label className="lab-routine-check"><input type="checkbox" checked={draft.writable} onChange={event => set('writable', event.target.checked)} />{t('routines.hook.writable')}</label>
+      <Notice tone="warning">{t('routines.hook.formWarning')}</Notice>
+      <div className="lab-routine-switch"><Toggle label={t('routines.hook.writable')} checked={draft.writable} onChange={writable => set('writable', writable)} /></div>
     </> : null}
-    <label>{t('routines.prompt')}<textarea rows={3} maxLength={ROUTINE_PROMPT_LIMIT} value={draft.prompt} onChange={event => set('prompt', event.target.value)} /></label>
-    <label>{t('routines.model')}{models?.length
-      ? <select value={draft.model} onChange={event => set('model', event.target.value)}><option value="">{t('routines.model.own')}</option>
-        {[...models, ...(draft.model && !models.some(item => item.value === draft.model) ? [{ value: draft.model, label: draft.model }] : [])].map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
-      : <input value={draft.model} maxLength={256} onChange={event => set('model', event.target.value)} />}</label>
-    <label>{t('routines.maxRuns')}<input type="number" inputMode="numeric" min={1} max={200} value={draft.maxRuns} onChange={event => set('maxRuns', event.target.value)} /></label>
-    <span className="lab-assistant-task-actions">
-      <button type="submit" className="lab-assistant-action" disabled={busy || !spec}>{t('routines.save')}</button>
-      <button type="button" className="lab-assistant-action" onClick={cancel}>{t('routines.cancel')}</button>
-    </span>
+    <Field label={t('routines.prompt')}><TextArea rows={3} maxRows={8} maxLength={ROUTINE_PROMPT_LIMIT} value={draft.prompt} onChange={event => set('prompt', event.target.value)} /></Field>
+    <Field label={t('routines.model')}>{models?.length
+      ? <Select value={draft.model} onChange={event => set('model', event.target.value)}><option value="">{t('routines.model.own')}</option>
+        {[...models, ...(draft.model && !models.some(item => item.value === draft.model) ? [{ value: draft.model, label: draft.model }] : [])].map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</Select>
+      : <TextInput value={draft.model} maxLength={256} onChange={event => set('model', event.target.value)} />}</Field>
+    <Field label={t('routines.maxRuns')}><NumberInput integer value={draft.maxRuns} onChange={event => set('maxRuns', event.target.value)} /></Field>
+    <div className="lab-routine-actions">
+      <Button variant="plain" onClick={cancel}>{t('routines.cancel')}</Button>
+      <Button type="submit" variant="primary" disabled={busy || !spec}>{t('routines.save')}</Button>
+    </div>
   </form>;
 }

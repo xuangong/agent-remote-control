@@ -19,3 +19,5 @@ export * from './opencode-directory.js';
 
 export * from './provider-discovery.js';
 export * from './relay-diagnostics.js';
+export { tellRelayUninstalled } from './cli-uninstall.js';
+export * from './uninstall.js';

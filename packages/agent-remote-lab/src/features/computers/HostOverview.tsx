@@ -1,10 +1,11 @@
 import { errorWords } from '@orchardworks/agent-client';
 import './host-overview.css';
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HostStatus } from '@orchardworks/agent-remote-protocol';
 import { Button } from '../../ui/Button.js';
-import { EmptyState } from '@orchardworks/agent-client-web/primitives';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { Badge, EmptyState, Notice } from '@orchardworks/agent-client-web/primitives';
+import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
+import { hostCondition, uninstalledDate } from '@orchardworks/agent-client';
 import { ListRow } from '../../ui/ListRow.js';
 import { SettingsBody, SettingsLayout, SettingsSection } from '../../ui/SettingsRow.js';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
@@ -122,6 +123,19 @@ function HostCard({ host, reading, fleet, onOpenHost }: { host: RemoteHost; read
   const figures = useReservedHeight(host.id, 0);
   const subtitle = [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch,
     host.controller ? t('settings.computer.version', { version: host.controller.version }) : undefined].filter(Boolean).join(' · ');
+  const locale = useContext(LocaleContext);
+  const condition = hostCondition(host);
+  // The Controller is gone, so its version is not said; the system it ran on is.
+  const system = [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch].filter(Boolean).join(' · ');
+  if (condition.state === 'uninstalled') {
+    const date = condition.uninstalledAt === undefined ? undefined : uninstalledDate(condition.uninstalledAt, locale);
+    return <article className="lab-host-card" data-host-id={host.id} data-uninstalled="true">
+      <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={host.name} {...(system ? { subtitle: system } : {})}
+        chevron onClick={() => onOpenHost(host.id)} />
+      <Notice tone="warning" className="lab-host-uninstalled-note" title={<Badge tone="neutral" label={t('settings.computer.uninstalled')} />} action={shared ? undefined : <Button size="small" onClick={() => onOpenHost(host.id)}>{t('settings.computer.uninstalledManage')}</Button>}>
+        {date ? t('settings.computer.uninstalledNote', { date }) : t('settings.computer.uninstalledNoteUndated')}</Notice>
+    </article>;
+  }
   return <article className="lab-host-card" data-host-id={host.id} data-online={host.online || undefined}>
     <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={host.name} {...(subtitle ? { subtitle } : {})} chevron onClick={() => onOpenHost(host.id)} />
     {figuresExpected || host.online && status ? <div ref={status ? figures.ref : undefined} className="lab-host-figures" style={{ minHeight: figures.minHeight }}>

@@ -14,7 +14,7 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1'
 /** A bot's first message arrives with its standing instructions, so two inputs wait for it. */
 function fixture() {
   let state: SavedTeam[] = [], now = 1_000_000;
-  const offline = new Map<string, number>();
+  const offline = new Map<string, number>(), uninstalled = new Map<string, number>();
   const groups = [group()];
   const broker = new TeamBroker({
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
@@ -22,7 +22,7 @@ function fixture() {
     change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
     createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo' }),
     tasks: { capable: () => true, assertHost: () => {} },
-    assistants: { groups: () => groups, capable: () => true, host: hostId => offline.has(hostId) ? { online: false, offlineSince: offline.get(hostId)! } : { online: true } },
+    assistants: { groups: () => groups, capable: () => true, host: hostId => uninstalled.has(hostId) ? { online: false, uninstalledAt: uninstalled.get(hostId)! } : offline.has(hostId) ? { online: false, offlineSince: offline.get(hostId)! } : { online: true } },
   });
   const as = (nativeSessionId: string) => ({ providerId: 'claude', nativeSessionId });
   const call = (who: string, action: Record<string, unknown>) => broker.hostCall('mac', { ...action, owner: as(who) } as never) as Promise<any>;
@@ -32,7 +32,7 @@ function fixture() {
     return broker.hostCall('mac', { action: 'presence', teamId: team.id, memberId: team.members[0]!.id, activity, ...(interaction ? { interaction } : {}) } as never); };
   let sent = 0;
   const say = (to: string) => call('chief', { action: 'bot_message', operationId: `op-${++sent}`, to, text: 'Hello.' });
-  return { broker, call, peer, inbox, presence, say, advance: (ms: number) => { now += ms; }, goOffline: (host: string) => { offline.set(host, now); }, state: () => state };
+  return { broker, call, peer, inbox, presence, say, advance: (ms: number) => { now += ms; }, goOffline: (host: string) => { offline.set(host, now); }, uninstall: (host: string) => { uninstalled.set(host, now); }, state: () => state };
 }
 
 describe('peer status in list_bots', () => {
@@ -70,6 +70,12 @@ describe('peer status in list_bots', () => {
     const f = fixture();
     await f.say('Scribe'); f.goOffline('lab'); f.advance(3 * 3_600_000);
     expect(await f.peer(ids.scribe)).toMatchObject({ status: 'offline', for: '3 h', queued_input: 2 });
+  });
+
+  it('reports a bot on an uninstalled Host as uninstalled, not offline, so no bot waits on it', async () => {
+    const f = fixture();
+    await f.say('Scribe'); f.goOffline('lab'); f.advance(3_600_000); f.uninstall('lab'); f.advance(2 * 3_600_000);
+    expect(await f.peer(ids.scribe)).toMatchObject({ status: 'uninstalled', for: '2 h', queued_input: 2 });
   });
 
   it('shows input that was not picked up within the bound as not responding', async () => {

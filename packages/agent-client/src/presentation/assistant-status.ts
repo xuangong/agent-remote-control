@@ -1,7 +1,7 @@
 /**
  * What an assistant is doing, in one sentence (I3 plan, section 4.3). One pure rule over the facts a list row, the top bar and
  * the details panel already hold; the first matching state wins:
- * needs you, host offline, failed, ended, resting, working, waiting to send, idle, unknown.
+ * needs you, host uninstalled, host offline, failed, ended, resting, working, waiting to send, idle, unknown.
  *
  * - Never speaks of connections: an unknown or offline activity alone is `unknown` or `host_offline`, never "working".
  * - Control notices (terminal in control, other controller, read only, agent unavailable) are the composer's words and do not
@@ -10,11 +10,12 @@
 import type { AgentStatus } from '@orchardworks/agent-remote-protocol';
 import type { SessionNotice } from '../client/session-presentation.js';
 import { translator, type Translate } from './messages.js';
+import { hostCondition } from './host-condition.js';
 
 export interface AssistantFacts {
   /** The session's activity; a superset of the shared session states. */
   readonly activity: AgentStatus | 'unknown' | 'offline';
-  readonly host?: { readonly online: boolean; readonly name?: string };
+  readonly host?: { readonly online: boolean; readonly name?: string; readonly uninstalled?: true; readonly uninstalledAt?: number };
   readonly asleep: boolean;
   /** An outbox entry waits for the session. */
   readonly waitingToSend: boolean;
@@ -23,14 +24,14 @@ export interface AssistantFacts {
   readonly replyPreview?: string;
 }
 
-export type AssistantState = 'needs_you' | 'working' | 'waiting_to_send' | 'failed' | 'ended' | 'host_offline' | 'resting' | 'idle' | 'unknown';
+export type AssistantState = 'needs_you' | 'working' | 'waiting_to_send' | 'failed' | 'ended' | 'host_uninstalled' | 'host_offline' | 'resting' | 'idle' | 'unknown';
 /** The avatar's moods; the same words the web client's avatar takes. */
 export type AssistantMood = 'idle' | 'working' | 'needs_you' | 'resting';
 export interface AssistantStatus { readonly state: AssistantState; readonly sentence: string; readonly mood: AssistantMood }
 
 const MOODS: Readonly<Record<AssistantState, AssistantMood>> = {
   needs_you: 'needs_you', working: 'working', resting: 'resting',
-  waiting_to_send: 'idle', failed: 'idle', ended: 'idle', host_offline: 'idle', idle: 'idle', unknown: 'idle',
+  waiting_to_send: 'idle', failed: 'idle', ended: 'idle', host_uninstalled: 'idle', host_offline: 'idle', idle: 'idle', unknown: 'idle',
 };
 
 const preview = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
@@ -38,6 +39,7 @@ const preview = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').
 function stateOf(facts: AssistantFacts): AssistantState {
   const { activity, notice } = facts;
   if (activity === 'waiting') return 'needs_you';
+  if (notice?.kind === 'host_uninstalled' || facts.host && hostCondition(facts.host).state === 'uninstalled') return 'host_uninstalled';
   if (notice?.kind === 'host_offline' || facts.host?.online === false || activity === 'offline') return 'host_offline';
   if (activity === 'failed' || notice?.kind === 'failed' || notice?.kind === 'unavailable') return 'failed';
   if (activity === 'closed' || notice?.kind === 'ended') return 'ended';
@@ -50,6 +52,10 @@ function stateOf(facts: AssistantFacts): AssistantState {
 function sentenceOf(state: AssistantState, facts: AssistantFacts, t: Translate): string {
   switch (state) {
     case 'needs_you': return t('assistant.needsYou');
+    case 'host_uninstalled': {
+      const host = facts.notice?.kind === 'host_uninstalled' && facts.notice.hostName || facts.host?.name;
+      return host ? t('assistant.hostUninstalled', { host }) : t('assistant.hostUninstalledUnnamed');
+    }
     case 'host_offline': {
       const host = facts.notice?.kind === 'host_offline' && facts.notice.hostName || facts.host?.name;
       return host ? t('assistant.hostOffline', { host }) : t('assistant.hostOfflineUnnamed');
@@ -78,6 +84,7 @@ export function assistantStateWord(state: AssistantState, t: Translate = transla
     case 'needs_you': return t('state.needsYou');
     case 'working': return t('state.working');
     case 'failed': return t('state.failed');
+    case 'host_uninstalled': return t('state.hostUninstalled');
     case 'host_offline': return t('state.hostOffline');
     default: return undefined;
   }

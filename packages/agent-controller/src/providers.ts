@@ -6,7 +6,7 @@
  * OpenCode packages load on first use, as before, so a Controller that never opens one does not pay for it. A provider the Controller does not know is not
  * reachable from the session core; it gets in through a registration.
  */
-export { CodexAppServerProvider, readWindowsCodexDaemon, requestWindowsCodexDaemon, serveWindowsCodexDaemon, windowsCodexDaemonDirectory, windowsCodexSharedEndpoint } from '@orchardworks/agent-provider-codex';
+export { CodexAppServerProvider, findControllerCodexSkills, readWindowsCodexDaemon, requestWindowsCodexDaemon, serveWindowsCodexDaemon, windowsCodexDaemonDirectory, windowsCodexSharedEndpoint } from '@orchardworks/agent-provider-codex';
 export type { CodexAppServerProviderOptions, CodexSessionSummary } from '@orchardworks/agent-provider-codex';
 export { CopilotAgentProvider, resolveCopilotExecutable } from '@orchardworks/agent-provider-copilot';
 export type { CopilotAgentProviderOptions } from '@orchardworks/agent-provider-copilot';

@@ -368,6 +368,8 @@ agent-remote-controller session link --here --bot "Migration helper" --qr
 ## 需要知道的限制
 
 - 机器人在 Controller 所在的电脑上运行；离线的电脑会把它的机器人的工作留着，等它回来。
+- 用 `agent-remote-controller uninstall` 卸载了 Controller 的电脑会显示 **已卸载** 和日期，而不是离线：它的会话和机器人无法运行，历史仍可阅读，页面提供 **移除**，
+  或重新安装用的配对命令。如果不用这条命令、直接手动删文件，电脑没法告诉页面，会一直显示离线，直到你在 **设置 → 电脑** 里把它移除。
 - 机器人能做什么取决于它的 agent：原生的 `/goal` 只有 Claude Code 和 Codex 有（机器人给子会话设的目标，对其他 agent 由 app 自己的循环来跑）；
   原生技能只下发到 Claude Code 和 Codex，其他的按需读取。
 - 费用是按 token 数和价格表算出的 API 等价估算，误差大约 ±30%。

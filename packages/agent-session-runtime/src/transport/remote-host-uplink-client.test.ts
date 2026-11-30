@@ -357,3 +357,40 @@ it.each([true, false])('asks for the outbox, and polls and hears about waiting m
   await client.close();
   expect(available.at(-1)).toBe(false);
 });
+
+describe('telling the Relay the Controller is uninstalled', () => {
+  async function relayThat(onUninstall: (socket: import('ws').WebSocket, message: { requestId: string }) => void) {
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise<void>(resolve => server.once('listening', resolve));
+    closeables.push(() => new Promise<void>(resolve => { for (const socket of server.clients) socket.terminate(); server.close(() => resolve()); }));
+    server.on('connection', socket => socket.on('message', data => {
+      const message = JSON.parse(data.toString());
+      if (message.type === 'register') socket.send(JSON.stringify({ uplinkVersion: 2, type: 'registered', hostId: 'host', heartbeat: { intervalMs: 30000, timeoutMs: 10000 } }));
+      if (message.type === 'uninstalling') onUninstall(socket, message);
+    }));
+    const relay = createAgentRemoteRelay({ providers: [] }); closeables.push(() => relay.close());
+    const client = createRemoteHostUplinkClient({ relay, installationId: 'machine', name: 'Machine', remoteKey: 'key', providers: [],
+      url: `ws://127.0.0.1:${(server.address() as { port: number }).port}/ws/remote-host`, resolveSession: () => undefined, control: async () => ({ status: 404, body: '{}' }) });
+    closeables.push(() => client.close());
+    return client;
+  }
+
+  it('resolves with the time the Relay recorded, for the request it sent', async () => {
+    const client = await relayThat((socket, message) => { socket.send(JSON.stringify({ uplinkVersion: 2, type: 'uninstall_recorded', requestId: message.requestId, uninstalledAt: 1234 })); });
+    await client.ready;
+    await expect(client.uninstalling()).resolves.toEqual({ uninstalledAt: 1234 });
+  });
+
+  it('rejects when the connection ends before the Relay answers, as an older Relay does by closing it', async () => {
+    const client = await relayThat(socket => { socket.close(1008, 'Unexpected uplink message'); });
+    await client.ready;
+    await expect(client.uninstalling()).rejects.toThrow('The connection ended before the Relay recorded the uninstall.');
+  });
+
+  it('rejects before the Relay has registered the connection, and after the client closed', async () => {
+    const client = await relayThat(() => undefined);
+    await expect(client.uninstalling()).rejects.toThrow('not registered');
+    await client.ready; await client.close();
+    await expect(client.uninstalling()).rejects.toThrow('not registered');
+  });
+});

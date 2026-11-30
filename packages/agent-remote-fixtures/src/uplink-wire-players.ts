@@ -8,7 +8,7 @@ import { playRole, type Transcript } from './transcript.js';
 import { driver, virtualClock } from './virtual-clock.js';
 
 /**
- * The two players of the uplink wire transcripts (`register`, `heartbeat`, `rpc-attach`, `rpc-native-owner`, `outbox`).
+ * The two players of the uplink wire transcripts (`register`, `heartbeat`, `rpc-attach`, `rpc-native-owner`, `outbox`, `uninstall`).
  *
  * `playControllerAgainstRelay` plays the Controller's frames against the Relay's real host connection: what the Relay sends back must
  * be the transcript's Relay frames. `playRelayAgainstController` plays the Relay's frames against the Controller's real uplink
@@ -57,6 +57,7 @@ export async function playRelayAgainstController(transcript: Transcript): Promis
   });
   try {
     const steps: Record<string, () => void> = {
+      'the Controller says it is uninstalled': () => { void client.ready.then(() => client.uninstalling()); },
       'poll, claim and settle': () => { void (async () => {
         await client.outboxRequest({ action: 'poll' });
         await client.outboxRequest({ action: 'claim', id: transcriptEntry(transcript) });

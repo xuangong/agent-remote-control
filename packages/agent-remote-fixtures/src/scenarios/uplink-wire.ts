@@ -101,4 +101,12 @@ export const uplinkWireScenarios: Scenario[] = [
       await wire.client.outboxRequest({ action: 'settle', id: OPERATION, outcome: 'accepted' });
     }),
   },
+  {
+    seam: 'S2', name: 'uninstall', consumers: [CONSUMER],
+    description: 'The uninstall command tells the Relay on its registered connection that this Controller is uninstalled; the Relay saves it and answers with the time it recorded.',
+    run: withWire({}, async (wire, recorder) => {
+      recorder.step('the Controller says it is uninstalled');
+      await wire.client.uninstalling();
+    }),
+  },
 ];

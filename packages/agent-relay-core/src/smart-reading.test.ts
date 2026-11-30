@@ -47,3 +47,13 @@ describe('the pending journal deletions in saved state', () => {
     expect(() => validateRelayState(state({}, { journalDeletions: value }), auth)).toThrow();
   });
 });
+
+describe('the uninstalled mark in saved state', () => {
+  it('accepts a Host without it and a Host with a time', () => {
+    expect(() => validateRelayState(state({ uninstalledAt: 1_700_000_000_000 }), auth)).not.toThrow();
+  });
+
+  it.each([['a string', '2026-11-30'], ['a negative time', -1], ['not a number', Number.NaN], ['null', null]])('rejects %s', (_name, value) => {
+    expect(() => validateRelayState(state({ uninstalledAt: value }), auth)).toThrow();
+  });
+});

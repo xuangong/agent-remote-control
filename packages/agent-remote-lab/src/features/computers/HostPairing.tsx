@@ -34,7 +34,8 @@ export function HostEnvironmentDetails({ host }: { host: RemoteHost }) {
 }
 
 /** Revoke Host with its confirmation, for a Host the reader owns and a service that can revoke. */
-export function HostRevoke({ host, service, onRevoked }: { host: RemoteHost; service: HostPairingService; onRevoked(): void }) {
+/** `uninstalled`: the computer's Controller is gone, so the action is worded as removing the computer, not revoking a live connection. */
+export function HostRevoke({ host, service, onRevoked, uninstalled = false }: { host: RemoteHost; service: HostPairingService; onRevoked(): void; uninstalled?: boolean }) {
   const t = useTranslate();
   const [confirming, setConfirming] = useState(false);
   const [revoking, setRevoking] = useState(false);
@@ -50,10 +51,10 @@ export function HostRevoke({ host, service, onRevoked }: { host: RemoteHost; ser
   }
   if (!host.managed || host.access === 'shared' || !service.revoke) return null;
   return <>
-    <Button variant="destructive" onClick={() => setConfirming(true)}>{t('hosts.revoke.action')}</Button>
-    {confirming ? <div role="group" aria-label={t('hosts.revoke.confirmLabel')}>
-      <p>{t('hosts.revoke.confirm', { name: host.name })}</p>
-      <Button disabled={revoking} onClick={() => void revoke()}>{revoking ? t('hosts.revoke.revoking') : t('hosts.revoke.confirmAction')}</Button>
+    <Button variant="destructive" onClick={() => setConfirming(true)}>{uninstalled ? t('hosts.remove.action') : t('hosts.revoke.action')}</Button>
+    {confirming ? <div role="group" aria-label={uninstalled ? t('hosts.remove.confirmLabel') : t('hosts.revoke.confirmLabel')}>
+      <p>{uninstalled ? t('hosts.remove.confirm', { name: host.name }) : t('hosts.revoke.confirm', { name: host.name })}</p>
+      <Button disabled={revoking} onClick={() => void revoke()}>{revoking ? t('hosts.revoke.revoking') : uninstalled ? t('hosts.remove.confirmAction') : t('hosts.revoke.confirmAction')}</Button>
       <Button disabled={revoking} onClick={() => setConfirming(false)}>{t('common.cancel')}</Button>
     </div> : null}
     {failure ? <p className="lab-control-note" role="alert">{failure}</p> : null}

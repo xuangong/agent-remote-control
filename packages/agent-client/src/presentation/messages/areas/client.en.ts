@@ -19,6 +19,9 @@ export const client = {
 
   'client.notice.hostOffline': '{host} is offline. Messages will be delivered when it is back.',
   'client.notice.theHost': 'The Host',
+  'client.notice.hostUninstalled': "{host}'s Controller was uninstalled on {date}. Its sessions can't run. Reinstall the Controller on it, or remove the computer.",
+  'client.notice.hostUninstalledUndated': "{host}'s Controller was uninstalled. Its sessions can't run. Reinstall the Controller on it, or remove the computer.",
+  'client.notice.openComputers': 'Open Computers',
   'client.notice.ended': 'This session has ended.',
   'client.notice.unavailable': 'This session is unavailable.',
   'client.notice.failedNoDetails': 'The agent failed without error details.',

@@ -202,3 +202,31 @@ describe('a moment as a sentence says it', () => {
     expect(momentWords(Date.parse(time), now, locale, translator(locale), 'UTC')).toBe(words);
   });
 });
+
+describe('an uninstalled Host', () => {
+  const DAY = Date.UTC(2026, 10, 28, 12, 0, 0);
+  const uninstalled = (extra: Partial<SessionFacts> = {}, connection: Parameters<typeof buildSessionFacts>[0] = 'connected'): SessionFacts =>
+    ({ ...buildSessionFacts(connection, undefined, { online: false, name: 'Mac mini', uninstalledAt: DAY }), ...extra });
+
+  it('is its own notice, not the offline one, and says when and what to do', () => {
+    const facts = uninstalled();
+    expect(sessionNotice(facts)).toEqual({ kind: 'host_uninstalled', hostName: 'Mac mini', uninstalledAt: DAY });
+    const words = sessionNoticeWords(sessionNotice(facts)!, translator('en'), 'en', 'UTC');
+    expect(words).toBe("Mac mini's Controller was uninstalled on Nov 28, 2026. Its sessions can't run. Reinstall the Controller on it, or remove the computer.");
+    expect(words).not.toMatch(/offline/i);
+    expect(sessionNoticeWords(sessionNotice(facts)!, translator('zh'), 'zh', 'UTC')).toContain('2026年11月28日');
+  });
+
+  it('disables the composer with that reason, and an offline Host keeps it enabled with its own words', () => {
+    const composer = composerAvailability(uninstalled());
+    expect(composer).toMatchObject({ input: 'disabled', reason: 'host_uninstalled' });
+    expect(composer.input === 'disabled' && composer.words).toMatch(/uninstalled/);
+    const offline = buildSessionFacts('connected', undefined, { online: false, name: 'Mac mini' });
+    expect(sessionNotice(offline)).toEqual({ kind: 'host_offline', hostName: 'Mac mini' });
+    expect(composerAvailability(offline).input).toBe('enabled');
+  });
+
+  it('wins over a failed or refused session on that Host, since it is the cause', () => {
+    expect(sessionNotice(uninstalled({}, 'unavailable'))?.kind).toBe('host_uninstalled');
+  });
+});

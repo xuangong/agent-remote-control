@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PROCESS_MODES, type ProcessMode, type SessionFile } from '@orchardworks/agent-client';
 import type { BotPicture, TaskView } from '@orchardworks/agent-remote-protocol';
 import type { AvatarMood } from '@orchardworks/agent-client-web/theme';
-import { SegmentedControl, Sheet } from '@orchardworks/agent-client-web/primitives';
-import { useTranslate, type AnswerSession, type PageView, type WorkLogLine } from '@orchardworks/agent-client-web/react';
+import { Notice, SegmentedControl, Sheet } from '@orchardworks/agent-client-web/primitives';
+import { uninstalledDate } from '@orchardworks/agent-client';
+import { LocaleContext, useTranslate, type AnswerSession, type PageView, type WorkLogLine } from '@orchardworks/agent-client-web/react';
 import type { MenuEntry } from '../../ui/Menu.js';
 import type { ProcessModeChoice } from '../useProcessMode.js';
-import type { AssistantWhere } from './details-host.js';
+import type { AssistantUninstalled, AssistantWhere } from './details-host.js';
+import { Button } from '../../ui/Button.js';
+import { HostUninstallationsContext } from '../../kernel/host-uninstallations.js';
 import { AssistantCard, type CardAction } from './AssistantCard.js';
 import { DetailsBody, DetailsSection } from './details-kit.js';
 import { StaffList } from './StaffList.js';
@@ -36,6 +39,7 @@ export interface AssistantRef {
   /** Stores the assistant's own name; absent where the name cannot be stored. */
   readonly rename?: (name: string) => void;
   readonly where?: AssistantWhere;
+  readonly uninstalled?: AssistantUninstalled;
   readonly sessions?: AssistantSessions;
   /** The tasks the session on screen owns. */
   readonly tasks?: readonly TaskView[];
@@ -91,11 +95,17 @@ function useScrolled(node: { current: HTMLElement | null }): boolean {
  */
 export function AssistantDetails({ assistant, surface, onClose, defaultTab = 'now' }: { assistant: AssistantRef; surface: 'panel' | 'sheet'; onClose(): void; /** The tab shown first. */ defaultTab?: DetailsTab }) {
   const t = useTranslate();
+  const locale = useContext(LocaleContext);
+  const { openComputers } = useContext(HostUninstallationsContext);
   const top = useRef<HTMLDivElement>(null);
   const scrolled = useScrolled(top);
   const options = PROCESS_MODES.map(mode => ({ value: mode, label: t(`process.${mode}` as const) }));
   const section = (title: string, children: ReactNode, hint?: string) => <DetailsSection key={title} title={title} {...(hint ? { hint } : {})}>{children}</DetailsSection>;
+  const gone = assistant.uninstalled;
   const now = [
+    gone ? <Notice key="uninstalled" tone="warning" className="lab-uninstalled-notice" title={t('details.uninstalled')}
+      action={gone.remove || openComputers ? <span className="lab-notice-actions">{gone.remove ? <Button size="small" onClick={gone.remove}>{t('card.remove')}</Button> : null}{openComputers ? <Button size="small" onClick={openComputers}>{t('client.notice.openComputers')}</Button> : null}</span> : undefined}>
+      {gone.at === undefined ? t('details.uninstalled.bodyUndated', { host: gone.host }) : t('details.uninstalled.body', { host: gone.host, date: uninstalledDate(gone.at, locale) })}</Notice> : null,
     assistant.board ? section(t('details.work'), <BoardList choice={assistant.board} />) : null,
     assistant.tasks?.length ? section(t('details.subSessions'), <SubSessionsList subSessions={assistant.tasks} />) : null,
     assistant.answering?.length ? section(t('details.answering'), <AnsweringList sessions={assistant.answering} />, t('details.answeringHint')) : null,

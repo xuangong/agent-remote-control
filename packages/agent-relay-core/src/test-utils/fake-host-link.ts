@@ -81,7 +81,7 @@ export function hostSessionFixture(options: { initialState?: RemoteHostBrokerSta
     if (config.register ?? true) await socket.receive(registration(config.rotation));
     return socket;
   }
-  return { clock, state, session, connect, host: () => [...state.hosts.values()][0] };
+  return { clock, state, session, views, connect, host: () => [...state.hosts.values()][0] };
 }
 
 export const registration = (credentialRotation = false) => ({ uplinkVersion: 2, type: 'register', installationId: 'machine', name: 'Machine', providers: [{ providerId: 'codex', displayName: 'Codex' }], ...(credentialRotation ? { credentialRotation } : {}) });

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { installCodexSkills } from './host-access.js';
+import { findControllerCodexSkills, installCodexSkills } from './host-access.js';
 
 const MARKER = 'arc-managed: true';
 let root: string, plugin: string, home: string;
@@ -56,5 +56,31 @@ describe('the Host skills placed in the Codex home', () => {
     await skill('arc-one');
     await rm(home, { recursive: true });
     expect(await installCodexSkills(plugin, home)).toBe(false);
+  });
+});
+
+describe('finding the skills the Controller wrote in the Codex home', () => {
+  const folder = async (name: string, text: string) => { await mkdir(join(home, 'skills', name), { recursive: true }); await writeFile(join(home, 'skills', name, 'SKILL.md'), text); };
+
+  it('finds only the folders the Controller wrote, and names the look-alikes it leaves', async () => {
+    await skill('agent-remote', { 'SKILL.md': '---\nname: agent-remote\n---\nManual.\n' });
+    await skill('arc-release-notes');
+    await installCodexSkills(plugin, home);
+    await folder('agent-remote-sessions', '---\nname: agent-remote-sessions\n---\nRetired.\n');
+    await folder('arc-mine', '---\nname: arc-mine\n---\nThe person wrote this.\n');
+    await folder('their-own', '---\nname: their-own\n---\nTheirs.\n');
+    expect(await findControllerCodexSkills(home)).toEqual({
+      written: ['agent-remote', 'agent-remote-sessions', 'arc-release-notes'].map(name => join(home, 'skills', name)),
+      foreign: [join(home, 'skills', 'arc-mine')],
+    });
+  });
+
+  it('leaves a person\'s own skill that only shares the Controller\'s folder name', async () => {
+    await folder('agent-remote', '---\nname: my-notes\n---\nMine.\n');
+    expect(await findControllerCodexSkills(home)).toEqual({ written: [], foreign: [join(home, 'skills', 'agent-remote')] });
+  });
+
+  it('finds nothing in a Codex home without skills', async () => {
+    expect(await findControllerCodexSkills(join(root, 'absent'))).toEqual({ written: [], foreign: [] });
   });
 });

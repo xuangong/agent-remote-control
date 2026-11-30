@@ -1,7 +1,8 @@
 // A conversation's composer region: its status line, the context above the input (host notice, references, notices), the
 // collapse toggle and the composer itself, which the region keeps collapsed or open.
 import { useId, useRef, useState, type ComponentProps } from 'react';
-import type { AgentReplicaState, RemoteSessionState, RemoteSessionStatus } from '@orchardworks/agent-client';
+import type { AgentReplicaState, RemoteSessionState, RemoteSessionStatus, SessionNotice } from '@orchardworks/agent-client';
+import { UninstalledHostNotice } from './UninstalledHostNotice.js';
 import type { AgentCommand } from '@orchardworks/agent-remote-protocol';
 import { AgentComposer as DraftComposer, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionControlNotice } from './SessionControlNotice.js';
@@ -13,7 +14,7 @@ type Passed = Pick<SessionWorkbenchProps, 'composerStatus' | 'composerContext' |
   | 'onPendingInputChange' | 'pendingFirstInputContext' | 'consoleCommands' | 'onExecuteConsoleCommand' | 'draftSessionKey' | 'draftScope' | 'imageDraftBinding' | 'imageRecipient'
   | 'messageDraft' | 'onMessageDraftChange' | 'sendLater' | 'renderSessionSettingError' | 'renderCommandError' | 'handoff'>;
 
-export function ConversationComposer({ composerStatus, composerContext, composerNotice, authenticationNotice, reauthenticate, hostNotice, nativeTakeover, host, opening, openFailed,
+export function ConversationComposer({ composerStatus, composerContext, composerNotice, authenticationNotice, reauthenticate, hostNotice, uninstalledNotice, nativeTakeover, host, opening, openFailed,
   onPendingInputChange, pendingFirstInputContext, consoleCommands, onExecuteConsoleCommand, draftSessionKey, draftScope, imageDraftBinding, imageRecipient, messageDraft, onMessageDraftChange,
   sendLater, renderSessionSettingError, renderCommandError, handoff, state, session, sessionStatus, visible, draftOnly, hasTarget, readOnly, controlReadOnly, recordingReadOnly,
   mutationBlocked, chromeless, recipient, actions, feedbackActions, takeControl, onInspectCommand, quote, mentions }: Passed & {
@@ -25,6 +26,8 @@ export function ConversationComposer({ composerStatus, composerContext, composer
   reauthenticate: boolean;
   /** An offline Host or a usage limit, said once in the composer's context. */
   hostNotice?: string;
+  /** The notice of a computer whose Controller was uninstalled: its own words and way out, in place of the offline line. */
+  uninstalledNotice?: Extract<SessionNotice, { kind: 'host_uninstalled' }>;
   /** The assistant's top bar or a tile's header shows the settings, and the input names who it writes to. */
   chromeless: boolean; recipient?: string;
   /** The actions the view offers, and the same actions with their failures reported (sending goes through these). */
@@ -45,6 +48,7 @@ export function ConversationComposer({ composerStatus, composerContext, composer
     {composerStatus}
     <div ref={toastAnchor} className="lab-composer-dock" hidden={!state?.agent && !nativeTakeover && !draftOnly && !hasTarget} data-collapsed={composerHidden || undefined}>
       <div className="lab-composer-context" hidden={composerHidden}>
+        {uninstalledNotice ? <UninstalledHostNotice notice={uninstalledNotice} /> : null}
         {hostNotice ? <p className="lab-composer-host-notice" role="status">{hostNotice}</p> : null}
         {composerContext}
         {composerNotice}

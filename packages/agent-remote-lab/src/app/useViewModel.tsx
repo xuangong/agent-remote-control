@@ -20,7 +20,7 @@ import { SessionTrackingMenu } from '../features/sessions/SessionTrackingMenu.js
 import { SessionConnectionNotice } from '../kernel/SessionConnectionNotice.js';
 import { MobileDisplaySettings } from '../features/settings/MobileDisplaySettings.js';
 import { useMemo, useRef, type ContextType } from 'react';
-import { keyedError } from '@orchardworks/agent-client';
+import { hostCondition, keyedError } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { HostPairing } from '../features/computers/HostPairing.js';
 import { HostOverview } from '../features/computers/HostOverview.js';
@@ -89,7 +89,7 @@ export function useViewModel(scope: Pick<AppInputs & SessionSuccessionBindingSli
     const slotId = succession.document.windowBindings?.find(entry => entry.windowId === place.groupId && entry.viewId === place.viewId && entry.bindingKey === windowBindingKey(binding))?.slotId;
     const chain = slotId ? succession.historyNavigationFor({ hostId, providerId: binding.providerId, nativeSessionId: binding.nativeSessionId, title: binding.title, viewId: slotId }) : undefined;
     const earlier = chain?.predecessor && !chain.history ? [...chain.ancestors].reverse().concat(chain.predecessor) : [];
-    return { host: host?.name ?? hostId, ...(host ? { online: host.online } : {}), provider: providerDisplayName(hostId, binding.providerId),
+    return { host: host?.name ?? hostId, ...(host ? { online: host.online } : {}), ...(host && hostCondition(host).state === 'uninstalled' && host.uninstalledAt !== undefined ? { uninstalledAt: host.uninstalledAt } : {}), provider: providerDisplayName(hostId, binding.providerId),
       earlier: earlier.map(session => providerDisplayName(session.hostId ?? hostId, session.providerId)) };
   }
 

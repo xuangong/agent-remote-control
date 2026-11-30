@@ -13,7 +13,7 @@ import { RemoveBotSheet } from './RemoveBotSheet.js';
 
 /** Where a bot runs, for its details. App knows the Hosts, the providers and the bot's handoff chain. */
 export interface BotInfo {
-  host: string; online?: boolean; provider: string;
+  host: string; online?: boolean; /** Its computer's Controller was uninstalled on this day. */ uninstalledAt?: number; provider: string;
   /** The providers of the bot's earlier sessions, oldest first. */
   earlier: readonly string[];
 }
@@ -135,5 +135,7 @@ export function useBotActions({ scope, workspace, onSelect, onError }: {
       onCancel={close} onRemove={() => void remove()} />;
   const noticeLine: ReactNode = notice ? <p className="lab-bot-notice" role="status">{notice.text}
     {notice.undo ? <button type="button" onClick={() => void notice.undo!()}>{t('navigation.botActions.undo')}</button> : null}</p> : null;
-  return { cardActions, setPicture, rename, groupMenu, wake, sheets, notice: noticeLine, clearNotice: () => setNotice(undefined) };
+  /** Asks to remove a bot from its group, with the same confirmation as the card's Remove. */
+  const requestRemove = (row: BotRow, groupTitle: string) => setOpen({ kind: 'remove', row, groupTitle });
+  return { cardActions, requestRemove, setPicture, rename, groupMenu, wake, sheets, notice: noticeLine, clearNotice: () => setNotice(undefined) };
 }

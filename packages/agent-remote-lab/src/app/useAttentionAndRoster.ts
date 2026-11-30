@@ -9,7 +9,7 @@ import { sharedReminders } from '../features/chats/bot-attention.js';
 import { appBadgeShown, browserBadge } from '../kernel/app-badge.js';
 import { useSharedFeedOf, type SharedFeedsSnapshot } from '../kernel/shared-feeds.js';
 import { sessionActivity } from '../kernel/session-activity-status.js';
-import type { SessionStateRef } from '@orchardworks/agent-client';
+import { hostCondition, type SessionStateRef } from '@orchardworks/agent-client';
 import { type SessionEntry, sessionKey } from '../kernel/session-tree.js';
 import { useSessionAttention } from '../kernel/useSessionAttention.js';
 import { useSessionTracking } from '../features/sessions/useSessionTracking.js';
@@ -176,8 +176,9 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
   /** A Host as the Relay last said, named as the Hosts list names it. */
   const hostFacts = (shared: SharedFeedsSnapshot) => (hostId: string) => {
     const online = shared.states?.host(hostId)?.online ?? remoteHosts.find(host => host.id === hostId)?.online;
-    const name = remoteHosts.find(host => host.id === hostId)?.name;
-    return online === undefined ? undefined : { online, ...(name ? { name } : {}) };
+    const listed = remoteHosts.find(host => host.id === hostId), name = listed?.name;
+    const gone = listed && hostCondition(listed).state === 'uninstalled' ? listed : undefined;
+    return online === undefined && !gone ? undefined : { online: gone ? false : online!, ...(name ? { name } : {}), ...(gone ? { uninstalled: true as const, ...(gone.uninstalledAt === undefined ? {} : { uninstalledAt: gone.uninstalledAt }) } : {}) };
   };
   const lastReply = useLastKnownReplies(baseUrl, canRead, windowWorkspace.groups, sharedFeeds);
   const rosterOptions = (shared: SharedFeedsSnapshot): BotRosterOptions => ({

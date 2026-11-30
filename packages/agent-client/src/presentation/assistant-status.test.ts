@@ -58,3 +58,19 @@ describe('assistantStateWord', () => {
     expect(assistantStateWord('needs_you', translator('zh'))).toBe('需要你');
   });
 });
+
+describe('an assistant on an uninstalled Host', () => {
+  const DAY = Date.UTC(2026, 10, 28, 12, 0, 0);
+  it('says its Controller was uninstalled, not that the Host is offline, and has its own state word', () => {
+    const status = assistantStatus(facts({ host: { online: false, name: 'Mac mini', uninstalledAt: DAY } }));
+    expect(status.state).toBe('host_uninstalled');
+    expect(status.sentence).toBe("Mac mini's Controller was uninstalled");
+    expect(status.sentence).not.toMatch(/offline/i);
+    expect(assistantStateWord(status.state)).toBe('Uninstalled');
+    expect(assistantStatus(facts({ host: { online: false, name: 'Mac mini', uninstalledAt: DAY } }), zh).sentence).toBe('Mac mini 的 Controller 已卸载');
+  });
+  it('wins over an offline activity and keeps an offline Host as it was', () => {
+    expect(assistantStatus(facts({ activity: 'offline', host: { online: false, uninstalledAt: DAY } })).state).toBe('host_uninstalled');
+    expect(assistantStatus(facts({ activity: 'offline', host: { online: false, name: 'Mac mini' } })).state).toBe('host_offline');
+  });
+});

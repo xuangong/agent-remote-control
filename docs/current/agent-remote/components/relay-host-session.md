@@ -3,7 +3,7 @@ Module: `packages/agent-relay-core/src/host-session.ts`; tests: `core/host-sessi
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 23 | 6 | 6 | 0 |
+| 26 | 6 | 6 | 0 |
 
 The header says the module owns one Host's connection: the registration handshake, the credential rotation that follows it, the heartbeat, the requests the Relay sends the Host and their answers, and how the connection ends. It writes the connection's live fields on the Host record and the timers of each connection; it saves records only through `BrokerState.commit`.
 
@@ -41,6 +41,11 @@ The header says the module owns one Host's connection: the registration handshak
 - C21. Every timer of a connection (registration, heartbeat, deadlines, expiry) is cleared on close, error, shutdown and revocation.
 - C22. A connection whose credential expires or is revoked is retired before waiting for its pending heartbeat deadline.
 - C23. Visibility (O47): a Controller that asked with `journalShown=1` on a journal connection is sent `journal_shown`, the complete set of its sessions that pages show, once it registered and at every change, which happens when the first content stream of a session starts and when the last one ends (an activity observer does not count); each shown session it does not hold on that connection is attached again. A Controller that did not ask is sent nothing (`broker.ts` `showSessions`, `journal-sessions.ts` `shown`).
+
+## Uninstalled Hosts
+- C24. A registered Controller may send `uninstalling` (its `requestId`). The Relay saves `uninstalledAt` (its clock) on the Host record through `BrokerState.commit`, and only then sends `uninstall_recorded` with the same `requestId` and the saved time. A failed save records nothing, and the connection ends as for any failed save (C18). The record is kept until the person removes the Host.
+- C25. An uninstalled Host is listed with `uninstalled: true` and `uninstalledAt`, and is never `online` (also in the session-states view), whatever its socket. It stays listed, with its sessions' journals, until the person revokes it. Identity: the Host is found by its installation id (C9), so a Controller that registers again with that installation (a reinstall that kept its state) clears the mark; a fresh install has a new installation id and is a new Host, and the uninstalled one stays until removed.
+- C26. `uninstalledAt` is part of the saved state: it loads back on a restart, on the Node store and on the Cloudflare SQLite store, and state saved before the field existed loads and commits unchanged. A Relay that predates `uninstalling` closes the connection (1008), which the sender reports as not recorded; an old Controller never sends it.
 
 | Clause | Test(s) that prove it |
 |---|---|
@@ -89,3 +94,6 @@ Closed on 2026-11-21. The clause table above names each test by its title; this 
 | Host-session C15, C19 (`stream_message`) | `host-session.test.ts` | the buffered bound one byte lower; 1013 and 1008 replaced |
 | Host-session C16, C18 | `host-session.test.ts` | `>= 128` as `> 128`; each close code of the 401, 429 and other mapping |
 | Host-session C17 | `host-session.test.ts` | each acknowledgement guard disabled; a reason shortened |
+| C24 | `host-session.test.ts` > "host session uninstall" > "records the uninstall through the state commit and answers with the saved time", "records nothing and answers nothing when the save fails"; `uplink-wire.integration.test.ts` > uninstall transcript, both directions; `agent-relay-node/src/uninstall-notice.test.ts` (real HTTP server and WebSocket) |
+| C25 | `host-session.test.ts` > "host session uninstall" > "lists the Host as uninstalled, never online, and keeps it listed", "clears the mark when the same installation registers again, and a new installation is a new Host" |
+| C26 | `broker-state.test.ts` > "keeps uninstalledAt in the saved state"; `smart-reading.test.ts` > "the uninstalled mark in saved state"; `agent-relay-cloudflare/test/storage-previous-hosts-state.test.ts` (old state loads on the SQLite store, the mark commits and reloads) |

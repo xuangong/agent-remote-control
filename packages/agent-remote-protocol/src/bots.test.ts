@@ -276,7 +276,7 @@ describe('the primary bot', () => {
   });
 
   it('tells a bot not to wait on a peer that cannot answer', () => {
-    expect(botInstructions(undefined)).toContain('Do not wait on a bot that list_bots or read_bot show as offline, paused, waiting on the person or not responding: tell the person, or pick another route.');
+    expect(botInstructions(undefined)).toContain('Do not wait on a bot that list_bots or read_bot show as offline, uninstalled, paused, waiting on the person or not responding: tell the person, or pick another route.');
   });
 
   it('teaches the page habit in the base instructions', () => {

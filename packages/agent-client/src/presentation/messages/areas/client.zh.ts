@@ -19,6 +19,9 @@ export const client: AreaMessages<typeof english> = {
 
   'client.notice.hostOffline': '{host} 离线了，回来后消息会送达～',
   'client.notice.theHost': '这台 Host',
+  'client.notice.hostUninstalled': '{host} 上的 Controller 已于 {date} 卸载，它的会话无法运行。请在那台电脑上重新安装 Controller，或移除这台电脑。',
+  'client.notice.hostUninstalledUndated': '{host} 上的 Controller 已卸载，它的会话无法运行。请在那台电脑上重新安装 Controller，或移除这台电脑。',
+  'client.notice.openComputers': '打开电脑设置',
   'client.notice.ended': '这段会话已结束。',
   'client.notice.unavailable': '这段会话现在用不了。',
   'client.notice.failedNoDetails': 'Agent 出错了，没有更多信息。',

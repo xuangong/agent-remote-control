@@ -3,8 +3,11 @@ import type { WindowBotDetails } from '@orchardworks/agent-remote-protocol';
 import type { MenuEntry } from '../../ui/Menu.js';
 import type { CardAction } from './AssistantCard.js';
 
+/** An assistant on a computer whose Controller was uninstalled: the computer's name, when, and how its place removes the assistant. */
+export interface AssistantUninstalled { readonly host: string; readonly at?: number; remove?(): void }
+
 /** Where an assistant runs, as its place knows it: the Host's name and whether it is online, the agent and the agents before a handoff. */
-export interface AssistantWhere { readonly host: string; readonly online?: boolean; readonly provider: string; readonly earlier: readonly string[] }
+export interface AssistantWhere { readonly host: string; readonly online?: boolean; readonly uninstalledAt?: number; readonly provider: string; readonly earlier: readonly string[] }
 
 /**
  * Where an assistant's details open and what its place adds to them. Bot mode provides the details panel beside the
@@ -25,6 +28,8 @@ export interface AssistantDetailsHost {
   /** Stores the assistant's own name, on every device; absent where it cannot be stored (a session in no group). */
   readonly rename?: (name: string) => void;
   readonly where?: AssistantWhere;
+  /** Its computer's Controller was uninstalled: the Now tab says so, with Remove for this assistant and a way to Computers. */
+  readonly uninstalled?: AssistantUninstalled;
   /** The assistant's newest reply as its list row has it: a conversation not loaded yet shows it as its last bubble. */
   readonly latestReply?: string;
   /** A place in the host's top bar for the conversation's own tools (its search). */

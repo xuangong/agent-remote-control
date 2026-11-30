@@ -8,7 +8,7 @@ export function WhereItWorks({ where }: { where: AssistantWhere }) {
   return <>
     <SettingsRow label={t('details.agent')} switchRow {...(where.earlier.length ? { hint: t('details.earlier', { agents: where.earlier.join(' → ') }) } : {})}>
       <span className="lab-assistant-value">{where.provider}</span></SettingsRow>
-    <SettingsRow label={t('details.machine')} switchRow {...(where.online === false ? { hint: t('details.offline') } : {})}>
+    <SettingsRow label={t('details.machine')} switchRow {...(where.uninstalledAt !== undefined ? { hint: t('details.uninstalledShort') } : where.online === false ? { hint: t('details.offline') } : {})}>
       <span className="lab-assistant-value" data-online={where.online}>{where.online !== undefined ? <i className="lab-assistant-online" aria-hidden="true" /> : null}{where.host}</span></SettingsRow>
   </>;
 }

@@ -116,3 +116,22 @@ export async function installCodexSkills(skills: string, codexHome: string): Pro
   }
   return changed;
 }
+
+/** The Controller's own skill folders in the Codex home: the one it ships, and the one it retired. */
+const CONTROLLER_SKILLS = ['agent-remote', ...RETIRED_SKILLS];
+
+/**
+ * The folders of the Codex home's `skills` that `installCodexSkills` wrote, found by the same signs it uses: a Controller skill whose SKILL.md
+ * starts with its own name, and an `arc-` folder whose SKILL.md carries the library marker. `foreign` names the `arc-` folders and the
+ * Controller-named folders it did not write, which stay. Nothing is changed; the paths are absolute.
+ */
+export async function findControllerCodexSkills(codexHome: string): Promise<{ written: string[]; foreign: string[] }> {
+  const root = join(codexHome, 'skills'), written: string[] = [], foreign: string[] = [];
+  for (const entry of await readdir(root, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory()) continue;
+    const directory = join(root, entry.name), text = await readText(join(directory, 'SKILL.md')) ?? '';
+    if (CONTROLLER_SKILLS.includes(entry.name)) (text.startsWith(`---\nname: ${entry.name}\n`) ? written : foreign).push(directory);
+    else if (entry.name.startsWith(LIBRARY_PREFIX)) (text.includes(LIBRARY_MARKER) ? written : foreign).push(directory);
+  }
+  return { written: written.sort(), foreign: foreign.sort() };
+}

@@ -4,6 +4,7 @@ import type { Message } from '../types.js';
 export const composer = {
   // Why an item of the + menu waits, and what queueing does.
   'composer.imagesAfterHistory': 'The first message must contain only text. Images can be sent after the previous history is included.',
+  'composer.hostUninstalled': 'This computer\'s Controller was uninstalled',
   'composer.resourcesAfterHistory': 'Resources can be sent after the previous history is included.',
   'composer.queueAfterHistory': 'The first message must use immediate delivery.',
   'composer.queueHint': 'Let the native Provider handle this after the current turn',

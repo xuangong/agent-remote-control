@@ -419,6 +419,9 @@ agent-remote-controller session link --here --bot "Migration helper" --qr
 ## Limits worth knowing
 
 - Bots run where a Controller runs; a computer that is offline holds its bots' work until it is back.
+- A computer whose Controller was removed with `agent-remote-controller uninstall` shows **Uninstalled** with the date, not offline: its sessions
+  and bots cannot run, its history stays readable, and the page offers **Remove** or the pair command to reinstall. A computer whose files were
+  deleted by hand, without the command, cannot say so and keeps showing as offline until you remove it in **Settings → Computers**.
 - What a bot can do depends on its agent: native `/goal` exists in Claude Code and Codex only (a goal a bot sets on its
   sub-session runs on the app's own loop for the other agents); native skills reach Claude Code and Codex, others read them on demand.
 - Cost figures are API-equivalent estimates from token counts and the price table, accurate to roughly ±30%.

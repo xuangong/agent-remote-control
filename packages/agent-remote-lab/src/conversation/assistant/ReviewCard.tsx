@@ -33,6 +33,8 @@ export function ReviewCard({ review }: { review: ReviewChoice }) {
   const last = routine.runs.filter(run => run.state !== 'skipped').at(-1), lastModel = [...routine.runs].reverse().find(run => run.model)?.model;
   const written = last ? review.entries.filter(entry => entry.run === last.n) : [];
   const run = async (action: () => Promise<void>) => { if (busy) return; setBusy(true); setNote(undefined); try { await action(); } catch { setNote(t('routines.failed')); } finally { setBusy(false); } };
+  // The Relay writes a run's line as "saved 2, rejected 1"; the page says it in the reader's language, and shows any other line as it is.
+  const reasonWords = (reason: string) => { const found = /^saved (\d+)(?:, rejected (\d+))?$/.exec(reason); return !found ? reason : found[2] ? t('review.reason.savedRejected', { n: found[1]!, m: found[2] }) : t('review.reason.saved', { n: found[1]! }); };
   const entryText = (entry: ReviewLogEntry) => entry.kind === 'skill' ? `${entry.id} ${entry.after}` : entry.after;
   return <>
     <DetailsBody><p className="lab-details-note">{t('review.hint', { bot: review.bot })}</p></DetailsBody>
@@ -57,7 +59,7 @@ export function ReviewCard({ review }: { review: ReviewChoice }) {
           {entry.undone ? <small>{t('review.undone')}</small>
             : <Button size="small" disabled={busy} onClick={() => void run(async () => { if (!await review.undo(index)) setNote(t('review.changedSince')); })}>{t(entry.kind === 'skill' && entry.op === 'replace' ? 'review.restore' : 'review.undo')}</Button>}
         </li>)}</DetailsRows>
-      {routine.runs.at(-1)?.reason ? <DetailsBody><p className="lab-details-note">{routine.runs.at(-1)!.reason}</p></DetailsBody> : null}
+      {routine.runs.at(-1)?.reason ? <DetailsBody><p className="lab-details-note">{reasonWords(routine.runs.at(-1)!.reason!)}</p></DetailsBody> : null}
     </> : null}
     {open && !review.entries.length ? <DetailsEmpty>{t('review.never')}</DetailsEmpty> : null}
     {note ? <DetailsBody><Notice tone="warning">{note}</Notice></DetailsBody> : null}

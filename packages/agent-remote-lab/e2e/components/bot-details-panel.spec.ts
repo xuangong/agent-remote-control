@@ -221,6 +221,7 @@ test('the Routines tab keeps the bot\'s self-review: a switch, the model, the la
   await expect(entries).toHaveCount(3);
   await expect(entries.first()).toContainText('Skill');
   await expect(entries.nth(1)).toContainText('was: Prefers long answers.');
+  await expect(card).toContainText('Saved 2, rejected 1');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('review.png') });
@@ -251,6 +252,7 @@ test.describe('in Chinese', () => {
     await expect(card.getByRole('switch', { name: '自我复盘' })).toBeVisible();
     await card.getByRole('button', { name: '详情' }).click();
     await expect(card.getByRole('button', { name: '撤销' }).first()).toBeVisible();
+    await expect(card).toContainText('保存 2 条，拒绝 1 条');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('review-zh.png') });

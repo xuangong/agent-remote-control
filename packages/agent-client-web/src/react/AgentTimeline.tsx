@@ -21,13 +21,13 @@ import { OutgoingMessageItem } from './OutgoingMessageItem.js';
 import { ProcessModeContext, TimelineLettersVisible } from './TimelineDisplay.js';
 import { useTimelineAction } from './useTimelineAction.js';
 import { TimelineTurn, type TurnRowOptions } from './TimelineTurn.js';
+import { ActivityRun } from './ActivityRun.js';
+import { activityBlocks } from './activity-runs.js';
 import { BubbleAvatarContext } from './bubble-foot.js';
 import { LocaleContext, useTranslate } from './locale.js';
 import { TurnStatus } from './TurnStatus.js';
 import { AnswerLines } from './items/AnswerLines.js';
 import { SideCards } from './items/SideCards.js';
-import { PageCards } from './items/PageCards.js';
-import { SessionGoalLine } from './items/SessionGoalLine.js';
 import { useTaskDirectory, type SideCard } from './TaskDirectory.js';
 import { dayLineLabel, errorWords, foldTurns, startsDayLine, timelineEntryKey, workDisclosure, type AgentReplicaState, type ProcessMode, type Turn } from '@orchardworks/agent-client';
 
@@ -70,8 +70,6 @@ export interface AgentTimelineProps {
   readonly historyError?: string;
   readonly onLoadOlder?: () => void | Promise<void>;
   readonly onInteractionResponse?: (requestId: string, response: AgentInteractionResponse) => Promise<void>;
-  /** Runs a command of the session on the goal pinned above the conversation (Pause, Resume, Clear goal); absent, the line only reads. */
-  readonly onGoalAction?: (commandId: string, args: string) => Promise<unknown>;
   readonly interactionDisabled?: boolean;
   readonly interactionsWaitingForConnection?: boolean;
   readonly interactionsReadOnly?: boolean;
@@ -107,7 +105,6 @@ export function AgentTimeline({
   historyError,
   onOpenChildSession,
   onInteractionResponse,
-  onGoalAction,
   interactionDisabled = false,
   interactionsWaitingForConnection = false,
   interactionsReadOnly = false,
@@ -161,6 +158,7 @@ export function AgentTimeline({
   }) } : turn), [folded, lettersVisible, searchEntryKey, inspectedEntryKey]);
   const turns = useStableTurns(shownTurns);
   const placement = useMemo(() => turnPlacement(turns), [turns]);
+  const blocks = useMemo(() => activityBlocks(turns, new Set([searchEntryKey, inspectedEntryKey].filter((key): key is string => key !== undefined))), [turns, searchEntryKey, inspectedEntryKey]);
   // The reader's own toggle of a turn's work line holds until the mode changes.
   const readerScope = JSON.stringify([state.agent?.id, processMode]);
   const revealRequest = JSON.stringify([searchEntryKey, searchRequestId, inspectedEntryKey, inspectedRequestId]);
@@ -241,7 +239,6 @@ export function AgentTimeline({
   // The sides asked from this conversation and their answers sit the same way, as cards beside it.
   const sides: readonly SideCard[] = state.agent?.runtimeInfo.sessionId && state.agent.providerId ? directory?.sides?.({ providerId: state.agent.providerId, nativeSessionId: state.agent.runtimeInfo.sessionId }) ?? [] : [];
   const sidesIn = sides.length ? byTurn(turns, sides) : undefined;
-  const pages = state.agent?.runtimeInfo.sessionId && state.agent.providerId ? directory?.pages?.({ providerId: state.agent.providerId, nativeSessionId: state.agent.runtimeInfo.sessionId }) ?? [] : [];
   const assistantName = assistant?.name || t('conversation.assistant');
   // The live line shows while the assistant works on a turn and nothing waits for the person.
   const agent = state.agent;
@@ -281,11 +278,6 @@ export function AgentTimeline({
     || discovered.current.order.get(a.nativeSessionId)! - discovered.current.order.get(b.nativeSessionId)!);
   return <ResourceDownloadContext.Provider value={onDownloadResource}><section className="agent-remote-surface" aria-label={t('timeline.label')}>
 
-    {state.agent?.runtimeInfo.goal
-      // The goal and the team page pin together at the top of the conversation, each in its own line.
-      ? <div className="agent-pinned-lines"><SessionGoalLine goal={state.agent.runtimeInfo.goal} onAction={onGoalAction} /><PageCards pages={pages} /></div>
-      : <PageCards pages={pages} />}
-
     {state.timeline.hasOlder ? <HistoryControls loading={historyLoading} error={historyError}
       key={JSON.stringify([state.agent?.id])}
       onLoadOlder={onLoadOlder}
@@ -297,12 +289,29 @@ export function AgentTimeline({
         // Until the timeline's first page or the device's copy arrived, nothing is known of it: the shape of a conversation shows, never that it is empty.
         ? !state.timeline.initialized ? <TimelineSkeleton />
           : timelineStart && !state.timeline.hasOlder ? null : <p className="agent-timeline-empty">{t('timeline.empty')}</p>
-        : turns.map((turn, index) => {
+        : blocks.map(block => {
+            if (block.kind === 'activity') {
+              const rows = block.entries.map(entry => ({ entry, key: timelineEntryKey(entry) }));
+              // The day line of the first of its turns that has one stands before the line.
+              const separator = block.turns.map(turn => separators[turn]).find(Boolean);
+              return <Fragment key={block.key}>
+                {block.turns[0] === 0 && askedIn?.before.length ? <AnswerLines lines={askedIn.before} /> : null}
+                {block.turns[0] === 0 && sidesIn?.before.length ? <SideCards cards={sidesIn.before} agentId={agentId} /> : null}
+                {separator ? <div className="agent-day-separator" role="separator" aria-label={separator.label}><time dateTime={separator.timestamp}>{separator.label}</time></div> : null}
+                <ActivityRun entries={rows} count={block.count} expanded={notices.isExpanded(rows)} toggle={() => notices.toggle(rows)} renderEntry={entry => renderEntry(entry)} />
+                {block.absorbed.map(turn => <Fragment key={turn}>
+                  {askedIn?.during[turn]?.length ? <AnswerLines lines={askedIn.during[turn]!} /> : null}
+                  {sidesIn?.during[turn]?.length ? <SideCards cards={sidesIn.during[turn]!} agentId={agentId} /> : null}</Fragment>)}
+              </Fragment>;
+            }
+            const { index } = block, turn = turns[index]!;
             const disclosure = disclosures[index]!;
+            // A turn that follows an Activity line gives its day line to that line.
+            const ledByActivity = block.hidePrompt;
             return <Fragment key={turn.key}>
               {index === 0 && askedIn?.before.length ? <AnswerLines lines={askedIn.before} /> : null}
               {index === 0 && sidesIn?.before.length ? <SideCards cards={sidesIn.before} agentId={agentId} /> : null}
-              <TimelineTurn turn={turn} disclosure={disclosure} separator={separators[index]}
+              <TimelineTurn turn={turn} disclosure={disclosure} separator={ledByActivity ? undefined : separators[index]} hidePrompt={block.hidePrompt}
                 onToggle={toggleTurn} renderEntry={renderEntry} groups={notices}
                 promptEditable={!!turn.prompt && editablePrompts.has(turn.prompt)} latest={index === turns.length - 1}
                 after={index === turns.length - 1 ? <>{pending}{liveInTurn ? live : null}</> : undefined} />

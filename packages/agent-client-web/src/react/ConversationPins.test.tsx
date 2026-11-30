@@ -6,6 +6,7 @@ import { TimelineRows } from '@orchardworks/agent-client/testing';
 import type { AgentSessionGoal } from '@orchardworks/agent-remote-protocol';
 import { render, rerender } from '../test/setup.js';
 import { AgentTimeline } from './AgentTimeline.js';
+import { ConversationPins } from './ConversationPins.js';
 import { TaskDirectoryContext, type PageView, type TaskDirectory } from './TaskDirectory.js';
 
 const goal: AgentSessionGoal = { objective: 'all tests pass', status: 'active', iterations: 2, actions: [{ kind: 'clear', commandId: 'goal', args: 'clear' }] };
@@ -23,35 +24,47 @@ function conversation(withGoal: AgentSessionGoal | undefined): AgentReplicaState
 }
 const directory = (pages: readonly PageView[]): TaskDirectory => ({ canOpen: () => false, open: () => {}, owned: () => [], act: async () => {}, pages: () => pages });
 
-it('pins the session\'s goal above the conversation, with a team page, and adds no entry', async () => {
+const withPins = (state: AgentReplicaState, props: { onGoalAction?: () => Promise<unknown> } = {}) => <TaskDirectoryContext.Provider value={directory([page])}><ConversationPins state={state} {...props} /></TaskDirectoryContext.Provider>;
+
+it('pins the goal and the team page as banners in flow, in their own block that is not part of the timeline', async () => {
   const state = conversation(goal);
-  const container = await render(<TaskDirectoryContext.Provider value={directory([page])}><AgentTimeline state={state} processMode="concise" /></TaskDirectoryContext.Provider>);
-  const pinned = container.querySelector('.agent-pinned-lines')!;
+  const container = await render(<>{withPins(state)}<AgentTimeline state={state} processMode="concise" /></>);
+  const pinned = container.querySelector('.agent-pins')!;
   expect([...pinned.children].map(node => node.getAttribute('data-goal-line') !== null ? 'goal' : node.getAttribute('data-page-cards') !== null ? 'pages' : 'other')).toEqual(['goal', 'pages']);
   expect(pinned.compareDocumentPosition(container.querySelector('.agent-timeline-entries')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const bare = await render(<AgentTimeline state={conversation(undefined)} processMode="concise" />);
-  expect(container.querySelectorAll('.agent-timeline-entry').length).toBe(bare.querySelectorAll('.agent-timeline-entry').length);
-  expect(container.textContent).not.toContain('Goal: all tests pass');
+  // The timeline draws no pin of its own: a pin inside the scrolling timeline would cover messages.
+  expect(container.querySelector('.agent-remote-surface')!.querySelector('[data-goal-line], [data-page-cards], .agent-pins')).toBeNull();
+});
+
+it('opens the page in the banner and leaves out a first heading that only repeats its title', async () => {
+  const titled = { ...page, contents: '# Launch tracker\n\n| Task |\n|---|\n| Ship |' };
+  const container = await render(<TaskDirectoryContext.Provider value={directory([titled])}><ConversationPins state={conversation(undefined)} /></TaskDirectoryContext.Provider>);
+  const toggle = [...container.querySelectorAll('button')].find(button => button.textContent === 'Show page')!;
+  await act(async () => toggle.click());
+  const body = container.querySelector('.orchard-pinned-banner-body')!;
+  expect(body.querySelector('table')).not.toBeNull();
+  expect(body.querySelector('h1')).toBeNull();
+  const kept = await render(<TaskDirectoryContext.Provider value={directory([{ ...page, contents: '# Other heading\n\ntext' }])}><ConversationPins state={conversation(undefined)} /></TaskDirectoryContext.Provider>);
+  await act(async () => [...kept.querySelectorAll('button')].find(button => button.textContent === 'Show page')!.click());
+  expect(kept.querySelector('.orchard-pinned-banner-body h1')?.textContent).toBe('Other heading');
 });
 
 it('changes the line where it stands when the goal is reported again, and draws none for a session without one', async () => {
-  const container = await render(<AgentTimeline state={conversation(goal)} processMode="concise" />);
+  const container = await render(<ConversationPins state={conversation(goal)} />);
   const line = container.querySelector('[data-goal-line]')!;
-  const entries = container.querySelectorAll('.agent-timeline-entry').length;
-  await rerender(container, <AgentTimeline state={conversation({ ...goal, iterations: 3, status: 'paused', actions: [{ kind: 'resume', commandId: 'goal', args: 'resume' }] })} processMode="concise" />);
+  await rerender(container, <ConversationPins state={conversation({ ...goal, iterations: 3, status: 'paused', actions: [{ kind: 'resume', commandId: 'goal', args: 'resume' }] })} />);
   expect(container.querySelector('[data-goal-line]')).toBe(line);
   expect(line.textContent).toContain('Paused · 3 checks');
-  expect(container.querySelectorAll('.agent-timeline-entry').length).toBe(entries);
-  await rerender(container, <AgentTimeline state={conversation(undefined)} processMode="concise" />);
+  await rerender(container, <ConversationPins state={conversation(undefined)} />);
   expect(container.querySelector('[data-goal-line]')).toBeNull();
-  expect(container.querySelector('.agent-pinned-lines')).toBeNull();
+  expect(container.querySelector('.agent-pins')).toBeNull();
 });
 
 it('hands an action to the host as the command the adapter named, and only reads when the host gives none', async () => {
   const onGoalAction = vi.fn(async () => {});
-  const container = await render(<AgentTimeline state={conversation(goal)} processMode="concise" onGoalAction={onGoalAction} />);
+  const container = await render(<ConversationPins state={conversation(goal)} onGoalAction={onGoalAction} />);
   await act(async () => container.querySelector<HTMLButtonElement>('[data-goal-action="clear"]')!.click());
   expect(onGoalAction).toHaveBeenCalledExactlyOnceWith('goal', 'clear');
-  const readOnly = await render(<AgentTimeline state={conversation(goal)} processMode="concise" />);
+  const readOnly = await render(<ConversationPins state={conversation(goal)} />);
   expect(readOnly.querySelector('[data-goal-action]')).toBeNull();
 });

@@ -26,10 +26,10 @@ export function Disclosure({ summary, open, defaultOpen = false, onToggle, class
  * the summary and passes the lines it folds; `count` shows beside it.
  */
 export function ActivityGroup({ summary, count, open, defaultOpen = false, onToggle, children }: {
-  summary: string; count: number; open?: boolean; defaultOpen?: boolean; onToggle?: (open: boolean) => void; children: ReactNode;
+  summary: string; count?: number; open?: boolean; defaultOpen?: boolean; onToggle?: (open: boolean) => void; children: ReactNode;
 }) {
   return <Disclosure className="orchard-activity-group" open={open as boolean} defaultOpen={defaultOpen} {...(onToggle ? { onToggle } : {})}
-    summary={<><span className="orchard-activity-summary">{summary}</span><span className="orchard-activity-count" aria-hidden="true">{count}</span></>}>
+    summary={<><span className="orchard-activity-summary">{summary}</span>{count === undefined ? null : <span className="orchard-activity-count" aria-hidden="true">{count}</span>}</>}>
     <ul className="orchard-activity-lines">{children}</ul>
   </Disclosure>;
 }

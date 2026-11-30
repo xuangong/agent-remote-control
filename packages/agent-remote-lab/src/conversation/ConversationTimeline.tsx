@@ -2,8 +2,9 @@
 // and the empty and opening states. It renders again only when its own props change (the App render budgets check this).
 import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Button } from '@orchardworks/agent-client-web/primitives';
 import { sessionNoticeWords, type SessionNotice } from '@orchardworks/agent-client';
-import { AgentTimeline, ProcessModeContext, TimelineLettersVisible, TimelineSearch, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
+import { AgentTimeline, ConversationPins, ProcessModeContext, TimelineLettersVisible, TimelineSearch, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionTimelineTools } from './SessionTimelineTools.js';
 import { useTimelineScroll } from './useTimelineScroll.js';
 import type { SessionWorkbenchProps } from './session-workbench-props.js';
@@ -76,6 +77,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({ nativeT
   useLayoutEffect(() => {
     if (visible && selectedSearchKey) scroll.revealEntry(selectedSearchKey, 'center', applySearchInset());
   }, [visible, selectedSearchKey, searchSelection?.request]);
+  // Entries that arrived since the reader left the latest message.
+  const entryCount = state?.timeline.entries.length ?? 0;
+  const leftAt = useRef(0);
+  if (!scroll.showLatest) leftAt.current = entryCount;
+  const arrived = scroll.showLatest ? Math.max(0, entryCount - leftAt.current) : 0;
   const hasReplica = state !== undefined;
   const isAttaching = !hasReplica && hasTarget;
   const searchButton = state?.timeline.initialized ? <button ref={searchTrigger} type="button" className="lab-timeline-search-trigger" data-menu-close
@@ -103,6 +109,8 @@ export const ConversationTimeline = memo(function ConversationTimeline({ nativeT
       </> : null}
       </SessionTimelineTools>
       {searchTriggerTarget && searchButton ? createPortal(searchButton, searchTriggerTarget) : null}
+      {/* The goal and the team page pin above the scrolling timeline, in the column's flow: the timeline scrolls below them. */}
+      {state ? <ConversationPins state={state} {...(!readOnly && sessionStatus === 'ready' && actions.executeCommand ? { onGoalAction: actions.executeCommand } : {})} /> : null}
       <div className="lab-timeline-scroll" data-testid="timeline" ref={scroll.viewportRef} tabIndex={0} onScroll={scroll.onScroll} onWheel={scroll.onWheel} onPointerDown={scroll.onPointerDown}
         onKeyDown={event => { messageMenu.events.onKeyDown(event); if (!event.defaultPrevented) scroll.onKeyDown(event); }} onContextMenu={messageMenu.events.onContextMenu} onPointerDownCapture={messageMenu.events.onPointerDownCapture}
         onFocus={scroll.onFocus} onTouchStart={scroll.onTouchStart} onTouchMove={scroll.onTouchMove}>
@@ -127,7 +135,6 @@ export const ConversationTimeline = memo(function ConversationTimeline({ nativeT
               resolveSessionLink={resolveSessionLink}
               onLoadOlder={actions.loadOlder ? () => scroll.loadOlder(actions.loadOlder!) : undefined}
               onInteractionResponse={actions.respondToInteraction}
-              onGoalAction={!readOnly && sessionStatus === 'ready' ? actions.executeCommand : undefined}
               interactionsReadOnly={readOnly}
               interactionsWaitingForConnection={!readOnly && (sessionStatus !== 'ready' || runtimeMutationDisabled)}
               interactionDisabled={sessionStatus !== 'ready' || runtimeMutationDisabled}
@@ -156,7 +163,9 @@ export const ConversationTimeline = memo(function ConversationTimeline({ nativeT
           </div>}
         </div>
       </div>
-      {scroll.showLatest ? <button className="lab-back-to-latest" type="button" onClick={scroll.scrollToLatest}>{t('composer.view.latest')} <span aria-hidden="true">↓</span></button> : null}
+      {/* A row of its own between the timeline and the composer, so the pill never covers a message; it says how many arrived while the reader was away. */}
+      {scroll.showLatest ? <div className="lab-latest-row"><Button className="lab-back-to-latest" variant="secondary" size="small" onClick={scroll.scrollToLatest}>
+        {t('composer.view.latest')} <span aria-hidden="true">↓</span>{arrived > 0 ? <span className="lab-latest-count" aria-label={t('composer.view.latestNew', { count: arrived })}>{arrived}</span> : null}</Button></div> : null}
       {messageMenu.menu}
     </div>;
 });

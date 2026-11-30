@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createReplicaState } from '@orchardworks/agent-client';
-import { AgentTimeline, LocaleProvider, ProcessModeContext, TaskDirectoryContext, type PageView, type TaskDirectory } from '@orchardworks/agent-client-web/react';
+import { AgentTimeline, ConversationPins, LocaleProvider, ProcessModeContext, TaskDirectoryContext, type PageView, type TaskDirectory } from '@orchardworks/agent-client-web/react';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
 import type { AgentTimelineItem } from '@orchardworks/agent-remote-protocol';
 import { AssistantDetails } from '../../src/conversation/assistant/AssistantDetails.js';
@@ -26,13 +26,16 @@ const items: AgentTimelineItem[] = [{ type: 'assistant_message', text: 'The trac
 const state = createReplicaState();
 const directory = (pages: () => readonly PageView[]): TaskDirectory => ({ canOpen: () => false, open: () => {}, owned: () => [], act: async () => {}, pages });
 
+const chiefState = { ...state, agent: { ...(state.agent ?? {}), providerId: 'claude', id: 'agent', runtimeInfo: { sessionId: 'chief-session' } } as never, timeline: { ...state.timeline, epoch: 'e', initialized: true, entries: items.map((item, index) => ({
+  providerId: 'claude', item, timestamp: '2026-11-28T10:00:00.000Z', seqStart: index + 1, seqEnd: index + 1, sourceSeqRanges: [{ startSeq: index + 1, endSeq: index + 1 }], collapsed: [], resources: [] })) } };
+
 function Conversation() {
   const [, tick] = useState(0);
   listeners.add(() => tick(value => value + 1));
   return <TaskDirectoryContext.Provider value={directory(() => [current])}>
     <main style={{ width: 440, maxWidth: '100%' }} aria-label="Chief conversation"><ProcessModeContext.Provider value="concise">
-      <AgentTimeline assistant={{ name: 'Chief of staff' }} state={{ ...state, agent: { ...(state.agent ?? {}), providerId: 'claude', id: 'agent', runtimeInfo: { sessionId: 'chief-session' } } as never, timeline: { ...state.timeline, epoch: 'e', initialized: true, entries: items.map((item, index) => ({
-        providerId: 'claude', item, timestamp: '2026-11-28T10:00:00.000Z', seqStart: index + 1, seqEnd: index + 1, sourceSeqRanges: [{ startSeq: index + 1, endSeq: index + 1 }], collapsed: [], resources: [] })) } }} />
+      <ConversationPins state={chiefState} />
+      <AgentTimeline assistant={{ name: 'Chief of staff' }} state={chiefState} />
     </ProcessModeContext.Provider></main></TaskDirectoryContext.Provider>;
 }
 

@@ -11,6 +11,7 @@ import { createRoot } from 'react-dom/client';
 import { PROTOCOL_VERSION, type AgentInteractionRequest, type AgentSessionGoal } from '@orchardworks/agent-remote-protocol';
 import { createReplicaState, translator, type AgentReplicaState, type RemoteSessionStatus } from '@orchardworks/agent-client';
 import { buildEveryKindConversation, buildTailPage, TimelineRows } from '@orchardworks/agent-client/testing';
+import { assistantMessageText, itemChangedText, routineText, standingInstructionsText } from '@orchardworks/agent-remote-protocol';
 import { bindAppearance } from '@orchardworks/agent-client-web/browser';
 import { browserLocale, LocaleProvider, TaskDirectoryContext, type PageView } from '@orchardworks/agent-client-web/react';
 import { deviceChoices } from '../../src/kernel/device-choices.js';
@@ -34,8 +35,22 @@ const status: RemoteSessionStatus = params.get('status') === 'connecting' ? 'con
 const locale = browserLocale();
 document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
 
-const conversation = buildEveryKindConversation({ locale });
+const built = buildEveryKindConversation({ locale });
 const zh = locale === 'zh';
+const SAMPLE_REVIEWER = zh ? '石子' : 'Reviewer';
+// ?events=1 starts the conversation with the bookkeeping events a bot's session receives (standing instructions, a routine that ran, an item
+// that changed, another assistant's message) and gives it a delegated answer, as a bot that has been at work for a while shows.
+const withEvents = params.get('events') === '1';
+const eventRows = new TimelineRows('claude', Date.parse(built.entries[0]!.timestamp) - 600_000);
+if (withEvents) {
+  eventRows.user(standingInstructionsText(zh ? '每天早上看一遍主分支。' : 'Check the main branch every morning.'), { key: 'event-standing', turnId: 'event-1' });
+  eventRows.user(routineText({ name: zh ? '晨报' : 'Morning briefing', detail: 'quiet', quiet: true, items: [] }), { key: 'event-routine', turnId: 'event-2' });
+  eventRows.user(itemChangedText({ title: zh ? '跟进主分支' : 'Track main', what: zh ? '标题已改' : 'retitled; brief changed' }), { key: 'event-item', turnId: 'event-3' });
+  eventRows.user(assistantMessageText({ messageId: 'm000000000001', from: SAMPLE_REVIEWER, body: zh ? '分支已切好。' : 'Branch is cut.' }), { key: 'event-assistant', turnId: 'event-4' });
+}
+const shift = eventRows.entries.length;
+const conversation = { ...built, entries: [...eventRows.entries, ...built.entries.map(entry => ({ ...entry, seqStart: entry.seqStart + shift, seqEnd: entry.seqEnd + shift,
+  sourceSeqRanges: entry.sourceSeqRanges.map(range => ({ startSeq: range.startSeq + shift, endSeq: range.endSeq + shift })) }))] };
 const invalid: AgentInteractionRequest = { kind: 'tool_approval', requestId: 'pending-invalid', toolCallId: 'call-invalid', toolName: 'Bash', summary: 'Allow Bash?',
   detail: { type: 'shell', command: 'rm -rf build' }, allowedDecisions: ['allow'], allowScopes: [] };
 const base = createReplicaState();
@@ -69,7 +84,8 @@ const earlierRows = new TimelineRows('claude', Date.parse('2026-11-19T09:00:00Z'
 earlierRows.user(zh ? '开始写笔记。' : 'Start the notes.', { key: 'earlier-prompt', turnId: 'earlier-1' });
 earlierRows.assistant(zh ? '已经建好 notes.md，加了标题。' : 'Started notes.md with a title.', { key: 'earlier-answer', turnId: 'earlier-1' });
 const earlierTransport: EarlierTransport = {
-  fetchSnapshot: async agentId => ({ protocolVersion: PROTOCOL_VERSION, type: 'agent_snapshot', payload: { ...conversation.snapshot, id: agentId, status: 'idle', activeTurn: null } }),
+  fetchSnapshot: async agentId => ({ protocolVersion: PROTOCOL_VERSION, type: 'agent_snapshot', payload: { ...conversation.snapshot, id: agentId, status: 'idle', activeTurn: null,
+    runtimeInfo: { ...conversation.snapshot.runtimeInfo, sessionId: agentId } } }),
   fetchTimeline: async agentId => buildTailPage(earlierRows.entries, { epoch: `epoch-${agentId}`, agentId }),
 };
 const earlierDirectory = () => ({ attach: async (_providerId: string, nativeSessionId: string) => {
@@ -96,10 +112,13 @@ const teamPage = (rows: number): PageView => ({ pageId: 'pg_0a1b2c3d4e5f', botId
 let page = teamPage(2);
 const pageListeners = new Set<() => void>();
 (window as unknown as { rewritePage(): void }).rewritePage = () => { page = { ...teamPage(page.version + 1), updatedAt: Date.now() }; for (const listener of pageListeners) listener(); };
+const answeredAt = Date.parse(built.entries[0]!.timestamp) + 30_000;
+const asks = withEvents ? [{ id: 'ask-1', botId: 'b_reviewer', bot: SAMPLE_REVIEWER, text: zh ? '第三个修复周五能发吗？' : 'Is the third fix safe to ship on Friday?', at: answeredAt,
+  answer: { text: zh ? '可以发，发完盯一小时重试。' : 'Ship it, and watch the first hour of retries.', at: answeredAt + 1000 } }] : [];
 function WithPage({ children }: { children: React.ReactNode }) {
   const [, tick] = useState(0);
   pageListeners.add(() => tick(value => value + 1));
-  return <TaskDirectoryContext.Provider value={{ canOpen: () => false, open: () => {}, owned: () => [], act: async () => {}, pages: () => [page] }}>{children}</TaskDirectoryContext.Provider>;
+  return <TaskDirectoryContext.Provider value={{ canOpen: () => false, open: () => {}, owned: () => [], act: async () => {}, ...(params.get('pages') === '1' ? { pages: () => [page] } : {}), asks: from => from.nativeSessionId === state.agent!.runtimeInfo.sessionId ? asks : [] }}>{children}</TaskDirectoryContext.Provider>;
 }
 
 /** Chief's conversation: every kind of entry, as the Lab's workbench shows it. */
@@ -120,7 +139,7 @@ export function EveryKindWorkbench({ selected, setSelected, respond, setInspecte
         sendMessage: async () => {}, retryMessage: async () => {}, deleteMessage: () => {}, editPrompt: async () => {}, cancel: async () => {},
         loadOlder: async () => { await new Promise(resolve => setTimeout(resolve, 300)); throw new Error('Earlier activity could not be loaded.'); },
       }} {...props} />;
-  return params.get('pages') === '1' ? <WithPage>{workbench}</WithPage> : workbench;
+  return params.get('pages') === '1' || withEvents ? <WithPage>{workbench}</WithPage> : workbench;
 }
 
 function Fixture() {

@@ -131,7 +131,8 @@ function Feedback() {
 }
 
 function Banner() {
-  const [open, setOpen] = useState(true);
+  // Opened, the page is a sheet over a phone's whole screen, so a phone's banner starts closed and the rest of the page stays in reach.
+  const [open, setOpen] = useState(() => !matchMedia('(max-width: 600px)').matches);
   return <div className="kit-column" data-testid="banner-column">
     <PinnedBanner title={words.banner} summary={words.bannerMeta} expanded={open} onToggle={setOpen} expandLabel={words.show} collapseLabel={words.hide}><p>{words.pageBody}</p></PinnedBanner>
     <div className="kit-body" data-testid="banner-content"><p>{words.pageBody}</p><p>{words.pageBody}</p></div>

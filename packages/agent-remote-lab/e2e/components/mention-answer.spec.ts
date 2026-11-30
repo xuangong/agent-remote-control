@@ -43,20 +43,23 @@ test('chooses a bot with the pointer, and Escape closes the picker', async ({ pa
   await expect(page.locator('[data-mention-picker]')).toHaveCount(0);
 });
 
-test('shows an answered ask and one still being answered as quiet lines after the turn, and opens the answer', async ({ page }) => {
+test('shows an answered ask as a message from the bot that quotes the question, and one still being answered as a quiet line', async ({ page }) => {
   await page.goto('/e2e/fixtures/mention-answer.html');
   const lines = page.locator('[data-ask-id]');
   await expect(lines).toHaveCount(2);
-  await expect(lines.nth(0).locator('summary')).toHaveText('Reviewer answered');
-  await expect(lines.nth(1).locator('summary')).toHaveText('Release Manager is answering');
-  await expect(lines.nth(0)).not.toHaveAttribute('open', '');
-  await lines.nth(0).locator('summary').click();
-  await expect(lines.nth(0)).toContainText('Is the third fix safe to ship on Friday?');
-  await expect(lines.nth(0)).toContainText('Ship it, and watch the first hour of retries.');
-  const line = (await lines.nth(0).boundingBox())!, viewport = page.viewportSize()!;
-  expect(line.x + line.width).toBeLessThanOrEqual(viewport.width);
+  const answer = lines.nth(0), pending = lines.nth(1);
+  // An answer is a bubble beside the bot's avatar: who answered, the question quoted, then the answer, with nothing to open.
+  await expect(answer.locator('.orchard-bubble-avatar svg')).toBeVisible();
+  await expect(answer.locator('.agent-answer-head')).toHaveText('Reviewer answered');
+  await expect(answer.locator('.agent-ask-quote')).toContainText('Is the third fix safe to ship on Friday?');
+  await expect(answer).toContainText('Ship it, and watch the first hour of retries.');
+  await expect(answer.locator('details')).toHaveCount(0);
+  await expect(pending.locator('summary')).toHaveText('Release Manager is answering');
+  await expect(pending).not.toHaveAttribute('open', '');
+  const box = (await answer.boundingBox())!, viewport = page.viewportSize()!;
+  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   // The lines follow the turn they came after.
   const before = await page.getByText('The notes cover three fixes and one new command.').boundingBox();
-  expect(line.y).toBeGreaterThan(before!.y);
+  expect(box.y).toBeGreaterThan(before!.y);
 });

@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { contrastFailures } from './contrast.js';
 
-// The goal a session works toward stays visible as one pinned line above its conversation, in any state, at desktop and phone width: it keeps
-// its height (a long objective is cut, never wrapped), it keeps clear of the team page line pinned with it, a rewrite of the goal or a
-// press of Pause, Resume or Clear moves no entry, and its actions send the command its adapter named.
+// The goal a session works toward stays visible as one banner above its conversation, in the column's flow and never over a message, in any
+// state, at desktop and phone width: it keeps its height (a long objective is cut, never wrapped), it keeps clear of the team page banner
+// beside it, a rewrite of the goal or a press of Pause, Resume or Clear moves no entry, and its actions send the command its adapter named.
 const OPEN = '/e2e/fixtures/assistant-conversation.html?pending=none&mode=concise';
 const scrollerOf = (page: Page) => page.locator('.agent-timeline-entries').last().evaluateHandle(node => { let at: HTMLElement | null = node as HTMLElement;
   while (at && !(['auto', 'scroll'].includes(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight)) at = at.parentElement; return at!; });
@@ -15,12 +15,12 @@ const settled = (page: Page) => expect.poll(async () => { const first = await la
 const line = (page: Page) => page.locator('[data-goal-line]');
 const goalCommands = (page: Page) => page.evaluate(() => (window as unknown as { goalCommands: Array<[string, string]> }).goalCommands);
 
-test('pins the goal in a long conversation read at its end, and shifts nothing as it changes', async ({ page }) => {
+test('pins the goal above a long conversation read at its end, outside what scrolls, and shifts nothing as it changes', async ({ page }) => {
   await page.goto(`${OPEN}&goal=active`);
   await expect(line(page)).toHaveCount(1);
   const holder = await scrollerOf(page);
   expect(await holder.evaluate(node => (node as HTMLElement).scrollHeight - (node as HTMLElement).clientHeight)).toBeGreaterThan(600);
-  const inView = () => Promise.all([line(page).boundingBox(), holder.evaluate(node => (node as HTMLElement).getBoundingClientRect().top)]).then(([box, top]) => !!box && box.y >= top - 1 && box.y <= top + 80);
+  const inView = () => Promise.all([line(page).boundingBox(), holder.evaluate(node => (node as HTMLElement).getBoundingClientRect().top)]).then(([box, top]) => !!box && box.y >= 0 && box.y + box.height <= top + 1);
   await expect.poll(inView).toBe(true);
   await settled(page);
   const before = await lastEntryTop(page);
@@ -61,7 +61,8 @@ for (const state of ['active', 'paused', 'complete', 'long'] as const) {
     await page.goto(`${OPEN}&goal=${state}`);
     await expect(line(page)).toHaveCount(1);
     const box = (await line(page).boundingBox())!;
-    expect(box.height).toBe(36);
+    expect(box.height).toBeGreaterThanOrEqual(40);
+    expect(box.height).toBeLessThanOrEqual(46);
     const fits = await line(page).evaluate(node => ({ line: node.scrollWidth <= node.clientWidth + 1, page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       objective: (node.querySelector('.agent-goal-objective') as HTMLElement).getBoundingClientRect().width }));
     expect(fits).toMatchObject({ line: true, page: true });
@@ -80,7 +81,7 @@ test('keeps clear of the team page line pinned with it', async ({ page }) => {
   await expect(card).toHaveCount(1);
   const holder = await scrollerOf(page);
   await expect.poll(async () => { const [goal, pageBox, top] = await Promise.all([line(page).boundingBox(), card.boundingBox(), holder.evaluate(node => (node as HTMLElement).getBoundingClientRect().top)]);
-    return !!goal && !!pageBox && goal.y >= top - 1 && goal.y <= top + 12 && pageBox.y >= goal.y + goal.height - 1 && pageBox.y <= goal.y + goal.height + 4; }).toBe(true);
+    return !!goal && !!pageBox && goal.y >= 0 && pageBox.y >= goal.y + goal.height - 1 && pageBox.y + pageBox.height <= top + 1; }).toBe(true);
   await settled(page);
   const before = await lastEntryTop(page);
   await card.getByRole('button', { name: 'Show page' }).dispatchEvent('click');

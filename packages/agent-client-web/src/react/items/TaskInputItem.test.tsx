@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from 'react';
 import { expect, it } from 'vitest';
 import { BOT_INSTRUCTIONS_VERSION, appendSessionReferences, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
 import { TaskDirectoryContext } from '../TaskDirectory.js';
@@ -111,15 +112,29 @@ it('folds a room\'s turn into one line naming the room', async () => {
   expect(container.querySelector('details[data-room-id="r1"] summary')?.textContent).toBe('Your turn in Release · 1 new message');
 });
 
-it('folds the notices of a changed item and a changed chief into one quiet line each, never the person\'s bubble', async () => {
+it('folds two or more bookkeeping events of one entry into one Activity line, and shows each plainly once it is open', async () => {
   const text = joinTaskInputs([itemChangedText({ title: 'Track main', what: 'retitled to "Track trunk"; brief changed' }), chiefChangedText({ to: 'bot', bot: 'Tracker', from: 'Chief', chief: 'Reviewer' })]);
   const container = await render(<UserMessageItem item={message(text)} />);
+  const group = container.querySelector('.orchard-activity-group')!;
+  expect(group.querySelector('.orchard-disclosure-button')?.textContent).toBe('2 background events');
+  expect(container.querySelector('details[data-item-change]')).toBeNull();
+  await act(async () => (group.querySelector('.orchard-disclosure-button') as HTMLButtonElement).click());
   const lines = [...container.querySelectorAll('details[data-item-change]')];
   expect(lines.map(line => line.getAttribute('data-item-change'))).toEqual(['item_changed', 'chief_changed']);
   expect(lines.map(line => line.querySelector('summary')?.textContent)).toEqual(['Item "Track main" changed', 'Chief changed']);
   expect(lines[0]!.textContent).toContain('retitled to "Track trunk"; brief changed');
   expect(lines[1]!.textContent).toContain('your chief is now Reviewer');
   expect(container.querySelector('.agent-message-user')).toBeNull();
+});
+
+it('keeps a single event as its own line, and cards beside folded events stay visible', async () => {
+  const single = await render(<UserMessageItem item={message(itemChangedText({ title: 'Track main', what: 'brief changed' }))} />);
+  expect(single.querySelector('.orchard-activity-group')).toBeNull();
+  expect(single.querySelector('details[data-item-change] summary')?.textContent).toBe('Item "Track main" changed');
+  const text = joinTaskInputs([taskUpdateText({ taskId: 't1', kind: 'needs_you', label: 'Logs', body: 'Run npm test?' }), standingInstructionsText('Watch.'), itemChangedText({ title: 'T', what: 'w' })]);
+  const mixed = await render(<UserMessageItem item={message(text)} />);
+  expect(mixed.querySelector('.agent-task-input')).not.toBeNull();
+  expect(mixed.querySelector('.orchard-activity-group .orchard-disclosure-button')?.textContent).toBe('2 background events');
 });
 
 it('names the item an assignment serves in the folded line, and off the text, for a message and a brief', async () => {

@@ -432,8 +432,9 @@ textarea {
 .lab-timeline-scroll { display: flex; flex-direction: column-reverse; flex: 1; min-height: 0; padding: 6px clamp(12px, 2cqw, 24px) 12px; overflow-y: auto; overflow-anchor: auto; overscroll-behavior-y: contain; background: var(--orchard-surface); }
 /* --lab-search-inset: room above the oldest entry while the floating search panel shows a result (SessionWorkbench). */
 .lab-conversation-content { flex: none; width: 100%; min-height: 100%; max-width: 900px; margin-inline: auto; padding-top: var(--lab-search-inset, 0px); }
-.lab-back-to-latest { position: absolute; z-index: 6; bottom: 12px; left: 50%; transform: translateX(-50%); min-height: 36px; border-radius: var(--orchard-radius-panel); box-shadow: 0 3px 12px color-mix(in oklab, var(--ui-shadow-ink) 12%, transparent); font-size: var(--orchard-type-caption-size); }
-.lab-back-to-latest:active:not(:disabled) { transform: translateX(-50%); }
+.lab-latest-row { flex: none; display: flex; justify-content: center; padding: var(--orchard-space-s) 0; background: var(--orchard-surface); }
+.lab-back-to-latest { gap: var(--orchard-space-xs); border-radius: var(--orchard-radius-pill); }
+.lab-latest-count { min-width: 18px; padding: 0 var(--orchard-space-xs); border-radius: var(--orchard-radius-pill); color: var(--orchard-on-brand); background: var(--orchard-brand); font-size: var(--orchard-type-caption-size); font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .agent-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .lab-empty-state {
@@ -505,7 +506,8 @@ textarea {
 .lab-timeline-scroll .agent-message-delivery { justify-content: flex-end; text-align: right; padding: 0 2px 4px; line-height: 1.4; }
 .lab-timeline-scroll .agent-item-kicker,
 .lab-timeline-scroll .agent-state-label { color: var(--obs-text-secondary); font-family: inherit; font-size: var(--orchard-type-caption-size); font-weight: 650; letter-spacing: 0; }
-.lab-timeline-scroll .agent-markdown { color: var(--obs-text); font-size: 14px; line-height: 1.55; }
+.lab-timeline-scroll .agent-markdown { color: var(--obs-text); font-size: var(--orchard-type-body-size); line-height: 1.5; }
+.lab-timeline-scroll .agent-markdown:lang(zh) { line-height: 1.65; }
 .lab-timeline-scroll .agent-markdown p { margin-block: .45em; }
 .lab-timeline-scroll .agent-markdown a { color: var(--obs-action); }
 .lab-timeline-scroll .agent-markdown :not(pre) > code,
@@ -1433,9 +1435,10 @@ html[data-input-modality="pointer"] :focus { outline: none !important; }
   .lab-timeline-tools-toggle::before, .lab-timeline-tools-toggle::after, .lab-timeline-tools-toggle > svg,
   .lab-timeline-tools-toggle :is(.lab-timeline-tools-expand-icon, .lab-timeline-tools-collapse-icon) { transition: none; }
 }
-.lab-timeline-search-trigger { display: inline-grid; place-items: center; width: 34px; min-height: 34px; padding: 0; color: var(--orchard-text-secondary); background: var(--orchard-surface); border: 1px solid var(--orchard-separator); border-radius: var(--orchard-radius-control); }
+.lab-timeline-search-trigger { display: inline-grid; place-items: center; width: var(--orchard-control-height); min-height: var(--orchard-control-height); padding: 0; color: var(--orchard-text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--orchard-radius-control); }
+.lab-timeline-search-trigger:hover:not(:disabled) { color: var(--orchard-text-strong); background: var(--orchard-fill); border-color: transparent; }
 .lab-heading-search-slot { display: contents; }
-.lab-session-heading .lab-timeline-search-trigger { width: 32px; min-height: 32px; border-color: transparent; background: transparent; }
+.lab-session-heading .lab-timeline-search-trigger { width: var(--orchard-control-height); min-height: var(--orchard-control-height); border-color: transparent; background: transparent; }
 .lab-session-heading .lab-timeline-search-trigger[aria-expanded="true"] { color: var(--obs-action); background: var(--obs-surface-selected); }
 .lab-timeline-controls > .agent-session-search { position: absolute; z-index: 7; top: 6px; right: 6px; width: min(440px, calc(100% - 12px)); max-height: min(50%, 360px); overflow: auto; }
 @media (pointer: coarse) { .lab-timeline-search-trigger, .lab-session-heading .lab-timeline-search-trigger { width: 40px; min-height: 40px; } }

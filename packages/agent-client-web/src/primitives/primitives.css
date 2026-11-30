@@ -361,7 +361,17 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
   font: var(--orchard-type-headline-weight) var(--orchard-type-callout-size) / 1.3 var(--orchard-font-text); }
 .orchard-pinned-banner-summary { flex: 0 1 auto; max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--orchard-text-secondary);
   font: var(--orchard-type-caption-size) / 1.3 var(--orchard-font-text); }
-.orchard-pinned-banner-body { max-height: min(50dvh, 480px); padding: var(--orchard-space-m) var(--orchard-inset-card) var(--orchard-inset-card); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--orchard-separator); }
+.orchard-pinned-banner-body { max-height: min(45dvh, 480px); padding: var(--orchard-space-m) var(--orchard-inset-card) var(--orchard-inset-card); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--orchard-separator); }
+.orchard-pinned-banner-sheet-head { display: none; }
+/* The bar is as tall with its buttons as without them. */
+@media (pointer: coarse) { .orchard-pinned-banner-bar { min-height: var(--orchard-control-height-touch); } }
+/* On a phone the opened page is a sheet over the whole screen with one header: the title and Hide. */
+@media (max-width: 600px) {
+  .orchard-pinned-banner[data-expanded] > .orchard-pinned-banner-body { position: fixed; z-index: 60; inset: 0; max-height: none; padding-top: 0; border-top: 0; background: var(--orchard-surface); }
+  .orchard-pinned-banner-sheet-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--orchard-space-m); min-height: var(--orchard-pane-header);
+    margin: 0 calc(-1 * var(--orchard-inset-card)) var(--orchard-space-m); padding: var(--orchard-safe-area-top, 0px) var(--orchard-space-m) 0 var(--orchard-inset-card); border-bottom: 1px solid var(--orchard-separator); background: var(--orchard-surface); }
+  .orchard-pinned-banner-sheet-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--orchard-text-strong); font-weight: var(--orchard-type-headline-weight); }
+}
 
 /* Disclosure and the activity fold: a quiet line with a chevron; the fold keeps the bubbles' left edge. */
 .orchard-disclosure.orchard-disclosure { min-width: 0; }

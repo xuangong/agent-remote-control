@@ -44,7 +44,12 @@ it('shows what the person asked a bot from this conversation as one line that op
   const container = await render(<TaskDirectoryContext.Provider value={directory(asks, seen)}><AgentTimeline state={state} processMode="concise" /></TaskDirectoryContext.Provider>);
   expect(seen[0]).toEqual({ providerId: 'claude', nativeSessionId: 'native' });
   const lines = answerLines(container);
-  expect(lines.map(line => line.querySelector('summary')!.textContent)).toEqual(['Reviewer answered', 'Tracker is answering']);
+  // An answer is a bubble with the bot's avatar, naming who answered and quoting the question; one still being answered is a quiet line.
+  expect(lines[0]!.querySelector('.orchard-bubble .agent-answer-head')?.textContent).toBe('Reviewer answered');
+  expect(lines[0]!.querySelector('.orchard-bubble-avatar svg')).not.toBeNull();
+  expect(lines[0]!.querySelector('details')).toBeNull();
+  expect(lines[0]!.querySelector('.agent-ask-quote')?.textContent).toBe('You asked Is **notes.md** fine?');
+  expect(lines[1]!.querySelector('summary')!.textContent).toBe('Tracker is answering');
   expect(lines[0]!.hasAttribute('data-answered')).toBe(true);
   expect(lines[0]!.textContent).toContain('Is **notes.md** fine?');
   expect(lines[0]!.textContent).toContain('Yes, ship it.');

@@ -156,8 +156,9 @@ test('never cuts a segment label: segments sit side by side, or stack when they 
   }
 });
 
-test('keeps the pinned banner in the flow: 40 px, with the content starting below it', async ({ page }) => {
+test('keeps the pinned banner in the flow: 40 px, with the content starting below it; opened, its page is a bounded panel and a sheet on a phone', async ({ page }) => {
   await open(page);
+  const sheet = (page.viewportSize()?.width ?? 1440) <= 600;
   const column = page.getByTestId('banner-column');
   const banner = column.locator('.orchard-pinned-banner');
   const content = page.getByTestId('banner-content');
@@ -165,12 +166,20 @@ test('keeps the pinned banner in the flow: 40 px, with the content starting belo
   expect((await box(banner.locator('.orchard-pinned-banner-bar'))).height).toBe(coarse ? 44 : 40);
   const bannerBox = await box(banner), contentBox = await box(content);
   expect(contentBox.y).toBeGreaterThanOrEqual(bannerBox.y + bannerBox.height - 1);
-  await banner.getByRole('button', { name: 'Hide page' }).click();
+  if (sheet) {
+    // A phone's banner starts closed; opened, its page covers the screen under one header: its title and Hide.
+    await banner.getByRole('button', { name: 'Show page' }).click();
+    const body = await box(banner.locator('.orchard-pinned-banner-body'));
+    expect(body.height).toBeGreaterThanOrEqual(page.viewportSize()!.height - 1);
+    await expect(banner.locator('.orchard-pinned-banner-sheet-head')).toBeVisible();
+  } else await expect(banner.locator('.orchard-pinned-banner-sheet-head')).toBeHidden();
+  // On a phone the sheet's own Hide is the one on top.
+  await banner.getByRole('button', { name: 'Hide page' }).last().click();
   await expect(banner.getByRole('region')).toHaveCount(0);
   const collapsed = await box(content);
-  expect(collapsed.y).toBeLessThan(contentBox.y);
+  if (!sheet) expect(collapsed.y).toBeLessThan(contentBox.y);
   await banner.getByRole('button', { name: 'Show page' }).click();
-  expect((await box(banner.locator('.orchard-pinned-banner-body'))).height).toBeLessThanOrEqual((await box(column)).height);
+  if (!sheet) expect((await box(banner.locator('.orchard-pinned-banner-body'))).height).toBeLessThanOrEqual((await box(column)).height);
 });
 
 test('opens the dialog as a centred window on a desktop and a sheet from the bottom on a phone, with one footer', async ({ page }) => {

@@ -41,6 +41,8 @@ interface TimelineTurnProps {
   latest: boolean;
   groups: GroupDisclosure;
   separator?: { readonly label: string; readonly timestamp: string };
+  /** The turn's message is bookkeeping already shown in the Activity line before the turn. */
+  hidePrompt?: boolean;
   /** What follows the turn's own rows: requests waiting for the person and the live line, on the last turn. */
   after?: ReactNode;
 }
@@ -49,12 +51,12 @@ interface TimelineTurnProps {
 function sameTurn(previous: TimelineTurnProps, next: TimelineTurnProps): boolean {
   return previous.turn === next.turn && previous.promptEditable === next.promptEditable && previous.latest === next.latest
     && previous.disclosure.line === next.disclosure.line && previous.disclosure.steps === next.disclosure.steps
-    && previous.separator?.label === next.separator?.label && previous.separator?.timestamp === next.separator?.timestamp
+    && previous.hidePrompt === next.hidePrompt && previous.separator?.label === next.separator?.label && previous.separator?.timestamp === next.separator?.timestamp
     && previous.onToggle === next.onToggle && previous.renderEntry === next.renderEntry && previous.groups === next.groups
     && previous.after === next.after;
 }
 
-export const TimelineTurn = memo(function TimelineTurn({ turn, disclosure, onToggle, renderEntry, promptEditable, latest, groups, separator, after }: TimelineTurnProps) {
+export const TimelineTurn = memo(function TimelineTurn({ turn, disclosure, onToggle, renderEntry, promptEditable, latest, groups, separator, hidePrompt, after }: TimelineTurnProps) {
   const t = useTranslate();
   const receipts = turn.work.filter(step => step.kind === 'interaction_receipt');
   const steps = turn.work.filter(step => step.kind !== 'interaction_receipt');
@@ -63,7 +65,7 @@ export const TimelineTurn = memo(function TimelineTurn({ turn, disclosure, onTog
     {separator ? <div className="agent-day-separator" role="separator" aria-label={separator.label}>
       <time dateTime={separator.timestamp}>{separator.label}</time>
     </div> : null}
-    {turn.prompt ? renderEntry(row(turn.prompt), { editable: promptEditable }) : null}
+    {turn.prompt && !hidePrompt ? renderEntry(row(turn.prompt), { editable: promptEditable }) : null}
     {steps.length ? <WorkSummaryLine className="agent-work-line" summary={summary.text} open={disclosure.line === 'open'} onToggle={() => onToggle(turn.key, disclosure.line === 'open')}
       note={summary.failed ? t('work.failed', { count: summary.failed }) : undefined}>
       <TimelineStepLevel.Provider value={disclosure.steps}>

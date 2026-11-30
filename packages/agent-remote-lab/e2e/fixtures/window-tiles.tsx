@@ -24,6 +24,8 @@ const baseUrl = location.origin + '/u/alice/';
 const zh = browserLocale() === 'zh';
 // ?cast=guide shows the user guide's workbench: Atlas's conversation, the sub-session csv-backend whose goal is done, and csv-ui.
 const guide = params.get('cast') === 'guide';
+// The guide's Atlas wears the picture it has in every Chats image.
+const ATLAS_PICTURE = { shape: 'triangle', color: '#ff8a3d', gaze: 1 } as const;
 const guideTitles = zh ? ['规划 2.0 发布', 'csv-backend', 'csv-ui'] : ['Plan the 2.0 release', 'csv-backend', 'csv-ui'];
 const binding = (index: number) => ({ hostId: 'host', providerId: 'recorded', nativeSessionId: `tile-${index}`,
   title: guide && guideTitles[index - 1] ? guideTitles[index - 1]! : zh ? `用 LOCAL 和 OK 回答，第 ${index} 块` : `Reply with the words LOCAL and OK, tile ${index}` });
@@ -60,7 +62,7 @@ const views = [...Array.from({ length: count }, (_, index) => {
 }),
   ...Array.from({ length: docks }, (_, index) => createWindowView(`d${index + 1}`, binding(count + index + 1), 'dock'))];
 let group: WindowGroup = { window: { schemaVersion: 3, id: 'tiles', revision: 1, title: guide ? (zh ? '工作室' : 'Studio') : zh ? '窗口' : 'Tiles', selectedPrimaryViewId: 'v1', selectedViewId: 'v1', views },
-  ...(guide ? { bots: { rank: 'm', members: { v1: { name: 'Atlas' }, v2: { name: guideTitles[1] }, v3: { name: guideTitles[2] } } } as never }
+  ...(guide ? { bots: { rank: 'm', members: { v1: { name: 'Atlas', ...(guide ? { picture: ATLAS_PICTURE } : {}) }, v2: { name: guideTitles[1] }, v3: { name: guideTitles[2] } } } as never }
     : params.has('bots') ? { bots: { rank: 'm', members: {} } } : {}) };
 localStorage.setItem(`agent-remote:recovery:${baseUrl}:shared-window:tiles`, JSON.stringify(group));
 if (!params.has('window')) history.replaceState(null, '', `${location.pathname}${location.search ? `${location.search}&` : '?'}window=tiles`);
@@ -68,7 +70,7 @@ if (!params.has('window')) history.replaceState(null, '', `${location.pathname}$
 // The Window workspace, from memory.
 const reviewer: WindowGroup = { window: { schemaVersion: 3, id: 'reviewer-chat', revision: 1, title: guide ? (zh ? '和 Atlas 聊天' : 'Chat with Atlas') : 'Reviewer', selectedPrimaryViewId: 'r1', selectedViewId: 'r1',
   views: [createWindowView('r1', { hostId: 'host', providerId: 'recorded', nativeSessionId: 'reviewer-main', title: 'Reply with the words LOCAL and OK' }, 'primary')] },
-  bots: { rank: 'a', members: { r1: { botId: 'b_' + '1'.repeat(32), name: guide ? 'Atlas' : 'Reviewer' }, ...(guide ? { r2: { botId: 'b_' + '2'.repeat(32), name: 'Reviewer' } } : {}) } } as never };
+  bots: { rank: 'a', members: { r1: { botId: 'b_' + '1'.repeat(32), name: guide ? 'Atlas' : 'Reviewer', ...(guide ? { picture: ATLAS_PICTURE } : {}) }, ...(guide ? { r2: { botId: 'b_' + '2'.repeat(32), name: 'Reviewer', picture: { shape: 'circle', color: '#3d8bff', gaze: 2 } } } : {}) } } as never };
 WindowWorkspaceClient.prototype.listGroups = async () => workbench ? [reviewer, group] : [group];
 WindowWorkspaceClient.prototype.inspect = async () => group as never;
 WindowWorkspaceClient.prototype.changes = (_id, _revision, signal) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });

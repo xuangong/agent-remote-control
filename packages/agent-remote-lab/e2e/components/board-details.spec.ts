@@ -15,7 +15,7 @@ const writes = (page: Page) => page.evaluate(() => (window as unknown as { board
 
 test('shows the board first: the plan note and the tree of open items, and the finished ones folded under Done', async ({ page, isMobile }, testInfo) => {
   const board = await open(page, isMobile);
-  const section = page.locator('.lab-assistant-section').first();
+  const section = page.locator('.lab-details-panel > section').first();
   await expect(section.getByRole('heading', { name: 'Board' })).toBeVisible();
   await expect(board.locator('[data-board-plan]')).toContainText('Cut the 2.0 release');
   const titles = await board.locator(':scope > ul.lab-board-items .lab-board-title').allTextContents();
@@ -34,7 +34,7 @@ test('shows the board first: the plan note and the tree of open items, and the f
 test('opens the bot doing an item, and expands an item of a staff bot into its board without a way to edit it', async ({ page, isMobile }, testInfo) => {
   const board = await open(page, isMobile);
   const first = board.locator('[data-board-item="1"]').first();
-  await first.locator('.lab-assistant-session-toggle').first().click();
+  await first.locator('.lab-board-toggle').first().click();
   await first.getByRole('button', { name: 'Open Release tracker' }).first().click();
   expect(await page.evaluate(() => (window as unknown as { openedBots: string[] }).openedBots)).toEqual(['b_' + '2'.repeat(32)]);
   const staff = first.locator('[data-staff-board]');
@@ -48,7 +48,7 @@ test('opens the bot doing an item, and expands an item of a staff bot into its b
 test('edits an item by keyboard, and says what a stale edit replaced', async ({ page, isMobile }, testInfo) => {
   const board = await open(page, isMobile);
   const item = board.locator('[data-board-item="2"]');
-  const toggle = item.locator('.lab-assistant-session-toggle').first();
+  const toggle = item.locator('.lab-board-toggle').first();
   await toggle.focus();
   await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -80,7 +80,7 @@ test('edits the plan note with a why, and cancels an item', async ({ page, isMob
   await expect(board.locator('[data-board-plan]')).toContainText('Ship the notes first.');
   expect(await writes(page)).toEqual([{ plan: { text: 'Ship the notes first.', why: 'The notes block the release.', version: 2 } }]);
   const third = board.locator('[data-board-item="3"]');
-  await third.locator('.lab-assistant-session-toggle').first().click();
+  await third.locator('.lab-board-toggle').first().click();
   await third.getByRole('button', { name: 'Cancel item' }).first().click();
   expect((await writes(page)).at(-1)).toEqual({ items: [{ key: 3, version: 1, status: 'cancelled' }] });
   await expect(board.locator('details.lab-board-done > summary')).toHaveText('Done (3)');

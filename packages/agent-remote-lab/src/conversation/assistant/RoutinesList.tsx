@@ -90,8 +90,6 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
   ];
   const now = Date.now();
   return <div className="lab-assistant-process lab-routines">
-    {choice.pauseBot ? <div className="lab-routines-pause"><Toggle label={t('routines.botPause')} checked={!!choice.botPaused} onChange={paused => void run(() => choice.pauseBot!(paused))} />
-      <small>{t('routines.botPause.hint')}</small></div> : null}
     {choice.routines.length ? <ul className="lab-routines-list">{choice.routines.map(routine => {
       const last = routine.runs.at(-1), average = routine.runs.filter(item => item.usd !== undefined).slice(-5), cost = average.length ? average.reduce((sum, item) => sum + item.usd!, 0) / average.length : undefined;
       const address = addresses[routine.name];

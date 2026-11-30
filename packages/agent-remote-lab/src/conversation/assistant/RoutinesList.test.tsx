@@ -126,13 +126,6 @@ describe('a bot\'s model and pause in the routines', () => {
     await click(button(container.querySelector('form')!, 'Save'));
     expect(c.saved.at(-1)).toMatchObject({ name: 'Morning check', model: 'haiku' });
   });
-  it('switches this bot\'s unattended work off and on', async () => {
-    const calls: boolean[] = [];
-    const container = await render(<RoutinesList choice={choice([routine()], { botPaused: false, pauseBot: async paused => { calls.push(paused); } }).value} />);
-    await click(container.querySelector('[role="switch"]'));
-    expect(calls).toEqual([true]);
-    expect(container.textContent).toContain('Pause this bot\'s unattended work');
-  });
 });
 
 describe('creating every kind of routine from the form', () => {

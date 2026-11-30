@@ -188,41 +188,7 @@
     "packages/agent-remote-lab/src/conversation/AsleepNotice.tsx": {
       "button": 1
     },
-    "packages/agent-remote-lab/src/conversation/assistant/AssistantCard.tsx": {
-      "button": 3,
-      "input": 1
-    },
-    "packages/agent-remote-lab/src/conversation/assistant/AvatarPicker.tsx": {
-      "button": 3
-    },
-    "packages/agent-remote-lab/src/conversation/assistant/BoardList.tsx": {
-      "button": 12,
-      "input": 3,
-      "select": 4,
-      "textarea": 3
-    },
-    "packages/agent-remote-lab/src/conversation/assistant/ChiefPicker.tsx": {
-      "button": 1,
-      "select": 1
-    },
-    "packages/agent-remote-lab/src/conversation/assistant/FilesList.tsx": {
-      "button": 1
-    },
-    "packages/agent-remote-lab/src/conversation/assistant/MemoryList.tsx": {
-      "button": 5,
-      "input": 2
-    },
-    "packages/agent-remote-lab/src/conversation/assistant/MissionEditor.tsx": {
-      "button": 1,
-      "textarea": 1
-    },
-    "packages/agent-remote-lab/src/conversation/assistant/PrimaryControl.tsx": {
-      "button": 1
-    },
     "packages/agent-remote-lab/src/conversation/assistant/SessionsList.tsx": {
-      "button": 3
-    },
-    "packages/agent-remote-lab/src/conversation/assistant/SubSessionsList.tsx": {
       "button": 2
     },
     "packages/agent-remote-lab/src/conversation/assistant/TileHeader.tsx": {

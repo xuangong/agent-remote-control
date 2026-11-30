@@ -1,37 +1,123 @@
-/* The details of an assistant: its name card on the brand tint, then grouped sections on the fill (I3 plan, section 4.5). */
-.lab-assistant-details-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--orchard-space-l); min-width: 0; color: var(--orchard-text); font-size: var(--orchard-type-footnote-size); }
-.lab-assistant-card.orchard-card { display: grid; justify-items: center; gap: var(--orchard-space-xs); padding: var(--orchard-space-3xl) var(--orchard-space-xl) var(--orchard-space-2xl); text-align: center; }
-.lab-assistant-card-avatar { display: inline-flex; padding: var(--orchard-space-xs); border: 0; border-radius: var(--orchard-radius-card); background: transparent; }
-button.lab-assistant-card-avatar { cursor: pointer; }
-button.lab-assistant-card-avatar:hover:not(:disabled) { border-color: transparent; background: var(--orchard-surface); }
-.lab-assistant-card-name { box-sizing: border-box; max-width: 100%; margin: var(--orchard-space-xs) 0 0; padding: 0 var(--orchard-space-s); border: 0; border-radius: var(--orchard-radius-row); background: transparent;
-  color: var(--orchard-text-strong); font: var(--orchard-type-title-weight) var(--orchard-type-title-size) / var(--orchard-type-title-leading) var(--orchard-font-text); overflow-wrap: anywhere; text-align: center; }
-/* The name is edited where it stands: a click turns it into a field. */
-button.lab-assistant-card-name { cursor: text; }
-button.lab-assistant-card-name:hover:not(:disabled) { border-color: transparent; color: var(--orchard-text-strong); background: var(--orchard-surface); }
-input.lab-assistant-card-name { width: 100%; background: var(--orchard-surface); box-shadow: inset 0 0 0 1px var(--orchard-fill-strong); }
-.lab-assistant-card-role { margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
-.lab-assistant-card-actions { display: flex; align-items: center; justify-content: center; gap: var(--orchard-space-s); margin-top: var(--orchard-space-m); }
+/* The details of an assistant: a sticky header (its card and the three tabs) over sections on the kit's settings cards (SettingsSection). */
+.lab-assistant-details-body { --lab-details-inset: var(--orchard-space-xl); display: block; min-width: 0; color: var(--orchard-text); font-size: var(--orchard-type-footnote-size); }
+.lab-assistant-details-body[data-surface="panel"] { padding-bottom: var(--orchard-space-2xl); }
+/* In the panel the host's "Details" bar sticks at the top of the column and this header sticks under it; in a sheet it sticks at the top. */
+.lab-assistant-details { --lab-details-top: var(--orchard-pane-header); }
+.lab-tile-details { --lab-details-top: var(--orchard-pane-header); }
+.lab-details-top { position: sticky; top: var(--lab-details-top, 0px); z-index: 2; display: flex; flex-direction: column; gap: var(--orchard-space-m); padding: var(--orchard-space-s) 0 var(--orchard-space-m);
+  background: var(--orchard-surface); border-bottom: 1px solid transparent; }
+.lab-assistant-details-body[data-surface="panel"] .lab-details-top { padding-inline: var(--lab-details-inset); }
+.lab-details-top[data-scrolled] { border-bottom-color: var(--orchard-separator); }
+.lab-details-panel { display: flex; flex-direction: column; gap: var(--orchard-gap-section); min-width: 0; padding-top: var(--orchard-gap-section); }
+.lab-assistant-details-body[data-surface="panel"] .lab-details-panel { padding-inline: var(--lab-details-inset); }
+.lab-details-tabs { width: 100%; }
+
+/* The card: avatar, name and role on one line, the card's actions beside them or under them when the column is narrow. */
+.lab-assistant-card { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orchard-space-s) var(--orchard-space-m); min-width: 0; }
+.lab-details-identity { display: flex; flex: 1 1 14em; align-items: center; gap: var(--orchard-space-m); min-width: 0; }
+.lab-details-identity-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.orchard-button.orchard-button.lab-assistant-card-avatar, span.lab-assistant-card-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 48px; min-width: 48px; height: 48px; min-height: 48px; padding: 0; border-radius: var(--orchard-radius-card); }
+.lab-assistant-card-name { margin: 0; color: var(--orchard-text-strong); font: var(--orchard-type-headline-weight) var(--orchard-type-headline-size) / var(--orchard-type-headline-leading) var(--orchard-font-text);
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.lab-assistant-card-role { margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); overflow-wrap: anywhere; }
+.lab-assistant-card-actions { display: flex; flex: none; align-items: center; gap: var(--orchard-space-s); }
+.lab-avatar-picker { display: grid; flex-basis: 100%; gap: var(--orchard-space-s); }
+.lab-avatar-picker fieldset { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--orchard-space-2xs); margin: 0; padding: 0; border: 0; }
+.lab-avatar-picker legend { width: 100%; margin-bottom: var(--orchard-space-2xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.orchard-button.orchard-button.lab-avatar-option { display: inline-grid; place-items: center; width: 36px; min-width: 36px; height: 36px; padding: 0; border-radius: var(--orchard-radius-control); }
+.orchard-button.lab-avatar-option[aria-pressed="true"] { background: var(--orchard-fill); box-shadow: inset 0 0 0 2px var(--orchard-focus); }
+
+/* A section's card: rows on its edges, forms and paragraphs on its inset. */
+.lab-details-panel .lab-setting-card.orchard-card.orchard-card { padding: 0; }
+.lab-details-body { display: flex; flex-direction: column; gap: var(--orchard-gap-field); min-width: 0; padding: var(--orchard-inset-card); }
+.lab-details-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.lab-details-rows > li + li, .lab-details-rows + .lab-details-subtitle, .lab-details-body + .lab-details-rows { border-top: 1px solid var(--orchard-separator); }
+.lab-details-list { display: flex; flex-direction: column; min-width: 0; }
+.lab-details-subtitle { margin: 0; padding: var(--orchard-space-m) var(--orchard-inset-card) var(--orchard-space-xs); color: var(--orchard-text-secondary); font: var(--orchard-type-footnote-weight) var(--orchard-type-caption-size) / 1.4 var(--orchard-font-text); }
+.lab-details-list > section + section, .lab-details-list > .lab-details-rows + .lab-details-subtitle { border-top: 1px solid var(--orchard-separator); }
+.lab-details-empty { margin: 0; padding: var(--orchard-inset-card); color: var(--orchard-text-secondary); }
+.lab-details-count { color: var(--orchard-text-secondary); white-space: nowrap; }
+.lab-details-field-bare > .orchard-field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.lab-details-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); }
+.lab-details-more { display: flex; flex-direction: column; gap: var(--orchard-gap-field); min-width: 0; overflow-wrap: anywhere; }
+.lab-details-more > p { margin: 0; white-space: pre-wrap; }
+
+/* A list row: the name above its metadata, the row's own chevron or its separate more button at the end. */
+.lab-detail-row { min-width: 0; }
+.lab-detail-row-line { display: flex; align-items: center; min-width: 0; padding-inline-end: var(--orchard-space-s); }
+.lab-detail-row-line > .lab-detail-row-main { flex: 1 1 0; min-width: 0; }
+.lab-detail-row-line > .ui-list-row.ui-list-row.lab-detail-row-main { padding-inline: var(--orchard-inset-card); }
+/* A save bar inside a card is part of its form: it never sticks to the foot of a phone screen. */
+.lab-details-body .orchard-save-bar { position: static; padding: var(--orchard-gap-title) 0 0; background: transparent; border-top: 0; }
+.lab-detail-row-line > .lab-detail-row-toggle { flex: none; }
+.lab-detail-row-toggle[aria-expanded="true"] > svg, .lab-detail-row[data-open] .ui-list-row-trailing > svg { transform: rotate(180deg); }
+.lab-detail-row-line > a.ui-list-row.ui-list-row { text-decoration: none; }
+.lab-detail-row-static { display: flex; align-items: center; gap: var(--orchard-space-l); min-height: var(--orchard-row-compact); padding: var(--orchard-space-s) var(--orchard-inset-card); box-sizing: border-box; }
+.lab-detail-row-static[data-density="roomy"] { min-height: var(--orchard-row-roomy); }
+.lab-detail-row-static[aria-current="true"] { background: var(--orchard-tint); }
+.lab-detail-row[data-change="deleted"] .ui-list-row-title { text-decoration: line-through; }
+.lab-detail-row-more { padding: var(--orchard-space-xs) var(--orchard-inset-card) var(--orchard-inset-card); }
+.lab-detail-row[aria-current] .ui-list-row-title { font-weight: var(--orchard-type-headline-weight); }
+
+/* Values beside a name (where it works). */
+.lab-assistant-value { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--orchard-space-xs); min-width: 0; color: var(--orchard-text-secondary); text-align: end; overflow-wrap: anywhere; }
+.lab-assistant-settings { padding: 0; }
+.lab-details-body.lab-assistant-settings { padding: var(--orchard-space-xs) 0; }
+.lab-details-panel .orchard-textarea.orchard-textarea { resize: none; }
+
+/* Memory: a fact reads in full, its two icon buttons stay at its end; the new fact is an input with its add button. */
+.lab-memory-fact { display: flex; align-items: center; gap: var(--orchard-space-s); padding: var(--orchard-space-s) var(--orchard-space-s) var(--orchard-space-s) var(--orchard-inset-card); }
+.lab-memory-fact > .orchard-control { flex: 1; }
+.lab-memory-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lab-memory-actions { display: flex; flex: none; align-items: center; gap: var(--orchard-space-2xs); }
+.lab-memory-add { display: flex; align-items: center; gap: var(--orchard-space-s); }
+.lab-memory-add > .orchard-control { flex: 1; min-width: 0; }
+
+/* A bot's board: the plan note, the open items as a tree, finished items under Done. Everything wraps; nothing widens the panel. */
+.lab-board { display: flex; flex-direction: column; min-width: 0; }
+.lab-board-plan { gap: var(--orchard-space-s); }
+.lab-board-plan > .lab-details-subtitle { padding: 0; }
+.lab-board-text, .lab-board-meta { margin: 0; overflow-wrap: anywhere; }
+.lab-board-text { white-space: pre-wrap; }
+.lab-board-meta { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-board-changes { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-board-changes summary, .lab-board-done summary { min-height: 32px; cursor: pointer; }
+.lab-board-changes ol { display: grid; gap: var(--orchard-space-xs); margin: 0; padding-inline-start: var(--orchard-space-l); overflow-wrap: anywhere; }
+.lab-board-done { border-top: 1px solid var(--orchard-separator); }
+.lab-board-done summary { display: flex; align-items: center; padding-inline: var(--orchard-inset-card); color: var(--orchard-text-secondary); }
+.lab-board-items > li { display: flex; flex-direction: column; gap: var(--orchard-space-xs); padding: var(--orchard-space-m) var(--orchard-inset-card); }
+.lab-board-line { display: flex; align-items: flex-start; gap: var(--orchard-space-s); min-width: 0; }
+.lab-board-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orchard-space-xs) var(--orchard-space-s); min-width: 0; }
+.lab-board-title { flex: 1 1 0; min-width: 0; color: var(--orchard-text-strong); font-weight: var(--orchard-type-headline-weight); overflow-wrap: anywhere; }
+.lab-board-toggle { flex: none; margin-block: calc(-1 * var(--orchard-space-xs)); }
+.lab-board-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.lab-board-links { display: flex; flex-wrap: wrap; gap: var(--orchard-space-xs); margin: 0; padding: 0; list-style: none; }
+.lab-board-links li { min-width: 0; }
+.lab-board-links code { overflow-wrap: anywhere; font: var(--orchard-type-caption-size) / 1.4 var(--orchard-font-mono); }
+.lab-board-items .lab-board-children { margin: var(--orchard-space-xs) 0 0; padding-inline-start: var(--orchard-space-m); border-inline-start: 2px solid var(--orchard-separator); }
+.lab-board-items .lab-board-children > li { padding-inline-end: 0; }
+.lab-board-items .lab-board-children > li + li { border-top: 0; }
+.lab-board-detail { display: flex; flex-direction: column; gap: var(--orchard-space-s); min-width: 0; padding-block: var(--orchard-space-s); }
+.lab-board-form { display: flex; flex-direction: column; gap: var(--orchard-gap-field); min-width: 0; }
+.lab-board-staff { display: flex; flex-direction: column; gap: var(--orchard-space-s); min-width: 0; padding-inline-start: var(--orchard-space-m); border-inline-start: 2px solid var(--orchard-separator); }
+.lab-board-staff > h4 { margin: 0; color: var(--orchard-text-secondary); font: inherit; }
+.lab-board-notice.orchard-notice { margin: var(--orchard-space-s) var(--orchard-inset-card) var(--orchard-inset-card); }
+.lab-assistant-details-body :focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: 2px; }
+@media (pointer: coarse) { .lab-board-changes summary, .lab-board-done summary { min-height: 44px; } }
+
+/* Legacy rules that the routines list, the audit of the bots' work and the unattended settings still use until their own passes. */
 .lab-assistant-action { display: inline-flex; align-items: center; gap: var(--orchard-space-xs); min-height: 32px; padding: var(--orchard-space-xs) var(--orchard-space-l); border: 0;
   border-radius: var(--orchard-radius-pill); background: var(--orchard-surface); color: var(--orchard-text-strong); font: inherit; cursor: pointer; }
 .lab-assistant-action:hover:not(:disabled) { border-color: transparent; color: var(--orchard-text-strong); background: var(--orchard-fill-strong); }
-.lab-avatar-picker { display: grid; gap: var(--orchard-space-s); }
-.lab-avatar-picker fieldset { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--orchard-space-2xs); margin: 0; padding: 0; border: 0; }
-.lab-avatar-picker legend { width: 100%; margin-bottom: var(--orchard-space-2xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
-.lab-avatar-picker button { display: inline-grid; place-items: center; min-width: 36px; min-height: 36px; padding: 0; border: 0; border-radius: var(--orchard-radius-group); background: transparent; cursor: pointer; }
-.lab-avatar-picker button[aria-pressed="true"] { background: var(--orchard-surface); box-shadow: inset 0 0 0 2px var(--orchard-focus); }
 .lab-avatar-swatch { display: block; width: 20px; height: 20px; border-radius: 50%; }
-.lab-assistant-section > h3 { margin: var(--orchard-space-xs) var(--orchard-space-xs) var(--orchard-space-s); color: var(--orchard-text-secondary); font: var(--orchard-type-footnote-weight) var(--orchard-type-footnote-size) / 1.4 var(--orchard-font-text); }
-.lab-assistant-group, .lab-assistant-settings { display: grid; padding: var(--orchard-space-xs) var(--orchard-space-l); border-radius: var(--orchard-radius-group); background: var(--orchard-fill); }
-.lab-assistant-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--orchard-space-l); min-height: 36px; padding: var(--orchard-space-s) 0; box-sizing: border-box; }
 .lab-assistant-value { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: var(--orchard-space-xs); min-width: 0; color: var(--orchard-text-secondary); text-align: end; overflow-wrap: anywhere; }
 .lab-assistant-value small { flex-basis: 100%; font-size: var(--orchard-type-caption-size); }
 .lab-assistant-value[data-online="false"] small { color: var(--orchard-danger-text); }
 .lab-assistant-online { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--orchard-online); align-self: center; }
 .lab-assistant-value[data-online="false"] .lab-assistant-online { background: var(--orchard-ink-faint); }
 /* Sessions: one compact row each (title, time, state); its chevron shows the working directory, ID and links. */
-.lab-assistant-sessions { display: grid; gap: var(--orchard-space-s); min-width: 0; }
-.lab-assistant-sessions :is(ol, ul) { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0 var(--orchard-space-l); border-radius: var(--orchard-radius-group); background: var(--orchard-fill); list-style: none; }
+.lab-bot-audit { display: grid; gap: var(--orchard-space-s); min-width: 0; }
+.lab-bot-audit :is(ol, ul) { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0 var(--orchard-space-l); border-radius: var(--orchard-radius-group); background: var(--orchard-fill); list-style: none; }
 .lab-assistant-chain li + li { border-top: 0.5px solid var(--orchard-separator); }
 .lab-assistant-session { display: flex; align-items: center; gap: var(--orchard-space-s); min-width: 0; min-height: 40px; }
 .lab-assistant-session-title { flex: 1; min-width: 0; overflow: hidden; padding: 0; border: 0; background: none; color: var(--orchard-text); font: inherit; text-align: left; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
@@ -44,7 +130,7 @@ input.lab-assistant-card-name { width: 100%; background: var(--orchard-surface);
 .lab-bot-audit .lab-assistant-session small { flex: 1 1 100%; order: 2; padding-block-end: var(--orchard-space-s); }
 .lab-assistant-session-toggle { display: inline-grid; flex: none; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--orchard-radius-pill); background: transparent; color: var(--orchard-text-secondary); cursor: pointer; }
 .lab-assistant-session-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
-.lab-assistant-sessions h4 { margin: var(--orchard-space-xs) 0 0; color: var(--orchard-text-secondary); font: inherit; }
+.lab-bot-audit h4 { margin: var(--orchard-space-xs) 0 0; color: var(--orchard-text-secondary); font: inherit; }
 .lab-assistant-return { margin: 0; }
 .lab-assistant-return a { color: var(--orchard-text-strong); }
 .lab-assistant-identity { display: grid; gap: var(--orchard-space-xs); padding-bottom: var(--orchard-space-m); }
@@ -57,56 +143,11 @@ input.lab-assistant-card-name { width: 100%; background: var(--orchard-surface);
 .lab-assistant-process .lab-process-choice { display: grid; gap: var(--orchard-space-xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
 .lab-assistant-memory { display: grid; gap: var(--orchard-space-s); margin: 0; padding: 0; list-style: none; }
 .lab-assistant-memory li { display: grid; gap: var(--orchard-space-xs); padding: var(--orchard-space-s) var(--orchard-space-l); border-radius: var(--orchard-radius-group); background: var(--orchard-fill); overflow-wrap: anywhere; }
-.lab-assistant-memory-add { display: flex; gap: var(--orchard-space-s); }
-.lab-assistant-memory-add input { flex: 1; min-width: 0; }
 .lab-assistant-hint { margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
-.lab-assistant-settings { gap: var(--orchard-space-s); padding-block: var(--orchard-space-m); }
-.lab-assistant-files { display: grid; gap: var(--orchard-space-2xs); margin: 0; padding: 0; list-style: none; }
-.lab-assistant-files :is(button, span[title]) { display: flex; align-items: baseline; justify-content: space-between; gap: var(--orchard-space-m); width: 100%; min-height: 36px; padding: var(--orchard-space-s) var(--orchard-space-l);
-  box-sizing: border-box; border: 0; border-radius: var(--orchard-radius-group); background: var(--orchard-fill); color: var(--orchard-text); font: inherit; text-align: left; }
-.lab-assistant-files button { cursor: pointer; }
-.lab-assistant-files button:hover:not(:disabled) { border-color: transparent; color: var(--orchard-text); background: var(--orchard-fill-strong); }
-.lab-assistant-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lab-assistant-file-meta { display: inline-flex; flex: none; gap: var(--orchard-space-s); color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
-.lab-assistant-files li[data-change="deleted"] .lab-assistant-file-name { text-decoration: line-through; }
 .lab-assistant-empty { margin: 0; padding: var(--orchard-space-s) var(--orchard-space-xs); color: var(--orchard-text-secondary); }
-.lab-assistant-details-body :focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: 2px; }
-@media (pointer: coarse) {
-  .lab-assistant-action, .lab-assistant-copy, .lab-avatar-picker button, .lab-assistant-files :is(button, span[title]), .lab-assistant-session-toggle { min-height: 44px; }
-  .lab-assistant-copy, .lab-avatar-picker button, .lab-assistant-session-toggle { min-width: 44px; }
-}
 .lab-assistant-tasks .lab-assistant-identity p { white-space: pre-wrap; }
 .lab-assistant-task-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-xs); }
 .lab-assistant-task-actions .lab-assistant-action { flex: none; white-space: nowrap; overflow-wrap: normal; }
-
-/* A bot's board in its details: the plan note, the open items as a tree, finished items under Done. Everything wraps; nothing widens the panel or the sheet. */
-.lab-board { gap: var(--orchard-space-m); }
-.lab-board h4 { margin: 0; color: var(--orchard-text-secondary); font: inherit; }
-.lab-board-plan { display: grid; gap: var(--orchard-space-s); min-width: 0; padding: var(--orchard-space-m) var(--orchard-space-l); border-radius: var(--orchard-radius-group); background: var(--orchard-fill); }
-.lab-board-plan .lab-assistant-action { justify-self: start; }
-.lab-board-text, .lab-board-meta, .lab-board-notice { margin: 0; overflow-wrap: anywhere; }
-.lab-board-text { white-space: pre-wrap; }
-.lab-board-meta { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
-.lab-board-changes { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
-.lab-board-changes summary, .lab-board-done summary { min-height: 32px; cursor: pointer; }
-.lab-board-changes ol { display: grid; gap: var(--orchard-space-xs); margin: 0; padding-inline-start: var(--orchard-space-l); overflow-wrap: anywhere; }
-.lab-board-done summary { display: flex; align-items: center; color: var(--orchard-text-secondary); }
-.lab-board .lab-board-title { flex: 1 1 0; overflow: visible; padding-block: var(--orchard-space-s); overflow-wrap: anywhere; white-space: normal; cursor: default; }
-.lab-board-line { align-items: flex-start; }
-.lab-board .lab-board-links, .lab-board .lab-board-children { margin: 0; padding: 0; background: none; list-style: none; }
-.lab-board .lab-board-links { display: flex; flex-wrap: wrap; gap: var(--orchard-space-xs); }
-.lab-board-links li { min-width: 0; }
-.lab-board-links code { overflow-wrap: anywhere; font: var(--orchard-type-caption-size) / 1.4 var(--orchard-font-mono); }
-.lab-board .lab-board-children { padding-inline-start: var(--orchard-space-l); border-inline-start: 1px solid var(--orchard-separator); margin-block: var(--orchard-space-xs); }
-.lab-board-items > li { padding-block: var(--orchard-space-xs); }
-.lab-board-detail { display: grid; gap: var(--orchard-space-s); min-width: 0; padding-block: var(--orchard-space-s); }
-.lab-board-form { display: grid; gap: var(--orchard-space-s); min-width: 0; }
-.lab-board-form label { display: grid; gap: var(--orchard-space-xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
-.lab-board-form :is(input, select, textarea) { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; }
-.lab-board-form .lab-assistant-task-actions, .lab-board-detail > .lab-assistant-task-actions { flex-wrap: wrap; }
-.lab-board-staff { display: grid; gap: var(--orchard-space-s); min-width: 0; padding-inline-start: var(--orchard-space-m); border-inline-start: 2px solid var(--orchard-separator); }
-.lab-board-notice[role="alert"] { color: var(--orchard-danger-text); }
-@media (pointer: coarse) { .lab-board summary { min-height: 44px; } }
 
 /* The audit of the bots' work (Settings > Assistants): thresholds above the chains, and each chain's bots with their decisions. */
 .lab-bot-audit-thresholds { display: flex; flex-wrap: wrap; align-items: end; gap: var(--orchard-space-s); margin-bottom: var(--orchard-space-m); }
@@ -146,3 +187,7 @@ input.lab-assistant-card-name { width: 100%; background: var(--orchard-surface);
 .lab-routine-warning { color: var(--orchard-danger-text); font-size: var(--orchard-type-caption-size); }
 .lab-routine-address { min-width: 0; }
 .lab-routine-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--orchard-space-m); }
+@media (pointer: coarse) {
+  .lab-assistant-action, .lab-assistant-copy, .lab-assistant-session-toggle { min-height: 44px; }
+  .lab-assistant-copy, .lab-assistant-session-toggle { min-width: 44px; }
+}

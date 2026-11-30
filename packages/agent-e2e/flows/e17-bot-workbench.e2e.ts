@@ -78,7 +78,7 @@ it('E17: an item of the ledger links its owner to the sub-session\'s tile', asyn
   const ledger = page.locator('.lab-workbench-ledger');
   if (!await ledger.count()) await page.getByRole('button', { name: 'Ledger', exact: true }).first().click();
   await expect.poll(() => ledger.textContent(), { timeout: 30_000 }).toContain('Collect the logs');
-  await ledger.locator('.lab-assistant-session-toggle').first().click();
+  await ledger.locator('.lab-board-toggle').first().click();
   await ledger.getByRole('button', { name: /Open Logs/ }).first().click();
   await expect.poll(() => page.locator('.lab-derived-tile').count(), { timeout: 20_000 }).toBe(1);
   await context.close();

@@ -1,13 +1,16 @@
 import { errorWords } from '@orchardworks/agent-client';
-import { useContext, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { controllerPath } from '@orchardworks/agent-remote-protocol/model';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import type { SessionSuccessionHistoryNavigation } from '@orchardworks/agent-client';
 import type { AgentChildSessionView } from '@orchardworks/agent-client-web/react';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
+import { controllerPath } from '@orchardworks/agent-remote-protocol/model';
 import { knownTitle, sessionKey, type SessionEntry } from '../../kernel/session-tree.js';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
 import { SessionLink } from '../../kernel/SessionLink.js';
+import { Notice } from '@orchardworks/agent-client-web/primitives';
+import { readableTitle } from '../../kernel/readable-title.js';
 import { Icon } from '../../ui/Icon.js';
+import { CopyRow, DetailRow, DetailsBody, DetailsRows } from './details-kit.js';
 
 /** The sessions behind an assistant: its handoff chain, its subagents, and the identity of the session on screen. */
 export interface AssistantSessions {
@@ -25,12 +28,15 @@ export interface AssistantSessions {
   readonly tools?: ReactNode;
 }
 
+/** The address of a session of the chain: the page opens it in place, a modified click opens it in a new tab. */
+const sessionHref = (target: SessionEntry, intent?: 'history') => controllerPath({ hostId: target.hostId ?? 'local', providerId: target.providerId, nativeSessionId: target.nativeSessionId, sessionIntent: intent });
+
 type Row = { session: SessionEntry; current: boolean; intent?: 'history' };
 
 /**
- * The Sessions of the details (I3 plan, H4, H5, W1, W2): one compact row per session, newest first, with its title, time and
- * state; a row opens its session, and its chevron shows the session's working directory, ID, VS Code and link. Return to
- * current shows while an earlier one is on screen; the subagent sessions follow.
+ * The Sessions of the details (I3 plan, H4, H5, W1, W2): one two-line row per session, newest first, with its title above its state and
+ * time; a row opens its session, and its chevron shows the session's working directory, ID, VS Code and link. Return to current
+ * shows while an earlier one is on screen; the subagent sessions follow.
  */
 export function SessionsList({ sessions }: { sessions: AssistantSessions }) {
   const t = useTranslate();
@@ -45,42 +51,39 @@ export function SessionsList({ sessions }: { sessions: AssistantSessions }) {
       ? [{ session: navigation.current, current: true }, earlier(navigation.session), ...(navigation.predecessor ? [navigation.predecessor] : []).concat(navigation.ancestors).map(earlier)]
       : [{ session: navigation.session, current: true }, ...(navigation.predecessor ? [navigation.predecessor] : []).concat(navigation.ancestors).map(earlier)]
     : sessions.session ? [{ session: sessions.session, current: true }] : [];
-  function link(target: SessionEntry, label: string, intent?: 'history') {
-    const href = controllerPath({ hostId: target.hostId ?? 'local', providerId: target.providerId, nativeSessionId: target.nativeSessionId, sessionIntent: intent });
-    async function open(event: MouseEvent<HTMLAnchorElement>) {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !sessions.chain) return;
-      event.preventDefault();
-      if (opening.current) return;
-      opening.current = true; setPending(true); setError(undefined);
-      try { if (!await sessions.chain.open(target, intent)) setError(t('composer.openFailed')); }
-      catch (reason) { setError(errorWords(reason, t, 'composer.openFailed')); }
-      finally { opening.current = false; setPending(false); }
-    }
-    return <a className="lab-assistant-session-title" href={href} onClick={event => void open(event)} aria-disabled={pending || undefined} title={target.title}>{label}</a>;
+  /** Opens a session of the chain in the view, as history for an earlier one. */
+  async function open(target: SessionEntry, intent?: 'history') {
+    if (!sessions.chain || opening.current) return;
+    opening.current = true; setPending(true); setError(undefined);
+    try { if (!await sessions.chain.open(target, intent)) setError(t('composer.openFailed')); }
+    catch (reason) { setError(errorWords(reason, t, 'composer.openFailed')); }
+    finally { opening.current = false; setPending(false); }
   }
-  return <div className="lab-assistant-sessions" aria-busy={pending || undefined}>
-    {rows.length ? <ol className="lab-assistant-chain" aria-label={t('details.sessions')}>
+  return <div className="lab-assistant-sessions lab-details-list" aria-busy={pending || undefined}>
+    {rows.length ? <DetailsRows label={t('details.sessions')} ordered className="lab-assistant-chain">
       {rows.map(({ session, current, intent }) => {
-        const title = knownTitle(session) ?? session.nativeSessionId;
+        const title = readableTitle(knownTitle(session), t('details.untitledSession'));
         const onScreen = !!shown && sessionKey(session) === sessionKey(shown);
-        return <SessionRow key={sessionKey(session)} title={title} onScreen={onScreen}
-          meta={[onScreen && sessions.time ? replyTime(sessions.time, undefined, dateLocale(locale), t) : undefined, current ? t('details.current') : t('details.earlierSession')]}
-          heading={onScreen ? <span className="lab-assistant-session-title" title={session.title}>{title}</span> : link(session, title, intent)}>
-          {onScreen && sessions.directory ? <Copyable label={t('details.directory')} value={sessions.directory} /> : null}
-          <Copyable label={t('details.sessionId')} value={onScreen && sessions.sessionId ? sessions.sessionId : session.nativeSessionId} />
-          <div className="lab-assistant-session-tools">{onScreen ? sessions.tools : <SessionLink session={{ ...session, hostId: session.hostId ?? 'local' }} sessionIntent={intent} />}</div>
-        </SessionRow>;
+        const subtitle = [current ? t('details.current') : t('details.earlierSession'), onScreen && sessions.time ? replyTime(sessions.time, undefined, dateLocale(locale), t) : undefined].filter(Boolean).join(' · ');
+        return <DetailRow key={sessionKey(session)} title={title} subtitle={subtitle} current={onScreen} moreLabel={t('details.sessionMore', { title })}
+          {...(!onScreen && sessions.chain ? { onOpen: () => void open(session, intent), href: sessionHref(session, intent) } : {})}
+          more={<div className="lab-details-more">
+            {onScreen && sessions.directory ? <CopyRow label={t('details.directory')} value={sessions.directory} /> : null}
+            <CopyRow label={t('details.sessionId')} value={onScreen && sessions.sessionId ? sessions.sessionId : session.nativeSessionId} />
+            <div className="lab-assistant-session-tools">{onScreen ? sessions.tools : <SessionLink session={{ ...session, hostId: session.hostId ?? 'local' }} sessionIntent={intent} />}</div>
+          </div>} />;
       })}
-    </ol> : null}
-    {navigation?.history ? <p className="lab-assistant-return">{link(navigation.current, t('details.returnToCurrent'))}</p> : null}
-    {sessions.subagents?.length ? <><h4>{t('details.subagents')}</h4><ul className="lab-assistant-chain lab-assistant-subagents">
-      {sessions.subagents.map(child => <SessionRow key={child.nativeSessionId} title={child.title || child.nativeSessionId}
-        meta={[child.createdAt ? replyTime(Date.parse(child.createdAt), undefined, dateLocale(locale), t) : undefined, childState(child.status, t)]}
-        heading={<button type="button" className="lab-assistant-session-title" onClick={() => void sessions.openSubagent?.(child)}>{child.title || child.nativeSessionId}</button>}>
-        <Copyable label={t('details.sessionId')} value={child.nativeSessionId} />
-      </SessionRow>)}
-    </ul></> : null}
-    {error ? <p role="alert">{error}</p> : null}
+    </DetailsRows> : null}
+    {navigation?.history ? <DetailsBody><p className="lab-assistant-return">
+      <a className="orchard-button" data-variant="secondary" data-size="small" href={sessionHref(navigation.current)} aria-disabled={pending || undefined}
+        onClick={event => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); void open(navigation.current); }}>{t('details.returnToCurrent')}</a></p></DetailsBody> : null}
+    {sessions.subagents?.length ? <><h4 className="lab-details-subtitle">{t('details.subagents')}</h4><DetailsRows>
+      {sessions.subagents.map(child => <DetailRow key={child.nativeSessionId} title={readableTitle(child.title, t('details.untitledSession'))}
+        subtitle={[childState(child.status, t), child.createdAt ? replyTime(Date.parse(child.createdAt), undefined, dateLocale(locale), t) : undefined].filter(Boolean).join(' · ')}
+        onOpen={() => void sessions.openSubagent?.(child)} moreLabel={t('details.sessionMore', { title: child.title || child.nativeSessionId })}
+        more={<div className="lab-details-more"><CopyRow label={t('details.sessionId')} value={child.nativeSessionId} /></div>} />)}
+    </DetailsRows></> : null}
+    {error ? <DetailsBody><Notice tone="danger">{error}</Notice></DetailsBody> : null}
   </div>;
 }
 
@@ -89,7 +92,7 @@ function childState(status: AgentChildSessionView['status'] | undefined, t: Retu
     : status === 'closed' ? t('state.ended') : status === 'idle' ? t('state.idle') : undefined;
 }
 
-/** One session: its title, time and state on one line, and what its chevron shows. */
+/** One session row of the audit of the bots' work (Settings > Assistants): its title, time and state on one line, and what its chevron shows. */
 export function SessionRow({ title, heading, meta, onScreen = false, moreLabel, children }: { title: string; heading: ReactNode; meta: ReadonlyArray<string | undefined>; onScreen?: boolean; moreLabel?: string; children: ReactNode }) {
   const t = useTranslate();
   const [open, setOpen] = useState(false);

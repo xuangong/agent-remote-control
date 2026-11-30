@@ -288,9 +288,11 @@ it('continues a handed-off bot into its earlier session above the current conver
   // The earlier session is read, not opened as a view.
   expect(conversation().querySelector('.lab-earlier-session textarea, .lab-earlier-session [role="textbox"]')).toBeNull();
   // Its details name the agent of each earlier session.
-  await until(() => expect(app.container.querySelector('.lab-assistant-details .lab-assistant-row')).not.toBeNull());
-  const rows = Object.fromEntries([...app.container.querySelectorAll('.lab-assistant-details .lab-assistant-row')].map(row => [row.firstElementChild?.textContent, row.lastElementChild?.textContent]));
-  expect(rows).toMatchObject({ Agent: 'Recorded Providerbefore: Recorded Provider' });
+  await until(() => expect(app.container.querySelector('.lab-assistant-details .lab-details-tabs')).not.toBeNull());
+  await act(async () => [...app.container.querySelectorAll<HTMLButtonElement>('.lab-assistant-details .lab-details-tabs button')].find(button => button.textContent === 'Setup')!.click());
+  await until(() => expect(app.container.querySelector('.lab-assistant-details .lab-setting-row')).not.toBeNull());
+  const rows = Object.fromEntries([...app.container.querySelectorAll('.lab-assistant-details .lab-setting-row')].map(row => [row.querySelector('.lab-setting-text strong')?.textContent, row.querySelector('.lab-setting-text small')?.textContent]));
+  expect(rows).toMatchObject({ Agent: 'before: Recorded Provider' });
   await app.close();
 });
 

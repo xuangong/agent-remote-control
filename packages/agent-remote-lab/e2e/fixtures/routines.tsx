@@ -6,7 +6,9 @@ import { useState } from 'react';
 import type { ChainAction, ChainView, Routine } from '@orchardworks/agent-remote-protocol';
 import { LocaleProvider } from '@orchardworks/agent-client-web/react';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
-import { RoutinesList } from '../../src/conversation/assistant/RoutinesList.js';
+import { DetailsSection } from '../../src/conversation/assistant/details-kit.js';
+import { BotPauseRow } from '../../src/conversation/assistant/BotPauseRow.js';
+import { RoutinesList, type RoutinesChoice } from '../../src/conversation/assistant/RoutinesList.js';
 import { UnattendedSettings } from '../../src/features/settings/UnattendedSettings.js';
 import '../../src/session-view-styles';
 import '../../src/features/settings/settings.css';
@@ -35,13 +37,14 @@ const client = { list: async () => view(), act: async (action: ChainAction) => {
 function Details() {
   const [, bump] = useState(0);
   const change = async (record: unknown, apply: () => void) => { actions.push(record); apply(); bump(count => count + 1); };
-  return <main className="lab-settings lab-assistant-details-body" aria-label="Routines" style={{ padding: 16, maxWidth: 560, width: Number(new URLSearchParams(location.search).get('panel')) || undefined }}><RoutinesList choice={{ routines, zone: 'Asia/Shanghai', hold: 'budget', botPaused: false, models: [{ value: 'default', label: 'Default' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'haiku', label: 'Haiku' }],
+  const choice: RoutinesChoice = { routines, zone: 'Asia/Shanghai', hold: 'budget', botPaused: false, models: [{ value: 'default', label: 'Default' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'haiku', label: 'Haiku' }],
     hookUrl: token => `https://relay.example/hooks/ns/${token}`, rotateHook: name => change({ rotate: name }, () => undefined).then(() => ({ token: 'abc123abc123.' + 'x'.repeat(43) })),
     pauseBot: paused => change({ pauseBot: paused }, () => undefined),
     save: spec => change({ save: spec }, () => { routines = [...routines.filter(item => item.name !== spec.name), { ...base, id: spec.name, name: spec.name, by: 'person', schedule: spec.schedule, runs: [], ...(spec.workspace ? { workspace: spec.workspace } : {}), ...(spec.prompt ? { prompt: spec.prompt } : {}) }]; }).then(() => spec.schedule.kind === 'event' ? { token: 'abc123abc123.' + 'y'.repeat(43) } : undefined),
     pause: (name, paused) => change({ pause: [name, paused] }, () => { routines = routines.map(item => item.name === name ? (paused ? { ...item, paused: true as const } : (({ paused: _p, ...rest }) => rest)(item)) : item); }),
     remove: name => change({ remove: name }, () => { routines = routines.filter(item => item.name !== name); }),
-    test: name => change({ test: name }, () => { routines = routines.map(item => item.name === name ? { ...item, runs: [...item.runs, { n: item.runCount + 1, trigger: 'test' as const, dueAt: Date.now(), state: 'waiting' as const }] } : item); }) }} /></main>;
+    test: name => change({ test: name }, () => { routines = routines.map(item => item.name === name ? { ...item, runs: [...item.runs, { n: item.runCount + 1, trigger: 'test' as const, dueAt: Date.now(), state: 'waiting' as const }] } : item); }) };
+  return <main className="lab-settings lab-assistant-details-body" aria-label="Routines" style={{ padding: 16, maxWidth: 560, width: Number(new URLSearchParams(location.search).get('panel')) || undefined }}><div className="lab-details-panel"><DetailsSection title="Unattended work"><BotPauseRow routines={choice} /></DetailsSection></div><RoutinesList choice={choice} /></main>;
 }
 createRoot(document.getElementById('root')!).render(<LocaleProvider language={bindLanguage(document, localStorage, window)}>
   {new URLSearchParams(location.search).has('settings') ? <main className="lab-settings" aria-label="Unattended work" style={{ padding: 16, maxWidth: 720 }}><UnattendedSettings baseUrl="/" client={client} /></main> : <Details />}

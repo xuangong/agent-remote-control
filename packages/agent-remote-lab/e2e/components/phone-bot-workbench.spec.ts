@@ -30,7 +30,7 @@ test('shows the ledger as a pushed screen whose owner link opens the sub-session
   await open(page, '&subs=3');
   await page.getByRole('button', { name: 'Ledger' }).last().click();
   await expect(page.locator('.lab-workbench-ledger')).toContainText('Fix the failing build');
-  await page.locator('.lab-workbench-ledger .lab-assistant-session-toggle').first().click();
+  await page.locator('.lab-workbench-ledger .lab-board-toggle').first().click();
   await page.getByRole('button', { name: /Open Sub-session 1/ }).first().click();
   await expect(page.locator('.lab-derived-tile')).toContainText('Sub-session 1');
 });

@@ -9,7 +9,7 @@
 .lab-bot-workspace > .orchard-panel.orchard-panel { min-width: 0; min-height: 0; }
 .lab-bot-workspace > .lab-bot-roster.orchard-panel { display: flex; flex-direction: column; gap: var(--orchard-space-xs); overflow: auto; padding: var(--orchard-space-xl) var(--orchard-space-m) 0; }
 .lab-bot-workspace > .lab-bot-conversation.orchard-panel { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
-.lab-bot-workspace > .lab-assistant-details.orchard-panel { display: flex; flex-direction: column; gap: var(--orchard-space-m); overflow: auto; padding: var(--orchard-space-xl) var(--orchard-space-2xl); }
+.lab-bot-workspace > .lab-assistant-details.orchard-panel { display: flex; flex-direction: column; overflow: auto; padding: 0; }
 .lab-session-conversation-host { min-width: 0; min-height: 0; height: 100%; }
 /* The composer's tab to hide it stands inside the composer's own band, not over the conversation. */
 .lab-bot-conversation .lab-composer-dock { padding-top: var(--orchard-space-2xl); border-top: 0; }
@@ -108,7 +108,8 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 .lab-assistant-sentence[data-state="needs_you"] { color: var(--orchard-text-strong); }
 .lab-bot-back { display: inline-flex; align-items: center; gap: 0; min-height: 44px; padding-inline: 2px var(--orchard-space-m); color: var(--orchard-text-strong); font-weight: 400; }
 .lab-bot-back > svg { margin-inline-end: -2px; }
-.lab-assistant-details-head { display: flex; align-items: center; justify-content: space-between; }
+/* The "Details" bar of the details column: 56 px, it stays at the top while the sections scroll under it. */
+.lab-assistant-details-head { position: sticky; top: 0; z-index: 3; display: flex; flex: none; align-items: center; justify-content: space-between; box-sizing: border-box; min-height: var(--orchard-pane-header); padding: 0 var(--orchard-space-s) 0 var(--orchard-space-xl); background: var(--orchard-surface); }
 .lab-assistant-details-head > h2 { margin: 0; color: var(--orchard-text-secondary); font: var(--orchard-type-footnote-weight) var(--orchard-type-footnote-size) / 1.4 var(--orchard-font-text); }
 
 /* A bot's actions: a quiet notice with Undo, as native apps confirm a reversible change. */

@@ -215,8 +215,8 @@
   flex-wrap: wrap; justify-content: flex-end; max-width: min(300px, calc(100cqw - 24px)); border: 0; border-radius: var(--orchard-radius-group); box-shadow: var(--orchard-elevation-popover); }
 .lab-tile-sentence[data-state="needs_you"] { color: var(--orchard-text-strong); font-weight: 600; }
 .lab-tile-sentence[data-state="failed"] { color: var(--orchard-danger-text); }
-.lab-tile-details.orchard-panel { position: absolute; z-index: 30; top: 56px; right: var(--orchard-space-m); bottom: var(--orchard-space-m); display: flex; flex-direction: column; gap: var(--orchard-space-m);
-  box-sizing: border-box; width: min(300px, calc(100% - 16px)); overflow: auto; padding: var(--orchard-space-xl); box-shadow: var(--orchard-elevation-floating); }
+.lab-tile-details.orchard-panel { position: absolute; z-index: 30; top: 56px; right: var(--orchard-space-m); bottom: var(--orchard-space-m); display: flex; flex-direction: column;
+  box-sizing: border-box; width: min(300px, calc(100% - 16px)); overflow: auto; padding: 0; box-shadow: var(--orchard-elevation-floating); }
 /* A window on a phone: its tiles side by side, one per screen, with a page indicator in a row of its own. */
 .lab-session-dock-rail[data-stack] { display: flex; flex-direction: column; }
 .lab-tile-stack { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }

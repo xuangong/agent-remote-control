@@ -1,13 +1,16 @@
-import { useContext, useId, useState, type FormEvent } from 'react';
+import { useContext, useState, type FormEvent } from 'react';
 import { errorWords } from '@orchardworks/agent-client';
 import { BOARD_BRIEF_LIMIT, BOARD_PLAN_LIMIT, boardItemOpen, type Board, type BoardItemEdit, type BoardItem, type BoardOverwrite, type BoardWriteResult } from '@orchardworks/agent-remote-protocol';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
-import { Icon } from '../../ui/Icon.js';
+import { Badge, Button, Notice, Field, Select, TextArea, TextInput, type BadgeTone } from '@orchardworks/agent-client-web/primitives';
+import { IconButton } from '../../ui/IconButton.js';
+import { DetailsEmpty } from './details-kit.js';
 import { boardTree, itemEdit, type BoardChoice, type BoardNode } from './board-model.js';
 
 type Translate = ReturnType<typeof useTranslate>;
 const STATUSES = ['open', 'working', 'waiting', 'done', 'cancelled'] as const;
+const STATUS_TONE: Readonly<Record<BoardItem['status'], BadgeTone>> = { open: 'neutral', working: 'brand', waiting: 'warning', done: 'success', cancelled: 'neutral' };
 const clip = (text: string) => text.length > 60 ? `${text.slice(0, 59)}…` : text;
 
 /**
@@ -24,12 +27,12 @@ export function BoardList({ choice }: { choice: BoardChoice }) {
     catch (reason) { setError(errorWords(reason, t, 'details.boardSaveFailed')); return false; }
     finally { setPending(false); }
   });
-  return <div className="lab-assistant-sessions lab-board">
+  return <div className="lab-board">
     <PlanNote board={choice.board} choice={choice} save={save} pending={pending} />
     <BoardTree board={choice.board} choice={choice} ownerName={t('details.boardSelf')} save={save} pending={pending} depth={0} />
     {save ? <NewItem board={choice.board} choice={choice} ownerName={t('details.boardSelf')} save={save} pending={pending} /> : null}
-    {notice.map(line => <p key={line} role="status" className="lab-board-notice">{line}</p>)}
-    {error ? <p role="alert" className="lab-board-notice">{error}</p> : null}
+    {notice.map(line => <Notice key={line} tone="warning" className="lab-board-notice">{line}</Notice>)}
+    {error ? <Notice tone="danger" className="lab-board-notice">{error}</Notice> : null}
   </div>;
 }
 
@@ -55,17 +58,17 @@ function NewItem({ board, choice, ownerName, save, pending }: { board: Board; ch
     const item: BoardItemEdit = { title, ...form.assignee !== 'self' ? { assignee: form.assignee } : {}, ...brief ? { brief } : {}, ...form.parent ? { parent: Number(form.parent) } : {} };
     if (await save({ items: [item] })) setForm(undefined);
   }
-  if (!form) return <button type="button" className="lab-assistant-action" onClick={() => setForm({ title: '', assignee: 'self', brief: '', parent: '' })}>{t('details.boardNew')}</button>;
-  return <form onSubmit={event => void submit(event)} className="lab-board-form" aria-label={t('details.boardNew')} data-board-new>
-    <label>{t('details.boardTitle')}<input maxLength={120} value={form.title} onChange={event => setForm({ ...form, title: event.target.value })} /></label>
-    <label>{t('details.boardAssign')}<select value={form.assignee} onChange={event => setForm({ ...form, assignee: event.target.value })}>
-      {[{ botId: 'self', name: ownerName }, ...choice.choices].map(bot => <option key={bot.botId} value={bot.botId}>{bot.name}</option>)}</select></label>
-    <label>{t('details.boardBriefField')}<textarea rows={3} maxLength={BOARD_BRIEF_LIMIT} value={form.brief} onChange={event => setForm({ ...form, brief: event.target.value })} /></label>
-    {parents.length ? <label>{t('details.boardParent')}<select value={form.parent} onChange={event => setForm({ ...form, parent: event.target.value })}>
-      <option value="">{t('details.boardNoParent')}</option>{parents.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}</select></label> : null}
-    <span className="lab-assistant-task-actions">
-      <button type="submit" className="lab-assistant-action" disabled={pending || !form.title.trim()}>{t('details.boardCreate')}</button>
-      <button type="button" className="lab-assistant-action" onClick={() => setForm(undefined)}>{t('details.boardDiscard')}</button>
+  if (!form) return <div className="lab-details-body"><Button size="small" onClick={() => setForm({ title: '', assignee: 'self', brief: '', parent: '' })}>{t('details.boardNew')}</Button></div>;
+  return <form onSubmit={event => void submit(event)} className="lab-board-form lab-details-body" aria-label={t('details.boardNew')} data-board-new>
+    <Field label={t('details.boardTitle')}><TextInput maxLength={120} value={form.title} onChange={event => setForm({ ...form, title: event.target.value })} /></Field>
+    <Field label={t('details.boardAssign')}><Select value={form.assignee} onChange={event => setForm({ ...form, assignee: event.target.value })}>
+      {[{ botId: 'self', name: ownerName }, ...choice.choices].map(bot => <option key={bot.botId} value={bot.botId}>{bot.name}</option>)}</Select></Field>
+    <Field label={t('details.boardBriefField')}><TextArea rows={3} maxRows={8} maxLength={BOARD_BRIEF_LIMIT} value={form.brief} onChange={event => setForm({ ...form, brief: event.target.value })} /></Field>
+    {parents.length ? <Field label={t('details.boardParent')}><Select value={form.parent} onChange={event => setForm({ ...form, parent: event.target.value })}>
+      <option value="">{t('details.boardNoParent')}</option>{parents.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}</Select></Field> : null}
+    <span className="lab-details-actions">
+      <Button type="submit" variant="primary" size="small" disabled={pending || !form.title.trim()}>{t('details.boardCreate')}</Button>
+      <Button variant="plain" size="small" onClick={() => setForm(undefined)}>{t('details.boardDiscard')}</Button>
     </span>
   </form>;
 }
@@ -73,7 +76,6 @@ function NewItem({ board, choice, ownerName, save, pending }: { board: Board; ch
 function PlanNote({ board, choice, save, pending }: { board: Board; choice: BoardChoice; save: Save; pending: boolean }) {
   const t = useTranslate();
   const locale = useContext(LocaleContext);
-  const id = useId();
   const [editing, setEditing] = useState<{ text: string; why: string }>();
   const plan = board.plan;
   async function submit(event: FormEvent) {
@@ -81,22 +83,20 @@ function PlanNote({ board, choice, save, pending }: { board: Board; choice: Boar
     if (!editing || !save || !editing.text.trim() || !editing.why.trim()) return;
     if (await save({ plan: { text: editing.text.trim(), why: editing.why.trim(), ...plan ? { version: plan.version } : {} } })) setEditing(undefined);
   }
-  return <section className="lab-board-plan" aria-label={t('details.boardPlan')} data-board-plan>
-    <h4>{t('details.boardPlan')}</h4>
+  return <section className="lab-board-plan lab-details-body" aria-label={t('details.boardPlan')} data-board-plan>
+    <h4 className="lab-details-subtitle">{t('details.boardPlan')}</h4>
     {editing ? <form onSubmit={event => void submit(event)} className="lab-board-form">
-      <label htmlFor={`${id}-text`}>{t('details.boardPlanText')}</label>
-      <textarea id={`${id}-text`} rows={4} maxLength={BOARD_PLAN_LIMIT} value={editing.text} onChange={event => setEditing({ ...editing, text: event.target.value })} />
-      <label htmlFor={`${id}-why`}>{t('details.boardPlanWhy')}</label>
-      <input id={`${id}-why`} maxLength={200} value={editing.why} onChange={event => setEditing({ ...editing, why: event.target.value })} />
-      <span className="lab-assistant-task-actions">
-        <button type="submit" className="lab-assistant-action" disabled={pending || !editing.text.trim() || !editing.why.trim()}>{t('details.boardPlanSave')}</button>
-        <button type="button" className="lab-assistant-action" onClick={() => setEditing(undefined)}>{t('details.boardDiscard')}</button>
+      <Field label={t('details.boardPlanText')}><TextArea rows={4} maxRows={10} maxLength={BOARD_PLAN_LIMIT} value={editing.text} onChange={event => setEditing({ ...editing, text: event.target.value })} /></Field>
+      <Field label={t('details.boardPlanWhy')}><TextInput maxLength={200} value={editing.why} onChange={event => setEditing({ ...editing, why: event.target.value })} /></Field>
+      <span className="lab-details-actions">
+        <Button type="submit" variant="primary" size="small" disabled={pending || !editing.text.trim() || !editing.why.trim()}>{t('details.boardPlanSave')}</Button>
+        <Button variant="plain" size="small" onClick={() => setEditing(undefined)}>{t('details.boardDiscard')}</Button>
       </span>
     </form> : <>
-      {plan ? <p className="lab-board-text">{plan.text}</p> : <p className="lab-assistant-empty">{t('details.boardPlanEmpty')}</p>}
+      {plan ? <p className="lab-board-text">{plan.text}</p> : <p className="lab-board-meta">{t('details.boardPlanEmpty')}</p>}
       {plan?.changes.length ? <details className="lab-board-changes"><summary>{t('details.boardPlanChanges', { count: plan.changes.length })}</summary>
         <ol>{[...plan.changes].reverse().map((change, index) => <li key={index}>{t('details.boardChange', { time: replyTime(change.at, undefined, dateLocale(locale), t), by: change.by === 'person' ? t('details.boardYou') : choice.name(change.by), why: change.why })}</li>)}</ol></details> : null}
-      {save ? <button type="button" className="lab-assistant-action" onClick={() => setEditing({ text: plan?.text ?? '', why: '' })}>{plan ? t('details.boardPlanEdit') : t('details.boardPlanAdd')}</button> : null}
+      {save ? <div><Button size="small" onClick={() => setEditing({ text: plan?.text ?? '', why: '' })}>{plan ? t('details.boardPlanEdit') : t('details.boardPlanAdd')}</Button></div> : null}
     </>}
   </section>;
 }
@@ -106,9 +106,9 @@ interface TreeProps { board: Board; choice: BoardChoice; ownerName: string; save
 function BoardTree({ board, choice, ownerName, save, pending, depth }: TreeProps) {
   const t = useTranslate();
   const { roots, finished } = boardTree(board.items);
-  const rows = (nodes: readonly BoardNode[]) => <ul className="lab-assistant-chain lab-board-items">{nodes.map(node => <ItemRow key={node.item.key} node={node} choice={choice} ownerName={ownerName} save={save} pending={pending} depth={depth} />)}</ul>;
+  const rows = (nodes: readonly BoardNode[]) => <ul className="lab-details-rows lab-board-items">{nodes.map(node => <ItemRow key={node.item.key} node={node} choice={choice} ownerName={ownerName} save={save} pending={pending} depth={depth} />)}</ul>;
   return <>
-    {roots.length ? rows(roots) : <p className="lab-assistant-empty">{t('details.boardEmpty')}</p>}
+    {roots.length ? rows(roots) : <DetailsEmpty>{t('details.boardEmpty')}</DetailsEmpty>}
     {finished.length ? <details className="lab-board-done"><summary>{t('details.boardDone', { count: finished.length })}</summary>
       {rows(finished.map(item => ({ item, children: [] })))}</details> : null}
   </>;
@@ -130,41 +130,41 @@ function ItemRow({ node, choice, ownerName, save, pending, depth }: Omit<TreePro
   }
   const assignees = [{ botId: 'self', name: ownerName }, ...choice.choices, ...doer && !choice.choices.some(bot => bot.botId === doer) ? [{ botId: doer, name: doerName }] : []];
   return <li data-board-item={item.key} data-status={item.status}>
-    <div className="lab-assistant-session lab-board-line">
-      <span className="lab-assistant-session-title lab-board-title">{item.title}</span>
-      <small className="lab-board-status" data-status={item.status}>{t(`details.boardStatus.${item.status}`)}</small>
-      <button type="button" className="lab-assistant-session-toggle" aria-expanded={open} aria-label={t('details.boardMore', { title: item.title })} onClick={() => setOpen(value => !value)}><Icon name="chevron-down" size={14} /></button>
+    <div className="lab-board-line">
+      <span className="lab-board-title">{item.title}</span>
+      <IconButton className="lab-board-toggle" icon="chevron-down" label={t('details.boardMore', { title: item.title })} aria-expanded={open} onClick={() => setOpen(value => !value)} />
     </div>
-    <p className="lab-board-meta">{t('details.boardAssignee', { name: doerName })} · {replyTime(item.updatedAt, undefined, dateLocale(locale), t)}</p>
+    <div className="lab-board-state"><Badge tone={STATUS_TONE[item.status]} label={t(`details.boardStatus.${item.status}`)}  className="lab-board-status" />
+      <span className="lab-board-meta">{t('details.boardAssignee', { name: doerName })} · {replyTime(item.updatedAt, undefined, dateLocale(locale), t)}</span></div>
     {item.links.length ? <ul className="lab-board-links" aria-label={t('details.boardLinks')}>{item.links.map((link, index) => <li key={index}><code>{link.kind}: {link.kind === 'bot' ? choice.name(link.value) : link.value}</code></li>)}</ul> : null}
     {item.result ? <p className="lab-board-text">{t('details.boardResult', { text: item.result })}</p> : null}
     {item.report ? <p className="lab-board-text">{t('details.boardReport', { text: item.report })}</p> : null}
     {open ? <div className="lab-board-detail">
       <p className="lab-board-text">{item.brief ? t('details.boardBrief', { text: item.brief }) : t('details.boardNoBrief')}</p>
       {editing ? <form onSubmit={event => void submit(event)} className="lab-board-form">
-        <label>{t('details.boardTitle')}<input maxLength={120} value={editing.title} onChange={event => setEditing({ ...editing, title: event.target.value })} /></label>
-        <label>{t('details.boardStatusField')}<select value={editing.status} onChange={event => setEditing({ ...editing, status: event.target.value as BoardItem['status'] })}>
-          {STATUSES.map(status => <option key={status} value={status}>{t(`details.boardStatus.${status}`)}</option>)}</select></label>
-        <label>{t('details.boardAssign')}<select value={editing.assignee} onChange={event => setEditing({ ...editing, assignee: event.target.value })}>
-          {assignees.map(bot => <option key={bot.botId} value={bot.botId}>{bot.name}</option>)}</select></label>
-        <label>{t('details.boardBriefField')}<textarea rows={3} maxLength={BOARD_BRIEF_LIMIT} value={editing.brief} onChange={event => setEditing({ ...editing, brief: event.target.value })} /></label>
-        <span className="lab-assistant-task-actions">
-          <button type="submit" className="lab-assistant-action" disabled={pending || !form}>{t('details.boardSave')}</button>
-          <button type="button" className="lab-assistant-action" onClick={() => setEditing(undefined)}>{t('details.boardDiscard')}</button>
+        <Field label={t('details.boardTitle')}><TextInput maxLength={120} value={editing.title} onChange={event => setEditing({ ...editing, title: event.target.value })} /></Field>
+        <Field label={t('details.boardStatusField')}><Select value={editing.status} onChange={event => setEditing({ ...editing, status: event.target.value as BoardItem['status'] })}>
+          {STATUSES.map(status => <option key={status} value={status}>{t(`details.boardStatus.${status}`)}</option>)}</Select></Field>
+        <Field label={t('details.boardAssign')}><Select value={editing.assignee} onChange={event => setEditing({ ...editing, assignee: event.target.value })}>
+          {assignees.map(bot => <option key={bot.botId} value={bot.botId}>{bot.name}</option>)}</Select></Field>
+        <Field label={t('details.boardBriefField')}><TextArea rows={3} maxRows={8} maxLength={BOARD_BRIEF_LIMIT} value={editing.brief} onChange={event => setEditing({ ...editing, brief: event.target.value })} /></Field>
+        <span className="lab-details-actions">
+          <Button type="submit" variant="primary" size="small" disabled={pending || !form}>{t('details.boardSave')}</Button>
+          <Button variant="plain" size="small" onClick={() => setEditing(undefined)}>{t('details.boardDiscard')}</Button>
         </span>
-      </form> : <span className="lab-assistant-task-actions">
-        {doer && choice.canOpen?.(doer) ? <button type="button" className="lab-assistant-action" onClick={() => choice.open?.(doer)}>{t('details.boardOpenDoer', { name: doerName })}</button> : null}
-        {save ? <button type="button" className="lab-assistant-action" onClick={() => setEditing({ title: item.title, status: item.status, assignee: item.assignee, brief: item.brief ?? '' })}>{t('details.boardEdit')}</button> : null}
-        {save && !finished ? <button type="button" className="lab-assistant-action" disabled={pending} onClick={() => void save({ items: [{ key: item.key, version: item.version, status: 'cancelled' }] })}>{t('details.boardCancel')}</button> : null}
+      </form> : <span className="lab-details-actions">
+        {doer && choice.canOpen?.(doer) ? <Button size="small" onClick={() => choice.open?.(doer)}>{t('details.boardOpenDoer', { name: doerName })}</Button> : null}
+        {save ? <Button size="small" onClick={() => setEditing({ title: item.title, status: item.status, assignee: item.assignee, brief: item.brief ?? '' })}>{t('details.boardEdit')}</Button> : null}
+        {save && !finished ? <Button size="small" variant="destructive" disabled={pending} onClick={() => void save({ items: [{ key: item.key, version: item.version, status: 'cancelled' }] })}>{t('details.boardCancel')}</Button> : null}
       </span>}
       {doer && depth === 0 ? <section className="lab-board-staff" aria-label={t('details.boardStaff', { name: doerName })} data-staff-board={doer}>
         <h4>{t('details.boardStaff', { name: doerName })}</h4>
         {staff ? <>
           <PlanNote board={staff} choice={choice} save={undefined} pending={false} />
           <BoardTree board={staff} choice={choice} ownerName={doerName} save={undefined} pending={false} depth={1} />
-        </> : <p className="lab-assistant-empty">{t('details.boardStaffEmpty', { name: doerName })}</p>}
+        </> : <p className="lab-board-meta">{t('details.boardStaffEmpty', { name: doerName })}</p>}
       </section> : null}
     </div> : null}
-    {node.children.length ? <ul className="lab-assistant-chain lab-board-items lab-board-children">{node.children.map(child => <ItemRow key={child.item.key} node={child} choice={choice} ownerName={ownerName} save={save} pending={pending} depth={depth} />)}</ul> : null}
+    {node.children.length ? <ul className="lab-details-rows lab-board-items lab-board-children">{node.children.map(child => <ItemRow key={child.item.key} node={child} choice={choice} ownerName={ownerName} save={save} pending={pending} depth={depth} />)}</ul> : null}
   </li>;
 }

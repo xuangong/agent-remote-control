@@ -71,6 +71,7 @@ function Settings() {
 
 function Fixture() {
   const [mission, setMission] = useState('Keep the 2.0 release on track and tell me when something blocks it.');
+  const [personality, setPersonality] = useState('A dry, precise reviewer.');
   const [facts, setFacts] = useState([{ id: 'f1', text: 'Prefers short status updates in the morning.' }, { id: 'f2', text: 'The staging cluster is called orchard-stage.' }]);
   const [primary, setPrimary] = useState(false);
   const [chief, setChief] = useState<string | undefined>();
@@ -90,6 +91,7 @@ function Fixture() {
       pause: async () => {}, remove: async () => {}, test: async () => {} },
     pages, process: { mode: 'concise', device: 'concise', chooseForAssistant: mode => record('process', mode), chooseForDevice: () => {} },
     mission: { text: mission, save: text => { record('mission', text); setMission(text); } },
+    personality: { text: personality, save: text => { record('personality', text); setPersonality(text); } },
     memory: { facts, save: next => { record('memory', next); setFacts([...next]); } },
     chief: { choices: [{ botId: ids.tracker, name: names[ids.tracker]! }], ...(chief ? { current: { botId: chief, name: names[chief]! } } : {}), move: async next => { record('chief', next); setChief(next ?? undefined); } },
     primary: { current: primary, eligible: true, set: async next => { record('primary', next); setPrimary(next); } },

@@ -10,7 +10,7 @@ import { ModelSettings } from './assistant/ModelSettings.js';
 import { PlanningControl } from './PlanningControl.js';
 import type { AssistantDetailsHost } from './assistant/details-host.js';
 import type { useProcessMode } from './useProcessMode.js';
-import type { MissionChoice } from './assistant/MissionEditor.js';
+import type { MissionChoice, PersonalityChoice } from './assistant/MissionEditor.js';
 import type { MemoryChoice } from './assistant/MemoryList.js';
 import type { BoardChoice } from './assistant/board-model.js';
 import type { RoutinesChoice } from './assistant/RoutinesList.js';
@@ -21,10 +21,10 @@ import type { LabWorkbenchActions, SessionWorkbenchProps } from './session-workb
 const loadDetails = () => import('./assistant/AssistantDetails.js');
 const AssistantDetails = lazy(() => loadDetails().then(module => ({ default: module.AssistantDetails })));
 
-export function ConversationDetails({ host, visible, state, details, assistant, displayScope, process, mission, memory, botId, session, sessionStatus, readOnly, mutationBlocked, draftOnly, actions,
+export function ConversationDetails({ host, visible, state, details, assistant, displayScope, process, mission, personality, memory, botId, session, sessionStatus, readOnly, mutationBlocked, draftOnly, actions,
   renderSessionSettingError, childrenFor, onOpenChildSession, workspaceLink, nativeSession }: {
   host: AssistantDetailsHost | undefined; visible: boolean; state?: AgentReplicaState; details?: SessionWorkbenchProps['details']; assistant: SessionWorkbenchProps['assistant'];
-  displayScope?: string; process: ReturnType<typeof useProcessMode>; mission?: MissionChoice; memory?: MemoryChoice; /** The bot's record, when this conversation is a bot's. */ botId?: string; session: RemoteSessionState; sessionStatus: RemoteSessionStatus;
+  displayScope?: string; process: ReturnType<typeof useProcessMode>; mission?: MissionChoice; personality?: PersonalityChoice; memory?: MemoryChoice; /** The bot's record, when this conversation is a bot's. */ botId?: string; session: RemoteSessionState; sessionStatus: RemoteSessionStatus;
   readOnly: boolean; mutationBlocked: boolean; draftOnly: boolean; actions: LabWorkbenchActions; renderSessionSettingError?(error: unknown): ReactNode;
   childrenFor?(nativeSessionId: string): readonly AgentChildSessionView[]; onOpenChildSession?(child: AgentChildSessionView): void | Promise<void>; workspaceLink?: ReactNode;
   /** The session on screen, `<providerId>/<nativeSessionId>`. */
@@ -69,7 +69,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
     ...(host?.action ? { action: host.action } : {}), ...(host?.actions ? { actions: host.actions } : {}),
     ...(host?.where ? { where: host.where } : {}), ...(host?.uninstalled ? { uninstalled: host.uninstalled } : {}), ...(host?.setPicture ? { setPicture: host.setPicture } : {}),
     ...(host?.rename ? { rename: host.rename } : {}),
-    ...(routines ? { routines } : {}), process, ...(mission ? { mission } : {}), ...(memory ? { memory } : {}),
+    ...(routines ? { routines } : {}), process, ...(mission ? { mission } : {}), ...(personality ? { personality } : {}), ...(memory ? { memory } : {}),
     ...(chiefs && botId && directory?.setChief ? { chief: { ...chiefs, move: (chief: string | null) => directory.setChief!(botId, chief) } } : {}), ...(primaryState && botId && directory?.setPrimary ? { primary: { ...primaryState, set: (primary: boolean) => directory.setPrimary!(botId, primary) } } : {}), ...(pages.length ? { pages } : {}), ...(tasks.length ? { tasks } : {}), ...(board ? { board } : {}), ...(answering.length ? { answering } : {}), ...(workLog.length ? { workLog } : {}), ...(bots.length ? { bots } : {}),
     sessions: { ...details?.sessions, ...(lastTurn ? { time: lastTurn } : {}), ...(state?.agent?.cwd ? { directory: state.agent.cwd } : {}), ...(reportedSession ? { sessionId: reportedSession } : {}),
       subagents: reportedSession ? childrenFor?.(reportedSession) ?? [] : [], ...(onOpenChildSession ? { openSubagent: onOpenChildSession } : {}),

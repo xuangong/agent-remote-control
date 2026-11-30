@@ -45,3 +45,25 @@ test('shows the facts and skills, and the person edits, removes, restores and de
   const recorded = await actions(page) as Array<{ action: string }>;
   expect(recorded.map(item => item.action)).toEqual(['about_set', 'about_set', 'about_set', 'skill_save', 'skill_delete']);
 });
+
+test('Style shows its length, saves only a changed text, refuses more than 600 characters and clears when emptied', async ({ page }, testInfo) => {
+  await page.goto('/e2e/fixtures/library.html');
+  const library = page.getByRole('main', { name: 'Library' });
+  const style = library.locator('section', { has: page.getByRole('heading', { name: 'Style', exact: true }) });
+  const field = style.getByRole('textbox', { name: 'Style' });
+  const save = style.getByRole('button', { name: 'Save style' });
+  await expect(field).toHaveValue('Answer briefly, in Chinese. No pleasantries.');
+  await expect(style).toContainText('44 / 600');
+  await expect(save).toBeDisabled();
+  expect(await field.evaluate(node => (node as HTMLTextAreaElement).maxLength)).toBe(600);
+  expect(await fitsWidth(page)).toBe(true);
+  await style.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('style.png') });
+  await field.fill('Answer in English, formally.');
+  await expect(save).toBeEnabled();
+  await save.click();
+  await field.fill('');
+  await save.click();
+  const recorded = await actions(page) as Array<{ action: string; style?: string }>;
+  expect(recorded.filter(item => item.action === 'style_set')).toEqual([{ action: 'style_set', style: 'Answer in English, formally.' }, { action: 'style_set' }]);
+});

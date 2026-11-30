@@ -24,7 +24,7 @@ import { RoutinesList, type RoutinesChoice } from './RoutinesList.js';
 import type { BoardChoice } from './board-model.js';
 import { AnsweringList } from './AnsweringList.js';
 import { WorkLogList } from './WorkLogList.js';
-import { MissionEditor, type MissionChoice } from './MissionEditor.js';
+import { MissionEditor, type MissionChoice, type PersonalityChoice } from './MissionEditor.js';
 import { MemoryList, type MemoryChoice } from './MemoryList.js';
 import { ChiefPicker, type ChiefChoice } from './ChiefPicker.js';
 import { PagesList } from './PagesList.js';
@@ -57,6 +57,8 @@ export interface AssistantRef {
   readonly process?: ProcessModeChoice;
   /** The mission, for an assistant whose bot details the reader may change. */
   readonly mission?: MissionChoice;
+  /** The personality line, which the person writes beside the mission. */
+  readonly personality?: PersonalityChoice;
   /** The memory, for an assistant whose bot details the reader may change. */
   readonly memory?: MemoryChoice;
   /** Its chief, for a standing bot that the reader may move. */
@@ -121,7 +123,7 @@ export function AssistantDetails({ assistant, surface, onClose, defaultTab = 'no
   const setup = [
     assistant.process?.chooseForAssistant ? section(t('process.heading'), <SettingsRow label={t('process.assistant')}>
       <SegmentedControl<ProcessMode> label={t('process.assistant')} options={options} value={assistant.process.mode} onChange={assistant.process.chooseForAssistant} /></SettingsRow>) : null,
-    assistant.mission ? section(t('details.mission'), <MissionEditor mission={assistant.mission} />) : null,
+    assistant.mission ? section(t('details.mission'), <MissionEditor mission={assistant.mission} {...(assistant.personality ? { personality: assistant.personality } : {})} />) : null,
     assistant.memory ? section(t('details.memory'), <MemoryList memory={assistant.memory} />, t('details.memoryHint')) : null,
     assistant.chief ? section(t('details.chief'), <ChiefPicker chief={assistant.chief} />) : null,
     assistant.bots?.length ? section(t('details.bots'), <StaffList bots={assistant.bots} />) : null,

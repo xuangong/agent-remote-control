@@ -2,6 +2,12 @@
 import type { Message } from '../types.js';
 
 export const library = {
+  'library.style.title': 'Style',
+  'library.style.hint': 'How every assistant speaks and conducts itself: tone, language, length. Only you edit this. What an assistant is for stays in its mission.',
+  'library.style.placeholder': 'For example: answer briefly, in Chinese, no pleasantries.',
+  'library.style.save': 'Save style',
+  'library.style.count': '{count} / {max}',
+  'library.style.failed': 'Your style could not be saved. Try again.',
   'library.about.title': 'About you',
   'library.about.hint': 'Facts every bot of yours knows: your name, language, how you like answers. A bot may add one when you ask it to remember something about you; it is marked with the bot\'s name and you can edit or remove it here. Do not put secrets here.',
   'library.about.empty': 'Nothing yet. Tell a bot "remember that I prefer short answers", or add a fact here.',

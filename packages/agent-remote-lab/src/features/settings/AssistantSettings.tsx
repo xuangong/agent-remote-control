@@ -11,6 +11,7 @@ import { SettingsLoading, SettingsNote, SettingsRow, SettingsSection, SwitchRow 
 /** The audit loads with the section that shows it. */
 const BotAudit = lazy(() => import('./BotAudit.js').then(module => ({ default: module.BotAudit })));
 
+const StyleSettings = lazy(() => import('./StyleSettings.js').then(module => ({ default: module.StyleSettings })));
 const AboutSettings = lazy(() => import('./AboutSettings.js').then(module => ({ default: module.AboutSettings })));
 const SkillsSettings = lazy(() => import('./SkillsSettings.js').then(module => ({ default: module.SkillsSettings })));
 const UnattendedSettings = lazy(() => import('./UnattendedSettings.js').then(module => ({ default: module.UnattendedSettings })));
@@ -47,6 +48,7 @@ export function AssistantSettings({ items, notifications, baseUrl, chainClient }
         blockedSaid={items.includes('notifications') && notifications.permission === 'denied'} /> : null}
       <SwitchRow label={t('settings.letters')} hint={t('settings.letters.hint')} checked={letters} onChange={setLetters} />
     </SettingsSection>
+    {items.includes('style') && baseUrl !== undefined ? lazy(t('library.style.title'), <StyleSettings baseUrl={baseUrl} {...client} />) : null}
     {items.includes('about') && baseUrl !== undefined ? lazy(t('library.about.title'), <AboutSettings baseUrl={baseUrl} {...client} />) : null}
     {items.includes('skills') && baseUrl !== undefined ? lazy(t('library.skills.title'), <SkillsSettings baseUrl={baseUrl} {...client} />) : null}
     {items.includes('unattended') && baseUrl !== undefined ? lazy(t('routines.unattended.title'), <UnattendedSettings baseUrl={baseUrl} {...client} />) : null}

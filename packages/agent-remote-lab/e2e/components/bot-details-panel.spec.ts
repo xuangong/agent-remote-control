@@ -174,3 +174,27 @@ test('memory lists facts as rows with icon buttons and adds one from its input r
   await expect(root.getByRole('list', { name: 'Staff' }).getByRole('button')).toHaveCount(0);
   await expect(root.getByRole('list', { name: 'Staff' }).getByText('Release tracker')).toBeVisible();
 });
+
+test('the Setup tab keeps a one-line personality beside the mission, saved by its own bar and limited to 200 characters', async ({ page, isMobile }, testInfo) => {
+  await page.goto(url(page, !!isMobile));
+  const root = scope(page, !!isMobile);
+  await tab(root, 'Setup').click();
+  const mission = root.locator('section', { has: page.getByRole('heading', { name: 'Mission', exact: true }) });
+  const field = mission.getByLabel('Personality');
+  const save = mission.getByRole('button', { name: 'Save personality' });
+  await expect(field).toHaveValue('A dry, precise reviewer.');
+  await expect(mission).toContainText('One line that refines the account');
+  await expect(save).toBeDisabled();
+  expect(await field.evaluate(node => (node as HTMLInputElement).maxLength)).toBe(200);
+  await field.fill('A warm, patient coach.');
+  await expect(mission).toContainText('22 / 200');
+  await expect(save).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await mission.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('personality.png') });
+  await save.click();
+  expect(await changes(page)).toContainEqual({ personality: 'A warm, patient coach.' });
+  await field.fill('');
+  await save.click();
+  expect(await changes(page)).toContainEqual({ personality: '' });
+});

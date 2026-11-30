@@ -3,6 +3,12 @@ import type { AreaMessages } from '../types.js';
 import type { library as english } from './library.en.js';
 
 export const library: AreaMessages<typeof english> = {
+  'library.style.title': '风格',
+  'library.style.hint': '所有助手的说话方式和行为准则：语气、语言、长度。只有你能修改。助手的职责仍写在它的使命里。',
+  'library.style.placeholder': '例如：回答简短，用中文，不说客套话。',
+  'library.style.save': '保存风格',
+  'library.style.count': '{count} / {max}',
+  'library.style.failed': '无法保存风格，请重试。',
   'library.about.title': '关于你',
   'library.about.hint': '你所有机器人都知道的事实：名字、语言、你喜欢的回答方式。你让机器人记住关于你的事时，它可以添加一条，并标上它的名字；你可以在这里修改或删除。不要在这里放密钥。',
   'library.about.empty': '还没有。可以对机器人说“记住我喜欢简短的回答”，或在这里添加。',

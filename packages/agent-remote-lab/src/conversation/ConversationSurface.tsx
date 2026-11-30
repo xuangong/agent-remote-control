@@ -40,6 +40,10 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
     const { mission: _previous, ...rest } = processAssistant.details ?? {};
     processAssistant.update(text ? { ...rest, mission: text } : rest);
   } } : undefined;
+  const personality = processAssistant ? { text: processAssistant.details?.personality ?? '', save: (text: string) => {
+    const { personality: _previous, ...rest } = processAssistant.details ?? {};
+    processAssistant.update(text ? { ...rest, personality: text } : rest);
+  } } : undefined;
   const memory = processAssistant ? { facts: processAssistant.details?.memory ?? [], save: (facts: readonly BotFact[]) => {
     const { memory: _previous, ...rest } = processAssistant.details ?? {};
     processAssistant.update(facts.length ? { ...rest, memory: [...facts] } : rest);
@@ -108,7 +112,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
       resourceScopeKey={JSON.stringify([state.agent?.id, selectedCommand.id])}
       onClose={() => setInspected(undefined)} /> : null}
     {tileChrome && !phone ? <TileDetailsPanel tileDetails={tileDetails} slotRef={setTileDetailsSlot} /> : null}
-    <ConversationDetails host={detailsHost} visible={visible} state={state} details={details} assistant={assistant} displayScope={displayScope} process={process} {...(mission ? { mission } : {})} {...(memory ? { memory } : {})} {...(processAssistant?.details?.botId ? { botId: processAssistant.details.botId } : {})} session={session}
+    <ConversationDetails host={detailsHost} visible={visible} state={state} details={details} assistant={assistant} displayScope={displayScope} process={process} {...(mission ? { mission } : {})} {...(personality ? { personality } : {})} {...(memory ? { memory } : {})} {...(processAssistant?.details?.botId ? { botId: processAssistant.details.botId } : {})} session={session}
       sessionStatus={sessionStatus} readOnly={readOnly} mutationBlocked={mutationBlocked} draftOnly={draftOnly} actions={actions} renderSessionSettingError={renderSessionSettingError}
       childrenFor={childrenFor} onOpenChildSession={onOpenChildSession} workspaceLink={workspaceLink} {...(nativeSession ? { nativeSession } : {})} />
   </SessionViewFrame>}</SessionAttributions></TimelineLettersVisible.Provider></ProcessModeContext.Provider>;

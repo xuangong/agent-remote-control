@@ -41,6 +41,7 @@ it('E23: a fact one bot keeps about the person reaches the other bot and Setting
   const field = page.getByRole('textbox', { name: 'Fact' }).first();
   await field.fill('Prefers one-line answers.');
   await field.blur();
+  await expect.poll(async () => (await library()).about[0]?.text, { timeout: 15_000 }).toBe('Prefers one-line answers.');
   await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Hello again.', operationId: 'e23-hello-2' });
   await stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Hello back.', operationId: 'e23-hello-3' });
   await expect.poll(() => sent('tracker'), { timeout: 20_000 }).toContain('Prefers one-line answers.');

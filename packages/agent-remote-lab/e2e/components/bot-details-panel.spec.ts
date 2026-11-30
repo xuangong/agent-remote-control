@@ -216,7 +216,7 @@ test('the Routines tab keeps the bot\'s self-review: a switch, the model, the la
   await on.click();
   await expect(on).toHaveAttribute('aria-checked', 'false');
   await card.getByLabel('Model').selectOption('claude-sonnet-4-5');
-  await card.getByRole('button', { name: 'Details' }).click();
+  await card.getByRole('button', { name: 'Recent changes' }).click();
   const entries = card.locator('.lab-review-entry');
   await expect(entries).toHaveCount(3);
   await expect(entries.first()).toContainText('Skill');
@@ -252,7 +252,7 @@ test.describe('in Chinese', () => {
     const card = root.locator('section', { has: page.getByRole('heading', { name: '自我复盘', exact: true }) });
     await expect(card).toContainText('后台回顾最近的对话');
     await expect(card.getByRole('switch', { name: '自我复盘' })).toBeVisible();
-    await card.getByRole('button', { name: '详情' }).click();
+    await card.getByRole('button', { name: '最近的变更' }).click();
     await expect(card.getByRole('button', { name: '撤销' }).first()).toBeVisible();
     await expect(card.getByText('保存 2 条，拒绝 1 条')).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

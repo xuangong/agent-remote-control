@@ -200,7 +200,7 @@ textarea {
 @media (min-width: 1181px) {
   .lab-host-previews button { min-height: 32px; padding: 5px 8px; font-size: var(--orchard-type-caption-size); }
 }
-.lab-host-vscode { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--obs-border); font-size: var(--orchard-type-caption-size); }
+.lab-host-vscode { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 8px; padding: 12px 0; border-top: 1px solid var(--obs-border); font-size: var(--orchard-type-caption-size); }
 .lab-vscode-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .lab-vscode-status small { color: var(--obs-text-secondary); margin-left: auto; }
 .lab-vscode-dot { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--obs-text-secondary); }
@@ -662,7 +662,7 @@ textarea {
 
 .lab-session-directory { margin: 0 0 20px; min-width: 0; }
 .lab-directory-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.lab-directory-heading h2 { margin: 0; font-size: 1rem; font-weight: 650; }
+.lab-directory-heading h2 { min-width: 0; margin: 0; font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
 .lab-directory-heading > span { color: var(--obs-text-secondary); font-size: .85rem; }
 .lab-directory-heading button { min-height: 32px; padding: 4px 8px; font-size: .85rem; }
 .lab-session-list { display: grid; gap: 3px; max-height: 300px; overflow-y: auto; margin: 8px 0; padding: 0; list-style: none; }

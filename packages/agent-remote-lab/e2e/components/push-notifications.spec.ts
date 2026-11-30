@@ -87,13 +87,13 @@ test.describe('Notify me on this device', () => {
     expect(relay.saved).toEqual([]);
   });
 
-  test('a Relay that sends no pushes is said to, with no switch', async ({ page }, info) => {
+  test('a Relay that sends no pushes is said to, with its switch disabled', async ({ page }, info) => {
     test.skip(iphone(info.project.name), 'The iPhone tests cover the tab and the installed app.');
     await modelPushBrowser(page, 'granted');
     await routeRelay(page, {});
     await page.goto(SETTINGS);
     await expect(page.locator('.lab-setting-note[data-push-note="server"]')).toHaveText('This server does not send notifications.');
-    await expect(pushSwitch(page)).toHaveCount(0);
+    await expect(pushSwitch(page)).toBeDisabled();
   });
 
   test('on an iPhone, a browser tab explains the Home Screen, and the installed app turns push on', async ({ browser }, info) => {
@@ -104,7 +104,7 @@ test.describe('Notify me on this device', () => {
     await installLifecycle(tab);
     await tab.goto(SETTINGS);
     await expect(tab.locator('.lab-setting-note[data-push-note="install"]')).toHaveText(/only Orchard on the Home Screen can notify you/);
-    await expect(pushSwitch(tab)).toHaveCount(0);
+    await expect(pushSwitch(tab)).toBeDisabled();
     await tab.screenshot({ path: info.outputPath('iphone-tab.png') });
     await tab.close();
     const installed = await browser.newPage({ ...info.project.use });

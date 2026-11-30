@@ -24,6 +24,7 @@ import { RoutinesList, type RoutinesChoice } from './RoutinesList.js';
 import type { BoardChoice } from './board-model.js';
 import { AnsweringList } from './AnsweringList.js';
 import { WorkLogList } from './WorkLogList.js';
+import { ReviewCard, type ReviewChoice } from './ReviewCard.js';
 import { MissionEditor, type MissionChoice, type PersonalityChoice } from './MissionEditor.js';
 import { MemoryList, type MemoryChoice } from './MemoryList.js';
 import { ChiefPicker, type ChiefChoice } from './ChiefPicker.js';
@@ -49,6 +50,8 @@ export interface AssistantRef {
   readonly board?: BoardChoice;
   /** A standing bot's routines, which the person sets, pauses, tests and deletes. */
   readonly routines?: RoutinesChoice;
+  /** Its self-review: the switch, the model, the last run, and what reviews wrote. */
+  readonly review?: ReviewChoice;
   /** The sessions this standing bot has open to answer the person's mentions from other conversations. */
   readonly answering?: readonly AnswerSession[];
   /** What this standing bot's answer sessions answered elsewhere, newest first. */
@@ -118,6 +121,7 @@ export function AssistantDetails({ assistant, surface, onClose, defaultTab = 'no
   ].filter(Boolean);
   const routines = assistant.routines ? [
     assistant.routines.pauseBot ? section(t('routines.unattended.title'), <BotPauseRow routines={assistant.routines} />) : null,
+    assistant.review ? section(t('review.title'), <ReviewCard review={assistant.review} />) : null,
     <section key="routines" className="lab-setting-section" aria-label={t('routines.details')}><SettingsGroupTitle>{t('routines.details')}</SettingsGroupTitle><RoutinesList choice={assistant.routines} /></section>,
   ].filter(Boolean) : [];
   const setup = [

@@ -14,6 +14,7 @@ import type { MissionChoice, PersonalityChoice } from './assistant/MissionEditor
 import type { MemoryChoice } from './assistant/MemoryList.js';
 import type { BoardChoice } from './assistant/board-model.js';
 import type { RoutinesChoice } from './assistant/RoutinesList.js';
+import type { ReviewChoice } from './assistant/ReviewCard.js';
 import { useWatchTeamRoster } from '../kernel/useTeamRoster.js';
 import type { LabWorkbenchActions, SessionWorkbenchProps } from './session-workbench-props.js';
 
@@ -53,6 +54,10 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
     save: async spec => hookOf(await directory.routineAct!({ action: 'routine_set', botId, ...spec })),
     rotateHook: async name => hookOf(await directory.routineAct!({ action: 'routine_rotate_hook', botId, name })), pause: async (name, paused) => { await directory.routineAct!({ action: 'routine_pause', botId, name, paused }); },
     remove: async name => { await directory.routineAct!({ action: 'routine_delete', botId, name }); }, test: async name => { await directory.routineAct!({ action: 'routine_test', botId, name }); } } : undefined;
+  const reviewRoutine = routinesOf?.find(routine => routine.review);
+  const review: ReviewChoice | undefined = routines && botId && directory?.routineAct ? { bot: details?.name ?? assistant?.name ?? t('conversation.assistant'), ...(reviewRoutine ? { routine: reviewRoutine } : {}), entries: directory.reviewOf?.(botId) ?? [], ...(models?.length ? { models } : {}),
+    setPaused: routines.pause.bind(null, 'review') as ReviewChoice['setPaused'], setModel: async model => { await directory.routineAct!({ action: 'routine_set', botId, name: 'review', schedule: reviewRoutine?.schedule ?? { kind: 'quiet', minutes: 10 }, ...(model ? { model } : {}) }); },
+    undo: async index => directory.undoReview ? directory.undoReview(botId, index) : false } : undefined;
   useWatchTeamRoster(!!board);
   const workLog = detailsShown && botId && directory?.workLog ? directory.workLog(botId) : [];
   const answering = detailsShown && botId && directory?.answering ? directory.answering(botId) : [];
@@ -69,7 +74,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
     ...(host?.action ? { action: host.action } : {}), ...(host?.actions ? { actions: host.actions } : {}),
     ...(host?.where ? { where: host.where } : {}), ...(host?.uninstalled ? { uninstalled: host.uninstalled } : {}), ...(host?.setPicture ? { setPicture: host.setPicture } : {}),
     ...(host?.rename ? { rename: host.rename } : {}),
-    ...(routines ? { routines } : {}), process, ...(mission ? { mission } : {}), ...(personality ? { personality } : {}), ...(memory ? { memory } : {}),
+    ...(routines ? { routines } : {}), ...(review ? { review } : {}), process, ...(mission ? { mission } : {}), ...(personality ? { personality } : {}), ...(memory ? { memory } : {}),
     ...(chiefs && botId && directory?.setChief ? { chief: { ...chiefs, move: (chief: string | null) => directory.setChief!(botId, chief) } } : {}), ...(primaryState && botId && directory?.setPrimary ? { primary: { ...primaryState, set: (primary: boolean) => directory.setPrimary!(botId, primary) } } : {}), ...(pages.length ? { pages } : {}), ...(tasks.length ? { tasks } : {}), ...(board ? { board } : {}), ...(answering.length ? { answering } : {}), ...(workLog.length ? { workLog } : {}), ...(bots.length ? { bots } : {}),
     sessions: { ...details?.sessions, ...(lastTurn ? { time: lastTurn } : {}), ...(state?.agent?.cwd ? { directory: state.agent.cwd } : {}), ...(reportedSession ? { sessionId: reportedSession } : {}),
       subagents: reportedSession ? childrenFor?.(reportedSession) ?? [] : [], ...(onOpenChildSession ? { openSubagent: onOpenChildSession } : {}),

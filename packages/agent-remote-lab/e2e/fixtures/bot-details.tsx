@@ -53,6 +53,11 @@ const routines: Routine[] = [
     runs: [{ n: 1, trigger: 'schedule', dueAt: now - 86_400_000, state: 'done', usd: 0.0214, tokens: 48_000 }] },
   { id: 'r2', name: 'Weekly summary', by: 'person', schedule: { kind: 'weekdays', days: [5], time: '17:00' }, anchor: now - 86_400_000, runCount: 0, paused: true, runs: [] },
 ];
+const reviewRoutine: Routine = { id: 'review', name: 'review', by: 'system', review: true, schedule: { kind: 'quiet', minutes: 10 }, anchor: now - 86_400_000, runCount: 1, maxRunsPerDay: 3,
+  runs: [{ n: 1, trigger: 'schedule', dueAt: now - 10_800_000, startedAt: now - 10_800_000, state: 'done', usd: 0.031, tokens: 28_000, model: 'claude-haiku-4-5', reason: 'saved 2, rejected 1' }] };
+const reviewEntries = [{ at: now - 10_800_000, run: 1, kind: 'memory' as const, op: 'add' as const, id: 'f3a9c1d2', after: 'The repo uses pnpm workspaces.' },
+  { at: now - 10_800_000, run: 1, kind: 'about' as const, op: 'replace' as const, id: 'f77b0a31', before: 'Prefers long answers.', after: 'Prefers short answers.' },
+  { at: now - 10_800_000, run: 1, kind: 'skill' as const, op: 'add' as const, id: 'release-checklist', after: 'v1' }];
 const pages: PageView[] = [{ pageId: 'p1', botId: ids.chief, bot: 'Chief of staff', title: 'Release status', contents: '## Status\n\nThe build is red on main.', version: 3, updatedAt: now - 1_800_000 },
   { pageId: 'p2', botId: ids.chief, bot: 'Chief of staff', title: 'Team handbook', contents: 'How we work.', version: 1, updatedAt: now - 86_400_000, team: true }];
 const sessionOf = (id: string, title: string) => ({ hostId: 'mac', providerId: 'claude', nativeSessionId: id, title });
@@ -72,7 +77,8 @@ function Settings() {
 function Fixture() {
   const [mission, setMission] = useState('Keep the 2.0 release on track and tell me when something blocks it.');
   const [personality, setPersonality] = useState('A dry, precise reviewer.');
-  const [facts, setFacts] = useState([{ id: 'f1', text: 'Prefers short status updates in the morning.' }, { id: 'f2', text: 'The staging cluster is called orchard-stage.' }]);
+  const [reviewPaused, setReviewPaused] = useState(false), [reviewModel, setReviewModel] = useState(''), [undone, setUndone] = useState<number[]>([]);
+  const [facts, setFacts] = useState([{ id: 'f3a9c1d2', text: 'The repo uses pnpm workspaces.', via: 'review' as const, at: now - 10_800_000 }, { id: 'f1', text: 'Prefers short status updates in the morning.' }, { id: 'f2', text: 'The staging cluster is called orchard-stage.' }]);
   const [primary, setPrimary] = useState(false);
   const [chief, setChief] = useState<string | undefined>();
   const record = (kind: string, value: unknown) => { changes.push({ [kind]: value }); };
@@ -87,7 +93,11 @@ function Fixture() {
       subagents: [{ nativeSessionId: 'chief-explore', title: 'Explore the notes folder', status: 'idle', createdAt: new Date(now - 3_600_000).toISOString() }], openSubagent: () => {} },
     tasks: directory.owned(owner), bots: [{ botId: ids.tracker, name: names[ids.tracker]! }, { botId: ids.regression, name: names[ids.regression]! }],
     board: { board, name: id => names[id] ?? id, choices: [{ botId: ids.tracker, name: names[ids.tracker]! }], staffBoard: () => undefined, canOpen: () => true, open: () => {}, save: async edit => { record('board', edit); return { items: [] }; } },
-    routines: { routines, zone: 'UTC', botPaused: false, pauseBot: async paused => { record('pauseBot', paused); }, save: async spec => { record('routine', spec); return undefined; },
+    review: { bot: 'Chief of staff', routine: { ...reviewRoutine, ...(reviewPaused ? { paused: true as const } : {}), ...(reviewModel ? { model: reviewModel } : {}) }, models: [{ value: 'claude-haiku-4-5', label: 'Haiku' }, { value: 'claude-sonnet-4-5', label: 'Sonnet' }],
+      entries: reviewEntries.map((entry, index) => undone.includes(index) ? { ...entry, undone: true as const } : entry),
+      setPaused: async paused => { record('reviewPaused', paused); setReviewPaused(paused); }, setModel: async model => { record('reviewModel', model); setReviewModel(model); },
+      undo: async index => { record('reviewUndo', index); if (index === 1) return false; setUndone(current => [...current, index]); return true; } },
+    routines: { routines: [...routines, reviewRoutine], zone: 'UTC', botPaused: false, pauseBot: async paused => { record('pauseBot', paused); }, save: async spec => { record('routine', spec); return undefined; },
       pause: async () => {}, remove: async () => {}, test: async () => {} },
     pages, process: { mode: 'concise', device: 'concise', chooseForAssistant: mode => record('process', mode), chooseForDevice: () => {} },
     mission: { text: mission, save: text => { record('mission', text); setMission(text); } },

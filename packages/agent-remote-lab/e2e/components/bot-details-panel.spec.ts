@@ -163,13 +163,13 @@ test('memory lists facts as rows with icon buttons and adds one from its input r
   const root = scope(page, !!isMobile);
   await tab(root, 'Setup').click();
   const facts = root.locator('.lab-memory-fact');
-  await expect(facts).toHaveCount(2);
+  await expect(facts).toHaveCount(3);
   await expect(facts.first().getByRole('button', { name: 'Edit fact' })).toBeVisible();
   await root.getByLabel('A fact it should keep').fill('Standup is at 9:30.');
   await root.getByRole('button', { name: 'Add fact' }).click();
-  await expect(facts).toHaveCount(3);
+  await expect(facts).toHaveCount(4);
   await facts.nth(0).getByRole('button', { name: 'Delete fact' }).click();
-  await expect(facts).toHaveCount(2);
+  await expect(facts).toHaveCount(3);
   // The staff reads as rows with an avatar and the name.
   await expect(root.getByRole('list', { name: 'Staff' }).getByRole('button')).toHaveCount(0);
   await expect(root.getByRole('list', { name: 'Staff' }).getByText('Release tracker')).toBeVisible();
@@ -197,4 +197,66 @@ test('the Setup tab keeps a one-line personality beside the mission, saved by it
   await field.fill('');
   await save.click();
   expect(await changes(page)).toContainEqual({ personality: '' });
+});
+
+test('the Routines tab keeps the bot\'s self-review: a switch, the model, the last run and a journal whose entries the person undoes', async ({ page, isMobile }, testInfo) => {
+  await page.goto(url(page, !!isMobile));
+  const root = scope(page, !!isMobile);
+  await tab(root, 'Routines').click();
+  const card = root.locator('section', { has: page.getByRole('heading', { name: 'Self-review', exact: true }) });
+  await expect(card).toContainText('reviews its recent conversations in the background');
+  const on = card.getByRole('switch', { name: 'Self-review' });
+  await expect(on).toHaveAttribute('aria-checked', 'true');
+  await expect(card.getByLabel('Model')).toHaveValue('');
+  await expect(card.locator('option', { hasText: 'Cheapest available (claude-haiku-4-5)' })).toHaveCount(1);
+  await expect(card).toContainText('saved 3');
+  await expect(card).toContainText('≈');
+  // The review routine is the card's, not a row of the routine list.
+  await expect(root.locator('li[data-routine="review"]')).toHaveCount(0);
+  await on.click();
+  await expect(on).toHaveAttribute('aria-checked', 'false');
+  await card.getByLabel('Model').selectOption('claude-sonnet-4-5');
+  await card.getByRole('button', { name: 'Details' }).click();
+  const entries = card.locator('.lab-review-entry');
+  await expect(entries).toHaveCount(3);
+  await expect(entries.first()).toContainText('Skill');
+  await expect(entries.nth(1)).toContainText('was: Prefers long answers.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('review.png') });
+  await entries.nth(2).getByRole('button', { name: 'Undo' }).click();
+  await expect(entries.nth(2)).toContainText('Undone');
+  await entries.nth(1).getByRole('button', { name: 'Undo' }).click();
+  await expect(card).toContainText('Changed since; nothing undone.');
+  expect(await changes(page)).toEqual(expect.arrayContaining([{ reviewPaused: true }, { reviewModel: 'claude-sonnet-4-5' }, { reviewUndo: 0 }, { reviewUndo: 1 }]));
+});
+
+test('the Setup tab marks a fact a review wrote in the memory list', async ({ page, isMobile }) => {
+  await page.goto(url(page, !!isMobile));
+  const root = scope(page, !!isMobile);
+  await tab(root, 'Setup').click();
+  const fact = root.locator('.lab-memory-fact', { hasText: 'The repo uses pnpm workspaces.' });
+  await expect(fact.locator('[data-via="review"]')).toHaveText(/On review/);
+  await expect(root.locator('.lab-memory-fact', { hasText: 'Prefers short status updates' }).locator('[data-via="review"]')).toHaveCount(0);
+});
+
+test.describe('in Chinese', () => {
+  test.use({ locale: 'zh-CN' });
+  test('the self-review card and the personality row read in Chinese without clipping', async ({ page, isMobile }, testInfo) => {
+    await page.goto(url(page, !!isMobile));
+    const root = scope(page, !!isMobile);
+    await tab(root, '例行任务').click();
+    const card = root.locator('section', { has: page.getByRole('heading', { name: '自我复盘', exact: true }) });
+    await expect(card).toContainText('后台回顾最近的对话');
+    await expect(card.getByRole('switch', { name: '自我复盘' })).toBeVisible();
+    await card.getByRole('button', { name: '详情' }).click();
+    await expect(card.getByRole('button', { name: '撤销' }).first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await card.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('review-zh.png') });
+    await tab(root, '设置').click();
+    await expect(root.getByLabel('个性')).toHaveValue('A dry, precise reviewer.');
+    await expect(root.getByRole('button', { name: '保存个性' })).toBeDisabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
 });

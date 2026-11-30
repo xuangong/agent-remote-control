@@ -47,6 +47,7 @@ export function UnattendedSettings({ baseUrl, client: given }: { baseUrl: string
     <SettingsSection title={title}>
       <SettingsNote>{t('routines.unattended.hint')}</SettingsNote>
       <SwitchRow label={t('routines.unattended.pause')} hint={t('routines.unattended.pauseHint')} checked={!!settings.paused} onChange={paused => void patch({ paused })} />
+      <SwitchRow label={t('review.account')} hint={t('review.account.hint')} checked={settings.reflection !== false} onChange={reflection => void patch({ reflection })} />
       {state.absent ? <SettingsNote tone="warning">{t('routines.unattended.absent')}</SettingsNote> : null}
       {state.tripped.map(item => <SettingsNote key={`${item.scope}:${item.period}`} tone="warning"
         action={item.period === 'day' ? <Button size="small" disabled={busy} onClick={() => void patch({ allowMoreToday: 5 })}>{t('routines.unattended.allowMore', { amount: '$5' })}</Button> : undefined}>

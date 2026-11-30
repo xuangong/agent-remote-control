@@ -103,6 +103,8 @@ export interface ScriptedProviderOptions {
   goals?: boolean;
   /** The adapter declares goals a program may set (`sessionGoals`), as Codex does, so a bot's goal on its sessions is kept by the CLI; needs `goals`. */
   nativeGoals?: boolean;
+  /** The adapter declares that it keeps a session read-only (`sessionAccess.readOnly`), as Claude Code and Codex do: a bot's self-review needs it. */
+  readOnly?: boolean;
 }
 
 export function scriptedProvider(options: ScriptedProviderOptions = {}) {
@@ -296,7 +298,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   };
 
   const adapter: AgentProviderAdapter = {
-    descriptor: { providerId, displayName: options.displayName ?? 'Scripted', ...(options.nativeGoals ? { sessionGoals: { native: true as const, origins: ['user', 'automatic'] as const } } : {}), ...(options.tools ? { sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'live' as const } } : options.succession ? { sessionExtensions: { instructions: true, tools: true } } : {}) },
+    descriptor: { providerId, displayName: options.displayName ?? 'Scripted', ...(options.readOnly ? { sessionAccess: { readOnly: true as const } } : {}), ...(options.nativeGoals ? { sessionGoals: { native: true as const, origins: ['user', 'automatic'] as const } } : {}), ...(options.tools ? { sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'live' as const } } : options.succession ? { sessionExtensions: { instructions: true, tools: true } } : {}) },
     journal: { itemIdentity: 1 as const },
     ...(options.succession ? { readSessionHistory: async () => ({ entries: [] }), nativeEvidence: {
       availability: () => ({ status: 'configured' as const, version: 2 as const }),

@@ -92,6 +92,12 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
   // The routines of the bots come with the roster; the account's side (time zone, pause, budget) is read when a bot's details are open.
   const routineDirectory = useMemo(() => ({ ...tasksDirectory,
     routinesOf: (botId: string) => tasks?.find(team => team.inbox?.botId === botId && team.status === 'active')?.inbox?.routines ?? (tasks?.some(team => team.inbox?.botId === botId) ? [] : undefined),
+    reviewOf: (botId: string) => tasks?.find(team => team.inbox?.botId === botId && team.status === 'active')?.inbox?.reviewLog ?? [],
+    undoReview: async (botId: string, entry: number) => {
+      const result = await chainClient.act({ action: 'review_undo', botId, entry }) as { undone?: boolean };
+      updateTaskRoster(baseUrl, (await taskClient.list()).filter(team => !!team.task || !!team.inbox || !!team.ask));
+      return result.undone === true;
+    },
     unattendedOf: () => chainClient.list().then(view => view.unattended),
     setUnattended: async (patch: Parameters<NonNullable<TaskDirectory['setUnattended']>>[0]) => { await chainClient.act({ action: 'set_unattended', patch }); },
     routineAct: async (action: Parameters<NonNullable<TaskDirectory['routineAct']>>[0]) => {

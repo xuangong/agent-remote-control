@@ -70,6 +70,12 @@
 .lab-memory-fact > .orchard-control { flex: 1; }
 .lab-memory-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lab-memory-actions { display: flex; flex: none; align-items: center; gap: var(--orchard-space-2xs); }
+.lab-memory-badge { color: var(--orchard-text-secondary); }
+.lab-review-entry { display: flex; align-items: center; gap: var(--orchard-space-s); padding: var(--orchard-space-s) var(--orchard-space-s) var(--orchard-space-s) var(--orchard-inset-card); }
+.lab-review-entry[data-undone] { color: var(--orchard-text-secondary); }
+.lab-review-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--orchard-space-2xs); overflow-wrap: anywhere; }
+.lab-review-text > small { color: var(--orchard-text-secondary); }
+.lab-details-note { margin: 0; color: var(--orchard-text-secondary); }
 .lab-memory-add { display: flex; align-items: center; gap: var(--orchard-space-s); }
 .lab-memory-add > .orchard-control { flex: 1; min-width: 0; }
 

@@ -34,7 +34,7 @@ export function SkillsSettings({ baseUrl, client: given }: { baseUrl: string; cl
   return <SettingsSection title={title}>
     <SettingsNote>{t('library.skills.hint')}</SettingsNote>
     {skills.length ? <SettingsList label={title}>
-      {skills.map(skill => <SettingsItem key={skill.name} data-skill={skill.name} title={skill.name} meta={t('library.skills.meta', { version: skill.version, by: by(skill.by) })}
+      {skills.map(skill => <SettingsItem key={skill.name} data-skill={skill.name} title={skill.name} meta={skill.via === 'review' ? `${t('library.skills.meta', { version: skill.version, by: by(skill.by) })} · ${t('review.onReview')}` : t('library.skills.meta', { version: skill.version, by: by(skill.by) })}
         actions={<Button size="small" aria-expanded={open === skill.name} onClick={() => setOpen(open === skill.name ? undefined : skill.name)}>{open === skill.name ? t('library.skills.close') : t('library.skills.open')}</Button>}>
         <p className="lab-setting-item-body">{skill.description}</p>
         {open === skill.name ? <SkillEditor key={skill.version} skill={skill} busy={busy} confirm={confirm === skill.name} saved={savedSkill === skill.name}

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { BotPicture, Board, BoardItem, BoardItemEdit, BoardPlanEdit, BoardWriteResult, ChainAction, Routine, TaskView, UnattendedView } from '@orchardworks/agent-remote-protocol';
+import type { BotPicture, Board, BoardItem, BoardItemEdit, BoardPlanEdit, BoardWriteResult, ChainAction, ReviewLogEntry, Routine, TaskView, UnattendedView } from '@orchardworks/agent-remote-protocol';
 
 /** One thing the person asked a bot from a conversation (a mention) and what it answered, if it has. */
 /** `avatarId` and `picture` draw the answering bot as the roster does (its view id, or its stored picture); without them the avatar comes from `botId`. */
@@ -38,6 +38,9 @@ export interface TaskDirectory {
   writeBoard?(botId: string, edit: { items?: readonly BoardItemEdit[]; plan?: BoardPlanEdit }): Promise<BoardWriteResult>;
   /** A standing bot's routines; absent where routines are unknown. */
   routinesOf?(botId: string): readonly Routine[] | undefined;
+  /** What a standing bot's self-reviews wrote (the latest thirty, oldest first), and the person taking one entry back; false: the item changed since. */
+  reviewOf?(botId: string): readonly ReviewLogEntry[];
+  undoReview?(botId: string, entry: number): Promise<boolean>;
   /** The account's unattended work as the Relay reports it now (time zone, pause, budget, usage), read when a bot's details are open. */
   unattendedOf?(): Promise<UnattendedView | undefined>;
   /** The person changes the account's unattended settings (a bot's own pause, for one); the Relay merges the patch. */

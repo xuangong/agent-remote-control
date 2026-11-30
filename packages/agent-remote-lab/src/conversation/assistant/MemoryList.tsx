@@ -31,7 +31,7 @@ export function MemoryList({ memory }: { memory: MemoryChoice }) {
           <Button size="small" variant="plain" onClick={() => setEditing(undefined)}>{t('details.memoryCancel')}</Button>
         </span>
       </> : <>
-        <span className="lab-memory-text">{fact.text}</span>
+        <span className="lab-memory-text">{fact.text}{fact.via === 'review' ? <small className="lab-memory-badge" data-via="review"> · {t('review.onReview')}</small> : null}</span>
         <span className="lab-memory-actions">
           <IconButton icon="pencil" label={t('details.memoryEdit')} onClick={() => setEditing({ id: fact.id, text: fact.text })} />
           <IconButton icon="trash" label={t('details.memoryDelete')} onClick={() => change(fact.id, undefined)} />

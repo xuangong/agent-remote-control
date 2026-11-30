@@ -21,6 +21,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 ## Errors and refusals
 - V10. A failed goal action stays visible in a narrow column, where the rest of the summary is dropped. (Tests: `ConversationPins.test.tsx`, `session-goal-pinned.spec.ts`.)
 - V11. A conversation whose first page arrived and that holds nothing shows the kit's EmptyState, centred in the column; before the first page it shows the skeleton, never this. (Tests: `AgentTimeline.unloaded.test.tsx`.)
+- V12. The tab that hides the composer is not a loose chevron: it sits 4 px above the capsule in the dock's own padding (24 px), so it never touches the capsule's border or covers conversation text; with a mouse it shows while the pointer or focus is in the composer, on a touch screen while the composer has focus. A reply from a delegated bot carries that bot's avatar, not the conversation assistant's, and the session-subagents disclosure sits on the bubbles' left edge in the footnote style. (Tests: `conversation-polish.spec.ts`, `composer-capsule.spec.ts`, `AgentTimeline.answers.test.tsx`.)
 
 | Clause | Test(s) that prove it |
 |---|---|
@@ -35,6 +36,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 | V9 | `chat-scroll-memory.spec.ts` (a reload with another type size; a narrower window), `useTimelineScroll.test.tsx` |
 | V10 | `ConversationPins.test.tsx`, `session-goal-pinned.spec.ts` |
 | V11 | `AgentTimeline.unloaded.test.tsx` |
+| V12 | `conversation-polish.spec.ts`, `composer-capsule.spec.ts`, `AgentTimeline.answers.test.tsx` |
 
 ## Mutations the tests catch
 | Clause | Mutation | Test that fails |

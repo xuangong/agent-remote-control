@@ -15,7 +15,7 @@ export function AnswerLines({ lines }: { readonly lines: readonly AskLine[] }) {
   return <div className="agent-timeline-item agent-answer-lines" data-answer-lines="">
     {lines.map(line => line.answer
       ? <article key={line.id} className="agent-answer" data-ask-id={line.id} data-answered="" aria-label={t('timeline.botAnswered', { bot: line.bot })}>
-        <Bubble from="theirs" avatar={<AssistantAvatar id={line.botId} size={26} />} className="agent-answer-bubble">
+        <Bubble from="theirs" avatar={<AssistantAvatar id={line.avatarId ?? line.botId} {...(line.picture ? { picture: line.picture } : {})} size={26} />} className="agent-answer-bubble">
           <p className="agent-answer-head">{t('timeline.botAnswered', { bot: line.bot })}</p>
           <blockquote className="agent-ask-quote"><strong>{t('timeline.botAsked')}</strong> {line.text}</blockquote>
           <MarkdownContent markdown={line.answer.text} />

@@ -114,7 +114,7 @@ test('shares sidebar and title favorites while retaining only local activity tra
   // The current session is tracked without appearing among the background sessions.
   await page.getByRole('button', { name: 'Tracked sessions', exact: true }).click();
   await expect(track(page).locator('section')).not.toContainText('Research notes');
-  await expect(track(page).locator('.lab-tracking-count')).toHaveText('0');
+  await expect(track(page).locator('.lab-tracking-count')).toHaveCount(0); // nothing to count: no bare 0
   await page.getByRole('button', { name: 'Close Tracked sessions' }).click();
   await showFavorites();
   await favoriteAction('Build checks', 'Track');

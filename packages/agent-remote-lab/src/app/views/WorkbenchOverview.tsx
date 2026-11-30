@@ -25,9 +25,10 @@ export function WorkbenchOverview({ name, model, chief, staff, section, ledger, 
 }) {
   const t = useTranslate();
   const live = (state: 'needs_input' | 'working' | 'idle') => model.derived.filter(tile => !tile.ended && (state === 'working' ? tile.state === 'working' || tile.state === 'queued' : tile.state === state));
-  const row = (tile: WorkbenchTile) => <li key={tile.id}><ListRow data-tile={tile.id} data-state={tile.state} chevron title={tile.title}
+  // The bot's own conversation is named by the bot, with its session's title beneath; any other row is named by its session.
+  const row = (tile: WorkbenchTile) => <li key={tile.id}><ListRow data-tile={tile.id} data-state={tile.state} chevron title={tile.id === model.main?.id ? name : tile.title}
     leading={<BotPicture id={tile.taskId ?? tile.id} size={32} mood={MOODS[tile.state ?? ''] ?? 'idle'} />}
-    subtitle={[tile.mark ? t('windows.workbench.mine') : '', tile.currentStep ?? tile.lastWork ?? (tile.state ? tileStateWords(tile, t) : '')].filter(Boolean).join(' · ') || undefined}
+    subtitle={[tile.id === model.main?.id ? tile.title : '', tile.mark ? t('windows.workbench.mine') : '', tile.currentStep ?? tile.lastWork ?? (tile.state ? tileStateWords(tile, t) : '')].filter(Boolean).join(' · ') || undefined}
     onClick={() => onOpenTile(tile.id)} /></li>;
   const group = (title: string, tiles: readonly WorkbenchTile[], counted = true) => tiles.length
     ? <SettingsSection key={title} title={counted ? t('windows.workbench.groupCount', { title, count: tiles.length }) : title}><ul className="lab-workbench-rows">{tiles.map(row)}</ul></SettingsSection> : null;

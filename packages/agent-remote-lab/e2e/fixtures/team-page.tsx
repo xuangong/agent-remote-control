@@ -20,7 +20,10 @@ const page = (contents: string, version: number, updatedAt: number, bot = 'Relea
 const wide = new URLSearchParams(location.search).has('wide');
 const wideBody = ['# Release 2.0 tracker', '', 'Where the release stands on each machine.', '', '| Task | Owner | Machine | Status |', '|---|---|---|---|',
   '| Cut the release branch | Chief | Studio Mac / shop-web | done |', '| Run the regression suite | Windows Worker 1 | Build box / shop-web | working |', '| Write the announcement | Release tracker | Studio Mac / docs | open |'].join('\n');
-let current = page(wide ? wideBody : table(first), 1, base);
+// `?three` is a table of three columns, which a phone reads as one card per row.
+const three = new URLSearchParams(location.search).has('three');
+const threeBody = ['# Release 2.0 tracker', '', '| Task | Owner | Status |', '|---|---|---|', '| Cut the release branch | Chief on Studio Mac | done |', '| Run the regression suite | Windows Worker on Build box | working |', '| Write the announcement | Release tracker | open |'].join('\n');
+let current = page(wide ? wideBody : three ? threeBody : table(first), 1, base);
 const notes: PageView = { pageId: 'pg_111111111111', botId: ids.chief, bot: 'Chief of staff', title: 'Meeting notes', contents: 'Agreed to ship on Friday.', version: 1, updatedAt: base - 3_600_000 };
 const marks: boolean[] = (window as unknown as { primaryMarks: boolean[] }).primaryMarks = [];
 const listeners = new Set<() => void>();

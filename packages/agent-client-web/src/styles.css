@@ -726,8 +726,8 @@
 .agent-command-details .agent-markdown h2 { font-size: var(--orchard-type-headline-size); }
 .agent-command-details .agent-markdown h3 { font-size: var(--orchard-type-body-size); }
 
-.agent-child-sessions { margin: 12px 0; color: var(--agent-ink); }
-.agent-child-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; color: var(--agent-muted); font-size: var(--orchard-type-caption-size); font-weight: 600; }
+.agent-child-sessions { margin: 12px 0 12px 34px; color: var(--agent-ink); } /* on the bubbles' left edge: the avatar column and its gap */
+.agent-child-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); font-weight: 400; }
 summary.agent-child-heading { cursor: pointer; list-style: none; min-height: 32px; }
 summary.agent-child-heading::-webkit-details-marker { display: none; }
 summary.agent-child-heading::before { content: '▸'; }

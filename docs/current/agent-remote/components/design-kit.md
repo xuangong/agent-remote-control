@@ -26,6 +26,7 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 - K16. Every field, select and text area has a border of at least 3:1 against what is behind it in both themes (WCAG 1.4.11), and a left-rail button with a shortcut (Chats, Windows, Search) names it in its tooltip. (Tests: `design-kit.spec.ts` border contrast in both themes, `NavigationRail.test.tsx`.)
 - K17. A control that cannot be used here (push notifications on a browser that blocks them) shows disabled with its reason beneath it, never as a row without a control; on a phone a computer's page has one back control, the page's own. (Tests: `AssistantSettings.test.tsx`, `settings-pages.spec.ts`.)
 - K18. The guides' screenshots are rendered from the Relay-free fixture pages by one command, `pnpm docs:guide-images` (desktop 1440 x 900 and phone 390 x 844, light, English and Chinese, the guide's cast of Atlas, Reviewer and Windows Worker), and every image the guides and the README link exists. (Check: `node scripts/guide-images.mjs --links`.)
+- K19. A focus ring is for the keyboard: until a key is pressed (`data-input-modality`), a control the page or a tap focused shows none. A role tag on a roster row is never cut to make room for the message, only the message ellipsises, and an ask's words start on the same edge as its bot's name. The Settings head stays on top while the page scrolls, and the Settings column starts at the left of the pane from 761 px up. (Tests: `conversation-polish.spec.ts`, `roster-rows.spec.ts`, `settings-pages.spec.ts`.)
 
 ## Errors and refusals
 - K14. The key surfaces are compared by pixels at desktop 1440 x 900 and phone 390 x 844, light and dark, English (and Chinese for the longest labels), threshold 0.2%, baselines per platform in `e2e/components/__screenshots__/`; a platform without baselines skips instead of failing, and only a task that says so updates them. (Tests: `visual-surfaces.spec.ts`.)
@@ -45,3 +46,4 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 | K16 | `design-kit.spec.ts`, `NavigationRail.test.tsx` |
 | K17 | `AssistantSettings.test.tsx`, `settings-pages.spec.ts` |
 | K18 | `scripts/guide-images.mjs --links` |
+| K19 | `conversation-polish.spec.ts`, `roster-rows.spec.ts`, `settings-pages.spec.ts` |

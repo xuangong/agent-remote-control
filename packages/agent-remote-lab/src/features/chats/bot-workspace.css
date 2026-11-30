@@ -12,7 +12,7 @@
 .lab-bot-workspace > .lab-assistant-details.orchard-panel { display: flex; flex-direction: column; overflow: auto; padding: 0; }
 .lab-session-conversation-host { min-width: 0; min-height: 0; height: 100%; }
 /* The composer's tab to hide it stands inside the composer's own band, not over the conversation. */
-.lab-bot-conversation .lab-composer-dock { padding-top: var(--orchard-space-2xl); border-top: 0; }
+.lab-bot-conversation .lab-composer-dock { padding-top: 24px /* the tab that hides the composer sits in it */; border-top: 0; }
 .lab-bot-workspace :focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: 2px; }
 
 /* No chat open on a wide screen: the mark and one friendly line, in the middle of the conversation's panel. */
@@ -54,7 +54,7 @@
 @container (max-width: 220px) { .lab-bot-time { display: none; } }
 .lab-bot-time { font-size: var(--orchard-type-caption-size); font-weight: 400; font-variant-numeric: tabular-nums; }
 .lab-bot-summary { display: flex; align-items: center; gap: var(--orchard-space-s); min-width: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
-.lab-bot-tags { flex: 0 1 auto; max-width: 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-bot-tags { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* the role gives way only when it alone is wider than the line; the message gives way first */
 .lab-bot-tags > * + *::before { content: '·'; margin-inline: var(--orchard-space-xs); }
 .lab-bot-tags + .lab-bot-sentence::before, .lab-bot-tags + .lab-bot-draft::before { content: '·'; margin-inline-end: var(--orchard-space-xs); }
 .lab-bot-sentence, .lab-bot-draft { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -74,8 +74,8 @@
 .lab-bot-muted { display: inline-flex; flex: none; }
 .lab-bot-empty { padding: var(--orchard-space-3xl) var(--orchard-space-l); }
 /* Asks are the only second level: listed under their assistant, past its avatar. */
-.lab-bot-asks { margin: 0 0 var(--orchard-space-2xs); padding: 0 0 0 50px; list-style: none; }
-.lab-bot-ask { display: flex; align-items: center; gap: var(--orchard-space-s); width: 100%; min-width: 0; padding: var(--orchard-space-xs) var(--orchard-space-m); border: 0;
+.lab-bot-asks { margin: 0 0 var(--orchard-space-2xs); padding: 0 0 0 10px; list-style: none; } /* the row's own inset, so an ask's icon sits under the avatar and its words under the name */
+.lab-bot-ask { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: var(--orchard-space-xs) var(--orchard-space-m) var(--orchard-space-xs) 0; border: 0;
   border-radius: var(--orchard-radius-pill); background: transparent; color: var(--orchard-text-secondary); font: inherit; font-size: var(--orchard-type-footnote-size); text-align: left; }
 .lab-bot-ask > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lab-bot-ask:hover:not(:disabled) { color: var(--orchard-text); background: var(--orchard-fill); }
@@ -154,7 +154,7 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 .lab-bot-slot[hidden] { display: none; }
 .lab-bot-workspace[data-phone] .lab-bot-row { min-height: 64px; }
 .lab-bot-workspace[data-phone] .lab-bot-name { font-size: var(--orchard-type-headline-size); }
-.lab-bot-workspace[data-phone] .lab-bot-asks { padding-left: 54px; }
+.lab-bot-workspace[data-phone] .lab-bot-ask > svg { margin-inline: 15px; }
 @media (prefers-reduced-motion: reduce) { .lab-bot-workspace * { scroll-behavior: auto; } }
 
 /* The Assistants directory: one wide panel of groups; a hidden or resting assistant says so, and a hidden one offers Show in Chats. */
@@ -213,3 +213,5 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 .lab-bot-quiet-lines::after { width: 64%; }
 /* The offline line is one quiet row of the roster's own notices, kept at the foot of the list so that it moves no row. */
 .lab-bot-offline { position: sticky; bottom: 0; margin-top: auto; color: var(--orchard-text-secondary); background: var(--orchard-surface); }
+
+.lab-bot-ask > svg { flex: none; margin-inline: 13px; }

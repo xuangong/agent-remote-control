@@ -112,3 +112,23 @@ test('reads a table of up to three columns as cards on a phone and a wider one a
     await page.screenshot({ path: testInfo.outputPath(`table-${cards ? 'three' : 'four'}-columns.png`) });
   }
 });
+
+test('a three-column table in the opened page is one card per row on a phone, and a table on a desktop', async ({ page, isMobile }) => {
+  await page.goto('/e2e/fixtures/team-page.html?three=1');
+  await page.locator('[data-page-card]').getByRole('button', { name: 'Show page' }).click();
+  const wrap = page.locator('.orchard-pinned-banner-body .agent-markdown-table');
+  await expect(wrap).toHaveAttribute('data-columns', '3');
+  await expect(wrap).toHaveAttribute('data-cards', '');
+  if (isMobile) {
+    expect((await wrap.locator('thead').boundingBox())!.width).toBeLessThanOrEqual(1); // the header row is kept for screen readers only
+    const rows = wrap.locator('tbody tr');
+    await expect(rows).toHaveCount(3);
+    expect(await rows.first().evaluate(row => getComputedStyle(row).display)).toBe('block');
+    // Nothing is cut sideways: the opened page does not scroll horizontally and each cell shows inside it.
+    expect(await wrap.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    const sheet = (await page.locator('.orchard-pinned-banner-body').boundingBox())!;
+    for (const cell of await wrap.locator('td').all()) { const box = (await cell.boundingBox())!; expect(box.x + box.width).toBeLessThanOrEqual(sheet.x + sheet.width + 1); }
+  } else {
+    await expect(wrap.locator('thead')).toBeVisible();
+  }
+});

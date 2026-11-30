@@ -152,3 +152,28 @@ test('draws the send button in the one accent when there is a message to send, a
   await expect(send).toBeEnabled();
   await expect.poll(() => send.evaluate(node => getComputedStyle(node).backgroundColor)).toBe(brand);
 });
+
+test('the tab that hides the composer is not a chevron at rest and never touches the composer\'s border', async ({ page, isMobile }) => {
+  await page.goto(PAGE);
+  const toggle = page.locator('[data-workbench-mode="bot"] .lab-composer-toggle');
+  const capsule = page.locator('[data-workbench-mode="bot"] .agent-composer-capsule');
+  await expect(capsule).toBeVisible();
+  // At rest (the conversation is at its end, nobody is in the composer) it is not drawn.
+  await expect(toggle).toHaveCSS('opacity', '0');
+  await page.locator('[data-workbench-mode="bot"] .agent-composer-capsule textarea, [data-workbench-mode="bot"] .agent-composer-capsule [contenteditable]').first().focus();
+  await expect(toggle).toHaveCSS('opacity', '1');
+  const [tab, frame] = [await box(toggle), await box(capsule)];
+  expect(tab.y + tab.height, isMobile ? 'on a phone' : 'on a desktop').toBeLessThanOrEqual(frame.y);
+});
+
+test('a focus ring shows for the keyboard only: a control the page focuses itself shows none, and Tab brings it back', async ({ page }) => {
+  await page.goto(PAGE);
+  await expect(page.locator('html')).toHaveAttribute('data-input-modality', 'pointer');
+  const send = page.locator('[data-workbench-mode="bot"] .lab-bot-back, [data-workbench-mode="bot"] button').first();
+  await send.focus();
+  expect(await send.evaluate(node => getComputedStyle(node).outlineStyle)).toBe('none');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('html')).toHaveAttribute('data-input-modality', 'keyboard');
+  const ringed = await page.evaluate(() => { const active = document.activeElement!; return getComputedStyle(active).outlineStyle !== 'none' || active.matches('input, textarea, [contenteditable]'); });
+  expect(ringed).toBe(true);
+});

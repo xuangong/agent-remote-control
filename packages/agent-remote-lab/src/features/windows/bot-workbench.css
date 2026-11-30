@@ -45,3 +45,10 @@
 .lab-workbench-back.orchard-button.orchard-button { display: flex; align-items: center; justify-content: flex-start; flex: none; width: 100%; min-height: 44px; padding: 0 var(--orchard-space-l); border: 0; border-radius: 0; border-bottom: 1px solid var(--orchard-fill-strong); background: transparent; color: var(--orchard-text-strong); font: inherit; text-align: left; cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) { .lab-workbench-phone[data-pushed] { animation: lab-workbench-push var(--orchard-duration-pop, 240ms) var(--orchard-ease-standard, ease-out) both; } }
 @keyframes lab-workbench-push { from { transform: translateX(32%); opacity: 0.4; } to { transform: none; opacity: 1; } }
+
+/* The Window's toolbar is the workbench's one header: the bot's name, its chips and its actions take the row the Window's own title leaves. */
+.lab-window-toolbar:has(.lab-workbench-header) .ui-toolbar-heading { display: none; }
+.lab-window-toolbar:has(.lab-workbench-header) .ui-toolbar-trailing { flex: 1; min-width: 0; }
+.lab-window-toolbar:has(.lab-workbench-header) .lab-toolbar-launchers { flex: 1; min-width: 0; }
+.lab-workbench-header-slot { flex: 1; min-width: 0; }
+.lab-workbench-header-slot .lab-workbench-header { padding: 0; border: 0; background: transparent; }

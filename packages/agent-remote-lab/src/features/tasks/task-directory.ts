@@ -16,7 +16,7 @@ export const bringBackText = (card: SideCard, t: Translate): string => `${t('tim
 
 /** The sub-sessions and the bots' inboxes, as the Relay lists them. A sub-session's card opens its session the way the page opens any session. */
 export function taskDirectory(tasks: readonly Team[] | undefined, open: (worker: TaskWorker) => void, act: TaskDirectory['act'] = async () => {}, groups: readonly WindowGroup[] = [], setChief?: TaskDirectory['setChief'], ask?: TaskDirectory['ask'], writeBoard?: TaskDirectory['writeBoard'], bringBack?: TaskDirectory['bringBack'], setPrimary?: TaskDirectory['setPrimary']): TaskDirectory {
-  const standing = () => groups.flatMap(group => Object.values(group.bots?.members ?? {}).flatMap(item => item.botId ? [{ botId: item.botId, name: item.name ?? item.botId, ...(item.chief ? { chief: item.chief } : {}), ...(item.primary ? { primary: true } : {}) }] : []));
+  const standing = () => groups.flatMap(group => Object.entries(group.bots?.members ?? {}).flatMap(([viewId, item]) => item.botId ? [{ botId: item.botId, viewId, ...(item.picture ? { picture: item.picture } : {}), name: item.name ?? item.botId, ...(item.chief ? { chief: item.chief } : {}), ...(item.primary ? { primary: true } : {}) }] : []));
   const inbox = (botId: string) => (tasks ?? []).find(team => team.inbox?.botId === botId);
   const subSession = (id: string) => (tasks ?? []).find(team => team.task?.subSessionId === id);
   /** Every page a standing bot keeps, newest write first, with the bot that holds it. */
@@ -66,8 +66,10 @@ export function taskDirectory(tasks: readonly Team[] | undefined, open: (worker:
       .sort((a, b) => a.at - b.at),
     // What the person asked from a conversation, from the answer sessions that conversation has; oldest first.
     asks: from => (tasks ?? []).filter(team => team.ask && team.ask.from.providerId === from.providerId && team.ask.from.nativeSessionId === from.nativeSessionId)
-      .flatMap(team => team.ask!.entries.map(entry => ({ id: entry.id, botId: team.ask!.botId, bot: standing().find(bot => bot.botId === team.ask!.botId)?.name ?? team.members[0]?.name ?? team.title,
-        text: entry.text, at: entry.at, ...(entry.answer ? { answer: entry.answer } : {}) })))
+      .flatMap(team => team.ask!.entries.map(entry => { const answering = standing().find(bot => bot.botId === team.ask!.botId); return ({ id: entry.id, botId: team.ask!.botId, bot: answering?.name ?? team.members[0]?.name ?? team.title,
+        // The answering bot's avatar as the roster draws it: from its view id, or its stored picture.
+        ...(answering ? { avatarId: answering.viewId, ...(answering.picture ? { picture: answering.picture } : {}) } : {}),
+        text: entry.text, at: entry.at, ...(entry.answer ? { answer: entry.answer } : {}) }); }))
       .sort((a, b) => a.at - b.at),
     // The sessions a bot has open to answer mentions now (an hour after the last question the Relay retires them).
     answering: botId => (tasks ?? []).filter(team => team.ask?.botId === botId && team.status === 'active')

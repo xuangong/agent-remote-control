@@ -62,6 +62,18 @@ it('shows what the person asked a bot from this conversation as one line that op
   expect(container.querySelector('.agent-timeline-empty')).toBeNull();
 });
 
+it('draws a delegated answer with the answering bot\'s own avatar, not the conversation\'s assistant\'s', async () => {
+  const state = conversation();
+  const answered: AskLine = { id: 'one', botId: 'b_1', bot: 'Reviewer', avatarId: 'view-reviewer', picture: { shape: 'circle', color: '#3d8bff', gaze: 2 }, text: 'Safe?', at: startOf(state, 'Write notes.md') + 1,
+    answer: { text: 'Yes.', at: startOf(state, 'Write notes.md') + 2 } };
+  const container = await render(<TaskDirectoryContext.Provider value={directory([answered])}><AgentTimeline state={state} processMode="concise"
+    assistant={{ name: 'Atlas', avatar: <span data-testid="atlas-avatar" /> }} /></TaskDirectoryContext.Provider>);
+  const avatar = answerLines(container)[0]!.querySelector('.orchard-bubble-avatar .orchard-avatar')!;
+  expect(avatar.getAttribute('data-shape')).toBe('circle');
+  expect(avatar.querySelector('path')?.getAttribute('style')).toContain('#3d8bff');
+  expect(answerLines(container)[0]!.querySelector('[data-testid="atlas-avatar"]')).toBeNull();
+});
+
 it('shows an ask that came before the first turn first, and an ask of a conversation with no turns yet by itself', async () => {
   const state = conversation();
   const early: AskLine = { id: 'early', botId: 'b_1', bot: 'Reviewer', text: 'Before anything?', at: startOf(state, 'Write notes.md') - 1000 };

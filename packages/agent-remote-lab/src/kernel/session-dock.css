@@ -205,7 +205,7 @@
 .lab-tile-who:hover .lab-tile-name { text-decoration: underline; }
 .lab-tile-avatar { display: inline-flex; flex: none; }
 .lab-tile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lab-tile-chip { display: inline-flex; flex: 0 1 auto; min-width: 0; }
+.lab-tile-chip { display: inline-flex; flex: none; } /* the name gives way before the chip's word does */
 .lab-tile-subtitle { display: block; min-width: 0; padding-inline-start: calc(26px + var(--orchard-space-m)); overflow: hidden; color: var(--orchard-text-secondary);
   font: var(--orchard-type-caption-size) / 1.35 var(--orchard-font-text); text-overflow: ellipsis; white-space: nowrap; }
 .lab-tile-subtitle > .agent-session-title { color: inherit; font-weight: 400; }
@@ -225,3 +225,5 @@
 .lab-tile-stack-pages > .orchard-button > span { width: 7px; height: 7px; border-radius: 50%; background: var(--orchard-fill-strong); }
 .lab-tile-stack-pages > .orchard-button[aria-current] > span { background: var(--orchard-text-strong); }
 @media (pointer: coarse) { .lab-tile-stack-pages > .orchard-button.orchard-button { min-width: 44px; min-height: 44px; } }
+
+.lab-tile-chip .orchard-badge.orchard-badge { max-width: none; overflow: visible; }

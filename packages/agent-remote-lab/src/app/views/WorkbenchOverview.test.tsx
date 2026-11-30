@@ -28,6 +28,13 @@ it('is a list screen: a large title, one segmented control, and a row per sessio
   expect(row.querySelector('.ui-list-row-chevron')).not.toBeNull();
 });
 
+it('names the main conversation by the bot, with its session title beneath', async () => {
+  const container = await render(<WorkbenchOverview {...props()} name="Atlas" model={{ ...model, main: tile('main', 'Plan the 2.0 release', { source: 'main', state: 'idle' }) }} />);
+  const row = container.querySelector<HTMLElement>('[data-tile="main"]')!;
+  expect(row.querySelector('.ui-list-row-title')!.textContent).toBe('Atlas');
+  expect(row.querySelector('.ui-list-row-subtitle')!.textContent).toContain('Plan the 2.0 release');
+});
+
 it('heads each group with its count, except the main conversation', async () => {
   const container = await render(<WorkbenchOverview {...props()} />);
   const heads = [...container.querySelectorAll('h3')].map(head => head.textContent);

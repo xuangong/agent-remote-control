@@ -1,8 +1,9 @@
 import { createContext, useContext } from 'react';
-import type { Board, BoardItem, BoardItemEdit, BoardPlanEdit, BoardWriteResult, ChainAction, Routine, TaskView, UnattendedView } from '@orchardworks/agent-remote-protocol';
+import type { BotPicture, Board, BoardItem, BoardItemEdit, BoardPlanEdit, BoardWriteResult, ChainAction, Routine, TaskView, UnattendedView } from '@orchardworks/agent-remote-protocol';
 
 /** One thing the person asked a bot from a conversation (a mention) and what it answered, if it has. */
-export interface AskLine { readonly id: string; readonly botId: string; readonly bot: string; readonly text: string; readonly at: number; readonly answer?: { readonly text: string; readonly at: number } }
+/** `avatarId` and `picture` draw the answering bot as the roster does (its view id, or its stored picture); without them the avatar comes from `botId`. */
+export interface AskLine { readonly id: string; readonly botId: string; readonly bot: string; readonly avatarId?: string; readonly picture?: BotPicture; readonly text: string; readonly at: number; readonly answer?: { readonly text: string; readonly at: number } }
 /** What a `/side` bot answered the conversation it was asked from: a card beside it, which the person may bring back into it. */
 /** A page a bot keeps (markdown, written by its bot alone), with the bot that holds it; `team` marks the one shown as a card in its conversation and its chief's. */
 export interface PageView { readonly pageId: string; readonly botId: string; readonly bot: string; readonly title: string; readonly contents: string; readonly version: number; readonly updatedAt: number; readonly team?: true }

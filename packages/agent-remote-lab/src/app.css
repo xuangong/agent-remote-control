@@ -456,15 +456,15 @@ textarea {
 .lab-empty-state p { max-width: 65ch; font-size: var(--orchard-type-body-size); line-height: 1.5; }
 .lab-empty-icon { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 4px; border-radius: 50%; color: var(--obs-action); background: var(--obs-surface-selected); font-size: var(--orchard-type-title-size); }
 
-.lab-composer-dock { position: relative; z-index: 5; padding: 4px clamp(12px, 2cqw, 24px) calc(6px + var(--lab-composer-bottom-inset, env(safe-area-inset-bottom))); background: var(--orchard-surface); }
+.lab-composer-dock { position: relative; z-index: 5; padding: 24px clamp(12px, 2cqw, 24px) calc(6px + var(--lab-composer-bottom-inset, env(safe-area-inset-bottom))); background: var(--orchard-surface); }
 .lab-composer-dock[data-collapsed] { padding-block: 0; }
 .lab-composer-input-shell { position: relative; width: 100%; max-width: 900px; margin-inline: auto; }
-/* The tab that hides the composer sits on the capsule's straight top edge, clear of its rounded corner. */
+/* The tab that hides the composer sits 4 px above the capsule's top edge, in the dock's own padding, so it covers no conversation text. */
 :is(.lab-shell, .lab-session-view) .lab-composer-dock .lab-composer-toggle {
-  position: absolute; bottom: calc(100% - 1px); right: var(--orchard-radius-composer); z-index: 1;
+  position: absolute; bottom: calc(100% + var(--orchard-space-xs)); right: var(--orchard-radius-composer); z-index: 1;
   display: flex; align-items: center; justify-content: center;
-  width: 28px; min-width: 28px; height: 16px; min-height: 16px; margin: 0; padding: 0;
-  border: 0; border-radius: var(--orchard-radius-row) var(--orchard-radius-row) 0 0;
+  width: 28px; min-width: 28px; height: 18px; min-height: 18px; margin: 0; padding: 0;
+  border: 0; border-radius: var(--orchard-radius-pill);
   background: var(--orchard-fill); color: var(--orchard-text-secondary);
 }
 :is(.lab-shell, .lab-session-view) .lab-composer-dock[data-collapsed] .lab-composer-toggle { bottom: max(0px, var(--lab-composer-bottom-inset, env(safe-area-inset-bottom))); }
@@ -478,6 +478,8 @@ textarea {
 .lab-composer-toggle:active:not(:disabled) { transform: none; }
 @media (pointer: coarse) {
   .lab-composer-toggle::after { content: ''; position: absolute; inset: -28px -9px -1px; }
+  /* On a touch screen too the tab is not a loose chevron at rest: it shows while the composer has focus, and always once the composer is hidden. */
+  :is(.lab-shell, .lab-session-view) .lab-composer-dock:not([data-collapsed]):not(:focus-within) .lab-composer-toggle { opacity: 0; pointer-events: none; }
 }
 
 .lab-status-row { justify-content: space-between; gap: 9px; color: var(--obs-text-secondary); font-size: var(--orchard-type-caption-size); }
@@ -1434,7 +1436,7 @@ html[data-input-modality="pointer"] :focus { outline: none !important; }
   /* The composer's collapse tab sits on the top edge of its input frame; the dock reserves the tab's height, and on a touch screen
      its larger hit area stays inside the dock instead of reaching over the conversation. */
   :is(.lab-shell, .lab-session-view) .lab-composer-dock:not([data-collapsed]),
-  :is(.lab-shell, .lab-session-view) .lab-composer-dock[data-collapsed]:has(.agent-composer[data-control-readonly]) { padding-top: 20px; }
+  :is(.lab-shell, .lab-session-view) .lab-composer-dock[data-collapsed]:has(.agent-composer[data-control-readonly]) { padding-top: 24px; }
   :is(.lab-shell, .lab-session-view) .lab-composer-dock .lab-composer-toggle::after { inset: -4px -9px -1px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -60,3 +60,19 @@ test('offers to start an assistant from an empty roster', async ({ page }) => {
   await expect(action).toBeVisible();
   await expect(page.locator('.lab-bot-roster-list .orchard-empty-title')).toBeVisible();
 });
+
+for (const width of [390, 1440]) {
+  test(`an ask's words sit under its bot's name, and a role tag is never cut, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openRoster(page);
+    const row = page.locator('.lab-bot-member', { has: page.locator('.lab-bot-ask') }).first();
+    // A phone's roster slides in: measure once it rests.
+    let previous = Number.NaN;
+    await expect.poll(async () => { const x = (await row.boundingBox())!.x; const rested = x === previous; previous = x; return rested; }).toBe(true);
+    const name = (await row.locator('.lab-bot-name').boundingBox())!;
+    const words = (await row.locator('.lab-bot-ask > span').boundingBox())!;
+    expect(Math.abs(words.x - name.x), 'the ask text and the name start on one edge').toBeLessThanOrEqual(1);
+    // A role is cut only when it alone is wider than the line, never to make room for the message.
+    for (const tag of await page.locator('.lab-bot-tags').all()) expect(await tag.evaluate(node => node.scrollWidth <= node.clientWidth + 1 || node.clientWidth >= node.parentElement!.clientWidth - 1), 'a tag shows whole').toBe(true);
+  });
+}

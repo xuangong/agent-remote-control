@@ -22,6 +22,10 @@ import { ReplicaInspector } from '../../src/features/diagnostics/ReplicaInspecto
 import { ToastProvider } from '../../src/kernel/Toast.js';
 import '../../src/session-view-styles';
 import { BotFixture, SAMPLE } from './assistant-layouts.js';
+import { trackFocusModality } from '../../src/kernel/focus-modality.js';
+
+const stopTrackingFocus = trackFocusModality(document);
+if (import.meta.hot) import.meta.hot.dispose(stopTrackingFocus);
 
 const params = new URLSearchParams(location.search);
 const appearance = bindAppearance(document, localStorage);

@@ -14,6 +14,13 @@ describe('peer status', () => {
     expect(peerStatus(facts({ hostOnline: false, offlineSince: 400_000, activity: 'busy', waitingOnPerson: true, paused: true }))).toEqual({ state: 'offline', forMs: 600_000, queued: 0 });
     expect(peerStatus(facts({ hostOnline: false })).forMs).toBeUndefined();
   });
+  describe('an uninstalled Host', () => {
+    it('is uninstalled, not offline, counted from the uninstall, whatever the bot was doing', () => {
+      expect(peerStatus(facts({ hostOnline: false, offlineSince: 400_000, hostUninstalledAt: 700_000, activity: 'busy', waitingOnPerson: true, paused: true, queued: 1 })))
+        .toEqual({ state: 'uninstalled', forMs: 300_000, queued: 1 });
+      expect(peerStatusOut(peerStatus(facts({ hostOnline: false, hostUninstalledAt: 1_000_000 - 3 * 3_600_000 })))).toEqual({ status: 'uninstalled', for: '3 h', queued_input: 0 });
+    });
+  });
   it('is paused when the person paused it, even in a turn', () => {
     expect(peerStatus(facts({ paused: true, activity: 'busy', waitingOnPerson: true })).state).toBe('paused');
   });

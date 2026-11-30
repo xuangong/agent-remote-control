@@ -623,3 +623,61 @@ describe('host session saves records only through the state commit', () => {
     expect(socket.closes.at(-1)?.code).toBe(1011);
   });
 });
+
+describe('host session uninstall', () => {
+  const asked = (requestId = 'r1') => uplink({ type: 'uninstalling', requestId });
+
+  it('records the uninstall through the state commit and answers with the saved time', async () => {
+    const saved: Array<number | undefined> = [];
+    const run = hostSessionFixture({ onStateChange: state => { saved.push(state.hosts[0]?.uninstalledAt); } });
+    const socket = await run.connect();
+    run.clock.time += 1234;
+    await socket.receive(asked());
+    expect(socket.of('uninstall_recorded')).toEqual([{ uplinkVersion: 2, type: 'uninstall_recorded', requestId: 'r1', uninstalledAt: 11_234 }]);
+    expect(saved.at(-1)).toBe(11_234);
+    expect(run.host()!.uninstalledAt).toBe(11_234);
+  });
+
+  it('records nothing and answers nothing when the save fails', async () => {
+    let failing = false;
+    const run = hostSessionFixture({ onStateChange: async () => { if (failing) throw new Error('Storage unavailable'); } });
+    const socket = await run.connect();
+    failing = true;
+    await socket.receive(asked());
+    expect(socket.of('uninstall_recorded')).toEqual([]);
+    expect(run.host()!.uninstalledAt).toBeUndefined();
+    expect(socket.closes.at(-1)?.code).toBe(1011);
+  });
+
+  it('lists the Host as uninstalled, never online, and keeps it listed after its connection ends', async () => {
+    const run = hostSessionFixture();
+    const socket = await run.connect();
+    expect(run.views.visibleHosts()[0]).toMatchObject({ online: true });
+    expect(run.views.visibleHosts()[0]).not.toHaveProperty('uninstalled');
+    await socket.receive(asked());
+    expect(run.views.visibleHosts()[0]).toMatchObject({ online: false, uninstalled: true, uninstalledAt: 10_000 });
+    expect(run.views.sessionStates('anyone')[0]).toMatchObject({ online: false });
+    socket.finishClose();
+    expect(run.views.visibleHosts()).toEqual([expect.objectContaining({ online: false, uninstalled: true, uninstalledAt: 10_000 })]);
+  });
+
+  it('clears the mark when the same installation registers again, and a new installation is a new Host', async () => {
+    const run = hostSessionFixture({ initialState: { keys: [[hashOf('key'), { expires: 1_000_000, installationId: 'machine', kind: 'device' }],
+      [hashOf('other'), { expires: 1_000_000, installationId: 'fresh', kind: 'device' }]], hosts: [], bindings: [], creations: [] } });
+    const first = await run.connect();
+    await first.receive(asked());
+    first.finishClose();
+    const again = await run.connect();
+    expect(again.of('registered')).toHaveLength(1);
+    expect(run.views.visibleHosts()).toEqual([expect.objectContaining({ online: true })]);
+    expect(run.views.visibleHosts()[0]).not.toHaveProperty('uninstalledAt');
+    await again.receive(asked('r2'));
+    again.finishClose();
+    const fresh = await run.connect({ register: false, key: 'other' });
+    await fresh.receive({ ...registration(), installationId: 'fresh', name: 'Fresh' });
+    const hosts = run.views.visibleHosts();
+    expect(hosts).toHaveLength(2);
+    expect(hosts.find(host => host.name === 'Machine')).toMatchObject({ online: false, uninstalled: true });
+    expect(hosts.find(host => host.name === 'Fresh')).toMatchObject({ online: true });
+  });
+});

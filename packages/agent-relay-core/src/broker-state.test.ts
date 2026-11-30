@@ -124,6 +124,14 @@ describe('BrokerState Host checks', () => {
     expect(() => state.assertHostCurrent(current)).toThrow(expect.objectContaining({ code: 'host_revoked' }));
   });
 
+  it('keeps uninstalledAt in the saved state, loads it back, and saves a Host that never had it without the field', () => {
+    const state = stateWith({ initialState: saved({ hosts: [{ id: 'gone', installationId: 'i', name: 'gone', providers: [], legacyDsh: false, uninstalledAt: 700 }, { id: 'here', installationId: 'j', name: 'here', providers: [], legacyDsh: false }] }) });
+    expect(state.hosts.get('gone')!.uninstalledAt).toBe(700);
+    const persisted = state.snapshot().hosts;
+    expect(persisted.find(item => item.id === 'gone')).toMatchObject({ uninstalledAt: 700 });
+    expect(persisted.find(item => item.id === 'here')).not.toHaveProperty('uninstalledAt');
+  });
+
   it('saves a Host without its connection', () => {
     const state = stateWith();
     const connected = { ...host('a'), ready: true, tunnelToken: 'secret', outbox: 1 as const };

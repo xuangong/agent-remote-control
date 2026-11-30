@@ -207,6 +207,30 @@ combine it with piping the script itself to `sh`. Remove external key files afte
 successful enrollment. `--no-start` installs the command without requesting a key or
 starting services. `--version X.Y.Z` selects a specific published release.
 
+## Uninstall
+
+`agent-remote-controller uninstall` removes this computer's Controller (macOS, Linux, Windows; `--keep-data` keeps the state directory, `--yes`
+skips the confirmation and is required without a terminal). It prints what it will do, then:
+
+1. turns off login startup (the launchd plist, the systemd user unit, or the Windows Startup file) and stops the Controller and the
+   processes it recorded, such as the OpenCode server it started; it never kills by name, and the shared Codex daemon that native Codex owns
+   on macOS and Linux keeps running;
+2. tells the Relay, with the saved device credential, that the computer was uninstalled, so **Settings → Computers** shows it as
+   **Uninstalled** with the date, and its sessions and bots say so instead of "offline". If the Relay cannot be reached the command warns and
+   continues; the website then shows the computer as offline until you remove it there;
+3. removes the Codex skills the Controller placed (`agent-remote`, and the `arc-*` folders that carry the library marker), the command
+   (`~/.local/bin/agent-remote-controller`, or `agent-remote-controller.cmd`, `.cjs` and `.ps1` in the bin directory on Windows), the
+   runtime (`packages` and `native` under `~/.local/share/agent-remote-controller`, or `%LOCALAPPDATA%\agent-remote-controller`) and, unless
+   `--keep-data`, the state directory `~/.agent-remote-control/agent-host` (credentials, pairing, history).
+
+Your own Claude and Codex sessions, settings and logins, native CLIs, and Node are never touched. It finds the runtime from the launcher that
+runs it or from the command it removes, never from a guess; pass `--prefix` and `--bin-dir` if you installed somewhere else. On Windows the
+running launcher's files can be locked: the report names what stayed, to delete once the command has ended.
+
+Pairing again after `--keep-data` registers the same Host and clears the mark; a fresh install without the state directory is a new Host, and
+the uninstalled one stays on the website until you remove it. Deleting the files by hand, without the command, cannot tell the Relay, so the
+computer keeps showing as offline.
+
 ## Validation
 
 `pnpm test:installer:windows` runs the Windows PowerShell installer against real

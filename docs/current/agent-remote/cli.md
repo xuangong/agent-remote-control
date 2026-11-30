@@ -14,7 +14,7 @@
 | `api` | Any website request as the signed-in user, for what the groups above do not cover. |
 | `--skill` | Prints the `agent-remote` skill. |
 
-The rest manage this computer's Controller and work while the Relay is unreachable: `start`, `stop`, `status`, `foreground`, `pair`, `autostart`, `update`, `diagnostics`; and the native CLIs with the Controller's configuration: `codex` (with `codex daemon`), `claude`, `copilot`, `opencode` (with `opencode server` and `opencode callbacks`), `pi` (the native pi with the configured executable and profile).
+The rest manage this computer's Controller and work while the Relay is unreachable: `start`, `stop`, `status`, `foreground`, `pair`, `autostart`, `update`, `uninstall`, `diagnostics`; and the native CLIs with the Controller's configuration: `codex` (with `codex daemon`), `claude`, `copilot`, `opencode` (with `opencode server` and `opencode callbacks`), `pi` (the native pi with the configured executable and profile).
 
 Replaced commands are gone: `share` (`session list` and `session link --qr`), `claude|copilot|opencode resume` (`session attach`, which also opens Codex sessions), `environment` (`host read`). The provider commands answer `resume` with a pointer to `session attach`, so that it is not sent to the agent as a prompt.
 
@@ -176,6 +176,14 @@ The Controller package contains the `agent-remote` skill in the Claude Code plug
 
 - Claude Code sessions with a credential load it as a local SDK plugin: `agent-remote:agent-remote`.
 - Codex has no per-thread skills. The first time the Controller creates or resumes a Codex session with a credential, the Codex adapter writes `$CODEX_HOME/skills/agent-remote/SKILL.md` if that Codex home exists and the file differs, and removes the skill it replaced, `agent-remote-sessions`, if the Controller wrote it. Codex caches its skill list, so the adapter then makes Codex read its skills again once per workspace. The user's own Codex sessions see the skill too. `AGENT_HOST_CODEX_USER_SKILLS=0` leaves the Codex home alone, so the Controller's Codex sessions read the skill another Controller installed there; local development instances set it.
+
+## Uninstall
+
+`agent-remote-controller uninstall [--keep-data] [--yes] [--bin-dir DIR] [--prefix DIR]` removes this computer's Controller on macOS, Linux and Windows. It prints the plan first and asks on a terminal; with no terminal it needs `--yes` and refuses without it (exit 2, nothing changed). Exit 0 done, 1 something that should have gone stayed (the report names it and why), 2 refused or wrong usage.
+
+In order: it turns off login startup and stops the Controller and the processes the Controller recorded (the OpenCode server it started; on Windows the shared Codex manager it recorded), never by name; the shared Codex daemon of macOS and Linux belongs to native Codex and stays. Then it tells the Relay on a connection of its own, with the saved device credential, that this computer was uninstalled, so the website shows it as **Uninstalled** and not offline. It waits up to 10 s for the answer; if the Relay cannot be reached, refuses the credential or is older than the feature, it warns that the website will show the computer as offline until you remove it there, and goes on. Then it removes what the Controller wrote: the Codex skills `agent-remote` and the `arc-*` library folders that carry the library marker (a folder you wrote is left and named), the command in the bin directory (only an installer-made file that names this installation), the installed runtime (`packages` and `native` under the prefix the installer made) and, unless `--keep-data`, the state directory. `~/.claude`, the Codex home's sessions and configuration, and native CLIs are never touched.
+
+`--keep-data` keeps the state directory, so pairing the computer again registers the same Host and clears the Uninstalled mark; without it a fresh install is a new Host and the uninstalled one stays on the website until you remove it. Deleting the files by hand, without the command, leaves the website showing the computer as offline.
 
 ## Diagnostics
 

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { Pill } from '@orchardworks/agent-client-web/primitives';
+import { Button } from '@orchardworks/agent-client-web/primitives';
 import { runsInstalled } from '../../kernel/installed-app.js';
-import { SettingsRow, SettingsSection } from './SettingsRow.js';
+import { SettingsNote, SettingsRow, SettingsSection } from './SettingsRow.js';
 
 function displayState() {
   return {
@@ -43,14 +43,14 @@ export function MobileDisplaySettings() {
   return <SettingsSection title={t('settings.display.title')}>
     {display.fullscreen || display.supported && !display.standalone
       ? <SettingsRow label={t('settings.display.fullScreen')} hint={t('settings.display.fullScreenNote')}>
-        <Pill disabled={busy} onClick={() => void toggleFullscreen()}>{display.fullscreen ? t('settings.display.exitFullScreen') : t('settings.display.enterFullScreen')}</Pill>
+        <Button size="small" disabled={busy} onClick={() => void toggleFullscreen()}>{display.fullscreen ? t('settings.display.exitFullScreen') : t('settings.display.enterFullScreen')}</Button>
       </SettingsRow>
       : <SettingsRow label={t('settings.display.fullScreen')} hint={display.standalone ? t('settings.display.standalone') : t('settings.display.unsupported')} />}
-    {failure ? <p className="lab-setting-note" role="alert">{t('settings.display.failed')}</p> : null}
-    {!display.standalone ? <details className="lab-setting-disclosure">
+    {failure ? <SettingsNote tone="danger">{t('settings.display.failed')}</SettingsNote> : null}
+    {!display.standalone ? <details className="lab-setting-disclosure" data-inset="card">
       <summary>{t('settings.display.withoutAddressBar')}</summary>
-      <p className="lab-setting-note">{t('settings.display.iphone')}</p>
-      <p className="lab-setting-note">{t('settings.display.android')}</p>
+      <SettingsNote>{t('settings.display.iphone')}</SettingsNote>
+      <SettingsNote>{t('settings.display.android')}</SettingsNote>
     </details> : null}
   </SettingsSection>;
 }

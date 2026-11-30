@@ -7,6 +7,7 @@ export const common: AreaMessages<typeof english> = {
   'common.retry': '重试',
   'common.tryAgain': '再试一次',
   'common.save': '保存',
+  'common.discard': '放弃修改',
   'common.saving': '正在保存…',
   'common.saved': '已保存',
   'common.discard': '放弃',

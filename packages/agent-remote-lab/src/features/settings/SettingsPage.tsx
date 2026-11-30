@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { FloatingPanel } from '@orchardworks/agent-client-web/primitives';
+import { Button, FloatingPanel } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { SettingsGroupId } from '../../kernel/destinations.js';
 import type { AccountFacts } from '../../kernel/account.js';
@@ -9,7 +9,7 @@ import { Icon, type IconName } from '../../ui/Icon.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { AccountSettings } from './AccountSettings.js';
 import { AdvancedSettings } from './AdvancedSettings.js';
-import { AssistantSettings, type DeviceNotifications } from './AssistantSettings.js';
+import { AssistantSettings, type ChainClient, type DeviceNotifications } from './AssistantSettings.js';
 import { ComputerSettings, type ComputerServices } from './ComputerSettings.js';
 import { GeneralSettings } from './GeneralSettings.js';
 import { PrivacySettings } from './PrivacySettings.js';
@@ -25,6 +25,8 @@ export interface SettingsContext {
   readonly facts: SettingsFacts;
   readonly account?: AccountFacts;
   readonly baseUrl: string;
+  /** Reads and changes the account's library, budget and audit; the Relay at `baseUrl` when absent. */
+  readonly chainClient?: ChainClient;
   readonly computers: ComputerServices;
   readonly notifications: DeviceNotifications;
   openTrace(): void;
@@ -49,12 +51,12 @@ export function SettingsPage({ context, group, phone, onGroup, linkNotice }: {
   const title = (id: SettingsGroupId) => t(`settings.group.${id}` as const);
   const hint = (id: SettingsGroupId) => id === 'computers' ? hostSummary(context.computers.hosts, context.computers.loaded, t) : t(`settings.hint.${id}` as const);
   const list = <nav className="lab-settings-list" aria-label={t('settings.groups')}>
-    {groups.map(item => <button key={item.id} type="button" className="lab-settings-group" aria-current={current === item.id ? 'page' : undefined} onClick={() => onGroup(item.id)}>
+    {groups.map(item => <Button key={item.id} variant="plain" className="lab-settings-group" aria-current={current === item.id ? 'page' : undefined} onClick={() => onGroup(item.id)}>
       <Icon name={ICONS[item.id]} size={20} />
       <span className="lab-settings-group-text"><strong>{title(item.id)}</strong>{phone ? <small>{hint(item.id)}</small> : null}</span>
       {item.id === 'assistants' && unseenChains ? <span className="lab-settings-count" role="status" aria-label={t('settings.audit.unseen', { count: unseenChains })}>{unseenChains}</span> : null}
       {phone ? <Icon name="chevron-right" size={16} /> : null}
-    </button>)}
+    </Button>)}
   </nav>;
   if (phone && !current) {
     const who = context.account?.name || context.account?.email || context.account?.id;
@@ -72,7 +74,7 @@ export function SettingsPage({ context, group, phone, onGroup, linkNotice }: {
       <div><h1>{current ? title(current) : ''}</h1><p>{current ? t(`settings.${current}.hint` as const) : ''}</p></div>
     </header>
     {current === 'general' ? <GeneralSettings /> : null}
-    {current === 'assistants' ? <AssistantSettings items={items} notifications={context.notifications} baseUrl={context.baseUrl} /> : null}
+    {current === 'assistants' ? <AssistantSettings items={items} notifications={context.notifications} baseUrl={context.baseUrl} {...(context.chainClient ? { chainClient: context.chainClient } : {})} /> : null}
     {current === 'computers' ? <ComputerSettings services={context.computers} visible /> : null}
     {current === 'privacy' ? <PrivacySettings items={items} baseUrl={context.baseUrl} hosts={[...context.computers.hosts]} /> : null}
     {current === 'advanced' ? <AdvancedSettings openTrace={context.openTrace} openInspector={context.openInspector} {...(context.playback ? { playback: context.playback } : {})} /> : null}

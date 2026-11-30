@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Toggle } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { MessageKey } from '@orchardworks/agent-client';
 import { DirectoryError } from '../../kernel/directory-client.js';
 import type { RemoteHost } from '../../kernel/remote-host.js';
-import { SettingsRow, SettingsSection } from './SettingsRow.js';
+import { SettingsLoading, SettingsNote, SettingsSection, SwitchRow } from './SettingsRow.js';
 
 /** What the Relay keeps about smart reading; the owner of a Host reads and changes it provider by provider. */
 export interface SmartReadingService {
@@ -46,10 +45,10 @@ export function SmartReading({ host, service }: { host: RemoteHost; service: Sma
   }
   const providers = host.providers ?? [];
   if (!providers.length) return null;
+  if (enabled === undefined) return <SettingsLoading title={t('settings.smartReading')} />;
   return <SettingsSection title={t('settings.smartReading')}>
-    {enabled === undefined ? <p className="lab-setting-note" role="status">{t('settings.smartReading.loading')}</p> : providers.map(provider => <SettingsRow key={provider.providerId} label={provider.displayName} hint={t('settings.smartReading.hint', { agent: provider.displayName })}>
-      <Toggle label={t('settings.smartReading.label', { agent: provider.displayName })} checked={enabled.has(provider.providerId)} disabled={busy === provider.providerId} onChange={next => void change(provider.providerId, next)} />
-    </SettingsRow>)}
-    {refusal ? <p className="lab-setting-note" role="alert">{t(refusal)}</p> : null}
+    {providers.map(provider => <SwitchRow key={provider.providerId} label={provider.displayName} hint={t('settings.smartReading.hint', { agent: provider.displayName })} toggleLabel={t('settings.smartReading.label', { agent: provider.displayName })}
+      checked={enabled.has(provider.providerId)} disabled={busy === provider.providerId} onChange={next => void change(provider.providerId, next)} />)}
+    {refusal ? <SettingsNote tone="danger">{t(refusal)}</SettingsNote> : null}
   </SettingsSection>;
 }

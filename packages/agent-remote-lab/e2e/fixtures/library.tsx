@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import type { AboutFact, ChainAction, ChainView, Skill } from '@orchardworks/agent-remote-protocol';
 import { LocaleProvider } from '@orchardworks/agent-client-web/react';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
+import { SettingsLayout } from '../../src/ui/SettingsRow.js';
 import { AboutSettings } from '../../src/features/settings/AboutSettings.js';
 import { SkillsSettings } from '../../src/features/settings/SkillsSettings.js';
 import '../../src/session-view-styles';
@@ -31,7 +32,6 @@ const client = { list: async () => view(), act: async (action: ChainAction) => {
 } };
 createRoot(document.getElementById('root')!).render(<LocaleProvider language={bindLanguage(document, localStorage, window)}>
   <main className="lab-settings" aria-label="Library" style={{ padding: 16, maxWidth: 720 }}>
-    <h3>About you</h3><AboutSettings baseUrl="/" client={client} />
-    <h3>Skills</h3><SkillsSettings baseUrl="/" client={client} />
+    <SettingsLayout><AboutSettings baseUrl="/" client={client} /><SkillsSettings baseUrl="/" client={client} /></SettingsLayout>
   </main>
 </LocaleProvider>);

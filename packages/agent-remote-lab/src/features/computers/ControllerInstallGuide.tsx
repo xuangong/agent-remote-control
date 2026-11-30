@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { Button } from '../../ui/Button.js';
 
 const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 const powershellQuote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
@@ -25,7 +26,7 @@ export function ControllerInstallGuide({ serverUrl }: { serverUrl?: string }) {
     <p className="lab-control-note">{serverUrl ? <>{t('hosts.install.server')}<code>{serverUrl}</code></> : t('hosts.install.serverMissing')}</p>
     {installers.map(({ name, command }) => <div className="lab-controller-install-command" key={name}>
       <div className="lab-directory-heading"><h4>{name}</h4>
-        <button type="button" aria-label={t('hosts.install.copyCommand', { name })} onClick={() => void copy(name, command)}>{copied === name ? t('common.copied') : t('common.copy')}</button>
+        <Button aria-label={t('hosts.install.copyCommand', { name })} onClick={() => void copy(name, command)}>{copied === name ? t('common.copied') : t('common.copy')}</Button>
       </div>
       <pre tabIndex={0} aria-label={t('hosts.install.command', { name })}><code>{command}</code></pre>
       {failed === name ? <p className="lab-control-note" role="alert">{t('hosts.install.copyFailed')}</p> : null}

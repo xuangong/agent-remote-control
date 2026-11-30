@@ -5,6 +5,8 @@ import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
 import { hostDisplayLabel } from './host-environment.js';
 import { readControllerHealth, type ControllerHealthView } from './controller-health-view.js';
+import { Button } from '../../ui/Button.js';
+import { Disclosure } from '@orchardworks/agent-client-web/primitives';
 
 export function controllerUpdateCoverage(release: ControllerRelease | null, hosts: readonly RemoteHost[], bridge?: ControllerRelease | readonly ControllerRelease[]) {
   const owned = hosts.filter(host => host.access !== 'shared');
@@ -97,12 +99,11 @@ export function ControllerUpdates({ service, hosts }: { service: HostPairingServ
   }
   if (!service.controllerRelease || !owned.length) return null;
   return <section className="lab-controller-updates" aria-label={t('settings.computer.updates')}>
-    <button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{t('settings.computer.updates')}{available ? ` · ${t('hosts.updates.available', { version: release!.version })}` : ''}{problems ? ` · ${t('hosts.updates.problems', { count: problems })}` : ''}</button>
-    {expanded ? <div>
+    <Disclosure open={expanded} onToggle={setExpanded} summary={<>{t('settings.computer.updates')}{available ? ` · ${t('hosts.updates.available', { version: release!.version })}` : ''}{problems ? ` · ${t('hosts.updates.problems', { count: problems })}` : ''}</>}><div>
       {error ? <p role="alert">{error}</p> : null}
       {bridgeError ? <p role="alert">{bridgeError}</p> : null}
       <p className="lab-controller-release">{release ? <span>{t('hosts.updates.latest')}<strong>{release.version}</strong></span> : <span>{checking ? t('hosts.updates.checkingLatest') : t('hosts.updates.noRelease')}</span>}
-        <button type="button" disabled={checking} onClick={() => refreshRelease.current()}>{checking ? t('hosts.updates.refreshing') : t('common.refresh')}</button>
+        <Button disabled={checking} onClick={() => refreshRelease.current()}>{checking ? t('hosts.updates.refreshing') : t('common.refresh')}</Button>
       </p>
       {release && !covered ? <p>{t('hosts.updates.incompatible')}</p> : null}
       <ul>{owned.map(host => {
@@ -117,16 +118,16 @@ export function ControllerUpdates({ service, hosts }: { service: HostPairingServ
           {!host.controller?.remoteUpdate ? <small>{t('hosts.updates.launcher')}</small> : null}
           {needs && release && host.controller && !target && !needsBridge ? <small>{t('hosts.updates.unsupported', { version: release.version, current: host.controller.version })}</small> : null}
           {health[host.id] ? <ControllerHealthDetails value={health[host.id]!} /> : null}
-          {needs && eligible.includes(host) ? <button type="button" disabled={busy || (!!status && ['downloading', 'waiting', 'restarting'].includes(status.phase))} onClick={() => setConfirm([host.id])}>{status?.phase === 'failed' ? t('hosts.updates.retryUpdate') : t('hosts.updates.updateHost')}</button> : null}
+          {needs && eligible.includes(host) ? <Button disabled={busy || (!!status && ['downloading', 'waiting', 'restarting'].includes(status.phase))} onClick={() => setConfirm([host.id])}>{status?.phase === 'failed' ? t('hosts.updates.retryUpdate') : t('hosts.updates.updateHost')}</Button> : null}
         </li>;
       })}</ul>
       {release ? <a href={`https://github.com/xuangong/agent-remote-control/releases/tag/controller-v${release.version}`} target="_blank" rel="noreferrer">{t('hosts.updates.notes')}</a> : null}
-      {actionable.length > 1 ? <button type="button" disabled={busy} onClick={() => setConfirm(actionable.map(host => host.id))}>{t('hosts.updates.updateAll', { count: actionable.length })}</button> : null}
+      {actionable.length > 1 ? <Button disabled={busy} onClick={() => setConfirm(actionable.map(host => host.id))}>{t('hosts.updates.updateAll', { count: actionable.length })}</Button> : null}
       {confirm?.length ? <div role="group" aria-label={t('hosts.updates.confirmLabel')}><p>{t('hosts.updates.confirm', { count: confirm.length, version: release?.version ?? '' })}</p>
         {confirmedBridges.length ? <p>{t('hosts.updates.confirmBridges', { versions: confirmedBridges.join(', '), version: release?.version ?? '' })}</p> : null}
-        <button type="button" disabled={busy} onClick={() => void update(eligible.filter(host => confirm.includes(host.id)))}>{t('hosts.updates.confirmAction')}</button><button type="button" onClick={() => setConfirm(null)}>{t('common.cancel')}</button>
+        <Button disabled={busy} onClick={() => void update(eligible.filter(host => confirm.includes(host.id)))}>{t('hosts.updates.confirmAction')}</Button><Button onClick={() => setConfirm(null)}>{t('common.cancel')}</Button>
       </div> : null}
-    </div> : null}
+    </div></Disclosure>
   </section>;
 }
 

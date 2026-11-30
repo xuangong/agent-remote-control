@@ -1,8 +1,8 @@
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { Dialog, Pill, Toggle } from '@orchardworks/agent-client-web/primitives';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { Dialog } from '@orchardworks/agent-client-web/primitives';
+import { useState, useSyncExternalStore } from 'react';
 import { Button } from '../../ui/Button.js';
-import { SettingsRow, SettingsSection } from './SettingsRow.js';
+import { SettingsNote, SettingsSection, SwitchRow } from './SettingsRow.js';
 import { cacheProtectionState, setClearCacheOnClose, subscribeCacheProtection } from '../../kernel/conversation-storage.js';
 
 /** Settings > Privacy and data: whether this device keeps chat data after the page closes; turning protection on asks first. */
@@ -11,21 +11,19 @@ export function CachePrivacySettings() {
   const protection = useSyncExternalStore(subscribeCacheProtection, cacheProtectionState, cacheProtectionState);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState(false);
-  const row = useRef<HTMLDivElement>(null);
   async function change(next: boolean) {
     setError(false);
     try { await setClearCacheOnClose(next); setConfirming(false); }
     catch { setError(true); }
   }
   return <SettingsSection title={t('settings.cache.title')}>
-    <div ref={row}><SettingsRow label={t('settings.cache.clearOnClose')} hint={protection.enabled ? t('settings.cache.onNote') : t('settings.cache.offNote')}>
-      <Toggle label={t('settings.cache.clearOnClose')} checked={protection.enabled} disabled={protection.clearing} onChange={next => { if (next) setConfirming(true); else void change(false); }} />
-    </SettingsRow></div>
-    {protection.clearing ? <p className="lab-setting-note" role="status">{t('settings.cache.removing')}</p> : null}
-    {protection.failed ? <p className="lab-setting-note" role="alert">{t('settings.cache.removeFailed')}<Pill onClick={() => void change(true)}>{t('settings.cache.retryCleanup')}</Pill></p> : null}
-    {error && !confirming ? <p className="lab-setting-note" role="alert">{t('settings.cache.saveFailedStorage')}</p> : null}
+    <SwitchRow id="settings-cache-clear" label={t('settings.cache.clearOnClose')} hint={protection.enabled ? t('settings.cache.onNote') : t('settings.cache.offNote')}
+      checked={protection.enabled} disabled={protection.clearing} onChange={next => { if (next) setConfirming(true); else void change(false); }} />
+    {protection.clearing ? <SettingsNote role="status">{t('settings.cache.removing')}</SettingsNote> : null}
+    {protection.failed ? <SettingsNote tone="danger" action={<Button size="small" onClick={() => void change(true)}>{t('settings.cache.retryCleanup')}</Button>}>{t('settings.cache.removeFailed')}</SettingsNote> : null}
+    {error && !confirming ? <SettingsNote tone="danger">{t('settings.cache.saveFailedStorage')}</SettingsNote> : null}
     {confirming ? <CacheProtectionConfirmation busy={protection.clearing} error={error} onConfirm={() => void change(true)}
-      onCancel={() => { setConfirming(false); setError(false); row.current?.querySelector<HTMLElement>('[role="switch"]')?.focus({ preventScroll: true }); }} /> : null}
+      onCancel={() => { setConfirming(false); setError(false); document.getElementById('settings-cache-clear')?.querySelector<HTMLElement>('[role="switch"]')?.focus({ preventScroll: true }); }} /> : null}
   </SettingsSection>;
 }
 

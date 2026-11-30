@@ -3,9 +3,10 @@ import './host-overview.css';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HostStatus } from '@orchardworks/agent-remote-protocol';
 import { Button } from '../../ui/Button.js';
-import { Pill } from '@orchardworks/agent-client-web/primitives';
+import { EmptyState } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { Icon } from '../../ui/Icon.js';
+import { ListRow } from '../../ui/ListRow.js';
+import { SettingsBody, SettingsLayout, SettingsSection } from '../../ui/SettingsRow.js';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
 import { PairingKeys } from './PairingKeys.js';
 import { useKeptPlace, useReservedHeight } from './kept-place.js';
@@ -122,11 +123,7 @@ function HostCard({ host, reading, fleet, onOpenHost }: { host: RemoteHost; read
   const subtitle = [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch,
     host.controller ? t('settings.computer.version', { version: host.controller.version }) : undefined].filter(Boolean).join(' · ');
   return <article className="lab-host-card" data-host-id={host.id} data-online={host.online || undefined}>
-    <button type="button" className="lab-host-open" onClick={() => onOpenHost(host.id)}>
-      <span className="lab-host-dot" aria-hidden="true" />
-      <span className="lab-host-name"><strong>{host.name}</strong>{subtitle ? <small>{subtitle}</small> : null}</span>
-      <Icon name="chevron-right" size={16} />
-    </button>
+    <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={host.name} {...(subtitle ? { subtitle } : {})} chevron onClick={() => onOpenHost(host.id)} />
     {figuresExpected || host.online && status ? <div ref={status ? figures.ref : undefined} className="lab-host-figures" style={{ minHeight: figures.minHeight }}>
       {status ? <Sessions sessions={status.sessions} /> : <div className="lab-host-sessions" data-pending aria-hidden="true"><strong>&ndash;</strong> <span>{t('hosts.sessionNoun', { count: 2 })}</span> <small>&nbsp;</small></div>}
       {!status ? <div className="lab-host-meters"><PendingMeter label="CPU" /><PendingMeter label={t('hosts.memory')} /><PendingMeter label={t('hosts.home')} /></div> : null}
@@ -169,12 +166,16 @@ export function HostOverview({ hosts, service, visible, compact = false, lead, u
   const confirming = asking && fleet.plan.eligible.length > 0;
   const grid = useRef<HTMLDivElement>(null);
   useKeptPlace(grid, hosts.length);
-  return <section className="lab-host-overview" aria-label={t('settings.group.computers')}>
-    <div className="lab-host-overview-head">{lead}<FleetUpdateAction fleet={fleet} asking={confirming} onAsk={() => setAsking(value => !value)} /><Pill className="lab-host-pair" aria-expanded={pairing} onClick={() => setPairing(value => !value)}>{t('settings.computers.pair')}</Pill></div>
-    {confirming ? <FleetConfirm fleet={fleet} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); void fleet.start(fleet.plan.eligible.map(entry => entry.host.id)); }} /> : null}
-    {pairing ? <div className="lab-host-pairing-panel"><PairingKeys service={service} /></div> : null}
-    {hosts.length ? <div ref={grid} className="lab-host-grid" data-compact={compact || undefined}>
-      {hosts.map(host => <HostCard key={host.id} host={host} reading={readings[host.id]} fleet={fleet} onOpenHost={onOpenHost} />)}
-    </div> : <p className="lab-host-empty">{t('hosts.empty')}</p>}
-  </section>;
+  return <SettingsLayout>
+    <SettingsSection title={t('settings.computers.list')}>
+      <SettingsBody>
+        <div className="lab-host-overview-head">{lead}<FleetUpdateAction fleet={fleet} asking={confirming} onAsk={() => setAsking(value => !value)} /><Button className="lab-host-pair" aria-expanded={pairing} onClick={() => setPairing(value => !value)}>{t('settings.computers.pair')}</Button></div>
+        {confirming ? <FleetConfirm fleet={fleet} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); void fleet.start(fleet.plan.eligible.map(entry => entry.host.id)); }} /> : null}
+        {hosts.length ? <div ref={grid} className="lab-host-grid" data-compact={compact || undefined}>
+          {hosts.map(host => <HostCard key={host.id} host={host} reading={readings[host.id]} fleet={fleet} onOpenHost={onOpenHost} />)}
+        </div> : <EmptyState title={t('hosts.empty')} />}
+      </SettingsBody>
+    </SettingsSection>
+    {pairing ? <SettingsSection title={t('settings.computers.pair')}><SettingsBody><PairingKeys service={service} /></SettingsBody></SettingsSection> : null}
+  </SettingsLayout>;
 }

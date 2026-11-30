@@ -85,8 +85,9 @@ it('renders a table with explicit roles, labels for the card form and numeric co
   expect(container.querySelector('.orchard-table-wrap')?.getAttribute('data-collapse')).toBe('cards');
   expect([...container.querySelectorAll('th')].map(node => node.textContent)).toEqual(['Model', 'Input', 'Actions']);
   const first = container.querySelector('tbody tr')!;
-  expect([...first.querySelectorAll('td')].map(cell => [cell.getAttribute('data-label'), cell.textContent])).toEqual([['Model', 'claude-haiku-4-5'], ['Input', '$1'], [null, 'Remove claude-haiku-4-5']]);
-  expect(first.querySelector('td[data-numeric]')?.textContent).toBe('$1');
+  expect([...first.querySelectorAll('td')].map(cell => [cell.getAttribute('data-label'), cell.querySelector('.orchard-table-label')?.textContent ?? null, cell.querySelector('.orchard-table-value')?.textContent ?? cell.textContent])).toEqual([['Model', 'Model', 'claude-haiku-4-5'], ['Input', 'Input', '$1'], [null, null, 'Remove claude-haiku-4-5']]);
+  expect([...first.querySelectorAll('.orchard-table-label')].every(label => label.getAttribute('aria-hidden') === 'true')).toBe(true);
+  expect(first.querySelector('td[data-numeric] .orchard-table-value')?.textContent).toBe('$1');
   expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
 });
 

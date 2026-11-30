@@ -5,6 +5,7 @@ import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { HostPairingService, RemoteHost, HostStopResult } from '../../kernel/remote-host.js';
 import { needsReauthentication } from '../../kernel/security-client.js';
 import { ReauthenticationNotice } from '../../conversation/ReauthenticationNotice.js';
+import { Button } from '../../ui/Button.js';
 
 /** Rotate the Host's credential and stop its work, each after a confirmation; only for a Host the reader owns. */
 export function HostSecurityActions({ host, service }: { host: RemoteHost; service: HostPairingService }) {
@@ -31,13 +32,13 @@ export function HostSecurityActions({ host, service }: { host: RemoteHost; servi
   if (host.access === 'shared' || !host.managed) return null;
   return <div className="lab-host-security">
     <div className="lab-host-security-actions">
-      {host.credentialRotation && service.rotate ? <button type="button" disabled={busy} onClick={() => setAction('rotate')}>{t('hosts.actions.rotate')}</button> : null}
-      {service.stop ? <button type="button" disabled={busy || !host.online} onClick={() => setAction('stop')}>{t('hosts.actions.stop')}</button> : null}
+      {host.credentialRotation && service.rotate ? <Button disabled={busy} onClick={() => setAction('rotate')}>{t('hosts.actions.rotate')}</Button> : null}
+      {service.stop ? <Button disabled={busy || !host.online} onClick={() => setAction('stop')}>{t('hosts.actions.stop')}</Button> : null}
     </div>
     {action ? <div className="gateway-security-confirmation" role="group" aria-label={action === 'rotate' ? t('hosts.actions.confirmRotateLabel') : t('hosts.actions.confirmStopLabel')}>
       <p>{action === 'rotate' ? t('hosts.actions.confirmRotate', { name: host.name }) : t('hosts.actions.confirmStop', { name: host.name })}</p>
-      <button type="button" disabled={busy} onClick={() => void run()}>{busy ? t('hosts.pairing.working') : action === 'rotate' ? t('hosts.actions.confirmRotation') : t('hosts.actions.confirmStopAction')}</button>
-      <button type="button" disabled={busy} onClick={() => setAction(undefined)}>{t('common.cancel')}</button>
+      <Button disabled={busy} onClick={() => void run()}>{busy ? t('hosts.pairing.working') : action === 'rotate' ? t('hosts.actions.confirmRotation') : t('hosts.actions.confirmStopAction')}</Button>
+      <Button disabled={busy} onClick={() => setAction(undefined)}>{t('common.cancel')}</Button>
     </div> : null}
     {failure ? <p role="alert">{failure}</p> : null}
     {reauthenticate ? <ReauthenticationNotice /> : null}

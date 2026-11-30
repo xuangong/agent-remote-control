@@ -1,11 +1,12 @@
 import { lazy, Suspense } from 'react';
 import { PROCESS_MODES, type ProcessMode } from '@orchardworks/agent-client';
-import { Pill, SegmentedControl, Toggle } from '@orchardworks/agent-client-web/primitives';
+import type { RemoteChainClient } from '@orchardworks/agent-client';
+import { Button, SegmentedControl, Toggle } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { useDeviceProcessMode, useLettersVisible, writeDeviceProcessMode } from '../../conversation/useProcessMode.js';
 import type { PushDeviceControls } from '../../kernel/usePushDevice.js';
 import type { SettingsItemId } from './settings-groups.js';
-import { SettingsRow, SettingsSection } from './SettingsRow.js';
+import { SettingsLoading, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../../ui/SettingsRow.js';
 
 /** The audit loads with the section that shows it. */
 const BotAudit = lazy(() => import('./BotAudit.js').then(module => ({ default: module.BotAudit })));
@@ -23,44 +24,33 @@ export interface DeviceNotifications {
   readonly push?: PushDeviceControls;
 }
 
-/** Settings > Assistants: what every assistant on this device shares, which each assistant's own details can override only for the process display. */
-export function AssistantSettings({ items, notifications, baseUrl }: { items: readonly SettingsItemId[]; notifications: DeviceNotifications; baseUrl?: string }) {
+/** What the lazy sections read their data through: a chain client, or the Relay at `baseUrl` when none is given. */
+export type ChainClient = Pick<RemoteChainClient, 'list' | 'act'>;
+
+/** Settings > Assistants: what every assistant on this device shares, then the account's About you, Skills, Unattended work and the bots' audit, each a section of its own. */
+export function AssistantSettings({ items, notifications, baseUrl, chainClient }: { items: readonly SettingsItemId[]; notifications: DeviceNotifications; baseUrl?: string; chainClient?: ChainClient }) {
   const t = useTranslate();
   const mode = useDeviceProcessMode() ?? 'concise';
   const [letters, setLetters] = useLettersVisible();
+  const client = chainClient ? { client: chainClient } : {};
+  const lazy = (title: string, section: React.ReactNode) => <Suspense fallback={<SettingsLoading title={title} />}>{section}</Suspense>;
   return <>
-    <SettingsSection>
+    <SettingsSection title={t('settings.assistants.device')}>
       <SettingsRow label={t('settings.process')} hint={t('settings.process.hint')}>
         <SegmentedControl<ProcessMode> label={t('settings.process')} options={PROCESS_MODES.map(value => ({ value, label: t(`process.${value}` as const) }))} value={mode} onChange={writeDeviceProcessMode} />
       </SettingsRow>
-      {items.includes('notifications') ? <SettingsRow label={t('settings.notifications')} hint={t('settings.notifications.hint')}>
-        <Toggle label={t('settings.notifications')} checked={notifications.enabled} onChange={notifications.set} />
-      </SettingsRow> : null}
-      {items.includes('notifications') && notifications.enabled && notifications.permission === 'default' ? <SettingsRow label={t('settings.notifications.allow')}><Pill onClick={notifications.request}>{t('settings.notifications.allow')}</Pill></SettingsRow> : null}
-      {items.includes('notifications') && notifications.permission === 'denied' ? <p className="lab-setting-note">{t('settings.notifications.blocked')}</p> : null}
-      {items.includes('notifications') && notifications.requestFailed ? <p className="lab-setting-note">{t('settings.notifications.failed')}</p> : null}
+      {items.includes('notifications') ? <SwitchRow label={t('settings.notifications')} hint={t('settings.notifications.hint')} checked={notifications.enabled} onChange={notifications.set} /> : null}
+      {items.includes('notifications') && notifications.enabled && notifications.permission === 'default' ? <SettingsRow label={t('settings.notifications.allow')}><Button size="small" variant="primary" onClick={notifications.request}>{t('settings.notifications.allow')}</Button></SettingsRow> : null}
+      {items.includes('notifications') && notifications.permission === 'denied' ? <SettingsNote tone="warning">{t('settings.notifications.blocked')}</SettingsNote> : null}
+      {items.includes('notifications') && notifications.requestFailed ? <SettingsNote tone="warning">{t('settings.notifications.failed')}</SettingsNote> : null}
       {items.includes('push') && notifications.push ? <PushRow push={notifications.push} paused={notifications.enabled === false}
         blockedSaid={items.includes('notifications') && notifications.permission === 'denied'} /> : null}
-      <SettingsRow label={t('settings.letters')} hint={t('settings.letters.hint')}>
-        <Toggle label={t('settings.letters')} checked={letters} onChange={setLetters} />
-      </SettingsRow>
+      <SwitchRow label={t('settings.letters')} hint={t('settings.letters.hint')} checked={letters} onChange={setLetters} />
     </SettingsSection>
-    {items.includes('about') && baseUrl !== undefined ? <SettingsSection title={t('library.about.title')}>
-      <p className="lab-setting-note">{t('library.about.hint')}</p>
-      <Suspense fallback={null}><AboutSettings baseUrl={baseUrl} /></Suspense>
-    </SettingsSection> : null}
-    {items.includes('skills') && baseUrl !== undefined ? <SettingsSection title={t('library.skills.title')}>
-      <p className="lab-setting-note">{t('library.skills.hint')}</p>
-      <Suspense fallback={null}><SkillsSettings baseUrl={baseUrl} /></Suspense>
-    </SettingsSection> : null}
-    {items.includes('unattended') && baseUrl !== undefined ? <SettingsSection title={t('routines.unattended.title')}>
-      <p className="lab-setting-note">{t('routines.unattended.hint')}</p>
-      <Suspense fallback={null}><UnattendedSettings baseUrl={baseUrl} /></Suspense>
-    </SettingsSection> : null}
-    {items.includes('audit') && baseUrl !== undefined ? <SettingsSection title={t('settings.audit')}>
-      <p className="lab-setting-note">{t('settings.audit.hint')}</p>
-      <Suspense fallback={null}><BotAudit baseUrl={baseUrl} /></Suspense>
-    </SettingsSection> : null}
+    {items.includes('about') && baseUrl !== undefined ? lazy(t('library.about.title'), <AboutSettings baseUrl={baseUrl} {...client} />) : null}
+    {items.includes('skills') && baseUrl !== undefined ? lazy(t('library.skills.title'), <SkillsSettings baseUrl={baseUrl} {...client} />) : null}
+    {items.includes('unattended') && baseUrl !== undefined ? lazy(t('routines.unattended.title'), <UnattendedSettings baseUrl={baseUrl} {...client} />) : null}
+    {items.includes('audit') && baseUrl !== undefined ? lazy(t('settings.audit'), <BotAudit baseUrl={baseUrl} {...client} />) : null}
   </>;
 }
 
@@ -77,12 +67,12 @@ function PushRow({ push, paused, blockedSaid }: { push: PushDeviceControls; paus
   const why = push.availability === 'install' ? 'push.install' : push.availability === 'unsupported' ? 'push.unsupported' : push.availability === 'server' ? 'push.server'
     : blocked ? 'push.blocked' : undefined;
   return <>
-    <SettingsRow label={t('push.title')} hint={t('push.hint')}>
+    <SettingsRow label={t('push.title')} hint={t('push.hint')} switchRow={usable}>
       {usable ? <Toggle label={t('push.title')} checked={push.status === 'on'} disabled={push.status === 'working' || push.status === 'checking'}
         onChange={next => { if (next) push.enable(); else push.disable(); }} /> : null}
     </SettingsRow>
-    {why && push.status !== 'on' ? <p className="lab-setting-note" data-push-note={push.availability}>{t(why)}</p> : null}
-    {push.status === 'on' && paused ? <p className="lab-setting-note">{t('push.paused')}</p> : null}
-    {push.failure && push.failure !== 'denied' ? <p className="lab-setting-note" role="status">{t('push.failed')}</p> : null}
+    {why && push.status !== 'on' ? <SettingsNote data-push-note={push.availability}>{t(why)}</SettingsNote> : null}
+    {push.status === 'on' && paused ? <SettingsNote>{t('push.paused')}</SettingsNote> : null}
+    {push.failure && push.failure !== 'denied' ? <SettingsNote tone="warning">{t('push.failed')}</SettingsNote> : null}
   </>;
 }

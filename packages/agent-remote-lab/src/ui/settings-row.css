@@ -4,15 +4,26 @@
 .lab-settings-layout { display: flex; flex-direction: column; gap: var(--orchard-gap-section); min-width: 0; }
 .lab-setting-section { display: flex; flex-direction: column; gap: var(--orchard-gap-title); min-width: 0; }
 .lab-setting-section-title { margin: 0; padding: 0 var(--orchard-inset-card); color: var(--orchard-text-secondary); font: var(--orchard-type-footnote-weight) var(--orchard-type-footnote-size) / 1.4 var(--orchard-font-text); }
-.lab-setting-card.orchard-card { container: orchard-settings / inline-size; display: flex; flex-direction: column; padding: 0; overflow: hidden; background: var(--orchard-fill); }
+.lab-setting-section > .lab-setting-card.orchard-card { container: orchard-settings / inline-size; display: flex; flex-direction: column; padding: 0; overflow: hidden; background: var(--orchard-fill); }
 .lab-setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--orchard-inset-card); min-height: 52px; padding: var(--orchard-space-l) var(--orchard-inset-card); }
 .lab-setting-row + .lab-setting-row { border-top: 1px solid var(--orchard-separator); }
 .lab-setting-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .lab-setting-text > strong { color: var(--orchard-text-strong); font-weight: 600; }
 .lab-setting-text > small, .lab-setting-note { color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
 .lab-setting-note { margin: 0; padding: var(--orchard-space-l) var(--orchard-inset-card); }
+.lab-setting-notice { padding: var(--orchard-space-m) var(--orchard-inset-card); }
+.lab-setting-body { display: flex; flex-direction: column; gap: var(--orchard-gap-field); min-width: 0; margin: 0; padding: var(--orchard-space-l) var(--orchard-inset-card); }
+.lab-setting-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--orchard-gap-field); min-width: 0; }
+.lab-setting-card > :is(.lab-setting-row, .lab-setting-body) + :is(.lab-setting-row, .lab-setting-body, .lab-setting-list) { border-top: 1px solid var(--orchard-separator); }
+.lab-setting-list { display: flex; flex-direction: column; margin: 0; padding: 0 var(--orchard-inset-card); list-style: none; }
+.lab-setting-item { display: flex; flex-direction: column; gap: var(--orchard-space-m); min-width: 0; padding: var(--orchard-space-l) 0; }
+.lab-setting-item + .lab-setting-item { border-top: 1px solid var(--orchard-separator); }
+.lab-setting-item-head { display: flex; align-items: center; justify-content: space-between; gap: var(--orchard-inset-card); min-width: 0; }
+.lab-setting-item-text { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.lab-setting-item-text > strong { color: var(--orchard-text-strong); font-weight: 600; }
+.lab-setting-item-text > small { color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+.lab-setting-item-actions { display: flex; flex: none; flex-wrap: wrap; gap: var(--orchard-space-s); }
 .lab-setting-control { flex: none; max-width: 60%; }
-.lab-setting-legacy { padding: var(--orchard-space-l) var(--orchard-inset-card); min-width: 0; overflow-wrap: anywhere; }
 /* The row's name is the switch's name, so the switch shows no second label beside it. */
 .lab-setting-row .orchard-toggle-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lab-setting-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); padding: 0 var(--orchard-inset-card) var(--orchard-space-l); }
@@ -28,10 +39,6 @@
   transform: rotate(45deg); transition: transform var(--orchard-duration-fast) var(--orchard-ease-standard); }
 .lab-setting-disclosure[open] > summary::after { transform: rotate(225deg); }
 .lab-setting-disclosure > .lab-setting-note { padding-top: 0; }
-.lab-setting-report { display: flex; flex-direction: column; gap: var(--orchard-space-s); padding: 0 var(--orchard-inset-card) var(--orchard-space-l);
-  color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
-.lab-setting-report textarea { box-sizing: border-box; width: 100%; min-height: 120px; padding: var(--orchard-space-m); border: 0; border-radius: var(--orchard-radius-row);
-  color: var(--orchard-text); background: var(--orchard-surface); font: var(--orchard-type-footnote-size) / 1.4 var(--orchard-font-mono); resize: vertical; }
 @container orchard-settings (max-width: 520px) {
   /* A control that does not fit beside its name goes under it at full width; a switch stays beside its name. */
   .lab-setting-row:not([data-switch]) { flex-direction: column; align-items: stretch; row-gap: var(--orchard-space-m); }
@@ -41,3 +48,24 @@
 }
 .lab-setting-row[data-switch] > .lab-setting-control { flex: none; }
 .lab-setting-row[data-switch] > .lab-setting-text { flex: 1 1 0; }
+/* A short list inside an item of a card: a name with a quiet second line, and the buttons for it on the right. */
+.lab-setting-sublist { display: flex; flex-direction: column; gap: var(--orchard-space-m); margin: 0; padding: 0; list-style: none; }
+.lab-setting-sublist > li { display: flex; align-items: center; justify-content: space-between; gap: var(--orchard-space-l); min-width: 0; }
+.lab-setting-sublist-text { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.lab-setting-sublist-text > small { color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+@container orchard-settings (max-width: 520px) { .lab-setting-sublist > li { flex-direction: column; align-items: flex-start; } .lab-setting-item-head { align-items: flex-start; } }
+.lab-setting-item-body { margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); overflow-wrap: anywhere; }
+.lab-skill-editor { display: flex; flex-direction: column; gap: var(--orchard-gap-field); min-width: 0; }
+/* A field whose name is read by assistive technology only: a list of facts that are each a field. */
+.lab-field-quiet > .orchard-field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* A table on a card starts and ends on the card inset like every other block. */
+.lab-setting-body .orchard-table :is(th, td):first-child { padding-inline-start: 0; }
+.lab-setting-body .orchard-table :is(th, td):last-child { padding-inline-end: 0; }
+.lab-setting-subtitle { margin: 0; color: var(--orchard-text-secondary); font: var(--orchard-type-headline-weight) var(--orchard-type-footnote-size) / var(--orchard-type-footnote-leading) var(--orchard-font-text); }
+.lab-setting-card .orchard-save-bar { background: var(--orchard-fill); }
+/* A block whose content did not render leaves no band; a section made only of such blocks leaves no card. */
+.lab-setting-body:empty { display: none; }
+/* Feature panels that bring their own spacing and rule sit on the card inset instead. */
+.lab-setting-card :is(.lab-host-vscode, .lab-host-previews, .lab-controller-updates) { padding-block: 0; border-top: 0; }
+.lab-setting-card .lab-preview-groups { padding-top: 0; }
+.lab-setting-section:has(> .lab-setting-card > .lab-setting-body > .lab-preview-groups:only-child):not(:has(.lab-host-previews)) { display: none; }

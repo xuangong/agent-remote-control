@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 // keyboard, an earlier version restored, a delete that asks twice, at any width without the page scrolling sideways.
 const actions = (page: Page) => page.evaluate(() => (window as unknown as { libraryActions: unknown[] }).libraryActions);
 const fitsWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
-  && [...document.querySelectorAll('.lab-library li, .lab-library form, .lab-library input, .lab-library textarea')].every(item => item.getBoundingClientRect().right <= innerWidth + 1));
+  && [...document.querySelectorAll('.lab-setting-section li, .lab-setting-section form, .lab-setting-section input, .lab-setting-section textarea')].every(item => item.getBoundingClientRect().right <= innerWidth + 1));
 
 test('shows the facts and skills, and the person edits, removes, restores and deletes', async ({ page }, testInfo) => {
   await page.goto('/e2e/fixtures/library.html');

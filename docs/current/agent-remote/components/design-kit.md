@@ -3,7 +3,7 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 14 | 0 | 14 | 0 |
+| 15 | 0 | 15 | 0 |
 
 ## Purpose
 - K1. There is one accent, the brand orange `#ff7f45`: primary buttons, the selected segment, toggles that are on, the focus ring, native checkboxes (`accent-color`) and the legacy `--ui-accent*` names all read it. Text in the accent uses the darker `--orchard-link` (AA on every surface). Ink on the orange is dark. No rendered control is system blue. (Tests: `tokens.test.ts` of both packages, `design-kit.spec.ts`.)
@@ -17,10 +17,12 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 - K7. SaveBar: Save is disabled until the form changed and while saving, Discard shows with a change, "Saved" confirms until the next change; on a phone it sticks to the foot of the form. (Tests: `kit.test.tsx`, `design-kit.spec.ts`.)
 - K8. SettingsRow: in a card narrower than 520 px the control goes under the name; a SwitchRow never stacks and its switch stays whole; every row starts on the card inset (`data-inset`). (Tests: `SettingsRow.test.tsx`, `design-kit.spec.ts`.)
 - K9. ListRow: 48 px, 64 px with a subtitle; the title keeps 60% of the row, the trailing meta is capped at 40% and shrinks first; Badge is at most 40% of its row, shrinks before the name beside it and, with `collapse`, becomes a dot below 520 px. (Tests: `ListRow.test.tsx`, `design-kit.spec.ts`.)
-- K10. DataTable is a table above 600 px of its own width and a list of cards (label and value pairs, actions at the foot, no mid-word breaks) below it, or scrolls sideways under a fade with `collapse="scroll"`; roles are explicit. (Tests: `kit.test.tsx`, `design-kit.spec.ts`.)
+- K10. DataTable is a table above 600 px of its own width and a list of cards (label and value pairs, actions at the foot, no mid-word breaks) below it, or scrolls sideways under a fade with `collapse="scroll"`; roles are explicit. In a card the label is a real element hidden from assistive technology, so a cell's accessible name is its value alone ("claude-haiku-4-5", not "Modelclaude-haiku-4-5") and the label and value sit at the two ends of the line. (Tests: `kit.test.tsx`, `design-kit.spec.ts`.)
 - K11. SegmentedControl: segments are equal and never cut a label; when they do not fit side by side they stack in one column. (Tests: `design-kit.spec.ts`.)
 - K12. PinnedBanner is in the column's flow (40 px, 44 on a coarse pointer): content starts below it, and its expansion is bounded and scrolls inside. Dialog is one markup: a centred window on a desktop (small or medium), a full-width bottom sheet on a phone at either size, with the same header, body, footer, focus and dismissal. OverflowMenu lists destructive actions last and asks before running one with `confirm`. (Tests: `kit.test.tsx`, `OverflowMenu.test.tsx`, `design-kit.spec.ts`.)
 - K13. EmptyState, Notice (danger announced as an alert, the others politely), Skeleton (hidden from assistive technology; still under reduced motion), Stat/StatStrip and Disclosure/ActivityGroup render their states from props. (Tests: `kit.test.tsx`.)
+
+- K15. Settings pages are lists of `SettingsSection`s: every direct child of a section's card (row, note, body, form, list, actions) carries `data-inset="card"` and starts on the 16 px card inset; every input, select or text area sits in a Field (or is a Checkbox or Copy field) that names it; budget, price and time-zone forms save through SaveBar and a table of figures (usage, prices) is a DataTable that becomes cards on a phone; a block with no content leaves no band and a section with none leaves no card. (Tests: `settings-structure.test.tsx`, `settings-pages.spec.ts`, `raw-controls.test.ts` for the Settings and Computers feature files.)
 
 ## Errors and refusals
 - K14. The key surfaces are compared by pixels at desktop 1440 x 900 and phone 390 x 844, light and dark, English (and Chinese for the longest labels), threshold 0.2%, baselines per platform in `e2e/components/__screenshots__/`; a platform without baselines skips instead of failing, and only a task that says so updates them. (Tests: `visual-surfaces.spec.ts`.)
@@ -36,3 +38,4 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 | K9, K10, K11, K12 | `ListRow.test.tsx`, `kit.test.tsx`, `OverflowMenu.test.tsx`, `design-kit.spec.ts` |
 | K13 | `kit.test.tsx` |
 | K14 | `visual-surfaces.spec.ts` |
+| K15 | `settings-structure.test.tsx`, `settings-pages.spec.ts` |

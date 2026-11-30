@@ -35,7 +35,7 @@ describe('Settings > Skills', () => {
     const container = await render(<SkillsSettings baseUrl="/" client={s.client} />);
     await flush();
     await click(button(container, 'Open'));
-    const restores = [...container.querySelectorAll('section li small')].map(item => item.textContent);
+    const restores = [...container.querySelectorAll('table[aria-label="Earlier versions"] tbody td:first-child .orchard-table-value')].map(item => item.textContent);
     expect(restores).toEqual(['Version 2 · you', 'Version 1 · Chief']);
     await click(button(container, 'Restore version 1'));
     expect(s.acted).toEqual([{ action: 'skill_restore', name: 'release-notes', version: 1 }]);

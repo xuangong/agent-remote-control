@@ -1,7 +1,7 @@
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { useState, useSyncExternalStore } from 'react';
-import { Pill, Toggle } from '@orchardworks/agent-client-web/primitives';
-import { SettingsRow, SettingsSection } from './SettingsRow.js';
+import { Button, Field, TextArea } from '@orchardworks/agent-client-web/primitives';
+import { SettingsActions, SettingsBody, SettingsNote, SwitchRow, SettingsSection } from './SettingsRow.js';
 import { clearLayoutDiagnostics, exportLayoutDiagnostics, getLayoutDiagnosticsStatus, startLayoutDiagnostics, stopLayoutDiagnostics, subscribeLayoutDiagnostics } from '../../kernel/layout-diagnostics.js';
 
 export function LayoutDiagnosticsSettings() {
@@ -40,19 +40,17 @@ export function LayoutDiagnosticsSettings() {
     } catch { setMessage(t('settings.diagnostics.downloadUnavailable')); }
   }
   return <SettingsSection title={t('settings.diagnostics.title')}>
-    <SettingsRow label={t('settings.diagnostics.record')} hint={state.recording ? t('settings.diagnostics.recording') : t('settings.diagnostics.idle')}>
-      <Toggle label={t('settings.diagnostics.record')} checked={state.recording} disabled={copying} onChange={toggle} />
-    </SettingsRow>
-    <p className="lab-setting-note">{t('settings.diagnostics.note')}</p>
-    {state.stopReason === 'timeout' ? <p className="lab-setting-note" role="status">{t('settings.diagnostics.timeout')}</p> : null}
-    {state.hasRecording ? <div className="lab-setting-actions">
-      <Pill disabled={copying} onClick={() => void copy()}>{copying ? t('settings.diagnostics.copying') : t('settings.diagnostics.copy')}</Pill>
-      <Pill disabled={copying} onClick={download}>{t('settings.diagnostics.download')}</Pill>
-      <Pill disabled={copying} onClick={() => { clearLayoutDiagnostics(); setReport(undefined); setMessage(''); }}>{t('settings.diagnostics.clear')}</Pill>
-    </div> : null}
-    {message ? <p className="lab-setting-note" role="status">{message}</p> : null}
-    {report ? <label className="lab-setting-report">{t('settings.diagnostics.reportText')}
-      <textarea readOnly value={report} rows={5} spellCheck={false} onFocus={event => event.currentTarget.select()} />
-    </label> : null}
+    <SwitchRow label={t('settings.diagnostics.record')} hint={state.recording ? t('settings.diagnostics.recording') : t('settings.diagnostics.idle')} checked={state.recording} disabled={copying} onChange={toggle} />
+    <SettingsNote>{t('settings.diagnostics.note')}</SettingsNote>
+    {state.stopReason === 'timeout' ? <SettingsNote tone="warning">{t('settings.diagnostics.timeout')}</SettingsNote> : null}
+    {state.hasRecording ? <SettingsActions>
+      <Button size="small" disabled={copying} onClick={() => void copy()}>{copying ? t('settings.diagnostics.copying') : t('settings.diagnostics.copy')}</Button>
+      <Button size="small" disabled={copying} onClick={download}>{t('settings.diagnostics.download')}</Button>
+      <Button size="small" variant="destructive" disabled={copying} onClick={() => { clearLayoutDiagnostics(); setReport(undefined); setMessage(''); }}>{t('settings.diagnostics.clear')}</Button>
+    </SettingsActions> : null}
+    {message ? <SettingsNote role="status">{message}</SettingsNote> : null}
+    {report ? <SettingsBody><Field label={t('settings.diagnostics.reportText')}>
+      <TextArea readOnly value={report} rows={5} maxRows={10} spellCheck={false} onFocus={event => event.currentTarget.select()} />
+    </Field></SettingsBody> : null}
   </SettingsSection>;
 }

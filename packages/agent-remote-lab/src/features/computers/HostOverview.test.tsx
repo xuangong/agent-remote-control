@@ -130,14 +130,14 @@ it('pairs a new computer from the head of the list', async () => {
   expect(container.querySelector('.lab-pairing-details')).not.toBeNull();
 });
 
-it('stacks the cards with two-column figures on a phone', async () => {
+it('stacks the cards in one column on a phone', async () => {
   const container = await render(<HostOverview hosts={[homelab]} service={service(async () => status)} visible compact onOpenHost={() => {}} />);
   expect(container.querySelector<HTMLElement>('.lab-host-grid')?.dataset.compact).toBe('true');
 });
 
 it('offers pairing when no Host is paired yet', async () => {
   const container = await render(<HostOverview hosts={[]} service={service(async () => status)} visible onOpenHost={() => {}} />);
-  expect(container.querySelector('.lab-host-empty')?.textContent).toBe('No Hosts paired yet. Pair a Host to see it here.');
+  expect(container.querySelector('.orchard-empty-title')?.textContent).toBe('No Hosts paired yet. Pair a Host to see it here.');
   expect(container.querySelector('button.lab-host-pair')).not.toBeNull();
 });
 

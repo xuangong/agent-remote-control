@@ -3,6 +3,7 @@ import type { CodexDaemonStatus } from '@orchardworks/agent-remote-protocol';
 import { errorWords } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
+import { Button } from '../../ui/Button.js';
 
 // Cover the fifteen-minute native refresh plus readiness confirmation and transport delay.
 const daemonStatusPollingWindowMs = 16 * 60000;
@@ -92,13 +93,13 @@ function DaemonControl({ host, request, visible }: {
   };
   return <div className="lab-host-codex-daemon">
     <div className="lab-host-security-actions">
-      <button type="button" disabled={!host.online || busy || checking || uncertain || !status} onClick={() => { setConfirming(true); void refresh(); }}>{t('hosts.daemon.restart')}</button>
-      <button type="button" disabled={!host.online || submitting || checking} onClick={() => { deadline.current = Date.now() + daemonStatusPollingWindowMs; void refresh(); }}>{t('hosts.daemon.check')}</button>
+      <Button disabled={!host.online || busy || checking || uncertain || !status} onClick={() => { setConfirming(true); void refresh(); }}>{t('hosts.daemon.restart')}</Button>
+      <Button disabled={!host.online || submitting || checking} onClick={() => { deadline.current = Date.now() + daemonStatusPollingWindowMs; void refresh(); }}>{t('hosts.daemon.check')}</Button>
     </div>
     {confirming ? <div className="gateway-security-confirmation" role="group" aria-label={t('hosts.daemon.confirmLabel')} aria-describedby={description}>
       <p id={description}>{t('hosts.daemon.confirm', { name: host.name })}</p>
-      <button type="button" disabled={busy || checking || uncertain || !host.online} onClick={() => void restart()}>{t('hosts.daemon.confirmAction')}</button>
-      <button type="button" disabled={submitting} onClick={() => setConfirming(false)}>{t('common.cancel')}</button>
+      <Button disabled={busy || checking || uncertain || !host.online} onClick={() => void restart()}>{t('hosts.daemon.confirmAction')}</Button>
+      <Button disabled={submitting} onClick={() => setConfirming(false)}>{t('common.cancel')}</Button>
     </div> : null}
     {!host.online ? <p role="status">{t('hosts.daemon.offline')}</p>
       : submitting || status?.phase && status.phase !== 'idle' ? <p role="status">{submitting ? t('hosts.daemon.requesting') : labels[status!.phase]}</p> : null}

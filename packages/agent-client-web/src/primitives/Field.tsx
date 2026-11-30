@@ -101,3 +101,13 @@ export function CopyField({ value, copyLabel, copiedLabel, onCopy, className }: 
     <Button size="small" onClick={() => void copy()} aria-live="polite">{copied ? copiedLabel : copyLabel}</Button>
   </span>;
 }
+
+/** A box that is ticked or not, with its label beside it (a line of text, or text with a link). The box keeps the brand accent and a 24 px target. */
+export const Checkbox = forwardRef<HTMLInputElement, Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> & { label: ReactNode }>(
+  function Checkbox({ label, className, ...props }, ref) {
+    const wired = useWiring(props);
+    return <label className={rootClass('orchard-checkbox', className)} data-disabled={props.disabled ? '' : undefined}>
+      <input {...props} {...wired} ref={ref} type="checkbox" className="orchard-checkbox-box" />
+      <span className="orchard-checkbox-label">{label}</span>
+    </label>;
+  });

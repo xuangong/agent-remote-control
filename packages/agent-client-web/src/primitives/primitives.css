@@ -340,6 +340,7 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
 .orchard-table td { border-bottom: 1px solid var(--orchard-separator); }
 .orchard-table tbody tr:last-child td { border-bottom: 0; }
 .orchard-table [data-numeric] { text-align: right; font-variant-numeric: tabular-nums; }
+.orchard-table-label { display: none; }
 .orchard-table .orchard-table-actions { width: 0; text-align: right; white-space: nowrap; }
 @container orchard-table (max-width: 600px) {
   .orchard-table-wrap[data-collapse="cards"] :is(.orchard-table, thead, tbody, tr) { display: block; }
@@ -350,9 +351,17 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
   .orchard-table-wrap[data-collapse="cards"] td {
     display: flex; align-items: baseline; justify-content: space-between; gap: var(--orchard-space-xl); padding: var(--orchard-space-xs) 0; border: 0; text-align: right; overflow-wrap: anywhere;
   }
-  .orchard-table-wrap[data-collapse="cards"] td[data-label]::before { content: attr(data-label); flex: none; max-width: 45%; color: var(--orchard-text-secondary); text-align: left; overflow-wrap: normal; }
+  .orchard-table-wrap[data-collapse="cards"] .orchard-table-label { display: block; flex: none; max-width: 45%; color: var(--orchard-text-secondary); text-align: left; overflow-wrap: normal; }
+  .orchard-table-wrap[data-collapse="cards"] .orchard-table-value { min-width: 0; }
   .orchard-table-wrap[data-collapse="cards"] td.orchard-table-actions { width: auto; justify-content: flex-end; padding-top: var(--orchard-space-m); white-space: normal; }
 }
+
+/* Checkbox: the native box in the brand accent, its label beside it. */
+.orchard-checkbox { display: flex; align-items: flex-start; gap: var(--orchard-space-m); min-width: 0; color: var(--orchard-text); font: var(--orchard-type-footnote-size) / var(--orchard-type-footnote-leading) var(--orchard-font-text); cursor: pointer; }
+.orchard-checkbox[data-disabled] { cursor: not-allowed; opacity: .6; }
+.orchard-checkbox-box { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--orchard-brand); }
+.orchard-checkbox-label { min-width: 0; padding-top: 1px; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .orchard-checkbox { min-height: 44px; align-items: center; } }
 
 /* Pinned banner: in the column's flow, 40 px; its body is bounded and scrolls inside. */
 .orchard-pinned-banner.orchard-pinned-banner { flex: none; min-width: 0; border-bottom: 1px solid var(--orchard-separator); color: var(--orchard-text); background: var(--orchard-surface); }

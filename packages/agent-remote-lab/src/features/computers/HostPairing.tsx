@@ -1,6 +1,7 @@
 import { hostDisplayLabel, hostEnvironmentLabels, matchesHostEnvironment } from './host-environment.js';
 import { useFeedbackToast } from '../../kernel/Toast.js';
 import { useState } from 'react';
+import { Button } from '../../ui/Button.js';
 import { errorWords } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 
@@ -48,11 +49,11 @@ export function HostRevoke({ host, service, onRevoked }: { host: RemoteHost; ser
   }
   if (!host.managed || host.access === 'shared' || !service.revoke) return null;
   return <>
-    <button type="button" onClick={() => setConfirming(true)}>{t('hosts.revoke.action')}</button>
+    <Button variant="destructive" onClick={() => setConfirming(true)}>{t('hosts.revoke.action')}</Button>
     {confirming ? <div role="group" aria-label={t('hosts.revoke.confirmLabel')}>
       <p>{t('hosts.revoke.confirm', { name: host.name })}</p>
-      <button type="button" disabled={revoking} onClick={() => void revoke()}>{revoking ? t('hosts.revoke.revoking') : t('hosts.revoke.confirmAction')}</button>
-      <button type="button" disabled={revoking} onClick={() => setConfirming(false)}>{t('common.cancel')}</button>
+      <Button disabled={revoking} onClick={() => void revoke()}>{revoking ? t('hosts.revoke.revoking') : t('hosts.revoke.confirmAction')}</Button>
+      <Button disabled={revoking} onClick={() => setConfirming(false)}>{t('common.cancel')}</Button>
     </div> : null}
     {failure ? <p className="lab-control-note" role="alert">{failure}</p> : null}
   </>;

@@ -16,7 +16,8 @@ export interface DataColumn<Row> {
 /**
  * A table of rows. Wide, it is a table with a sticky-looking header, figures right-aligned and row actions in the last column. Below 600 px
  * of its own width it becomes a list of cards (`collapse="cards"`, the default): each row a card of label and value pairs, its actions at
- * the foot; or it scrolls sideways under a fade (`collapse="scroll"`). The roles are written out, so a browser that drops table
+ * the foot, each value after its label (the label is a real element, hidden from assistive technology, which reads the value under its column header);
+ * or it scrolls sideways under a fade (`collapse="scroll"`). The roles are written out, so a browser that drops table
  * semantics for a block layout keeps them. Every row needs `rowKey`; `caption` names the table.
  */
 export function DataTable<Row>({ caption, columns, rows, rowKey, rowActions, actionsLabel, collapse = 'cards', className }: {
@@ -34,7 +35,8 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, rowActions, act
       </tr></thead>
       <tbody role="rowgroup">{rows.map(row => <tr key={rowKey(row)} role="row">
         {columns.map(column => <td key={column.key} role="cell" data-label={labelOf(column)} data-numeric={column.numeric ? '' : undefined}>
-          {column.render ? column.render(row) : String((row as Record<string, unknown>)[column.key] ?? '')}</td>)}
+          <span className="orchard-table-label" aria-hidden="true">{labelOf(column)}</span>
+          <span className="orchard-table-value">{column.render ? column.render(row) : String((row as Record<string, unknown>)[column.key] ?? '')}</span></td>)}
         {rowActions ? <td role="cell" className="orchard-table-actions">{rowActions(row)}</td> : null}
       </tr>)}</tbody>
     </table>

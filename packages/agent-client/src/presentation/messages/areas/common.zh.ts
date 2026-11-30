@@ -10,7 +10,6 @@ export const common: AreaMessages<typeof english> = {
   'common.discard': '放弃修改',
   'common.saving': '正在保存…',
   'common.saved': '已保存',
-  'common.discard': '放弃',
   'common.remove': '移除',
   'common.delete': '删除',
   'common.copy': '复制',

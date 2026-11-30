@@ -10,7 +10,6 @@ export const common = {
   'common.discard': 'Discard',
   'common.saving': 'Saving…',
   'common.saved': 'Saved',
-  'common.discard': 'Discard',
   'common.remove': 'Remove',
   'common.delete': 'Delete',
   'common.copy': 'Copy',

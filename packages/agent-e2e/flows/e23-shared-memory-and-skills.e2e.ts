@@ -1,5 +1,5 @@
 // E23, shared memory and skills: the real page, Relay and Controller, with scripted sessions that take tools. A bot keeps a fact about the person
-// and the other bot is sent it in its standing instructions; the person sees it in Settings with the bot's name, edits it, and the bots are
+// and the other bot is told of it by a note with its next input; the person sees it in Settings with the bot's name, edits it, and the bots are
 // told again. A bot saves a skill; the person reads and edits it on the page, the other bot reads it with its tool (a stale update is refused),
 // and the person deletes it on the page. `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser } from '@playwright/test';
@@ -30,6 +30,8 @@ it('E23: a fact one bot keeps about the person reaches the other bot and Setting
 
   // Chief keeps a fact about the person; Tracker is sent it with its standing instructions, and the page shows whose it is.
   await stack.provider.useTool('chief', 'remember_about_person', { text: 'Prefers short answers.' });
+  // A change of the lists is told by a note that rides with the bot's next input, here a message from Chief; it starts no turn of its own.
+  await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Hello.', operationId: 'e23-hello-1' });
   await expect.poll(() => sent('tracker'), { timeout: 20_000 }).toContain('Prefers short answers.');
   expect((await library()).about).toMatchObject([{ text: 'Prefers short answers.', by: 'Chief' }]);
   await page.goto(stack.origin + '/?page=settings&group=assistants');
@@ -39,6 +41,8 @@ it('E23: a fact one bot keeps about the person reaches the other bot and Setting
   const field = page.getByRole('textbox', { name: 'Fact' }).first();
   await field.fill('Prefers one-line answers.');
   await field.blur();
+  await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Hello again.', operationId: 'e23-hello-2' });
+  await stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Hello back.', operationId: 'e23-hello-3' });
   await expect.poll(() => sent('tracker'), { timeout: 20_000 }).toContain('Prefers one-line answers.');
   await expect.poll(() => sent('chief'), { timeout: 20_000 }).toContain('Prefers one-line answers.');
 

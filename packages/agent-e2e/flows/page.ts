@@ -109,6 +109,11 @@ export async function openComputer(page: Page, name: string): Promise<void> {
   await page.locator('.lab-host-page').waitFor();
 }
 
+/** Opens one tab of the computer's page that is open (Overview is the first; the label is the tab's name in the language on screen). */
+export async function openComputerTab(page: Page, label: string): Promise<void> {
+  await page.locator('.lab-host-tabs').getByRole('button', { name: label, exact: true }).click();
+}
+
 /** Opens All sessions from the sidebar rail. */
 export async function openAllSessions(page: Page): Promise<void> {
   await showSidebar(page);

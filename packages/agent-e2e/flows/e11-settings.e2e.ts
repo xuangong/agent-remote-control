@@ -6,7 +6,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { launchBrowser, openPage, type PageOptions } from './browser.js';
-import { chooseSetting, goTo, openComputer, openSettings, waitForEntries } from './page.js';
+import { chooseSetting, goTo, openComputer, openComputerTab, openSettings, waitForEntries } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => { browser = await launchBrowser(); });
@@ -62,6 +62,7 @@ describe.each(variants)('E11 at %s', (_name, view) => {
       // Computers, in Chinese: the scripted provider's smart reading turns off at the Relay, and on again.
       await chooseSetting(page, '电脑');
       await openComputer(page, stack.hostName);
+      await openComputerTab(page, '编程助手');
       const provider = stack.provider.providerId;
       const toggle = page.getByRole('switch', { name: /的智能读取$/ }).first();
       await toggle.waitFor();

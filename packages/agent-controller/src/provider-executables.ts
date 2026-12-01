@@ -83,13 +83,14 @@ export async function listCandidates(providerId: ProviderId, env: NodeJS.Process
     while (next < chosen.length) {
       const index = next++, { path, source } = chosen[index]!;
       const candidate: HostProviderCandidate = { path, source };
-      try { candidate.version = (await validateExecutable(providerId, path, env, ports, candidateTimeoutMs)).version; }
+      let resolved: string | undefined;
+      try { ({ resolved, version: candidate.version } = await validateExecutable(providerId, path, env, ports, candidateTimeoutMs)); }
       catch (error) {
         if (!(error instanceof ProviderUnavailableError)) throw error;
         candidate.reasonCode = error.code as HostProviderCandidate['reasonCode'];
         if (Object.keys(error.data).length) candidate.reasonData = error.data;
       }
-      if (currentKeys.has(key(path))) candidate.current = true;
+      if (currentKeys.has(key(path)) || (resolved !== undefined && currentKeys.has(key(resolved)))) candidate.current = true;
       candidates[index] = candidate;
     }
   }));

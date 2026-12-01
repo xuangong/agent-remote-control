@@ -1,4 +1,4 @@
-import type { AgentHostProviderRegistration } from './host.js';
+import type { AgentHostProviderRegistration } from './session-core/types.js';
 
 /**
  * A provider registration whose program can change while sessions run.

@@ -11,6 +11,13 @@ const mounted: Array<{ container: HTMLDivElement; root: Root }> = [];
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+// jsdom has no modal dialogs; a shown one is an open one.
+if (typeof HTMLDialogElement !== 'undefined') {
+  const proto = HTMLDialogElement.prototype as { showModal?: () => void; close?: () => void };
+  proto.showModal ??= function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
+  proto.close ??= function (this: HTMLDialogElement) { this.removeAttribute('open'); };
+}
+
 afterEach(async () => {
   while (mounted.length > 0) {
     const entry = mounted.pop();

@@ -1,65 +1,59 @@
-import { useEffect, useRef, useState } from 'react';
-import type { HostProviderChange, HostProviderSettings } from '@orchardworks/agent-remote-protocol';
-import { errorWords } from '@orchardworks/agent-client';
+import { useState } from 'react';
+import type { HostProviderState } from '@orchardworks/agent-remote-protocol';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { Badge, Disclosure, Toggle, type BadgeTone } from '@orchardworks/agent-client-web/primitives';
 import type { RemoteHost, HostPairingService } from '../../kernel/remote-host.js';
 import { Button } from '../../ui/Button.js';
-import { Checkbox, Disclosure } from '@orchardworks/agent-client-web/primitives';
+import { SettingsActions, SettingsBody, SettingsNote, SettingsRow, SettingsSection } from '../../ui/SettingsRow.js';
 import { ProviderExecutableLine, ProviderExecutablePicker, providerReason } from './HostProviderExecutable.js';
+import { useHostProviders, type HostProvidersView } from './use-host-providers.js';
 
+const tones: Record<HostProviderState['state'], BadgeTone> = { enabled: 'success', disabled: 'neutral', unavailable: 'warning' };
+
+/** Whether the reader can manage this computer's coding agents here: an owner of a computer that offers it. */
+export const managesProviders = (host: RemoteHost, service: HostPairingService) => Boolean(host.providerManagement && host.access !== 'shared' && service.providerSettings);
+
+/** The coding agents of a computer the reader owns: each with its state, a switch, the version it runs, its actual path and the choice of program. */
 export function HostProviders({ host, service, visible }: { host: RemoteHost; service: HostPairingService; visible: boolean }) {
-  if (!host.providerManagement || host.access === 'shared' || !service.providerSettings) return null;
+  if (!managesProviders(host, service)) return null;
   return <ProviderSettings key={host.id} host={host} service={service} visible={visible} />;
 }
+
 function ProviderSettings({ host, service, visible }: { host: RemoteHost; service: HostPairingService; visible: boolean }) {
   const t = useTranslate();
-  const words = useRef(t); words.current = t;
-  const [state, setState] = useState<HostProviderSettings>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const view = useHostProviders(host, service, visible);
   const [choosing, setChoosing] = useState<string>();
-  const serial = useRef(0), writing = useRef(false), mounted = useRef(true);
-  const serviceRef = useRef(service); serviceRef.current = service;
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; serial.current++; }; }, []);
-  async function request(input?: HostProviderChange) {
-    if (!host.online || writing.current) return;
-    const ticket = ++serial.current;
-    writing.current = true; setBusy(true); setError(undefined);
-    try {
-      const next = await serviceRef.current.providerSettings!(host.id, input);
-      if (mounted.current && ticket === serial.current) setState(next);
-    } catch (reason) {
-      if (mounted.current && ticket === serial.current) {
-        setError(errorWords(reason, words.current, 'hosts.providers.failed'));
-        // Read state after an uncertain write; never replay the mutation.
-        if (input && !('refresh' in input)) {
-          setState(undefined);
-          try { const next = await serviceRef.current.providerSettings!(host.id); if (mounted.current && ticket === serial.current) setState(next); } catch {}
-        }
-      }
-    } finally { writing.current = false; if (mounted.current) setBusy(false); }
-  }
-  useEffect(() => { if (visible && host.online) void request(); }, [host.id, host.online, visible]);
-  return <Disclosure className="lab-host-providers" defaultOpen summary={t('hosts.providers.summary')}>
-    <p className="lab-control-note">{t('hosts.providers.note')}</p>
-    <div className="lab-host-provider-list">
-      {state?.providers.map(provider => {
-        const reason = provider.state === 'unavailable' ? providerReason(t, provider) : undefined;
-        const canChoose = host.providerExecutables && service.providerCandidates && service.providerExecutable;
-        return <div key={provider.providerId} className="lab-host-provider-item">
-          <Checkbox className="lab-host-provider-row" aria-label={t('hosts.providers.enable', { name: provider.displayName })} checked={provider.state !== 'disabled'}
-            disabled={busy || !host.online} onChange={event => void request({ providerId: provider.providerId, enabled: event.target.checked, revision: state.revision })}
-            label={<span className="lab-host-provider-text"><strong>{provider.displayName}</strong><small>{provider.state === 'enabled' ? t('hosts.providers.available') : provider.state === 'disabled' ? t('hosts.providers.disabled') : t('hosts.providers.notAvailable')}{reason ? ` · ${reason}` : ''}</small></span>} />
-          <ProviderExecutableLine provider={provider} />
-          {canChoose && host.online ? choosing === provider.providerId
-            ? <ProviderExecutablePicker hostId={host.id} provider={provider} revision={state.revision} service={service}
-              onChosen={next => { setState(next); setChoosing(undefined); }} onStale={() => void request()} onClose={() => setChoosing(undefined)} />
-            : <Button aria-label={t('hosts.providers.exe.chooseLabel', { name: provider.displayName })} disabled={busy} onClick={() => setChoosing(provider.providerId)}>{t('hosts.providers.exe.choose')}</Button> : null}
-        </div>;
-      })}
-    </div>
-    <Button disabled={busy || !host.online} onClick={() => void request({ refresh: true })}>{busy ? t('hosts.providers.checking') : t('hosts.providers.detect')}</Button>
-    {!host.online ? <p role="status">{t('hosts.providers.offline')}</p> : null}
-    {error ? <p role="alert">{error}</p> : null}
-  </Disclosure>;
+  const chosen = view.settings?.providers.find(provider => provider.providerId === choosing);
+  const canChoose = Boolean(host.providerExecutables && service.providerCandidates && service.providerExecutable && host.online);
+  return <>
+    <SettingsSection title={t('hosts.providers.summary')}>
+      <SettingsNote>{t('hosts.providers.note')}</SettingsNote>
+      {view.settings?.providers.map(provider => <ProviderRow key={provider.providerId} provider={provider} view={view} canChoose={canChoose} onChoose={() => setChoosing(provider.providerId)} />)}
+      {view.error ? <SettingsNote tone="danger">{view.error}</SettingsNote> : null}
+      <SettingsActions><Button disabled={view.busy || !host.online} onClick={() => void view.request({ refresh: true })}>{view.busy ? t('hosts.providers.checking') : t('hosts.providers.detect')}</Button></SettingsActions>
+    </SettingsSection>
+    {chosen && view.settings ? <ProviderExecutablePicker hostId={host.id} provider={chosen} revision={view.settings.revision} service={service}
+      onChosen={next => { view.replace(next); setChoosing(undefined); }} onStale={() => void view.request()} onClose={() => setChoosing(undefined)} /> : null}
+  </>;
+}
+
+function ProviderRow({ provider, view, canChoose, onChoose }: { provider: HostProviderState; view: HostProvidersView; canChoose: boolean; onChoose(): void }) {
+  const t = useTranslate();
+  const reason = provider.state === 'unavailable' ? providerReason(t, provider) : undefined;
+  const stateWords = provider.state === 'enabled' ? t('hosts.providers.available') : provider.state === 'disabled' ? t('hosts.providers.disabled') : t('hosts.providers.notAvailable');
+  const version = provider.executable?.version ? t('hosts.providers.exe.version', { version: provider.executable.version }) : undefined;
+  return <div className="lab-host-provider" data-provider={provider.providerId} data-state={provider.state}>
+    <SettingsRow label={provider.displayName} switchRow {...(version ? { hint: version } : {})}>
+      <span className="lab-host-provider-controls">
+        <Badge tone={tones[provider.state]} label={stateWords} />
+        <Toggle checked={provider.state !== 'disabled'} label={t('hosts.providers.enable', { name: provider.displayName })} disabled={view.busy || !view.live}
+          onChange={enabled => void view.request({ providerId: provider.providerId, enabled, revision: view.settings!.revision })} />
+      </span>
+    </SettingsRow>
+    {reason ? <SettingsNote tone="warning">{reason}</SettingsNote> : null}
+    {provider.executable ? <SettingsBody>
+      <Disclosure summary={t('hosts.providers.exe.actual')}><ProviderExecutableLine provider={provider} /></Disclosure>
+      {canChoose ? <div><Button aria-label={t('hosts.providers.exe.chooseLabel', { name: provider.displayName })} disabled={view.busy || !view.live} onClick={onChoose}>{t('hosts.providers.exe.choose')}</Button></div> : null}
+    </SettingsBody> : null}
+  </div>;
 }

@@ -1,11 +1,12 @@
 import { act } from 'react';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { HostProviderCandidates, HostProviderSettings } from '@orchardworks/agent-remote-protocol';
 import { LocaleContext } from '@orchardworks/agent-client-web/react';
 import { errorWords, translator } from '@orchardworks/agent-client';
 import { render } from '../../test/setup.js';
 import { providerReasonWords } from '../../kernel/provider-reasons.js';
 import { HostProviders } from './HostProviders.js';
+import { readHostReport, saveHostProviders } from './host-report.js';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
 const host: RemoteHost = { id: 'host', name: 'Desktop', online: true, managed: true, access: 'owner', providerManagement: true };
 const initial: HostProviderSettings = { revision: 'one', providers: [
@@ -20,20 +21,24 @@ function fixture() {
   });
   return { providerSettings, hosts: async () => ({ hosts: [host] }), pair: vi.fn() };
 }
+afterEach(() => localStorage.clear());
+const toggle = (container: Element, name: string) => [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(element => element.textContent === name)!;
+/** Opens every "Actual path" line, which a page keeps closed until it is asked for. */
+const showPaths = (container: Element) => act(async () => container.querySelectorAll<HTMLButtonElement>('.orchard-disclosure-button').forEach(button => button.click()));
 it('shows detection separately from opt-out and sends a revision-checked preference', async () => {
   const service = fixture(); const container = await render(<HostProviders host={host} service={service} visible />);
-  const codex = container.querySelector<HTMLInputElement>('[aria-label="Automatically enable Codex"]')!;
-  expect(codex.checked).toBe(true);
-  expect(container.querySelector<HTMLInputElement>('[aria-label="Automatically enable Claude Code"]')!.checked).toBe(true);
+  const codex = toggle(container, 'Automatically enable Codex');
+  expect(codex.getAttribute('aria-checked')).toBe('true');
+  expect(toggle(container, 'Automatically enable Claude Code').getAttribute('aria-checked')).toBe('true');
   expect(container.textContent).toContain('Not available');
   await act(async () => codex.click());
   expect(service.providerSettings).toHaveBeenLastCalledWith('host', { providerId: 'codex', enabled: false, revision: 'one' });
-  expect(codex.checked).toBe(false);
+  expect(toggle(container, 'Automatically enable Codex').getAttribute('aria-checked')).toBe('false');
 });
 it('reconciles an uncertain write without submitting it twice', async () => {
   const service = fixture(); const container = await render(<HostProviders host={host} service={service} visible />);
   service.providerSettings.mockRejectedValueOnce(new Error('Connection lost'));
-  await act(async () => container.querySelector<HTMLInputElement>('input')!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
   expect(service.providerSettings.mock.calls.filter(([, input]) => input && !('refresh' in input))).toHaveLength(1);
   expect(service.providerSettings).toHaveBeenLastCalledWith('host');
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('Connection lost');
@@ -42,14 +47,14 @@ it('does not read hidden settings or expose owner controls to shared users', asy
   const service = fixture();
   await render(<HostProviders host={host} service={service} visible={false} />); expect(service.providerSettings).not.toHaveBeenCalled();
   const shared = await render(<HostProviders host={{ ...host, access: 'shared' }} service={service} visible />);
-  expect(shared.querySelector('input')).toBeNull(); expect(service.providerSettings).not.toHaveBeenCalled();
+  expect(shared.querySelector('[role="switch"]')).toBeNull(); expect(service.providerSettings).not.toHaveBeenCalled();
 });
 
 const choosing: RemoteHost = { ...host, providerExecutables: true };
 const detail: HostProviderSettings = { revision: 'one', providers: [
   { providerId: 'codex', displayName: 'Codex', state: 'enabled', executable: { source: 'automatic', path: 'C:\\Tools\\codex.exe', version: '0.148.1' } },
   { providerId: 'claude', displayName: 'Claude Code', state: 'unavailable', reason: 'The Host could not run it.', reasonCode: 'version_too_old', reasonData: { found: '2.1.1', minimum: '2.1.247' },
-    executable: { source: 'setting', configuredPath: 'C:\\Old\\claude.exe', restartRequired: true } },
+    executable: { source: 'setting', configuredPath: 'C:\\Old\\claude.exe' } },
   { providerId: 'pi', displayName: 'pi', state: 'unavailable', reason: 'Not found.', reasonCode: 'not_found', reasonData: { searched: 14 }, executable: { source: 'environment', configuredPath: 'D:\\pi.exe' } },
   { providerId: 'copilot', displayName: 'GitHub Copilot', state: 'unavailable', reason: 'Raw Host words.' },
 ] };
@@ -72,13 +77,14 @@ function typeInto(field: HTMLInputElement, value: string) {
 
 it('says why a coding agent is unavailable from the Host\'s facts, and which program runs and who chose it', async () => {
   const container = await render(<HostProviders host={choosing} service={chooser()} visible />);
+  await showPaths(container);
   const text = container.textContent!;
   expect(text).toContain('Running C:\\Tools\\codex.exe, version 0.148.1');
   expect(text).toContain('Found automatically');
   expect(text).toContain('Version 2.1.1 is installed; version 2.1.247 or newer is needed.');
   expect(text).toContain('Configured: C:\\Old\\claude.exe');
   expect(text).toContain('Chosen here');
-  expect(text).toContain('The new choice applies after the Controller restarts.');
+  expect(text).not.toMatch(/restart/i);
   expect(text).toContain('Not found. 14 folders on this computer\'s PATH were searched.');
   expect(text).toContain('Set by an environment variable on the computer');
   expect(text).toContain('Raw Host words.');
@@ -102,6 +108,7 @@ it('has the same words for every reason in English and in Chinese', () => {
 
 it('does not offer the choice to a Host that cannot take it', async () => {
   const container = await render(<HostProviders host={host} service={chooser()} visible />);
+  await showPaths(container);
   expect(container.querySelector('[aria-label^="Choose the program"]')).toBeNull();
   expect(container.textContent).toContain('Running C:\\Tools\\codex.exe');
 });
@@ -118,6 +125,7 @@ it('lists what the Host found and saves the one picked, with the revision it rea
   await click(container, 'Use C:\\Tools\\claude.exe');
   expect(service.providerExecutable).toHaveBeenCalledWith('host', { providerId: 'claude', path: 'C:\\Tools\\claude.exe', revision: 'one' });
   expect(container.querySelector('[aria-label^="Use C:"]')).toBeNull();
+  await showPaths(container);
   expect(container.textContent).toContain('Running C:\\Tools\\claude.exe, version 2.1.250');
 });
 
@@ -162,9 +170,23 @@ it('reads the picker in Chinese', async () => {
   const service = chooser();
   const container = await render(<LocaleContext.Provider value="zh"><HostProviders host={choosing} service={service} visible /></LocaleContext.Provider>);
   expect(container.textContent).toContain('已安装的是 2.1.1 版，需要 2.1.247 或更新的版本。');
+  await showPaths(container);
   expect(container.textContent).toContain('已配置：C:\\Old\\claude.exe');
   await click(container, '为 Claude Code 选择程序');
   expect(container.textContent).toContain('正在使用');
   expect(container.textContent).toContain('常见安装位置');
   expect([...container.querySelectorAll('button')].some(button => button.textContent === '使用这个路径')).toBe(true);
+});
+
+it('records the settings it reads, and shows the recorded ones with no switch to change while the computer is offline', async () => {
+  const container = await render(<HostProviders host={host} service={fixture()} visible />);
+  expect(readHostReport('host').providers?.settings).toEqual(initial);
+  const stored: HostProviderSettings = { revision: 'old', providers: [{ providerId: 'codex', displayName: 'Codex', state: 'disabled' }] };
+  localStorage.clear(); saveHostProviders('host', stored, 5);
+  const service = fixture();
+  const offline = await render(<HostProviders host={{ ...host, online: false }} service={service} visible />);
+  expect(service.providerSettings).not.toHaveBeenCalled();
+  expect(toggle(offline, 'Automatically enable Codex').getAttribute('aria-checked')).toBe('false');
+  expect(toggle(offline, 'Automatically enable Codex').disabled).toBe(true);
+  expect(container.querySelector('[role="switch"]')).not.toBeNull();
 });

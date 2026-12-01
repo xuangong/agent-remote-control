@@ -3,7 +3,7 @@ import { clearPersistedImageDrafts, configureImageDraftPersistence } from '@orch
 import { configureDeviceStorePersistence, deviceStore } from '@orchardworks/agent-client/device-store';
 
 const preferenceKey = 'agent-remote:clear-cache-on-close';
-const contentPrefixes = ['agent-remote:recovery:', 'agent-remote-forks:', 'agent-remote-ask:', 'agent-remote-opened:', 'agent-remote-tracking:', 'arc:prompt-edit'];
+const contentPrefixes = ['agent-remote:recovery:', 'agent-remote-forks:', 'agent-remote-ask:', 'agent-remote-opened:', 'agent-remote-host-report:', 'agent-remote-tracking:', 'arc:prompt-edit'];
 const isContentKey = (key: string) => contentPrefixes.some(prefix => key.startsWith(prefix)) || key === 'agent-remote-conversation-history';
 let enabled = false;
 let initialized = false;

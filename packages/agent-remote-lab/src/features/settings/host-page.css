@@ -28,6 +28,8 @@
 
 /* A coding agent's row: its state beside its switch; its program's path and the picker. */
 .lab-host-provider-controls { display: inline-flex; align-items: center; gap: var(--orchard-space-m); }
+/* The state word is short and always shown whole: the badge's own "first to shrink" rule is for badges in a full row. */
+.lab-host-provider-controls .orchard-badge.orchard-badge { flex: none; max-width: none; }
 .lab-host-provider-executable { display: grid; gap: var(--orchard-space-2xs); min-width: 0; overflow-wrap: anywhere; font-size: var(--orchard-type-footnote-size); }
 .lab-host-provider-picker { display: grid; gap: var(--orchard-space-m); width: 100%; min-width: 0; box-sizing: border-box; }
 .lab-host-provider-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); }

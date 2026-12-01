@@ -53,3 +53,7 @@ it.each(['win32', 'darwin', 'linux'] as const)('respects auto-start opt-out and 
 it.each(['darwin', 'linux'] as const)('leaves an externally managed custom socket alone on %s', async platform => {
   await expect(prepareSharedCodex('/unused', {AGENT_HOST_CODEX_SOCKET: '/external/codex.sock'}, '/missing', platform)).resolves.toBeUndefined();
 });
+
+it('marks every reason it cannot start the shared daemon with the codex_daemon code, so the website can show it', async () => {
+  await expect(prepareSharedCodex('/state', { AGENT_HOST_CODEX_CONNECTION: 'private', AGENT_HOST_CODEX_TRUST_SHARED: '0' })).rejects.toMatchObject({ code: 'codex_daemon', message: expect.stringContaining('local trust policy') });
+});

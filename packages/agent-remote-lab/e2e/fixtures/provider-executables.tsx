@@ -8,7 +8,7 @@ import '../../src/app.css';
 
 // The providers section of a Windows computer's page, read through the real Host client; the spec answers the Relay routes.
 const params = new URLSearchParams(location.search);
-const host: RemoteHost = { id: 'win', name: 'office-windows', online: true, managed: true, access: 'owner', providerManagement: true, providerExecutables: params.get('capable') !== '0' };
+const host: RemoteHost = { id: 'win', name: 'office-windows', online: true, managed: true, access: 'owner', providerManagement: true, ...(params.get('capable') !== '0' ? { providerExecutables: true as const } : {}) };
 createRoot(document.getElementById('root')!).render(
   <LocaleContext.Provider value={params.get('locale') === 'zh' ? 'zh' : 'en'}>
     <main style={{ maxWidth: 520, padding: 12, boxSizing: 'border-box' }}><HostProviders host={host} service={new RemoteHostClient(location.origin)} visible /></main>

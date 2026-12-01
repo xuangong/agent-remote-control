@@ -22,3 +22,11 @@
 .lab-host-facts dt { flex: none; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
 .lab-host-facts dd { margin: 0; min-width: 0; color: var(--orchard-text-strong); font-size: var(--orchard-type-footnote-size); text-align: end; overflow-wrap: anywhere; }
 .lab-host-environment-card .lab-setting-body { display: grid; gap: var(--orchard-space-m); }
+
+/* A coding agent's row: its state beside its switch; its program's path and the picker. */
+.lab-host-provider-controls { display: inline-flex; align-items: center; gap: var(--orchard-space-m); }
+.lab-host-provider-executable { display: grid; gap: var(--orchard-space-2xs); min-width: 0; overflow-wrap: anywhere; font-size: var(--orchard-type-footnote-size); }
+.lab-host-provider-picker { display: grid; gap: var(--orchard-space-m); width: 100%; min-width: 0; box-sizing: border-box; }
+.lab-host-provider-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); }
+/* The picker's line about the selected computer: its tags and the way to its page. */
+.lab-host-environment { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--orchard-space-s); min-width: 0; color: var(--orchard-text-secondary); }

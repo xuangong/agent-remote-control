@@ -5,7 +5,7 @@ import { translator, errorWords } from '@orchardworks/agent-client';
 import { render } from '../../test/setup.js';
 import { ControllerUpdates } from './ControllerUpdates.js';
 import { HostOverview } from './HostOverview.js';
-import { HostEnvironmentDetails, HostPairing } from './HostPairing.js';
+import { HostPairing } from './HostPairing.js';
 import { type HostPairingService, type RemoteHost } from '../../kernel/remote-host.js';
 import { HostSecurityActions } from './HostSecurityActions.js';
 import { PairingKeys } from './PairingKeys.js';
@@ -32,11 +32,10 @@ describe('the Computers, pairing and security screens in Chinese', () => {
   });
 
   it('says a Host\'s environment and picker in the reader\'s words', async () => {
-    const view = await zh(<><HostPairing selectedHostId="studio" hosts={[host]} onSelect={() => undefined} onRetryHosts={() => undefined} />
-      <HostEnvironmentDetails host={{ ...host, access: 'shared' }} /></>);
+    const view = await zh(<HostPairing selectedHostId="studio" hosts={[host]} onSelect={() => undefined} onRetryHosts={() => undefined} onOpenComputer={() => undefined} />);
     expect(view.textContent).toContain('已连接的 Host');
-    expect(view.textContent).toContain('检测详情');
     expect(view.textContent).toContain('容器');
+    expect(view.textContent).toContain('电脑设置');
     expect(view.querySelector<HTMLSelectElement>('#remote-host')?.selectedOptions[0]?.textContent).toContain('在线');
   });
 

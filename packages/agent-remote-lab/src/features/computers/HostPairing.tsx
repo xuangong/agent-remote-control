@@ -8,29 +8,14 @@ import { Select, TextInput } from '@orchardworks/agent-client-web/primitives';
 
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
 
-/** What a Host reports about where it runs: its tags, the detection details and whether the reader owns it. */
-export function HostEnvironmentDetails({ host }: { host: RemoteHost }) {
+/** One line of what a Host reports about where it runs, and the way to the computer's page, where everything about it lives. */
+function HostStatusLine({ host, onOpenComputer }: { host: RemoteHost; onOpenComputer?(hostId: string): void }) {
   const t = useTranslate();
-  const unknown = t('common.unknown');
-  const detection = (status: 'found' | 'not-found' | 'unknown') => status === 'found' ? t('hosts.env.installed') : status === 'not-found' ? t('hosts.env.notFound') : unknown;
-  return <>
-    <div className="lab-host-environment" aria-label={t('hosts.env.label')}>
-      {host.environment ? <>
-        <div className="lab-host-environment-tags">{hostEnvironmentLabels(host, t).map((label, index) => <span key={`${index}:${label}`}>{label}</span>)}</div>
-        <details><summary>{t('hosts.env.detection')}</summary>
-          <dl><dt>{t('hosts.env.systemRelease')}</dt><dd>{host.environment.os.release}</dd>
-            <dt>{t('hosts.env.primaryShell')}</dt><dd>{host.environment.shell.name ?? unknown} · {host.environment.shell.source}</dd>
-            <dt>{t('hosts.env.wslContainer')}</dt><dd>{[host.environment.wsl, host.environment.container].map(value => value === null ? unknown : value ? t('common.yes') : t('common.no')).join(' / ')}</dd>
-            <dt>{t('hosts.env.browsers')}</dt><dd>{host.environment.browsers.map(item => `${item.name}: ${detection(item.status)}`).join(', ') || unknown}</dd>
-            <dt>{t('hosts.env.shells')}</dt><dd>{host.environment.shells.map(item => `${item.name}: ${detection(item.status)}`).join(', ') || unknown}</dd>
-            <dt>VS Code</dt><dd>{detection(host.environment.vscode.status)}</dd>
-          </dl>
-          <p>{t('hosts.env.detectedAt', { time: new Date(host.environment.detectedAt).toLocaleString() })}</p>
-        </details>
-      </> : <small>{t('hosts.env.unreported')}</small>}
-    </div>
-    {host.access ? <p className="lab-control-note">{host.access === 'shared' ? t('settings.computer.shared') : t('hosts.env.owned')}</p> : null}
-  </>;
+  const labels = hostEnvironmentLabels(host, t);
+  return <div className="lab-host-environment" aria-label={t('hosts.env.label')}>
+    <small>{labels.length ? labels.join(' · ') : t('hosts.env.unknown')}</small>
+    {onOpenComputer ? <Button size="small" variant="plain" onClick={() => onOpenComputer(host.id)}>{t('hosts.picker.openComputer')}</Button> : null}
+  </div>;
 }
 
 /** Revoke Host with its confirmation, for a Host the reader owns and a service that can revoke. */
@@ -62,9 +47,9 @@ export function HostRevoke({ host, service, onRevoked, uninstalled = false }: { 
 }
 
 /** The Host select of the sessions panels: the connected Host, a filter, its environment and the creation allowance. */
-export function HostPairing({ selectedHostId, selectionLocked, onSelect, hosts, hostError, onRetryHosts, onNewSession, compact = false }: {
+export function HostPairing({ selectedHostId, selectionLocked, onSelect, hosts, hostError, onRetryHosts, onNewSession, onOpenComputer, compact = false }: {
   compact?: boolean;
-  selectedHostId: string; selectionLocked?: boolean; onSelect(host: RemoteHost): void; hosts: RemoteHost[]; hostError?: string; onRetryHosts(): void; onNewSession?(): void;
+  selectedHostId: string; selectionLocked?: boolean; onSelect(host: RemoteHost): void; hosts: RemoteHost[]; hostError?: string; onRetryHosts(): void; onNewSession?(): void; onOpenComputer?(hostId: string): void;
 }) {
   const t = useTranslate();
   const [filter, setFilter] = useState('');
@@ -81,7 +66,7 @@ export function HostPairing({ selectedHostId, selectionLocked, onSelect, hosts, 
       onChange={event => setFilter(event.target.value)} />
     {filter.trim() ? <small role="status">{matchingHosts.length ? t('hosts.picker.matching', { count: matchingHosts.length }) : t('hosts.picker.noMatch')}</small> : null}
   </>;
-  const environment = selectedHost ? <HostEnvironmentDetails host={selectedHost} /> : null;
+  const environment = selectedHost ? <HostStatusLine host={selectedHost} {...(onOpenComputer ? { onOpenComputer } : {})} /> : null;
 
   return <section className={`lab-host-pairing${compact ? ' lab-host-pairing-compact' : ''}`} aria-label={t('hosts.picker.label')}>
     <div className="lab-directory-heading"><h2>{t('hosts.picker.title')}</h2><Button size="small" variant="plain" onClick={onRetryHosts}>{t('hosts.picker.retry')}</Button></div>

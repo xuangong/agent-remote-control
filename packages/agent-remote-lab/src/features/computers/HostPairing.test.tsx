@@ -15,7 +15,6 @@ it('labels shared Host access and cumulative usage without exposing owner revoca
   const host = { id: 'shared', name: 'Shared Studio', online: true, managed: true, access: 'shared' as const, sessionQuota: { used: 2, limit: 2 } };
   const container = await render(<HostPairing selectedHostId={host.id} hosts={[host]} onSelect={() => undefined} onRetryHosts={() => undefined} onNewSession={() => undefined} />);
   expect(container.querySelector<HTMLSelectElement>('#remote-host')?.selectedOptions[0]?.textContent).toContain('Shared');
-  expect(container.textContent).toContain('Shared with you');
   expect(container.textContent).toContain('Session creation allowance used: 2 / 2');
   expect(container.textContent).toContain('Existing sessions remain available');
   expect([...container.querySelectorAll('button')].some((button) => button.textContent === 'Revoke Host')).toBe(false);
@@ -45,4 +44,16 @@ it('filters Hosts by installed environment attributes without changing the selec
   await search('');
   await act(async () => { select.value = 'one'; select.dispatchEvent(new Event('change', { bubbles: true })); });
   expect(onSelect).toHaveBeenCalledWith(hosts[0]);
+});
+
+it('shows the selected Host as one line and opens its page, where its environment and settings live', async () => {
+  const environment = { detectedAt: 1, os: { platform: 'linux', name: 'Ubuntu', release: '6.8', arch: 'arm64' }, wsl: false, container: false,
+    shell: { name: 'bash', source: 'account' as const }, shells: [], browsers: [], vscode: { status: 'not-found' as const } };
+  const host = { id: 'one', name: 'Worker', online: true, environment };
+  const opened: string[] = [];
+  const view = await render(<HostPairing hosts={[host]} selectedHostId="one" onSelect={() => undefined} onRetryHosts={() => undefined} onOpenComputer={id => opened.push(id)} />);
+  expect(view.querySelector('.lab-host-environment small')?.textContent).toBe('Ubuntu · arm64 · bash');
+  expect(view.querySelector('.lab-host-environment details')).toBeNull();
+  await act(async () => [...view.querySelectorAll('button')].find(button => button.textContent === 'Computer settings')!.click());
+  expect(opened).toEqual(['one']);
 });

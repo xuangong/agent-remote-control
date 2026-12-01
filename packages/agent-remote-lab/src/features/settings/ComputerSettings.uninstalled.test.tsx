@@ -40,6 +40,7 @@ it('opens an uninstalled computer to Remove and how to reinstall, with no Update
   await act(async () => (container.querySelector('.lab-host-open') as HTMLButtonElement).click());
   const page = container.querySelector('.lab-host-page')!;
   expect(page.querySelector('h2')?.textContent).toBe('Old Mac');
+  expect(page.querySelector('.lab-host-tabs')).toBeNull();
   expect(page.querySelector('.lab-host-page-head p')?.textContent).toContain('Uninstalled');
   expect(page.textContent).toContain('Nov 28, 2026');
   expect(page.textContent).toContain('Reinstall');

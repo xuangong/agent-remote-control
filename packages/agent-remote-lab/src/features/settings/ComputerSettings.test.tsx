@@ -14,6 +14,7 @@ const services = (hosts: RemoteHost[], extra: Partial<ComputerServices['service'
   hosts, loaded: true, previewClient: new HttpPreviewClient('http://localhost/'), tunnelService: { status: async () => { throw new Error('unused'); }, start: async () => { throw new Error('unused'); }, stop: async () => { throw new Error('unused'); } },
   service: { hosts: async () => ({ hosts }), pair: async () => { throw new Error('unused'); }, ...extra }, openPreviewSource: () => undefined, onRevoked: () => undefined });
 const button = (root: ParentNode, label: string) => [...root.querySelectorAll('button')].find(item => item.textContent === label || item.getAttribute('aria-label') === label)!;
+const tab = (container: HTMLElement, name: string) => act(async () => [...container.querySelectorAll<HTMLButtonElement>('.lab-host-tabs button')].find(item => item.textContent === name)!.click());
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 const openHost = async (container: HTMLElement, name: string) => act(async () => (container.querySelector(`.lab-host-card[data-host-id] .lab-host-open`) as HTMLButtonElement | null ?? button(container, name)).click());
 
@@ -32,6 +33,7 @@ it('shows an owned computer its smart reading switch per agent and PUTs the choi
   const setSmartReading = vi.fn(async (_host: string, _provider: string, enabled: boolean) => ({ providers: enabled ? ['claude', 'codex'] : ['claude'] }));
   const container = await render(<ComputerSettings services={services([owned], { smartReading, setSmartReading })} visible />);
   await openHost(container, 'Studio Mac');
+  await tab(container, 'Coding agents');
   await settle();
   const toggle = (agent: string) => [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(item => item.textContent === `Smart reading for ${agent}`)!;
   expect([toggle('Codex').getAttribute('aria-checked'), toggle('Claude Code').getAttribute('aria-checked')]).toEqual(['false', 'true']);
@@ -46,6 +48,7 @@ it('says why a refusal happened and puts the switch back', async () => {
     const setSmartReading = vi.fn(async () => { throw error; });
     const container = await render(<ComputerSettings services={services([owned], { smartReading: async () => ({ providers: [] }), setSmartReading })} visible />);
     await openHost(container, 'Studio Mac');
+    await tab(container, 'Coding agents');
     await settle();
     const codex = () => [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(item => item.textContent === 'Smart reading for Codex')!;
     await act(async () => codex().click());
@@ -57,17 +60,21 @@ it('says why a refusal happened and puts the switch back', async () => {
 it('shows a computer shared with the reader no smart reading, Controller update, keys or revoke', async () => {
   const container = await render(<ComputerSettings services={services([shared], { smartReading: async () => ({ providers: [] }), setSmartReading: vi.fn(), rotate: vi.fn(), stop: vi.fn(), revoke: vi.fn() })} visible />);
   await openHost(container, 'Shared Studio');
+  expect([...container.querySelectorAll('.lab-host-tabs button')].map(item => item.textContent)).toEqual(['Overview', 'Coding agents', 'Connections']);
+  expect(container.textContent).toContain('Shared with you');
+  await tab(container, 'Coding agents');
+  await tab(container, 'Connections');
   const labels = [...container.querySelectorAll('button')].map(item => item.textContent);
   expect(container.querySelector('[role="switch"]')).toBeNull();
   for (const word of ['Revoke Host', 'Stop work', 'Rotate credential']) expect(labels).not.toContain(word);
   expect(container.textContent).not.toContain('Smart reading');
-  expect(container.textContent).toContain('Shared with you');
 });
 
 it('revokes an owned computer after a confirmation, then returns to the list', async () => {
   const revoke = vi.fn(async () => undefined), onRevoked = vi.fn();
   const container = await render(<ComputerSettings services={{ ...services([owned], { revoke }), onRevoked }} visible />);
   await openHost(container, 'Studio Mac');
+  await tab(container, 'Maintenance');
   await act(async () => button(container, 'Revoke Host').click());
   expect(revoke).not.toHaveBeenCalled();
   await act(async () => button(container, 'Confirm revoke').click());
@@ -80,6 +87,7 @@ it('rotates a credential and stops work only after a confirmation, and reports a
   const stop = vi.fn(async () => ({ results: [{ agentId: 'one', status: 'cancelled' as const }] }));
   const container = await render(<ComputerSettings services={services([owned], { rotate, stop })} visible />);
   await openHost(container, 'Studio Mac');
+  await tab(container, 'Connections');
   await act(async () => button(container, 'Rotate credential').click());
   expect(rotate).not.toHaveBeenCalled();
   await act(async () => button(container, 'Confirm rotation').click());
@@ -88,6 +96,29 @@ it('rotates a credential and stops work only after a confirmation, and reports a
   await act(async () => button(container, 'Confirm stop').click());
   expect(stop).toHaveBeenCalledWith('studio');
   expect(container.textContent).toContain('Host stays paired');
+});
+
+it('keeps the computer and its tab in the address, and Back leaves the page for the list', async () => {
+  const container = await render(<ComputerSettings services={services([owned])} visible />);
+  await openHost(container, 'Studio Mac');
+  expect(location.search).toBe('?computer=studio');
+  await tab(container, 'Connections');
+  expect(location.search).toBe('?computer=studio&computerTab=connections');
+  expect(container.querySelector('.lab-host-page')?.getAttribute('data-tab')).toBe('connections');
+  await act(async () => button(container, 'Computers').click());
+  await vi.waitFor(() => expect(container.querySelector('.lab-host-page')).toBeNull());
+  expect(location.search).toBe('');
+});
+
+it('opens straight onto the computer and tab the address names, and shows the list when it names none that exists', async () => {
+  history.replaceState(null, '', '/?computer=studio&computerTab=agents');
+  const container = await render(<ComputerSettings services={services([owned])} visible />);
+  expect(container.querySelector('.lab-host-page')?.getAttribute('data-tab')).toBe('agents');
+  expect(container.querySelector('.lab-computers > [hidden]')).not.toBeNull();
+  history.replaceState(null, '', '/?computer=gone');
+  const other = await render(<ComputerSettings services={services([owned])} visible />);
+  expect(other.querySelector('.lab-host-page')).toBeNull();
+  expect(other.querySelector('.lab-host-grid')).not.toBeNull();
 });
 
 it('opens the pairing keys from Pair a computer', async () => {

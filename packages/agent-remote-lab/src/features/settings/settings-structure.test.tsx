@@ -66,12 +66,14 @@ for (const group of groups) {
   });
 }
 
-it('a computer page holds only sections too, with its pairing and keys', async () => {
-  history.pushState({ agentRemoteComputer: 'studio' }, '');
-  const container = await page('computers');
-  expect(container.querySelector('.lab-host-page')).not.toBeNull();
-  expectStructure(container.querySelector('.lab-settings-body')!);
-});
+for (const tab of ['overview', 'agents', 'connections', 'maintenance']) {
+  it(`a computer page holds only sections too, on its ${tab} tab`, async () => {
+    history.pushState(null, '', `/?computer=studio&computerTab=${tab}`);
+    const container = await page('computers');
+    expect(container.querySelector('.lab-host-page')?.getAttribute('data-tab')).toBe(tab);
+    expectStructure(container.querySelector('.lab-settings-body')!);
+  });
+}
 
 it('shows the price list as a table that collapses to cards, with the figures numeric', async () => {
   const container = await page('assistants');

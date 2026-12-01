@@ -58,7 +58,7 @@ export function HostPage({ host, services, visible, tab, onTab, onBack }: { host
       </header>
       {uninstalled ? <Uninstalled host={host} services={services} date={date} onGone={gone} />
         : <>
-          {report.recorded ? <Notice tone="warning" className="lab-host-offline">{report.reportedAt === undefined ? t('settings.computer.offlineNone') : t('settings.computer.offlineReport', { time: formatReportTime(report.reportedAt, locale) })}</Notice> : null}
+          {report.recorded ? <section className="lab-setting-section"><Notice tone="warning" className="lab-host-offline">{report.reportedAt === undefined ? t('settings.computer.offlineNone') : t('settings.computer.offlineReport', { time: formatReportTime(report.reportedAt, locale) })}</Notice></section> : null}
           <TabContent tab={shown.tab} host={host} services={services} visible={visible} report={report} items={shown.items} onGone={gone} />
         </>}
   </div>;

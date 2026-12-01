@@ -13,7 +13,7 @@ const words = {
   zh: { tabs: ['概览', '编程助手', '连接', '维护'], environment: '运行环境', offline: /^离线。显示 .*2026.* 的最后一次报告，它重新上报后会更新。$/,
     recorded: /2026.* 记录/, agents: 'Agent 提供方', security: '密钥与访问', updates: 'Controller 更新', sessions: '6 个会话' },
 } as const;
-const tabIds = ['overview', 'agents', 'connections', 'maintenance'] as const;
+const otherTabs = ['agents', 'connections', 'maintenance'] as const;
 const open = async (page: Page, query: string) => { await page.goto(`/e2e/fixtures/settings-page.html?${query}`); await expect(page.locator('.lab-host-page')).toBeVisible(); };
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 async function shoot(page: Page, name: string, project: string, locale: string) {
@@ -43,13 +43,13 @@ for (const locale of ['en', 'zh'] as const) {
       await shoot(page, 'overview', info.project.name, locale);
     });
 
-    for (const [index, tab] of tabIds.slice(1).entries()) {
+    for (const [index, tab] of otherTabs.entries()) {
       test(`the ${tab} tab holds its own settings and none of the others'`, async ({ page }, info) => {
         await open(page, `host=mac&tab=${tab}`);
         await expect(page.locator('.lab-host-page')).toHaveAttribute('data-tab', tab);
         await expect(page.locator('.lab-host-tabs button[aria-pressed="true"]')).toHaveText(w.tabs[index + 1]!);
         const text = (await page.locator('.lab-host-page').textContent()) ?? '';
-        const here = { agents: w.agents, connections: w.security, maintenance: w.updates }[tab]!;
+        const here = { agents: w.agents, connections: w.security, maintenance: w.updates }[tab];
         expect(text).toContain(here);
         for (const [other, label] of [['agents', w.agents], ['connections', w.security], ['maintenance', w.updates]] as const) if (other !== tab) expect(text).not.toContain(label);
         expect(text).not.toContain(w.environment);

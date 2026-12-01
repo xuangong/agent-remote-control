@@ -74,6 +74,8 @@ export function createSwappableRegistration(initial: AgentHostProviderRegistrati
       if (key === 'close') return async () => { await Promise.all(open().map(close)); };
       const current = newest().registration.directory as unknown as Loose & Record<PropertyKey, unknown>;
       if (typeof key === 'string' && (aboutOneSession as readonly string[]).includes(key)) {
+        // A method the provider lacks stays absent, as the Host tests for optional ones.
+        if (typeof current[key] !== 'function') return undefined;
         return (nativeSessionId: unknown, ...rest: unknown[]) => {
           const generation = runningOn(nativeSessionId), target = generation.registration.directory as unknown as Loose;
           const result = target[key]!(nativeSessionId, ...rest);

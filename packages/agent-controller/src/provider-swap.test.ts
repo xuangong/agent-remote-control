@@ -99,3 +99,11 @@ it('is the same registration object, with the same adapter and directory, throug
   expect(registration.adapter).toBe(adapter);
   expect(registration.directory).toBe(directory);
 });
+
+it('offers an optional session method only when the provider has it, so the Host can test for it', () => {
+  const { registration } = createSwappableRegistration(fake('old').registration);
+  const directory = registration.directory as unknown as Record<string, unknown>;
+  expect(typeof directory.requiresController).toBe('function');
+  expect(directory.checkDivergence).toBeUndefined();
+  expect(directory.divergedAt).toBeUndefined();
+});

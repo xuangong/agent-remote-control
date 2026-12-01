@@ -80,7 +80,8 @@ export interface RemoteHostUplinkClientOptions {
   /** Providers whose sessions take the task tools, so their assistants can be coordinators; sent with the tasks request, in the query too. */
   readonly coordinatorProviders?: readonly string[];
   readonly providers?: readonly { providerId: string; displayName: string; promptEditing?: true; sessionRename?: true; sessionReferences?: true; referenceNotes?: true; sessionCommands?: true; daemonControl?: true; sessionAccess?: { readOnly: true }; sessionGoals?: { native: true; origins: readonly ('user' | 'automatic')[] } }[];
-  readonly providerChanges?: { current(): NonNullable<RemoteHostUplinkClientOptions['providers']>; subscribe(listener: () => void): () => void };
+  /** `executables`: the Host also answers the website's choice of each coding agent's executable. */
+  readonly providerChanges?: { current(): NonNullable<RemoteHostUplinkClientOptions['providers']>; subscribe(listener: () => void): () => void; executables?: true };
   readonly remoteKey: string;
   /** Must durably persist the offered credential before resolving. */
   readonly onCredential?: (credential: string) => Promise<void>;
@@ -311,6 +312,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
         ...(options.environment ? { environment: options.environment } : {}),
         ...(options.controller ? { controller: options.controller } : {}),
         ...(options.providerChanges ? { providerManagement: true } : {}),
+        ...(options.providerChanges?.executables ? { providerExecutables: true } : {}),
         name: options.name, ...(options.providers === undefined ? { providerId: 'dsh' } : { providers: options.providerChanges?.current() ?? options.providers }),
       }));
     });

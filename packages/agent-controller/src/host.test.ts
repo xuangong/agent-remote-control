@@ -199,6 +199,19 @@ describe('Agent Host runtime', () => {
       expect((await request({ ...input, editTurnId: 'another' })).status).toBe(409); expect(codex.createCount()).toBe(1);
     } finally { await host.close(); }
   });
+  it('tells the Relay it answers executable choices, and refuses the choice to a session', async () => {
+    const broker = await uplinkBroker('host');
+    const providerDiscovery = { registrations: [], enabled: () => true, snapshot: () => ({ revision: 'r', providers: [] }), refresh: async () => undefined, subscribe: () => () => undefined, onRegistration: () => undefined,
+      control: async () => ({ status: 200, body: '{}' }), stop: async () => undefined };
+    const host = createAgentHost({ registrations: [fixture('codex')], installationId: 'installation', name: 'Host', uplink: { url: broker.url, remoteKey: 'private-key' }, providerDiscovery });
+    try {
+      await host.ready;
+      await expect.poll(() => broker.received.find(message => message.type === 'register')?.providerExecutables).toBe(true);
+      const choice = { command: 'providers', action: 'path', providerId: 'claude', path: '/tmp/claude' };
+      expect(await host.command('host', choice, { kind: 'session', ref: { providerId: 'codex', nativeSessionId: 's' } } as never)).toMatchObject({ error: { code: 'forbidden' } });
+      expect(await host.command('host', { ...choice, host: 'other' }, { kind: 'session', ref: { providerId: 'codex', nativeSessionId: 's' } } as never)).toMatchObject({ error: { code: 'forbidden' } });
+    } finally { await host.close(); await broker.close(); }
+  });
   it('answers host commands about itself, links its sessions on the website, and follows a replacement Host', async () => {
     const first = await uplinkBroker('first'), second = await uplinkBroker('second');
     const registration = fixture('codex');

@@ -147,7 +147,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           return { status: 202, body: JSON.stringify(await updater.request(body.version, body.operationId)) };
         } catch (error) { return { status: 409, body: JSON.stringify({ error: error instanceof Error ? error.message : 'Controller update failed.',
           ...(request.method === 'GET' && options.onRelayDiagnostics ? { diagnosticDelivery: 4 } : {}) }) }; }
-      })() : request.path === '/remote/provider-settings' && options.providerDiscovery ? options.providerDiscovery.control(request) : request.path === '/remote/codex-daemon' && codexDaemon ? codexDaemon.control(request) : request.path.startsWith('/remote/vscode-tunnel') && vscodeTunnel ? vscodeTunnel.control(request)
+      })() : (request.path === '/remote/provider-settings' || request.path.split('?')[0] === '/remote/provider-executable') && options.providerDiscovery ? options.providerDiscovery.control(request) : request.path === '/remote/codex-daemon' && codexDaemon ? codexDaemon.control(request) : request.path.startsWith('/remote/vscode-tunnel') && vscodeTunnel ? vscodeTunnel.control(request)
         : request.path.startsWith('/remote/previews') && previews ? previews.control(request) : runtime.control(request);
   const connect = (config: AgentHostOptions['uplink']): Connection => {
     uplinkUrl = config.url;
@@ -169,7 +169,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         receive: (message: JournalRelayMessage) => { fence.whenCurrent(current, () => runtime.journals.receive(message)); },
         shown: (sessionKeys: readonly string[]) => { fence.whenCurrent(current, () => runtime.sessionsShown(sessionKeys)); } } } : {}),
       sessionStates: runtime.sessionStates,
-      providers: describeProviders(), ...(options.providerDiscovery ? { providerChanges: { current: describeProviders, subscribe: options.providerDiscovery.subscribe } } : {}), url: config.url, remoteKey: config.remoteKey,
+      providers: describeProviders(), ...(options.providerDiscovery ? { providerChanges: { current: describeProviders, subscribe: options.providerDiscovery.subscribe, executables: true as const } } : {}), url: config.url, remoteKey: config.remoteKey,
       onCredential: config.onCredential ? credential => fence.persistCredential(current, config.onCredential!, credential) : undefined,
       resolveSession: runtime.resolveSession, acquireSession: runtime.acquireSession, control: hostControl,
       operationExecutor: scope => runtime.executeOperation(scope),
@@ -192,6 +192,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       if (scope !== 'host') return { error: { code: 'invalid_request', message: `Unknown command group: ${scope}.` } };
       if (!request || typeof request !== 'object' || Array.isArray(request)) return { error: { code: 'invalid_request', message: 'The host command is invalid.' } };
       const command = request as Record<string, unknown>, hostId = await registeredHostId();
+      // Choosing the program a coding agent runs is the owner's decision; a session's shell must not make it, here or on another Host.
+      if (caller.kind === 'session' && command.command === 'providers' && command.action === 'path') return { error: { code: 'forbidden', message: 'Only the owner can choose the executable of a coding agent, not a session.' } };
       const named = typeof command.host === 'string' && !['self', 'local', hostId].includes(command.host) ? command.host : undefined;
       // Only the Relay keeps the account's Hosts; another Host is reached through it.
       if (named || command.command === 'list') {

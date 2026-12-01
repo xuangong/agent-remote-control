@@ -1,5 +1,5 @@
 // What the Workbench knows of a Host and how it pairs one: the types every feature reads, served by the Relay's Host routes.
-import type { HostProviderChange, HostProviderSettings, CodexDaemonRestart, CodexDaemonStatus, ControllerIdentity, ControllerReleaseDiscovery, ControllerUpdateStatus, HostEnvironment, HostStatus, PairingPurpose } from '@orchardworks/agent-remote-protocol';
+import type { HostProviderCandidates, HostProviderChange, HostProviderExecutableChange, HostProviderSettings, CodexDaemonRestart, CodexDaemonStatus, ControllerIdentity, ControllerReleaseDiscovery, ControllerUpdateStatus, HostEnvironment, HostStatus, PairingPurpose } from '@orchardworks/agent-remote-protocol';
 
 /** coordinator: the Host runs tasks and gives this provider's sessions the task tools, so its assistants can be coordinators. */
 export interface HostProvider { providerId: string; displayName: string; coordinator?: true; daemonControl?: true; sessionRename?: true; sessionReferences?: true; referenceNotes?: true; sessionCommands?: true }
@@ -7,6 +7,8 @@ export interface RemoteHost {
   id: string; name: string; online: boolean; managed?: boolean; providers?: HostProvider[]; providerId?: string;
   controller?: ControllerIdentity;
   providerManagement?: true;
+  /** The Controller lists and validates the executable of a coding agent and saves the owner's choice. */
+  providerExecutables?: true;
   teamManagement?: true;
   /** The Controller answers Host status reads: open sessions, CPU, memory and disks. */
   hostStatus?: true;
@@ -27,6 +29,8 @@ export interface HostStopResult { agentId: string; status: 'cancelled' | 'unsupp
 export interface HostPairingService {
   readonly serverUrl?: string;
   providerSettings?(hostId: string, input?: HostProviderChange): Promise<HostProviderSettings>;
+  providerCandidates?(hostId: string, providerId: string): Promise<HostProviderCandidates>;
+  providerExecutable?(hostId: string, input: HostProviderExecutableChange): Promise<HostProviderSettings>;
   codexDaemon?(hostId: string, input?: CodexDaemonRestart): Promise<CodexDaemonStatus>;
   controllerRelease?(options?: { refresh?: boolean }): Promise<ControllerReleaseDiscovery>;
   controllerUpdate?(hostId: string, input?: { version: string; operationId: string }): Promise<ControllerUpdateStatus>;

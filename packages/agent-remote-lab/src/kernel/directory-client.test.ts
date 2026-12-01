@@ -51,6 +51,27 @@ it('sends owner stop and rotation requests without credentials and retains fresh
 });
 
 
+it('lists the executables of a coding agent and chooses one, and keeps the Host\'s refusal as a reason the page can translate', async () => {
+  const requests: Array<{ method?: string; path?: string; body: string }> = [];
+  const settings = { revision: 'two', providers: [{ providerId: 'claude', displayName: 'Claude Code', state: 'enabled' }] };
+  stubMemoryFetch(({ method, path, body }) => {
+    requests.push({ method, path, body });
+    if (method === 'GET') return { json: { providerId: 'claude', candidates: [{ path: 'C:\\Tools\\claude.exe', source: 'path', version: '2.1.250', current: true }] } };
+    if (JSON.parse(body).path === 'C:\\Old\\claude.exe') return { status: 422, json: { error: 'too old', code: 'version_too_old', data: { found: '2.1.1', minimum: '2.1.247' } } };
+    return { json: settings };
+  });
+  const client = new RemoteHostClient('https://relay.example/u/tenant/');
+  expect(await client.providerCandidates('host/one', 'claude')).toEqual({ providerId: 'claude', candidates: [{ path: 'C:\\Tools\\claude.exe', source: 'path', version: '2.1.250', current: true }] });
+  expect(await client.providerExecutable('host/one', { providerId: 'claude', path: null, revision: 'one' })).toEqual(settings);
+  const refused = await client.providerExecutable('host/one', { providerId: 'claude', path: 'C:\\Old\\claude.exe', revision: 'one' }).catch(error => error);
+  expect(refused).toMatchObject({ code: 'version_too_old', status: 422, messageKey: 'hosts.providers.reason.versionTooOld', messageParams: { found: '2.1.1', minimum: '2.1.247' } });
+  expect(requests.map(request => [request.method, request.path])).toEqual([
+    ['GET', '/u/tenant/v1/remote/hosts/host%2Fone/provider-executable?providerId=claude'],
+    ['POST', '/u/tenant/v1/remote/hosts/host%2Fone/provider-executable'],
+    ['POST', '/u/tenant/v1/remote/hosts/host%2Fone/provider-executable'],
+  ]);
+});
+
 it('retains the server request ID, status and error code when opening a session', async () => {
   const client = new SessionDirectoryClient('http://localhost/', async () => Response.json({
     code: 'native_history_timeout', error: 'History deadline', requestId: 'request-123',

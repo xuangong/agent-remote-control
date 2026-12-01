@@ -1391,6 +1391,15 @@ html[data-input-modality="pointer"] :focus { outline: none !important; }
 .lab-host-provider-row > input { flex: 0 0 auto; width: auto; margin-top: .25rem; }
 .lab-host-provider-row > span { display: grid; gap: .2rem; min-width: 0; overflow-wrap: anywhere; }
 .lab-host-provider-row small { font-weight: normal; opacity: .75; }
+.lab-host-provider-item { display: grid; gap: .4rem; min-width: 0; justify-items: start; }
+.lab-host-provider-executable { display: grid; gap: .15rem; min-width: 0; padding-inline-start: 1.6rem; overflow-wrap: anywhere; font-size: .9em; }
+.lab-host-provider-executable small { opacity: .75; }
+.lab-host-provider-picker { display: grid; gap: .6rem; width: 100%; min-width: 0; padding-inline-start: 1.6rem; box-sizing: border-box; }
+.lab-host-provider-candidate { display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem; min-width: 0; }
+.lab-host-provider-candidate > span { display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.lab-host-provider-candidate small { opacity: .75; }
+.lab-host-provider-candidate > button { flex: 0 0 auto; }
+.lab-host-provider-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 
 .lab-timeline-controls { display: contents; }
 .lab-timeline-tools { position: absolute; z-index: 7; top: 8px; right: 12px; display: flex; align-items: stretch; max-width: calc(100% - 12px); pointer-events: none; }

@@ -1,6 +1,7 @@
 import { isSessionListingStatus, type SessionListingStatus } from '@orchardworks/agent-remote-protocol';
 import { keyedError, withMessageKey, type MessageKey } from '@orchardworks/agent-client';
-import { isHostProviderSettings, type HostProviderChange, type HostProviderSettings } from '@orchardworks/agent-remote-protocol';
+import { isHostProviderCandidates, isHostProviderRejection, isHostProviderSettings, type HostProviderCandidates, type HostProviderChange, type HostProviderExecutableChange, type HostProviderSettings } from '@orchardworks/agent-remote-protocol';
+import { providerReasonWords } from './provider-reasons.js';
 import { isHostStatus, type HostStatus } from '@orchardworks/agent-remote-protocol';
 import { isSuccessionDescription, isSuccessionActionResult, type SuccessionDescription, type SuccessionActionResult, type NativePrefixSelection } from '@orchardworks/agent-remote-protocol';
 export type { SuccessionDescription, SuccessionActionResult } from '@orchardworks/agent-remote-protocol';
@@ -117,8 +118,10 @@ export class RemoteHostClient implements HostPairingService {
     const response = await workspaceFetch(new URL(`v1/remote/${path}`, this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`), { method, ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
       ...(method === 'POST' || method === 'PUT' ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(requestBody ?? {}) } : {}) });
     const body = await response.json();
+    const refusal = !response.ok && isHostProviderRejection(body) ? providerReasonWords(body.code, body.data) : undefined;
     if (!response.ok) throw body.code === 'reauthentication_required'
       ? withMessageKey(new DirectoryError('A recent sign-in is required.', body.code, response.status, typeof body.requestId === 'string' ? body.requestId : undefined), 'hosts.error.recentSignIn')
+      : refusal ? withMessageKey(new DirectoryError(body.error, body.code, response.status), refusal.key, refusal.params)
       : failedResponse(body.error, 'Remote Host service is unavailable.', 'hosts.error.hostService', body.code, response.status, typeof body.requestId === 'string' ? body.requestId : undefined);
     return body as T;
   }
@@ -128,6 +131,18 @@ export class RemoteHostClient implements HostPairingService {
   controllerRelease(options: { refresh?: boolean } = {}): Promise<ControllerReleaseDiscovery> { return this.request(`controller-release${options.refresh ? '?refresh=1' : ''}`, 'GET', undefined, 35000); }
   async providerSettings(hostId: string, input?: HostProviderChange): Promise<HostProviderSettings> {
     const value = await this.request(`hosts/${encodeURIComponent(hostId)}/provider-settings`, input ? 'POST' : 'GET', input, 50000);
+    if (!isHostProviderSettings(value)) throw keyedError('hosts.error.providerResult');
+    return value;
+  }
+  /** The programs this Host can find for one coding agent, each with its version or why it cannot be used. */
+  async providerCandidates(hostId: string, providerId: string): Promise<HostProviderCandidates> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/provider-executable?providerId=${encodeURIComponent(providerId)}`, 'GET', undefined, 50000);
+    if (!isHostProviderCandidates(value)) throw keyedError('hosts.error.providerResult');
+    return value;
+  }
+  /** Chooses the program a coding agent runs, or `null` for automatic; a refusal is thrown with the reason the page can translate. */
+  async providerExecutable(hostId: string, input: HostProviderExecutableChange): Promise<HostProviderSettings> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/provider-executable`, 'POST', input, 50000);
     if (!isHostProviderSettings(value)) throw keyedError('hosts.error.providerResult');
     return value;
   }

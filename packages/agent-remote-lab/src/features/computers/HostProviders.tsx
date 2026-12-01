@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import type { HostProviderState } from '@orchardworks/agent-remote-protocol';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { Badge, Disclosure, Toggle, type BadgeTone } from '@orchardworks/agent-client-web/primitives';
 import type { RemoteHost, HostPairingService } from '../../kernel/remote-host.js';
 import { Button } from '../../ui/Button.js';
 import { SettingsActions, SettingsBody, SettingsNote, SettingsRow, SettingsSection } from '../../ui/SettingsRow.js';
+import { formatReportTime } from './host-figures.js';
 import { ProviderExecutableLine, ProviderExecutablePicker, providerReason } from './HostProviderExecutable.js';
 import { useHostProviders, type HostProvidersView } from './use-host-providers.js';
 
@@ -21,6 +22,7 @@ export function HostProviders({ host, service, visible }: { host: RemoteHost; se
 
 function ProviderSettings({ host, service, visible }: { host: RemoteHost; service: HostPairingService; visible: boolean }) {
   const t = useTranslate();
+  const locale = useContext(LocaleContext);
   const view = useHostProviders(host, service, visible);
   const [choosing, setChoosing] = useState<string>();
   const chosen = view.settings?.providers.find(provider => provider.providerId === choosing);
@@ -28,6 +30,7 @@ function ProviderSettings({ host, service, visible }: { host: RemoteHost; servic
   return <>
     <SettingsSection title={t('hosts.providers.summary')}>
       <SettingsNote>{t('hosts.providers.note')}</SettingsNote>
+      {!host.online && view.at !== undefined ? <small className="lab-host-recorded" data-inset="card">{t('settings.computer.recorded', { time: formatReportTime(view.at, locale) })}</small> : null}
       {view.settings?.providers.map(provider => <ProviderRow key={provider.providerId} provider={provider} view={view} canChoose={canChoose} onChoose={() => setChoosing(provider.providerId)} />)}
       {view.error ? <SettingsNote tone="danger">{view.error}</SettingsNote> : null}
       <SettingsActions><Button disabled={view.busy || !host.online} onClick={() => void view.request({ refresh: true })}>{view.busy ? t('hosts.providers.checking') : t('hosts.providers.detect')}</Button></SettingsActions>

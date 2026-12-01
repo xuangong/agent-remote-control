@@ -3,7 +3,7 @@
  * items of each computer. Every setting has exactly one home: an item belongs to one group, and an assistant's own name, avatar
  * and process mode stay in its details. Pure: the page passes what it knows in.
  */
-import type { SettingsGroupId } from '../../kernel/destinations.js';
+import type { ComputerTab, SettingsGroupId } from '../../kernel/destinations.js';
 
 export type SettingsItemId =
   | 'theme' | 'language' | 'motion' | 'defaultView' | 'mobileDisplay'
@@ -12,8 +12,8 @@ export type SettingsItemId =
   | 'cache'
   | 'layoutDiagnostics' | 'trace' | 'inspector'
   | 'account' | 'security' | 'signOut' | 'versions';
-/** What a computer's page holds: its agents, its previews and VS Code tunnel, and for its owner its updates, smart reading and its keys. */
-export type ComputerItemId = 'agents' | 'previews' | 'vscodeTunnel' | 'controllerUpdates' | 'smartReading' | 'hostSecurity';
+/** What a computer's page holds, by tab: how it is doing, its coding agents, its connections, and for its owner its Controller. */
+export type ComputerItemId = 'status' | 'environment' | 'agents' | 'smartReading' | 'vscodeTunnel' | 'previews' | 'hostSecurity' | 'controllerUpdates' | 'codexDaemon' | 'revoke';
 
 export interface SettingsFacts {
   /** Signed in through the gateway, as an account that can sign out. */
@@ -37,7 +37,15 @@ export function settingsGroups(facts: SettingsFacts): readonly SettingsGroup[] {
   ];
 }
 
-/** A computer's items: everyone sees its agents, previews and tunnel; only its owner changes its Controller, smart reading and keys. */
-export function computerItems({ owned }: ComputerFacts): readonly ComputerItemId[] {
-  return ['agents', 'previews', 'vscodeTunnel', ...(owned ? ['controllerUpdates', 'smartReading', 'hostSecurity'] as const : [])];
+/**
+ * A computer's tabs and what each holds. Everyone sees Overview, its coding agents and its connections; only its owner changes its
+ * smart reading, its credential and what it can stop, and has Maintenance (Controller updates, the Codex daemon, disconnecting).
+ */
+export function computerTabs({ owned }: ComputerFacts): readonly { readonly tab: ComputerTab; readonly items: readonly ComputerItemId[] }[] {
+  return [
+    { tab: 'overview', items: ['status', 'environment'] },
+    { tab: 'agents', items: ['agents', ...(owned ? ['smartReading' as const] : [])] },
+    { tab: 'connections', items: ['vscodeTunnel', 'previews', ...(owned ? ['hostSecurity' as const] : [])] },
+    ...(owned ? [{ tab: 'maintenance' as const, items: ['controllerUpdates', 'codexDaemon', 'revoke'] as const }] : []),
+  ];
 }

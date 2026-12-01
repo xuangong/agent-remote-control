@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SETTINGS_GROUP_IDS } from '../../kernel/destinations.js';
-import { computerItems, settingsGroups, type SettingsFacts, type SettingsItemId } from './settings-groups.js';
+import { computerTabs, settingsGroups, type SettingsFacts, type SettingsItemId } from './settings-groups.js';
 
 const everyFacts: SettingsFacts[] = [false, true].flatMap(account => [false, true].map(notificationsAvailable => ({ account, notificationsAvailable })));
 
@@ -30,8 +30,19 @@ describe('the Settings groups', () => {
     for (const [item, groups] of homes) expect([...groups], item).toHaveLength(1);
   });
 
-  it('shows a computer\'s owner its updates, smart reading and keys, and anyone its agents, previews and tunnel', () => {
-    expect(computerItems({ owned: true })).toEqual(['agents', 'previews', 'vscodeTunnel', 'controllerUpdates', 'smartReading', 'hostSecurity']);
-    expect(computerItems({ owned: false })).toEqual(['agents', 'previews', 'vscodeTunnel']);
+  it('gives a computer four tabs, each setting exactly one home on them, and shows its owner what only an owner changes', () => {
+    expect(computerTabs({ owned: true })).toEqual([
+      { tab: 'overview', items: ['status', 'environment'] },
+      { tab: 'agents', items: ['agents', 'smartReading'] },
+      { tab: 'connections', items: ['vscodeTunnel', 'previews', 'hostSecurity'] },
+      { tab: 'maintenance', items: ['controllerUpdates', 'codexDaemon', 'revoke'] },
+    ]);
+    expect(computerTabs({ owned: false })).toEqual([
+      { tab: 'overview', items: ['status', 'environment'] },
+      { tab: 'agents', items: ['agents'] },
+      { tab: 'connections', items: ['vscodeTunnel', 'previews'] },
+    ]);
+    const items = computerTabs({ owned: true }).flatMap(entry => entry.items);
+    expect(new Set(items).size).toBe(items.length);
   });
 });

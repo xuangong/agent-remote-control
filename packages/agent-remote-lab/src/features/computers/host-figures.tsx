@@ -62,3 +62,6 @@ export function Processes({ processes }: { processes: NonNullable<HostStatus['pr
     </li>)}</ul>
   </div>;
 }
+
+/** A moment as this reader's language writes it, for when a figure was sampled or recorded. */
+export const formatReportTime = (at: number, locale: string) => new Date(at).toLocaleString(locale);

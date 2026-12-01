@@ -10,6 +10,7 @@ import type { ProcessModeChoice } from '../useProcessMode.js';
 import type { AssistantUninstalled, AssistantWhere } from './details-host.js';
 import { Button } from '../../ui/Button.js';
 import { HostUninstallationsContext } from '../../kernel/host-uninstallations.js';
+import { useScrolled } from '../../kernel/useScrolled.js';
 import { AssistantCard, type CardAction } from './AssistantCard.js';
 import { DetailsBody, DetailsSection } from './details-kit.js';
 import { StaffList } from './StaffList.js';
@@ -76,21 +77,6 @@ export interface AssistantRef {
 }
 
 export type DetailsTab = 'now' | 'routines' | 'setup';
-
-/** Whether the column the details scroll in has moved off its top: the sticky header then shows its hairline. */
-function useScrolled(node: { current: HTMLElement | null }): boolean {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    let scroller: HTMLElement | null = node.current?.parentElement ?? null;
-    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
-    if (!scroller) return;
-    const target = scroller, read = () => setScrolled(target.scrollTop > 0);
-    read();
-    target.addEventListener('scroll', read, { passive: true });
-    return () => target.removeEventListener('scroll', read);
-  }, [node]);
-  return scrolled;
-}
 
 /**
  * The details of an assistant, one component for both modes: a sticky header (its card: avatar, name, role and its actions) over three

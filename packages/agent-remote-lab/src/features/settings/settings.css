@@ -54,12 +54,5 @@
 .lab-host-dot-lead[data-host-state="partial"] { background: var(--orchard-brand); }
 .lab-host-dot-lead[data-host-state="offline"] { background: var(--orchard-danger-text); }
 .lab-host-dot-lead[data-host-state="uninstalled"] { background: var(--orchard-warning); }
-.lab-host-page-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orchard-space-m) var(--orchard-space-l); }
-/* A computer's name can be one unbroken word: it wraps inside the page instead of widening it. */
-.lab-host-page-title { min-width: 0; }
-.lab-host-page-head h2 { margin: 0; color: var(--orchard-text-strong); font: var(--orchard-type-headline-weight) var(--orchard-type-headline-size) / 1.3 var(--orchard-font-text); overflow-wrap: anywhere; }
-.lab-host-page-head p { display: flex; flex-wrap: wrap; align-items: center; margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); overflow-wrap: anywhere; }
-.lab-host-back.lab-host-back { flex: none; gap: var(--orchard-space-2xs); }
-
-/* A computer's page on a phone has its own back control (Computers); the group's back control would be a second one beside it. */
-.lab-settings-body:has(.lab-host-page) > .lab-settings-head:has(> button) { display: none; }
+/* A computer's page has its own header with its own back control (Computers): the group's heading and back control would be a second one above it. */
+.lab-settings-body:has(.lab-host-page) > .lab-settings-head { display: none; }

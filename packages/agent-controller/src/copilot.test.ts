@@ -42,14 +42,16 @@ describe('Copilot registration executable preflight', () => {
     try { expect(registration.adapter.descriptor.providerId).toBe('copilot'); }
     finally { await registration.directory.close(); }
   });
-  it.each(['GitHub Copilot CLI 1.0.39.', 'GitHub Copilot CLI 1.0.82.', 'GitHub Copilot CLI 1.0.83.1', 'Other CLI 9.0.0.'])(
-    'rejects unsupported or malformed version output: %s', async (output) => {
-      await expect(createCopilotHostRegistration({ executable: await entry(`console.log(${JSON.stringify(output)});`) })).rejects.toThrow(/1\.0\.83 or newer/);
-    });
+  it.each(['GitHub Copilot CLI 1.0.39.', 'GitHub Copilot CLI 1.0.82.'])('rejects an older version as too old: %s', async (output) => {
+    await expect(createCopilotHostRegistration({ executable: await entry(`console.log(${JSON.stringify(output)});`) })).rejects.toMatchObject({ code: 'version_too_old', data: { minimum: '1.0.83' } });
+  });
+  it.each(['GitHub Copilot CLI 1.0.83.1', 'Other CLI 9.0.0.'])('rejects malformed version output as a failed version check: %s', async (output) => {
+    await expect(createCopilotHostRegistration({ executable: await entry(`console.log(${JSON.stringify(output)});`) })).rejects.toMatchObject({ code: 'version_check_failed' });
+  });
   it('rejects unavailable and invalid CLI executables before registration', async () => {
     await expect(createCopilotHostRegistration({ executable: '/nonexistent/copilot' })).rejects.toThrow();
     await expect(createCopilotHostRegistration({ executable: await entry("console.log('wrong program')") })).rejects.toThrow(/version/);
-    await expect(createCopilotHostRegistration({ executable: await entry("console.log('GitHub Copilot CLI 1.0.39')") })).rejects.toThrow(/1\.0\.83 or newer/);
+    await expect(createCopilotHostRegistration({ executable: await entry("console.log('GitHub Copilot CLI 1.0.39')") })).rejects.toMatchObject({ code: 'version_too_old' });
     await expect(createCopilotHostRegistration({ executable: await entry("console.log('v22.0.0')") })).rejects.toThrow(/GitHub Copilot CLI/);
   });
 });

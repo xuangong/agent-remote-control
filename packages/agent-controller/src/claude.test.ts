@@ -16,8 +16,11 @@ async function executable(version: string, expectedHome?: string) {
 }
 
 describe('Claude Host registration', () => {
-  it.each(['2.1.246 (Claude Code)', '2.0.999 (Claude Code)', '1.99.999 (Claude Code)', 'unrecognized'])('rejects unsupported native version %s', async (version) => {
-    await expect(createClaudeHostRegistration({ executable: await executable(version) })).rejects.toThrow(/2\.1\.247 or newer/);
+  it.each(['2.1.246 (Claude Code)', '2.0.999 (Claude Code)', '1.99.999 (Claude Code)'])('rejects unsupported native version %s as too old, with the version found and the minimum', async (version) => {
+    await expect(createClaudeHostRegistration({ executable: await executable(version) })).rejects.toMatchObject({ code: 'version_too_old', data: { found: version.split(' ')[0], minimum: '2.1.247' } });
+  });
+  it('rejects output that names no Claude Code version as a failed version check', async () => {
+    await expect(createClaudeHostRegistration({ executable: await executable('unrecognized') })).rejects.toMatchObject({ code: 'version_check_failed' });
   });
 
   it('reports an unavailable explicitly selected executable', async () => {

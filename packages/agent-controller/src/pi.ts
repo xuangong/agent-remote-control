@@ -2,15 +2,17 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {homedir} from 'node:os';
 import {mkdir, realpath} from 'node:fs/promises';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {checkNativeVersion, searchedDirectories, type NativeVersionSpec} from './native-probe.js';
+import {providerFailure} from './provider-failure.js';
 import {sanitizeNativeEnvironment} from './execution-policy.js';
-import {PiAgentProvider, piInvocation, piVersionIssue, resolvePiExecutable, parsePiVersion} from './providers.js';
+import {MIN_PI_VERSION, PiAgentProvider, resolvePiExecutable, parsePiVersion} from './providers.js';
 import {createPiSessionDirectory} from './pi-directory.js';
 import type {AgentHostProviderRegistration, AgentHostWorkspace} from './host.js';
 import {SessionReferenceStore} from './session-reference.js';
 import {SessionPermissionModeStore} from './permission-mode-store.js';
 import {atomicWriteFile} from '@orchardworks/agent-platform';
+
+export const piVersionSpec: NativeVersionSpec = { name: 'pi', minimum: MIN_PI_VERSION, minimumTimeoutMs: 30_000, parse: (stdout, stderr) => parsePiVersion(`${stdout}\n${stderr}`) };
 
 const isPermissionMode = (mode: unknown): mode is 'ask' | 'allow' => mode === 'ask' || mode === 'allow';
 
@@ -34,12 +36,13 @@ export function piEnvironment(source: NodeJS.ProcessEnv, piHome?: string): NodeJ
 
 export async function createPiHostRegistration(options: PiHostRegistrationOptions = {}): Promise<AgentHostProviderRegistration> {
   const env = piEnvironment(options.env ?? {}, options.piHome);
-  const executable = resolvePiExecutable(options.executable, { ...process.env, ...env });
-  const invocation = piInvocation(executable, ['--version']);
-  const { stdout, stderr } = await promisify(execFile)(invocation.command, invocation.args, { timeout: 30000, env: { ...process.env, ...env } });
-  const output = `${stdout}\n${stderr}`;
-  const issue = piVersionIssue(output);
-  if (issue) throw new Error(issue.message);
+  const probeEnvironment = { ...process.env, ...env };
+  let executable: string;
+  try { executable = resolvePiExecutable(options.executable, probeEnvironment); } catch {
+    const explicit = options.executable && /[/\\]/.test(options.executable);
+    throw explicit ? providerFailure.notFound('pi', { path: options.executable! }) : providerFailure.notFound('pi', { searched: searchedDirectories(probeEnvironment) });
+  }
+  const version = await checkNativeVersion(executable, probeEnvironment, piVersionSpec);
   const profile = env.PI_CODING_AGENT_DIR ?? join(env.HOME ?? env.USERPROFILE ?? homedir(), '.pi', 'agent');
   await mkdir(profile, { recursive: true });
   const scope = createHash('sha256').update(await realpath(profile)).digest('hex');
@@ -49,6 +52,6 @@ export async function createPiHostRegistration(options: PiHostRegistrationOption
   const providerOptions = { executable, env, requestTimeoutMs: options.requestTimeoutMs, onDiagnostic: options.onDiagnostic, permissionModes };
   const provider = new PiAgentProvider(providerOptions);
   try {
-    return { nativePermissionControl: true, nativeVersion: parsePiVersion(output), adapter: provider, directory: createPiSessionDirectory(provider, options.workspaces ?? [], references) };
+    return { nativePermissionControl: true, nativeVersion: version, nativeExecutable: executable, adapter: provider, directory: createPiSessionDirectory(provider, options.workspaces ?? [], references) };
   } catch (error) { await provider.dispose(); throw error; }
 }

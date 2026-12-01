@@ -33,7 +33,7 @@ it.runIf(process.platform === 'win32')('resolves npm shims using case-insensitiv
   const result = await promisify(execFile)(...nativeInvocation(executable, args), { timeout: 5000 });
   expect(JSON.parse(result.stdout)).toEqual(args);
   await writeFile(join(bin, 'custom.cmd'), '@echo off');
-  expect(() => resolveNativeExecutable(join(bin, 'custom.cmd'), 'missing/cli.js', {})).toThrow(/JavaScript entry/);
+  expect(() => resolveNativeExecutable(join(bin, 'custom.cmd'), 'missing/cli.js', {})).toThrow(/npm package/);
   expect(() => resolveNativeExecutable('missing', 'missing/cli.js', { Path: bin })).toThrow(/not found/);
 });
 

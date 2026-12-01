@@ -86,6 +86,8 @@ export interface AgentHostProviderRegistration {
   nativePermissionControl?: boolean;
   /** Version reported by the native CLI this registration runs. */
   nativeVersion?: string;
+  /** The program this provider runs, as the Controller resolved it; shown on the computer's page. */
+  nativeExecutable?: string;
 }
 export interface AgentHostRuntimeOptions {
   /** Trusted process configuration; never read from a create request. */

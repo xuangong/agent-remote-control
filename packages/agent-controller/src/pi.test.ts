@@ -32,6 +32,6 @@ describe('pi registration executable preflight', () => {
     await expect(createPiHostRegistration({ executable: await entry(`console.log(${JSON.stringify(output)});`), piHome: directory, referenceDirectory: join(directory, 'refs'), permissionModeDirectory: join(directory, 'modes') })).rejects.toThrow(/pi/);
   });
   it('rejects a missing executable', async () => {
-    await expect(createPiHostRegistration({ executable: '/nonexistent/pi' })).rejects.toThrow(/not an executable file/);
+    await expect(createPiHostRegistration({ executable: '/nonexistent/pi' })).rejects.toMatchObject({ code: 'not_found' });
   });
 });

@@ -10,9 +10,9 @@ export { CodexAppServerProvider, findControllerCodexSkills, readWindowsCodexDaem
 export type { CodexAppServerProviderOptions, CodexSessionSummary } from '@orchardworks/agent-provider-codex';
 export { CopilotAgentProvider, resolveCopilotExecutable } from '@orchardworks/agent-provider-copilot';
 export type { CopilotAgentProviderOptions } from '@orchardworks/agent-provider-copilot';
-export { PiAgentProvider, parsePiVersion, piInvocation, piVersionIssue, resolvePiExecutable } from '@orchardworks/agent-provider-pi';
+export { MIN_PI_VERSION, PiAgentProvider, parsePiVersion, piInvocation, piVersionIssue, resolvePiExecutable } from '@orchardworks/agent-provider-pi';
 export type { PiAgentProviderOptions } from '@orchardworks/agent-provider-pi';
-export { openCodeVersionIssue, parseOpenCodeCliVersion } from '@orchardworks/agent-provider-opencode';
+export { MIN_OPENCODE_VERSION, openCodeVersionIssue, parseOpenCodeCliVersion } from '@orchardworks/agent-provider-opencode';
 export type { OpenCodeAgentProvider, OpenCodeAgentProviderOptions, OpenCodeSessionSummary } from '@orchardworks/agent-provider-opencode';
 
 /** The Claude provider package, loaded when a Claude registration is made. */

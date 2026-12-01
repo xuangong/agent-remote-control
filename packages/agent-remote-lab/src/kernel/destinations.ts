@@ -9,7 +9,11 @@ import type { WorkbenchMode } from './workbench-mode.js';
 export type Destination = 'chats' | 'assistants' | 'windows' | 'settings';
 export type SettingsGroupId = 'general' | 'assistants' | 'computers' | 'privacy' | 'advanced' | 'account';
 export const SETTINGS_GROUP_IDS: readonly SettingsGroupId[] = ['general', 'assistants', 'computers', 'privacy', 'advanced', 'account'];
-export interface DestinationPlace { readonly destination: Destination; readonly group?: SettingsGroupId }
+/** The tabs of a computer's page, in the order they show. */
+export const COMPUTER_TABS = ['overview', 'agents', 'connections', 'maintenance'] as const;
+export type ComputerTab = typeof COMPUTER_TABS[number];
+/** `computer` and `computerTab` open a computer's page (in Settings > Computers) at a tab; without `computerTab` the page opens on Overview. */
+export interface DestinationPlace { readonly destination: Destination; readonly group?: SettingsGroupId; readonly computer?: string; readonly computerTab?: ComputerTab }
 
 const isGroup = (value: string | null): value is SettingsGroupId => SETTINGS_GROUP_IDS.includes(value as SettingsGroupId);
 
@@ -26,10 +30,16 @@ export function modeOf(destination: Destination, current: WorkbenchMode): Workbe
   return destination === 'chats' ? 'bot' : destination === 'windows' ? 'window' : current;
 }
 
-/** The address of a destination over the current one: only `page` and `group` change, every other parameter stays as it was. */
+/**
+ * The address of a destination over the current one: only `page`, `group` and the computer's page change, every other parameter stays as it
+ * was. The computer open in Settings > Computers stays while that group is shown and is dropped anywhere else.
+ */
 export function destinationUrl(url: URL, target: DestinationPlace): URL {
   const next = new URL(url);
   next.searchParams.delete('page'); next.searchParams.delete('group');
+  const computers = target.destination === 'settings' && target.group === 'computers';
+  if (!computers) { next.searchParams.delete('computer'); next.searchParams.delete('computerTab'); }
+  else if (target.computer) { next.searchParams.set('computer', target.computer); if (target.computerTab && target.computerTab !== 'overview') next.searchParams.set('computerTab', target.computerTab); else next.searchParams.delete('computerTab'); }
   if (target.destination === 'settings') {
     next.searchParams.set('page', 'settings');
     if (target.group) next.searchParams.set('group', target.group);

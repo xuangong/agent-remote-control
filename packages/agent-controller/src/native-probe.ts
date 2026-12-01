@@ -39,8 +39,8 @@ export interface NativeVersionSpec {
 }
 
 /** Runs `<executable> --version` and returns the version, or says in a `ProviderUnavailableError` why this executable cannot be used. */
-export async function checkNativeVersion(executable: string, env: NodeJS.ProcessEnv, spec: NativeVersionSpec, ports: NativeProbePorts = nativeProbePorts): Promise<string> {
-  const timeout = Math.max(spec.minimumTimeoutMs ?? 0, versionTimeoutMs(ports.platform));
+export async function checkNativeVersion(executable: string, env: NodeJS.ProcessEnv, spec: NativeVersionSpec, ports: NativeProbePorts = nativeProbePorts, timeoutMs?: number): Promise<string> {
+  const timeout = timeoutMs ?? Math.max(spec.minimumTimeoutMs ?? 0, versionTimeoutMs(ports.platform));
   let output: { stdout: string; stderr: string };
   try {
     const [file, args] = nativeInvocation(executable, ['--version']);

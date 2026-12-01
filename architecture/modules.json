@@ -513,6 +513,9 @@
         "packages/agent-controller/src/stdio*.ts",
         "packages/agent-controller/src/registrations.ts",
         "packages/agent-controller/src/provider-discovery.ts",
+        "packages/agent-controller/src/provider-executables.ts",
+        "packages/agent-controller/src/provider-natives.ts",
+        "packages/agent-controller/src/native-probe.ts",
         "packages/agent-controller/src/gateway*.ts"
       ],
       "seams": [

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { stat, statfs } from 'node:fs/promises';
-import { cpus, freemem, homedir, totalmem, type CpuInfo } from 'node:os';
+import { cpus, freemem, homedir, totalmem, uptime, type CpuInfo } from 'node:os';
 import { promisify } from 'node:util';
 import { HOST_STATUS_DISK_LIMIT, type HostDiskKind, type HostStatus, type SessionActivityState } from '@orchardworks/agent-remote-protocol';
 
@@ -55,6 +55,10 @@ export interface HostStatusSources {
   readFile?(path: string): Promise<string>;
   stat?(path: string): Promise<{ dev: number | bigint }>;
   statfs?(path: string): Promise<{ blocks: number | bigint; bsize: number | bigint; bavail: number | bigint }>;
+  /** Seconds the machine has been up. */
+  uptime?(): number;
+  /** When this Controller started, in milliseconds since the epoch. */
+  startedAt?: number;
   now?(): number;
   wait?(ms: number): Promise<void>;
 }
@@ -67,6 +71,7 @@ const run = promisify(execFile);
 export function createHostStatusReader(sources: HostStatusSources) {
   const platform = sources.platform ?? process.platform;
   const readCpus = sources.cpus ?? cpus, now = sources.now ?? Date.now;
+  const startedAt = sources.startedAt ?? Math.round(now() - process.uptime() * 1000);
   const wait = sources.wait ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
   let previous: { at: number; cores: CpuInfo[] } | undefined;
 
@@ -108,7 +113,8 @@ export function createHostStatusReader(sources: HostStatusSources) {
       const sessions = { running: 0, waiting: 0, idle: 0, failed: 0 };
       for (const session of sources.sessions()) sessions[session.state] += 1;
       const [cpuStatus, memoryStatus, diskStatus, processStatus] = await Promise.all([optional(cpu), optional(memory), optional(disks), optional(async () => sources.processes?.())]);
-      return { sampledAt: now(), sessions,
+      const machineUptime = await optional(async () => Math.floor((sources.uptime ?? uptime)()));
+      return { sampledAt: now(), ...(machineUptime === undefined ? {} : { uptime: machineUptime }), controllerStartedAt: startedAt, sessions,
         ...(cpuStatus ? { cpu: cpuStatus } : {}), ...(memoryStatus ? { memory: memoryStatus } : {}), ...(diskStatus?.length ? { disks: diskStatus } : {}),
         ...(processStatus?.length ? { processes: processStatus } : {}) };
     },

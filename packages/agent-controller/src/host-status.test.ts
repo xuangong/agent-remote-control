@@ -55,7 +55,7 @@ function sources(overrides: Partial<HostStatusSources> = {}): HostStatusSources 
     readFile: async () => { throw new Error('not on Linux'); },
     stat: async (path: string) => { if (path === '/missing') throw new Error('ENOENT'); return { dev: path.startsWith('/Volumes') ? 2 : 1 }; },
     statfs: async (path: string) => path.startsWith('/Volumes') ? { blocks: 1000, bsize: 4096, bavail: 600 } : { blocks: 500, bsize: 4096, bavail: 20 },
-    now: () => 1_000,
+    now: () => 1_000, uptime: () => 7_200, startedAt: 400,
     wait: async (ms: number) => { waits.push(ms); },
     ...overrides,
   };
@@ -66,7 +66,7 @@ describe('Host status reader', () => {
     const input = sources();
     const status = await createHostStatusReader(input).read();
     expect(status).toEqual({
-      sampledAt: 1_000,
+      sampledAt: 1_000, uptime: 7_200, controllerStartedAt: 400,
       sessions: { running: 2, waiting: 1, idle: 1, failed: 0 },
       cpu: { cores: 2, usage: 0.1 },
       memory: macMemory(VM_STAT, 25_769_803_776),
@@ -85,6 +85,13 @@ describe('Host status reader', () => {
     expect((await createHostStatusReader(sources({ processes: async () => { throw new Error('ps'); } })).read()).processes).toBeUndefined();
   });
 
+  it('reports how long the machine has been up and when the Controller started, and leaves both out when they are not known', async () => {
+    const status = await createHostStatusReader(sources({ uptime: () => 93_784.6, startedAt: 900 })).read();
+    expect(status).toMatchObject({ uptime: 93_784, controllerStartedAt: 900 });
+    expect(isHostStatus(status)).toBe(true);
+    const bare = await createHostStatusReader(sources({ uptime: () => { throw new Error('unavailable'); } })).read();
+    expect(bare).not.toHaveProperty('uptime');
+  });
   it('measures CPU since the previous read when it is recent, without waiting again', async () => {
     let clock = 1_000;
     const input = sources({ now: () => clock });

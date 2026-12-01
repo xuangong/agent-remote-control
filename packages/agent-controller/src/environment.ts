@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { access, readFile, stat } from 'node:fs/promises';
-import { arch, homedir, platform, release, userInfo } from 'node:os';
+import { arch, cpus, homedir, platform, release, userInfo, version } from 'node:os';
 import { posix, win32 } from 'node:path';
 import type { HostDetectionStatus, HostEnvironment } from '@orchardworks/agent-remote-protocol';
 
@@ -10,12 +10,15 @@ export interface EnvironmentProbe {
   userShell(): string | undefined; now(): number;
   read(path: string): Promise<string | undefined>;
   available(path: string, executable?: boolean): Promise<HostDetectionStatus>;
+  /** The full operating system version, the processor's model name and the Node version; each is left out of the report when the probe has none. */
+  osVersion?(): string | undefined; cpuModel?(): string | undefined; nodeVersion?: string;
   /** How long one probe may take before its answer is unknown; defaults to 350 ms. */
   probeTimeoutMs?: number;
 }
 const nativeProbe = (env: NodeJS.ProcessEnv): EnvironmentProbe => ({
   platform: platform(), arch: arch(), release: release(), home: homedir(), env,
   userShell: () => userInfo().shell ?? undefined, now: Date.now,
+  osVersion: () => version(), cpuModel: () => cpus()[0]?.model, nodeVersion: process.version,
   read: async path => { try { return await readFile(path, { encoding: 'utf8', signal: AbortSignal.timeout(300) }); } catch { return undefined; } },
   available: async (path, executable) => {
     try { if (executable && !(await stat(path)).isFile()) return 'not-found'; await access(path, executable && process.platform !== 'win32' ? constants.X_OK : constants.F_OK); return 'found'; }
@@ -82,7 +85,10 @@ export async function detectHostEnvironment(probe: EnvironmentProbe = nativeProb
     find(['code', 'code-insiders', ...(env('AGENT_HOST_VSCODE') && !paths.isAbsolute(env('AGENT_HOST_VSCODE')!) ? [env('AGENT_HOST_VSCODE')!] : [])], [...mac('Visual Studio Code', 'Resources/app/bin/code'), ...mac('Visual Studio Code - Insiders', 'Resources/app/bin/code-insiders'),
       ...win('Microsoft VS Code/bin/code.cmd'), ...win('Programs/Microsoft VS Code/bin/code.cmd'), ...(env('AGENT_HOST_VSCODE') && paths.isAbsolute(env('AGENT_HOST_VSCODE')!) ? [env('AGENT_HOST_VSCODE')!] : [])]),
   ]);
-  return { detectedAt: probe.now(), os: { platform: clean(probe.platform), name: osName, arch: clean(probe.arch), release: clean(probe.release) || 'unknown' },
+  const optional = (read: () => string | undefined) => { try { return clean(read() ?? '') || undefined; } catch { return undefined; } };
+  const osVersion = optional(() => probe.osVersion?.()), cpuModel = optional(() => probe.cpuModel?.()), node = optional(() => probe.nodeVersion);
+  return { detectedAt: probe.now(), os: { platform: clean(probe.platform), name: osName, arch: clean(probe.arch), release: clean(probe.release) || 'unknown', ...(osVersion ? { version: osVersion } : {}) },
+    ...(cpuModel ? { cpuModel } : {}), ...(node ? { node } : {}),
     wsl: probe.platform === 'linux' && (/microsoft/i.test(probe.release) || !!env('WSL_DISTRO_NAME') || !!env('WSL_INTEROP')),
     container: containerChecks.includes('found') || !!env('container') ? true : containerChecks.includes('unknown') ? null : false,
     shell, shells: shellResults, browsers: browserResults, vscode: { status: vscode } };

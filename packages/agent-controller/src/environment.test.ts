@@ -43,6 +43,14 @@ describe('Host environment detection', () => {
   });
 });
 
+it('reports the full OS version, the processor model and the Node version, cleaned, and leaves them out when the probe has none', async () => {
+  const described = await detectHostEnvironment(probe({ osVersion: () => 'Darwin Kernel Version 25.1.0\n: root:xnu', cpuModel: () => 'Apple M4 Pro', nodeVersion: 'v22.12.0' }));
+  expect(described.os.version).toBe('Darwin Kernel Version 25.1.0: root:xnu');
+  expect(described).toMatchObject({ cpuModel: 'Apple M4 Pro', node: 'v22.12.0' });
+  const bare = await detectHostEnvironment(probe({ osVersion: () => { throw Error('denied'); }, cpuModel: () => undefined }));
+  expect(bare.os).not.toHaveProperty('version'); expect(bare).not.toHaveProperty('cpuModel'); expect(bare).not.toHaveProperty('node');
+});
+
 it('honors configured executable names and finds standard tools outside the service PATH', async () => {
   const result = await detectHostEnvironment(probe({ env: { PATH: '/custom', AGENT_HOST_VSCODE: 'my-code' },
     available: async path => ['/custom/my-code', '/bin/zsh'].includes(path) ? 'found' : 'not-found' }));

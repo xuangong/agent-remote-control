@@ -8,7 +8,12 @@ const tool = Type.Object({ id: label, name: label, status: HostDetectionStatus }
 /** Describes the Controller execution environment, not permissions or remote-control capabilities. */
 export const HostEnvironment = Type.Object({
   detectedAt: Type.Integer({ minimum: 0 }),
-  os: Type.Object({ platform: label, name: label, arch: label, release: label }, object),
+  /** `version` is the full operating system version, as Node reports it; Controllers before it was added omit it. */
+  os: Type.Object({ platform: label, name: label, arch: label, release: label, version: Type.Optional(label) }, object),
+  /** The model name of the processor, as the operating system reports it. Omitted by Controllers before it was added. */
+  cpuModel: Type.Optional(label),
+  /** The Node.js version the Controller runs on, such as `v22.12.0`. Omitted by Controllers before it was added. */
+  node: Type.Optional(label),
   wsl: Type.Union([Type.Boolean(), Type.Null()]),
   container: Type.Union([Type.Boolean(), Type.Null()]),
   shell: Type.Object({ name: Type.Optional(label), source: Type.Union([Type.Literal('account'), Type.Literal('environment'), Type.Literal('unknown')]) }, object),

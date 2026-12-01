@@ -15,3 +15,11 @@ it('rejects unbounded, malformed and unexpected environment fields', () => {
     expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registration, environment: invalid })).status).toBe('rejected');
   }
 });
+it('round trips the processor, full operating system version and Node version, and still accepts a Controller without them', () => {
+  const described = { ...environment, os: { ...environment.os, version: 'Darwin Kernel Version 25.1.0: Mon Oct 6 2025; root:xnu-12377.41.6~2/RELEASE_ARM64_T6041' }, cpuModel: 'Apple M4 Pro', node: 'v22.12.0' };
+  const decoded = decodeRemoteHostUplinkMessage(JSON.stringify({ ...registration, environment: described }));
+  expect(decoded.status).toBe('ok');
+  if (decoded.status === 'ok') expect(encodeRemoteHostUplinkMessage(decoded.value)).toEqual({ status: 'ok', json: JSON.stringify({ ...registration, environment: described }) });
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registration, environment: { ...described, cpuModel: 'a\nb' } })).status).toBe('rejected');
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registration, environment: { ...described, node: 22 } })).status).toBe('rejected');
+});

@@ -39,3 +39,16 @@ it('accepts processes largest memory first, at most 32, and rejects other orders
 it('shows a shared viewer no processes', () => {
   expect(ownerOnlyHostStatus(status, false).processes).toBeUndefined();
 });
+
+it('accepts the machine uptime and the Controller start time, and a status without them from an older Controller', () => {
+  expect(isHostStatus({ ...status, uptime: 93_784, controllerStartedAt: 1_794_582_000_000 })).toBe(true);
+  expect(isHostStatus(status)).toBe(true);
+  expect(isHostStatus({ ...status, uptime: -1 })).toBe(false);
+  expect(isHostStatus({ ...status, uptime: 1.5 })).toBe(false);
+  expect(isHostStatus({ ...status, controllerStartedAt: 'yesterday' })).toBe(false);
+});
+
+it('shows a shared viewer neither the uptime nor the start time', () => {
+  const shared = ownerOnlyHostStatus({ ...status, uptime: 5, controllerStartedAt: 6 }, false);
+  expect(shared).not.toHaveProperty('uptime'); expect(shared).not.toHaveProperty('controllerStartedAt');
+});

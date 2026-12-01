@@ -24,6 +24,10 @@ export type HostProcessKind = Static<typeof HostProcessKind>;
  */
 export const HostStatus = Type.Object({
   sampledAt: Type.Integer({ minimum: 0 }),
+  /** Seconds the machine has been up. Omitted by Controllers before it was added. */
+  uptime: Type.Optional(Type.Integer({ minimum: 0 })),
+  /** When the Controller process started, in milliseconds since the epoch. Omitted by Controllers before it was added. */
+  controllerStartedAt: Type.Optional(Type.Integer({ minimum: 0 })),
   sessions: Type.Object({ running: count, waiting: count, idle: count, failed: count }, object),
   cpu: Type.Optional(Type.Object({ cores: Type.Integer({ minimum: 1, maximum: 4096 }), usage: Type.Number({ minimum: 0, maximum: 1 }) }, object)),
   memory: Type.Optional(usage),

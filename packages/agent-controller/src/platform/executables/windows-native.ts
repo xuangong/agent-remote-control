@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import { win32 } from 'node:path';
+import { isAbsolute as nativeAbsolute, resolve as nativeResolve, win32 } from 'node:path';
 import { providerFailure } from '../../provider-failure.js';
 
 /** The files the resolver looks at; replaced in tests. */
@@ -17,7 +17,8 @@ export function resolveWindowsNativeExecutable(command: string, npmEntry: string
   const explicit = win32.isAbsolute(command) || /[/\\]/.test(command);
   const directories = windowsPathDirectories(env);
   for (const directory of explicit ? [''] : directories) {
-    const base = explicit ? win32.resolve(command) : win32.resolve(directory, command);
+    // A path absolute where the Controller runs stays that path; on Windows the native resolver is win32's.
+    const base = explicit ? (nativeAbsolute(command) ? nativeResolve(command) : win32.resolve(command)) : win32.resolve(directory, command);
     const candidates = win32.extname(base) ? [base] : [`${base}.exe`, `${base}.com`, `${base}.cmd`, base];
     for (const candidate of candidates) {
       if (!files.isFile(candidate)) continue;

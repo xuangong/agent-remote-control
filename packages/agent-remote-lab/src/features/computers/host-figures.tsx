@@ -39,6 +39,12 @@ export function PendingMeter({ label }: { label: string }) {
   </div>;
 }
 
+/** The sessions line with no figures yet: it holds the row's place, at the real row's height, until the Host's reading arrives. */
+export function PendingSessions() {
+  const t = useTranslate();
+  return <div className="lab-host-sessions" data-pending aria-hidden="true"><strong>&ndash;</strong> <span>{t('hosts.sessionNoun', { count: 2 })}</span> <small>&nbsp;</small></div>;
+}
+
 /** The open sessions as a count, then by state, with the ones that need their owner stressed. */
 export function Sessions({ sessions }: { sessions: HostStatus['sessions'] }) {
   const t = useTranslate();

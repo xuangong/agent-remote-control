@@ -9,7 +9,7 @@ import { SettingsBody, SettingsLayout, SettingsSection } from '../../ui/Settings
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
 import { PairingKeys } from './PairingKeys.js';
 import { useKeptPlace } from './kept-place.js';
-import { Sessions } from './host-figures.js';
+import { PendingSessions, Sessions } from './host-figures.js';
 import { useHostStatuses, type HostReading } from './use-host-statuses.js';
 import { FleetConfirm, FleetUpdateAction, HostUpdateLine } from './FleetUpdate.js';
 import { useFleetUpdate, type FleetUpdate } from './useFleetUpdate.js';
@@ -34,7 +34,7 @@ function HostCard({ host, reading, fleet, onOpenHost }: { host: RemoteHost; read
   }
   return <article className="lab-host-card" data-host-id={host.id} data-online={host.online || undefined}>
     <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={host.name} {...(subtitle ? { subtitle } : {})} chevron onClick={() => onOpenHost(host.id)} />
-    {host.online && status ? <Sessions sessions={status.sessions} /> : null}
+    {host.online && status ? <Sessions sessions={status.sessions} /> : host.online && host.hostStatus && !reading?.error ? <PendingSessions /> : null}
     <HostUpdateLine host={host} fleet={fleet} />
     {!host.online ? <p className="lab-host-note">{t('settings.computer.offline')}</p>
       : !host.sessionControl ? <p className="lab-host-note" role="status" data-update-required>

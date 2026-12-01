@@ -64,22 +64,19 @@ test('Update all updates every eligible computer at once and each card shows its
   await expect.poll(() => page.evaluate(() => window.fleet.requests)).toEqual(['mac', 'studio', 'desk', 'studio']);
 });
 
-test('a card shows quiet placeholder rows until its Host reports, and the figures fill them in place', async ({ page }, testInfo) => {
+test('a card shows a quiet placeholder for its sessions until its Host reports, and the figures fill it in place', async ({ page }, testInfo) => {
   await page.goto('/e2e/fixtures/fleet-update.html?holdStatus');
   const mac = card(page, 'Studio Mac');
-  await expect(mac.locator('.lab-host-meter[data-pending]')).toHaveCount(3);
-  await expect(mac.locator('.lab-host-meter[data-pending]').first()).toContainText('CPU');
-  await expect(mac.locator('.lab-host-meter[data-pending]').nth(1)).toContainText('Memory');
+  await expect(mac.locator('.lab-host-sessions[data-pending]')).toHaveCount(1);
   await expect(card(page, 'Offline laptop').locator('[data-pending]')).toHaveCount(0);
-  await expect(card(page, 'Shared server').locator('.lab-host-meter[data-pending]')).toHaveCount(0);
-  const rows = () => mac.locator('.lab-host-meter').evaluateAll(items => items.map(item => { const box = item.getBoundingClientRect(); return [Math.round(box.top), Math.round(box.height)]; }));
-  const before = await rows(), tops = await cardTops(page), heights = await cardHeights(page);
-  expect(before).toHaveLength(3);
+  // The machine figures are on the computer's own page, never on the list.
+  await expect(page.locator('.lab-host-meter')).toHaveCount(0);
+  const row = () => mac.locator('.lab-host-sessions').evaluate(item => { const box = item.getBoundingClientRect(); return [Math.round(box.top), Math.round(box.height)]; });
+  const before = await row(), tops = await cardTops(page), heights = await cardHeights(page);
   await page.screenshot({ path: testInfo.outputPath('placeholder-rows.png') });
   await page.evaluate(() => window.fleet.releaseStatus());
-  await expect(mac.locator('.lab-host-meter[role=meter]')).toHaveCount(3);
-  await expect(mac.locator('[data-pending]')).toHaveCount(0);
-  expect(await rows(), 'the figures take the placeholder rows\' places').toEqual(before);
+  await expect(mac.locator('.lab-host-sessions:not([data-pending])')).toHaveCount(1);
+  expect(await row(), 'the figures take the placeholder\'s place').toEqual(before);
   // The computer shared with the reader shows its sessions only once read, so the cards after it may move; the owned computers keep their places.
   expect((await cardTops(page)).slice(0, 5)).toEqual(tops.slice(0, 5));
   const settled = await cardHeights(page);

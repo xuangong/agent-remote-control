@@ -333,6 +333,8 @@ it('keeps serving on the old executable and says why when the new one will not s
   failing = true;
   await control(manager, 'POST', '/remote/provider-executable', { providerId: 'claude', path: '/new/claude', revision: manager.snapshot().revision });
   expect(providerState(manager, 'claude')).toMatchObject({ state: 'unavailable', reasonCode: 'version_check_failed' });
+  // The row describes the choice that failed, never the program the old registration still runs for its sessions.
+  expect(providerState(manager, 'claude')!.executable).toEqual({ source: 'setting', configuredPath: '/new/claude' });
   expect(manager.registrations.filter(item => item.directory.providerId === 'claude')).toHaveLength(1);
   failing = false; await manager.refresh();
   expect(providerState(manager, 'claude')).toMatchObject({ state: 'enabled', executable: { path: '/new/claude' } });

@@ -104,9 +104,10 @@ export async function createHostProviderDiscovery(options: {
     const chosen = executables[providerId];
     return chosen === undefined ? { ...base } : { ...base, [providerNatives[providerId].overrides[0]!]: chosen };
   }
-  function executableOf(providerId: ProviderId): HostProviderExecutable {
+  /** An unavailable provider describes the choice that failed, not the program its earlier registration still runs for open sessions. */
+  function executableOf(providerId: ProviderId, running = true): HostProviderExecutable {
     const setting = executables[providerId], fromEnvironment = providerNatives[providerId].overrides.map(name => options.env[name]).find(value => value);
-    const registration = registrations.find(item => item.directory.providerId === providerId);
+    const registration = running ? registrations.find(item => item.directory.providerId === providerId) : undefined;
     const configuredPath = setting ?? fromEnvironment;
     return {
       source: setting !== undefined ? 'setting' : fromEnvironment ? 'environment' : 'automatic',
@@ -116,7 +117,7 @@ export async function createHostProviderDiscovery(options: {
     };
   }
   const stateOf = (providerId: ProviderId, state: HostProviderState['state'], reason?: Pick<HostProviderState, 'reason' | 'reasonCode' | 'reasonData'>): HostProviderState =>
-    ({ providerId, displayName: names[providerId]!, state, ...reason, executable: executableOf(providerId) });
+    ({ providerId, displayName: names[providerId]!, state, ...reason, executable: executableOf(providerId, state !== 'unavailable') });
 
   async function scan() {
     const before = JSON.stringify(hostProviderIds.map(id => states.get(id)));

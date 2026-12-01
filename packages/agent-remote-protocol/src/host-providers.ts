@@ -21,6 +21,7 @@ export const HostProviderExecutable = Type.Object({
   path: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
   configuredPath: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
   version: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+  /** Sent by Controllers before the executable choice applied without a restart; current ones never set it and the page ignores it. */
   restartRequired: Type.Optional(Type.Literal(true)),
 }, object);
 export type HostProviderExecutable = Static<typeof HostProviderExecutable>;

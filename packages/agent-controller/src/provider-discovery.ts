@@ -10,6 +10,7 @@ import { createRegistryPort, windowsPathFromRegistry, type RegistryPort } from '
 import { ProviderUnavailableError } from './provider-failure.js';
 import { listCandidates, validateExecutable } from './provider-executables.js';
 import { providerNatives } from './provider-natives.js';
+import { createSwappableRegistration, type SwappableRegistration } from './provider-swap.js';
 import { createHostRegistrations, hostProviderIds } from './registrations.js';
 import type { AgentHostProviderRegistration } from './host.js';
 import type { AgentRemoteHttpResult, RemoteHostControlRequest } from '@orchardworks/agent-session-runtime';
@@ -70,7 +71,9 @@ export async function createHostProviderDiscovery(options: {
   try { ({ disabled, executables } = readSettings(await readFile(path, 'utf8'))); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Could not read Host provider preferences; refusing to discard disabled providers.'); }
   const registrations: AgentHostProviderRegistration[] = [];
+  /** The executable choice each provider's newest registration started with, and the registration the Host holds for it. */
   const registeredWith = new Map<string, string | undefined>();
+  const swappable = new Map<string, SwappableRegistration>();
   const listeners = new Set<() => void>();
   let register: ((registration: AgentHostProviderRegistration) => void) | undefined;
   const states = new Map<string, HostProviderState>();
@@ -110,7 +113,6 @@ export async function createHostProviderDiscovery(options: {
       ...(configuredPath ? { configuredPath } : {}),
       ...(registration?.nativeExecutable ? { path: registration.nativeExecutable } : {}),
       ...(registration?.nativeVersion ? { version: registration.nativeVersion } : {}),
-      ...(registration && registeredWith.get(providerId) !== setting ? { restartRequired: true as const } : {}),
     };
   }
   const stateOf = (providerId: ProviderId, state: HostProviderState['state'], reason?: Pick<HostProviderState, 'reason' | 'reasonCode' | 'reasonData'>): HostProviderState =>
@@ -129,7 +131,14 @@ export async function createHostProviderDiscovery(options: {
           }
           await prepare(env);
         }
-        const existing = registrations.find(item => item.directory.providerId === providerId);
+        const existing = swappable.get(providerId);
+        if (existing && registeredWith.get(providerId) !== executables[providerId]) {
+          // The choice changed: new sessions start on the new program, and the old registration closes when its last session ends.
+          const value = await create(providerId, env);
+          if (closed) { await value.directory.close(); return; }
+          existing.replace(value);
+          registeredWith.set(providerId, executables[providerId]);
+        }
         if (existing) {
           const changed = states.get(providerId)?.state !== 'enabled';
           states.set(providerId, stateOf(providerId, 'enabled'));
@@ -138,8 +147,10 @@ export async function createHostProviderDiscovery(options: {
         }
         const value = await create(providerId, env);
         if (closed) { await value.directory.close(); return; }
-        try { register?.(value); } catch (error) { await value.directory.close(); throw error; }
-        registrations.push(value);
+        const held = createSwappableRegistration(value);
+        try { register?.(held.registration); } catch (error) { await value.directory.close(); throw error; }
+        registrations.push(held.registration);
+        swappable.set(providerId, held);
         registeredWith.set(providerId, executables[providerId]);
         states.set(providerId, stateOf(providerId, 'enabled'));
         options.onDiagnostic?.(JSON.stringify({ event: 'provider_discovered', providerId, outcome: 'available' }));

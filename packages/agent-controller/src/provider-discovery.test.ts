@@ -24,7 +24,7 @@ it('persists disabled preferences, rejects stale writes and never closes an acti
   const revision = manager.snapshot().revision;
   const request = { method: 'POST' as const, path: '/remote/provider-settings', body: JSON.stringify({ providerId: 'codex', enabled: false, revision }) };
   expect((await manager.control(request)).status).toBe(200); expect(manager.enabled('codex')).toBe(false);
-  expect(manager.registrations[0]!.directory.close).not.toHaveBeenCalled();
+  for (const made of await Promise.all(create.mock.results.map(result => result.value))) expect(made.directory.close).not.toHaveBeenCalled();
   expect((await manager.control(request)).status).toBe(409);
   expect(JSON.parse(await readFile(join(stateDir, 'provider-settings.json'), 'utf8')).disabled).toEqual(['codex']);
   await manager.stop(); create.mockClear();
@@ -70,7 +70,7 @@ it('recovers an existing OpenCode registration after native failure without repl
   expect(manager.snapshot().providers.find(item => item.providerId === 'opencode')).toMatchObject({ state: 'unavailable', reason: expect.stringContaining('not healthy') });
   expect(diagnostic.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual(expect.objectContaining({ providerId: 'opencode', outcome: 'unavailable', code: 'opencode_health_unreachable' }));
   expect(manager.registrations.find(item => item.directory.providerId === 'opencode')).toBe(existing);
-  expect(existing.directory.close).not.toHaveBeenCalled();
+  for (const made of await Promise.all(create.mock.results.map(result => result.value))) expect(made.directory.close).not.toHaveBeenCalled();
 
   nativeReady = true; await manager.refresh();
   expect(manager.enabled('opencode')).toBe(true);
@@ -98,7 +98,7 @@ it('never prepares disabled OpenCode and resumes maintenance when enabled again'
     body: JSON.stringify({ providerId: 'opencode', enabled: false, revision: manager.snapshot().revision }) });
   await manager.refresh();
   expect(manager.enabled('opencode')).toBe(false); expect(prepare).toHaveBeenCalledTimes(1);
-  expect(existing.directory.close).not.toHaveBeenCalled(); await manager.stop();
+  for (const made of await Promise.all(create.mock.results.map(result => result.value))) expect(made.directory.close).not.toHaveBeenCalled(); await manager.stop();
 });
 
 it.each([
@@ -287,14 +287,55 @@ it('rejects stale revisions, unknown providers and malformed changes', async () 
   await manager.stop();
 });
 
-it('saves the choice for a provider that is already running but says the Controller must restart to use it', async () => {
+it('starts a provider that is already running on the chosen executable at the next scan, without a restart or a restart notice', async () => {
   const stateDir = await root();
-  const manager = await createHostProviderDiscovery({ stateDir, env: {}, prepare: async () => undefined, create: async (id, env) => registrationOf(id, env?.AGENT_HOST_CLAUDE ?? '/auto/claude', '2.1.250'),
+  const created: Array<{ id: string; path: string }> = [];
+  const manager = await createHostProviderDiscovery({ stateDir, env: {}, prepare: async () => undefined,
+    create: async (id, env) => { const path = env?.AGENT_HOST_CLAUDE ?? '/auto/claude'; created.push({ id, path }); return registrationOf(id, path, path === '/auto/claude' ? '2.1.250' : '2.1.300'); },
     executables: { list: async () => [], validate: async (_id, path) => ({ resolved: path, version: '2.1.300' }) } });
-  expect(providerState(manager, 'claude')?.executable).not.toHaveProperty('restartRequired');
+  const registered = vi.fn(); manager.onRegistration(registered);
+  const before = manager.registrations.find(item => item.directory.providerId === 'claude')!;
   await control(manager, 'POST', '/remote/provider-executable', { providerId: 'claude', path: '/new/claude', revision: manager.snapshot().revision });
-  expect(providerState(manager, 'claude')?.executable).toEqual({ source: 'setting', configuredPath: '/new/claude', path: '/auto/claude', version: '2.1.250', restartRequired: true });
+  expect(created.filter(item => item.id === 'claude').map(item => item.path)).toEqual(['/auto/claude', '/new/claude']);
+  expect(providerState(manager, 'claude')?.executable).toEqual({ source: 'setting', configuredPath: '/new/claude', path: '/new/claude', version: '2.1.300' });
+  expect(manager.registrations.filter(item => item.directory.providerId === 'claude')).toEqual([before]);
+  expect(registered).not.toHaveBeenCalled();
+  await manager.refresh();
+  expect(created.filter(item => item.id === 'claude')).toHaveLength(2);
+  await manager.stop();
+});
+
+it('closes the registration it replaced once no session runs on it, and keeps the old one for a running session', async () => {
+  const stateDir = await root();
+  const made: Array<{ id: string; path: string; registration: AgentHostProviderRegistration }> = [];
+  const manager = await createHostProviderDiscovery({ stateDir, env: {}, prepare: async () => undefined,
+    create: async (id, env) => { const path = env?.AGENT_HOST_CLAUDE ?? '/auto/claude'; const value = registrationOf(id, path); made.push({ id, path, registration: value }); return value; },
+    executables: { list: async () => [], validate: async (_id, path) => ({ resolved: path, version: '2.1.300' }) } });
+  const facade = manager.registrations.find(item => item.directory.providerId === 'claude')!;
+  const session = { dispose: vi.fn(async () => undefined) };
+  made.find(item => item.id === 'claude' && item.path === '/auto/claude')!.registration.directory.open = vi.fn(async () => session as never);
+  await facade.directory.open('native-1');
+  await control(manager, 'POST', '/remote/provider-executable', { providerId: 'claude', path: '/new/claude', revision: manager.snapshot().revision });
+  const [old, next] = ['/auto/claude', '/new/claude'].map(path => made.find(item => item.id === 'claude' && item.path === path)!.registration);
+  expect(old!.directory.close).not.toHaveBeenCalled();
+  await facade.directory.create({} as never);
+  expect(next!.directory.create).toHaveBeenCalledTimes(1); expect(old!.directory.create).not.toHaveBeenCalled();
+  await session.dispose();
+  expect(old!.directory.close).toHaveBeenCalledTimes(1);
+  await manager.stop();
+});
+
+it('keeps serving on the old executable and says why when the new one will not start', async () => {
+  const stateDir = await root(); let failing = false;
+  const manager = await createHostProviderDiscovery({ stateDir, env: {}, prepare: async () => undefined,
+    create: async (id, env) => { if (failing && id === 'claude') throw providerFailure.versionExited('Claude Code', 1); return registrationOf(id, env?.AGENT_HOST_CLAUDE ?? '/auto/claude'); },
+    executables: { list: async () => [], validate: async (_id, path) => ({ resolved: path, version: '2.1.300' }) } });
+  failing = true;
+  await control(manager, 'POST', '/remote/provider-executable', { providerId: 'claude', path: '/new/claude', revision: manager.snapshot().revision });
+  expect(providerState(manager, 'claude')).toMatchObject({ state: 'unavailable', reasonCode: 'version_check_failed' });
   expect(manager.registrations.filter(item => item.directory.providerId === 'claude')).toHaveLength(1);
+  failing = false; await manager.refresh();
+  expect(providerState(manager, 'claude')).toMatchObject({ state: 'enabled', executable: { path: '/new/claude' } });
   await manager.stop();
 });
 

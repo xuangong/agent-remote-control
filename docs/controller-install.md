@@ -59,6 +59,43 @@ Temporary directory locks are retried during installation. Pairing credentials a
 never written into command wrappers, and the calling shell's Host environment is
 restored on exit.
 
+### Finding Codex, Claude Code and the other coding agents on Windows
+
+The Controller looks for each coding agent (`codex`, `claude`, `copilot`, `opencode`, `pi`) on the
+PATH. On Windows it reads the PATH again on every scan from the machine and user `Path` in the
+registry, so an agent installed after the Controller started is found within a minute, with no
+restart and no new terminal. It also looks in the usual install folders: `%USERPROFILE%\.local\bin`,
+`%APPDATA%\npm`, `%USERPROFILE%\.opencode\bin` and `%LOCALAPPDATA%\Microsoft\WinGet\Links`.
+An npm `.cmd` launcher is run through the JavaScript file it starts, with the Controller's own Node.
+Checking an agent's version waits up to 15 seconds on Windows (5 elsewhere).
+
+When an agent is "Not available", Settings, Computers, the computer, Agent providers says why in
+words: not found (and how many PATH folders were searched), the npm package behind a launcher is
+missing, the version is older than the one needed, or the version check did not finish.
+
+## Choosing a coding agent executable
+
+When the right program is not the one found first (two installs, a custom location, an agent
+outside the PATH), the owner can choose it per computer:
+
+- Website: Settings, Computers, open the computer, Agent providers, **Choose program** under the
+  agent. The list shows every program the Controller found, with its version and whether it is on
+  the PATH or in an install folder; **Automatic** goes back to the default, and a full path can be
+  typed. Saving needs a recent sign-in. The Controller checks the file (absolute path, a file, a
+  Windows npm launcher that resolves, a new enough version) before saving; a refused path leaves
+  the earlier choice unchanged.
+- Command line on the computer: `agent-remote-controller host providers path claude C:\Tools\claude.exe`,
+  or `... path claude auto` to return to automatic. `agent-remote-controller host providers`
+  shows the program in use.
+
+The choice is stored in `provider-settings.json` in the Controller's state directory and applies
+on the next scan without a restart, for an agent that is not running yet. An agent that already
+runs keeps its program until the Controller restarts, and the page says so. Precedence is: the
+choice made here, then the `AGENT_HOST_CODEX`, `AGENT_HOST_CLAUDE`, `AGENT_HOST_COPILOT`, `AGENT_HOST_OPENCODE` or `AGENT_HOST_PI` environment variable, then automatic; the
+page says which one is in effect. Only the owner can choose; a shared user cannot, and a bot's
+session cannot. The Controller never runs the program through a shell and only sends the Relay
+paths and versions.
+
 ## Requirements
 
 - A POSIX shell (`sh`), curl, tar, SHA-256 tools, Node.js 22 or newer and npm in the

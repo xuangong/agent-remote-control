@@ -27,7 +27,7 @@ The header says the module owns one Host's connection: the registration handshak
 ## Limits
 - C12. Registration deadline `registrationDeadlineMs`, default 10 000 ms: no registration in time closes 1008 `Registration deadline exceeded`.
 - C13. A Host holds at most 128 pending requests; the 129th is refused 429 `host_busy`.
-- C14. Request deadlines: `rpcTimeoutMs` (default 30 000 ms; 45 000 for `/remote/provider-settings`), `creationTimeoutMs` 180 000 ms for `/remote/create`, 5 000 ms for diagnostic requests; at the deadline the Relay sends `rpc_cancel` and rejects 504 (`session_attach_timeout` for attach, `host_read_timeout` for GET, `host_timeout` otherwise).
+- C14. Request deadlines: `rpcTimeoutMs` (default 30 000 ms; 45 000 for `/remote/provider-settings` and the `/remote/provider-executable` routes), `creationTimeoutMs` 180 000 ms for `/remote/create`, 5 000 ms for diagnostic requests; at the deadline the Relay sends `rpc_cancel` and rejects 504 (`session_attach_timeout` for attach, `host_read_timeout` for GET, `host_timeout` otherwise).
 - C15. Backpressure: a Host socket with `bufferedAmount` over `BROKER_MAX_FRAME_BYTES` (16 MiB) refuses sends with 503 `host_backpressure`; a slow browser stream over the same bound is closed 1013; diagnostics are not delivered while backed up or more than 16 requests are pending.
 - C16. At most 128 Hosts (429 `host_capacity`) and 128 device credentials (429 `capacity_exceeded`, 1013 close for a 429).
 

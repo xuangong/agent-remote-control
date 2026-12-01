@@ -44,4 +44,33 @@ describe('Controller routes are the owner\'s', () => {
     run.answerWith(() => { run.state.hosts.delete('h1'); return { status: 200, body: '{}' }; });
     await expect(run.call(run.route, 'GET', '/v1/remote/hosts/h1/provider-settings')).rejects.toMatchObject({ status: 404, code: 'host_not_found' });
   });
+
+  describe('the executable of a coding agent', () => {
+    const route = '/v1/remote/hosts/h1/provider-executable';
+    it('is the owner\'s alone, and is refused without asking the Controller', async () => {
+      const run = setup(); run.host.providerExecutables = true;
+      await expect(run.call(run.route, 'GET', `${route}?providerId=claude`, undefined, 'guest')).rejects.toMatchObject({ status: 403, code: 'owner_required' });
+      await expect(run.call(run.route, 'POST', route, { providerId: 'claude', path: null, revision: 'r' }, 'guest')).rejects.toMatchObject({ status: 403, code: 'owner_required' });
+      expect(run.calls).toEqual([]);
+    });
+    it('needs a Controller that said it answers, and a valid request', async () => {
+      const run = setup();
+      expect(await run.call(run.route, 'GET', `${route}?providerId=claude`)).toMatchObject({ status: 409 });
+      run.host.providerExecutables = true;
+      expect(await run.call(run.route, 'GET', route)).toMatchObject({ status: 400 });
+      expect(await run.call(run.route, 'GET', `${route}?providerId=..%2Fx`)).toMatchObject({ status: 400 });
+      expect(await run.call(run.route, 'POST', route, { providerId: 'claude', path: '', revision: 'r' })).toMatchObject({ status: 400 });
+      expect(await run.call(run.route, 'POST', route, { providerId: 'claude', path: 'x'.repeat(1025), revision: 'r' })).toMatchObject({ status: 400 });
+      expect(await run.call(run.route, 'PUT', route, {})).toMatchObject({ status: 405 });
+      expect(run.calls).toEqual([]);
+    });
+    it('passes the question and the choice to the Controller, and its refusal back unchanged', async () => {
+      const run = setup(); run.host.providerExecutables = true;
+      run.answerWith((method) => method === 'GET' ? { status: 200, body: '{"candidates":[]}' } : { status: 422, body: '{"error":"No.","code":"not_a_file"}' });
+      expect(await run.call(run.route, 'GET', `${route}?providerId=claude`)).toEqual({ status: 200, body: { candidates: [] } });
+      expect(await run.call(run.route, 'POST', route, { providerId: 'claude', path: '/x/claude', revision: 'r' })).toEqual({ status: 422, body: { error: 'No.', code: 'not_a_file' } });
+      expect(run.calls).toEqual([{ method: 'GET', path: '/remote/provider-executable?providerId=claude' },
+        { method: 'POST', path: '/remote/provider-executable', body: JSON.stringify({ providerId: 'claude', path: '/x/claude', revision: 'r' }) }]);
+    });
+  });
 });

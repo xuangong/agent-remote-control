@@ -152,10 +152,13 @@ it('requires actual fresh authentication for pairing and rotation while permitti
   // A saved offer remains valid even if the process stops before sending its acknowledgement.
   await f.restart(); const recovered = await f.host(issued.credential); expect(recovered.hostId).toBe(host.hostId);
   expect((await f.refusedUpgrade('/ws/remote-host', { authorization: `Bearer ${host.key}` })).status).toBe(401);
+  const choice = { providerId: 'claude', path: null, revision: 'r' };
+  // Recently signed in, the choice reaches the Host route, which says this Host cannot take it.
+  expect((await f.json(alice.basePath + `v1/remote/hosts/${host.hostId}/provider-executable`, alice.cookie, choice)).status).toBe(409);
   f.authority.setAuthenticatedAt(Date.now() - 601_000);
   expect((await f.json('/auth/refresh', alice.cookie, {})).status).toBe(200);
   const status = await (await f.json('/auth/sessions', alice.cookie)).json() as any; expect(status.recentAuthentication).toBe(false);
-  for (const path of ['v1/remote/pairings', `v1/remote/hosts/${host.hostId}/rotate`]) {
+  for (const path of ['v1/remote/pairings', `v1/remote/hosts/${host.hostId}/rotate`, `v1/remote/hosts/${host.hostId}/provider-executable`]) {
     const response = await f.json(alice.basePath + path, alice.cookie, {});
     expect(response.status).toBe(403); expect(await response.json()).toMatchObject({ code: 'reauthentication_required' });
   }

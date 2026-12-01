@@ -112,7 +112,7 @@ export function createHostSession(ports: HostSessionPorts) {
           : method === 'GET' ? 'The Host did not return the requested data before the Relay deadline. Try reading it again.'
           : 'The Host did not confirm the operation before the Relay deadline. Its outcome is unknown; check the session before retrying.', false, requestId));
       }, diagnosticRequest ? 5000 : path === '/remote/create' ? options.creationTimeoutMs ?? 180_000
-        : options.rpcTimeoutMs ?? (path === '/remote/provider-settings' ? 45000 : 30000));
+        : options.rpcTimeoutMs ?? (path === '/remote/provider-settings' || path.startsWith('/remote/provider-executable') ? 45000 : 30000));
       host.pending.set(requestId, { resolve(value) {
         try { brokerState.assertHostCurrent(host, generation); resolve(value); } catch (error) { reject(error as Error); }
       }, reject, timer, method, path, diagnostic: diagnosticRequest, startedAt });
@@ -279,7 +279,7 @@ export function createHostSession(ports: HostSessionPorts) {
             ? existing.pairingPurpose ?? (existing.gatewayKeyRequested ? 'gateway-setup' : 'host-only')
             : credential.purpose ?? 'host-only';
           const providers = 'providers' in message ? [...message.providers] : [{ providerId: 'dsh', displayName: 'DeepSeek DSH' }];
-          const next = { id: existing?.id ?? recovery?.hostId ?? ids.uuid(), installationId: message.installationId, name: message.name, environment: message.environment, controller: message.controller, providerManagement: message.providerManagement, teamManagement: teamRequested ? true as const : undefined, teamSuccession: teamRequested && successionRequested ? 1 as const : undefined,
+          const next = { id: existing?.id ?? recovery?.hostId ?? ids.uuid(), installationId: message.installationId, name: message.name, environment: message.environment, controller: message.controller, providerManagement: message.providerManagement, providerExecutables: message.providerExecutables, teamManagement: teamRequested ? true as const : undefined, teamSuccession: teamRequested && successionRequested ? 1 as const : undefined,
             tasks: teamRequested && successionRequested && tasksRequested ? 1 as const : undefined,
             pairingPurpose: purpose,
             coordinatorProviders: teamRequested && successionRequested && tasksRequested ? tasksRequested : undefined,

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -164,3 +164,50 @@ describe('S2 the Relay follows the providers a Controller offers', () => {
     expect(codex.sessions.get('active')?.disposed).toBe(false);
   });
 });
+
+describe.skipIf(process.platform === 'win32')('S2 the owner chooses the executable of a coding agent through the Relay', () => {
+  it('lists what the Host finds, refuses a program that cannot run, and starts the provider on the choice without a restart', async () => {
+    const stateDir = await mkdtemp(join(tmpdir(), 'host-executable-live-'));
+    closers.push(() => rm(stateDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+    const program = join(stateDir, 'claude');
+    await writeFile(program, '#!/bin/sh\necho "2.1.250 (Claude Code)"\n'); await chmod(program, 0o755);
+    const relay = await relayWith({ ownerSubject: 'owner' });
+    const owner = { principalSubject: () => 'owner' };
+    const claude = provider('claude'), started: Array<string | undefined> = [];
+    const discovery = await createHostProviderDiscovery({ stateDir, env: { AGENT_HOST_PROVIDERS: 'claude', PATH: stateDir }, platform: 'linux', create: async (id, env) => {
+      if (id !== 'claude') throw new Error('Not installed');
+      started.push(env?.AGENT_HOST_CLAUDE);
+      if (env?.AGENT_HOST_CLAUDE !== program) throw new Error('No Claude Code here.');
+      return claude;
+    } });
+    closers.push(() => discovery.stop());
+    const host = createAgentHost({ registrations: discovery.registrations, providerDiscovery: discovery, providerEnabled: discovery.enabled,
+      installationId: 'executable-host', name: 'Executables', uplink: relay.uplink, uplinkClient: options => createUplink(options, relay.connect) });
+    closers.push(() => host.close());
+    const { hostId } = await host.ready;
+    const request = (path: string, input?: unknown, context = owner) => relay.broker.handleRequest(new Request(`http://relay.test/v1/remote/hosts/${hostId}/${path}`, input ? { method: 'POST', body: JSON.stringify(input) } : {}), context);
+    expect(relay.broker.snapshot().hosts[0]).toMatchObject({ providerExecutables: true });
+    expect(relay.broker.visibleHosts('owner')[0]).toMatchObject({ providerExecutables: true, providers: [] });
+
+    const listed = await request('provider-executable?providerId=claude');
+    expect(listed?.status).toBe(200);
+    // The folders named by the PATH come first; known install folders of the machine running the test may follow.
+    expect((await listed!.json()).candidates[0]).toEqual({ path: program, source: 'path', version: '2.1.250' });
+    expect((await request('provider-executable?providerId=claude', undefined, { principalSubject: () => 'stranger' }))?.status).toBe(403);
+
+    const revision = (await (await request('provider-settings'))!.json()).revision;
+    const refused = await request('provider-executable', { providerId: 'claude', path: 'claude', revision });
+    expect(refused?.status).toBe(422);
+    expect(await refused!.json()).toMatchObject({ code: 'not_absolute' });
+    expect(started).toEqual([undefined]);
+    expect((await request('provider-executable', { providerId: 'claude', path: program, revision: 'stale' }))?.status).toBe(409);
+
+    const chosen = await request('provider-executable', { providerId: 'claude', path: program, revision });
+    expect(chosen?.status).toBe(200);
+    expect((await chosen!.json()).providers.find((item: { providerId: string }) => item.providerId === 'claude')).toMatchObject({ state: 'enabled', executable: { source: 'setting', configuredPath: program } });
+    expect(started.at(-1)).toBe(program);
+    await expect.poll(() => relay.broker.visibleHosts('owner')[0]!.providers.map(item => item.providerId)).toEqual(['claude']);
+    expect((await request('provider-executable', { providerId: 'claude', path: null, revision: (await (await request('provider-settings'))!.json()).revision }, { principalSubject: () => 'stranger' }))?.status).toBe(403);
+  });
+});
+

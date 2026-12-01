@@ -823,7 +823,8 @@ export function createHostedRelay(options: HostedRelayOptions) {
       // Drafts and read positions follow typing and reading: they have a budget of their own and never use up the one for control requests.
       const ambient = request.method === 'POST' && (path === '/v1/session-drafts' || path === '/v1/session-reads');
       if (!security.allow((ambient ? 'ambient:' : 'mutation:') + grant.subject, ambient ? 240 : 60, 60_000)) return json(429, {error:'Too many control requests.'});
-      const sensitive = path.startsWith('/v1/remote/pairings') || /\/rotate$/.test(path);
+      // Choosing the program a Host runs for a coding agent decides what code the Host executes for the owner, so it asks for a recent sign-in as well.
+      const sensitive = path.startsWith('/v1/remote/pairings') || /\/rotate$/.test(path) || /^\/v1\/remote\/hosts\/[^/]+\/provider-executable$/.test(path);
       if (sensitive && accountBacked && !recentAuthentication(grant)) {
         await security.record(grant.subject, 'recent_authentication_required', 'denied');
         return json(403, {code:'reauthentication_required',error:'Sign in again before managing device credentials.',loginUrl:'/auth/login?reauthenticate=1'});
@@ -1071,7 +1072,7 @@ export function createHostedRelay(options: HostedRelayOptions) {
       });
     }
     if (request.method !== 'GET' && result) {
-      const action = path === '/v1/remote/pairings' ? 'pairing_created' : path.startsWith('/v1/remote/pairings/') ? (request.method === 'DELETE' ? 'pairing_deleted' : 'pairing_revoked') : /\/revoke$/.test(path) ? 'host_revoked' : /\/rotate$/.test(path) ? 'credential_rotation_requested' : /\/stop$/.test(path) ? 'host_stop_requested' : /\/codex-daemon$/.test(path) ? 'codex_daemon_restart_requested' : undefined;
+      const action = path === '/v1/remote/pairings' ? 'pairing_created' : path.startsWith('/v1/remote/pairings/') ? (request.method === 'DELETE' ? 'pairing_deleted' : 'pairing_revoked') : /\/revoke$/.test(path) ? 'host_revoked' : /\/rotate$/.test(path) ? 'credential_rotation_requested' : /\/stop$/.test(path) ? 'host_stop_requested' : /\/codex-daemon$/.test(path) ? 'codex_daemon_restart_requested' : /\/provider-executable$/.test(path) ? 'provider_executable_requested' : undefined;
       if (action) await security.record(grant.subject, action, result.ok ? 'allowed' : 'denied', /^\/v1\/remote\/hosts\/([^/]+)/.exec(path)?.[1]);
     }
     return result ?? (path === '/v1/providers' && request.method === 'GET'

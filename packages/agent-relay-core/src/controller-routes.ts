@@ -1,4 +1,4 @@
-import { isHostProviderChange, controllerUpdateTarget, controllerUpgradeBridgeVersion, type ControllerRelease } from '@orchardworks/agent-remote-protocol';
+import { isHostProviderChange, isHostProviderExecutableChange, controllerUpdateTarget, controllerUpgradeBridgeVersion, type ControllerRelease } from '@orchardworks/agent-remote-protocol';
 import { controllerReleases } from './controller-releases.js';
 import { SharingError } from './host-sharing.js';
 import { readBody, principal, type RouteGroup } from './request-input.js';
@@ -103,6 +103,26 @@ export function createControllerRoutes(ports: ControllerRoutesPorts): RouteGroup
       }
       const result = await rpc(host, request.method as 'GET' | 'POST', '/remote/provider-settings', undefined, body);
       requireOwner(principal(context)); requireAccess(providerSettings[1]!, principal(context));
+      return new Response(result.body, { status: result.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
+    const providerExecutable = /^\/v1\/remote\/hosts\/([^/]+)\/provider-executable$/.exec(url.pathname);
+    if (providerExecutable) {
+      requireOwner(subject); requireAccess(providerExecutable[1]!, subject);
+      if (!['GET', 'POST'].includes(request.method)) return json(405, { error: 'Method is not allowed.' });
+      const host = requireHost(providerExecutable[1]!);
+      if (!host.providerExecutables) return json(409, { error: 'Update the Controller to choose the executable of a coding agent.' });
+      let path = '/remote/provider-executable', body: string | undefined;
+      if (request.method === 'POST') {
+        const input = await readBody(request);
+        if (!isHostProviderExecutableChange(input)) return json(400, { error: 'Invalid provider executable.' });
+        body = JSON.stringify(input);
+      } else {
+        const providerId = url.searchParams.get('providerId');
+        if (!providerId || !/^[a-z][a-z0-9-]{0,63}$/.test(providerId)) return json(400, { error: 'Unknown provider.' });
+        path += `?${new URLSearchParams({ providerId })}`;
+      }
+      const result = await rpc(host, request.method as 'GET' | 'POST', path, undefined, body);
+      requireOwner(principal(context)); requireAccess(providerExecutable[1]!, principal(context));
       return new Response(result.body, { status: result.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
     return undefined;

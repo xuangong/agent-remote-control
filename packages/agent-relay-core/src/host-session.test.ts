@@ -344,6 +344,10 @@ describe('host session authorization', () => {
     await accepted.receive(snapshot);
     expect(accepted.closes).toEqual([]);
     expect(managed.host()!.providers.map(provider => provider.providerId)).toEqual(['claude']);
+    expect(managed.host()!.providerExecutables).toBeUndefined();
+    const choosing = hostSessionFixture();
+    await (await choosing.connect({ register: false })).receive({ ...registration(), providerManagement: true, providerExecutables: true });
+    expect(choosing.host()!.providerExecutables).toBe(true);
   });
 });
 
@@ -467,6 +471,8 @@ describe('host session request deadlines', () => {
     ['a read', 'GET', '/remote/catalog', false, 30_000, 'host_read_timeout'],
     ['another method', 'POST', '/remote/session/rename', false, 30_000, 'host_timeout'],
     ['provider settings', 'POST', '/remote/provider-settings', false, 45_000, 'host_timeout'],
+    ['the executable of a coding agent', 'POST', '/remote/provider-executable', false, 45_000, 'host_timeout'],
+    ['the candidates for it', 'GET', '/remote/provider-executable?providerId=claude', false, 45_000, 'host_read_timeout'],
     ['a creation', 'POST', '/remote/create', false, 180_000, 'host_timeout'],
     ['a diagnostic request', 'POST', diagnosticPath, true, 5_000, 'host_timeout'],
   ] as const)('%s is cancelled and rejected 504 at its deadline, not a millisecond before', async (_name, method, path, diagnostic, deadlineMs, code) => {

@@ -35,6 +35,8 @@ export type Host = {
   sessionStates?: HostStates;
   successionEnrollmentVersion?: 1 | 2 | 3;
   providerManagement?: true;
+  /** The Controller also answers the website's choice of each coding agent's executable. */
+  providerExecutables?: true;
   /** The Controller answers Host status reads; it said so when it connected. */
   hostStatus?: true;
   /** The Controller delivers messages from the outbox; it said so when it last connected, and the Host keeps it while offline. */
@@ -95,7 +97,7 @@ export interface RemoteHostBrokerState {
   previews?: HostPreviewState[];
   sharing?: HostSharingState;
   keys: Array<[string, DeviceCredential]>;
-  hosts: Array<Pick<Host, 'id' | 'installationId' | 'name' | 'providers' | 'legacyDsh' | 'credentialRotation' | 'gatewayKeyRequested' | 'environment' | 'pairingPurpose' | 'controller' | 'providerManagement' | 'teamManagement' | 'outbox' | 'smartReading' | 'uninstalledAt'>>;
+  hosts: Array<Pick<Host, 'id' | 'installationId' | 'name' | 'providers' | 'legacyDsh' | 'credentialRotation' | 'gatewayKeyRequested' | 'environment' | 'pairingPurpose' | 'controller' | 'providerManagement' | 'providerExecutables' | 'teamManagement' | 'outbox' | 'smartReading' | 'uninstalledAt'>>;
   bindings: Array<Omit<Binding, 'generation' | 'recovery'>>;
   creations: Array<[string, { fingerprint: string; agentId: string }]>;
 }

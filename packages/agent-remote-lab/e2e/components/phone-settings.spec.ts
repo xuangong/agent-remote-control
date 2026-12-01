@@ -14,6 +14,8 @@ async function openComputers(page: import('@playwright/test').Page) {
     id: 'phone-host', name: longHost, online: true, managed: true, access: 'owner', credentialRotation: true,
     providers: [{ providerId: 'codex', displayName: 'Codex' }],
   }] } }));
+  await page.route('**/v1/remote/hosts/*/vscode-tunnel', route => route.fulfill({ json: { status: 'stopped', processAlive: false, revision: 0 } }));
+  await page.route('**/v1/remote/hosts/*/previews', route => route.fulfill({ json: { revision: 1, registrations: [] } }));
   await page.route('**/v1/remote/pairings', route => route.request().method() !== 'POST' ? route.fallback() : route.fulfill({ json: {
     id: 'pairing-phone', purpose: 'host', status: 'unused',
     key: 'arc_test_' + 'x'.repeat(64), expiresAt: new Date(Date.now() + 60000).toISOString(),

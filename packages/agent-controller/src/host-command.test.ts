@@ -18,11 +18,13 @@ function access(routes: Record<string, (body?: unknown) => HostResponse>, regist
 it('parses host commands, rejecting options that do not apply', () => {
   expect(hostRequest(['read', '--host', 'h'])).toEqual({ command: 'read', host: 'h' });
   expect(hostRequest(['providers', 'set', 'claude', '--enabled', 'false'])).toEqual({ command: 'providers', action: 'set', providerId: 'claude', enabled: false });
+  expect(hostRequest(['providers', 'path', 'claude', 'C:\\Tools\\claude.exe'])).toEqual({ command: 'providers', action: 'path', providerId: 'claude', path: 'C:\\Tools\\claude.exe' });
+  expect(hostRequest(['providers', 'path', 'claude', 'auto', '--host', 'h'])).toEqual({ command: 'providers', action: 'path', providerId: 'claude', path: null, host: 'h' });
   expect(hostRequest(['workspaces', 'create', '/work', 'new'])).toEqual({ command: 'workspaces', action: 'create', parentPath: '/work', name: 'new' });
   expect(hostRequest(['tunnel', 'start', '--accept-license'])).toEqual({ command: 'tunnel', action: 'start' });
   expect(hostRequest(['stop-sessions', '--operation-id', 'stop-1']).operationId).toMatch(/^[0-9a-f-]{36}$/);
   expect(hostRequest(['stop-sessions', '--operation-id', 'stop-1']).operationId).toBe(hostRequest(['stop-sessions', '--operation-id', 'stop-1']).operationId);
-  for (const args of [['tunnel', 'start'], ['list', '--host', 'h'], ['read', '--enabled', 'true'], ['providers', 'set', 'x', '--enabled', 'yes'], ['unknown']]) {
+  for (const args of [['tunnel', 'start'], ['list', '--host', 'h'], ['read', '--enabled', 'true'], ['providers', 'set', 'x', '--enabled', 'yes'], ['providers', 'path', 'claude'], ['providers', 'path'], ['providers', 'path', 'claude', '/a', '/b'], ['providers', 'path', 'claude', '/a', '--enabled', 'true'], ['unknown']]) {
     expect(() => hostRequest(args)).toThrow(CliError);
   }
 });
@@ -38,6 +40,19 @@ it('changes provider settings at the revision it read, and lists folders beside 
     .toEqual({ result: { revision: 'r2', changed: { providerId: 'claude', enabled: false, revision: 'r1' } } });
   expect(await runHostRequest({ command: 'workspaces', path: '/work' }, value)).toEqual({ result: { workspaces: [{ id: 'w', name: 'w', path: '/work' }], folders: { path: '/work', folders: [] } } });
   expect(calls).toContain('host GET workspace-folders?providerId=codex&path=%2Fwork');
+});
+
+it('chooses an executable at the revision it read, and says why the Host refused one', async () => {
+  const { value, calls } = access({
+    'host GET provider-settings': () => ({ status: 200, data: { revision: 'r1', providers: [] } }),
+    'host POST provider-executable': body => (body as { path: string | null }).path === '/missing'
+      ? { status: 422, data: { error: '/missing is not a file.', code: 'not_a_file' } } : { status: 200, data: { revision: 'r2', chosen: body } },
+  });
+  expect(await runHostRequest({ command: 'providers', action: 'path', providerId: 'claude', path: '/usr/bin/claude' }, value))
+    .toEqual({ result: { revision: 'r2', chosen: { providerId: 'claude', path: '/usr/bin/claude', revision: 'r1' } } });
+  expect(await runHostRequest({ command: 'providers', action: 'path', providerId: 'claude', path: null }, value)).toMatchObject({ result: { chosen: { path: null } } });
+  expect(await runHostRequest({ command: 'providers', action: 'path', providerId: 'claude', path: '/missing' }, value)).toEqual({ error: { code: 'not_a_file', message: '/missing is not a file.' } });
+  expect(calls.filter(call => call.startsWith('host POST provider-executable'))).toHaveLength(3);
 });
 
 it('asks the Relay for what only it keeps, and names the Host there', async () => {

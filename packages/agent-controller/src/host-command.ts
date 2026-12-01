@@ -12,6 +12,7 @@ Output, exit codes and --operation-id work as for session commands (session --he
   host read [--host H]
   host providers [--host H]
   host providers set <provider> --enabled true|false [--host H]
+  host providers path <provider> <absolute-path|auto> [--host H]
   host workspaces [--host H] [--provider P] [--path DIR]
   host workspaces create <parent-dir> <name> [--host H] [--provider P]
   host tunnel [status | start --accept-license | stop] [--host H]
@@ -49,8 +50,13 @@ export function hostRequest(args: readonly string[]): Record<string, unknown> {
       return defined({ command, ...(command === 'stop-sessions' ? { operationId: operationUuid(operationId(options.get('operation-id'))) } : {}) });
     case 'providers': {
       if (!positional.length) { allow(); return defined({ command }); }
+      if (positional[0] === 'path') {
+        allow(); extra(3);
+        const path = positional[2] ?? usage('Give an absolute path, or auto.');
+        return defined({ command, action: 'path', providerId: positional[1] ?? usage('Name the provider.'), path: path === 'auto' ? null : path });
+      }
       allow('enabled'); extra(2);
-      if (positional[0] !== 'set') usage('Use host providers, or host providers set <provider> --enabled true|false.');
+      if (positional[0] !== 'set') usage('Use host providers, host providers set <provider> --enabled true|false, or host providers path <provider> <absolute-path|auto>.');
       const enabled = options.get('enabled');
       if (enabled !== 'true' && enabled !== 'false') usage('--enabled is true or false.');
       return defined({ command, action: 'set', providerId: positional[1] ?? usage('Name the provider.'), enabled: enabled === 'true' });
@@ -100,9 +106,10 @@ export async function runHostRequest(request: Record<string, unknown>, access: H
       case 'list': return answered(await access.relay('GET', '/v1/remote/hosts'));
       case 'read': return { result: { host: await access.describe() } };
       case 'providers': {
-        if (request.action !== 'set') return answered(await access.host('GET', 'provider-settings'));
+        if (request.action !== 'set' && request.action !== 'path') return answered(await access.host('GET', 'provider-settings'));
         const current = await access.host('GET', 'provider-settings');
         if (current.status !== 200) return answered(current);
+        if (request.action === 'path') return answered(await access.host('POST', 'provider-executable', { providerId: request.providerId, path: request.path, revision: current.data.revision }));
         return answered(await access.host('POST', 'provider-settings', { providerId: request.providerId, enabled: request.enabled, revision: current.data.revision }));
       }
       case 'workspaces': {

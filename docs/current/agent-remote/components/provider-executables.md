@@ -11,14 +11,14 @@ Module: `packages/agent-controller/src/provider-discovery.ts` (the scan, the sav
 
 ## Inputs and outputs
 - E3. Reason codes: `not_found` (with `searched`, the number of PATH folders), `shim_entry_missing`, `version_too_old` (`found`, `minimum`), `version_check_failed` (`timeoutSeconds` or `exitCode`), `codex_daemon`, and for a typed path `not_absolute` and `not_a_file`. They are additive fields of `HostProviderState`; an older page ignores them.
-- E4. `HostProviderState.executable` says `source` (`setting`, `environment` or `automatic`), the `configuredPath`, the `path` and `version` of the registered program, and `restartRequired` when a saved choice differs from what a running provider started with. Precedence is: the website's choice, then the `AGENT_HOST_*` variable, then the first program found.
+- E4. `HostProviderState.executable` says `source` (`setting`, `environment` or `automatic`), the `configuredPath`, the `path` and `version` of the registered program. Controllers from before the choice applied without a restart also sent `restartRequired`; the field stays in the schema, current Controllers never set it and the page ignores it. Precedence is: the website's choice, then the `AGENT_HOST_*` variable, then the first program found.
 - E5. The route `/remote/provider-executable`: GET `?providerId=` lists candidates (PATH including the Windows registry PATH, then each known install folder; at most 16, probed four at a time with an 8 s deadline each), each with its version or reason code and `current` for the one in use; POST `{providerId, path | null, revision}` saves a path, or `null` for automatic.
 - E6. The choice is kept in `provider-settings.json` of the Controller's state directory beside the disabled providers; the file is rejected, not partly read, when it is not a map of provider ids to non-empty path strings without control characters.
 - E7. `agent-remote-controller host providers path <provider> <absolute-path|auto>` makes the same choice at the revision it just read; `host providers` shows the path in use.
 
 ## States and transitions
 - E8. On Windows every scan reads the PATH again (the registry's machine then user `Path`, merged with the process PATH, variables expanded, duplicates dropped, the spelling of the key kept), so a program installed after the Controller started is found; the Controller rescans every 60 seconds. If the registry cannot be read, the process PATH is used.
-- E9. A saved choice applies on the next scan for a provider that is not running yet. A provider already running keeps its program until the Controller restarts, and says `restartRequired`.
+- E9. A saved choice applies at the next scan, for a provider already running too: the Controller registers the provider again on the chosen program, closes the registration it replaced once no session runs on it and keeps it for a session that does. Nothing asks for a restart.
 - E10. `--version` waits 15 seconds on Windows and 5 seconds elsewhere, and is run without a shell.
 
 ## Errors and refusals
@@ -30,7 +30,7 @@ Module: `packages/agent-controller/src/provider-discovery.ts` (the scan, the sav
 - E14. The listing runs with the secrets of the Controller removed from its environment.
 
 ## Page
-- E15. Settings, Computers, a computer: each coding agent shows its state, why it is unavailable in the reader's words (en and zh, the Host's text when its facts do not fill a sentence), the program in use with its version and who chose it, and a "Choose program" control only when the Host announced `providerExecutables`. The picker has Automatic, every candidate with its source, version or reason and an "In use" mark, and a typed path; a refusal is said in the reader's words and leaves the picker open, and a missing recent sign-in shows the sign-in notice.
+- E15. Settings, Computers, a computer, the Coding agents tab: each coding agent is a row with its state (a badge), a switch, the version it runs, why it is unavailable in the reader's words (en and zh, the Host's text when its facts do not fill a sentence), an "Actual path" disclosure with the program in use and who chose it, and a "Choose program" control only when the Host announced `providerExecutables` and is online. The picker is a dialog with Automatic, every candidate with its source, version or reason and an "In use" mark, and a typed path; a refusal is said in the reader's words and leaves the picker open, and a missing recent sign-in shows the sign-in notice. While the computer is offline the list is the last one this device recorded, marked as recorded, and nothing can be changed.
 - E16. OpenCode shows no path or version and no reason code for a missing CLI: its registration does not report them.
 
 | Clause | Test(s) that prove it |
@@ -43,7 +43,7 @@ Module: `packages/agent-controller/src/provider-discovery.ts` (the scan, the sav
 | E6 | `provider-discovery.test.ts` > "refuses a saved executables map that is not paths by provider", "removes the choice with null so the provider is found automatically again" |
 | E7 | `host-command.test.ts` > "chooses an executable at the revision it read, and says why the Host refused one" |
 | E8 | `provider-discovery.test.ts` > "on Windows each scan reads the registry PATH again, so a CLI installed after the Controller started is found", "keeps the spelling of the PATH variable and never adds a second one"; `windows-path.test.ts`. The 60 s rescan is the existing timer in `cli.ts`. |
-| E9 | `provider-discovery.test.ts` > "saves the choice for a provider that is already running but says the Controller must restart to use it" |
+| E9 | `provider-discovery.test.ts` > "starts a provider that is already running on the chosen executable at the next scan, without a restart or a restart notice", "closes the registration it replaced once no session runs on it, and keeps the old one for a running session" |
 | E10 | `native-probe.test.ts` > "waits 15 seconds for a version on Windows and 5 seconds elsewhere", "runs the version check without a shell, hidden, with the platform timeout, and returns the version" |
 | E11 | `provider-discovery.test.ts` > "refuses a choice that fails its check and leaves the saved setting and the provider as they were", "rejects stale revisions, unknown providers and malformed changes"; `provider-executables.test.ts` > "validates a typed path: absolute, a file, resolvable and new enough" |
 | E12 | `controller-routes.test.ts` (the 409 without the capability); `host.test.ts` > "tells the Relay it answers executable choices, and refuses the choice to a session" |

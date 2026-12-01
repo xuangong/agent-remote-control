@@ -87,6 +87,7 @@ test('a computer opens as a page with its smart reading switch per agent, and a 
   await expect(page.locator('.lab-host-lead')).toHaveText('1 of 2 online');
   await page.locator('.lab-host-card[data-host-id="mac"] .lab-host-open').click();
   await expect(page.locator('.lab-host-page-head h2')).toHaveText('Mac mini');
+  await page.locator('.lab-host-tabs').getByRole('button', { name: 'Coding agents', exact: true }).click();
   const claude = page.getByRole('switch', { name: 'Smart reading for Claude Code' });
   await expect(claude).toHaveAttribute('aria-checked', 'true');
   const codex = page.getByRole('switch', { name: 'Smart reading for Codex' });
@@ -96,19 +97,21 @@ test('a computer opens as a page with its smart reading switch per agent, and a 
   await page.locator('.lab-host-back').click();
   await page.locator('.lab-host-card[data-host-id="studio"] .lab-host-open').click();
   await expect(page.locator('.lab-host-page-head h2')).toHaveText('Studio');
+  await page.locator('.lab-host-tabs').getByRole('button', { name: 'Coding agents', exact: true }).click();
   await expect(page.getByRole('switch', { name: /Smart reading/ })).toHaveCount(0);
 });
 
-test('a computer card lists what uses the machine, fitted to the card and readable', async ({ page }) => {
+test('a computer\'s Overview lists what uses the machine, fitted to its card and readable', async ({ page }) => {
   await page.goto('/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot');
   await (phone(page) ? page.locator('.lab-tab-bar .lab-tab').last() : page.locator('.lab-rail').getByRole('button', { name: 'Settings', exact: true })).click();
   await page.locator('.lab-settings-group', { has: page.locator('strong', { hasText: /^Computers$/ }) }).click();
-  const list = page.locator('.lab-host-card[data-host-id="mac"] .lab-host-processes');
+  await page.locator('.lab-host-card[data-host-id="mac"] .lab-host-open').click();
+  const list = page.locator('.lab-host-page .lab-host-processes');
   await expect(list.locator('h4')).toHaveText('What uses this machine');
   await expect(list.locator('li')).toHaveCount(5);
   await expect(list.locator('li').first()).toContainText('claude');
   await expect(list.locator('li').first()).toContainText('1.4 GB');
-  const fit = await list.evaluate(node => ({ card: node.closest('.lab-host-card')!.getBoundingClientRect().width, rows: [...node.querySelectorAll('li')].map(row => row.scrollWidth - row.clientWidth) }));
+  const fit = await list.evaluate(node => ({ card: node.closest('.lab-host-block')!.getBoundingClientRect().width, rows: [...node.querySelectorAll('li')].map(row => row.scrollWidth - row.clientWidth) }));
   expect(Math.max(...fit.rows)).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   expect(await contrastFailures(page)).toEqual([]);

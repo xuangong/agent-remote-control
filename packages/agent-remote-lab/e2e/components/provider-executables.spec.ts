@@ -13,6 +13,9 @@ async function shoot(page: Page, name: string, project: string, locale: string) 
   await page.screenshot({ path: `${shots}/${name}-${project}-${locale}.png`, fullPage: true });
 }
 
+/** The program a coding agent runs is one disclosure away, closed until asked for. */
+const showActualPaths = (page: Page) => page.locator('main .orchard-disclosure-button[aria-expanded="false"]').evaluateAll(buttons => buttons.forEach(button => (button as HTMLElement).click()));
+
 type State = { state: 'enabled' | 'unavailable' | 'disabled'; reason?: string; reasonCode?: string; reasonData?: object; executable: object };
 function relay(page: Page) {
   const choices: unknown[] = [];
@@ -58,7 +61,9 @@ for (const locale of ['en', 'zh']) {
     test('says why each agent is unavailable and which program runs', async ({ page }, info) => {
       const fake = relay(page); await fake.install();
       await page.goto(`/e2e/fixtures/provider-executables.html?locale=${locale}`);
-      const section = page.locator('.lab-host-providers');
+      const section = page.locator('main');
+      await expect(section).toContainText(w.notFound);
+      await showActualPaths(page);
       await expect(section).toContainText(w.notFound);
       await expect(section).toContainText(w.tooOld);
       await expect(section).toContainText(w.chosen);
@@ -91,7 +96,8 @@ for (const locale of ['en', 'zh']) {
       await field.fill('C:\\Tools\\codex.exe');
       await picker.getByRole('button', { name: w.useTyped, exact: true }).click();
       await expect(page.locator('.lab-host-provider-picker')).toHaveCount(0);
-      await expect(page.locator('.lab-host-providers')).toContainText(w.running);
+      await showActualPaths(page);
+      await expect(page.locator('main')).toContainText(w.running);
       expect(fake.choices).toEqual([
         { providerId: 'codex', path: 'codex', revision: 'one' }, { providerId: 'codex', path: 'C:\\Old\\codex.exe', revision: 'one' }, { providerId: 'codex', path: 'C:\\Tools\\codex.exe', revision: 'one' },
       ]);
@@ -102,7 +108,7 @@ for (const locale of ['en', 'zh']) {
     test('a Host that cannot take the choice shows no picker', async ({ page }) => {
       const fake = relay(page); await fake.install();
       await page.goto(`/e2e/fixtures/provider-executables.html?locale=${locale}&capable=0`);
-      await expect(page.locator('.lab-host-providers')).toContainText(w.notFound);
+      await expect(page.locator('main')).toContainText(w.notFound);
       await expect(page.getByRole('button', { name: w.choose, exact: true })).toHaveCount(0);
     });
   });

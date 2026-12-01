@@ -5,8 +5,9 @@ import { RemoteHostClient } from '../../src/kernel/directory-client';
 import type { RemoteHost } from '../../src/kernel/remote-host.js';
 import '../../src/ui/tokens.css';
 import '../../src/app.css';
+import '../../src/features/settings/host-page.css';
 
-// The providers section of a Windows computer's page, read through the real Host client; the spec answers the Relay routes.
+// The providers section of a Windows computer's Coding agents tab, read through the real Host client; the spec answers the Relay routes.
 const params = new URLSearchParams(location.search);
 const host: RemoteHost = { id: 'win', name: 'office-windows', online: true, managed: true, access: 'owner', providerManagement: true, ...(params.get('capable') !== '0' ? { providerExecutables: true as const } : {}) };
 createRoot(document.getElementById('root')!).render(

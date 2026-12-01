@@ -54,6 +54,7 @@ test('a computer with a long unbroken name keeps its page and Rotate credential 
   const { settings, fits } = await openComputers(page);
   await settings.locator('.lab-host-open').first().tap();
   await expect(settings.locator('.lab-host-page-head h2')).toHaveText(longHost);
+  await settings.locator('.lab-host-tabs').getByRole('button', { name: 'Connections', exact: true }).tap();
   await settings.getByRole('button', { name: 'Rotate credential', exact: true }).tap();
   await page.screenshot({ path: info.outputPath('computer-page.png') });
   for (const width of [390, 320]) await fits(width);

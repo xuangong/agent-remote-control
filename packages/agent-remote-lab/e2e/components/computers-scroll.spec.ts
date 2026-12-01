@@ -44,21 +44,21 @@ async function place(page: Page, settings: ReturnType<Page['locator']>) {
   });
 }
 
-test('a status refresh that makes the cards taller does not move the computer in view', async ({ page }) => {
+test('a status refresh fills the cards without changing their height or moving the computer in view', async ({ page }) => {
   const { settings, cards, deliver } = await openComputers(page);
   const panel = settings.locator('xpath=ancestor-or-self::*[contains(@class,"lab-settings")][1]');
   const scrollable = (await panel.count()) ? panel : settings;
   await cards.nth(8).scrollIntoViewIfNeeded();
   await scrollable.evaluate(node => { node.scrollTop += 120; });
   const before = await place(page, scrollable);
-  expect(before.scrollTop).toBeGreaterThan(300);
+  expect(before.scrollTop).toBeGreaterThan(100);
   const heights = await cards.evaluateAll(items => items.map(item => item.getBoundingClientRect().height));
   deliver(full);
   await page.clock.runFor(5_100);
-  await expect(settings.locator('.lab-host-processes')).toHaveCount(hosts.length);
-  const grew = await cards.evaluateAll(items => items.map(item => item.getBoundingClientRect().height));
-  expect(grew[0], 'the refresh made the cards above taller').toBeGreaterThan(heights[0]! + 40);
-  // The page settles on the next frame; the card in view is then where it was.
+  await expect(cards.first().locator('.lab-host-sessions strong')).toHaveText('6');
+  // Machine figures live on the computer's page; the list shows one line, so a refresh leaves every card as tall as it was.
+  expect(await cards.evaluateAll(items => items.map(item => item.getBoundingClientRect().height))).toEqual(heights);
+  expect(await settings.locator('.lab-host-processes, [role="meter"]').count()).toBe(0);
   await expect.poll(async () => { const now = await place(page, scrollable); return now.id === before.id && Math.abs(now.offset - before.offset) <= 1; }).toBe(true);
 });
 

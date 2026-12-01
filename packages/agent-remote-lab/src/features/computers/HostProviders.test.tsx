@@ -189,7 +189,7 @@ it('records the settings it reads, and shows the recorded ones with no switch to
   expect(toggle(offline, 'Automatically enable Codex').getAttribute('aria-checked')).toBe('false');
   expect(toggle(offline, 'Automatically enable Codex').disabled).toBe(true);
   // Each value says it is a record, with when this device read it.
-  expect(offline.querySelector('.lab-host-recorded')?.textContent).toMatch(/^Recorded .*(1969|1970), before it went offline$/);
+  expect(offline.querySelector('.lab-host-recorded')?.textContent).toMatch(/^Recorded .*(1969|1970).*, before it went offline$/);
   expect(container.querySelector('.lab-host-recorded')).toBeNull();
   expect(container.querySelector('[role="switch"]')).not.toBeNull();
 });

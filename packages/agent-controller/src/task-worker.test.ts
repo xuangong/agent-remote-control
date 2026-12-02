@@ -428,6 +428,28 @@ describe('the goal of a sub-session on this Host', () => {
   });
 });
 
+describe('a work triage session', () => {
+  async function triage(toolNamespaces = false, calls: TeamHostCall[] = []) {
+    const h = await botsHarness({ tasks: true, toolNamespaces, intercept: async (call, forward) => { calls.push(call); return forward(call); } }); cleanups.push(() => h.close());
+    await (h.broker as unknown as { tasks: { create(host: string, call: unknown, options: unknown): Promise<unknown> } }).tasks.create('host',
+      { owner, operationId: 'routine:triage-1', name: 'work', prompt: 'Signals.', workspace: 'read_only' }, { triage: true });
+    return h;
+  }
+  it('has exactly one tool, wake_main, in a namespace where the provider takes one', async () => {
+    const plain = await triage();
+    expect(plain.created[0]!.extensions.tools!.map(item => item.name)).toEqual(['wake_main']);
+    const spaced = await triage(true);
+    expect(spaced.created[0]!.extensions.toolNamespaces![0]!.tools.map(item => item.name)).toEqual(['wake_main']);
+  });
+  it('asks the Relay to wake the main session with its reason, as itself and never as another session', async () => {
+    const calls: TeamHostCall[] = [];
+    const h = await triage(false, calls);
+    await h.runtime.tick();
+    await tool(h.created[0]!.extensions.tools, 'wake_main').execute({ reason: 'Nobody is on item 1.' }).catch(() => undefined);
+    expect(calls.find(call => call.action === 'wake_main')).toMatchObject({ action: 'wake_main', reason: 'Nobody is on item 1.', owner: { providerId: expect.any(String), nativeSessionId: expect.any(String) } });
+  });
+});
+
 describe('a self-review session', () => {
   const person = (text: string) => ({ key: 'e1', item: { type: 'user_message', text } });
   async function review(timeline: unknown[], toolNamespaces = false) {

@@ -338,6 +338,18 @@ export class TeamRuntime implements SessionRole {
       const instructions = `${subSessionInstructions(seat)} ${locationInstructions(seat)}`;
       const access = member.access ? { access: member.access } : {};
       const own = bindAgentSessionTools([readSource], assertCurrent);
+      // A work triage has one tool: wake the bot's main session. It reads nothing else and reports nothing.
+      if (seat.task.triage) {
+        const wake = tool('wake_main', 'Wake the assistant\'s main session, once, with one short sentence saying why it must look at the signals now. Call nothing when waiting is right.',
+          { reason: { type: 'string', minLength: 1, maxLength: 300 } }, ['reason'], args => {
+            const ref = actual() ?? (() => { throw new Error('The triage is not attached yet.'); })();
+            return request({ action: 'wake_main', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, reason: String(args.reason).slice(0, 300) });
+          });
+        const tools = bindAgentSessionTools([wake], assertCurrent);
+        return this.access.toolNamespaces?.(member.providerId)
+          ? { instructions, ...access, toolNamespaces: [{ name: TASK_WORKER_NAMESPACE, description: 'Agent Remote Control: wake the assistant\'s main session when its board needs it.', tools }] }
+          : { instructions, ...access, tools };
+      }
       // A self-review has exactly these tools: report, read its bot's conversation, read the skills, and record what it learned.
       if (reader) {
         const owner = () => { const ref = actual() ?? (() => { throw new Error('The review is not attached yet.'); })(); return { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }; };

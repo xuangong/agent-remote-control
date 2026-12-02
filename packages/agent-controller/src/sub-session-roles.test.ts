@@ -24,4 +24,11 @@ describe('what a sub-session is told', () => {
     expect(subSessionInstructions(seat({ access: 'read_only' }))).toContain('without changing it');
     expect(subSessionInstructions(seat({ workspace: { kind: 'worktree', commit: 'abc1234' } }))).toContain('worktree of your bot\'s repository, at commit abc1234');
   });
+  it('tells a work triage it is no worker: one tool, wake_main, and nothing to report', () => {
+    const text = subSessionInstructions({ ...seat(), task: { title: 'work', triage: true } } as unknown as TeamSeat);
+    expect(text).toContain('heartbeat check of the bot "Chief"');
+    expect(text).toContain('wake_main');
+    expect(text).toContain('ignore any closing guidance');
+    expect(text).not.toContain('communicate_update with a final_summary');
+  });
 });

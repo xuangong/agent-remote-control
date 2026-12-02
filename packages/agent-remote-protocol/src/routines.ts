@@ -21,6 +21,16 @@ export const HOOK_BATCH_LIMIT = 20;
 export const HOOK_EVENT_CHARS = 2000;
 export const HOOK_MIN_GAP_MS = 5 * 60_000;
 export const HOOK_CALLS_PER_HOUR = 60;
+/** The work routine's heartbeat: its first interval, the floor while all open items wait, the longest it backs off to, and the days of cost it keeps. */
+export const WORK_BASE_MINUTES = 5;
+export const WORK_WAITING_MINUTES = 30;
+export const WORK_MAX_MINUTES = 120;
+export const WORK_USAGE_DAYS = 35;
+/** What a work run did: nothing (no signal), a triage that woke nobody, or woke the bot's main session. */
+export const WorkOutcome = Type.Union([Type.Literal('skipped'), Type.Literal('triage'), Type.Literal('woke')]);
+export type WorkOutcome = Static<typeof WorkOutcome>;
+/** The interval of the work routine after `step` runs that woke nobody: it doubles from the floor and stops at the longest. */
+export const workInterval = (step: number, floor: number): number => Math.min(WORK_MAX_MINUTES, floor * 2 ** Math.min(Math.max(0, step), 10));
 
 /**
  * One run. dueAt: when the schedule said it was due. waiting: due and queued for the bot, not yet taken. running: taken, the chain's turns
@@ -39,6 +49,8 @@ export const RoutineRun = Type.Object({
   events: Type.Optional(Type.Integer({ minimum: 1 })),
   /** The events themselves, kept only while the run waits for its sub-session to start, and how many more were left out. */
   payloads: Type.Optional(Type.Array(Type.String({ maxLength: HOOK_EVENT_CHARS }), { maxItems: HOOK_BATCH_LIMIT })), left: Type.Optional(Type.Integer({ minimum: 1 })),
+  /** A work run only: what it did, and the signals that started it. */
+  outcome: Type.Optional(WorkOutcome), signal: Type.Optional(Type.String({ minLength: 1, maxLength: 240 })),
   tokens: Type.Optional(count), usd: Type.Optional(Type.Number({ minimum: 0 })), flags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { maxItems: 6 })),
 }, strict);
 export type RoutineRun = Static<typeof RoutineRun>;
@@ -60,6 +72,10 @@ export const Routine = Type.Object({
   events: Type.Optional(Type.Array(Type.String({ maxLength: HOOK_EVENT_CHARS }), { maxItems: HOOK_BATCH_LIMIT })), eventsDropped: Type.Optional(Type.Integer({ minimum: 1 })), lastEventAt: Type.Optional(time),
   /** Where an event routine's sub-session works: read only unless the person allows changes. */
   workspace: Type.Optional(Type.Literal('same')),
+  /** The work routine's heartbeat: a digest of the board as the last check saw it, the runs since that woke nobody, and when a signal last started a run. */
+  beat: Type.Optional(Type.Object({ watch: Type.String({ pattern: '^[0-9a-f]{16}$' }), step: Type.Integer({ minimum: 0, maximum: 10 }), checkedAt: Type.Optional(time) }, strict)),
+  /** What the routine's runs cost by local day (the latest WORK_USAGE_DAYS), from recorded usage and the price table. */
+  usage: Type.Optional(Type.Array(Type.Object({ day: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }), usd: Type.Number({ minimum: 0 }), tokens: count, runs: count }, strict), { maxItems: WORK_USAGE_DAYS })),
   anchor: time, dueAt: Type.Optional(time), endsAt: Type.Optional(time), missed: Type.Optional(Type.Integer({ minimum: 1 })),
   maxRunsPerDay: Type.Optional(Type.Integer({ minimum: 1, maximum: ROUTINE_RUNS_PER_DAY_LIMIT })),
   runCount: count, runs: Type.Array(RoutineRun, { maxItems: ROUTINE_RUNS_KEPT }),

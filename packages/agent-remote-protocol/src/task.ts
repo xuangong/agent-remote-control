@@ -111,6 +111,8 @@ export const TeamTask = Type.Object({ title: Type.String({ minLength: 1, maxLeng
   startedBy: Type.Optional(Type.Literal('person')),
   /** A bot's self-review: it reads the conversation, writes with record_review, and ends silently. */
   review: Type.Optional(Type.Literal(true)),
+  /** A bot's work triage: it reads the board and the signals it was given, may call wake_main, and ends silently. */
+  triage: Type.Optional(Type.Literal(true)),
   waiting: Type.Optional(TaskWaiting), workspace: Type.Optional(TaskWorkspace),
   /** It started with the last `turns` turns of its main conversation. */
   forkedFrom: Type.Optional(Type.Object({ turns: Type.Integer({ minimum: 1, maximum: FORK_TURNS_LIMIT }) }, object)),
@@ -285,6 +287,12 @@ export function workLogText(input: { lines: readonly string[]; total: number }):
 }
 /** A quiet routine came due: nothing reached the bot for a while. */
 export const QUIET_GUIDANCE = 'Nothing has reached you for a while. Look at your open work: read your board, read your staff with read_bot and your sub-sessions with get_sub_session_status (stop those you will not use again), update your board, and act or wait as the work needs. A quiet check that changes nothing needs no message.';
+/** The work routine woke the bot: the Relay found a signal on its board, in its sub-sessions or in its messages. */
+export const WAKE_GUIDANCE = 'This is all the Relay knows; nothing else is claimed to have changed. Act on it and update your board, or say why nothing is needed.';
+/** What the main session reads when the work routine wakes it: the signal as the Relay found it and, when a triage ran, its reason. Short on purpose. */
+export function workWakeText(input: { signal: string; reason?: string }): string {
+  return ['[Routine "work" · woke]', quoteFrames(`Signal: ${heading(input.signal)}`), ...(input.reason ? [quoteFrames(`Triage: ${heading(input.reason)}`)] : []), WAKE_GUIDANCE].join('\n');
+}
 /** A clock, event or test routine came due: the person set it up to work unattended. */
 export const ROUTINE_GUIDANCE = 'This is a routine you or the person set up; nobody is watching, so work within your own permissions. If a source you need is missing or fails, say so in your reply; do not reuse an earlier result as if it were current. A run that finds nothing to report needs no message.';
 /** A sub-session as a routine's frame lists it: its name, how long it has been idle (none while it works), what it last did and what it does now. */
@@ -384,7 +392,7 @@ function parseOne(lines: string[]): TaskInput | undefined {
   const ask = askFrame.exec(lines[0] ?? '');
   if (ask) return lines.length >= 3 && lines.at(-1) === ASK_GUIDANCE ? { kind: 'ask', from: ask[1]!, body: lines.slice(1, -1).join('\n') } : undefined;
   const routine = routineFrame.exec(lines[0] ?? '');
-  if (routine) return lines.length >= 2 && (lines.at(-1) === ROUTINE_GUIDANCE || lines.at(-1) === QUIET_GUIDANCE) ? { kind: 'routine', name: routine[1]!, detail: routine[2]!, quiet: lines.at(-1) === QUIET_GUIDANCE, body: lines.slice(1, -1).join('\n') } : undefined;
+  if (routine) return lines.length >= 2 && (lines.at(-1) === ROUTINE_GUIDANCE || lines.at(-1) === QUIET_GUIDANCE || lines.at(-1) === WAKE_GUIDANCE) ? { kind: 'routine', name: routine[1]!, detail: routine[2]!, quiet: lines.at(-1) !== ROUTINE_GUIDANCE, body: lines.slice(1, -1).join('\n') } : undefined;
   const room = roomFrame.exec(lines[0] ?? '');
   if (room) return lines.length >= 2 && lines.at(-1) === ROOM_GUIDANCE ? { kind: 'room', name: room[1]!, roomId: room[2]!, count: Number(room[3]), body: lines.slice(1, -1).join('\n') } : undefined;
   const message = assistantFrame.exec(lines[0] ?? '');

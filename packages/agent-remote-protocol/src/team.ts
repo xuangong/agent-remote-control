@@ -77,7 +77,9 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   /** The latest messages other bots sent here, with their hop along a reply chain, so a reply names a message it answers. */
   recent: Type.Optional(Type.Array(Type.Object({ id: AssistantMessageId, from: BotId, hop: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }), operationId: id,
     /** The bot answered its sender during the turn this message started, so that turn's final text sends no reply. */
-    answered: Type.Optional(Type.Literal(true)) }, object), { maxItems: 64 })),
+    answered: Type.Optional(Type.Literal(true)),
+    /** When it arrived; a message of an earlier Relay has none. */
+    at: Type.Optional(Type.Number()) }, object), { maxItems: 64 })),
   /** The turns of the main session since the last self-review, and the journal of what reviews wrote (the latest thirty). */
   review: Type.Optional(ReviewCount), reviewLog: Type.Optional(Type.Array(ReviewLogEntry, { maxItems: REVIEW_LOG_KEPT })),
   /** The work log: what its answer sessions did elsewhere, oldest first. `logSeen`: the last seq its main session was told of. */
@@ -203,6 +205,8 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('read_sub_session'), owner: BotCaller, subSessionId: Type.String({ minLength: 1, maxLength: 300 }) }, object),
   // A review sub-session's one tool: the writes it asks for; `verified` lists the facts about the person whose quote the Host found in what the person wrote (the model cannot set it).
   Type.Object({ action: Type.Literal('record_review'), owner: BotCaller, memory: RecordReview.properties.memory, about: Type.Optional(Type.Array(Type.Object({ ...ReviewAboutWrite.properties, verified: Type.Optional(Type.Boolean()) }, object), { maxItems: REVIEW_WRITES.about })), skill: Type.Optional(ReviewSkillWrite) }, object),
+  // A work triage's one tool: wake the bot's main session, with the reason.
+  Type.Object({ action: Type.Literal('wake_main'), owner: BotCaller, reason: Type.String({ minLength: 1, maxLength: 300 }) }, object),
   // A sub-session's own report (communicate_update): what it is doing now, and the result of the piece of work it finished.
   Type.Object({ action: Type.Literal('sub_update'), owner: BotCaller, currentStep: Type.Optional(Type.String({ minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT })),
     finalSummary: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })) }, object),
@@ -308,7 +312,7 @@ export const TeamHostCall = Type.Union([
 export type TeamHostCall = Static<typeof TeamHostCall>;
 export const TeamSeat = Type.Object({ teamId: id, source: TeamSource, member: TeamMember,
   /** The seat belongs to a task: its worker as Leader, or the main session that owns it as requester. */
-  task: Type.Optional(Type.Object({ title: TaskTitle, review: Type.Optional(Type.Literal(true)) }, object)),
+  task: Type.Optional(Type.Object({ title: TaskTitle, review: Type.Optional(Type.Literal(true)), triage: Type.Optional(Type.Literal(true)) }, object)),
   /** The seat is one assistant's main session in a link: bound where it is, it only receives messages. */
   link: Type.Optional(Type.Object({ peer: Type.String({ minLength: 1, maxLength: 256 }) }, object)),
   /** The seat is one bot's main session, receiving its inbox; mission: a bot this seat creates, which starts with it. */

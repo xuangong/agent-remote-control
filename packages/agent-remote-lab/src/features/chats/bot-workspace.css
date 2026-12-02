@@ -219,7 +219,7 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 /* Chats that manage groups: a heading folds its group and carries its menu; an assistant or a group is dragged with the pointer
    (a mouse from the row or heading, a finger from the handle that Edit shows). The drop is drawn on the target, so no row moves. */
 .lab-chat-group { position: relative; }
-.lab-chat-group-head { display: flex; align-items: center; gap: var(--orchard-space-xs); margin: var(--orchard-space-m) var(--orchard-space-s) var(--orchard-space-xs) var(--orchard-space-l); min-height: var(--orchard-control-height-small); }
+.lab-chat-group-head, .lab-bot-quiet-head { display: flex; align-items: center; gap: var(--orchard-space-xs); margin: var(--orchard-space-m) var(--orchard-space-s) var(--orchard-space-xs) var(--orchard-space-l); min-height: var(--orchard-control-height-small); }
 .lab-chat-group-head > .lab-chat-group-title { flex: 1; min-width: 0; margin: 0; }
 .lab-chat-group-title > .lab-chat-group-toggle.orchard-button { min-height: var(--orchard-control-height-small); max-width: 100%; margin-inline-start: calc(-1 * var(--orchard-space-xs)); padding-inline: var(--orchard-space-xs);
   gap: var(--orchard-space-xs); color: inherit; font: inherit; user-select: none; -webkit-user-select: none; }
@@ -228,6 +228,11 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
   font: 600 var(--orchard-type-caption-size) / 1.6 var(--orchard-font-text); text-align: center; font-variant-numeric: tabular-nums; }
 .lab-chat-group-body[hidden] { display: none; }
 .lab-chat-group-empty { margin: 0; padding: var(--orchard-space-m) var(--orchard-space-l); color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+/* A finger needs 44 px: the heading's fold button and its row grow with it, so the shell that holds the rows' place grows the same. */
+@media (pointer: coarse) {
+  .lab-chat-group-head, .lab-bot-quiet-head { min-height: var(--orchard-control-height-touch); }
+  .lab-chat-group-title > .lab-chat-group-toggle.orchard-button { min-height: var(--orchard-control-height-touch); min-width: var(--orchard-control-height-touch); }
+}
 /* The drop: a ring around the group an assistant would join, or a line where a group would land. */
 .lab-chat-group[data-drop="into"] { border-radius: var(--orchard-radius-row); background: var(--orchard-tint); box-shadow: inset 0 0 0 2px var(--orchard-brand); }
 .lab-chat-group[data-drop="before"]::before, .lab-chat-group[data-drop="after"]::after { content: ''; position: absolute; inset-inline: var(--orchard-space-l); z-index: 1; height: 3px;

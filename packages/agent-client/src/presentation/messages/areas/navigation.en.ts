@@ -216,6 +216,5 @@ export const navigation = {
   'navigation.groups.handleGroup': 'Drag to reorder {group}',
   'navigation.groups.dragging': 'Moving {name}: release over a group.',
   'navigation.groups.draggingGroup': 'Moving {group}: release between groups.',
-  'navigation.groups.dropOn': 'Move to “{group}”',
   'navigation.sidebar.add': 'Add',
 } as const satisfies Readonly<Record<string, Message>>;

@@ -336,8 +336,10 @@ it('opens a row only outside Edit', async () => {
   const group = botGroup('A');
   const model = projectBotRoster([group], [], { status: () => 'idle' });
   const mount = (editing: boolean) => render(<BotRoster model={model} groups={[group]} onSelect={place => opened.push(place)} directoryControls={null} manage={managed({ editing })} />);
-  await act(async () => visibleButton(await mount(false), 'A1').click());
+  const plain = await mount(false);
+  await act(async () => visibleButton(plain, 'A1').click());
   expect(opened).toHaveLength(1);
-  await act(async () => visibleButton(await mount(true), 'A1').click());
+  const editing = await mount(true);
+  await act(async () => visibleButton(editing, 'A1').click());
   expect(opened).toHaveLength(1);
 });

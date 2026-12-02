@@ -216,6 +216,5 @@ export const navigation: AreaMessages<typeof english> = {
   'navigation.groups.handleGroup': '拖动以调整“{group}”的顺序',
   'navigation.groups.dragging': '正在移动{name}：松手到某个分组上。',
   'navigation.groups.draggingGroup': '正在移动“{group}”：松手到分组之间。',
-  'navigation.groups.dropOn': '移到“{group}”',
   'navigation.sidebar.add': '添加',
 };

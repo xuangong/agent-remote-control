@@ -161,7 +161,7 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
   return <nav ref={list} aria-label={t('navigation.chats')} className="lab-bot-roster-list" data-managing={manage ? '' : undefined} data-dragging={dragging ? dragging.kind : undefined}>
     {presentation === 'empty' ? <EmptyState className="lab-bot-empty" icon={<Icon name="chat" size={28} />} title={t('navigation.chatsEmpty')}
       action={onNew ? <Button variant="primary" onClick={onNew}>{t('assistants.startFirst')}</Button> : undefined} />
-      : presentation === 'quiet' ? <div className="lab-bot-quiet" data-compact={compact || undefined} aria-hidden="true">{[0, 1, 2].map(index => <div key={index} className="lab-bot-quiet-row"><span className="lab-bot-quiet-picture" /><span className="lab-bot-quiet-lines" /></div>)}</div>
+      : presentation === 'quiet' ? <div className="lab-bot-quiet" data-compact={compact || undefined} aria-hidden="true">{manage ? <div className="lab-bot-quiet-head" /> : null}{[0, 1, 2].map(index => <div key={index} className="lab-bot-quiet-row"><span className="lab-bot-quiet-picture" /><span className="lab-bot-quiet-lines" /></div>)}</div>
       : headings ? sections.map((section, index) => { const key = section.groupId ?? 'default';
         const folded = !!manage?.collapsed.has(key), items = manage ? manage.menu(section, sections) : [];
         const subject: DragSubject | undefined = section.groupId ? { kind: 'group', groupId: section.groupId, title: section.title } : undefined;

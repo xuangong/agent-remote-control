@@ -4,14 +4,13 @@ import type { DeviceLinkNotice } from '../kernel/device-link.js';
 import { Icon, type IconName } from '../ui/Icon.js';
 import './shell.css';
 
-const TABS: readonly { destination: Destination; icon: IconName; label: 'navigation.chats' | 'navigation.assistants' | 'navigation.windows' | 'navigation.me' }[] = [
+const TABS: readonly { destination: Destination; icon: IconName; label: 'navigation.chats' | 'navigation.windows' | 'navigation.me' }[] = [
   { destination: 'chats', icon: 'chat', label: 'navigation.chats' },
-  { destination: 'assistants', icon: 'team', label: 'navigation.assistants' },
   { destination: 'windows', icon: 'grid', label: 'navigation.windows' },
   { destination: 'settings', icon: 'person', label: 'navigation.me' },
 ];
 
-/** The phone's tab bar under every top-level screen: Chats, Assistants, Windows and Me, which holds the account and Settings. */
+/** The phone's tab bar under every top-level screen: Chats, Windows and Me, which holds the account and Settings. */
 export function TabBar({ current, onGo, notice }: { current: DestinationPlace; onGo(place: DestinationPlace): void; notice?: DeviceLinkNotice }) {
   const t = useTranslate();
   return <nav className="lab-tab-bar" aria-label={t('navigation.main')}>

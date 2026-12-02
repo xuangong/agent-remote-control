@@ -9,9 +9,8 @@ import { shortcutKeys } from '../kernel/shortcuts.js';
 import { applePlatform } from '../kernel/platform.js';
 import './shell.css';
 
-const PLACES: readonly { destination: Exclude<Destination, 'settings'>; icon: IconName; label: 'navigation.chats' | 'navigation.assistants' | 'navigation.windows'; shortcut?: 'chats' | 'windows' }[] = [
+const PLACES: readonly { destination: Exclude<Destination, 'settings'>; icon: IconName; label: 'navigation.chats' | 'navigation.windows'; shortcut?: 'chats' | 'windows' }[] = [
   { destination: 'chats', icon: 'chat', label: 'navigation.chats', shortcut: 'chats' },
-  { destination: 'assistants', icon: 'team', label: 'navigation.assistants' },
   { destination: 'windows', icon: 'grid', label: 'navigation.windows', shortcut: 'windows' },
 ];
 

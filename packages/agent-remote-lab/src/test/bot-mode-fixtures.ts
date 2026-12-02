@@ -182,8 +182,8 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
     button: (label: string) => visibleButton(container, label),
     /** A bot's row in Bot mode's list, by its place: for a bot whose name the test does not set. */
     row: (groupId: string, viewId: string) => container.querySelector<HTMLButtonElement>(`nav[aria-label="Chats"] [data-bot-place='${JSON.stringify([groupId, viewId])}']`)!,
-    /** Goes to a destination of the rail (or of the phone's tab bar): Chats, Assistants, Windows or Settings. */
-    async go(destination: 'Chats' | 'Assistants' | 'Windows' | 'Settings') {
+    /** Goes to a destination of the rail (or of the phone's tab bar): Chats, Windows or Settings. */
+    async go(destination: 'Chats' | 'Windows' | 'Settings') {
       const tab = destination === 'Settings' ? 'Me' : destination;
       const target = container.querySelector<HTMLButtonElement>(`.lab-rail button[aria-label="${destination}"]`)
         ?? [...container.querySelectorAll<HTMLButtonElement>('.lab-tab')].find(item => item.textContent === tab);

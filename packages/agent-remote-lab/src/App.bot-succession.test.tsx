@@ -120,9 +120,8 @@ it("opens a Side, a temporary bot of a bot in Bot mode, beside it in the same gr
   await until(() => expect(app.container.querySelector('.lab-bot-row[aria-current="true"]')?.getAttribute('data-bot-place')).toBe(JSON.stringify(['B', sideB.id])));
   await until(() => expect(app.container.querySelector('.lab-bot-row[aria-current="true"]')?.getAttribute('aria-label')).toBe(app.hostedGroups.get('B')!.bots!.members[sideB.id]?.name));
   expect(app.container.querySelector('.lab-bot-row[aria-current="true"]')?.getAttribute('aria-label')).not.toBe('Fork of B1');
-  // The directory lists it in B's group.
-  await app.go('Assistants');
-  expect(app.container.querySelector('#directory-group-B')!.querySelector(`[data-bot-place='${JSON.stringify(['B', sideB.id])}']`)).not.toBeNull();
+  // The Chats sidebar lists it in B's group.
+  expect(app.container.querySelector('[data-chat-group="B"]')!.querySelector(`[data-bot-place='${JSON.stringify(['B', sideB.id])}']`)).not.toBeNull();
   expect(app.sendMessages).toHaveLength(0);
   await app.close();
 });

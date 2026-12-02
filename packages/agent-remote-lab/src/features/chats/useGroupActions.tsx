@@ -6,6 +6,7 @@ import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { useWindowWorkspace } from '../windows/useWindowWorkspace.js';
 import type { BotRow } from '../../kernel/bot-roster.js';
 import { applyMoveSteps, isPersonalGroup, orderedGroups, placeGroup, planDelete, planMove, rankInPlace, reorderGroup, teamMove, type AssistantPlace, type GroupNotifications, type GroupRankChange, type GroupSection } from '../../kernel/assistant-groups.js';
+import { appearanceChoices, showAssistantOperation } from '../../kernel/group-appearance.js';
 import { useAssistantNames } from '../../kernel/names-context.js';
 import type { MenuEntry } from '../../ui/Menu.js';
 import { chatMenu, type ChatMenuItem } from '../../kernel/context-menus.js';
@@ -23,7 +24,7 @@ type Open =
   | { kind: 'renameAssistant'; row: BotRow };
 
 /**
- * The group operations of the directory and of an assistant's card (I5): New group, Rename, Mute, Notifications, Move up and
+ * The group operations of the Chats sidebar and of an assistant's card (I5): New group, Rename, Mute, Notifications, Move up and
  * down, Add assistants; and for an assistant Pin, Mute, Move to group and Remove from group. Every change is a group
  * operation or a move the rules in `assistant-groups` plan, shared by every device. `onMoved` follows an assistant that moved.
  */
@@ -63,6 +64,28 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
 
   /** A reorder's rank changes, one group at a time. */
   const reorder = (changes: readonly GroupRankChange[]) => run(async () => { for (const change of changes) await workspace.operateGroup(change.groupId, change.operation); }, 'navigation.groups.failed');
+  /** Where the group shows: Window mode and Chats, each of which it can leave while the other keeps it. */
+  function appearanceEntries(groupId: string): MenuEntry[] {
+    const group = workspace.readGroup(groupId);
+    if (!group) return [];
+    return appearanceChoices(group, rankInPlace(workspace.groups, groupId)).map((choice): MenuEntry => {
+      const onSelect = () => void run(() => workspace.operateGroup(groupId, choice.operation), 'navigation.groups.failed');
+      if (choice.place === 'window') return { label: t(choice.shown ? 'navigation.hideInWindow' : 'navigation.showInWindow'), icon: choice.shown ? 'eye-off' : 'sidebar', disabled: choice.disabled, onSelect };
+      return { label: t(choice.shown ? 'navigation.hideInBot' : 'navigation.showInChats'), icon: choice.shown ? 'eye-off' : 'chat', disabled: choice.disabled, onSelect };
+    });
+  }
+  /** A group hidden in Chats shows there again. */
+  const showGroup = (groupId: string) => {
+    const group = workspace.readGroup(groupId);
+    const operation = group && appearanceChoices(group, rankInPlace(workspace.groups, groupId)).find(choice => choice.place === 'chats' && !choice.shown)?.operation;
+    return operation ? run(() => workspace.operateGroup(groupId, operation), 'navigation.groups.failed') : Promise.resolve(true);
+  };
+  /** An assistant hidden in Chats, or in a group hidden there, shows again: the change that opening its tile in Chats makes. */
+  const showAssistant = (row: Pick<BotRow, 'groupId' | 'viewId'>) => {
+    const group = workspace.readGroup(row.groupId);
+    const operation = group && showAssistantOperation(group, row.viewId, rankInPlace(workspace.groups, row.groupId));
+    return operation ? run(() => workspace.operateGroup(row.groupId, operation), 'navigation.botActions.failed') : Promise.resolve(true);
+  };
   function groupMenu(section: GroupSection, sections: readonly GroupSection[]): MenuEntry[] {
     const groupId = section.groupId;
     if (!groupId) return defaultName ? [{ label: t('navigation.groups.rename'), icon: 'pencil', onSelect: () => setOpen({ kind: 'renameDefault' }) }] : [];
@@ -77,6 +100,9 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
       { label: t('navigation.groups.notifications'), icon: 'bell', onSelect: () => setOpen({ kind: 'notifications', groupId, title: section.title }) },
       { label: t('navigation.groups.moveUp'), icon: 'arrow-up', disabled: !up, onSelect: () => { if (up) void reorder(up); } },
       { label: t('navigation.groups.moveDown'), icon: 'arrow-down', disabled: !down, onSelect: () => { if (down) void reorder(down); } },
+      { kind: 'separator' },
+      ...appearanceEntries(groupId),
+      { kind: 'separator' },
       // A group with assistants asks first; they move to the default group, so deleting never takes an assistant away.
       { label: t('navigation.groups.delete'), icon: 'trash', destructive: true,
         onSelect: () => { if (workspace.readGroup(groupId)?.window.views.length) setOpen({ kind: 'delete', groupId, title: section.title }); else void run(() => workspace.deleteGroup(groupId), 'navigation.groups.failed'); } },
@@ -180,5 +206,5 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
       choices={[...orderedGroups(workspace.groups).map(group => ({ id: group.window.id, title: group.window.title })), { title: defaultTitle }]}
       onMove={target => void move(row, target).then(done => { if (done && mounted.current) setOpen(undefined); })} />;
   }
-  return { groupMenu, assistantMenu, sheets, newGroup: () => setOpen({ kind: 'new' }), move, place, teamNote: (row: BotRow) => { const team = teamOf(row); return team ? t('navigation.groups.teamMove', { chief: team.chief, count: team.size }) : undefined; }, busy, error, notice, clear: () => { setError(undefined); setNotice(undefined); } };
+  return { groupMenu, assistantMenu, sheets, showGroup, showAssistant, newGroup: () => setOpen({ kind: 'new' }), move, place, teamNote: (row: BotRow) => { const team = teamOf(row); return team ? t('navigation.groups.teamMove', { chief: team.chief, count: team.size }) : undefined; }, busy, error, notice, clear: () => { setError(undefined); setNotice(undefined); } };
 }

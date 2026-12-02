@@ -36,8 +36,6 @@
 .lab-bot-section h2 { display: flex; align-items: baseline; justify-content: space-between; gap: var(--orchard-space-m); margin: var(--orchard-space-m) var(--orchard-space-s);
   color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
 /* A group's title with its actions menu beside it, not inside the heading, so the heading reads as the group's name. */
-.lab-bot-section-head { display: flex; align-items: center; gap: var(--orchard-space-xs); }
-.lab-bot-section-head > h2 { flex: 1; min-width: 0; }
 .lab-bot-section small, .lab-bot-empty { color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
 .lab-bot-empty { margin: var(--orchard-space-l); line-height: 1.5; }
 
@@ -157,14 +155,6 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 .lab-bot-workspace[data-phone] .lab-bot-ask > svg { margin-inline: 15px; }
 @media (prefers-reduced-motion: reduce) { .lab-bot-workspace * { scroll-behavior: auto; } }
 
-/* The Assistants directory: one wide panel of groups; a hidden or resting assistant says so, and a hidden one offers Show in Chats. */
-.lab-directory.orchard-panel.orchard-panel { gap: var(--orchard-space-xl); padding: var(--orchard-space-xl) var(--orchard-space-m) var(--orchard-space-3xl); }
-.lab-directory-head { display: flex; align-items: center; justify-content: space-between; gap: var(--orchard-space-l); padding: 0 var(--orchard-space-l); }
-.lab-directory-groups { display: flex; flex-direction: column; gap: var(--orchard-space-m); max-width: 760px; width: 100%; margin-inline: auto; }
-.lab-directory-group[data-focus] { border-radius: var(--orchard-radius-row); background: var(--orchard-tint); }
-.lab-directory-group .lab-bot-member { display: flex; align-items: center; gap: var(--orchard-space-m); }
-.lab-directory-group .lab-bot-member > .lab-bot-row { flex: 1; min-width: 0; width: auto; }
-.lab-directory-show { flex: none; }
 
 /* Groups (I5): Chats show a heading per group once there is more than the default group; a muted group or chat carries a
    quiet bell, and its unread reply a grey dot that does not light the group. */
@@ -174,11 +164,6 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 .lab-chat-group-title > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lab-bot-muted { display: inline-flex; flex: none; align-items: center; color: var(--orchard-text-secondary); }
 .lab-bot-row[data-muted] .lab-bot-unread { background: var(--orchard-text-secondary); opacity: .55; }
-.lab-directory-head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--orchard-space-s); }
-/* An assistant's Asks list under its row, past its avatar, as in Chats. */
-.lab-directory-group .lab-bot-member { flex-wrap: wrap; }
-.lab-directory-group .lab-bot-member > .lab-bot-asks { flex-basis: 100%; }
-.lab-directory-row-actions { display: flex; flex: none; align-items: center; gap: var(--orchard-space-xs); }
 /* Move to group and Add assistants: one list of choices, the current group marked. */
 .lab-group-choices { display: flex; flex-direction: column; gap: 2px; margin: 0 0 var(--orchard-space-m); padding: 0; list-style: none; }
 .lab-group-choice { display: flex; align-items: center; gap: var(--orchard-space-m); width: 100%; min-height: 44px; padding: var(--orchard-space-s) var(--orchard-space-l); border: 0;
@@ -262,3 +247,24 @@ html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; use
 .lab-sheet-note[data-team-note] { margin-block: 0 var(--orchard-space-m); }
 /* A drop or a move changes the list under the reader's thumb; the list keeps its scroll position rather than anchoring to a row that moves. */
 .lab-bot-workspace > .lab-bot-roster { overflow-anchor: none; }
+
+/* The Hidden section, last in Chats: a fold heading like a group's, and its groups and assistants as rows with a menu beside them.
+   A group the address names is tinted where it stands. */
+.lab-chat-group[data-focus] { border-radius: var(--orchard-radius-row); background: var(--orchard-tint); }
+.lab-bot-hidden { margin-top: var(--orchard-space-s); }
+.lab-hidden-head { display: flex; align-items: center; gap: var(--orchard-space-xs); margin: var(--orchard-space-m) var(--orchard-space-s) var(--orchard-space-xs) var(--orchard-space-l); min-height: var(--orchard-control-height-small); }
+.lab-hidden-title { flex: 1; min-width: 0; margin: 0; color: var(--orchard-text-secondary); font: 600 var(--orchard-type-footnote-size) / 1.3 var(--orchard-font-text); }
+.lab-hidden-title > .lab-hidden-toggle.orchard-button { min-height: var(--orchard-control-height-small); max-width: 100%; margin-inline-start: calc(-1 * var(--orchard-space-xs)); padding-inline: var(--orchard-space-xs);
+  gap: var(--orchard-space-xs); color: inherit; font: inherit; user-select: none; -webkit-user-select: none; }
+.lab-hidden-body[hidden] { display: none; }
+.lab-hidden-item, .lab-bot-hidden .lab-bot-member { display: flex; align-items: center; gap: var(--orchard-space-xs); }
+.lab-bot-hidden .lab-bot-member { flex-wrap: wrap; }
+.lab-hidden-item > .ui-list-row, .lab-bot-hidden .lab-bot-member > .lab-bot-row { flex: 1; min-width: 0; width: auto; }
+.lab-bot-hidden .lab-bot-member > .lab-bot-asks { flex-basis: 100%; }
+.lab-hidden-actions { display: flex; flex: none; align-items: center; margin-inline-end: var(--orchard-space-s); }
+.lab-hidden-item > .ui-icon-button { margin-inline-end: var(--orchard-space-s); }
+.lab-hidden-glyph { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--orchard-fill); color: var(--orchard-text-secondary); }
+@media (pointer: coarse) {
+  .lab-hidden-head { min-height: var(--orchard-control-height-touch); }
+  .lab-hidden-title > .lab-hidden-toggle.orchard-button { min-height: var(--orchard-control-height-touch); min-width: var(--orchard-control-height-touch); }
+}

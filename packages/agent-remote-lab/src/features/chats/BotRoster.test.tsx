@@ -65,7 +65,7 @@ it('keeps Other sessions folded with their Refresh controls inside, and says an 
   const empty = botGroup('E'); empty.window.views = []; empty.window.selectedPrimaryViewId = null; empty.window.selectedViewId = null;
   const model = projectBotRoster([empty], [botTarget('loose')], { status: () => 'idle' });
   const container = await render(<BotRoster model={model} groups={[empty]} onSelect={() => {}} directoryControls={<button type="button">Refresh</button>} />);
-  expect(container.textContent).toContain('No chats yet. Start one from Assistants.');
+  expect(container.textContent).toContain('No chats yet. Add an assistant to start one.');
   const other = container.querySelector<HTMLDetailsElement>('details.lab-bot-other')!;
   expect(other.open).toBe(false);
   expect(other.querySelector('summary')?.textContent).toBe('Other sessions');
@@ -342,4 +342,31 @@ it('opens a row only outside Edit', async () => {
   const editing = await mount(true);
   await act(async () => visibleButton(editing, 'A1').click());
   expect(opened).toHaveLength(1);
+});
+
+it('tints and scrolls to the group an address names, once, and shows the Hidden section after the list', async () => {
+  const groups = [botGroup('A'), botGroup('B')];
+  const scrolled: string[] = [];
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { scrolled.push(this.dataset.groupId ?? ''); };
+  try {
+    const model = projectBotRoster(groups, [], { status: () => 'idle' });
+    const mount = (focusGroup?: string) => <BotRoster model={model} groups={groups} onSelect={() => {}} directoryControls={null} manage={managed()} {...(focusGroup ? { focusGroup } : {})} hidden={<section className="lab-bot-hidden">Hidden</section>} />;
+    const container = await render(mount('B'));
+    expect(container.querySelector('[data-chat-group="B"]')!.hasAttribute('data-focus')).toBe(true);
+    expect(container.querySelector('[data-chat-group="A"]')!.hasAttribute('data-focus')).toBe(false);
+    expect(scrolled).toEqual(['B']);
+    expect(container.querySelector('nav')!.lastElementChild!.className).toBe('lab-bot-hidden');
+  } finally { if (original) HTMLElement.prototype.scrollIntoView = original; else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView; }
+});
+
+it('marks a resting assistant, and shows a group heading its unread dot only while it is folded', async () => {
+  const group = botGroup('A'); group.bots!.members.A1 = { name: 'A1', asleep: true };
+  const model = projectBotRoster([group], [], { status: () => 'idle', reply: () => ({ replyAt: 5, preview: 'ok' }), unread: () => true });
+  const mount = (collapsed: string[]) => render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} manage={managed({ collapsed: new Set(collapsed) })} />);
+  const expanded = await mount([]);
+  expect(expanded.querySelector('.lab-chat-group-head .lab-bot-section-unread')).toBeNull();
+  expect([...expanded.querySelectorAll('.lab-bot-role')].map(item => item.textContent)).toEqual(['Resting']);
+  const folded = await mount(['A']);
+  expect(folded.querySelector('.lab-chat-group-head .lab-bot-section-unread')).not.toBeNull();
 });

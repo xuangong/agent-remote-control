@@ -96,9 +96,8 @@ it('gives a group formed from sessions its bot details in the same change as the
     const sent = mutate.mock.calls.slice(before).map(([, mutation]) => mutation.operation);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ type: 'batch', operations: [{ type: 'bots.add' }, { type: 'bot.update', viewId: 'B1', details: { label: 'Lead', name } }] });
-    // The group A and B keep their places: the directory lists them in catalog order.
-    await app.go('Assistants');
-    const sections = [...app.container.querySelectorAll('.lab-directory .lab-bot-section-head h2')].map(heading => heading.firstChild?.textContent);
+    // The group A and B keep their places: the sidebar lists them in catalog order.
+    const sections = [...app.container.querySelectorAll('.lab-chat-group-title')].map(heading => heading.firstChild?.textContent);
     expect(sections.slice(0, 2)).toEqual(['A', 'B']);
   } finally { await app.close(); }
 });
@@ -118,11 +117,11 @@ it('hides a bot in Bot mode while it stays a pane of its Window, with Undo, and 
     expect(app.container.querySelector('.lab-bot-notice')).toBeNull();
     await choose('card', 'Hide in Bot mode');
     await until(() => expect(row(app, 'A', 'A1')).toBeNull());
-    // The directory still lists it, marked, and shows it in Chats again.
-    await app.go('Assistants');
-    await act(async () => visibleButton(app.container.querySelector('.lab-directory')!, 'Show in Chats').click());
+    // The Hidden section of the sidebar still lists it and shows it in Chats again.
+    await act(async () => visibleButton(app.container.querySelector('.lab-bot-hidden')!, 'Hidden (1)').click());
+    await act(async () => visibleButton(app.container.querySelector('.lab-bot-hidden')!, 'More actions for A1').click());
+    await act(async () => visibleButton(document.body, 'Show in Chats').click());
     await until(() => expect(app.workspace().readGroup('A')?.bots?.members.A1).toEqual({ name: 'A1' }));
-    await app.go('Chats');
     await until(() => expect(row(app, 'A', 'A1')).not.toBeNull());
   } finally { await app.close(); }
 });

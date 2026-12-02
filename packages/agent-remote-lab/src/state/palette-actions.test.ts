@@ -35,7 +35,7 @@ const run = (id: string, given: Partial<PaletteFacts> = {}) => {
 describe('which actions the palette offers', () => {
   it('offers the full Window mode set to a signed-in person', () => {
     expect(ids({})).toEqual(['action:new-session', 'action:new-window', 'action:new-session-view', 'action:all-sessions', 'action:favorites',
-      'action:toggle-sidebar', 'action:chats', 'action:assistants', 'action:windows', 'action:settings', 'action:all-windows']);
+      'action:toggle-sidebar', 'action:chats', 'action:windows', 'action:settings', 'action:all-windows']);
   });
 
   it.each([
@@ -57,7 +57,7 @@ describe('which actions the palette offers', () => {
   it('offers Chats, Assistants, Windows and Settings by name in either mode, and no mode switch', () => {
     for (const windowMode of [true, false]) {
       const items = paletteActions(facts({ windowMode }), recorder().runs);
-      expect(items.filter(item => ['chats', 'assistants', 'windows', 'settings'].some(id => item.id === `action:${id}`)).map(item => item.title)).toEqual(['Chats', 'Assistants', 'Windows', 'Settings']);
+      expect(items.filter(item => ['chats', 'windows', 'settings'].some(id => item.id === `action:${id}`)).map(item => item.title)).toEqual(['Chats', 'Windows', 'Settings']);
       expect(items.some(item => /Switch to/.test(item.title))).toBe(false);
     }
   });
@@ -110,7 +110,7 @@ describe('what each action does first', () => {
   });
 
   it('goes to a destination and toggles the sidebar directly', () => {
-    for (const destination of ['chats', 'assistants', 'windows', 'settings']) expect(run(`action:${destination}`)).toEqual([`go:${destination}`]);
+    for (const destination of ['chats', 'windows', 'settings']) expect(run(`action:${destination}`)).toEqual([`go:${destination}`]);
     expect(run('action:toggle-sidebar')).toEqual(['toggleSidebar']);
     expect(run('action:new-bot', { windowMode: false })).toEqual(['newBot']);
   });

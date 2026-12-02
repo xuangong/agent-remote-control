@@ -76,7 +76,6 @@ export function paletteActions(facts: PaletteFacts, runs: PaletteRuns): CommandI
     ...(facts.userScoped ? [panel('favorites', t('navigation.favorites'), 'favorites')] : []),
     ...(facts.canToggleSidebar ? [action('toggle-sidebar', t(facts.sidebarShown ? 'navigation.palette.hideSidebar' : 'navigation.palette.showSidebar'), runs.toggleSidebar, 'toggleSidebar')] : []),
     action('chats', t('navigation.palette.chats'), () => runs.go('chats'), 'chats'),
-    action('assistants', t('navigation.palette.assistants'), () => runs.go('assistants')),
     action('windows', t('navigation.palette.windows'), () => runs.go('windows'), 'windows'),
     action('settings', t('navigation.palette.settings'), () => runs.go('settings')),
     ...(runs.openShortcuts ? [action('shortcuts', t('navigation.shortcutsSheet.title'), runs.openShortcuts, 'shortcuts')] : []),

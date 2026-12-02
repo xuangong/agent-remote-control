@@ -74,12 +74,12 @@ it('keeps mode navigation available when the Window is unavailable', async () =>
   await app.close();
 });
 
-it('opens section-only routes in the directory at that group, without restoring stale session query parameters', async () => {
+it('opens section-only routes in Chats at that group, without restoring stale session query parameters', async () => {
   const scope = 'http://localhost/bot-section/'; const group = botGroup('B'); group.presentation = { window: false };
   seedGroup(scope, group); history.replaceState(null, '', '/?mode=bot&section=B&session=stale&provider=recorded&host=local');
   const app = await mountBotApp(scope);
-  await until(() => expect(app.container.querySelector('.lab-directory #directory-group-B')).not.toBeNull());
-  expect(app.container.querySelector('.lab-rail [aria-current="page"]')?.getAttribute('aria-label')).toBe('Assistants');
+  await until(() => expect(app.container.querySelector('nav[aria-label="Chats"] [data-chat-group="B"]')).not.toBeNull());
+  expect(app.container.querySelector('.lab-rail [aria-current="page"]')?.getAttribute('aria-label')).toBe('Chats');
   expect(app.attachments).not.toContain('stale');
   expect(app.container.querySelector('[data-window-id="B"]')).toBeNull();
   await app.close();
@@ -554,7 +554,7 @@ it('pins a bot whose group is hidden from Window mode by showing its group there
 });
 
 
-// Navigation (I4 plan, decisions 9 to 13): every address keeps its meaning, and Settings or the directory sit over a mode that keeps its place.
+// Navigation (I4 plan, decisions 9 to 13): every address keeps its meaning, and Settings sits over a mode that keeps its place.
 const rail = (app: Awaited<ReturnType<typeof mountBotApp>>) => app.container.querySelector('.lab-rail [aria-current="page"]')?.getAttribute('aria-label');
 it.each([
   ['a Window link', '/?mode=window&window=A', 'Windows'],
@@ -572,7 +572,7 @@ it.each([
   } finally { await app.close(); }
 });
 
-it('keeps the chat and its draft over Settings and the directory, and returns to the same chat', async () => {
+it('keeps the chat and its draft over Settings, and returns to the same chat', async () => {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
   const scope = 'http://localhost/bot-over-settings/'; seedGroup(scope, botGroup('A')); history.replaceState(null, '', '/?mode=bot&section=A&bot=A1');
   const app = await mountBotApp(scope);
@@ -585,11 +585,9 @@ it('keeps the chat and its draft over Settings and the directory, and returns to
     expect(new URL(location.href).searchParams.get('page')).toBe('settings');
     expect(app.container.querySelector<HTMLElement>('[data-workbench-mode="bot"]')!.hidden).toBe(true);
     expect(app.container.querySelector('.lab-settings h1')?.textContent).toBe('General');
-    await app.go('Assistants');
-    expect(rail(app)).toBe('Assistants');
-    expect(app.container.querySelector('.lab-directory')).not.toBeNull();
-    await act(async () => app.button('A2').click());
+    await app.go('Chats');
     expect(rail(app)).toBe('Chats');
+    await act(async () => app.button('A2').click());
     expect(new URL(location.href).searchParams.get('bot')).toBe('A2');
     await app.go('Settings');
     await app.go('Chats');

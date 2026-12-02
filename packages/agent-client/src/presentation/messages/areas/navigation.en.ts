@@ -1,10 +1,9 @@
-/** Getting around: the rail, the tab bar, Chats, the Assistants directory, search and the command palette. */
+/** Getting around: the rail, the tab bar, Chats (its groups and its Hidden section), search and the command palette. */
 import type { Message } from '../types.js';
 
 export const navigation = {
   'navigation.main': 'Main navigation',
   'navigation.chats': 'Chats',
-  'navigation.assistants': 'Assistants',
   'navigation.windows': 'Windows',
   'navigation.me': 'Me',
   'navigation.search': 'Search',
@@ -21,19 +20,14 @@ export const navigation = {
   'navigation.panels.details': 'Details width',
   'navigation.panels.value': '{width} pixels',
   'navigation.panels.hint': 'Drag to resize. Double-click to reset.',
-  'navigation.chatsEmpty': 'No chats yet. Start one from Assistants.',
+  'navigation.chatsEmpty': 'No chats yet. Add an assistant to start one.',
   'navigation.savedChats': 'Offline. Showing saved chats.',
-  'navigation.directoryTitle': 'Assistants',
-  'navigation.directoryEmpty': 'No assistants yet. Add one to start a conversation.',
-  'navigation.directoryGroupEmpty': 'No assistants in this group yet.',
-  'navigation.hiddenInChats': 'Hidden in Chats',
   'navigation.showInChats': 'Show in Chats',
   'navigation.resting': 'Resting',
-  'navigation.groupHiddenInChats': 'Hidden in Chats',
-  'navigation.openInChats': 'Open {name} in Chats',
+  'navigation.hidden.title': 'Hidden ({count})',
   'navigation.hideInWindow': 'Hide in Window mode',
   'navigation.showInWindow': 'Show in Window mode',
-  'navigation.hideInBot': 'Hide in Bot mode',
+  'navigation.hideInBot': 'Hide in Chats',
   'navigation.retrySession': 'Retry session',
   'navigation.retrySynchronization': 'Retry synchronization',
   'navigation.botConversation': 'Conversation',
@@ -42,7 +36,6 @@ export const navigation = {
   'navigation.roleTeamMember': 'Team member',
   'navigation.roleSupport': 'Support',
   'navigation.palette.chats': 'Chats',
-  'navigation.palette.assistants': 'Assistants',
   'navigation.palette.windows': 'Windows',
   'navigation.palette.settings': 'Settings',
   'navigation.sessions': 'Sessions',

@@ -223,31 +223,32 @@ it('keeps the Chats heading outside the roster and visually hidden, on desktop a
   } finally { await app.close(); }
 });
 
-it('hides a group in Bot mode or Window mode from its header in the directory, which still lists it, and Chats leaves it out', async () => {
+it('hides a group in Window mode or in Chats from its heading in the sidebar, whose Hidden section lists it and shows it again', async () => {
   const scope = 'http://localhost/bot-group-actions/'; seedGroup(scope, botGroup('A')); seedGroup(scope, botGroup('B', false)); history.replaceState(null, '', '/?mode=bot');
   const app = await mountBotApp(scope);
   try {
-    await until(() => expect(app.container.querySelector('nav[aria-label="Chats"] [data-bot-place]')).not.toBeNull());
-    await app.go('Assistants');
-    const directory = () => app.container.querySelector<HTMLElement>('.lab-directory')!;
+    const sidebar = () => app.container.querySelector<HTMLElement>('nav[aria-label="Chats"]')!;
     const choose = async (group: string, label: string) => {
-      await act(async () => directory().querySelector<HTMLButtonElement>(`button[aria-label="Group actions: ${group}"]`)!.click());
+      await act(async () => sidebar().querySelector<HTMLButtonElement>(`button[aria-label="Group actions: ${group}"]`)!.click());
       await act(async () => [...document.querySelectorAll<HTMLElement>(`[role="menu"][aria-label="Group actions: ${group}"] [role="menuitem"]`)].find(item => item.textContent === label)!.click());
     };
-    await until(() => expect(directory().querySelector('button[aria-label="Group actions: B"]')).not.toBeNull());
+    await until(() => expect(sidebar().querySelector('button[aria-label="Group actions: B"]')).not.toBeNull());
+    expect(app.container.querySelector('.lab-bot-hidden')).toBeNull();
     await choose('A', 'Hide in Window mode');
     await until(() => expect(app.workspace().readGroup('A')?.presentation).toEqual({ window: false }));
     await choose('A', 'Show in Window mode');
     await until(() => expect(app.workspace().readGroup('A')?.presentation).toBeUndefined());
-    await choose('B', 'Hide in Bot mode');
+    const names = [...sidebar().querySelectorAll('[data-chat-group="B"] .lab-bot-name')].map(name => name.textContent!);
+    expect(names).toHaveLength(2);
+    await choose('B', 'Hide in Chats');
     await until(() => expect(app.workspace().readGroup('B')?.presentation).toEqual({ bots: false }));
-    await until(() => expect(directory().textContent).toContain('Hidden in Chats'));
-    const hiddenNames = [...directory().querySelectorAll('#directory-group-B .lab-bot-name')].map(name => name.textContent!);
-    expect(hiddenNames).toHaveLength(2);
-    await app.go('Chats');
-    for (const name of hiddenNames) expect(app.container.querySelector('nav[aria-label="Chats"]')!.textContent).not.toContain(name);
-    await app.go('Assistants');
-    await choose('B', 'Show in Chats');
+    await until(() => expect(app.container.querySelector('.lab-bot-hidden')?.textContent).toContain('Hidden (1)'));
+    expect(sidebar().querySelector('[data-chat-group="B"]')).toBeNull();
+    await act(async () => visibleButton(app.container.querySelector('.lab-bot-hidden')!, 'Hidden (1)').click());
+    await act(async () => visibleButton(app.container.querySelector('.lab-bot-hidden')!, 'Group actions: B').click());
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === 'Show in Chats')!.click());
     await until(() => expect(app.workspace().readGroup('B')?.presentation).toBeUndefined());
+    await until(() => expect(sidebar().querySelector('[data-chat-group="B"]')).not.toBeNull());
+    await until(() => expect(app.container.querySelector('.lab-bot-hidden')).toBeNull());
   } finally { await app.close(); }
 });

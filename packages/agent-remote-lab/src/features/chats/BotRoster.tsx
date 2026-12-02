@@ -1,5 +1,5 @@
 import { readableTitle } from '../../kernel/readable-title.js';
-import { useContext, useId, useRef, type HTMLAttributes, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { WindowGroup, WindowSessionBinding } from '@orchardworks/agent-remote-protocol';
 import { BotPicture } from '../../kernel/BotPicture.js';
@@ -23,9 +23,9 @@ export function botPlaceKey(place: BotPlace): string {
   return place.kind === 'bot' ? JSON.stringify([place.groupId, place.viewId]) : place.kind === 'session' ? sessionKey(place.session) : place.groupId;
 }
 
-/** One assistant as a row: avatar, name with its tags, one sentence. The directory adds its marks and action beside it. */
+/** One assistant as a row: avatar, name with its tags, one sentence. Chats and the Hidden section add their marks and actions beside it. */
 export function BotMember({ row, current, compact, hostName, onSelect, marks, extra, menu, memberProps }: { row: BotRow; current: boolean; compact: boolean; hostName(hostId: string): string; onSelect(place: BotPlace): void;
-  /** Words beside the name, such as Hidden in Chats. */ marks?: ReactNode; /** A control after the row, such as Show in Chats. */ extra?: ReactNode;
+  /** Words beside the name, such as Resting. */ marks?: ReactNode; /** A control after the row, such as its menu or a drag handle. */ extra?: ReactNode;
   /** Opens the row's context menu: at the pointer for a right-click, beside the row for Shift-F10 or the context menu key. */
   menu?(anchor: HTMLElement, point?: { x: number; y: number }): void;
   /** Attributes of the row's wrapper: a drag's pointer handler and its state. */ memberProps?: HTMLAttributes<HTMLDivElement> & { 'data-dragging'?: true }}) {
@@ -117,10 +117,14 @@ export interface RosterManagement {
  * (pinned first, then by latest reply); no headings while the default group is all there is. Then Other sessions. With `manage`
  * each heading folds its group and has its menu, and groups and assistants can be dragged.
  */
-export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSelect, onNew, directoryControls, hostName = id => id, compact = false, menu, manage }: {
+export function BotRoster({ model, groups, knowledge = 'confirmed', place, focusGroup, onSelect, onNew, directoryControls, hidden, hostName = id => id, compact = false, menu, manage }: {
   model: BotRosterModel; groups: readonly WindowGroup[];
   /** What is known of the list: only a confirmed empty roster says so; one nothing has answered yet keeps a quiet shell and no words. */
   knowledge?: Knowledge; place?: BotPlace; onSelect(place: BotPlace): void; directoryControls: ReactNode;
+  /** The group an address names without an assistant: the list scrolls to its heading and tints it, once. */
+  focusGroup?: string;
+  /** The Hidden section, the last of the list. */
+  hidden?: ReactNode;
   /** Starts an assistant: the action of the empty roster. */
   onNew?(): void;
   /** Opens an assistant's context menu (pin, mute, rename, move). */
@@ -145,6 +149,7 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
   const member = (row: BotRow) => { const key = botPlaceKey({ kind: 'bot', groupId: row.groupId, viewId: row.viewId });
     const subject: DragSubject = { kind: 'bot', key, name: row.name, groupId: row.groupId, ...(manage?.teamNote(row) ? { note: manage.teamNote(row)! } : {}) };
     return <BotMember key={`${row.groupId}/${row.viewId}`} row={row} compact={compact} hostName={hostName} onSelect={open}
+      {...(row.details.asleep ? { marks: <span className="lab-bot-role">{t('navigation.resting')}</span> } : {})}
       current={place?.kind === 'bot' && place.groupId === row.groupId && place.viewId === row.viewId} {...(menu ? { menu: (anchor, point) => menu(row, anchor, point) } : {})}
       {...(manage ? { memberProps: { onPointerDown: event => drag.begin(subject, event, false), ...(dragging?.kind === 'bot' && dragging.key === key ? { 'data-dragging': true as const } : {}), ...(editing ? { 'data-editing': '' } : {}) } } : {})}
       {...(editing ? { extra: <IconButton className="lab-drag-handle" icon="grip" label={t('navigation.groups.handleBot', { name: row.name })} data-drag-handle=""
@@ -158,6 +163,15 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
     return section.groupId && !sections.slice(index + 1).some(next => next.groupId && next.groupId !== dragging?.groupId) && section.groupId !== dragging?.groupId ? 'after' : undefined;
   };
   const rowsOf = (section: GroupSection) => section.rows.map(member);
+  const focused = useRef<string>();
+  useEffect(() => {
+    if (!focusGroup) { focused.current = undefined; return; }
+    if (focused.current === focusGroup) return;
+    const heading = [...list.current?.querySelectorAll<HTMLElement>('[data-chat-group]') ?? []].find(item => item.dataset.groupId === focusGroup);
+    if (!heading) return;
+    focused.current = focusGroup;
+    heading.scrollIntoView?.({ block: 'nearest' });
+  }, [focusGroup, sections.length]);
   return <nav ref={list} aria-label={t('navigation.chats')} className="lab-bot-roster-list" data-managing={manage ? '' : undefined} data-dragging={dragging ? dragging.kind : undefined}>
     {presentation === 'empty' ? <EmptyState className="lab-bot-empty" icon={<Icon name="chat" size={28} />} title={t('navigation.chatsEmpty')}
       action={onNew ? <Button variant="primary" onClick={onNew}>{t('assistants.startFirst')}</Button> : undefined} />
@@ -165,13 +179,14 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
       : headings ? sections.map((section, index) => { const key = section.groupId ?? 'default';
         const folded = !!manage?.collapsed.has(key), items = manage ? manage.menu(section, sections) : [];
         const subject: DragSubject | undefined = section.groupId ? { kind: 'group', groupId: section.groupId, title: section.title } : undefined;
-        return <section key={key} className="lab-bot-chats lab-chat-group" aria-labelledby={`chat-group-${key}`} data-chat-group={key} data-group-id={section.groupId} data-muted={section.muted || undefined}
+        return <section key={key} className="lab-bot-chats lab-chat-group" aria-labelledby={`chat-group-${key}`} data-chat-group={key} data-group-id={section.groupId} data-muted={section.muted || undefined} data-focus={!!section.groupId && focusGroup === section.groupId || undefined}
           data-collapsed={folded || undefined} data-drop={dropAttribute(section, index)} data-dragging={dragging?.kind === 'group' && dragging.groupId === section.groupId ? '' : undefined}>
           <div className="lab-chat-group-head">
             <h2 id={`chat-group-${key}`} className="lab-chat-group-title">
               {manage ? <Button variant="plain" className="lab-chat-group-toggle" aria-expanded={!folded} aria-controls={`${body}-${key}`} onClick={() => manage.onToggle(key)}
                 {...(subject ? { onPointerDown: event => drag.begin(subject, event, false) } : {})}><Icon name={folded ? 'chevron-right' : 'chevron-down'} size={14} /><span>{section.title}</span></Button> : <span>{section.title}</span>}
               {section.muted ? <span className="lab-bot-muted" role="img" aria-label={t('navigation.groups.muted')}><Icon name="bell-off" size={13} /></span> : null}</h2>
+            {folded && section.unread ? <span className="lab-bot-section-unread" role="img" aria-label={t('assistants.unread')} /> : null}
             {folded ? <span className="lab-chat-group-count" role="img" aria-label={t('navigation.groups.count', { count: section.rows.length })}>{section.rows.length}</span> : null}
             {editing && subject ? <IconButton className="lab-drag-handle" icon="grip" label={t('navigation.groups.handleGroup', { group: section.title })} data-drag-handle=""
               onPointerDown={event => { event.stopPropagation(); drag.begin(subject, event, true); }} onContextMenu={event => event.preventDefault()} /> : null}
@@ -192,6 +207,7 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
           data-bot-place={botPlaceKey(destination)} selected={place?.kind === 'session' && sessionKey(place.session) === sessionKey(session)} onClick={() => onSelect(destination)} />; })}
       {directoryControls}
     </details>
+    {hidden}
     {drag.state ? createPortal(<>
       <div className="lab-roster-ghost" role="presentation" style={{ left: drag.state.x, top: drag.state.y }} data-kind={drag.state.subject.kind}>
         <strong>{drag.state.subject.kind === 'bot' ? drag.state.subject.name : drag.state.subject.title}</strong>

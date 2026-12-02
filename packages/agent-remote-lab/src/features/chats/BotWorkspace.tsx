@@ -11,6 +11,7 @@ import { usePhoneLayout } from '../../kernel/usePhoneLayout.js';
 import type { BotRosterModel, BotRow } from '../../kernel/bot-roster.js';
 import type { BotPlace } from '../../kernel/workbench-mode.js';
 import { BotRoster, botPlaceKey } from './BotRoster.js';
+import { HiddenInChats } from './HiddenInChats.js';
 import { useSharedFeed, type SharedFeedsSnapshot } from '../../kernel/shared-feeds.js';
 import { projectShared, useSharedRoster } from './shared-roster.js';
 import { useBotActions, type BotInfo } from './BotActions.js';
@@ -47,7 +48,7 @@ export interface BotWorkspaceProps {
   visible: boolean; compact: boolean; scope: string;
   /** The account's rooms, from the Teams the page keeps (bots design 10). */
   rooms?: readonly Team[];
-  /** Settings or the directory is over this workspace: it keeps its conversation and its draft, but is out of sight and reach. */
+  /** Settings is over this workspace: it keeps its conversation and its draft, but is out of sight and reach. */
   covered?: boolean;
   workspace: ReturnType<typeof useWindowWorkspace>;
   navigation: ReturnType<typeof useWorkbenchMode>;
@@ -59,6 +60,8 @@ export interface BotWorkspaceProps {
    * projects it itself, so a frame of the shared feeds renders the roster and nothing else. Defaults to `roster`.
    */
   projectRoster?(shared: SharedFeedsSnapshot): BotRosterModel;
+  /** The same projection with everyone in it, the hidden assistants and groups marked: the Hidden section at the end of Chats lists them. Without it the section is absent. */
+  projectEveryone?(shared: SharedFeedsSnapshot): BotRosterModel;
   directory: ReturnType<typeof useOtherSessions>;
   describeConversation(place: BotPlace): SessionSurfaceDescriptor | undefined;
   /** Mounts a described conversation; the Workbench's surfaces by default. */
@@ -86,7 +89,7 @@ export function botConversationShown(facts: { place?: BotPlace; phone: boolean; 
  * The details are closed by default below the compact width; at phone width one screen shows at a time, the list as home,
  * and the details open as a sheet.
  */
-export function BotWorkspace({ visible, covered = false, compact, scope, rooms, workspace, navigation, selected, roster, projectRoster, directory, describeConversation, mount: Mount = SessionConversationMount, hostName = id => id, botInfo, onNewBot, onPinToWindow, onSearch }: BotWorkspaceProps) {
+export function BotWorkspace({ visible, covered = false, compact, scope, rooms, workspace, navigation, selected, roster, projectRoster, projectEveryone, directory, describeConversation, mount: Mount = SessionConversationMount, hostName = id => id, botInfo, onNewBot, onPinToWindow, onSearch }: BotWorkspaceProps) {
   const t = useTranslate();
   const names = useAssistantNames();
   const phone = usePhoneLayout();
@@ -223,10 +226,12 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
       {creation.state === 'unknown' ? <p className="lab-bot-notice" role="status">{t('navigation.botWorkspace.groupUnconfirmed')} <button type="button" onClick={() => void retryGroup()}>{t('common.retry')}</button></p> : null}
       {actions.notice}
       {groupActions.error ? <p className="lab-bot-notice" role="alert">{groupActions.error}</p> : groupActions.notice && !toast ? <p className="lab-bot-notice" role="status">{groupActions.notice}</p> : null}
-      <div className="lab-bot-roster-scroll" onClickCapture={event => { keyboardOpen.current = event.detail === 0; }}>{rooms ? <BotRooms scope={scope} rooms={rooms} /> : null}<SharedBotRoster model={roster} groups={workspace.groups} knowledge={workspace.groupsKnowledge} project={projectRoster} place={place} {...(onNewBot ? { onNew: () => onNewBot() } : {})} onSelect={open}
+      <div className="lab-bot-roster-scroll" onClickCapture={event => { keyboardOpen.current = event.detail === 0; }}>{rooms ? <BotRooms scope={scope} rooms={rooms} /> : null}<SharedBotRoster model={roster} groups={workspace.groups} knowledge={workspace.groupsKnowledge} project={projectRoster} place={place} {...(place?.kind === 'section' ? { focusGroup: place.groupId } : {})} {...(onNewBot ? { onNew: () => onNewBot() } : {})} onSelect={open}
         manage={{ menu: groupActions.groupMenu, collapsed: new Set(rosterDevice.device.collapsed), onToggle: rosterDevice.toggle, defaultTitle, editing: phone && editing,
           onMoveBot: (row, target) => void groupActions.move(row, target), onPlaceGroup: (id, index) => void groupActions.place(id, index), teamNote: groupActions.teamNote,
           indexOf: id => orderedGroups(workspace.groups).findIndex(group => group.window.id === id) }} hostName={hostName} compact={phone} menu={chatMenu}
+        hidden={<HiddenInChats model={roster} project={projectEveryone} groups={workspace.groups} defaultTitle={defaultTitle} open={!!rosterDevice.device.hiddenOpen} onToggle={rosterDevice.toggleHidden}
+          actions={groupActions} hostName={hostName} compact={phone} menu={chatMenu} onOpen={open} />}
         directoryControls={<div className="lab-bot-directory-controls">
           {directory.sources.map(source => <div key={source.id}><small>{hostName(source.hostId)} · {source.providerId}</small>
             {!source.online ? <p>{t('navigation.botWorkspace.hostOffline')}</p> : null}{source.loading ? <p role="status">{t('navigation.botWorkspace.loadingSessions')}</p> : null}

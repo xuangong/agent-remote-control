@@ -15,7 +15,7 @@ const signedOut: DeviceLinkNotice = { state: 'sign_in', signIn: { href: '/auth/l
 const rail = (props: Partial<Parameters<typeof NavigationRail>[0]> = {}) => <NavigationRail current={{ destination: 'chats' }} onGo={noop} onSearch={noop} {...props} />;
 
 it('marks the current destination and leaves the others unmarked', async () => {
-  for (const [current, label] of [[{ destination: 'chats' }, 'Chats'], [{ destination: 'assistants' }, 'Assistants'], [{ destination: 'windows' }, 'Windows'], [{ destination: 'settings', group: 'computers' }, 'Settings']] as const) {
+  for (const [current, label] of [[{ destination: 'chats' }, 'Chats'], [{ destination: 'windows' }, 'Windows'], [{ destination: 'settings', group: 'computers' }, 'Settings']] as const) {
     const container = await render(rail({ current }));
     expect([...container.querySelectorAll('[aria-current="page"]')].map(item => item.getAttribute('aria-label'))).toEqual([label]);
   }
@@ -26,13 +26,13 @@ it('goes to a destination when its button is pressed and opens search with its s
   const onGo = vi.fn(), onSearch = vi.fn();
   const container = await render(rail({ onGo, onSearch }));
   const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
-  for (const [label, destination] of [['Chats', 'chats'], ['Assistants', 'assistants'], ['Windows', 'windows'], ['Settings', 'settings']] as const) {
+  for (const [label, destination] of [['Chats', 'chats'], ['Windows', 'windows'], ['Settings', 'settings']] as const) {
     await act(async () => button(label).click());
     expect(onGo).toHaveBeenLastCalledWith({ destination });
   }
   expect(button('Chats').title).toBe('Chats (⌥⌘2)');
   expect(button('Windows').title).toBe('Windows (⌥⌘1)');
-  expect(button('Assistants').title).toBe('Assistants');
+  expect(container.querySelector('button[aria-label="Assistants"]')).toBeNull();
   expect(button('Search').title).toBe('Search (⌘K)');
   expect(button('Search').getAttribute('aria-keyshortcuts')).toBe('Meta+K');
   await act(async () => button('Search').click());

@@ -1,0 +1,20 @@
+{
+  "routine": { "id": "work", "name": "work", "schedule": { "kind": "quiet", "minutes": 40 }, "by": "system", "work": true, "anchor": 1, "dueAt": 2400001,
+    "beat": { "watch": "0123456789abcdef", "step": 3, "checkedAt": 1200000, "wokeAt": 600000 },
+    "usage": [{ "day": "2026-12-02", "usd": 0.0187, "tokens": 41000, "runs": 2 }],
+    "runCount": 3,
+    "runs": [
+      { "n": 1, "trigger": "schedule", "dueAt": 300000, "state": "skipped", "endedAt": 300000, "reason": "no signal", "outcome": "skipped" },
+      { "n": 2, "trigger": "schedule", "dueAt": 600000, "state": "done", "outcome": "triage", "signal": "item 1 \"Release notes\" working, no update for 10 min", "reason": "item 1 \"Release notes\" working, no update for 10 min", "usd": 0.0021, "tokens": 21000, "chain": "c_0123456789abcdef", "model": "claude-haiku-4-5" },
+      { "n": 3, "trigger": "schedule", "dueAt": 1200000, "state": "done", "outcome": "woke", "signal": "sub-session \"Collect logs\" has a result you have not seen, 20 min old", "reason": "Nobody read the logs.", "usd": 0.0166, "tokens": 20000, "chain": "c_fedcba9876543210" }
+    ] },
+  "hostCall": { "action": "wake_main", "owner": { "providerId": "claude", "nativeSessionId": "triage-session" }, "reason": "Nobody is on item 1." },
+  "wake": "[Routine \"work\" · woke]\nSignal: item 1 \"Release notes\" working, no update for 10 min\nTriage: Nobody is on item 1.\nThis is all the Relay knows; nothing else is claimed to have changed. Act on it and update your board, or say why nothing is needed.",
+  "rejected": [
+    { "hostCall": { "action": "wake_main", "owner": { "providerId": "claude", "nativeSessionId": "triage-session" } } },
+    { "hostCall": { "action": "wake_main", "owner": { "providerId": "claude", "nativeSessionId": "triage-session" }, "reason": "x", "extra": true } },
+    { "routine": { "beat": { "watch": "short", "step": 0 } } },
+    { "routine": { "beat": { "watch": "0123456789abcdef", "step": 11 } } },
+    { "routine": { "usage": [{ "day": "today", "usd": 0, "tokens": 0, "runs": 0 }] } }
+  ]
+}

@@ -99,3 +99,27 @@ test('loads state from before self-review, and keeps a review routine, its journ
   expect(reloaded.bots[0].memory[0].via).toBe('review');
   expect(again.unattended.settings.reflection).toBe(false);
 });
+
+test('loads a work routine written before the heartbeat, and keeps its beat, tally, outcomes, a triage sub-session and the time of a message across a reload', async () => {
+  const { storage } = storePreviousState();
+  const store = new SqliteRelayStore(storage, auth);
+  const state = structuredClone(store.initial) as any;
+  const broker = state.tenants[0].broker, inbox = broker.teams.find((team: any) => team.inbox);
+  // The routine and exchange as the Worker stored them: no beat, no tally, no outcomes, no time on a message.
+  inbox.inbox.routines = [{ id: 'work', name: 'work', schedule: { kind: 'quiet', minutes: 5 }, by: 'system', work: true, anchor: 1, dueAt: 5, runCount: 1, runs: [{ n: 1, trigger: 'schedule', dueAt: 1, state: 'done', usd: 0.5 }] }];
+  inbox.inbox.recent = [{ id: 'm0123456789ab', from: temporary, hop: 1, operationId: 'op-1' }];
+  await store.commit(state);
+  const old = new SqliteRelayStore(storage, auth).initial as any;
+  expect(old.tenants[0].broker.teams.find((team: any) => team.inbox).inbox).toMatchObject({ routines: [{ work: true, runs: [{ usd: 0.5 }] }], recent: [{ hop: 1 }] });
+  // The same state as this version writes it.
+  const next = structuredClone(old), box = next.tenants[0].broker.teams.find((team: any) => team.inbox).inbox;
+  box.routines[0].beat = { watch: '0123456789abcdef', step: 2, checkedAt: 7, wokeAt: 6 };
+  box.routines[0].usage = [{ day: '2026-12-02', usd: 0.0187, tokens: 41_000, runs: 2 }];
+  box.routines[0].runs.push({ n: 2, trigger: 'schedule', dueAt: 8, state: 'done', outcome: 'triage', signal: 'item 1 "Release notes" working, no update for 10 min', reason: 'item 1 stalled', usd: 0.002 });
+  box.recent[0].at = 9;
+  next.tenants[0].broker.teams.find((team: any) => team.task).task.triage = true;
+  await new SqliteRelayStore(storage, auth).commit(next);
+  const again = new SqliteRelayStore(storage, auth).initial as any, kept = again.tenants[0].broker;
+  expect(kept.teams.find((team: any) => team.inbox).inbox).toMatchObject({ routines: [{ beat: { step: 2, wokeAt: 6 }, usage: [{ day: '2026-12-02', runs: 2 }], runs: [{ n: 1 }, { outcome: 'triage', signal: expect.stringContaining('item 1') }] }], recent: [{ at: 9 }] });
+  expect(kept.teams.find((team: any) => team.task).task.triage).toBe(true);
+});

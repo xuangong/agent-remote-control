@@ -122,6 +122,16 @@ const rankChange = (group: WindowGroup, rank: string): GroupRankChange => ({ gro
 export function reorderGroup(groups: readonly WindowGroup[], ordered: readonly WindowGroup[], groupId: string, step: -1 | 1): GroupRankChange[] | undefined {
   const index = ordered.findIndex(group => group.window.id === groupId), target = index + step;
   if (index < 0 || target < 0 || target >= ordered.length) return undefined;
+  return placeGroup(groups, ordered, groupId, target);
+}
+/**
+ * The changes that put a group at `target`, its index in the list once it is taken out of its old place (a drag onto a position):
+ * none when it is already there, else as `reorderGroup` makes them. Undefined when no ranks can list the groups as asked.
+ */
+export function placeGroup(groups: readonly WindowGroup[], ordered: readonly WindowGroup[], groupId: string, target: number): GroupRankChange[] | undefined {
+  const index = ordered.findIndex(group => group.window.id === groupId);
+  if (index < 0 || target < 0 || target >= ordered.length) return undefined;
+  if (target === index) return [];
   const moving = ordered[index]!, others = ordered.filter(group => group !== moving);
   const between = (rankOf: (group: WindowGroup) => string | undefined) => {
     const before = others[target - 1], after = others[target];
@@ -176,6 +186,39 @@ function leavingWith(window: WorkspaceWindow, viewId: string): Set<string> {
   const staying = new Set(applyWindowOperation(window, { type: 'view.close', viewId }).views.map(view => view.id));
   return new Set(window.views.filter(view => !staying.has(view.id)).map(view => view.id));
 }
+/**
+ * A chief and the bots it recruited are one team and always share a group: whatever moves one moves them all. The team is read from
+ * the bot details a page gets (`botId`, and `chief` for a bot that was recruited), among the views of one group.
+ */
+function teamLeadView(group: WindowGroup, viewId: string): string {
+  const members = group.bots?.members ?? {}, byBot = new Map(Object.entries(members).flatMap(([id, details]) => details.botId ? [[details.botId, id] as const] : []));
+  const seen = new Set([viewId]);
+  for (let current = viewId;;) {
+    const chief = members[current]?.chief, up = chief ? byBot.get(chief) : undefined;
+    if (!up || seen.has(up)) return current;
+    seen.add(up); current = up;
+  }
+}
+/** The views of a team led by `leadViewId`: the lead's, then each level of the bots it recruited. */
+function teamViews(group: WindowGroup, leadViewId: string): string[] {
+  const members = group.bots?.members ?? {}, ids = [leadViewId];
+  for (let index = 0; index < ids.length; index++) {
+    const botId = members[ids[index]!]?.botId;
+    if (!botId) continue;
+    for (const [id, details] of Object.entries(members)) if (details.chief === botId && !ids.includes(id) && group.window.views.some(view => view.id === id)) ids.push(id);
+  }
+  return ids;
+}
+/** The team a move of this assistant carries, named by its top chief, when there is more than the assistant: "moves Atlas's team (3)". */
+export function teamMove(groups: readonly WindowGroup[], place: AssistantPlace, names: AccountNames): { chief: string; size: number } | undefined {
+  const source = groups.find(group => group.window.id === place.groupId);
+  if (!source) return undefined;
+  const lead = teamLeadView(source, place.viewId), size = teamViews(source, lead).length;
+  return size > 1 ? { chief: names.view(source.window.id, lead), size } : undefined;
+}
+
+/** The views that leave with a team: each member's, with its Sides and what closes with them. */
+const leavingTeam = (window: WorkspaceWindow, team: readonly string[]): Set<string> => new Set(team.flatMap(id => [...leavingWith(window, id)]));
 /** The picture an assistant shows now, stored, so it keeps its face when its view or group changes. */
 function shownPicture(viewId: string, picture: BotPicture | undefined): BotPicture {
   const { shape, color, gaze } = avatarWith(viewId, picture);
@@ -224,26 +267,30 @@ function prepare(group: WindowGroup, leaving: ReadonlySet<string>, taken: Readon
  */
 export function planMove(groups: readonly WindowGroup[], from: AssistantPlace, to: string | undefined, context: { names: AccountNames; newId(): string }): MovePlan {
   const source = groups.find(group => group.window.id === from.groupId);
-  const view = source?.window.views.find(item => item.id === from.viewId);
-  if (!source || !view || !isBotView(view)) return { refused: 'missing' };
-  if (view.placement === 'attached') return { refused: 'side' };
+  const asked = source?.window.views.find(item => item.id === from.viewId);
+  if (!source || !asked || !isBotView(asked)) return { refused: 'missing' };
+  if (asked.placement === 'attached') return { refused: 'side' };
+  // A recruited bot moves with its team: the plan is its top chief's, and the Relay carries the rest.
+  const view = source.window.views.find(item => item.id === teamLeadView(source, asked.id)) ?? asked;
+  if (view.placement === 'attached' || !isBotView(view)) return { refused: 'side' };
   if (view.feature || view.bindingPolicy === 'managed') return { refused: 'managed' };
+  const team = teamViews(source, view.id);
   const own = personalView(source)?.id === view.id;
   if (to === source.window.id || to === undefined && isPersonalGroup(source)) return { steps: [], place: from };
   try {
     if (to === undefined) {
       const created: WindowGroup = { window: { schemaVersion: 3, id: context.newId(), revision: 0, title: view.binding.title, selectedPrimaryViewId: null, selectedViewId: null, views: [] },
         bots: { rank: appendedRank(groups), members: {} } };
-      const prepared = prepare(source, leavingWith(source.window, view.id), new Set(), { ...context, rank: rankInPlace(groups, source.window.id), section: true, primary: view.id });
+      const prepared = prepare(source, leavingTeam(source.window, team), new Set(), { ...context, rank: rankInPlace(groups, source.window.id), section: true, primary: view.id });
       const ready = prepared.operation ? applyGroupOperation(source, prepared.operation) : source;
       transferBot(ready, created, view.id);
       return { steps: [...(prepared.operation ? [{ kind: 'edit' as const, groupId: source.window.id, operation: prepared.operation }] : []),
         { kind: 'create', group: created }, { kind: 'transfer', source: source.window.id, target: created.window.id, viewId: view.id }],
-        place: { groupId: created.window.id, viewId: view.id } };
+        place: { groupId: created.window.id, viewId: prepared.ids.get(from.viewId) ?? from.viewId } };
     }
     const target = groups.find(group => group.window.id === to);
     if (!target) return { refused: 'missing' };
-    const leaving = own ? new Set(source.window.views.map(item => item.id)) : leavingWith(source.window, view.id);
+    const leaving = own ? new Set(source.window.views.map(item => item.id)) : leavingTeam(source.window, team);
     if (target.window.views.length + leaving.size > WINDOW_VIEW_LIMIT) return { refused: 'full' };
     const prepared = prepare(source, leaving, new Set(target.window.views.map(item => item.id)), { ...context, rank: rankInPlace(groups, source.window.id), section: !own });
     const ready = prepared.operation ? applyGroupOperation(source, prepared.operation) : source;
@@ -254,7 +301,7 @@ export function planMove(groups: readonly WindowGroup[], from: AssistantPlace, t
     return { steps: [...(prepared.operation ? [{ kind: 'edit' as const, groupId: source.window.id, operation: prepared.operation }] : []),
       ...(section ? [{ kind: 'edit' as const, groupId: target.window.id, operation: section }] : []),
       own ? { kind: 'merge', source: source.window.id, target: target.window.id } : { kind: 'transfer', source: source.window.id, target: target.window.id, viewId }],
-      place: { groupId: target.window.id, viewId } };
+      place: { groupId: target.window.id, viewId: prepared.ids.get(from.viewId) ?? from.viewId } };
   } catch {
     return { refused: 'invalid' };
   }
@@ -271,8 +318,35 @@ export function applyMoveSteps(groups: readonly WindowGroup[], steps: readonly M
   for (const step of steps) {
     if (step.kind === 'edit') replace(applyGroupOperation(find(step.groupId), step.operation));
     else if (step.kind === 'create') state = [...state, step.group];
-    else if (step.kind === 'transfer') { const moved = transferBot(find(step.source), find(step.target), step.viewId); replace(moved.source, moved.target); }
+    else if (step.kind === 'transfer') {
+      // As the Relay does: a chief's transfer carries its team.
+      let moved = { source: find(step.source), target: find(step.target) };
+      for (const id of teamViews(moved.source, step.viewId)) if (moved.source.window.views.some(view => view.id === id)) moved = transferBot(moved.source, moved.target, id);
+      replace(moved.source, moved.target);
+    }
     else { const merged = mergeGroups(find(step.target), find(step.source)); state = state.filter(item => item.window.id !== step.source); replace(merged); }
   }
   return state;
+}
+
+/**
+ * The moves that empty a group before it is deleted: each assistant that leads its own team goes to the default group, a team
+ * together (`planMove`), so deleting a group never takes an assistant away. Nothing for an empty group; refused when a Team or
+ * Support member, which cannot move, is in it.
+ */
+export function planDelete(groups: readonly WindowGroup[], groupId: string, context: { names: AccountNames; newId(): string }): { readonly steps: readonly MoveStep[] } | { readonly refused: MoveRefusal } {
+  const group = groups.find(item => item.window.id === groupId);
+  if (!group) return { refused: 'missing' };
+  let state = [...groups];
+  const steps: MoveStep[] = [];
+  for (const view of group.window.views.filter(isBotView)) {
+    const current = state.find(item => item.window.id === groupId)!;
+    const here = current.window.views.find(item => item.id === view.id);
+    // A Side goes with its bot, and a recruited bot with its chief.
+    if (!here || here.placement === 'attached' || teamLeadView(current, here.id) !== here.id) continue;
+    const plan = planMove(state, { groupId, viewId: view.id }, undefined, context);
+    if ('refused' in plan) return { refused: plan.refused };
+    steps.push(...plan.steps); state = applyMoveSteps(state, plan.steps);
+  }
+  return { steps };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyGroupOperation, createWindowView, isWindowGroup, type WindowBotDetails, type WindowGroup, type WindowView } from '@orchardworks/agent-remote-protocol';
 import { translator } from '@orchardworks/agent-client';
-import { applyMoveSteps, groupSections, inGroupOrder, rankInPlace, isPersonalGroup, orderedGroups, planMove, reorderGroup, showsGroupHeadings, type MoveStep } from './assistant-groups.js';
+import { applyMoveSteps, groupSections, inGroupOrder, rankInPlace, isPersonalGroup, orderedGroups, placeGroup, planDelete, planMove, reorderGroup, showsGroupHeadings, teamMove, type MoveStep } from './assistant-groups.js';
 import { rankBetween } from './ranks.js';
 import { accountNames } from './assistant-names.js';
 import { projectBotRoster } from './bot-roster.js';
@@ -222,5 +222,87 @@ describe('moving an assistant', () => {
     const groups = [own('p', 'P'), group('s', 'S', [bot('a')], { rank: 'b' })];
     expect(planMove(groups, { groupId: 'p', viewId: 'main' }, undefined, context(groups))).toEqual({ steps: [], place: { groupId: 'p', viewId: 'main' } });
     expect(planMove(groups, { groupId: 's', viewId: 'a' }, 's', context(groups))).toEqual({ steps: [], place: { groupId: 's', viewId: 'a' } });
+  });
+});
+
+describe('a chief and its team', () => {
+  const t = translator('en');
+  let next = 0;
+  const context = (groups: readonly WindowGroup[]) => ({ names: accountNames(groups, t), newId: () => `n-${++next}` });
+  const ids = (groups: readonly WindowGroup[], id: string) => groups.find(item => item.window.id === id)?.window.views.map(view => view.id);
+  /** Atlas recruited Scout, who recruited Probe; Free is nobody's staff. The team shares the group Source. */
+  const id = (digit: string) => `b_${digit.repeat(32)}`;
+  const members = { atlas: { botId: id('1'), name: 'Atlas' }, scout: { botId: id('2'), chief: id('1'), name: 'Scout' }, probe: { botId: id('3'), chief: id('2'), name: 'Probe' }, free: { botId: id('4'), name: 'Free' } };
+  const source = () => group('s', 'Source', [bot('atlas'), bot('scout'), bot('probe'), bot('free')], { rank: 'b', members });
+  const target = () => group('t', 'Target', [bot('t1')], { rank: 'c' });
+
+  it('names the team a move carries: the top chief and every bot under it, whichever member is asked about', () => {
+    const groups = [source(), target()];
+    for (const viewId of ['atlas', 'scout', 'probe']) expect(teamMove(groups, { groupId: 's', viewId }, context(groups).names), viewId).toEqual({ chief: 'Atlas', size: 3 });
+    expect(teamMove(groups, { groupId: 's', viewId: 'free' }, context(groups).names)).toBeUndefined();
+  });
+
+  it('moves a chief by one transfer, which carries the team, and a staff bot as the chief of its team does', () => {
+    const groups = [source(), target()];
+    for (const viewId of ['atlas', 'probe']) {
+      const plan = planMove(groups, { groupId: 's', viewId }, 't', context(groups));
+      if ('refused' in plan) throw new Error(plan.refused);
+      expect(plan.steps.filter(step => step.kind === 'transfer')).toEqual([{ kind: 'transfer', source: 's', target: 't', viewId: 'atlas' }]);
+      expect(plan.place).toEqual({ groupId: 't', viewId });
+      const after = applyMoveSteps(groups, plan.steps);
+      expect(ids(after, 's')).toEqual(['free']);
+      expect(ids(after, 't')).toEqual(['t1', 'atlas', 'scout', 'probe']);
+    }
+  });
+
+  it('gives each member of a moving team whose view id the target has a new id, and follows the bot that was asked about', () => {
+    const groups = [source(), group('t', 'Target', [bot('scout')], { rank: 'c' })];
+    const plan = planMove(groups, { groupId: 's', viewId: 'scout' }, 't', context(groups));
+    if ('refused' in plan) throw new Error(plan.refused);
+    const after = applyMoveSteps(groups, plan.steps);
+    expect(ids(after, 't')).toHaveLength(4);
+    expect(plan.place.viewId).not.toBe('scout');
+    expect(after.find(item => item.window.id === 't')!.window.views.find(view => view.id === plan.place.viewId)?.binding?.nativeSessionId).toBe('scout-session');
+  });
+
+  it('takes a chief with its team out of a group into a group of their own', () => {
+    const groups = [source()];
+    const plan = planMove(groups, { groupId: 's', viewId: 'scout' }, undefined, context(groups));
+    if ('refused' in plan) throw new Error(plan.refused);
+    const after = applyMoveSteps(groups, plan.steps);
+    expect(ids(after, plan.place.groupId)).toEqual(['atlas', 'scout', 'probe']);
+    expect(ids(after, 's')).toEqual(['free']);
+  });
+});
+
+describe('placing a group and deleting one', () => {
+  const t = translator('en');
+  let next = 0;
+  const context = (groups: readonly WindowGroup[]) => ({ names: accountNames(groups, t), newId: () => `d-${++next}` });
+  const listed = [group('a', 'A', [], { rank: 'b' }), group('b', 'B', [], { rank: 'm' }), group('c', 'C', [], { rank: 't' })];
+  const apply = (groups: readonly WindowGroup[], changes: ReturnType<typeof placeGroup>) => groups.map(item => (changes ?? []).filter(change => change.groupId === item.window.id).reduce((value, change) => applyGroupOperation(value, change.operation), item));
+
+  // Each row: the group dragged, the position it lands in (an index in the list without it), and the order after.
+  const placements: Array<[string, number, string[]]> = [['a', 2, ['b', 'c', 'a']], ['c', 0, ['c', 'a', 'b']], ['b', 0, ['b', 'a', 'c']], ['a', 1, ['b', 'a', 'c']]];
+  for (const [id, index, order] of placements) it(`places ${id} at ${index}`, () => {
+    const changes = placeGroup(listed, orderedGroups(listed), id, index);
+    expect(orderedGroups(apply(listed, changes)).map(item => item.window.id)).toEqual(order);
+  });
+  it('changes nothing for a group dropped where it is', () => expect(placeGroup(listed, orderedGroups(listed), 'b', 1)).toEqual([]));
+
+  it('moves every bot of a group to the default group before the group goes, a team as one', () => {
+    const groups = [group('s', 'Source', [bot('atlas'), bot('scout'), bot('free')], { rank: 'b', members: { atlas: { botId: `b_${'1'.repeat(32)}` }, scout: { botId: `b_${'2'.repeat(32)}`, chief: `b_${'1'.repeat(32)}` } } })];
+    const plan = planDelete(groups, 's', context(groups));
+    if ('refused' in plan) throw new Error(plan.refused);
+    const after = applyMoveSteps(groups, plan.steps);
+    expect(after.filter(item => item.window.id !== 's').map(item => item.window.views.map(view => view.id))).toEqual([['atlas', 'scout'], ['free']]);
+    expect(after.filter(item => item.window.id !== 's').every(isPersonalGroup)).toBe(true);
+    expect(after.find(item => item.window.id === 's')!.window.views).toEqual([]);
+  });
+  it('plans nothing for an empty group, and refuses one that holds a Team member, which cannot move', () => {
+    expect(planDelete(listed, 'a', context(listed))).toEqual({ steps: [] });
+    const lead = { ...bot('lead'), bindingPolicy: 'managed' as const, feature: { kind: 'team', id: 'release', metadata: { role: 'leader' } } };
+    const groups = [group('s', 'S', [lead], { rank: 'b' })];
+    expect(planDelete(groups, 's', context(groups))).toEqual({ refused: 'managed' });
   });
 });

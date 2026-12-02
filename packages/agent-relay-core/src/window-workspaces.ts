@@ -8,7 +8,7 @@ import {
   type WindowOperationResult, type WindowPresentation, type WindowSessionBinding, type WorkspaceWindow,
 } from '@orchardworks/agent-remote-protocol';
 import type { RelayState, HostedRelayState } from './state.js';
-import { botIdsByView, mergeBots, readStoredBots, reconcileBots } from './bot-store.js';
+import { botIdsByView, mergeBots, readStoredBots, reconcileBots, teamMembers } from './bot-store.js';
 
 export interface SavedWindowReceipt { fingerprint: string; result: WindowOperationResult }
 export interface SavedWorkspaceWindow {
@@ -96,6 +96,23 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
   }
   function bindings(subject: string, window: WorkspaceWindow) {
     if (window.views.some(view => view.binding && !canReadSession(subject, view.binding))) fail(403, 'session_forbidden', 'A referenced session is unavailable.');
+  }
+  /**
+   * Moves a bot's view and the views of its whole team (the bots it recruited, at any depth) from one group to another: a chief and
+   * its team are always in one group. A bot that is on another bot's team moves only with that chief, so a move of it alone is refused.
+   */
+  function moveWithTeam(draft: HostedRelayState, source: SavedWorkspaceWindow, target: SavedWorkspaceWindow, viewId: string, options: { member?: boolean } = {}) {
+    const from = shown(draft, source), details = from.bots?.members[viewId];
+    const record = details?.botId ? draft.bots?.find(bot => bot.subject === source.subject && bot.botId === details.botId) : undefined;
+    if (record?.chief.kind === 'bot' && !options.member) {
+      const chiefId = record.chief.botId, chief = draft.bots?.find(bot => bot.subject === source.subject && bot.botId === chiefId);
+      fail(409, 'team_member_moves_with_chief', `${details?.name ?? 'This bot'} is on ${chief?.name ?? 'its chief'}'s team and moves with it. Move ${chief?.name ?? 'its chief'} instead.`);
+    }
+    const team = new Set(record ? teamMembers(draft.bots ?? [], source.subject, record.botId).map(bot => bot.botId) : []);
+    const ids = Object.entries(from.bots?.members ?? {}).filter(([id, member]) => id !== viewId && member.botId && team.has(member.botId)).map(([id]) => id);
+    let moved = { source: from, target: shown(draft, target) };
+    for (const id of [viewId, ...ids]) if (moved.source.window.views.some(item => item.id === id)) moved = transferBot(moved.source, moved.target, id);
+    return moved;
   }
   /** Rule 5 for the groups a change replaces (by ID; null removes one): none of their bots may be a bot elsewhere. */
   function uniqueBots(subject: string, changed: ReadonlyMap<string, WindowGroup | null>) {
@@ -254,7 +271,7 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
         return settleAcross(draft, 'transfer', id, () => [source, target], input, () => {
           if (source.deleted || target.deleted) fail(404, 'window_not_found', 'Window was deleted.');
           if (source.window!.revision !== input.baseRevision || target.window!.revision !== input.targetRevision) fail(409, 'revision_conflict', 'Read the current Window revisions.');
-          const moved = transferBot(shown(draft, source), shown(draft, target), input.viewId);
+          const moved = moveWithTeam(draft, source, target, input.viewId);
           bindings(principal.subject, moved.target.window);
           uniqueBots(principal.subject, new Map([[source.id, moved.source], [target.id, moved.target]]));
           store(source, moved.source); store(target, moved.target);
@@ -262,21 +279,39 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
         });
       }); notify(principal.subject, id); notify(principal.subject, input.target); return outcome;
     },
-    /** Moves a standing bot to another chief (a bot's id) or to the person (null), and tells the pages by advancing its group's revision. */
+    /**
+     * Moves a standing bot to another chief (a bot's id) or to the person (null), and tells the pages by advancing its group's revision.
+     * A bot that gets a chief in another group moves into that group with its own team, and a group it leaves empty is removed.
+     */
     async setBotChief(principal: WindowPrincipal, botId: string, chief: string | null) {
-      const id = await state.mutate(draft => {
+      const ids = await state.mutate(draft => {
         if (principal.authorize?.() === false) fail(401, 'unauthorized', 'Authorization is unavailable.');
         const mine = (draft.bots ?? []).filter(bot => bot.subject === principal.subject && bot.retiredAt === undefined);
         const record = mine.find(bot => bot.botId === botId) ?? fail(404, 'bot_not_found', 'This bot no longer exists.');
         if (chief !== null && !mine.some(bot => bot.botId === chief)) fail(404, 'bot_not_found', 'The new chief no longer exists.');
+        if (chief !== null && (chief === botId || teamMembers(mine, principal.subject, botId).some(bot => bot.botId === chief))) fail(409, 'chief_cycle', 'A bot cannot report to a bot on its own team.');
+        const rows = (draft.workspaceWindows ??= []).filter(item => item.subject === principal.subject && !item.deleted);
+        const rowOf = (id: string) => rows.find(item => Object.values(item.bots?.members ?? {}).some(details => details.botId === id));
+        const viewOf = (row: SavedWorkspaceWindow | undefined, id: string) => Object.entries(row?.bots?.members ?? {}).find(([, details]) => details.botId === id)?.[0];
+        const own = rowOf(botId), home = chief === null ? undefined : rowOf(chief), changed = new Set<string>();
+        if (own && home && own !== home && viewOf(own, botId)) {
+          const before = botIdsByView(principal.subject, rows), viewId = viewOf(own, botId)!;
+          const moved = moveWithTeam(draft, own, home, viewId, { member: true });
+          bindings(principal.subject, moved.target.window);
+          uniqueBots(principal.subject, new Map([[own.id, moved.source.window.views.length ? moved.source : null], [home.id, moved.target]]));
+          store(own, moved.source); store(home, moved.target);
+          if (!moved.source.window.views.length) deleteRow(own);
+          reconcile(draft, principal.subject, [own.id, home.id], before);
+          changed.add(own.id); changed.add(home.id);
+        }
         record.chief = chief === null ? { kind: 'person' } : { kind: 'bot', botId: chief }; record.updatedAt = now();
         // Only a bot that reports to the person can be primary.
         if (chief !== null) delete record.primary;
-        const row = (draft.workspaceWindows ?? []).find(item => item.subject === principal.subject && !item.deleted && Object.values(item.bots?.members ?? {}).some(details => details.botId === botId));
-        if (row?.window) row.window.revision++;
-        return row?.id;
+        const row = rowOf(botId);
+        if (row?.window) { if (!changed.has(row.id)) row.window.revision++; changed.add(row.id); }
+        return [...changed];
       });
-      if (id) notify(principal.subject, id);
+      for (const id of ids) notify(principal.subject, id);
     },
     /** Marks a standing bot that reports to the person as their primary bot, which clears the mark of any other, or clears the mark. In one write, so at most one bot is primary. */
     async setBotPrimary(principal: WindowPrincipal, botId: string, primary: boolean) {

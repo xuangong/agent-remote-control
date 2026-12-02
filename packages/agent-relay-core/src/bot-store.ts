@@ -38,6 +38,18 @@ export function mergeBots(subject: string, group: WindowGroup, bots: readonly Sa
   })) } };
 }
 
+/** The bots on a bot's team: every bot whose chain of chiefs leads to it, nearest first. A chief is never on its own team. */
+export function teamMembers(bots: readonly SavedBot[], subject: string, chiefId: string): SavedBot[] {
+  const mine = bots.filter(bot => bot.subject === subject && bot.retiredAt === undefined);
+  const members: SavedBot[] = [], seen = new Set([chiefId]);
+  for (let level = [chiefId]; level.length;) {
+    const next = mine.filter(bot => bot.chief.kind === 'bot' && level.includes(bot.chief.botId) && !seen.has(bot.botId));
+    for (const bot of next) { seen.add(bot.botId); members.push(bot); }
+    level = next.map(bot => bot.botId);
+  }
+  return members;
+}
+
 /** The `botId` of every bot view of an account's live rows, by Window and view, read before a change. */
 export function botIdsByView(subject: string, rows: readonly SavedWorkspaceWindow[]): Map<string, string> {
   const ids = new Map<string, string>();

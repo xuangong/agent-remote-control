@@ -53,7 +53,7 @@ it('E27: a group made from the + menu takes an assistant by a drag, and a recrui
   await expect.poll(async () => (await groupsOf(context)).find(group => group.title === 'Archive')?.views, { timeout: 20_000 }).toEqual(['Tracker']);
   // Scribe was recruited by Chief: the drag says so, and the Relay moves both.
   await drag(page, section(page, 'Release').locator('.lab-bot-row', { hasText: 'Scribe' }), section(page, 'Archive').locator('.lab-chat-group-head'),
-    async () => { await expect(page.locator('.lab-roster-ghost')).toContainText('moves Chief’s team (2)'); });
+    async () => { await expect.poll(() => page.locator('.lab-roster-ghost').textContent()).toContain('moves Chief’s team (2)'); });
   await expect.poll(async () => (await groupsOf(context)).find(group => group.title === 'Archive')?.views, { timeout: 20_000 }).toEqual(['Chief', 'Scribe', 'Tracker']);
   const release = (await groupsOf(context)).find(group => group.title === 'Release');
   expect(release?.views ?? []).toEqual([]);

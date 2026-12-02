@@ -316,6 +316,17 @@ test.describe('a team', () => {
 
   test.describe('in Chinese', () => {
     test.use({ locale: 'zh-CN' });
+    test('says what a drag carries in Chinese: the whole team of the staff bot, named by its chief', async ({ page }, info) => {
+      test.skip(phone(page), 'The phone asks through Move to….');
+      await page.goto(url('&team=1'));
+      await drag(page, row(group(page, '研究'), '探针'), group(page, '笔记').locator('.lab-chat-group-head'), async () => {
+        await expect(page.locator('.lab-roster-ghost')).toContainText('连同小探的团队一起移动（3）');
+        await shot(page, info, 'drag-team-zh');
+      });
+      await expect.poll(() => names(group(page, '笔记'))).toEqual(expect.arrayContaining(['小探', '量尺', '探针']));
+      await expect(page.getByRole('status').filter({ hasText: '小探的团队（3）已移到“笔记”。' })).toBeVisible();
+    });
+
     test('words the team note and the group menus in Chinese', async ({ page }) => {
       await page.goto(url('&team=1'));
       await expect(page.locator('.lab-chat-group-title').last()).toHaveText('未分组');

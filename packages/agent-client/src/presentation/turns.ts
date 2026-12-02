@@ -96,7 +96,8 @@ function foldBody(rows: readonly ProjectedTimelineEntry[], checks: ReadonlyMap<s
   units.forEach((unit, index) => { if (unit.type === 'step' && !unit.background) split = index; });
   // An ended turn that closes on a step still says its last words outside the work: the run of messages before that step.
   let answerFrom = split;
-  const last = units.findLastIndex(unit => unit.type === 'message');
+  let last = -1;
+  units.forEach((unit, index) => { if (unit.type === 'message') last = index; });
   if (ended && last > -1 && last < split) {
     answerFrom = last - 1;
     while (answerFrom >= 0 && (units[answerFrom]!.type === 'message' || (units[answerFrom] as Extract<Unit, { type: 'step' }>).background)) answerFrom--;

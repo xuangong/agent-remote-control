@@ -16,6 +16,16 @@ describe('what the sidebar keeps on this device', () => {
     expect(once.collapsed).toEqual(['g1', 'g2']);
     expect(toggled(once, 'g1').collapsed).toEqual(['g2']);
   });
+  it('keeps whether the Hidden section is open, closed unless it was opened, apart for each Relay', () => {
+    const storage = memory();
+    expect(readRosterDevice(storage, 'a').hiddenOpen).toBeUndefined();
+    writeRosterDevice(storage, 'a', { collapsed: [], hiddenOpen: true });
+    expect(readRosterDevice(storage, 'a')).toEqual({ collapsed: [], hiddenOpen: true });
+    expect(readRosterDevice(storage, 'b').hiddenOpen).toBeUndefined();
+    writeRosterDevice(storage, 'a', { collapsed: [], hiddenOpen: false });
+    expect(readRosterDevice(storage, 'a')).toEqual({ collapsed: [] });
+    expect(readRosterDevice({ getItem: () => '{"collapsed":[],"hiddenOpen":"yes"}' }, 'a').hiddenOpen).toBeUndefined();
+  });
   it('ignores a stored value of the wrong shape', () => {
     for (const raw of ['{', '5', '{"collapsed":"x"}', '{"collapsed":[1,"g"],"defaultTitle":3}']) {
       expect(readRosterDevice({ getItem: () => raw }, 'a').defaultTitle).toBeUndefined();

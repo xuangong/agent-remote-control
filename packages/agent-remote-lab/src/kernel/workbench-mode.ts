@@ -10,9 +10,11 @@ export function windowRouteFields(url: URL): WindowRouteFields {
   for (const key of navigationKeys) if (key !== 'mode' && key !== 'section' && key !== 'bot') { const value = url.searchParams.get(key); if (value) fields[key] = value; }
   return fields;
 }
+/** The page the Chats sidebar replaced: an address that names it (a bookmark, an installed app's history) opens Chats. */
+export const isRetiredDirectoryAddress = (url: URL): boolean => url.searchParams.get('page') === 'assistants';
 export function parseWorkbenchRoute(url: URL): { mode: WorkbenchMode; place?: BotPlace } | undefined {
   const query = url.searchParams;
-  if (query.get('mode') === 'bot') {
+  if (query.get('mode') === 'bot' || isRetiredDirectoryAddress(url)) {
     const groupId = query.get('section'), viewId = query.get('bot');
     if (groupId) return { mode: 'bot', place: viewId ? { kind: 'bot', groupId, viewId } : { kind: 'section', groupId } };
     const hostId = query.get('host'), providerId = query.get('provider'), nativeSessionId = query.get('session');

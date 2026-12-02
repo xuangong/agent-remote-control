@@ -116,17 +116,28 @@ it('opens Settings over a chat and returns to the same chat, in the address too'
   await act(async () => read().setMode('bot'));
   expect(read().page).toBeUndefined(); expect(location.search).toBe('?debug=1&mode=bot&section=s&bot=v'); expect(read().place).toEqual({ kind: 'bot', groupId: 's', viewId: 'v' });
 });
-it('opens an address that names Settings or the directory, and follows the back gesture out of a page', async () => {
+it('opens an address that names Settings, and follows the back gesture out of a page', async () => {
   history.replaceState(null, '', '/?window=w&page=settings&group=privacy'); const read = await mount();
   expect(read().destination).toEqual({ destination: 'settings', group: 'privacy' }); expect(read().mode).toBe('window');
   await act(async () => { history.replaceState(null, '', '/?window=w'); dispatchEvent(new PopStateEvent('popstate')); });
   expect(read().destination).toEqual({ destination: 'windows' });
-  await act(async () => { history.pushState(null, '', '/?window=w&page=assistants'); dispatchEvent(new PopStateEvent('popstate')); });
-  expect(read().destination).toEqual({ destination: 'assistants' });
 });
-it('opens the directory at a group for an address that names a group of Bot mode and no assistant', async () => {
+it('shows Chats for an address that names the old Assistants page, and drops the parameter from the address', async () => {
+  history.replaceState(null, '', '/?window=w&page=assistants&debug=1'); const read = await mount();
+  expect(read().destination).toEqual({ destination: 'chats' }); expect(read().mode).toBe('bot'); expect(read().page).toBeUndefined();
+  expect(new URL(location.href).searchParams.get('page')).toBeNull(); expect(new URL(location.href).searchParams.get('window')).toBeNull(); expect(new URL(location.href).searchParams.get('debug')).toBe('1');
+  // A history entry the installed app kept from before shows Chats too.
+  await act(async () => { history.replaceState(null, '', '/?mode=window&window=w'); dispatchEvent(new PopStateEvent('popstate')); });
+  expect(read().destination).toEqual({ destination: 'windows' });
+  await act(async () => { history.pushState(null, '', '/?mode=bot&page=assistants'); dispatchEvent(new PopStateEvent('popstate')); });
+  expect(read().destination).toEqual({ destination: 'chats' }); expect(read().page).toBeUndefined();
+});
+it('shows Chats at the group for an address that names a group of Bot mode and no assistant, with no page over it', async () => {
   history.replaceState(null, '', '/?mode=bot&section=s'); const read = await mount();
-  expect(read().destination).toEqual({ destination: 'assistants' }); expect(read().place).toEqual({ kind: 'section', groupId: 's' });
+  expect(read().destination).toEqual({ destination: 'chats' }); expect(read().page).toBeUndefined();
+  expect(read().place).toEqual({ kind: 'section', groupId: 's' }); expect(read().rosterVisible).toBe(true);
+  await act(async () => { history.pushState(null, '', '/?mode=bot&section=t'); dispatchEvent(new PopStateEvent('popstate')); });
+  expect(read().destination).toEqual({ destination: 'chats' }); expect(read().place).toEqual({ kind: 'section', groupId: 't' });
 });
 it('leaves a page pushed on the phone with the history Back, and a page opened in place up to its list', async () => {
   phone(); const read = await mount(); await act(async () => read().setMode('bot'));

@@ -3,16 +3,16 @@ import { conversationLocalStorage, conversationSessionStorage } from './conversa
 import { lastBotPlaceKey, openingBotPlace } from './opening-place.js';
 import { PHONE_LAYOUT_QUERY } from './usePhoneLayout.js';
 import { DEFAULT_VIEW_STORAGE_KEY, destinationOf, destinationUrl, initialMode, readDefaultView, type DestinationPlace, type SettingsGroupId } from './destinations.js';
-import { parseWorkbenchRoute, persistedBotPlace, windowRouteFields, writeWorkbenchRoute, type BotPlace, type WindowRouteFields, type WorkbenchMode } from './workbench-mode.js';
+import { isRetiredDirectoryAddress, parseWorkbenchRoute, persistedBotPlace, windowRouteFields, writeWorkbenchRoute, type BotPlace, type WindowRouteFields, type WorkbenchMode } from './workbench-mode.js';
 
-/** Settings or the directory shown over the mode, which keeps its own place underneath. */
-export interface PagePlace { readonly destination: 'settings' | 'assistants'; readonly group?: SettingsGroupId }
+/** Settings shown over the mode, which keeps its own place underneath. */
+export interface PagePlace { readonly destination: 'settings'; readonly group?: SettingsGroupId }
 interface ModeState { mode: WorkbenchMode; place?: BotPlace; rosterVisible: boolean; page: PagePlace | undefined }
 /** Marks the history entry of a page a phone pushed (Me, then a group), so Back returns to the one before it. */
 const PAGE_ENTRY = 'agentRemotePage';
 const pageOf = (url: URL, mode: WorkbenchMode): PagePlace | undefined => {
   const place = destinationOf(url, mode);
-  return place.destination === 'settings' || place.destination === 'assistants' ? { destination: place.destination, ...(place.group ? { group: place.group } : {}) } : undefined;
+  return place.destination === 'settings' ? { destination: place.destination, ...(place.group ? { group: place.group } : {}) } : undefined;
 };
 /** Marks the history entry a phone pushes when it opens a conversation from the assistant list. */
 const CONVERSATION_ENTRY = 'agentRemoteConversation';
@@ -34,7 +34,7 @@ export function useWorkbenchMode(scope: string) {
     const phoneHome = phone && explicit?.mode !== 'window' && !(explicit?.mode === 'bot' && explicit.place && explicit.place.kind !== 'section');
     if (phoneHome) bot.rosterVisible = true;
     const mode = initialMode({ ...(explicit ? { named: explicit.mode } : {}), ...(stored ? { stored } : {}), defaultView, phone });
-    let state: ModeState = { mode, place: explicit?.place ?? bot.place, rosterVisible: explicit?.place ? explicit.place.kind === 'section' : bot.rosterVisible, page: pageOf(new URL(location.href), mode) ?? (explicit?.place?.kind === 'section' ? { destination: 'assistants' } : undefined) };
+    let state: ModeState = { mode, place: explicit?.place ?? bot.place, rosterVisible: explicit?.place ? explicit.place.kind === 'section' : bot.rosterVisible, page: pageOf(new URL(location.href), mode) };
     if (explicit?.mode === 'bot' && explicit.place) { bot.place = explicit.place; bot.rosterVisible = explicit.place.kind === 'section'; }
     const listeners = new Set<() => void>();
     const persist = () => {
@@ -55,7 +55,7 @@ export function useWorkbenchMode(scope: string) {
     const api = {
       getSnapshot: () => state,
       subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-      initialize: () => { if (!explicit && state.mode === 'bot') write(); persist(); },
+      initialize: () => { if ((!explicit || isRetiredDirectoryAddress(new URL(location.href))) && state.mode === 'bot') write(); persist(); },
       /** Shows a mode; Window mode may be shown at a given route (a pinned assistant's Window) in place of the one it kept. */
       setMode: (mode: WorkbenchMode, route?: WindowRouteFields) => {
         if (mode === state.mode && !route && !state.page) return;
@@ -80,11 +80,11 @@ export function useWorkbenchMode(scope: string) {
         bot.rosterVisible = true; publish();
       },
       acceptSectionRoute: (groupId: string) => { bot.place = { kind: 'section', groupId }; bot.rosterVisible = true; state = { ...state, mode: 'bot' }; write(); publish(); },
-      /** Shows Settings or the directory over the mode (a history entry when `push`), or returns to the mode's own place. */
+      /** Shows Settings over the mode (a history entry when `push`), or returns to the mode's own place. */
       open: (place: DestinationPlace, how: 'push' | 'replace' = 'replace') => {
         if (place.destination === 'chats' || place.destination === 'windows') { api.setMode(place.destination === 'chats' ? 'bot' : 'window'); return; }
         keepWindowRoute();
-        state = { ...state, page: { destination: place.destination, ...(place.group ? { group: place.group } : {}) } as PagePlace };
+        state = { ...state, page: { destination: place.destination, ...(place.group ? { group: place.group } : {}) } };
         const url = destinationUrl(writeWorkbenchRoute(new URL(location.href), state.mode, bot.place, windowRoute), place);
         if (how === 'push') history.pushState({ ...history.state, [PAGE_ENTRY]: true }, '', url); else history.replaceState(history.state, '', url);
         publish();
@@ -96,7 +96,7 @@ export function useWorkbenchMode(scope: string) {
       },
       popped: () => {
         const url = new URL(location.href), route = parseWorkbenchRoute(url);
-        const page = pageOf(url, route?.mode ?? state.mode) ?? (route?.place?.kind === 'section' ? { destination: 'assistants' as const } : undefined);
+        const page = pageOf(url, route?.mode ?? state.mode);
         if (route?.mode === 'bot' && route.place) { bot.place = route.place; bot.rosterVisible = route.place.kind === 'section'; }
         // Back from a conversation a phone opened from the list shows the list again.
         if (route?.mode === 'bot' && isPhone() && !history.state?.[CONVERSATION_ENTRY]) bot.rosterVisible = true;

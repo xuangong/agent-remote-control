@@ -11,7 +11,7 @@ describe('destinations', () => {
 
   it('writes a destination over any address and reads it back, leaving every other parameter as it was', () => {
     const targets: DestinationPlace[] = [{ destination: 'settings' }, ...SETTINGS_GROUP_IDS.map(group => ({ destination: 'settings' as const, group })),
-      { destination: 'assistants' }, { destination: 'chats' }, { destination: 'windows' }];
+      { destination: 'chats' }, { destination: 'windows' }];
     for (const { url, mode } of DESTINATION_VECTORS) for (const target of targets) {
       const written = destinationUrl(at(url), target);
       const shown = destinationOf(written, modeOf(target.destination, mode));
@@ -21,8 +21,16 @@ describe('destinations', () => {
     }
   });
 
-  it('chooses the mode underneath: Chats and Windows set it, Settings and the directory keep it', () => {
-    expect([modeOf('chats', 'window'), modeOf('windows', 'bot'), modeOf('settings', 'bot'), modeOf('assistants', 'window')]).toEqual(['bot', 'window', 'bot', 'window']);
+  it('chooses the mode underneath: Chats and Windows set it, Settings keeps it', () => {
+    expect([modeOf('chats', 'window'), modeOf('windows', 'bot'), modeOf('settings', 'bot'), modeOf('settings', 'window')]).toEqual(['bot', 'window', 'bot', 'window']);
+  });
+
+  // The Assistants page is gone (the Chats sidebar lists every assistant and group): an address, bookmark or installed-app state that
+  // still names it shows the mode underneath, never an error and never a page.
+  it('knows no page named assistants: the address shows the mode, and writing any destination drops the old parameter', () => {
+    expect(destinationOf(at('/?mode=bot&page=assistants'), 'bot')).toEqual({ destination: 'chats' });
+    expect(destinationOf(at('/?window=w1&page=assistants'), 'window')).toEqual({ destination: 'windows' });
+    for (const target of [{ destination: 'chats' }, { destination: 'windows' }, { destination: 'settings' }] as const) expect(destinationUrl(at('/?mode=bot&page=assistants'), target).searchParams.get('page')).toBe(target.destination === 'settings' ? 'settings' : null);
   });
 
   it.each(INITIAL_MODE_VECTORS)('opens in $mode: named $named, stored $stored, default $defaultView, phone $phone', ({ mode, ...facts }) => {

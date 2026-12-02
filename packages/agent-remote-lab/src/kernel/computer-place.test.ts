@@ -21,7 +21,7 @@ it('writes a place over the address, keeps the other parameters, and writes no t
 it('keeps the open computer while Settings > Computers shows and drops it anywhere else', () => {
   const open = at('/?page=settings&group=computers&computer=h1&computerTab=agents');
   expect(destinationUrl(open, { destination: 'settings', group: 'computers' }).search).toContain('computer=h1&computerTab=agents');
-  for (const target of [{ destination: 'settings' }, { destination: 'settings', group: 'general' }, { destination: 'chats' }, { destination: 'assistants' }] as const) {
+  for (const target of [{ destination: 'settings' }, { destination: 'settings', group: 'general' }, { destination: 'chats' }] as const) {
     expect(destinationUrl(open, target).searchParams.has('computer')).toBe(false);
     expect(destinationUrl(open, target).searchParams.has('computerTab')).toBe(false);
   }

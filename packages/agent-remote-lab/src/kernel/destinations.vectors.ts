@@ -14,7 +14,6 @@ export const DESTINATION_VECTORS: readonly { readonly url: string; readonly mode
   { url: '/?mode=bot&section=g1&bot=v1&page=settings', mode: 'bot', place: { destination: 'settings' } },
   { url: '/?page=settings&group=computers', mode: 'window', place: { destination: 'settings', group: 'computers' } },
   { url: '/?page=settings&group=nowhere', mode: 'window', place: { destination: 'settings' } },
-  { url: '/?mode=bot&page=assistants', mode: 'bot', place: { destination: 'assistants' } },
   { url: '/?page=elsewhere', mode: 'bot', place: { destination: 'chats' } },
 ];
 

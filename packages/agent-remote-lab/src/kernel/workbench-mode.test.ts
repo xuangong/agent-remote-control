@@ -7,6 +7,10 @@ it('parses explicit Bot locators and gives ordinary Window/session links precede
   expect(parseWorkbenchRoute(new URL('https://test/?window=w'))).toEqual({ mode: 'window' });
   expect(parseWorkbenchRoute(new URL('https://test/?host=h&provider=p&session=s'))).toEqual({ mode: 'window' });
   expect(parseWorkbenchRoute(new URL('https://test/?debug=1'))).toBeUndefined();
+  // The old Assistants page is Chats now: its address opens Bot mode, at the group when it names one, even beside a window's parameters.
+  expect(parseWorkbenchRoute(new URL('https://test/?page=assistants'))).toEqual({ mode: 'bot' });
+  expect(parseWorkbenchRoute(new URL('https://test/?window=w&page=assistants'))).toEqual({ mode: 'bot' });
+  expect(parseWorkbenchRoute(new URL('https://test/?mode=bot&section=s&page=assistants'))).toEqual({ mode: 'bot', place: { kind: 'section', groupId: 's' } });
 });
 it('writes one route while preserving unrelated parameters and hashes', () => {
   const initial = new URL('https://test/?debug=1&window=w&host=old&provider=p&session=old&parent=x&agent=a&intent=history&keepOriginal=1#trace');

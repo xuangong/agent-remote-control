@@ -1,12 +1,13 @@
 /**
- * Where the reader is, as the rail and the tab bar show it (design "Navigation and Settings"): Chats (Bot mode), Assistants (the
- * directory), Windows (Window mode) or Settings. The mode keeps its own place in the address (workbench-mode.ts); Settings and the
- * directory are `page=settings&group=…` and `page=assistants` written over it, so leaving them returns to the same chat or Window.
+ * Where the reader is, as the rail and the tab bar show it (design "Navigation and Settings"): Chats (Bot mode, whose sidebar lists
+ * every assistant and group), Windows (Window mode) or Settings. The mode keeps its own place in the address (workbench-mode.ts);
+ * Settings is `page=settings&group=…` written over it, so leaving it returns to the same chat or Window. An address that still
+ * names the old Assistants page (`page=assistants`) is no page: it shows the mode, and `parseWorkbenchRoute` makes that Chats.
  * Pure: the hook passes the address and the mode in.
  */
 import type { WorkbenchMode } from './workbench-mode.js';
 
-export type Destination = 'chats' | 'assistants' | 'windows' | 'settings';
+export type Destination = 'chats' | 'windows' | 'settings';
 export type SettingsGroupId = 'general' | 'assistants' | 'computers' | 'privacy' | 'advanced' | 'account';
 export const SETTINGS_GROUP_IDS: readonly SettingsGroupId[] = ['general', 'assistants', 'computers', 'privacy', 'advanced', 'account'];
 /** The tabs of a computer's page, in the order they show. */
@@ -21,11 +22,10 @@ const isGroup = (value: string | null): value is SettingsGroupId => SETTINGS_GRO
 export function destinationOf(url: URL, mode: WorkbenchMode): DestinationPlace {
   const page = url.searchParams.get('page'), group = url.searchParams.get('group');
   if (page === 'settings') return isGroup(group) ? { destination: 'settings', group } : { destination: 'settings' };
-  if (page === 'assistants') return { destination: 'assistants' };
   return { destination: mode === 'bot' ? 'chats' : 'windows' };
 }
 
-/** The mode a destination shows underneath: Chats and Windows choose one, Settings and the directory keep the current one. */
+/** The mode a destination shows underneath: Chats and Windows choose one, Settings keeps the current one. */
 export function modeOf(destination: Destination, current: WorkbenchMode): WorkbenchMode {
   return destination === 'chats' ? 'bot' : destination === 'windows' ? 'window' : current;
 }
@@ -43,7 +43,7 @@ export function destinationUrl(url: URL, target: DestinationPlace): URL {
   if (target.destination === 'settings') {
     next.searchParams.set('page', 'settings');
     if (target.group) next.searchParams.set('group', target.group);
-  } else if (target.destination === 'assistants') next.searchParams.set('page', 'assistants');
+  }
   return next;
 }
 

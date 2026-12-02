@@ -54,9 +54,9 @@ describe('a standing bot\'s routines', () => {
     expect(f.routineInputs()).toEqual([]);
     expect(f.inbox().inbox!.routines).toEqual([]);
   });
-  it('keeps the sub-sessions a bot holds on its quiet routine\'s frame, with how long each has been idle and what it last did, and not a person\'s side', async () => {
+  it('keeps the sub-sessions a bot holds on the frame of a quiet routine it set, with how long each has been idle and what it last did, and not a person\'s side', async () => {
     const f = fixture();
-    await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Release notes', status: 'working' }] });
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Check in', schedule: { kind: 'quiet', minutes: 5 }, prompt: 'Look at your work.' });
     await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'a', name: 'Collect logs', prompt: 'Collect them.' });
     await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'b', name: 'Run tests', prompt: 'Run them.' });
     await f.broker.startBot({ operationId: 'side', source: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'chief', title: 'Chief' }, bot: { name: 'Look it up', mission: 'What?' } });
@@ -67,13 +67,13 @@ describe('a standing bot\'s routines', () => {
     f.read();
     f.advance(WORK_QUIET_MS + 3 * 3_600_000); await f.fire();
     const [routine] = f.routineInputs();
-    expect(routine).toMatchObject({ kind: 'routine', name: 'work', quiet: true });
+    expect(routine).toMatchObject({ kind: 'routine', name: 'Check in', quiet: true });
     const lines = (routine as { body: string }).body.split('\n');
     expect(lines).toContain('Sub-session "Collect logs" · idle 3 h · last: Collect logs');
     expect(lines).toContain('Sub-session "Run tests" · working · last: Run tests · now: Reading the suite');
     expect(lines.some(line => line.includes('Look it up'))).toBe(false);
   });
-  it('keeps a quiet routine that reminds the bot of its open board items, which list_bots shows', async () => {
+  it('keeps a work routine that wakes the bot, with the signal, when an open item has stood without an update', async () => {
     const f = fixture();
     await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Release notes', status: 'working' }] });
     expect(isTeam(f.inbox())).toBe(true);
@@ -81,7 +81,7 @@ describe('a standing bot\'s routines', () => {
     f.advance(WORK_QUIET_MS - 1); await f.fire();
     expect(f.routineInputs()).toEqual([]);
     f.advance(1); await f.fire();
-    expect(f.routineInputs()).toEqual([expect.objectContaining({ name: 'work', body: 'Release notes · working' })]);
+    expect(f.routineInputs()).toEqual([expect.objectContaining({ name: 'work', detail: 'woke', body: expect.stringContaining('Signal: item 1 "Release notes" working') })]);
     // The run starts a chain of its own at the bot, and the routine keeps it.
     expect(f.broker.chains.list()).toEqual([expect.objectContaining({ cause: 'routine', bot: ids.chief, messages: 1 })]);
     expect(f.inbox().messages.at(-1)!.chain).toBe(f.broker.chains.list()[0]!.id);
@@ -89,8 +89,10 @@ describe('a standing bot\'s routines', () => {
     // While the reminder still waits for the bot, the routine only waits again.
     f.advance(WORK_QUIET_MS); await f.fire();
     expect(f.routineInputs()).toHaveLength(1);
+    // While the bot works on the run, no second one is asked of it.
     f.read(); f.advance(WORK_QUIET_MS); await f.fire();
-    expect(f.inbox().messages.filter(message => message.status === 'queued').flatMap(message => parseTaskInputs(message.text) ?? [])).toEqual([expect.objectContaining({ kind: 'routine', name: 'work' })]);
+    expect(f.inbox().messages.filter(message => message.status === 'queued').flatMap(message => parseTaskInputs(message.text) ?? [])).toEqual([]);
+    expect(f.inbox().inbox!.routines![0]!.runs).toHaveLength(1);
   });
   it('pushes a quiet routine back with every message, waits longer while the work waits, and drops it once the work is done', async () => {
     const f = fixture();

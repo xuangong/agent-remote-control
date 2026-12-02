@@ -5,7 +5,7 @@ import { addUsage, boardWatch, signalText, usageTotals, workFloor, workSignals }
 // The heartbeat's decisions are pure: what the board, the sub-sessions and the messages say, the interval, and the cost tally.
 const MIN = 60_000, now = 10_000 * MIN;
 const item = (key: number, status: 'open' | 'working' | 'waiting' | 'done', minutesAgo: number, title = `Item ${key}`) => ({ key, title, status, updatedAt: now - minutesAgo * MIN });
-const base = { now, intervalMs: 5 * MIN, checkedAt: 0, items: [], subSessions: [], messages: [] };
+const base = { now, intervalMs: 5 * MIN, checkedAt: 0, wokeAt: 0, items: [], subSessions: [], messages: [] };
 
 describe('the stale-item signal', () => {
   it('names an open item that is not waiting and has had no update for the interval', () => {
@@ -16,6 +16,10 @@ describe('the stale-item signal', () => {
   });
   it('is silent for an item updated within the interval, a waiting item and a finished one', () => {
     expect(workSignals({ ...base, items: [item(1, 'working', 4), item(2, 'waiting', 500), item(3, 'done', 500)] })).toEqual([]);
+  });
+  it('is not a signal again once a run woke the bot after the item last changed, until the item changes', () => {
+    expect(workSignals({ ...base, wokeAt: now - 3 * MIN, items: [item(1, 'working', 20)] })).toEqual([]);
+    expect(workSignals({ ...base, wokeAt: now - 30 * MIN, items: [item(1, 'working', 20)] })).toHaveLength(1);
   });
   it('widens with the interval: an item idle for 8 minutes is stale at 5 and not at 10', () => {
     expect(workSignals({ ...base, items: [item(1, 'working', 8)] })).toHaveLength(1);

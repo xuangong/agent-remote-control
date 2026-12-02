@@ -142,7 +142,7 @@ export class AssistantMessages {
         text: call.frame === 'person' ? personWroteText({ bot: from.name, text: call.text }) : assistantMessageText({ messageId, from: from.name, ...(call.replyTo ? { replyTo: call.replyTo, ...(call.final ? { final: true } : {}) } : {}), ...(call.tag ? { tag: call.tag } : {}), body: call.text }) };
       assertTeamQueueCapacity(inbox, message);
       inbox.messages.push(message); pushBackQuietRoutines(inbox, now);
-      recent.push({ id: messageId, from: from.key, hop, operationId: call.operationId });
+      recent.push({ id: messageId, from: from.key, hop, operationId: call.operationId, ...(call.ack ? {} : { at: now }) });
       if (recent.length > RECENT_KEEP) recent.splice(0, recent.length - RECENT_KEEP);
       inbox.revision++; inbox.updatedAt = now;
       return { messageId, duplicate: false };

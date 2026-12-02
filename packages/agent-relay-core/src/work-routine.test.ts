@@ -1,0 +1,296 @@
+import { describe, expect, it } from 'vitest';
+import { parseTaskInputs, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { TeamBroker } from './teams.js';
+import type { SavedTeam } from './team-delivery.js';
+import { committed, detached } from './drafts.js';
+
+// The work routine is a heartbeat the Relay answers itself: it looks at the board, the sub-sessions and the messages first, and wakes anything only on a signal.
+// Hosts and groups are stubs; the broker, its timers, inboxes, routines, tasks and the unattended ledger are real.
+const MIN = 60_000;
+const ids = { chief: 'b_' + '1'.repeat(32), tracker: 'b_' + '2'.repeat(32) };
+const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1', 'chief'], ['v2', 'tracker']].map(([id, nativeSessionId]) => ({ id, placement: 'primary',
+  binding: { hostId: 'mac', providerId: 'claude', nativeSessionId, title: nativeSessionId } })) },
+  bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief', mission: 'Lead.' }, v2: { botId: ids.tracker, name: 'Tracker', mission: 'Track.' } } } }) as unknown as WindowGroup;
+
+function fixture(options: { readOnly?: boolean; models?: string[] } = {}, initial: SavedTeam[] = []) {
+  let state: SavedTeam[] = initial, now = 1_000_000, workers = 0;
+  const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
+  const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
+  const fire = async () => { for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
+  const groups = [group()];
+  const broker = new TeamBroker({ scheduler,
+    resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
+    read: () => state, now: () => now, assertHost: () => {},
+    change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
+    createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
+    tasks: { capable: () => true, assertHost: () => {}, readOnly: () => options.readOnly !== false },
+    assistants: { groups: () => groups, capable: () => true, models: async () => options.models },
+  });
+  const as = (nativeSessionId: string) => ({ providerId: 'claude', nativeSessionId });
+  const inbox = () => state.find(team => team.inbox?.botId === ids.chief)!;
+  const work = () => inbox().inbox!.routines!.find(routine => routine.work)!;
+  const triages = () => state.filter(team => team.task?.triage);
+  const subs = () => state.filter(team => team.task);
+  const wakes = () => inbox().messages.filter(message => message.status === 'queued').flatMap(message => parseTaskInputs(message.text) ?? []).filter(input => input.kind === 'routine' && input.name === 'work');
+  /** The bot read everything queued for it. */
+  const read = () => { state = committed.produce(state, draft => { for (const team of draft) if (team.inbox?.botId === ids.chief) for (const message of team.messages) { message.status = 'accepted'; message.acceptance = 'handled'; if (message.chain) team.members[0]!.chain = { id: message.chain, at: now }; } }); };
+  const settleSubs = () => { state = committed.produce(state, draft => { for (const team of draft) if (team.task) for (const message of team.messages) if (message.status === 'queued') { message.status = 'accepted'; message.acceptance = 'started'; } }); };
+  /** A board write; the bot has read what the Relay queued for it (its standing instructions) by the time the check comes. */
+  const board = async (items: Array<Record<string, unknown>>) => { const result = await broker.hostCall('mac', { action: 'update_board', owner: as('chief'), items } as never); read(); return result; };
+  const queued = () => inbox().messages.filter(message => message.status === 'queued');
+  const advance = (ms: number) => { now += ms; };
+  const tick = async (ms: number) => { advance(ms); await fire(); };
+  const wake = (reason: string) => broker.hostCall('mac', { action: 'wake_main', owner: as(triages().at(-1)!.members[0]!.nativeSessionId!), reason } as never) as Promise<{ woke: boolean }>;
+  const endTriage = (usage?: Record<string, number | string>, tokens = 0) => { const team = triages().at(-1)!; return broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id, outcome: 'finished', text: 'Waiting is right.', ...(usage ? { usage, tokens } : {}) } as never); };
+  return { broker, as, inbox, queued, work, triages, subs, wakes, read, settleSubs, board, advance, tick, wake, endTriage, fire, state: () => state, now: () => now, groups,
+    act: (action: Record<string, unknown>) => broker.chainAction(action as never) as Promise<any> };
+}
+/** A board with one item that waits (never a stale-item signal) or one that works (a stale-item signal once the interval passes without an update). */
+const waiting = [{ title: 'Release notes', status: 'waiting' }];
+const working = [{ title: 'Release notes', status: 'working' }];
+
+describe('a check that finds no signal', () => {
+  it('is a skipped run: nothing is queued for the bot, no sub-session starts, no run is counted for the account, and the interval grows', async () => {
+    const f = fixture(); await f.board(waiting);
+    expect(f.work().schedule).toEqual({ kind: 'quiet', minutes: 30 });
+    await f.tick(30 * MIN);
+    expect(f.work().runs).toEqual([expect.objectContaining({ n: 1, state: 'skipped', outcome: 'skipped', reason: 'no signal' })]);
+    expect(f.queued()).toEqual([]);
+    expect(f.subs()).toEqual([]);
+    expect(f.broker.chains.list()).toEqual([]);
+    expect(f.broker.unattended.usageOf(ids.chief).today).toMatchObject({ runs: 0, usd: 0, tokens: 0 });
+    expect(f.work().schedule).toEqual({ kind: 'quiet', minutes: 60 });
+  });
+  it('backs off 30, 60, 120 while every open item waits, and stays at 120', async () => {
+    const f = fixture(); await f.board(waiting);
+    const gaps: number[] = [];
+    for (let run = 0; run < 5; run++) { const minutes = (f.work().schedule as { minutes: number }).minutes; gaps.push(minutes); await f.tick(minutes * MIN); }
+    expect(gaps).toEqual([30, 60, 120, 120, 120]);
+    expect(f.work().runs).toHaveLength(5);
+  });
+  it('backs off 5, 10, 20, 40, 80, 120 after a wake the bot did not answer with a board change', async () => {
+    const f = fixture({ readOnly: false }); await f.board(working);
+    await f.tick(5 * MIN); f.read();
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 10 } as never);
+    const gaps: number[] = [];
+    for (let run = 0; run < 7; run++) { const minutes = (f.work().schedule as { minutes: number }).minutes; gaps.push(minutes); await f.tick(minutes * MIN); }
+    expect(gaps).toEqual([5, 10, 20, 40, 80, 120, 120]);
+    expect(f.work().runs.map(run => run.outcome)).toEqual(['woke', ...Array(7).fill('skipped')]);
+  });
+  it('starts over at the floor when the board changes, a message reaches the bot, or a run wakes it', async () => {
+    const f = fixture(); await f.board(waiting);
+    await f.tick(30 * MIN); await f.tick(60 * MIN);
+    expect(f.work().schedule).toEqual({ kind: 'quiet', minutes: 120 });
+    await f.board([{ key: 1, version: 1, brief: 'Also the changelog.' }]);
+    expect(f.work()).toMatchObject({ schedule: { minutes: 30 }, beat: { step: 0 }, dueAt: f.now() + 30 * MIN });
+    await f.tick(30 * MIN);
+    expect(f.work().schedule).toEqual({ kind: 'quiet', minutes: 60 });
+    await f.broker.hostCall('mac', { action: 'bot_message', owner: f.as('tracker'), operationId: 'm1', to: 'Chief', text: 'Build is green.' });
+    expect(f.work()).toMatchObject({ schedule: { minutes: 30 }, beat: { step: 0 } });
+  });
+  it('treats a board write that changes nothing as no change', async () => {
+    const f = fixture(); await f.board(waiting);
+    await f.tick(30 * MIN);
+    const before = f.work().dueAt;
+    await f.board([{ key: 1, version: 1 }]);
+    expect(f.work().dueAt).toBe(before);
+    expect(f.work().beat!.step).toBe(1);
+  });
+});
+
+describe('the stale-item signal', () => {
+  it('starts a triage in a read-only sub-session on the cheapest priced model, with only the board and the signal, and queues nothing for the bot', async () => {
+    const f = fixture({ models: ['claude-opus-4-1', 'claude-haiku-4-5', 'mystery-model'] }); await f.board(working);
+    await f.tick(5 * MIN);
+    const [team] = f.triages();
+    expect(team!.members[0]).toMatchObject({ access: 'read_only', model: 'claude-haiku-4-5' });
+    expect(team!.task).toMatchObject({ triage: true, state: 'working' });
+    const prompt = team!.messages[0]!.text;
+    expect(prompt).toContain('wake_main');
+    expect(prompt).toContain("item 1 'Release notes' working, no update for 5 min");
+    expect(prompt).toContain('1 · "Release notes" · working');
+    expect(f.queued()).toEqual([]);
+    expect(f.work().runs[0]).toMatchObject({ n: 1, state: 'running', outcome: 'triage', model: 'claude-haiku-4-5', signal: expect.stringContaining('item 1') });
+    expect(f.work().schedule).toEqual({ kind: 'quiet', minutes: 10 });
+  });
+  it('ends silently when the triage does not call wake_main: no message and no turn reach the bot, and the run stays a triage', async () => {
+    const f = fixture(); await f.board(working);
+    await f.tick(5 * MIN); await f.endTriage();
+    expect(f.queued()).toEqual([]);
+    expect(f.work().runs[0]).toMatchObject({ state: 'done', outcome: 'triage' });
+    expect(f.triages()[0]!.task!.state).toBe('ended');
+  });
+  it('wakes the main session with one short message when the triage calls wake_main, once, and starts the backoff over', async () => {
+    const f = fixture(); await f.board(working);
+    await f.tick(5 * MIN);
+    expect(await f.wake('Nobody is on the release notes.')).toEqual({ woke: true });
+    expect(await f.wake('Again.')).toEqual({ woke: false });
+    const message = f.queued();
+    expect(message).toHaveLength(1);
+    expect(message[0]!.text.split('\n')).toHaveLength(4);
+    expect(message[0]!.text).toContain('Signal: item 1 "Release notes" working');
+    expect(message[0]!.text).toContain('Triage: Nobody is on the release notes.');
+    expect(message[0]!.text).not.toContain('read your board');
+    expect(message[0]!.chain).toBe(f.work().runs[0]!.chain);
+    expect(f.work().runs[0]).toMatchObject({ outcome: 'woke', reason: 'Nobody is on the release notes.' });
+    expect(f.work()).toMatchObject({ schedule: { minutes: 5 }, beat: { step: 0 } });
+    expect(f.broker.chains.list()).toEqual([expect.objectContaining({ cause: 'routine', bot: ids.chief })]);
+  });
+  it('refuses a wake_main from any session that is not a triage', async () => {
+    const f = fixture(); await f.board(working);
+    await expect(f.broker.hostCall('mac', { action: 'wake_main', owner: f.as('chief'), reason: 'now' } as never)).rejects.toThrow();
+  });
+  it('wakes the bot directly, with the short message, when the provider cannot keep a session read-only, and only on a signal', async () => {
+    const f = fixture({ readOnly: false }); await f.board(waiting);
+    await f.tick(30 * MIN);
+    expect(f.wakes()).toEqual([]);
+    expect(f.subs()).toEqual([]);
+    const g = fixture({ readOnly: false }); await g.board(working);
+    await g.tick(5 * MIN);
+    expect(g.subs()).toEqual([]);
+    expect(g.wakes()).toEqual([expect.objectContaining({ kind: 'routine', name: 'work', detail: 'woke', quiet: true })]);
+    expect(g.queued().at(-1)!.text).toContain('Signal: item 1 "Release notes" working');
+    expect(g.work().runs[0]).toMatchObject({ outcome: 'woke', state: 'waiting' });
+  });
+});
+
+describe('an item the bot was woken for', () => {
+  it('is not a signal again while it stays as it is, and the backoff after the wake starts at the floor', async () => {
+    const f = fixture({ readOnly: false }); await f.board(working);
+    await f.tick(5 * MIN);
+    expect(f.work().runs[0]).toMatchObject({ outcome: 'woke' });
+    f.read();
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 10 } as never);
+    await f.tick(5 * MIN);
+    expect(f.work().runs.map(run => run.outcome)).toEqual(['woke', 'skipped']);
+    expect(f.work().schedule).toEqual({ kind: 'quiet', minutes: 10 });
+    await f.board([{ key: 1, version: 1, status: 'open' }]);
+    await f.tick(5 * MIN);
+    expect(f.work().runs.map(run => run.outcome)).toEqual(['woke', 'skipped', 'woke']);
+  });
+});
+
+describe('the sub-session signal', () => {
+  const finished = async (f: ReturnType<typeof fixture>) => {
+    await f.board(waiting);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'a', name: 'Collect logs', prompt: 'Collect them.' });
+    f.settleSubs();
+    const team = f.subs()[0]!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id, outcome: 'finished', text: 'Logs saved.' });
+  };
+  it('starts a triage for a result the main session never took, once an interval has passed', async () => {
+    const f = fixture(); await finished(f);
+    await f.tick(30 * MIN);
+    expect(f.triages()).toHaveLength(1);
+    expect(f.work().runs[0]).toMatchObject({ outcome: 'triage', signal: expect.stringContaining('sub-session "Collect logs"') });
+  });
+  it('is silent once the main session took the result, and is not signalled twice', async () => {
+    const f = fixture(); await finished(f);
+    f.settleSubs();
+    await f.tick(30 * MIN);
+    expect(f.triages()).toEqual([]);
+    expect(f.work().runs[0]).toMatchObject({ outcome: 'skipped' });
+    const g = fixture(); await finished(g);
+    await g.tick(30 * MIN); await g.endTriage();
+    await g.tick(60 * MIN);
+    expect(g.triages()).toHaveLength(1);
+  });
+});
+
+describe('the message signal', () => {
+  const asked = async (f: ReturnType<typeof fixture>) => {
+    await f.board(waiting);
+    await f.broker.hostCall('mac', { action: 'bot_message', owner: f.as('tracker'), operationId: 'm1', to: 'Chief', text: 'Can you review the plan?' });
+    f.read();
+  };
+  it('starts a triage for a message another assistant sent that the bot has not answered for an interval, naming the sender', async () => {
+    const f = fixture(); await asked(f);
+    await f.tick(30 * MIN);
+    expect(f.work().runs[0]).toMatchObject({ outcome: 'triage', signal: expect.stringContaining('message from Tracker not answered') });
+  });
+  it('is silent for a message the bot answered, and for a message that is still on its way to the bot', async () => {
+    const f = fixture(); await asked(f);
+    await f.broker.hostCall('mac', { action: 'bot_message', owner: f.as('chief'), operationId: 'r1', to: 'Tracker', replyTo: f.inbox().inbox!.recent![0]!.id, text: 'Yes.' } as never);
+    await f.tick(30 * MIN);
+    expect(f.triages()).toEqual([]);
+    const g = fixture(); await g.board(waiting);
+    await g.broker.hostCall('mac', { action: 'bot_message', owner: g.as('tracker'), operationId: 'm1', to: 'Chief', text: 'Hello?' });
+    await g.tick(30 * MIN);
+    expect(g.triages()).toEqual([]);
+    expect(g.work().runs).toEqual([]);
+  });
+});
+
+describe('what stops a check', () => {
+  it('records the refusal as a skipped run, starts nothing and leaves the interval alone, while unattended work is paused', async () => {
+    const f = fixture(); await f.board(working);
+    await f.act({ action: 'set_unattended', patch: { paused: true } });
+    await f.tick(5 * MIN);
+    expect(f.work().runs).toEqual([expect.objectContaining({ state: 'skipped', outcome: 'skipped', reason: 'paused' })]);
+    expect(f.triages()).toEqual([]);
+    expect(f.work().schedule).toEqual({ kind: 'quiet', minutes: 5 });
+  });
+});
+
+describe('what a check costs', () => {
+  it('prices a triage from its recorded usage and the price table, keeps today and the month, and counts it against the unattended budget', async () => {
+    const f = fixture({ models: ['claude-haiku-4-5'] }); await f.board(working);
+    await f.tick(5 * MIN);
+    // Haiku: $1 per million input tokens, $5 per million output.
+    await f.endTriage({ model: 'claude-haiku-4-5', input: 20_000, output: 1_000, cacheCreation: 0, cachedInput: 0 }, 21_000);
+    const run = f.work().runs[0]!;
+    expect(run.usd).toBeCloseTo(0.025, 6);
+    expect(run.tokens).toBe(21_000);
+    const [row] = f.work().usage!;
+    expect(row).toMatchObject({ tokens: 21_000, runs: 1 });
+    expect(row!.usd).toBeCloseTo(0.025, 6);
+    expect(f.broker.unattended.usageOf(ids.chief).today.usd).toBeCloseTo(0.025, 6);
+  });
+  it('adds the bot\'s own turn to the run when the triage woke it, and a skipped check costs nothing', async () => {
+    const f = fixture({ models: ['claude-haiku-4-5'] }); await f.board(working);
+    await f.tick(5 * MIN);
+    await f.wake('Stalled.');
+    await f.endTriage({ model: 'claude-haiku-4-5', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 }, 1_000_000);
+    f.read();
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000, usage: { model: 'claude-haiku-4-5', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } } as never);
+    expect(f.work().runs[0]!.usd).toBeCloseTo(2, 6);
+    expect(f.work().usage![0]!.usd).toBeCloseTo(2, 6);
+    const g = fixture(); await g.board(waiting); await g.tick(30 * MIN);
+    expect(g.work().runs[0]!.usd).toBeUndefined();
+    expect(g.work().usage).toBeUndefined();
+  });
+  it('keeps the routine\'s runs and its cost after the last item is finished, and stops checking', async () => {
+    const f = fixture(); await f.board(waiting);
+    await f.tick(30 * MIN);
+    await f.board([{ key: 1, version: 1, status: 'done', result: 'Published.' }]);
+    expect(f.work()).toMatchObject({ runs: [expect.objectContaining({ outcome: 'skipped' })] });
+    expect(f.work().dueAt).toBeUndefined();
+    await f.tick(300 * MIN);
+    expect(f.work().runs).toHaveLength(1);
+    await f.board([{ title: 'Next' }]);
+    expect(f.work().dueAt).toBeDefined();
+  });
+});
+
+describe('the person\'s test of the work routine', () => {
+  it('wakes the bot directly with the short message, whatever the signals say, and marks the run as a test', async () => {
+    const f = fixture(); await f.board(waiting);
+    expect(await f.act({ action: 'routine_test', botId: ids.chief, name: 'work' })).toEqual({ run: 1 });
+    expect(f.triages()).toEqual([]);
+    expect(f.wakes()).toEqual([expect.objectContaining({ kind: 'routine', name: 'work' })]);
+    expect(f.work().runs[0]).toMatchObject({ trigger: 'test', outcome: 'woke' });
+  });
+});
+
+describe('state written before the heartbeat', () => {
+  it('loads a work routine without beat, usage or outcomes, and treats the board as just changed', async () => {
+    const f = fixture(); await f.board(working);
+    const old = structuredClone(f.state());
+    for (const team of old) for (const routine of team.inbox?.routines ?? []) { delete routine.beat; delete routine.usage; routine.schedule = { kind: 'quiet', minutes: 5 }; routine.runs = [{ n: 1, trigger: 'schedule', dueAt: 1, state: 'done', endedAt: 2 }]; routine.runCount = 1; for (const entry of team.inbox?.recent ?? []) delete entry.at; }
+    const g = fixture({}, old);
+    await g.board([{ key: 1, version: 1, brief: 'More.' }]);
+    expect(g.work()).toMatchObject({ beat: { step: 0 }, schedule: { minutes: 5 }, runCount: 1 });
+    await g.tick(5 * MIN);
+    expect(g.work().runs.at(-1)).toMatchObject({ n: 2, outcome: 'triage' });
+  });
+});

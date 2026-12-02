@@ -80,7 +80,7 @@ try {
   const services = requested === 'windows'
     ? ['src/windows.test.ts', 'src/windows-autostart.test.ts', 'src/windows-shared.test.ts']
     : requested === 'macos' ? ['src/launchd.test.ts'] : ['src/systemd.test.ts', 'src/cli-linux.test.ts'];
-  await tests('services-processes', 'agent-controller', [...services, 'src/vscode-tunnel.test.ts', 'src/vscode-tunnel-supervisor.test.ts', 'src/controller-shutdown.test.ts', 'src/controller-launcher.test.ts']);
+  await tests('services-processes', 'agent-controller', [...services, 'src/vscode-tunnel.test.ts', 'src/vscode-tunnel-supervisor.test.ts', 'src/controller-shutdown.process.test.ts', 'src/controller-launcher.test.ts']);
   if (native && requested !== 'windows') await tests('native-codex', 'agent-provider-codex', ['src/shared-runtime.local.test.ts']);
   if (packaged) {
     await run('build-package', process.execPath, ['scripts/build-agent-host.mjs'], root, 300000);

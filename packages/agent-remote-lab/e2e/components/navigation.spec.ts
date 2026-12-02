@@ -4,7 +4,7 @@ import { contrastFailures } from './contrast.js';
 import { coveringControls } from './covering.js';
 import { englishWords } from './english-words.js';
 
-// Navigation (I4 plan, Task 5): the desktop's icon rail and the phone's tab bar, the same four destinations, in both themes and
+// Navigation (I4 plan, Task 5): the desktop's icon rail and the phone's tab bar, the same destinations (Chats, Windows and Settings, which the phone calls Me), in both themes and
 // both languages. Buttons are 42 px (44 px under a coarse pointer), the current destination says so, no floating control covers
 // text, and a keyboard that covers the tab bar leaves the screen whole.
 
@@ -16,7 +16,7 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
   for (const theme of ['light', 'dark'] as const) {
     test.describe(`${locale} ${theme}`, () => {
       test.use({ locale });
-      const names = locale === 'zh-CN' ? { chats: '聊天', assistants: '助手', settings: '设置', me: '我', windows: '窗口' } : { chats: 'Chats', assistants: 'Assistants', settings: 'Settings', me: 'Me', windows: 'Windows' };
+      const names = locale === 'zh-CN' ? { chats: '聊天', assistants: '助手', hidden: '已隐藏', settings: '设置', me: '我', windows: '窗口' } : { chats: 'Chats', assistants: 'Assistants', hidden: 'Hidden', settings: 'Settings', me: 'Me', windows: 'Windows' };
       const destination = (page: Page, name: string) => phone(page) ? page.locator('.lab-tab-bar .lab-tab', { hasText: name === names.settings ? names.me : name })
         : page.locator('.lab-rail').getByRole('button', { name, exact: true });
 
@@ -28,7 +28,8 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
           await expect(page.locator('.lab-rail')).toHaveCount(0);
           const bar = page.locator('.lab-tab-bar');
           await expect(bar).toBeVisible();
-          await expect(bar.locator('.lab-tab')).toHaveCount(4);
+          await expect(bar.locator('.lab-tab')).toHaveCount(3);
+          await expect(bar.locator('.lab-tab')).toHaveText([names.chats, names.windows, names.me]);
           const box = (await bar.boundingBox())!;
           expect(box.y + box.height).toBeLessThanOrEqual(844 + 1);
           for (const tab of await bar.locator('.lab-tab').all()) {
@@ -56,7 +57,7 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
         await page.screenshot({ path: testInfo.outputPath(`navigation-${locale}-${theme}.png`) });
       });
 
-      test('moves between Chats, the Assistants directory and Settings, and each leaves the others as they were', async ({ page }, testInfo) => {
+      test('moves between Chats, its Hidden section and Settings, and each leaves the others as they were', async ({ page }, testInfo) => {
         await page.emulateMedia({ colorScheme: theme });
         await page.goto(url(`&theme=${theme}&section=notes&bot=chief`));
         // A conversation: the tab bar steps aside on the phone, the rail stays on the desktop.
@@ -68,14 +69,16 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
         } else {
           expect(await coveringControls(page)).toEqual([]);
         }
-        await destination(page, names.assistants).click();
-        await expect(destination(page, names.assistants)).toHaveAttribute('aria-current', 'page');
-        await expect(page.locator('.lab-directory')).toBeVisible();
-        expect(new URL(page.url()).searchParams.get('page')).toBe('assistants');
-        await expect(page.locator('.lab-directory .lab-bot-member')).toHaveCount(3);
+        // The Assistants page is gone: no destination names it, and what only it listed is the Hidden section at the foot of Chats.
+        await expect(destination(page, names.assistants)).toHaveCount(0);
+        await page.goto(url(`&theme=${theme}&hidden=1`));
+        const hidden = page.locator('.lab-bot-hidden');
+        await expect(hidden.locator('.lab-hidden-toggle')).toContainText(new RegExp(`${names.hidden}.2`));
+        await hidden.locator('.lab-hidden-toggle').click();
+        await expect(hidden.locator('.lab-hidden-body .lab-bot-row')).toHaveCount(2);
         expect(await contrastFailures(page)).toEqual([]);
-        expect(await coveringControls(page, '.lab-directory-groups')).toEqual([]);
-        await page.screenshot({ path: testInfo.outputPath(`directory-${locale}-${theme}.png`) });
+        expect(await coveringControls(page, '.lab-bot-roster-list')).toEqual([]);
+        await page.screenshot({ path: testInfo.outputPath(`hidden-${locale}-${theme}.png`) });
         await destination(page, names.settings).click();
         await expect(destination(page, names.settings)).toHaveAttribute('aria-current', 'page');
         await expect(page.locator('.lab-settings').first()).toBeVisible();

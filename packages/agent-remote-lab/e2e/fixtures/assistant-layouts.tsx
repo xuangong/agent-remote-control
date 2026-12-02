@@ -18,7 +18,6 @@ import { accountNames } from '../../src/kernel/assistant-names.js';
 import { HttpPreviewClient } from '@orchardworks/agent-client';
 import { NavigationRail } from '../../src/shell/NavigationRail.js';
 import { TabBar } from '../../src/shell/TabBar.js';
-import { AssistantDirectory } from '../../src/features/chats/AssistantDirectory.js';
 import { SettingsPage, type SettingsContext } from '../../src/features/settings/SettingsPage.js';
 import { usePhoneLayout } from '../../src/kernel/usePhoneLayout.js';
 import type { RemoteHost } from '../../src/kernel/remote-host.js';
@@ -72,7 +71,9 @@ const initialGroup: WindowGroup = {
 };
 // ?groups=1 adds a group of two assistants and two assistants in groups of their own, which the default group holds; ?muted=1
 // mutes the second group.
-const withGroups = new URLSearchParams(location.search).has('groups');
+// ?hidden=1 also hides the second group in Chats (Window mode keeps it) and Builder in the first, which the sidebar's Hidden section lists.
+const withHidden = new URLSearchParams(location.search).has('hidden');
+const withGroups = new URLSearchParams(location.search).has('groups') || withHidden;
 const researchGroup: WindowGroup = { window: { schemaVersion: 3, id: 'research', revision: 0, title: SAMPLE.research, selectedPrimaryViewId: 'scout', selectedViewId: 'scout',
   views: SAMPLE.researchers.map((name, index) => createWindowView(['scout', 'gauge'][index]!, binding(['scout', 'gauge'][index]!, name), 'primary')) },
   bots: { rank: 't', members: { scout: { name: SAMPLE.researchers[0], picture: { shape: 'circle', color: '#2fb380', gaze: 0 } }, gauge: { name: SAMPLE.researchers[1], picture: { shape: 'squircle', color: '#e85d8a', gaze: 4 } } },
@@ -89,7 +90,9 @@ const ownGroup = ([name, title]: readonly [string, string], index: number): Wind
   bots: { rank: 'z', members: { main: { name, picture: { shape: index ? 'triangle' : 'sideways', color: index ? '#f2b33d' : '#5b8def', gaze: index + 1 } } } } });
 /** `?roster=unknown` is a roster nothing has answered yet, `?roster=empty` one a load confirmed empty; either has no assistants. */
 const rosterState = new URLSearchParams(location.search).get('roster');
-const initialGroups: WindowGroup[] = rosterState ? [] : withGroups ? [initialGroup, withTeam ? teamedResearch : researchGroup, ...SAMPLE.own.map(ownGroup)] : [initialGroup];
+const hiddenGroup = (group: WindowGroup): WindowGroup => ({ ...group, presentation: { bots: false } });
+const hiddenBuilder = (group: WindowGroup): WindowGroup => ({ ...group, bots: { ...group.bots!, members: { ...group.bots!.members, builder: { ...group.bots!.members.builder!, hidden: true } } } });
+const initialGroups: WindowGroup[] = rosterState ? [] : withGroups ? [withHidden ? hiddenBuilder(initialGroup) : initialGroup, withHidden ? hiddenGroup(withTeam ? teamedResearch : researchGroup) : withTeam ? teamedResearch : researchGroup, ...SAMPLE.own.map(ownGroup)] : [initialGroup];
 const sessionOf = (id: string, title: string) => ({ hostId: 'mac', providerId: 'claude', nativeSessionId: id, title });
 /** Chief's handoff chain (?history=1 shows the earlier session, with Return to current) and its subagents. */
 const chain = (history: boolean) => ({ roleKey: 'chief', history, session: history ? sessionOf('chief-earlier', SAMPLE.earlier) : sessionOf('chief-session', currentTitle),
@@ -118,7 +121,7 @@ const settingsContext: SettingsContext = {
     service: { hosts: async () => ({ hosts }), pair: noService, hostStatus: async () => macStatus, smartReading: async () => ({ providers: ['claude'] }), setSmartReading: async (_host: string, provider: string, enabled: boolean) => ({ providers: enabled ? ['claude', provider] : [] }) } },
 };
 
-/** Bot mode with the assistants of `initialGroup`, the rail (or the phone's tab bar) beside it and Settings or the directory over it; `conversation` renders the conversation of the assistant shown. */
+/** Bot mode with the assistants of `initialGroup`, the rail (or the phone's tab bar) beside it and Settings over it; `conversation` renders the conversation of the assistant shown. */
 export function BotFixture({ conversation }: { conversation(props: { assistant: { name: string; avatar: ReactNode }; visible: boolean; headingMode: 'assistant';
   details: Partial<AssistantRef>; childrenFor(): readonly { nativeSessionId: string; title: string }[] }): ReactNode }) {
   const [groups, setGroups] = useState<WindowGroup[]>(initialGroups);
@@ -182,12 +185,11 @@ export function BotFixture({ conversation }: { conversation(props: { assistant: 
   return <AssistantNamesContext.Provider value={names}><div className="lab-shell fixture-assistant" style={{ display: 'block', height: '100dvh' }}>
     <DesktopFrame surface={page ? 'page' : 'bot'} phone={phone} title={shownAssistantName(place, !phone || !navigation.rosterVisible, names)} style={{ height: '100dvh' }}>
       {phone ? <TabBar current={navigation.destination} onGo={go} /> : <NavigationRail current={navigation.destination} onGo={go} onSearch={() => {}} accountName={SAMPLE.names[0]!} />}
-      <BotWorkspace visible covered={!!page} compact={!detailsBeside} scope="fixture" workspace={workspace} navigation={navigation} selected={selected} roster={roster}
+      <BotWorkspace visible covered={!!page} compact={!detailsBeside} scope="fixture" workspace={workspace} navigation={navigation} selected={selected} roster={roster} projectEveryone={() => everyone}
         directory={{ sessions: [], sources: [], refresh: async () => {}, loadMore: async () => {} }} describeConversation={describeConversation} mount={mount}
         onNewBot={() => {}} hostName={() => 'Mac mini'}
         botInfo={() => ({ host: 'Mac mini', online: true, provider: 'Claude Code', earlier: ['Codex'] })} />
       <main className="lab-page" data-workbench-mode="page" data-page={page?.destination} hidden={!page}>
-        {page?.destination === 'assistants' ? <AssistantDirectory model={everyone} workspace={workspace as unknown as Parameters<typeof AssistantDirectory>[0]['workspace']} hostName={() => 'Mac mini'} onOpen={navigation.select} onNew={() => {}} /> : null}
         {page?.destination === 'settings' ? <SettingsPage context={settingsContext} group={page.group} phone={phone}
           onGroup={next => next ? navigation.open({ destination: 'settings', group: next }, phone ? 'push' : 'replace') : navigation.closePage()} /> : null}
       </main>

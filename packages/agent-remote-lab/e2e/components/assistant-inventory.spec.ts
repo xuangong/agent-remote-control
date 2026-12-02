@@ -387,9 +387,9 @@ const checks: Record<string, Check> = {
     // The details load with the sheet: read their rows once they are there.
     await press(details(page).locator('.lab-details-tabs').getByRole('button', { name: 'Setup' }));
     await expect.poll(async () => Object.fromEntries(await details(page).locator('.lab-setting-row').evaluateAll(nodes => nodes.map(row => [row.querySelector('.lab-setting-text strong')?.textContent, row.querySelector('.lab-setting-control')?.textContent])))).toMatchObject({ Agent: 'Claude Code', Machine: 'Mac mini' });
-    // The group is a heading of the Assistants directory, which `section` opens at that group.
+    // The group is a heading of the Chats list, which `section` opens at that group.
     await page.goto('/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes');
-    await expect(page.locator('.lab-bot-section-head h2')).toContainText('Notes');
+    await expect(page.locator('.lab-chat-group[data-focus] .lab-chat-group-title')).toContainText('Notes');
   },
   W4: async page => {
     // The Chats list is the phone's home screen.

@@ -34,6 +34,11 @@ export function resolveDrop(subject: DragSubject, y: number, slots: readonly Slo
   return { kind: 'place', index, ...(others[index] ? { before: others[index]!.groupId! } : {}) };
 }
 
+/** The nearest ancestor that scrolls. */
+function scrollParent(node: HTMLElement | null): HTMLElement | undefined {
+  for (let parent = node?.parentElement; parent; parent = parent.parentElement) if (/auto|scroll/.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) return parent;
+  return undefined;
+}
 const THRESHOLD = 6;
 const EDGE = 56;
 export interface DragState { readonly subject: DragSubject; readonly x: number; readonly y: number; readonly drop?: Drop }
@@ -45,11 +50,11 @@ export function measureSlots(list: HTMLElement): Slot[] {
 }
 
 /**
- * `begin` goes on the `onPointerDown` of a row, a header or a handle. `scroller` is what scrolls under a drag near its edges.
+ * `begin` goes on the `onPointerDown` of a row, a header or a handle. The list's scrolling ancestor scrolls under a drag held near its edges.
  * `currentIndex` is the position of a dragged group now, so dropping it there is no drop.
  */
-export function useRosterDrag({ list, scroller, enabled, currentIndex, onBot, onGroup }: {
-  list: RefObject<HTMLElement | null>; scroller: RefObject<HTMLElement | null>; enabled: boolean; currentIndex(groupId: string): number;
+export function useRosterDrag({ list, enabled, currentIndex, onBot, onGroup }: {
+  list: RefObject<HTMLElement | null>; enabled: boolean; currentIndex(groupId: string): number;
   onBot(subject: Extract<DragSubject, { kind: 'bot' }>, target: string | undefined): void; onGroup(groupId: string, index: number): void;
 }) {
   const [state, setState] = useState<DragState>();
@@ -67,10 +72,10 @@ export function useRosterDrag({ list, scroller, enabled, currentIndex, onBot, on
     const paint = () => setState({ subject, x: point.x, y: point.y, ...(drop(point.y) ? { drop: drop(point.y)! } : {}) });
     // Near an edge the list scrolls under the pointer while it is held.
     const follow = () => {
-      const area = scroller.current?.getBoundingClientRect();
-      if (area) {
+      const scroller = scrollParent(list.current), area = scroller?.getBoundingClientRect();
+      if (scroller && area) {
         const speed = point.y < area.top + EDGE ? -(1 - Math.max(0, point.y - area.top) / EDGE) : point.y > area.bottom - EDGE ? 1 - Math.max(0, area.bottom - point.y) / EDGE : 0;
-        if (speed) { scroller.current!.scrollTop += Math.round(speed * 14); paint(); }
+        if (speed) { scroller.scrollTop += Math.round(speed * 14); paint(); }
       }
       frame = requestAnimationFrame(follow);
     };

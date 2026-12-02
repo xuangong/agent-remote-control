@@ -24,7 +24,7 @@ for (const source of ['system', 'device'] as const) test(`with reduced motion fr
   await expect(bot.locator('.lab-timeline-scroll:visible')).toHaveCount(1);
   expect(await moving(page)).toEqual([]);
   // A sheet slides up when motion is allowed: New assistant on a wide screen, the assistant's details on a phone.
-  if ((page.viewportSize()?.width ?? 1440) > 760) await bot.getByRole('button', { name: 'New assistant' }).first().click();
+  if ((page.viewportSize()?.width ?? 1440) > 760) { await bot.getByRole('button', { name: 'Add', exact: true }).click(); await page.getByRole('menuitem', { name: 'New assistant', exact: true }).click(); }
   else await bot.locator('button.lab-assistant-title').click();
   await expect(page.locator('dialog.orchard-dialog[open], dialog.orchard-sheet[open]')).toBeVisible();
   expect(await moving(page)).toEqual([]);

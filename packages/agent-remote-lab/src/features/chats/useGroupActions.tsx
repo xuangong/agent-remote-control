@@ -27,7 +27,9 @@ type Open =
  * down, Add assistants; and for an assistant Pin, Mute, Move to group and Remove from group. Every change is a group
  * operation or a move the rules in `assistant-groups` plan, shared by every device. `onMoved` follows an assistant that moved.
  */
-export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName, onNewAssistant }: { workspace: Workspace; defaultTitle: string; onMoved?(from: AssistantPlace, to: AssistantPlace): void;
+export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName, onNewAssistant, keepPlace }: { workspace: Workspace; defaultTitle: string; onMoved?(from: AssistantPlace, to: AssistantPlace): void;
+  /** Keeps the list where the reader left it while a change settles (`useScrollHold`). */
+  keepPlace?<T>(task: () => Promise<T>): Promise<T>;
   /** Starts an assistant in a group: the group's menu offers it. */
   onNewAssistant?(groupId: string): void;
   /** The default group's name on this device, and how this device renames it; without it the default group has no menu. */
@@ -43,7 +45,7 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
 
   async function run(task: () => Promise<unknown>, failure: MessageKey): Promise<boolean> {
     setBusy(true); setError(undefined); setNotice(undefined);
-    try { await task(); return true; }
+    try { await (keepPlace ? keepPlace(task) : task()); return true; }
     catch (reason) { if (mounted.current) setError(errorWords(reason, t, failure)); return false; }
     finally { if (mounted.current) setBusy(false); }
   }

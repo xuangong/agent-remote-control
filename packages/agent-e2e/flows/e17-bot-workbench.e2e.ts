@@ -89,8 +89,8 @@ it('E17: a free workbench is bound to a bot and unbound again, keeping its tiles
   const groupId = await teamOf(stack, context);
   await hasToolsOf(stack, 'chief');
   await page.goto(`${stack.origin}/?mode=window&window=${groupId}`);
-  await page.getByRole('button', { name: 'Group actions' }).waitFor();
-  const choose = async (item: string) => { await page.getByRole('button', { name: 'Group actions' }).click(); await page.getByRole('menuitem', { name: item }).click(); };
+  await page.getByRole('button', { name: 'Group actions', exact: true }).waitFor();
+  const choose = async (item: string) => { await page.getByRole('button', { name: 'Group actions', exact: true }).click(); await page.getByRole('menuitem', { name: item }).click(); };
   expect(await page.locator('.lab-workbench-header').count()).toBe(0);
   await choose('Bind to a bot…');
   await page.getByRole('dialog').getByRole('button', { name: 'Chief', exact: true }).click();

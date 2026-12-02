@@ -24,6 +24,8 @@ import { Button } from '../../ui/Button.js';
 import { Icon } from '../../ui/Icon.js';
 import { Menu } from '../../ui/Menu.js';
 import { useRosterDevice } from '../../kernel/roster-device.js';
+import { useToast } from '../../kernel/Toast.js';
+import { useScrollHold } from '../../kernel/useScrollHold.js';
 import { botViews, type BotPicture } from '@orchardworks/agent-remote-protocol';
 import { errorWords } from '@orchardworks/agent-client';
 import { OpeningReplyContext, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
@@ -126,12 +128,16 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   const rosterDevice = useRosterDevice(scope);
   const defaultTitle = rosterDevice.device.defaultTitle ?? t('navigation.groups.default');
   const [editing, setEditing] = useState(false);
+  const toast = useToast();
   useEffect(() => { if (!phone) setEditing(false); }, [phone]);
-  const groupActions = useGroupActions({ workspace, defaultTitle, onNewAssistant: onNewBot ? groupId => onNewBot(groupId) : undefined,
+  const keepPlace = useScrollHold(rosterElement);
+  const groupActions = useGroupActions({ workspace, defaultTitle, keepPlace, onNewAssistant: onNewBot ? groupId => onNewBot(groupId) : undefined,
     defaultName: { rename: name => rosterDevice.setDefaultTitle(name === t('navigation.groups.default') ? '' : name) }, onMoved: (from, to) => {
     const shown = navigation.place;
     if (shown?.kind === 'bot' && shown.groupId === from.groupId && shown.viewId === from.viewId) navigation.select({ kind: 'bot', ...to });
   } });
+  // Where a move landed is said in a toast, which never moves the list; without a toast service it is a line above the list.
+  useEffect(() => { if (groupActions.notice) toast?.show('group-moved', t('navigation.chats'), groupActions.notice, 'info'); }, [groupActions.notice, !!toast]);
   // A right-click (or Shift-F10) on a chat offers the assistant's own actions: pin, mute, rename and move (kernel/context-menus.ts).
   const contextMenu = useContextMenu();
   const chatMenu = (row: BotRow, anchor: HTMLElement, point?: { x: number; y: number }) =>
@@ -216,7 +222,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
       {error || creation.error ? <p className="lab-bot-notice" role="alert">{error ?? creation.error}</p> : null}
       {creation.state === 'unknown' ? <p className="lab-bot-notice" role="status">{t('navigation.botWorkspace.groupUnconfirmed')} <button type="button" onClick={() => void retryGroup()}>{t('common.retry')}</button></p> : null}
       {actions.notice}
-      {groupActions.error ? <p className="lab-bot-notice" role="alert">{groupActions.error}</p> : groupActions.notice ? <p className="lab-bot-notice" role="status">{groupActions.notice}</p> : null}
+      {groupActions.error ? <p className="lab-bot-notice" role="alert">{groupActions.error}</p> : groupActions.notice && !toast ? <p className="lab-bot-notice" role="status">{groupActions.notice}</p> : null}
       <div className="lab-bot-roster-scroll" onClickCapture={event => { keyboardOpen.current = event.detail === 0; }}>{rooms ? <BotRooms scope={scope} rooms={rooms} /> : null}<SharedBotRoster model={roster} groups={workspace.groups} knowledge={workspace.groupsKnowledge} project={projectRoster} place={place} {...(onNewBot ? { onNew: () => onNewBot() } : {})} onSelect={open}
         manage={{ menu: groupActions.groupMenu, collapsed: new Set(rosterDevice.device.collapsed), onToggle: rosterDevice.toggle, defaultTitle, editing: phone && editing,
           onMoveBot: (row, target) => void groupActions.move(row, target), onPlaceGroup: (id, index) => void groupActions.place(id, index), teamNote: groupActions.teamNote,

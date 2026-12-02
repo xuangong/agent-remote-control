@@ -64,6 +64,31 @@ test('New assistant is a form of labelled fields with the same box, and Start se
   expect(await events(page)).toEqual(['provider:p2', 'start']);
 });
 
+test('New assistant starts its group on Ungrouped, or on the group it was opened from, and starts in the one chosen', async ({ page }) => {
+  await page.goto('/e2e/fixtures/dialogs.html?dialog=new');
+  const box = page.locator('dialog.orchard-dialog[open]');
+  const group = box.getByLabel('Group');
+  await expect(group).toHaveValue('');
+  expect(await group.locator('option').allTextContents()).toEqual(['Research', 'Notes', 'Ungrouped']);
+  await expect(box.locator('.lab-sheet-note')).toHaveText('Starts a session there, in the group you choose. You can move it to another group at any time.');
+  await group.selectOption({ label: 'Notes' });
+  await box.getByRole('button', { name: 'Start', exact: true }).click();
+  expect(await events(page)).toEqual(['group:notes', 'start']);
+  await page.goto('/e2e/fixtures/dialogs.html?dialog=new&group=research');
+  await expect(page.locator('dialog.orchard-dialog[open]').getByLabel('Group')).toHaveValue('research');
+});
+
+test.describe('in Chinese', () => {
+  test.use({ locale: 'zh-CN' });
+  test('New assistant words its group field and note in Chinese', async ({ page }) => {
+    await page.goto('/e2e/fixtures/dialogs.html?dialog=new&group=research');
+    const box = page.locator('dialog.orchard-dialog[open]');
+    await expect(box.getByLabel('分组')).toHaveValue('research');
+    expect(await box.getByLabel('分组').locator('option').allTextContents()).toEqual(['Research', 'Notes', '未分组']);
+    await expect(box.locator('.lab-sheet-note')).toHaveText('会在那里开始一段会话，放进你选的分组。随时可以移到别的分组。');
+  });
+});
+
 test('Make bot asks for a name, with Cancel and the action in the shared styles, and confirms from the keyboard', async ({ page }) => {
   await page.goto('/e2e/fixtures/dialogs.html?dialog=make-bot');
   const box = page.locator('dialog.orchard-dialog[open]');

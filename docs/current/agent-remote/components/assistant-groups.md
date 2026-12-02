@@ -1,0 +1,49 @@
+# Assistant groups in the Chats sidebar
+Module: `agent-remote-lab/src/kernel/assistant-groups.ts` (the rules: order, `planMove`, `planDelete`, `placeGroup`, `teamMove`), `kernel/roster-device.ts` (what the device keeps), `features/chats/BotRoster.tsx`, `roster-drag.ts` (dragging), `useGroupActions.tsx`, `GroupSheets.tsx`, `NewBotSheet.tsx`; the Relay: `agent-relay-core/src/window-workspaces.ts` (`transfer`, `setBotChief`) and `bot-store.ts` (`teamMembers`). Groups themselves are Window groups (`docs/current/agent-remote/window-groups.md`).
+
+| Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
+|---:|---:|---:|---:|
+| 14 | 0 | 13 | 1 |
+
+## Purpose
+- G1. A group is a Window group: Chats, the Assistants directory and Window mode list the same groups in the same order, the default group ("Ungrouped") last. An assistant in no group of its own sits in the default group. Chats manages groups the way an ordinary chat app does, with the group operations the directory already has; nothing here adds a second way to store a group. (Tests: `assistant-groups.test.ts`, `sidebar-groups.spec.ts`, `assistant-groups.spec.ts`.)
+
+## Inputs and outputs
+- G2. The Chats header has one + menu, New assistant and New group, and on a phone an Edit button. A group made in the sidebar shows there while it is empty, with a line saying where to drop an assistant. (Tests: `BotWorkspace.test.tsx`, `sidebar-groups.spec.ts`.)
+- G3. Each group heading folds its group (`aria-expanded`, the count of its assistants shown while folded) and has the group menu: New assistant here, Add assistants, Rename, Mute, Notifications, Move up, Move down, Delete. Which groups are folded, and the name this device gives the default group, are kept on this device per Relay and never sent to it. The default group's menu is Rename alone. (Tests: `roster-device.test.ts`, `sidebar-groups.spec.ts`.)
+- G4. Move to group ends with New group…, which names a group and moves the assistant into it in one step. (Tests: `sidebar-groups.spec.ts`.)
+- G5. New assistant has a Group field. It starts on Ungrouped, or on the group the sheet was opened from (that group's menu, or the Assistants page focused on that group). The assistant is created in the chosen group (a view and its details added in one change), not created in the default group and moved. The sheet's note says it starts in the group chosen. (Tests: `BotSheets.test.tsx`, `dialogs.spec.ts`.)
+
+## States and transitions
+- G6. A mouse drags an assistant from its row onto a group to move it there, and a group heading between two groups to reorder them, with pointer events: the target is drawn (a ring round the group, or a line where the group lands) without moving any row, a ghost names what is dragged, Escape drops the drag, the click that ends a drag opens nothing, a drop where the thing already is changes nothing, and a group never lands below the default group. Under reduced motion the drop is drawn without a transition. The menus (Move to group, Move up and Move down) stay the keyboard's way. (Tests: `roster-drag.test.ts`, `assistant-groups.test.ts`, `sidebar-groups.spec.ts`.)
+- G7. On a phone Edit shows a handle at the end of each row and of each group heading, in space the row keeps for it, so entering Edit moves no row vertically and keeps the scroll position; a drag works through the handle only (`touch-action: none` there, so the list still scrolls everywhere else); a tap opens nothing while editing; Done hides the handles. A long press is still the context menu, and the edge swipe back still works afterwards. (Tests: `sidebar-groups.spec.ts`.)
+
+## Guarantees
+- G8. A chief and the bots it recruited, at any depth, are always in the same group. The Relay enforces it: moving a chief by `transfer` moves its whole team in the same change, and the groups of the request keep one receipt. (Tests: `window-teams.test.ts`, `window-teams.transport.test.ts`.)
+- G9. Making a bot staff of a chief in another group moves it, with its own team, into the chief's group, and removes the group that leaves empty; a chief on the bot's own team (or the bot itself) is refused with `chief_cycle`. (Tests: `window-teams.test.ts`.)
+- G10. In the page, a move of any member of a team is the move of its top chief: `planMove` plans the team, gives each member a view id the target does not have yet, and returns the place of the assistant that was asked about so an open conversation follows it. The drag and Move to group name it ("moves Atlas's team (3)") and the notice after it says so. (Tests: `assistant-groups.test.ts`, `sidebar-groups.spec.ts`.)
+
+## Limits
+- G11. A group of 64 views is full: a move that would pass it is refused before anything is sent. (Tests: `assistant-groups.test.ts`.)
+
+## Errors and refusals
+- G12. Moving one staff bot on its own, which only a client that does not plan teams can ask, is refused by the Relay with `team_member_moves_with_chief` and a message naming the bot and its chief; neither group changes. (Tests: `window-teams.test.ts`, `window-teams.transport.test.ts`.)
+- G13. A group with assistants is deleted only after a confirmation that says they move to Ungrouped; a team moves together, a Team or Support member (which cannot move) refuses the deletion, an empty group goes at once, and the default group can be renamed but never deleted. (Tests: `assistant-groups.test.ts`, `sidebar-groups.spec.ts`.)
+- G14. A drag of a finger from the screen edge into the roster, and a real iPhone's rubber-banding while a handle is held, are the installed app's own and are not reproduced by the component tier, which drives the same pointer events. (Not tested: a real iPhone; checked by hand on the owner's installed app.)
+
+| Clause | Test(s) that prove it |
+|---|---|
+| G1 | `assistant-groups.test.ts`, `assistant-groups.spec.ts` |
+| G2 | `BotWorkspace.test.tsx`, `sidebar-groups.spec.ts` |
+| G3 | `roster-device.test.ts`, `sidebar-groups.spec.ts` |
+| G4 | `sidebar-groups.spec.ts` |
+| G5 | `BotSheets.test.tsx`, `dialogs.spec.ts` |
+| G6 | `roster-drag.test.ts`, `assistant-groups.test.ts`, `sidebar-groups.spec.ts` |
+| G7 | `sidebar-groups.spec.ts` |
+| G8 | `window-teams.test.ts`, `window-teams.transport.test.ts` |
+| G9 | `window-teams.test.ts` |
+| G10 | `assistant-groups.test.ts`, `sidebar-groups.spec.ts` |
+| G11 | `assistant-groups.test.ts` |
+| G12 | `window-teams.test.ts`, `window-teams.transport.test.ts` |
+| G13 | `assistant-groups.test.ts`, `sidebar-groups.spec.ts` |
+| G14 | not tested |

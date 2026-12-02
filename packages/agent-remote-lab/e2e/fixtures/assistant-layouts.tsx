@@ -32,14 +32,14 @@ const binding = (id: string, title: string) => ({ hostId: 'mac', providerId: 'cl
 /** The sample data in the reader's language: a Chinese fixture shows Chinese sample data, an English one English. */
 export const SAMPLE = guide ? { names: ['Atlas', 'Reviewer', 'Windows Worker'], group: browserLocale() === 'zh' ? '工作室' : 'Studio', ask: browserLocale() === 'zh' ? '为什么慢了？' : 'Why the delay?', reply: browserLocale() === 'zh' ? '桌面版构建通过了' : 'The desktop build is green',
     earlier: 'Earlier notes', oldest: 'Oldest notes', current: browserLocale() === 'zh' ? '规划 2.0 发布' : 'Plan the 2.0 release', subagent: 'Explore the notes folder', helper: (index: number) => `Helper ${index}`, label: 'Tester',
-    longLabel: 'Release engineering and on-call lead', research: 'Research', researchers: ['Scout', 'Gauge'], own: [['Ink', 'Draft the release notes'], ['Rice', 'Check the weekly report']] as const }
+    longLabel: 'Release engineering and on-call lead', research: 'Research', researchers: ['Scout', 'Gauge'], probe: 'Probe', own: [['Ink', 'Draft the release notes'], ['Rice', 'Check the weekly report']] as const }
   : browserLocale() === 'zh'
   ? { names: ['团团', '软糖', '石子'], group: '笔记', ask: '为什么慢了？', reply: '看完啦，有 3 点想法', earlier: '之前的笔记', oldest: '最早的笔记', current: '整理 IM 原则',
     subagent: '看看 notes 文件夹', helper: (index: number) => `助手 ${index}`, label: '测试', longLabel: '发布工程与值班负责人',
-    research: '研究', researchers: ['小探', '量尺'], own: [['墨点', '起草发布说明'], ['米粒', '检查周报']] as const }
+    research: '研究', researchers: ['小探', '量尺'], probe: '探针', own: [['墨点', '起草发布说明'], ['米粒', '检查周报']] as const }
   : { names: ['Chief', 'Builder', 'Reviewer'], group: 'Notes', ask: 'Why the delay?', reply: 'Done reading, I have 3 thoughts', earlier: 'Earlier notes', oldest: 'Oldest notes',
     current: 'Chief', subagent: 'Explore the notes folder', helper: (index: number) => `Helper ${index}`, label: 'Tester', longLabel: 'Release engineering and on-call lead',
-    research: 'Research', researchers: ['Scout', 'Gauge'], own: [['Ink', 'Draft the release notes'], ['Rice', 'Check the weekly report']] as const };
+    research: 'Research', researchers: ['Scout', 'Gauge'], probe: 'Probe', own: [['Ink', 'Draft the release notes'], ['Rice', 'Check the weekly report']] as const };
 export const ASSISTANTS = [
   { id: 'chief', title: SAMPLE.names[0]!, picture: { shape: 'triangle', color: '#ff8a3d', gaze: 1 }, activity: guide ? 'idle' : 'waiting' },
   { id: 'builder', title: SAMPLE.names[1]!, picture: { shape: 'circle', color: '#3d8bff', gaze: 2 }, activity: 'running' },
@@ -77,13 +77,19 @@ const researchGroup: WindowGroup = { window: { schemaVersion: 3, id: 'research',
   views: SAMPLE.researchers.map((name, index) => createWindowView(['scout', 'gauge'][index]!, binding(['scout', 'gauge'][index]!, name), 'primary')) },
   bots: { rank: 't', members: { scout: { name: SAMPLE.researchers[0], picture: { shape: 'circle', color: '#2fb380', gaze: 0 } }, gauge: { name: SAMPLE.researchers[1], picture: { shape: 'squircle', color: '#e85d8a', gaze: 4 } } },
     ...(new URLSearchParams(location.search).has('muted') ? { muted: true as const } : {}) } };
+/** ?team=1: Scout leads a team in Research, Gauge was recruited by Scout and Probe by Gauge. */
+const botOf = (digit: string) => `b_${digit.repeat(32)}`;
+const teamedResearch: WindowGroup = { window: { ...researchGroup.window, views: [...researchGroup.window.views, createWindowView('probe', binding('probe', SAMPLE.probe), 'primary')] },
+  bots: { ...researchGroup.bots!, members: { scout: { ...researchGroup.bots!.members.scout!, botId: botOf('1') }, gauge: { ...researchGroup.bots!.members.gauge!, botId: botOf('2'), chief: botOf('1') },
+    probe: { name: SAMPLE.probe, picture: { shape: 'triangle', color: '#8a6df0', gaze: 2 }, botId: botOf('3'), chief: botOf('2') } } } };
+const withTeam = new URLSearchParams(location.search).has('team');
 /** An assistant New assistant started: a group of its own, named after its session. */
 const ownGroup = ([name, title]: readonly [string, string], index: number): WindowGroup => ({ window: { schemaVersion: 3, id: `own-${index + 1}`, revision: 0, title,
   selectedPrimaryViewId: 'main', selectedViewId: 'main', views: [createWindowView('main', binding(`own-${index + 1}`, title), 'primary')] },
   bots: { rank: 'z', members: { main: { name, picture: { shape: index ? 'triangle' : 'sideways', color: index ? '#f2b33d' : '#5b8def', gaze: index + 1 } } } } });
 /** `?roster=unknown` is a roster nothing has answered yet, `?roster=empty` one a load confirmed empty; either has no assistants. */
 const rosterState = new URLSearchParams(location.search).get('roster');
-const initialGroups: WindowGroup[] = rosterState ? [] : withGroups ? [initialGroup, researchGroup, ...SAMPLE.own.map(ownGroup)] : [initialGroup];
+const initialGroups: WindowGroup[] = rosterState ? [] : withGroups ? [initialGroup, withTeam ? teamedResearch : researchGroup, ...SAMPLE.own.map(ownGroup)] : [initialGroup];
 const sessionOf = (id: string, title: string) => ({ hostId: 'mac', providerId: 'claude', nativeSessionId: id, title });
 /** Chief's handoff chain (?history=1 shows the earlier session, with Return to current) and its subagents. */
 const chain = (history: boolean) => ({ roleKey: 'chief', history, session: history ? sessionOf('chief-earlier', SAMPLE.earlier) : sessionOf('chief-session', currentTitle),

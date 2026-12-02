@@ -255,3 +255,5 @@ html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; use
 .lab-group-choice-new { display: flex; align-items: center; gap: var(--orchard-space-s); }
 .lab-group-choice-new > :first-child { flex: 1; min-width: 0; }
 .lab-sheet-note[data-team-note] { margin-block: 0 var(--orchard-space-m); }
+/* A drop or a move changes the list under the reader's thumb; the list keeps its scroll position rather than anchoring to a row that moves. */
+.lab-bot-workspace > .lab-bot-roster { overflow-anchor: none; }

@@ -137,7 +137,7 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
   const presentation = listPresentation(sections.length, knowledge);
   const list = useRef<HTMLElement>(null), body = useId();
   const editing = !!manage?.editing;
-  const drag = useRosterDrag({ list, scroller: list, enabled: !!manage, currentIndex: id => manage?.indexOf(id) ?? 0,
+  const drag = useRosterDrag({ list, enabled: !!manage, currentIndex: id => manage?.indexOf(id) ?? 0,
     onBot: (subject, target) => { const row = sections.flatMap(section => section.rows).find(item => botPlaceKey({ kind: 'bot', groupId: item.groupId, viewId: item.viewId }) === subject.key); if (row) manage?.onMoveBot(row, target); },
     onGroup: (groupId, index) => manage?.onPlaceGroup(groupId, index) });
   const dragging = drag.state?.subject;

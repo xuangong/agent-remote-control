@@ -9,7 +9,7 @@ import { showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
-  stack = await startStack({ teams: true, tools: true, turns: () => undefined, sessions: {
+  stack = await startStack({ teams: true, tools: true, sessions: {
     chief: { title: 'Chief', history: [{ role: 'user', text: 'Plan the release.' }, { role: 'assistant', text: 'Chief is ready.' }] },
     tracker: { title: 'Tracker', history: [{ role: 'user', text: 'Track the build.' }, { role: 'assistant', text: 'Tracker is ready.' }] },
   } });
@@ -35,9 +35,11 @@ async function drag(page: Page, from: ReturnType<Page['locator']>, to: ReturnTyp
 }
 
 it('E27: a group made from the + menu takes an assistant by a drag, and a recruited bot drags its chief and the team with it', async () => {
-  const { context, page } = await openPage(browser, stack.origin + '/?mode=bot');
+  // The chief's session is open first, so the Controller knows it as a bot once its group exists; then the page shows Chats.
+  const { context, page } = await openPage(browser, stack.sessionUrl('chief'));
   await teamOf(stack, context);
   await hasToolsOf(stack, 'chief');
+  await page.goto(stack.origin + '/?mode=bot');
   expect(await stack.provider.useTool('chief', 'create_bot', { name: 'Scribe', mission: 'Keep the release notes.' })).toMatchObject({ status: 'ready' });
   await showsText(page, 'Scribe');
   expect((await groupsOf(context)).find(group => group.title === 'Release')!.views).toEqual(['Chief', 'Scribe', 'Tracker']);

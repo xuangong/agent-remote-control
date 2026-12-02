@@ -135,8 +135,8 @@ export function ownerTasks(teams: SavedTeam[], resolve: TeamBrokerPorts['resolve
     return seat.hostId === hostId && !!seat.nativeSessionId && sameKey(resolve, seat.hostId, seat.providerId, seat.nativeSessionId) === target;
   });
 }
-/** The live sub-sessions a bot started itself: the ones its limit counts, never a person's own `/side`. */
-export const botLive = (teams: SavedTeam[]) => teams.filter(team => team.task && live(team.task.state) && team.task.startedBy !== 'person');
+/** The live sub-sessions a bot started itself: the ones its limit counts, never a person's own `/side` and never the Relay's own heartbeat check. */
+export const botLive = (teams: SavedTeam[]) => teams.filter(team => team.task && live(team.task.state) && team.task.startedBy !== 'person' && !team.task.triage);
 
 /** The loop's next input: one framed turn toward the goal, unless input is already on its way to the session. */
 function startGoalTurn(team: SavedTeam, item: TeamTask, now: number) {
@@ -173,7 +173,7 @@ export class TaskGroups {
           || worker.hostId !== workerHost || (cwd !== undefined && worker.cwd !== cwd)) fail('Sub-session identity has different input.');
         return existing;
       }
-      if (options.startedBy !== 'person') {
+      if (options.startedBy !== 'person' && !options.triage) {
         const mine = botLive(ownerTasks(plain(teams), resolve, hostId, call.owner));
         if (mine.length >= SUB_SESSION_LIVE_LIMIT) fail(`You already have ${mine.length} live sub-sessions; stop one you will not use again, or send it the work. Live now: ${mine.map(team => `${team.task!.title} (${team.task!.state})`).join(', ')}.`);
       }

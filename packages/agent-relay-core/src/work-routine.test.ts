@@ -154,6 +154,18 @@ describe('the stale-item signal', () => {
   });
 });
 
+describe('a bot that holds the most live sub-sessions it may', () => {
+  it('is still checked: the triage is the Relay\'s own session and counts for nothing against its limit, nor shows among its sub-sessions', async () => {
+    const f = fixture(); await f.board(working);
+    for (let index = 0; index < 8; index++) await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: `s${index}`, name: `Helper ${index}`, prompt: 'Wait.' } as never);
+    await expect(f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 's9', name: 'One more', prompt: 'Wait.' } as never)).rejects.toThrow('live sub-sessions');
+    await f.tick(5 * MIN);
+    expect(f.triages()).toHaveLength(1);
+    expect(f.work().runs[0]).toMatchObject({ outcome: 'triage', state: 'running' });
+    await expect(f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 's10', name: 'One more', prompt: 'Wait.' } as never)).rejects.toThrow('You already have 8 live');
+  });
+});
+
 describe('an item the bot was woken for', () => {
   it('is not a signal again while it stays as it is, and the backoff after the wake starts at the floor', async () => {
     const f = fixture({ readOnly: false }); await f.board(working);

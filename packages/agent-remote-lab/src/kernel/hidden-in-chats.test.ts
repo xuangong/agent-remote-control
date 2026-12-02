@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createWindowView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { projectBotRoster } from './bot-roster.js';
 import { groupSections } from './assistant-groups.js';
-import { hiddenInChats } from './hidden-in-chats.js';
+import { anythingHiddenInChats, hiddenInChats } from './hidden-in-chats.js';
 
 const binding = (id: string) => ({ hostId: 'host', providerId: 'recorded', nativeSessionId: id, title: id });
 const group = (id: string, viewIds: string[], rank = 'm'): WindowGroup => ({
@@ -29,5 +29,13 @@ describe('what Chats keeps out of sight', () => {
     const empty = { ...group('empty', []), presentation: { bots: false as const } };
     expect(hiddenInChats(sections([empty])).groups.map(item => item.groupId)).toEqual(['empty']);
     expect(hiddenInChats([{ title: 'Ungrouped', rows: [] }]).count).toBe(0);
+  });
+  it('knows from the groups alone, without a projection, whether anything is hidden', () => {
+    const shown = group('shown', ['a', 'b']);
+    expect(anythingHiddenInChats([shown, group('two', ['c'], 'n')])).toBe(false);
+    expect(anythingHiddenInChats([{ ...shown, bots: { rank: 'm', members: { b: { hidden: true } } } }])).toBe(true);
+    expect(anythingHiddenInChats([{ ...shown, presentation: { bots: false as const } }])).toBe(true);
+    // Hiding in Window mode only is not hiding in Chats.
+    expect(anythingHiddenInChats([{ ...shown, presentation: { window: false as const } }])).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import { attentionDestination, attentionSets, botDirectorySources as botDirector
 import { botViews, windowPrimaryViewId } from '@orchardworks/agent-remote-protocol';
 import { useOtherSessions, type OtherSessionSource } from '../features/chats/useOtherSessions.js';
 import { projectBotRoster, type BotRosterOptions } from '../kernel/bot-roster.js';
+import { anythingHiddenInChats } from '../kernel/hidden-in-chats.js';
 import { assistantReminders, type Reminder } from '../kernel/assistant-groups.js';
 import { sharedReminders } from '../features/chats/bot-attention.js';
 import { appBadgeShown, browserBadge } from '../kernel/app-badge.js';
@@ -202,7 +203,8 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     return sharedFeeds.subscribe(update);
   }, [sharedFeeds, accessReady, windowWorkspace.groups]);
   /** Everyone: every assistant of the account, the hidden and resting ones included (the Hidden section of Chats lists what Chats leaves out). */
-  const projectSharedDirectory = (shared: SharedFeedsSnapshot) => projectBotRoster(windowWorkspace.groups, [], { ...rosterOptions(shared), everyone: true });
+  const projectSharedDirectory = (shared: SharedFeedsSnapshot) => anythingHiddenInChats(windowWorkspace.groups)
+    ? projectBotRoster(windowWorkspace.groups, [], { ...rosterOptions(shared), everyone: true }) : { sections: [], other: [] };
 
   // A conversation on screen, with the page visible, is read up to its latest reply on every device. In Bot mode it
   // continues into the session before a handoff, whose last reply may still be the latest.

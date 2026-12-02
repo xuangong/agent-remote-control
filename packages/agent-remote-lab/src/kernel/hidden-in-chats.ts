@@ -1,3 +1,4 @@
+import { hasBotAppearance, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import type { BotRow } from './bot-roster.js';
 import type { GroupSection } from './assistant-groups.js';
 
@@ -16,3 +17,10 @@ export function hiddenInChats(sections: readonly GroupSection[]): HiddenInChats 
   const assistants = sections.filter(section => !section.hiddenInChats).flatMap(section => section.rows.filter(row => row.hiddenInChats));
   return { groups, assistants, count: groups.length + assistants.length };
 }
+
+/**
+ * Whether Chats leaves anything out, read from the groups alone: the Hidden section's projection (everyone listed) is only worth
+ * making when this is true, so a workbench that hides nothing pays for one roster projection per change, not two.
+ */
+export const anythingHiddenInChats = (groups: readonly WindowGroup[]): boolean =>
+  groups.some(group => !hasBotAppearance(group) || Object.values(group.bots?.members ?? {}).some(member => member.hidden));

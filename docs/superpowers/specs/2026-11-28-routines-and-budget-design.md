@@ -486,3 +486,11 @@ Built on `main` at 0.3.12 in five steps; where this text and sections 1 to 15 di
 - **Cost is always computed** from the turn's model and its four token counts against the price table; the provider's own cost is never read into the ledger. Checked against Claude Code's figure on two real `claude-opus-5.5` turns: the usage parts matched, and the 1.9x gap was the rate (Opus 4.5 rates; the CLI's figure fits Sonnet-class rates, so Opus 5 and later are priced 3 / 3.75 / 0.3 / 15 and the estimate lands within 11%).
 - **Per-bot pause** is a switch in the bot's details; **`perRun` was removed** (a running run finishes, and the per-day and per-month caps already refuse the next start).
 - **Not built**: event (webhook) routines, the 1-hour cache-write premium. Offline catch-up was checked live only by stopping the whole instance (the runner stops the site when the Controller exits, `scripts/local/runner.mjs`), which found the sub-session bug; the fixed path is covered by a unit test.
+
+## 17. The work routine looks before it wakes (`feat/cheap-heartbeat`)
+
+The work routine of section 3 used to queue a framed message into the bot's main session every 5 minutes (30 while all items waited), so an idle bot with open items re-read its whole conversation each time (one bot: 27 runs for about $27, 1.2M to 10M tokens a run, almost all of them unchanged). It now decides first, without a model, and the clauses are in `docs/current/agent-remote/components/bot-work-routine.md` (W1 to W17):
+- a check wakes anything only on a signal (a stale open item that is not waiting, a sub-session result the main session never took, an unanswered message); with none it is a `skipped` run and the interval doubles from 5 minutes (from 30 while all items wait) to 120;
+- on a signal, a read-only sub-session on the provider's cheapest priced model, given only the board and the signals, may call `wake_main(reason)`; providers without read-only sessions get the short message directly;
+- the interval starts over when the board changes, a message reaches the bot, or a run wakes it; an item the bot was woken for is not a signal again until it changes;
+- each run's cost is the recorded usage against the price table (a tally by day on the routine; the card shows today and this month) and counts against the unattended budget like every unattended run.

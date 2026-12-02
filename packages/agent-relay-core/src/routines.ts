@@ -2,15 +2,15 @@
  * A standing bot's routines (routines design 3), kept on its inbox. A routine is a schedule and a prompt: when the schedule says it is
  * due, the Relay queues a framed message for the bot, in a chain of its own, and keeps the run. The schedule kinds are the clock ones
  * (once, every, daily, weekdays) and `quiet`, the old timer: due only after a quiet interval, pushed back by every message queued for
- * the bot, so it never fires while work flows. A bot with open board items has a quiet routine of the Relay's own, every five minutes
- * (thirty while all of them wait).
+ * the bot, so it never fires while work flows. A bot with open board items has the `work` routine of the Relay's own, which looks before it
+ * wakes anything: see `docs/current/agent-remote/components/bot-work-routine.md`.
  *
  * Rules a run keeps. One run of a routine waits or works at a time. A due time that finds the run still waiting for the bot (busy, or its
  * Host away) does not queue another: the waiting run counts it as missed and says so when it is delivered, so a long absence is one run.
  * A due time that finds the run working is skipped. A routine with its own daily limit stops there.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { WORK_BASE_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { WORK_BASE_MINUTES, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { assertTeamQueueCapacity, pendingTeamMessage, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
@@ -24,8 +24,9 @@ import { boardWatch, signalText, triagePrompt, workFloor, workSignals, type Work
 type Call<A extends TeamHostCall['action']> = Extract<TeamHostCall, { action: A }>;
 const fail = (message: string): never => { throw new Error(message); };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-export const WORK_QUIET_MS = 5 * 60_000;
-export const WAITING_QUIET_MS = 30 * 60_000;
+/** The work routine's first interval and its floor while every open item waits. */
+export const WORK_QUIET_MS = WORK_BASE_MINUTES * 60_000;
+export const WAITING_QUIET_MS = WORK_WAITING_MINUTES * 60_000;
 /** A run the bot took and never finished stops blocking its routine after this long. */
 export const ROUTINE_RUN_TIMEOUT_MS = 2 * 60 * 60_000;
 /** A run for a sub-session whose Host was away is tried again this often. */

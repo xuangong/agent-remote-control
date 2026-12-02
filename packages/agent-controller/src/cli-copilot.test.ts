@@ -82,7 +82,7 @@ it('resolves bare JavaScript entries from PATH and preserves failure exit codes'
   const f = await fixture();
   expect(JSON.parse((await f.run(['--help'], {AGENT_HOST_COPILOT: 'native copilot.mjs', PATH: f.root})).stdout).args).toEqual(['--help']);
   await expect(f.run([], {NATIVE_TEST_EXIT: '23'})).rejects.toMatchObject({code: 23});
-  await expect(f.run([], {AGENT_HOST_COPILOT: 'missing.mjs', PATH: f.root})).rejects.toMatchObject({stderr: expect.stringContaining('not found on PATH')});
+  await expect(f.run([], {AGENT_HOST_COPILOT: 'missing.mjs', PATH: f.root})).rejects.toMatchObject({stderr: expect.stringContaining("not found on the Controller's PATH")});
 });
 
 it('refuses an unmanaged native writer even for explicit takeover', async () => {

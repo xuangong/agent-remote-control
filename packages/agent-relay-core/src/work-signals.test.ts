@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { WORK_USAGE_DAYS, workInterval } from '@orchardworks/agent-remote-protocol';
-import { addUsage, boardWatch, signalText, usageTotals, workFloor, workSignals } from './work-signals.js';
+import { WORK_USAGE_DAYS, addWorkUsage as addUsage, workInterval, workUsageTotals as usageTotals } from '@orchardworks/agent-remote-protocol';
+import { boardWatch, signalText, workFloor, workSignals } from './work-signals.js';
 
 // The heartbeat's decisions are pure: what the board, the sub-sessions and the messages say, the interval, and the cost tally.
 const MIN = 60_000, now = 10_000 * MIN;

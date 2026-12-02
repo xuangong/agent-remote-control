@@ -43,4 +43,12 @@ describe('the next run and the runs in words', () => {
     expect(costWords(0.5, 'en')).toBe('≈ $0.50');
     expect(costWords(0, 'en')).toBe('≈ $0.00');
   });
+  it('names what a work run did, in both languages, and its cost', () => {
+    const run = (extra: Partial<RoutineRun>): RoutineRun => ({ n: 4, trigger: 'schedule', dueAt: Date.parse('2026-11-30T10:00:00Z'), state: 'done', ...extra });
+    expect(runWords(run({ state: 'skipped', outcome: 'skipped', reason: 'no signal' }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · skipped: nothing to look at');
+    expect(runWords(run({ outcome: 'triage', usd: 0.0021 }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · checked, nothing needed · ≈ $0.002');
+    expect(runWords(run({ outcome: 'woke', state: 'running' }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · woke the bot · working');
+    expect(runWords(run({ outcome: 'woke', usd: 0.5 }), 'UTC', 'zh', zh)).toContain('已唤醒机器人');
+    expect(runWords(run({ state: 'skipped', outcome: 'skipped', reason: 'no signal' }), 'UTC', 'zh', zh)).toContain('没有需要查看的变化');
+  });
 });

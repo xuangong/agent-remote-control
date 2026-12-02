@@ -3,7 +3,7 @@
 // that skipped a run. What the person does is recorded on `window.routineActions` and changes what is shown next. `?settings` shows the settings page; `?panel=<px>` narrows the routines to a details column.
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
-import type { ChainAction, ChainView, Routine } from '@orchardworks/agent-remote-protocol';
+import { dayKey, type ChainAction, type ChainView, type Routine } from '@orchardworks/agent-remote-protocol';
 import { LocaleProvider } from '@orchardworks/agent-client-web/react';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
 import { DetailsSection } from '../../src/conversation/assistant/details-kit.js';
@@ -22,7 +22,12 @@ let routines: Routine[] = [
   { ...base, id: 'r1', name: 'Morning check', by: 'bot', schedule: { kind: 'weekdays', days: [1, 2, 3, 4, 5], time: '08:30' }, model: 'claude-haiku-4-5', dueAt: now + 5 * 3_600_000, runCount: 2,
     runs: [{ n: 1, trigger: 'schedule', dueAt: now - 86_400_000, state: 'done', usd: 0.0214, tokens: 48_000 }, { n: 2, trigger: 'schedule', dueAt: now - 600_000, state: 'running', missed: 2 }] },
   { ...base, id: 'r2', name: 'Weekly summary', by: 'person', schedule: { kind: 'weekdays', days: [5], time: '17:00' }, paused: true, runs: [] },
-  { ...base, id: 'r3', name: 'work', by: 'system', work: true, schedule: { kind: 'quiet', minutes: 30 }, dueAt: now + 1_200_000, runs: [] },
+  { ...base, id: 'r3', name: 'work', by: 'system', work: true, schedule: { kind: 'quiet', minutes: 40 }, dueAt: now + 1_200_000, runCount: 4, beat: { watch: '0'.repeat(16), step: 3 },
+    usage: [{ day: dayKey(now, 'Asia/Shanghai'), usd: 0.0187, tokens: 41_000, runs: 2 }],
+    runs: [{ n: 1, trigger: 'schedule', dueAt: now - 7_200_000, state: 'skipped', outcome: 'skipped', reason: 'no signal' },
+      { n: 2, trigger: 'schedule', dueAt: now - 5_400_000, state: 'done', outcome: 'triage', usd: 0.0021, tokens: 21_000, model: 'claude-haiku-4-5' },
+      { n: 3, trigger: 'schedule', dueAt: now - 3_600_000, state: 'done', outcome: 'woke', usd: 0.0166, tokens: 20_000, model: 'claude-haiku-4-5' },
+      { n: 4, trigger: 'schedule', dueAt: now - 1_200_000, state: 'skipped', outcome: 'skipped', reason: 'no signal' }] },
   { ...base, id: 'r4', name: 'Look at the failing build and tell me what changed since yesterday, in one paragraph', by: 'person', schedule: { kind: 'every', minutes: 180 }, dueAt: now + 3_600_000, runCount: 1,
     runs: [{ n: 1, trigger: 'schedule', dueAt: now - 3_600_000, state: 'skipped', reason: 'budget' }] },
   { ...base, id: 'r6', name: 'Deploy failed', by: 'person', schedule: { kind: 'event' }, hook: { id: 'a'.repeat(12), hash: 'b'.repeat(64) }, events: ['{"service":"api"}', '{"service":"web"}'], runs: [], runCount: 0 },

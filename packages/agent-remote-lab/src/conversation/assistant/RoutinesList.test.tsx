@@ -50,6 +50,27 @@ describe('a bot\'s routines in its details', () => {
     expect(empty.textContent).toContain('No routines yet');
     expect(empty.textContent).toContain('A routine gives this bot work');
   });
+  it('shows the work routine with how often it looks, the outcome and cost of each run, and what it cost today and this month', async () => {
+    const day = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+    const work = routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 40 }, dueAt: Date.now() + 40 * 60_000,
+      usage: [{ day: day(0), usd: 0.0123, tokens: 20_000, runs: 2 }],
+      runs: [{ n: 1, trigger: 'schedule', dueAt: T, state: 'skipped', outcome: 'skipped', reason: 'no signal' },
+        { n: 2, trigger: 'schedule', dueAt: T + 1, state: 'done', outcome: 'triage', usd: 0.0021 }, { n: 3, trigger: 'schedule', dueAt: T + 2, state: 'done', outcome: 'woke', usd: 0.5 }] });
+    const container = await render(<RoutinesList choice={choice([work]).value} />);
+    const row = container.querySelector('li[data-routine="work"]')!;
+    expect(row.querySelector('.lab-routine-when')!.textContent).toContain('Looks every 40 min while nothing changes');
+    expect(row.querySelector('[data-work-cost]')!.textContent).toBe('Cost: today ≈ $0.012 · this month ≈ $0.012');
+    expect(row.querySelector('.lab-routine-last')!.textContent).toContain('woke the bot');
+    await choose(row, 'History');
+    const lines = [...row.querySelectorAll('.lab-routine-history li')].map(item => item.textContent);
+    expect(lines[0]).toContain('woke the bot · ≈ $0.50');
+    expect(lines[1]).toContain('checked, nothing needed · ≈ $0.002');
+    expect(lines[2]).toContain('skipped: nothing to look at');
+  });
+  it('says the work routine is idle once every item is finished', async () => {
+    const container = await render(<RoutinesList choice={choice([routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 5 }, runs: [] })].map(item => { const { dueAt: _due, ...rest } = item; return rest; })).value} />);
+    expect(container.querySelector('li[data-routine="work"] .lab-routine-when')!.textContent).toContain('Idle: no open items');
+  });
   it('shows one Run test button on a card and keeps every other action in the ⋯ menu, with Delete last', async () => {
     const hook = { hookUrl: (token: string) => `https://relay.test/${token}`, rotateHook: async () => ({ token: 'x' }) };
     const shown = async (extra: Partial<Routine>, withHook = false) => {

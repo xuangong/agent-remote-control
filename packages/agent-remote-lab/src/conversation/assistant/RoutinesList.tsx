@@ -1,6 +1,6 @@
 import { useContext, useState, type FormEvent } from 'react';
-import { ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
-import { costWords, nextRunWords, runWords, scheduleWords, weekdayName } from '@orchardworks/agent-client';
+import { dayKey, workUsageTotals, ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
+import { costWords, nextRunWords, runWords, scheduleWords, weekdayName, workWords } from '@orchardworks/agent-client';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { Badge, Button, CopyField, EmptyState, Field, NumberInput, Notice, Select, TextArea, TextInput, Toggle } from '@orchardworks/agent-client-web/primitives';
 import { Icon } from '../../ui/Icon.js';
@@ -89,6 +89,7 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
       onSelect: () => void run(() => choice.remove(routine.name)) }]),
   ];
   const now = Date.now();
+  const when = (routine: Routine) => routine.work && routine.schedule.kind === 'quiet' ? workWords(routine.schedule.minutes, t) : scheduleWords(routine.schedule, choice.zone, locale, t);
   return <div className="lab-assistant-process lab-routines">
     {choice.routines.some(routine => !routine.review) ? <ul className="lab-routines-list">{choice.routines.filter(routine => !routine.review).map(routine => {
       const last = routine.runs.at(-1), average = routine.runs.filter(item => item.usd !== undefined).slice(-5), cost = average.length ? average.reduce((sum, item) => sum + item.usd!, 0) / average.length : undefined;
@@ -97,7 +98,8 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
         {editing?.name === routine.name ? form(routine) : <>
           <div className="lab-routine-head"><strong className="lab-routine-name" title={routine.name}>{routine.name}</strong>
             <Badge tone={routine.paused ? 'neutral' : 'success'} label={t(routine.paused ? 'routines.next.paused' : 'routines.status.active')} /></div>
-          <p className="lab-routine-when">{routine.paused ? scheduleWords(routine.schedule, choice.zone, locale, t) : `${scheduleWords(routine.schedule, choice.zone, locale, t)} · ${nextRunWords(routine, now, choice.zone, locale, t, choice.hold)}`}</p>
+          <p className="lab-routine-when">{routine.paused ? when(routine) : `${when(routine)} · ${nextRunWords(routine, now, choice.zone, locale, t, choice.hold)}`}</p>
+          {routine.work ? <WorkCost routine={routine} zone={choice.zone} /> : null}
           {last ? <p className="lab-routine-last"><span className="lab-routine-dot" data-tone={runTone(last)} aria-hidden="true" />{runWords(last, choice.zone, locale, t)}</p> : null}
           {routine.schedule.kind === 'event' ? <p className="lab-routine-warning">{t('routines.hook.warning', { where: t(routine.workspace === 'same' ? 'routines.hook.writes' : 'routines.hook.readonly') })}{routine.events?.length ? ` · ${t('routines.hook.waiting', { count: routine.events.length })}` : ''}</p> : null}
           {address ? <div className="lab-routine-address" role="group" aria-label={t('routines.hook.url')}>
@@ -118,6 +120,15 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
       editing ? null : <Button className="lab-routines-new" onClick={() => setEditing({})}><Icon name="plus" size={16} />{t('routines.new')}</Button>}
     {failed ? <Notice tone="danger">{failed}</Notice> : null}
   </div>;
+}
+
+/** What the work routine says of itself and its cost: how it decides, and what its runs cost today and this month, from recorded usage. */
+function WorkCost({ routine, zone }: { routine: Routine; zone: string }) {
+  const t = useTranslate(), locale = useContext(LocaleContext), totals = workUsageTotals(routine.usage, dayKey(Date.now(), zone));
+  return <>
+    <p className="lab-routine-cost" data-work-cost>{t('routines.work.cost', { today: costWords(totals.today.usd, locale), month: costWords(totals.month.usd, locale) })}</p>
+    <p className="lab-routine-hint">{t('routines.work.hint')}</p>
+  </>;
 }
 
 function RoutineForm({ routine, zone, models, hooks, busy, save, cancel }: { routine?: Routine; zone: string; models: RoutinesChoice['models']; hooks: boolean; busy: boolean; save(spec: RoutineSpec): void; cancel(): void }) {

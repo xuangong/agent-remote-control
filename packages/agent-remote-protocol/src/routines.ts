@@ -82,3 +82,20 @@ export const Routine = Type.Object({
 }, strict);
 export type Routine = Static<typeof Routine>;
 export const isRoutine = (value: unknown): value is Routine => Value.Check(Routine, value);
+
+type WorkUsage = NonNullable<Routine['usage']>;
+/** Adds what a run used to its day in the work routine's tally, keeping the latest `WORK_USAGE_DAYS` days. */
+export function addWorkUsage(usage: WorkUsage | undefined, day: string, add: { usd?: number; tokens?: number; runs?: number }): WorkUsage {
+  const next = (usage ?? []).map(row => ({ ...row })), row = next.find(item => item.day === day) ?? (next.push({ day, usd: 0, tokens: 0, runs: 0 }), next.at(-1)!);
+  row.usd += add.usd ?? 0; row.tokens += add.tokens ?? 0; row.runs += add.runs ?? 0;
+  return next.sort((a, b) => a.day.localeCompare(b.day)).slice(-WORK_USAGE_DAYS);
+}
+/** What the work routine cost on a day (a local day key) and in that day's month. */
+export function workUsageTotals(usage: WorkUsage | undefined, day: string): { today: { usd: number; tokens: number; runs: number }; month: { usd: number; tokens: number; runs: number } } {
+  const out = { today: { usd: 0, tokens: 0, runs: 0 }, month: { usd: 0, tokens: 0, runs: 0 } };
+  for (const row of usage ?? []) {
+    if (row.day.slice(0, 7) !== day.slice(0, 7)) continue;
+    for (const part of row.day === day ? [out.today, out.month] : [out.month]) { part.usd = Math.round((part.usd + row.usd) * 1e9) / 1e9; part.tokens += row.tokens; part.runs += row.runs; }
+  }
+  return out;
+}

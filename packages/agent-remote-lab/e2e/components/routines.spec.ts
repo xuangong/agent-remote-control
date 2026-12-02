@@ -26,6 +26,9 @@ test('reads each routine as a card (name, status, schedule and next run, last ru
   await row('work').getByRole('button', { name: /^More actions/ }).click();
   await expect(page.getByRole('menuitem')).toHaveText(['Pause', 'History']);
   await page.keyboard.press('Escape');
+  await expect(row('work')).toContainText('Looks every 40 min while nothing changes');
+  await expect(row('work').locator('[data-work-cost]')).toHaveText(/^Cost: today ≈ \$0\.019 · this month ≈ \$0\.019$/);
+  await expect(row('work').locator('.lab-routine-last')).toContainText('skipped: nothing to look at');
   expect(await fitsWidth(page)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('routines.png'), fullPage: true });
 
@@ -114,4 +117,34 @@ test('shows the budget, what was used, the cap reached and the provider window, 
   await budget.getByLabel('Per month').press('Enter');
   await settings.getByRole('button', { name: 'Allow $5 more today' }).click();
   await expect.poll(() => actions(page)).toEqual([{ action: 'set_unattended', patch: { budget: { perDay: 5, perMonth: 80 } } }, { action: 'set_unattended', patch: { allowMoreToday: 5 } }]);
+});
+
+test('shows the work routine\'s runs with their outcomes and cost in History, without sideways scroll', async ({ page }, testInfo) => {
+  await page.goto('/e2e/fixtures/routines.html');
+  const row = page.getByRole('main', { name: 'Routines' }).locator('li[data-routine="work"]');
+  await row.getByRole('button', { name: /^More actions/ }).click();
+  await page.getByRole('menuitem', { name: 'History', exact: true }).click();
+  const lines = row.getByRole('region', { name: 'History' }).locator('ol li');
+  await expect(lines).toHaveCount(4);
+  await expect(lines.nth(0)).toContainText('skipped: nothing to look at');
+  await expect(lines.nth(1)).toContainText('woke the bot · ≈ $0.017');
+  await expect(lines.nth(2)).toContainText('checked, nothing needed · ≈ $0.002');
+  expect(await fitsWidth(page)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('work-history.png'), fullPage: true });
+});
+
+test.describe('in Chinese', () => {
+  test.use({ locale: 'zh-CN' });
+  test('shows the work routine\'s interval, cost and outcomes in Chinese', async ({ page }, testInfo) => {
+    await page.goto('/e2e/fixtures/routines.html');
+    const row = page.getByRole('main').locator('li[data-routine="work"]');
+    await expect(row).toContainText('无变化时每 40 分钟查看一次');
+    await expect(row.locator('[data-work-cost]')).toContainText('费用：今天 ≈ $0.019 · 本月 ≈ $0.019');
+    await expect(row.locator('.lab-routine-last')).toContainText('没有需要查看的变化');
+    await row.getByRole('button', { name: /./ }).last().click();
+    await page.getByRole('menuitem').nth(1).click();
+    await expect(row.locator('.lab-routine-history')).toContainText('已唤醒机器人');
+    expect(await fitsWidth(page)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('work-zh.png'), fullPage: true });
+  });
 });

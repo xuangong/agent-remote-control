@@ -4,7 +4,7 @@
  * and passes the facts in.
  */
 import { createHash } from 'node:crypto';
-import { WORK_BASE_MINUTES, WORK_USAGE_DAYS, WORK_WAITING_MINUTES, boardItemOpen, quoteFrames, type Board, type BoardStatus, type Routine } from '@orchardworks/agent-remote-protocol';
+import { WORK_BASE_MINUTES, WORK_WAITING_MINUTES, boardItemOpen, quoteFrames, type Board, type BoardStatus } from '@orchardworks/agent-remote-protocol';
 
 export interface WorkSignal { kind: 'item' | 'sub_session' | 'message'; line: string }
 export interface WorkFacts {
@@ -61,23 +61,6 @@ export function workFloor(items: ReadonlyArray<{ status: BoardStatus }>): number
 export function boardWatch(board: { items: ReadonlyArray<{ key: number; status: BoardStatus; version: number }>; plan?: { version: number } } | Board | undefined): string {
   const parts = (board?.items ?? []).map(item => `${item.key}:${item.version}:${item.status}`);
   return createHash('sha256').update(`${parts.join(',')}|${board?.plan?.version ?? 0}`).digest('hex').slice(0, 16);
-}
-
-type Usage = NonNullable<Routine['usage']>;
-/** Adds what a run used to its day, keeping the latest `WORK_USAGE_DAYS` days. */
-export function addUsage(usage: Usage | undefined, day: string, add: { usd?: number; tokens?: number; runs?: number }): Usage {
-  const next = (usage ?? []).map(row => ({ ...row })), row = next.find(item => item.day === day) ?? (next.push({ day, usd: 0, tokens: 0, runs: 0 }), next.at(-1)!);
-  row.usd += add.usd ?? 0; row.tokens += add.tokens ?? 0; row.runs += add.runs ?? 0;
-  return next.sort((a, b) => a.day.localeCompare(b.day)).slice(-WORK_USAGE_DAYS);
-}
-/** What the routine cost on a day and in that day's month. */
-export function usageTotals(usage: Usage | undefined, day: string): { today: { usd: number; tokens: number; runs: number }; month: { usd: number; tokens: number; runs: number } } {
-  const out = { today: { usd: 0, tokens: 0, runs: 0 }, month: { usd: 0, tokens: 0, runs: 0 } };
-  for (const row of usage ?? []) {
-    if (row.day.slice(0, 7) !== day.slice(0, 7)) continue;
-    for (const part of row.day === day ? [out.today, out.month] : [out.month]) { part.usd = Math.round((part.usd + row.usd) * 1e9) / 1e9; part.tokens += row.tokens; part.runs += row.runs; }
-  }
-  return out;
 }
 
 /**

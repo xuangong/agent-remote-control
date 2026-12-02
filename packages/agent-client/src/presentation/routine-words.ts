@@ -29,21 +29,25 @@ export function nextRunWords(routine: Routine, now: number, zone: string, locale
   if (routine.paused) return t('routines.next.paused');
   if (routine.finished) return t('routines.next.finished');
   if (hold) return t(`routines.next.hold.${hold}` as never);
-  if (routine.dueAt === undefined) return t('routines.next.event');
+  if (routine.dueAt === undefined) return t(routine.work ? 'routines.next.idle' : 'routines.next.event');
   const days = Math.floor((routine.dueAt - now) / 86_400_000);
   return t('routines.next', { when: clock(routine.dueAt, zone, locale, days >= 1 || new Date(routine.dueAt).getUTCDate() !== new Date(now).getUTCDate()) });
 }
 /** A run's line: its number and time, how it ended, how many runs it stands for, and what it cost. */
 export function runWords(run: RoutineRun, zone: string, locale: Locale, t: Translate): string {
   const parts = [t('routines.run', { n: run.n, time: clock(run.dueAt, zone, locale, true) }),
-    run.state === 'skipped' ? t('routines.skipped', { reason: reasonWords(run.reason, t) }) : t(`routines.state.${run.state}` as never),
+    run.state === 'skipped' ? t('routines.skipped', { reason: reasonWords(run.reason, t) })
+      : run.outcome === 'triage' || run.outcome === 'woke' ? [t(`routines.outcome.${run.outcome}` as never), ...(run.state === 'waiting' || run.state === 'running' || run.state === 'failed' ? [t(`routines.state.${run.state}` as never)] : [])].join(' · ')
+      : t(`routines.state.${run.state}` as never),
     ...(run.trigger === 'test' ? [t('routines.test.mark')] : []),
     ...(run.missed ? [t('routines.missed', { count: run.missed })] : []),
     ...(run.usd !== undefined ? [costWords(run.usd, locale)] : [])];
   return parts.join(' · ');
 }
-const REASONS = new Set(['overlap', 'paused', 'bot paused', 'budget', 'provider limit', 'absence', 'daily limit']);
+const REASONS = new Set(['no signal', 'overlap', 'paused', 'bot paused', 'budget', 'provider limit', 'absence', 'daily limit']);
 const reasonWords = (reason: string | undefined, t: Translate) => reason && REASONS.has(reason) ? t(`routines.reason.${reason.replace(' ', '_')}` as never) : reason ?? '';
+/** The work routine's interval as its card says it: how often it looks while nothing changes. */
+export const workWords = (minutes: number, t: Translate): string => t('routines.when.work', { minutes });
 /** An estimated cost: "≈ $0.42"; small amounts keep their first significant digits. */
 export function costWords(usd: number, locale: Locale): string {
   const digits = usd >= 10 ? 0 : usd >= 0.1 ? 2 : usd > 0 ? 3 : 2;

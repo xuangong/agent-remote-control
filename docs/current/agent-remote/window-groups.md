@@ -20,7 +20,7 @@ Ranks are fractional indexes: lowercase letters and digits that compare as strin
 | `POST /v1/windows/:id/operations` | Window edits and `bots.add {rank}`, `bots.remove`, `window.add`, `window.remove`, `bot.update {viewId, details}` (replaces the bot's details), `section.rank {rank}`, `section.settings {muted?, notifications?}` (replaces the group's settings; `all` is stored as nothing), alone or in a batch; the answer carries `bots` and `presentation` |
 | `POST /v1/windows/:id/merge` | `{source, sourceRevision, baseRevision}`: the source's views join this group, which gets every appearance either had; the source is deleted |
 | `POST /v1/windows/:id/split` | `{newId, baseRevision}`: a group that is both keeps the Window; a new group with the same views gets the section |
-| `POST /v1/windows/:id/transfer` | `{viewId, target, targetRevision, baseRevision}`: a bot, the views that close with it and their details move to another section |
+| `POST /v1/windows/:id/transfer` | `{viewId, target, targetRevision, baseRevision}`: a bot, the views that close with it and their details move to another section; the bots it recruited, at any depth, move with it (team invariant, clause G8 of `components/assistant-groups.md`) |
 
 Cross-group requests change every group they name in one step, answer with `groups` (exactly those groups; null for a deleted one) and leave the same receipt on each group. A receipt answers a retry only when the same operation is sent to the same group with the same body; `GET /v1/windows/:id/operations/:operationId` reads it from either group.
 
@@ -30,6 +30,7 @@ Cross-group requests change every group they name in one step, answer with `grou
 - A bot keeps its conversation: an edit that binds a bot's view to another session, or to its history, is refused (`bot_view`); title updates are allowed, and succession rebinds through `layout.apply`.
 - A session is at most one bot across a user's groups (`bot_session_taken`, naming the section that has it). The check covers the bots of the groups a request changes, so a duplicate an older Worker left behind blocks only edits to the groups involved until one of the two bots is removed. Views of groups without a section may show any session.
 - Cross-group refusals: `same_group`, `not_linked` (split needs a group that is both), `view_exists` (both groups have a view with the same ID), `view_limit` (more than 64 views), `bot_attached_elsewhere` (a view that closes with the bot is attached to a view that stays).
+- Team refusals: `team_member_moves_with_chief` (a bot recruited by another bot is moved alone; the message names it and its chief). `chief_cycle` (a bot given a chief on its own team). Neither changes the request's shape: they are two more `code` values of a rejected result.
 - Other refusals: `section_exists`, `section_missing`, `window_exists`, `window_missing`, `bot_not_found`. Layout errors keep the generic `invalid_operation`.
 
 ## Compatibility

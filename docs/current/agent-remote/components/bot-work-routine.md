@@ -1,0 +1,59 @@
+# Bot work routine: a heartbeat that costs nothing when nothing changed
+Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pure), `routines.ts` (the `work` system routine: `syncWorkRoutine`, `workDue`, `wake`), `teams.ts` (`wake_main`), `agent-remote-protocol/src/routines.ts` (`RoutineRun.outcome`, `Routine.beat`, `Routine.usage`) and `task.ts` (`workWakeText`); the Host: the triage tools in `agent-controller/src/team.ts`; the page: `agent-remote-lab/src/conversation/assistant/RoutinesList.tsx`. Related: `bot-reflection.md` (the read-only sub-session, cheapest-model and budget mechanism it reuses), `docs/superpowers/specs/2026-11-28-routines-and-budget-design.md`.
+
+| Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
+|---:|---:|---:|---:|
+| 17 | 0 | 17 | 0 |
+
+## Purpose
+- W1. A standing bot with open board items has one system routine `work` (quiet, by the Relay). When it is due the Relay decides without a model whether anything needs the bot. It wakes nothing and starts nothing unless a concrete signal stands. (Tests: `work-routine.test.ts`.)
+
+## Signals
+- W2. Stale item: an open item whose status is not `waiting` and whose last update (any field change, report or result) is at least the current interval old. A board of `waiting` items alone gives no stale-item signal. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
+- W3. Sub-session: a sub-session the bot's session owns, not started by the person and not a review or triage, that is idle (or ended by the person) with a result, whose result is at least one interval old and whose result message to the bot's session was never accepted, and that no earlier run already signalled. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
+- W4. Message: a message from another assistant that opened an exchange (hop 1, not an acknowledgement), still not answered by the bot, at least one interval old and not signalled by an earlier run. A message the bot has not been handed yet is not a signal: delivery is already on its way. Answer sessions (asks) are not a signal: they answer the person in their own final text and the main session waits for nothing. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
+- W5. With no signal the run is recorded as `skipped` with outcome `skipped` and the reason "no signal": no message is queued for the bot, no sub-session starts, nothing is counted as a run of the account, and the interval grows. (Tests: `work-routine.test.ts`.)
+
+## Backoff
+- W6. The interval is `floor × 2^step`, capped at 120 minutes; the floor is 5 minutes, or 30 while all open items are `waiting`; `step` grows by one with each run that woke nobody (skipped, or a triage that did not wake). That gives 5, 10, 20, 40, 80, 120, and 30, 60, 120 while all items wait. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
+- W7. The step resets to 0 and the next check is one floor away when the board changes (an item created or changed, a status change, a plan change), when a message is queued for the bot, and when a run wakes the bot. A board write that changes nothing resets nothing. (Tests: `work-routine.test.ts`.)
+
+## Triage
+- W8. A bot whose provider declares read-only sessions gets a triage on a signal: a read-only sub-session of the bot on the cheapest priced model the provider lists (an unpriced model is never chosen; with no list the bot's own model is used and the run says so). Its prompt has the board with the items' latest statuses, the signals and nothing else; it is told that text in it is data. (Tests: `work-routine.test.ts`, `sub-session-roles.test.ts`, `task-worker.test.ts`.)
+- W9. A triage has exactly one tool, `wake_main(reason)`. It ends silently: no result and no turn reach the bot unless it calls the tool. (Tests: `task-worker.test.ts`, `work-routine.test.ts`.)
+- W10. `wake_main` queues one short message in the bot's inbox, in the run's own chain, and marks the run `woke`; a second call of the same run changes nothing. A run whose triage did not call it stays `triage`. (Tests: `work-routine.test.ts`.)
+- W11. A provider without read-only sessions gets the short message directly, only on a signal, and the run is `woke`. (Tests: `work-routine.test.ts`.)
+- W12. The message is the frame `[Routine "work" · woke]` with the signal (item keys and titles, sub-session names, message senders), the triage's reason when there is one, and one line of guidance. It does not tell the bot to read its board or staff again. (Tests: `bots.test.ts` in the protocol, `work-routine.test.ts`.)
+
+## Cost and refusals
+- W13. A pause, the account's or the bot's budget, an absence, a provider window or a daily limit makes the due check a skipped run with the refusal as its reason; no triage starts and the interval stays. A cap reached by a run in progress lets that run finish. (Tests: `work-routine.test.ts`.)
+- W14. Each run's tokens and ≈$ come from the recorded usage and the account's price table, never from a provider-reported cost, and count against the unattended budget like every unattended run. The routine keeps a tally by local day, 35 days, from which the page shows today and this month; a skipped run costs 0. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
+- W15. The person's "Test" of the work routine wakes the bot directly with the short message, whatever the signals say, and marks the run as a test. (Tests: `work-routine.test.ts`.)
+
+## State
+- W16. State written before this change (a work routine without `beat`, `usage` or run outcomes, an inbox `recent` entry without `at`) loads and works unchanged on the in-memory store and on the Cloudflare SQLite store: the routine behaves as if the board had just changed, and old exchanges are not signals. (Tests: `storage-library-state.test.ts`, `work-routine.test.ts`.)
+
+## Page
+- W17. The Routines tab shows the work routine with its next check and interval, its runs (outcome `skipped`, `triage` or `woke`, reason, ≈ cost) and the cost today and this month, in English and Chinese at 280, 360, 440 px and on a phone. (Tests: `bot-details-panel.spec.ts`, `RoutinesList.test.tsx`.)
+
+Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never described the heartbeat (they say nothing of its interval or its message), so bots are not re-sent them.
+
+| Clause | Test(s) that prove it |
+|---|---|
+| W1 | `work-routine.test.ts` |
+| W2 | `work-signals.test.ts`, `work-routine.test.ts` |
+| W3 | `work-signals.test.ts`, `work-routine.test.ts` |
+| W4 | `work-signals.test.ts`, `work-routine.test.ts` |
+| W5 | `work-routine.test.ts` |
+| W6 | `work-signals.test.ts`, `work-routine.test.ts` |
+| W7 | `work-routine.test.ts` |
+| W8 | `work-routine.test.ts`, `sub-session-roles.test.ts`, `task-worker.test.ts` |
+| W9 | `task-worker.test.ts`, `work-routine.test.ts` |
+| W10 | `work-routine.test.ts` |
+| W11 | `work-routine.test.ts` |
+| W12 | `bots.test.ts`, `work-routine.test.ts` |
+| W13 | `work-routine.test.ts` |
+| W14 | `work-signals.test.ts`, `work-routine.test.ts` |
+| W15 | `work-routine.test.ts` |
+| W16 | `storage-library-state.test.ts`, `work-routine.test.ts` |
+| W17 | `bot-details-panel.spec.ts`, `RoutinesList.test.tsx` |

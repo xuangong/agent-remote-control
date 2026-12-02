@@ -13,6 +13,8 @@ import { timelineEntryKey } from '../replica/timeline-entry-key.js';
  * - T-2. A person's message opens a turn; a background check's message does not (it stays in its background step).
  * - T-3. Assistant messages after the last step are the answer; assistant messages before a step are narration steps.
  *   Background activity never moves the split: a check that ran after the answer leaves the answer where it was.
+ *   An ended turn whose last row is a step has no messages after it; its last run of messages is the answer, so the
+ *   turn's last words never fold away. A running turn keeps them as remarks until it says something after its step.
  * - T-4. Consecutive runtime notices are one `notice` step; consecutive rows of a background check are one `background` step.
  * - T-5. A step is running while its tool call or compaction runs, failed when its tool call or compaction failed or it
  *   is a runtime notice, otherwise done.
@@ -61,11 +63,11 @@ export function foldTurns(entries: readonly ProjectedTimelineEntry[], activeTurn
   }
   const used = new Set<string>();
   return bodies.map((body, index) => {
-    const turn = foldBody(body.rows, checks);
     const ids = new Set([body.prompt, ...body.rows].flatMap(entry => entry?.turnId ? [entry.turnId] : []));
     const last = index === bodies.length - 1;
     const running = last && (pendingInteractions > 0 || (activeTurn !== null && ids.has(activeTurn.turnId))
       || (ids.size === 0 && (agentStatus === 'running' || agentStatus === 'waiting')));
+    const turn = foldBody(body.rows, checks, !running);
     const turnId = body.prompt?.turnId ?? [...ids][0];
     const first = (body.prompt ?? body.rows[0])!;
     const key = turnId !== undefined && !used.has(turnId) ? turnId : `pos:${timelineEntryKey(first)}`;
@@ -74,7 +76,7 @@ export function foldTurns(entries: readonly ProjectedTimelineEntry[], activeTurn
   });
 }
 
-function foldBody(rows: readonly ProjectedTimelineEntry[], checks: ReadonlyMap<string, BackgroundActivity>): Pick<Turn, 'work' | 'answer' | 'letters'> {
+function foldBody(rows: readonly ProjectedTimelineEntry[], checks: ReadonlyMap<string, BackgroundActivity>, ended: boolean): Pick<Turn, 'work' | 'answer' | 'letters'> {
   const letters: ProjectedTimelineEntry[] = [];
   const units: Unit[] = [];
   rows.forEach((entry, index) => {
@@ -92,10 +94,18 @@ function foldBody(rows: readonly ProjectedTimelineEntry[], checks: ReadonlyMap<s
   // The split is the last step of the person's own turn; a background check after the answer leaves the answer in place.
   let split = -1;
   units.forEach((unit, index) => { if (unit.type === 'step' && !unit.background) split = index; });
+  // An ended turn that closes on a step still says its last words outside the work: the run of messages before that step.
+  let answerFrom = split;
+  let last = -1;
+  units.forEach((unit, index) => { if (unit.type === 'message') last = index; });
+  if (ended && last > -1 && last < split) {
+    answerFrom = last - 1;
+    while (answerFrom >= 0 && (units[answerFrom]!.type === 'message' || (units[answerFrom] as Extract<Unit, { type: 'step' }>).background)) answerFrom--;
+  }
   const work: WorkStep[] = [], answer: ProjectedTimelineEntry[] = [];
   units.forEach((unit, index) => {
     if (unit.type === 'message') {
-      if (index > split) answer.push(unit.entry);
+      if (index > answerFrom) answer.push(unit.entry);
       else work.push({ key: timelineEntryKey(unit.entry), kind: 'narration', state: 'done', entries: [unit.entry] });
     } else work.push({ key: timelineEntryKey(unit.entries[0]!), kind: unit.kind, state: stepState(unit.kind, unit.entries), entries: unit.entries });
   });

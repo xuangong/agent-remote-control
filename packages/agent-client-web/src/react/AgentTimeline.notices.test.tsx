@@ -65,7 +65,7 @@ describe('runtime notice groups', () => {
       .filter(node => visibleText(node).trim())).toHaveLength(0);
   });
 
-  it('keeps a message between notice groups in its original timeline position', async () => {
+  it('keeps notice groups apart across a message, which the turn shows as its answer after the work', async () => {
     const first = notices(2);
     const message = entry(3, { type: 'assistant_message', text: 'A real answer separates these notices.' });
     const second = [entry(4, { type: 'error', message: messages[2]! }), entry(5, { type: 'error', message: messages[3]! })];
@@ -79,7 +79,7 @@ describe('runtime notice groups', () => {
     const answer = renderedEntry(container, message)!;
     expect(visibleText(answer)).toContain('A real answer separates these notices.');
     expect(toggles[0]!.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(answer.compareDocumentPosition(toggles[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toggles[1]!.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => toggles[0]!.click());
     expect(visibleText(container)).toContain(messages[0]);
     expect(visibleText(container)).not.toContain(messages[2]!.split('\n')[0]);

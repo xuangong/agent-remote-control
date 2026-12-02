@@ -1,4 +1,4 @@
-import type { AgentStatus, AgentTimelineItem, BackgroundActivity, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
+import type { AgentStatus, AgentTimelineItem, AgentToolDetail, BackgroundActivity, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 import type { Turn } from '../presentation/turns.js';
 import { TimelineRows } from './timeline-kinds.js';
 
@@ -61,8 +61,29 @@ export const TURN_VECTORS: readonly TurnVector[] = [
   }), turns: [{ prompt: 'u1', work: ['n1:narration:done', 'c1:command:done'], answer: ['a1', 'a2'], state: 'ended' }] },
   { rule: 'T-3', name: 'a turn without steps is all answer', entries: rows(r => { r.user('Hi', { key: 'u1' }); r.assistant('Hello', { key: 'a1' }); r.assistant('How can I help?', { key: 'a2' }); }),
     turns: [{ prompt: 'u1', work: [], answer: ['a1', 'a2'], state: 'ended' }] },
-  { rule: 'T-3', name: 'a turn that ends in a step has no answer', entries: rows(r => { r.user('Run it', { key: 'u1' }); r.assistant('Running.', { key: 'n1' }); r.tool('Bash', shell, 'failed', { key: 'c1' }); }),
-    turns: [{ prompt: 'u1', work: ['n1:narration:done', 'c1:command:failed'], answer: [], state: 'ended' }] },
+  { rule: 'T-3', name: 'a turn that ends in a step shows its last words as the answer', entries: rows(r => { r.user('Run it', { key: 'u1' }); r.assistant('Running.', { key: 'n1' }); r.tool('Bash', shell, 'failed', { key: 'c1' }); }),
+    turns: [{ prompt: 'u1', work: ['c1:command:failed'], answer: ['n1'], state: 'ended' }] },
+  { rule: 'T-3', name: 'only the last words of a turn that ends in a step are the answer, earlier remarks stay narration', entries: rows(r => {
+    r.user('Fix it', { key: 'u1' }); r.assistant('Let me look.', { key: 'n1' }); r.tool('Bash', shell, 'completed', { key: 'c1' }); r.assistant('Found it.', { key: 'n2' }); r.assistant('Fixing now.', { key: 'n3' });
+    r.tool('Edit', { type: 'edit', filePath: '/a.md' }, 'completed', { key: 'e1' });
+  }), turns: [{ prompt: 'u1', work: ['n1:narration:done', 'c1:command:done', 'e1:edit:done'], answer: ['n2', 'n3'], state: 'ended' }] },
+  { rule: 'T-3', name: 'a running turn that ends in a step keeps its words as remarks', activeTurn: { turnId: 't1' }, status: 'running', entries: rows(r => {
+    r.user('Fix it', { key: 'u1', ...t1 }); r.tool('Bash', shell, 'completed', { key: 'c1', ...t1 }); r.assistant('Fixing now.', { key: 'n1', ...t1 }); r.tool('Bash', shell, 'running', { key: 'c2', ...t1 });
+  }), turns: [{ prompt: 'u1', work: ['c1:command:done', 'n1:narration:done', 'c2:command:running'], answer: [], state: 'running' }] },
+  { rule: 'T-3', name: "an answer followed by a release remark and a late command stays outside the work (owner's Claude Code bot, 2026-12-02)", entries: rows(r => {
+    const other = (name: string): AgentToolDetail => ({ type: 'other', description: name });
+    r.user('为啥你会挂一个5分钟的例行任务，叫work啊', { key: 'u1' });
+    r.tool('ToolSearch', other('ToolSearch'), 'completed', { key: 'ts' });
+    r.tool('mcp__agent_remote__list_routines', other('mcp__agent_remote__list_routines'), 'completed', { key: 'lr' });
+    r.tool('Bash', { type: 'shell', command: 'python3 -c "r=[0.49,0.98]"' }, 'completed', { key: 'b1' });
+    r.tool('Bash', { type: 'shell', command: 'sed -n 1,20p packages/agent-relay-core/src/routines.ts' }, 'completed', { key: 'b2' });
+    r.tool('mcp__agent_remote__update_board', other('mcp__agent_remote__update_board'), 'completed', { key: 'ub' });
+    r.assistant('这个例行任务不是我挂的，是系统自动加的。', { key: 'answer' });
+    r.assistant('The full gate passed. Releasing 0.3.23, detached so the 10-minute limit cannot cut it off:', { key: 'release' });
+    r.tool('Bash', { type: 'shell', command: 'git push -q origin main' }, 'completed', { key: 'b3' });
+    r.user('这种心跳应该很多软件都有吧', { key: 'u2' });
+  }), turns: [{ prompt: 'u1', work: ['ts:tool:done', 'lr:tool:done', 'b1:command:done', 'b2:command:done', 'ub:tool:done', 'b3:command:done'], answer: ['answer', 'release'], state: 'ended' },
+    { prompt: 'u2', work: [], answer: [], state: 'ended' }] },
   { rule: 'T-3', name: 'a background check after the answer leaves the answer in place', entries: rows(r => {
     r.user('Fix it', { key: 'u1' }); r.tool('Bash', shell, 'completed', { key: 'c1' }); r.assistant('Fixed.', { key: 'a1' });
     r.user('Check', { key: 'bu', background: check('pending') }); r.reasoning('Checking', { key: 'br', background: check('pending') });

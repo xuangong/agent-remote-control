@@ -32,7 +32,11 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
           await expect(bar.locator('.lab-tab')).toHaveText([names.chats, names.windows, names.me]);
           const box = (await bar.boundingBox())!;
           expect(box.y + box.height).toBeLessThanOrEqual(844 + 1);
-          for (const tab of await bar.locator('.lab-tab').all()) {
+          // The three tabs share the whole bar: no empty slot where the Assistants tab was.
+          const tabs = await bar.locator('.lab-tab').all();
+          const boxes = await Promise.all(tabs.map(async tab => (await tab.boundingBox())!));
+          expect(boxes.at(-1)!.x + boxes.at(-1)!.width, 'the last tab reaches the bar end').toBeGreaterThan(box.x + box.width - 2);
+          for (const tab of tabs) {
             const target = (await tab.boundingBox())!;
             expect(target.width, 'tab width').toBeGreaterThanOrEqual(44);
             expect(target.height, 'tab height').toBeGreaterThanOrEqual(44);

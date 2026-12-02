@@ -63,7 +63,7 @@
 }
 
 /* The tab bar: four equal tabs under the screen, padded for the home indicator; the current tab's icon takes the brand colour. */
-.lab-tab-bar { position: fixed; z-index: 40; inset: auto 0 0 0; display: grid; grid-template-columns: repeat(4, 1fr); box-sizing: border-box; height: var(--lab-tab-bar-height, calc(56px + var(--orchard-safe-area-bottom)));
+.lab-tab-bar { position: fixed; z-index: 40; inset: auto 0 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; box-sizing: border-box; height: var(--lab-tab-bar-height, calc(56px + var(--orchard-safe-area-bottom)));
   padding: 0 var(--orchard-safe-area-right) var(--orchard-safe-area-bottom) var(--orchard-safe-area-left); border-top: 1px solid var(--orchard-separator); background: var(--orchard-surface); }
 .lab-tab.lab-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 0;
   color: var(--orchard-text-secondary); background: transparent; font: 500 11px/1.2 var(--orchard-font-text); -webkit-tap-highlight-color: transparent; }

@@ -15,7 +15,9 @@ for (const [width, panel] of [[1440, column.desktop], [390, column.phone]] as co
     const broken = await buttons.evaluateAll(nodes => nodes.flatMap(node => {
       const range = document.createRange();
       range.selectNodeContents(node);
-      const lines = new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+      // Rects of one line (an icon and its label) can differ by a fraction of a pixel; a new line starts at least half a line lower.
+      const tops = [...range.getClientRects()].map(rect => rect.top).sort((a, b) => a - b);
+      const lines = tops.filter((top, index) => index === 0 || top - tops[index - 1]! > 8).length;
       const card = node.closest('li, .lab-routines')!.getBoundingClientRect(), box = node.getBoundingClientRect();
       return lines > 1 || node.scrollWidth > node.clientWidth + 1 || box.right > card.right + 1 ? [`${node.textContent} (${lines} lines)`] : [];
     }));

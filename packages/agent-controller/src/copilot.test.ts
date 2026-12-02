@@ -34,7 +34,7 @@ describe('Copilot registration executable preflight', () => {
     const registration = await createCopilotHostRegistration({ executable: 'copilot.mjs', env: { PATH: dirname(executable) } });
     try { expect(registration.adapter.descriptor.providerId).toBe('copilot'); }
     finally { await registration.directory.close(); }
-    await expect(createCopilotHostRegistration({ executable: 'missing.mjs', env: { PATH: dirname(executable) } })).rejects.toThrow(/not found on PATH/);
+    await expect(createCopilotHostRegistration({ executable: 'missing.mjs', env: { PATH: dirname(executable) } })).rejects.toThrow(/was not found on the Controller's PATH/);
   });
   it('accepts the official CLI version output including its sentence punctuation and update hint', async () => {
     const output = "GitHub Copilot CLI 1.0.83.\nRun 'copilot update' to check for updates.";

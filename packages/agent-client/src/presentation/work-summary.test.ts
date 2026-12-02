@@ -40,7 +40,7 @@ describe('workSummary', () => {
       'Ran a command, read 3 files, wrote notes.md'],
     ['more than three kinds', (r: TimelineRows) => { r.tool('Read', read('/a.md')); r.tool('Edit', edit('/a.md')); r.tool('Bash', shell('ls')); r.tool('Grep', { type: 'search', query: 'x' }); r.reasoning(); },
       'Read a.md, edited a.md, ran a command, and 2 more'],
-    ['remarks and notices alone count steps', (r: TimelineRows) => { r.assistant('Trying.'); r.error('Broken'); }, '2 steps'],
+    ['remarks and notices alone count steps', (r: TimelineRows) => { r.assistant('Trying.'); r.error('Broken'); r.assistant('Giving up.'); }, '2 steps'],
   ] as const)('%s', (_name, write, text) => {
     expect(summary(write).text).toBe(text);
   });
@@ -104,5 +104,24 @@ describe('liveStatus', () => {
   it('speaks Chinese in the design voice', () => {
     expect(live(r => r.tool('Bash', shell('npm test'), 'running'), zh).sentence).toBe('Chief 在跑测试，稍等～');
     expect(live(r => { r.todo([{ text: 'A', completed: true }, { text: 'B', completed: false }]); r.tool('Edit', edit('/notes.md'), 'running'); }, zh)).toEqual({ sentence: 'Chief 在改 notes.md', progress: '完成 1/2' });
+  });
+});
+
+describe('workSummary of a turn whose answer follows five tool calls and ends in a command', () => {
+  const turn = () => turnOf(r => {
+    const other = (name: string): AgentToolDetail => ({ type: 'other', description: name });
+    r.tool('ToolSearch', other('ToolSearch')); r.tool('mcp__agent_remote__list_routines', other('list_routines'));
+    r.tool('Bash', shell('python3 -c "1"')); r.tool('Bash', shell('sed -n 1,20p routines.ts')); r.tool('mcp__agent_remote__update_board', other('update_board'));
+    r.assistant('The routine was added by the system.'); r.assistant('Releasing.'); r.tool('Bash', shell('git push'));
+  });
+
+  it('counts every tool and every command of the turn, the late one included', () => {
+    expect(workSummary(turn().work, en).text).toBe('Used 3 tools, ran 3 commands');
+    expect(workSummary(turn().work, zh).text).toBe('用了 3 个工具，跑了 3 条命令');
+  });
+
+  it('adds no clause for the answer, which is outside the work', () => {
+    expect(turn().work.some(step => step.kind === 'narration')).toBe(false);
+    expect(turn().answer).toHaveLength(2);
   });
 });

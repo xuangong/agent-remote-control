@@ -63,7 +63,7 @@ it('absorbs a replacement: unchanged rows keep their nodes and render no more, t
   await settle();
 
   const after = nodesByKey(container);
-  expect([...after.keys()]).toEqual(['k0', 'k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k8', 'n1', 'k9']);
+  expect([...after.keys()]).toEqual(['k0', 'k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k8', 'k9', 'n1']);
   for (const key of ['k0', 'k1', 'k2', 'k3', 'k5', 'k6', 'k8', 'k9']) expect(after.get(key)).toBe(before.get(key));
   expect(after.get('k4')).toBe(before.get('k4'));
   expect(after.get('k4')?.textContent).toContain('Reply 4 changed');

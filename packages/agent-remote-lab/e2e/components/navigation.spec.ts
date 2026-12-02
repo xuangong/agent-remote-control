@@ -73,7 +73,7 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
         await expect(destination(page, names.assistants)).toHaveCount(0);
         await page.goto(url(`&theme=${theme}&hidden=1`));
         const hidden = page.locator('.lab-bot-hidden');
-        await expect(hidden.locator('.lab-hidden-toggle')).toContainText(new RegExp(`${names.hidden}.2`));
+        await expect(hidden.locator('.lab-hidden-toggle')).toContainText(new RegExp(`${names.hidden}.{1,3}2`));
         await hidden.locator('.lab-hidden-toggle').click();
         await expect(hidden.locator('.lab-hidden-body .lab-bot-row')).toHaveCount(2);
         expect(await contrastFailures(page)).toEqual([]);

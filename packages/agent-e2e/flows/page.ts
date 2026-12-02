@@ -75,10 +75,10 @@ export async function showTrace(page: Page): Promise<void> {
 const destinations = (page: Page) => page.locator('.lab-rail, .lab-tab-bar').first();
 
 /**
- * Goes to a destination of the rail (Chats, Assistants, Windows, Settings) or, on a phone, of the tab bar (Me holds Settings). The words are
+ * Goes to a destination of the rail (Chats, Windows, Settings) or, on a phone, of the tab bar (Me holds Settings). The words are
  * the page's, English or Chinese. On a phone a conversation hides the tab bar: Back returns to the list first.
  */
-export async function goTo(page: Page, destination: 'Chats' | 'Assistants' | 'Windows' | 'Settings' | '聊天' | '助手' | '窗口' | '设置'): Promise<void> {
+export async function goTo(page: Page, destination: 'Chats' | 'Windows' | 'Settings' | '聊天' | '窗口' | '设置'): Promise<void> {
   const bar = destinations(page);
   await bar.waitFor({ state: 'attached' });
   if (!await bar.isVisible()) await page.locator('.lab-bot-back').first().click();

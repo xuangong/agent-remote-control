@@ -1,4 +1,4 @@
-/* The page over a mode: Settings (its groups beside the chosen group) or the Assistants directory, on the warm ground like Bot mode.
+/* The page over a mode: Settings (its groups beside the chosen group), on the warm ground like Bot mode.
    At phone width one panel fills the screen above the tab bar. */
 .lab-page { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--orchard-space-l); box-sizing: border-box; min-width: 0; min-height: 0; padding: var(--orchard-space-l); overflow: hidden;
   background: var(--orchard-ground); color: var(--orchard-text); font: var(--orchard-type-body-size) / var(--orchard-type-body-leading) var(--orchard-font-text); }

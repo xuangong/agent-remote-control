@@ -419,7 +419,7 @@ export function useWindowWorkspace(scope: string, hosted: boolean, enabled: bool
     if (sectionCreation.running) return sectionCreation.running;
     const previous = pendingSection();
     if (!previous && title === undefined && !template) return Promise.resolve('');
-    // A group people make starts empty, shown in Chats, the directory and Window mode alike, and is listed last.
+    // A group people make starts empty, shown in Chats and Window mode alike, and is listed last.
     const group: WindowGroup = previous?.group ?? template?.() ?? { window: { schemaVersion: 3, id: crypto.randomUUID(), revision: 0, title: title!, selectedPrimaryViewId: null, selectedViewId: null, views: [] },
       bots: { rank: appendedRank(catalog.groups), members: {} } };
     const pending = previous ?? { group, operationId: crypto.randomUUID(), issuedAt: Date.now() };

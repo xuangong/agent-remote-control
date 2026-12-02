@@ -99,8 +99,8 @@ Orchard is a web app that installs like a native one.
 </tr>
 </table>
 
-The list is **Chats**: your bots, newest first, with an unread dot. On a phone the bottom bar switches between Chats, Assistants,
-Windows and Me.
+The list is **Chats**: your bots, newest first, with an unread dot. On a phone the bottom bar switches between Chats, Windows and Me.
+Groups and bots you hide from Chats wait in a **Hidden** section at the foot of the list, each with **Show in Chats**.
 
 ### 2. Pair a computer
 
@@ -121,7 +121,7 @@ No website yet? See [Private deployment](../README.md#private-deployment), or tr
 
 ### 3. Create a bot
 
-1. Open **Assistants** (or the **+** at the top of Chats) and press **New assistant**.
+1. Press the **+** at the top of Chats, then **New assistant**.
 2. Choose the **Provider** (for example Claude Code) and the **Workspace** folder — press **Browse…** to pick it on the computer — then
    **Start**.
 3. Open the bot's details (the **Details** panel on a desktop; on a phone tap the bot's name at the top of its chat). The details have

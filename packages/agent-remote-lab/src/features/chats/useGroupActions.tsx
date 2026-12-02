@@ -59,7 +59,7 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
     const bots = workspace.readGroup(groupId)?.bots;
     return { muted: !!bots?.muted, notifications: bots?.notifications === 'needs_you' ? 'needs_you' as const : 'all' as const };
   };
-  /** The groups people made, as the directory lists them, where a group moves up or down. */
+  /** The groups people made, as Chats lists them, where a group moves up or down. */
   const listed = (sections: readonly GroupSection[]) => sections.flatMap(section => { const group = section.groupId ? workspace.readGroup(section.groupId) : undefined; return group ? [group] : []; });
 
   /** A reorder's rank changes, one group at a time. */

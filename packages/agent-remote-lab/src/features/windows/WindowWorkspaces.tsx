@@ -106,7 +106,7 @@ export function WindowWorkspaces({ workspace, current, active = true, sessionSta
   useEffect(() => {
     setDeleting(undefined); pendingDelete.current = undefined;
   }, [workspace.client, workspace.window?.id, active]);
-  // The groups in the order Chats and the directory list them.
+  // The groups in the order Chats lists them.
   const catalog = inGroupOrder(windowCatalog(workspace), workspace.groups ?? []);
   const deleteTarget = deleting && active && workspace.hasActiveWindow && deleting.client === workspace.client
     && deleting.windowId === workspace.window?.id && deleting.id !== workspace.window?.id

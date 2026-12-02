@@ -12,7 +12,7 @@ The Workbench is twelve modules of `architecture/modules.json`. Each lists in `u
 |---|---|---|---|
 | `workbench-kernel` | `src/kernel/`, `src/ui/` | none | What every feature reads: the session tree, the directory and Host clients and their types, storage and recovery writes, the composition document, the Window workspace model (`window-workspace`, `window-composition`, `window-feature-views`), forks, tracking, the view contexts and console commands (Track, Ask, Team, Window), the dock (`SessionDock`), toasts, and the design system |
 | `workbench-conversation` | `src/conversation/` | kernel | The session renderer both modes draw (`SessionWorkbench` in parts, `LabWorkbench`, `SessionConversation`, the surfaces) and its operations: prompt edit, the Handoff dialog, fork actions, connections |
-| `workbench-chats` | `src/features/chats/` | kernel, conversation, windows | Bot mode, its roster and the Assistants directory |
+| `workbench-chats` | `src/features/chats/` | kernel, conversation, windows | Bot mode, its roster and its Hidden section |
 | `workbench-windows` | `src/features/windows/` | kernel, conversation | Window mode: the Window list and overview, panes, docks' rail, folding, panels and the window workspace hooks |
 | `workbench-team` | `src/features/team/` | kernel, conversation | Team and Ask |
 | `workbench-sessions` | `src/features/sessions/` | kernel, conversation | The directory, favorites and stars, tracking, creation choices, the outbox |

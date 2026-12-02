@@ -1,7 +1,7 @@
 /**
  * Which actions a context menu offers (I5d): one rule per menu, so a right-click, Shift-F10 and the ⋯ menus agree. Pure.
  *
- * A chat (an assistant in Chats or the directory): pin or unpin, mute or unmute and rename; an assistant that can move (not a
+ * A chat (an assistant in Chats or its Hidden section): pin or unpin, mute or unmute and rename; an assistant that can move (not a
  * Side, which moves with the assistant it is beside, nor a Team or Support member) also moves to a group, and leaves the
  * group it is in unless that is the default group.
  *

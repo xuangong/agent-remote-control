@@ -39,7 +39,7 @@ Older pages and Controllers read only `windows`, so they never see a group that 
 
 ## Groups as one concept
 
-Chats, the Assistants directory and Window mode show the same groups in the same order (`packages/agent-remote-lab/src/kernel/assistant-groups.ts`):
+Chats and Window mode show the same groups in the same order (`packages/agent-remote-lab/src/kernel/assistant-groups.ts`):
 - **The default group.** New assistant starts every assistant in a group of its own, named after its session. While that group keeps its session's name (one primary bot whose session's title is the group's title, the same test `windowTitleEdits` uses), its assistant is in no group of its own and sits in the default group ("Ungrouped", 未分组). Renaming the group, or moving the assistant into another group, ends that. The default group is not stored, so it has no settings; its chats can be muted one by one.
 - **Order.** Groups with a rank by rank, then the others in catalog order; the default group comes last. Moving a group up or down gives it a rank between its new neighbours (`section.rank`, or `bots.add` for a group without a section).
 - **Moving an assistant.** Out of its group of one it takes that group along (`merge`, which leaves nothing behind); out of a group of several it moves with its Sides and what closes with it (`transfer`). Into the default group it gets a new group named after its session (create, then `transfer`). A first edit keeps its name and picture and gives a view whose id the target already has a new id (`layout.apply` and `bot.update`). Each plan is checked against the protocol's own rules before anything is sent. A Side moves with the assistant it is beside, and Team members stay in their group.

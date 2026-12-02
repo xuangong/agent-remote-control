@@ -201,7 +201,7 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     update();
     return sharedFeeds.subscribe(update);
   }, [sharedFeeds, accessReady, windowWorkspace.groups]);
-  /** The directory: every assistant of the account, the hidden and resting ones included. */
+  /** Everyone: every assistant of the account, the hidden and resting ones included (the Hidden section of Chats lists what Chats leaves out). */
   const projectSharedDirectory = (shared: SharedFeedsSnapshot) => projectBotRoster(windowWorkspace.groups, [], { ...rosterOptions(shared), everyone: true });
 
   // A conversation on screen, with the page visible, is read up to its latest reply on every device. In Bot mode it

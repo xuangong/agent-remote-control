@@ -7,7 +7,7 @@ import { TabBar } from '../../shell/TabBar.js';
 import { useDeviceLink } from '../../kernel/DeviceLinkIndicator.js';
 import type { AppScope } from '../types.js';
 
-/** Moves to a destination: Chats and Windows choose a mode, Settings and the directory open over the current one (a history entry the first time). */
+/** Moves to a destination: Chats and Windows choose a mode, Settings opens over the current one (a history entry the first time). */
 export function useGo(navigation: AppScope['navigation']) {
   return useCallback((place: DestinationPlace) => navigation.open(place, navigation.page ? 'replace' : 'push'), [navigation]);
 }

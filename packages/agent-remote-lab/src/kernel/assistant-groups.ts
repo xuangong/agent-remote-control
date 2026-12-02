@@ -6,7 +6,7 @@ import { appendedRank, type BotRosterModel, type BotRow } from './bot-roster.js'
 import { rankBetween } from './ranks.js';
 
 /*
- * Groups as one concept (I5, owner 2026-11-22). A group is a Window group: Chats, the Assistants directory and Window mode list
+ * Groups as one concept (I5, owner 2026-11-22). A group is a Window group: Chats and Window mode list
  * the same groups in the same order. An assistant that belongs to no group of its own sits in the default group: New
  * assistant starts every assistant in a group of its own, named after its session, and that group stays its own until it is
  * renamed or the assistant moves into a group. This module holds the rules; the shells render what it returns.
@@ -59,7 +59,7 @@ export function inGroupOrder<T extends { readonly id: string }>(windows: readonl
 
 /** How many reminders a group's assistants send: both (needs you and finished), or only needs you. */
 export type GroupNotifications = 'all' | 'needs_you';
-/** One group as Chats, the directory and Window mode show it. */
+/** One group as Chats and Window mode show it. */
 export interface GroupSection {
   /** The stored group; absent for the default group, which gathers the assistants that are in no group of their own. */
   readonly groupId?: string;
@@ -69,7 +69,7 @@ export interface GroupSection {
   readonly notifications?: 'needs_you';
   /** A chat in the group has a reply the owner has not seen, and it is not muted. */
   readonly unread?: true;
-  /** Only in the directory: the group is hidden in Chats. */
+  /** Only with everyone listed: the group is hidden in Chats. */
   readonly hiddenInChats?: true;
 }
 
@@ -83,8 +83,8 @@ function byActivity(rows: readonly BotRow[]): BotRow[] {
 }
 
 /**
- * The sections of Chats (`order: 'activity'`) or of the directory (`order: 'roster'`): the groups people made in their order,
- * then the default group. Chats leave out a group with no chat; the directory keeps an empty group made in Bot mode.
+ * The sections of Chats (`order: 'activity'`) or of the roster in catalog order (`order: 'roster'`, the Hidden section's): the groups people made in their order,
+ * then the default group. Chats leave out a group with no chat; the roster order keeps an empty group made in Bot mode.
  * `defaultTitle` names the default group in the reader's words.
  */
 export function groupSections(model: BotRosterModel, groups: readonly WindowGroup[], options: { order: 'activity' | 'roster'; defaultTitle: string; /** Chats that manage groups keep a group with no chat, as a place to drop one. */ keepEmpty?: boolean }): GroupSection[] {
@@ -102,7 +102,7 @@ export function groupSections(model: BotRosterModel, groups: readonly WindowGrou
   // The default group lists the assistants of every group of one, in catalog order before Chats orders them by activity.
   const personal = model.sections.filter(section => { const group = byId.get(section.groupId); return !!group && isPersonalGroup(group); }).flatMap(section => section.rows);
   const sections = personal.length ? [...named, { title: options.defaultTitle, rows: ordered(personal), ...unread(personal) }] : named;
-  // The section of the primary bot leads Chats; the directory keeps the groups' order.
+  // The section of the primary bot leads Chats; the roster order keeps the groups' order.
   return options.order === 'activity' ? [...sections.filter(section => section.rows.some(row => row.details.primary)), ...sections.filter(section => !section.rows.some(row => row.details.primary))] : sections;
 }
 /**

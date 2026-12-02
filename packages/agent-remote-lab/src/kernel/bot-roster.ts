@@ -26,7 +26,7 @@ export interface BotRow {
   draft?: string;
   /** Messages to the bot wait in the outbox for its Host. */
   waiting?: true;
-  /** Only in the directory: the bot is hidden in Bot mode (itself, or its whole group), so Chats does not list it. */
+  /** Only with everyone listed: the bot is hidden in Bot mode (itself, or its whole group), so Chats does not list it. */
   hiddenInChats?: true;
   /** Muted, itself or with its group: no reminders, and a quiet unread dot. */
   muted?: true;
@@ -36,7 +36,7 @@ export interface BotRow {
   staffNeedsYou?: true;
 }
 /** `hidden` lists the views of this group's bots hidden in Bot mode, which the group can show again. */
-export interface BotSection { groupId: string; title: string; rows: BotRow[]; hidden: string[]; unread?: true; /** Only in the directory: the group is hidden in Bot mode. */ hiddenInChats?: true }
+export interface BotSection { groupId: string; title: string; rows: BotRow[]; hidden: string[]; unread?: true; /** Only with everyone listed: the group is hidden in Bot mode. */ hiddenInChats?: true }
 export interface BotRosterModel { sections: BotSection[]; other: SessionEntry[] }
 export interface BotRosterOptions {
   status(session: BotSessionRef): SessionActivityStatus;
@@ -58,7 +58,7 @@ export interface BotRosterOptions {
   t?: Translate;
   /** The names the account's assistants are called by; by default those of `groups`. */
   names?: AccountNames;
-  /** The assistant directory: every group and every bot, the hidden ones marked rather than left out. */
+  /** Everyone: every group and every bot, the hidden ones marked rather than left out. */
   everyone?: boolean;
 }
 /** A rank after every group's, so a new group is listed last. */

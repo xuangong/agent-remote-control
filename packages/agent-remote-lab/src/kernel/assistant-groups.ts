@@ -87,14 +87,14 @@ function byActivity(rows: readonly BotRow[]): BotRow[] {
  * then the default group. Chats leave out a group with no chat; the directory keeps an empty group made in Bot mode.
  * `defaultTitle` names the default group in the reader's words.
  */
-export function groupSections(model: BotRosterModel, groups: readonly WindowGroup[], options: { order: 'activity' | 'roster'; defaultTitle: string }): GroupSection[] {
+export function groupSections(model: BotRosterModel, groups: readonly WindowGroup[], options: { order: 'activity' | 'roster'; defaultTitle: string; /** Chats that manage groups keep a group with no chat, as a place to drop one. */ keepEmpty?: boolean }): GroupSection[] {
   const byId = new Map(groups.map(group => [group.window.id, group]));
   const projected = new Map(model.sections.map(section => [section.groupId, section]));
   const ordered = (rows: readonly BotRow[]) => options.order === 'activity' ? byActivity(rows) : [...rows];
   const unread = (rows: readonly BotRow[]) => rows.some(row => row.unread && !row.muted) ? { unread: true as const } : {};
   const named = orderedGroups(groups).flatMap((group): GroupSection[] => {
     const section = projected.get(group.window.id);
-    if (!section || options.order === 'activity' && !section.rows.length) return [];
+    if (!section || options.order === 'activity' && !section.rows.length && !options.keepEmpty) return [];
     return [{ groupId: group.window.id, title: group.window.title, rows: ordered(section.rows), ...unread(section.rows),
       ...(group.bots?.muted ? { muted: true as const } : {}), ...(group.bots?.notifications === 'needs_you' ? { notifications: 'needs_you' as const } : {}),
       ...(section.hiddenInChats ? { hiddenInChats: true as const } : {}) }];
@@ -105,8 +105,12 @@ export function groupSections(model: BotRosterModel, groups: readonly WindowGrou
   // The section of the primary bot leads Chats; the directory keeps the groups' order.
   return options.order === 'activity' ? [...sections.filter(section => section.rows.some(row => row.details.primary)), ...sections.filter(section => !section.rows.some(row => row.details.primary))] : sections;
 }
-/** Chats show no headings while one group is all there is, as a plain list. */
-export const showsGroupHeadings = (sections: readonly GroupSection[]): boolean => sections.length > 1;
+/**
+ * Chats show no headings while one group is all there is, as a plain list; a sidebar that manages groups (`managing`) heads every
+ * group people made, since a heading is where its menu and its place in the order are.
+ */
+export const showsGroupHeadings = (sections: readonly GroupSection[], { managing = false }: { managing?: boolean } = {}): boolean =>
+  sections.length > 1 || managing && sections.some(section => section.groupId !== undefined);
 
 /** The reminders a page shows for an assistant: needs you, and a finished turn. The rule is the protocol's, which the Relay's pushes follow too. */
 export { assistantReminders, type AssistantReminder as Reminder } from '@orchardworks/agent-remote-protocol';

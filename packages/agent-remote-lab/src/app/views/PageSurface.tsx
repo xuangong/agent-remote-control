@@ -26,7 +26,7 @@ function DirectoryPage({ scope }: { readonly scope: PageScope }) {
   const { botRoster, directory, navigation, openNewBot, projectSharedDirectory, remoteHosts, windowWorkspace } = scope;
   const place = navigation.place;
   return <AssistantDirectory model={botRoster} project={projectSharedDirectory} workspace={windowWorkspace} {...(place?.kind === 'section' ? { focusGroup: place.groupId } : {})}
-    hostName={id => remoteHosts.find(host => host.id === id)?.name ?? id} onOpen={navigation.select} {...(directory ? { onNew: openNewBot } : {})} />;
+    hostName={id => remoteHosts.find(host => host.id === id)?.name ?? id} onOpen={navigation.select} {...(directory ? { onNew: (groupId?: string) => openNewBot(groupId) } : {})} />;
 }
 
 function SettingsSurface({ scope, group, phone, userScoped, directoryAvailable }: { readonly scope: PageScope; group?: SettingsGroupId; phone: boolean; userScoped: boolean; directoryAvailable: boolean }) {

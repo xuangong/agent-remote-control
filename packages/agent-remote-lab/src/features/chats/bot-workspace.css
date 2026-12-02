@@ -215,3 +215,43 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 .lab-bot-offline { position: sticky; bottom: 0; margin-top: auto; color: var(--orchard-text-secondary); background: var(--orchard-surface); }
 
 .lab-bot-ask > svg { flex: none; margin-inline: 13px; }
+
+/* Chats that manage groups: a heading folds its group and carries its menu; an assistant or a group is dragged with the pointer
+   (a mouse from the row or heading, a finger from the handle that Edit shows). The drop is drawn on the target, so no row moves. */
+.lab-chat-group { position: relative; }
+.lab-chat-group-head { display: flex; align-items: center; gap: var(--orchard-space-xs); margin: var(--orchard-space-m) var(--orchard-space-s) var(--orchard-space-xs) var(--orchard-space-l); min-height: var(--orchard-control-height-small); }
+.lab-chat-group-head > .lab-chat-group-title { flex: 1; min-width: 0; margin: 0; }
+.lab-chat-group-title > .lab-chat-group-toggle.orchard-button { min-height: var(--orchard-control-height-small); max-width: 100%; margin-inline-start: calc(-1 * var(--orchard-space-xs)); padding-inline: var(--orchard-space-xs);
+  gap: var(--orchard-space-xs); color: inherit; font: inherit; user-select: none; -webkit-user-select: none; }
+.lab-chat-group-title > .lab-chat-group-toggle > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-chat-group-count { flex: none; min-width: 1.5em; padding: 0 var(--orchard-space-xs); border-radius: var(--orchard-radius-pill); background: var(--orchard-fill); color: var(--orchard-text-secondary);
+  font: 600 var(--orchard-type-caption-size) / 1.6 var(--orchard-font-text); text-align: center; font-variant-numeric: tabular-nums; }
+.lab-chat-group-body[hidden] { display: none; }
+.lab-chat-group-empty { margin: 0; padding: var(--orchard-space-m) var(--orchard-space-l); color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+/* The drop: a ring around the group an assistant would join, or a line where a group would land. */
+.lab-chat-group[data-drop="into"] { border-radius: var(--orchard-radius-row); background: var(--orchard-tint); box-shadow: inset 0 0 0 2px var(--orchard-brand); }
+.lab-chat-group[data-drop="before"]::before, .lab-chat-group[data-drop="after"]::after { content: ''; position: absolute; inset-inline: var(--orchard-space-l); z-index: 1; height: 3px;
+  border-radius: var(--orchard-radius-pill); background: var(--orchard-brand); pointer-events: none; }
+.lab-chat-group[data-drop="before"]::before { top: calc(-1 * var(--orchard-space-xs)); }
+.lab-chat-group[data-drop="after"]::after { bottom: calc(-1 * var(--orchard-space-xs)); }
+.lab-chat-group[data-dragging] { opacity: .55; }
+.lab-bot-member[data-dragging] { opacity: .45; }
+html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.lab-bot-roster-list[data-managing] .lab-bot-member { -webkit-touch-callout: none; }
+.lab-roster-ghost { position: fixed; z-index: 1000; display: flex; flex-direction: column; max-width: 260px; padding: var(--orchard-space-s) var(--orchard-space-m); border-radius: var(--orchard-radius-row);
+  background: var(--orchard-fill-strong); box-shadow: var(--orchard-elevation-lifted); color: var(--orchard-text-strong); font: var(--orchard-type-footnote-size) / 1.3 var(--orchard-font-text);
+  pointer-events: none; transform: translate(12px, 12px); }
+.lab-roster-ghost > small { color: var(--orchard-text-secondary); }
+/* Edit mode (a phone): a handle at the end of each row and heading, in space the row keeps for it, so entering Edit moves nothing vertically. */
+.lab-bot-member { position: relative; }
+.lab-bot-member[data-editing] .lab-bot-row { padding-inline-end: calc(var(--orchard-control-height-touch) + var(--orchard-space-xs)); }
+.lab-bot-member > .lab-drag-handle { position: absolute; inset-block: 0; inset-inline-end: var(--orchard-space-xs); margin-block: auto; width: var(--orchard-control-height-touch); height: var(--orchard-control-height-touch);
+  color: var(--orchard-text-secondary); }
+.lab-drag-handle { touch-action: none; cursor: grab; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.lab-chat-group-head > .lab-drag-handle { flex: none; }
+.lab-roster-edit.orchard-button { flex: none; }
+@media (prefers-reduced-motion: no-preference) { .lab-chat-group[data-drop] { transition: background-color .12s ease; } }
+/* Move to group, New group…: the name sits in the list in place of the choice. */
+.lab-group-choice-new { display: flex; align-items: center; gap: var(--orchard-space-s); }
+.lab-group-choice-new > :first-child { flex: 1; min-width: 0; }
+.lab-sheet-note[data-team-note] { margin-block: 0 var(--orchard-space-m); }

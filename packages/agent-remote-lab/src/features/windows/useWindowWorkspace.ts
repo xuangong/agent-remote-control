@@ -9,7 +9,7 @@ import type { CompositionDocument } from '../../kernel/session-composition.js';
 import type { WorkbenchMode } from '../../kernel/workbench-mode.js';
 import type { WindowSaveState } from '../../kernel/window-workspace-store.js';
 import { appendedRank } from '../../kernel/bot-roster.js';
-import { applyMoveSteps, type MoveStep } from '../../kernel/assistant-groups.js';
+import { applyMoveSteps, rankInPlace, type MoveStep } from '../../kernel/assistant-groups.js';
 import { newAssistantPicture } from '../../kernel/assistant-picture.js';
 import { applyGroupOperation, applyWindowOperation, createWindowView, decodeWindowGroup, decodeWorkspaceWindow, hasWindowAppearance, isWindowCreateRequest, isWindowGroupCreateRequest, rebindsBot, toWindowGroup, windowPrimaryViewId, type WindowGroup, type WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
@@ -664,6 +664,15 @@ export function useWindowWorkspace(scope: string, hosted: boolean, enabled: bool
       const groupId = await createSectionRequest(undefined, false, () => ({
         window: { ...emptyWindow(), title: binding.title || 'New session', views: [createWindowView(viewId, binding, 'primary')], selectedPrimaryViewId: viewId, selectedViewId: viewId },
         bots: { rank: appendedRank(catalog.groups), members: { [viewId]: { picture: newAssistantPicture(viewId, catalog.groups), ...(name ? { name } : {}) } } } }));
+      return { groupId, viewId };
+    },
+    /** Adds a session to an existing group as a new assistant, with a face of its own: the group a person chose in New assistant. */
+    async addBotToGroup(groupId: string, binding: WindowSessionBinding): Promise<{ groupId: string; viewId: string }> {
+      const group = readGroup(groupId);
+      if (!group) throw keyedError('windows.error.readGroupFirst');
+      const viewId = crypto.randomUUID();
+      await operateGroup(groupId, { type: 'batch', operations: [...group.bots ? [] : [{ type: 'bots.add' as const, rank: rankInPlace(catalog.groups, groupId) }],
+        { type: 'view.create', view: createWindowView(viewId, binding, 'primary') }, { type: 'bot.update', viewId, details: { picture: newAssistantPicture(viewId, catalog.groups) } }] });
       return { groupId, viewId };
     },
     /** Starts a bot workbench: a Window for the bot, shown in Window mode only, holding the bot's main session as its tagged main tile. */

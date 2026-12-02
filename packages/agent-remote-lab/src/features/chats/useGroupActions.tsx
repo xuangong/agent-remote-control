@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
+import { appendedRank } from '../../kernel/bot-roster.js';
+import { botViews, type WindowGroup, type WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
 import { errorWords, type MessageKey } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { useWindowWorkspace } from '../windows/useWindowWorkspace.js';
 import type { BotRow } from '../../kernel/bot-roster.js';
-import { isPersonalGroup, orderedGroups, planMove, rankInPlace, reorderGroup, type AssistantPlace, type GroupNotifications, type GroupRankChange, type GroupSection } from '../../kernel/assistant-groups.js';
+import { applyMoveSteps, isPersonalGroup, orderedGroups, placeGroup, planDelete, planMove, rankInPlace, reorderGroup, teamMove, type AssistantPlace, type GroupNotifications, type GroupRankChange, type GroupSection } from '../../kernel/assistant-groups.js';
 import { useAssistantNames } from '../../kernel/names-context.js';
 import type { MenuEntry } from '../../ui/Menu.js';
 import { chatMenu, type ChatMenuItem } from '../../kernel/context-menus.js';
-import { AddAssistantsSheet, GroupNameSheet, GroupNotificationsSheet, MoveToGroupSheet } from './GroupSheets.js';
+import { AddAssistantsSheet, DeleteGroupSheet, GroupNameSheet, GroupNotificationsSheet, MoveToGroupSheet } from './GroupSheets.js';
 
 type Workspace = Pick<ReturnType<typeof useWindowWorkspace>, 'groups' | 'readGroup' | 'operateGroup' | 'rename' | 'createGroup' | 'moveAssistant' | 'deleteGroup'>;
 type Open =
@@ -16,6 +17,8 @@ type Open =
   | { kind: 'rename'; groupId: string; title: string }
   | { kind: 'notifications'; groupId: string; title: string }
   | { kind: 'add'; groupId: string; title: string }
+  | { kind: 'delete'; groupId: string; title: string }
+  | { kind: 'renameDefault' }
   | { kind: 'move'; row: BotRow }
   | { kind: 'renameAssistant'; row: BotRow };
 
@@ -24,7 +27,11 @@ type Open =
  * down, Add assistants; and for an assistant Pin, Mute, Move to group and Remove from group. Every change is a group
  * operation or a move the rules in `assistant-groups` plan, shared by every device. `onMoved` follows an assistant that moved.
  */
-export function useGroupActions({ workspace, defaultTitle, onMoved }: { workspace: Workspace; defaultTitle: string; onMoved?(from: AssistantPlace, to: AssistantPlace): void }) {
+export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName, onNewAssistant }: { workspace: Workspace; defaultTitle: string; onMoved?(from: AssistantPlace, to: AssistantPlace): void;
+  /** Starts an assistant in a group: the group's menu offers it. */
+  onNewAssistant?(groupId: string): void;
+  /** The default group's name on this device, and how this device renames it; without it the default group has no menu. */
+  defaultName?: { rename(name: string): void } }) {
   const t = useTranslate();
   const names = useAssistantNames();
   const [open, setOpen] = useState<Open>();
@@ -56,10 +63,11 @@ export function useGroupActions({ workspace, defaultTitle, onMoved }: { workspac
   const reorder = (changes: readonly GroupRankChange[]) => run(async () => { for (const change of changes) await workspace.operateGroup(change.groupId, change.operation); }, 'navigation.groups.failed');
   function groupMenu(section: GroupSection, sections: readonly GroupSection[]): MenuEntry[] {
     const groupId = section.groupId;
-    if (!groupId) return [];
+    if (!groupId) return defaultName ? [{ label: t('navigation.groups.rename'), icon: 'pencil', onSelect: () => setOpen({ kind: 'renameDefault' }) }] : [];
     const current = groupSettings(groupId), ordered = listed(sections);
     const up = reorderGroup(workspace.groups, ordered, groupId, -1), down = reorderGroup(workspace.groups, ordered, groupId, 1);
     return [
+      ...onNewAssistant ? [{ label: t('navigation.groups.newAssistant'), icon: 'plus' as const, onSelect: () => onNewAssistant(groupId) }] : [],
       { label: t('navigation.groups.add'), icon: 'plus', onSelect: () => setOpen({ kind: 'add', groupId, title: section.title }) },
       { label: t('navigation.groups.rename'), icon: 'pencil', onSelect: () => setOpen({ kind: 'rename', groupId, title: section.title }) },
       current.muted ? { label: t('navigation.groups.unmute'), icon: 'bell', onSelect: () => void settings(groupId, { ...current, muted: false }) }
@@ -67,9 +75,9 @@ export function useGroupActions({ workspace, defaultTitle, onMoved }: { workspac
       { label: t('navigation.groups.notifications'), icon: 'bell', onSelect: () => setOpen({ kind: 'notifications', groupId, title: section.title }) },
       { label: t('navigation.groups.moveUp'), icon: 'arrow-up', disabled: !up, onSelect: () => { if (up) void reorder(up); } },
       { label: t('navigation.groups.moveDown'), icon: 'arrow-down', disabled: !down, onSelect: () => { if (down) void reorder(down); } },
-      // Only an empty group is deleted here: its assistants move out first, so deleting never takes an assistant away.
-      { label: t('navigation.groups.delete'), icon: 'trash', destructive: true, disabled: !!workspace.readGroup(groupId)?.window.views.length,
-        onSelect: () => void run(() => workspace.deleteGroup(groupId), 'navigation.groups.failed') },
+      // A group with assistants asks first; they move to the default group, so deleting never takes an assistant away.
+      { label: t('navigation.groups.delete'), icon: 'trash', destructive: true,
+        onSelect: () => { if (workspace.readGroup(groupId)?.window.views.length) setOpen({ kind: 'delete', groupId, title: section.title }); else void run(() => workspace.deleteGroup(groupId), 'navigation.groups.failed'); } },
     ];
   }
 
@@ -82,16 +90,44 @@ export function useGroupActions({ workspace, defaultTitle, onMoved }: { workspac
   /** The group an assistant is in, as people see it: absent for the default group. */
   const groupOf = (row: Pick<BotRow, 'groupId'>) => { const group = workspace.readGroup(row.groupId); return group && !isPersonalGroup(group) ? group : undefined; };
 
-  async function move(row: BotRow, target: string | undefined) {
-    const plan = planMove(workspace.groups, { groupId: row.groupId, viewId: row.viewId }, target, { names, newId: () => crypto.randomUUID() });
+  /** What moves with an assistant on a team: the whole team, named by its top chief. */
+  const teamOf = (row: Pick<BotRow, 'groupId' | 'viewId'>, groups: readonly WindowGroup[] = workspace.groups) => teamMove(groups, { groupId: row.groupId, viewId: row.viewId }, names);
+  /** `also` are groups the catalog does not list yet, such as the one a move creates. */
+  async function move(row: BotRow, target: string | undefined, also: readonly WindowGroup[] = []) {
+    const groups = [...workspace.groups, ...also], team = teamOf(row, groups);
+    const plan = planMove(groups, { groupId: row.groupId, viewId: row.viewId }, target, { names, newId: () => crypto.randomUUID() });
     if ('refused' in plan) { setError(t(`navigation.groups.refused.${plan.refused}`)); return false; }
     if (!plan.steps.length) return true;
-    const title = target ? workspace.readGroup(target)?.window.title ?? defaultTitle : defaultTitle;
+    const title = target ? groups.find(group => group.window.id === target)?.window.title ?? defaultTitle : defaultTitle;
     if (!await run(() => workspace.moveAssistant(plan.steps), 'navigation.groups.moveFailed')) return false;
-    if (mounted.current) setNotice(t('navigation.groups.moved', { name: row.name, group: title }));
+    if (mounted.current) setNotice(team ? t('navigation.groups.movedTeam', { chief: team.chief, count: team.size, group: title }) : t('navigation.groups.moved', { name: row.name, group: title }));
     onMoved?.({ groupId: row.groupId, viewId: row.viewId }, plan.place);
     return true;
   }
+  /** Creates a group and moves the assistant into it, in one step. */
+  async function moveToNew(row: BotRow, title: string) {
+    let created: WindowGroup | undefined;
+    if (!await run(async () => {
+      const id = await workspace.createGroup(title);
+      created = { window: { schemaVersion: 3, id, revision: 0, title, selectedPrimaryViewId: null, selectedViewId: null, views: [] }, bots: { rank: appendedRank(workspace.groups), members: {} } };
+    }, 'navigation.groups.failed')) return false;
+    return move(row, created!.window.id, [created!]);
+  }
+  /** Moves a group's assistants to the default group, a team together, and deletes the group. */
+  async function removeGroup(groupId: string) {
+    const plan = planDelete(workspace.groups, groupId, { names, newId: () => crypto.randomUUID() });
+    if ('refused' in plan) { setError(t(`navigation.groups.refused.${plan.refused}`)); return false; }
+    const before = workspace.groups, after = applyMoveSteps(before, plan.steps), source = before.find(group => group.window.id === groupId);
+    if (!await run(async () => { await workspace.moveAssistant(plan.steps); await workspace.deleteGroup(groupId); }, 'navigation.groups.failed')) return false;
+    // An assistant that was open follows its move to the default group.
+    for (const view of source ? botViews(source) : []) {
+      const home = after.find(group => group.window.id !== groupId && group.window.views.some(item => item.id === view.id && item.binding?.nativeSessionId === view.binding.nativeSessionId));
+      if (home) onMoved?.({ groupId, viewId: view.id }, { groupId: home.window.id, viewId: view.id });
+    }
+    return true;
+  }
+  /** Puts a group at an index among the groups people made (a drag), or does nothing where it already is. */
+  const place = (groupId: string, index: number) => { const changes = placeGroup(workspace.groups, orderedGroups(workspace.groups), groupId, index); return changes?.length ? reorder(changes) : Promise.resolve(!!changes); };
 
   /**
    * An assistant's own entries, as the chat menu rule orders them (kernel/context-menus.ts): Pin to top, Mute, Rename…, Move to
@@ -128,13 +164,19 @@ export function useGroupActions({ workspace, defaultTitle, onMoved }: { workspac
     if (open.kind === 'add') return <AddAssistantsSheet group={open.title} busy={busy} error={error} onClose={close}
       candidates={everyone.filter(row => row.groupId !== open.groupId && !row.role)}
       groupTitle={row => groupOf(row)?.window.title ?? defaultTitle} onAdd={row => void move(row, open.groupId)} />;
+    if (open.kind === 'delete') return <DeleteGroupSheet group={open.title} defaultTitle={defaultTitle} busy={busy} error={error} onClose={close}
+      onDelete={() => void removeGroup(open.groupId).then(done => { if (done && mounted.current) setOpen(undefined); })} />;
+    if (open.kind === 'renameDefault') return <GroupNameSheet title={t('navigation.groups.renameTitle', { group: defaultTitle })} initial={defaultTitle} busy={busy} error={error} onClose={close}
+      onSave={name => { defaultName?.rename(name); setOpen(undefined); }} />;
     if (open.kind === 'renameAssistant') return <GroupNameSheet title={t('card.renameTitle', { name: open.row.name })} field={t('card.name')} placeholder={open.row.name}
       initial={open.row.name} busy={busy} error={error} onClose={close}
       onSave={name => void details(open.row, current => ({ ...current, name })).then(done => { if (done && mounted.current) setOpen(undefined); })} />;
     const row = open.row, here = groupOf(row)?.window.id;
-    return <MoveToGroupSheet name={row.name} {...(here ? { current: here } : {})} busy={busy} error={error} onClose={close}
+    const team = teamOf(row);
+    return <MoveToGroupSheet name={row.name} {...(here ? { current: here } : {})} {...(team ? { note: t('navigation.groups.teamNote', { chief: team.chief, count: team.size }) } : {})} busy={busy} error={error} onClose={close}
+      onCreate={title => void moveToNew(row, title).then(done => { if (done && mounted.current) setOpen(undefined); })}
       choices={[...orderedGroups(workspace.groups).map(group => ({ id: group.window.id, title: group.window.title })), { title: defaultTitle }]}
       onMove={target => void move(row, target).then(done => { if (done && mounted.current) setOpen(undefined); })} />;
   }
-  return { groupMenu, assistantMenu, sheets, newGroup: () => setOpen({ kind: 'new' }), move, busy, error, notice, clear: () => { setError(undefined); setNotice(undefined); } };
+  return { groupMenu, assistantMenu, sheets, newGroup: () => setOpen({ kind: 'new' }), move, place, teamNote: (row: BotRow) => { const team = teamOf(row); return team ? t('navigation.groups.teamMove', { chief: team.chief, count: team.size }) : undefined; }, busy, error, notice, clear: () => { setError(undefined); setNotice(undefined); } };
 }

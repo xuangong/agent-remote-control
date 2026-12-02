@@ -15,12 +15,15 @@ import { useSharedFeed, type SharedFeedsSnapshot } from '../../kernel/shared-fee
 import { projectShared, useSharedRoster } from './shared-roster.js';
 import { useBotActions, type BotInfo } from './BotActions.js';
 import { useGroupActions } from './useGroupActions.js';
+import { orderedGroups } from '../../kernel/assistant-groups.js';
 import { AsleepNotice } from '../../conversation/AsleepNotice.js';
 import { SessionConversationMount, type SessionSurfaceDescriptor } from '../../conversation/SessionConversationSurfaces.js';
 import { SidebarHeader } from '../../kernel/SidebarHeader.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { Button } from '../../ui/Button.js';
 import { Icon } from '../../ui/Icon.js';
+import { Menu } from '../../ui/Menu.js';
+import { useRosterDevice } from '../../kernel/roster-device.js';
 import { botViews, type BotPicture } from '@orchardworks/agent-remote-protocol';
 import { errorWords } from '@orchardworks/agent-client';
 import { OpeningReplyContext, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
@@ -61,7 +64,8 @@ export interface BotWorkspaceProps {
   /** A Host's display name for a Host ID. */
   hostName?(hostId: string): string;
   /** Opens New bot, which starts a session in a group of its own. */
-  onNewBot?(): void;
+  /** Starts an assistant, in `groupId` when a group's menu asked for it. */
+  onNewBot?(groupId?: string): void;
   /** Where a bot runs, for its details. */
   botInfo?(place: { groupId: string; viewId: string }): BotInfo | undefined;
   /** Shows a bot's tile in Window mode, keeping this place for the way back. */
@@ -119,7 +123,12 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   const creation = workspace.sectionCreationState, saving = creation.state === 'saving';
   const actions = useBotActions({ scope, workspace, onSelect: navigation.select, onError: setError });
   // An assistant that moves to another group while open here stays open at its new place.
-  const groupActions = useGroupActions({ workspace, defaultTitle: t('navigation.groups.default'), onMoved: (from, to) => {
+  const rosterDevice = useRosterDevice(scope);
+  const defaultTitle = rosterDevice.device.defaultTitle ?? t('navigation.groups.default');
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { if (!phone) setEditing(false); }, [phone]);
+  const groupActions = useGroupActions({ workspace, defaultTitle, onNewAssistant: onNewBot ? groupId => onNewBot(groupId) : undefined,
+    defaultName: { rename: name => rosterDevice.setDefaultTitle(name === t('navigation.groups.default') ? '' : name) }, onMoved: (from, to) => {
     const shown = navigation.place;
     if (shown?.kind === 'bot' && shown.groupId === from.groupId && shown.viewId === from.viewId) navigation.select({ kind: 'bot', ...to });
   } });
@@ -196,16 +205,22 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
     }}>
     <h1 className="lab-bot-title agent-visually-hidden">{t('navigation.chats')}</h1>
     <aside ref={rosterElement} id={rosterId} className="lab-bot-roster orchard-panel" hidden={phone && showConversation && stack.motion !== 'push' && !stack.peek}>
-      <SidebarHeader brand actions={onNewBot || phone && onSearch ? <>
+      <SidebarHeader brand actions={<>
         {phone && onSearch ? <IconButton icon="search" label={t('navigation.search')} onClick={onSearch} /> : null}
-        {onNewBot ? <IconButton icon="plus" label={t('assistants.new')} onClick={onNewBot} /> : null}</> : undefined} />
+        {phone ? <Button variant="plain" size="small" className="lab-roster-edit" aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? t('navigation.groups.editDone') : t('navigation.groups.edit')}</Button> : null}
+        <Menu label={t('navigation.sidebar.add')} icon="plus" items={[
+          ...onNewBot ? [{ label: t('assistants.new'), icon: 'chat' as const, onSelect: () => onNewBot() }] : [],
+          { label: t('navigation.groups.new'), icon: 'folder' as const, onSelect: groupActions.newGroup }]} /></>} />
       {unavailable ? availabilityNotice : null}
       {saving ? <p className="lab-bot-notice" role="status">{t('navigation.botWorkspace.saving')}</p> : null}
       {error || creation.error ? <p className="lab-bot-notice" role="alert">{error ?? creation.error}</p> : null}
       {creation.state === 'unknown' ? <p className="lab-bot-notice" role="status">{t('navigation.botWorkspace.groupUnconfirmed')} <button type="button" onClick={() => void retryGroup()}>{t('common.retry')}</button></p> : null}
       {actions.notice}
       {groupActions.error ? <p className="lab-bot-notice" role="alert">{groupActions.error}</p> : groupActions.notice ? <p className="lab-bot-notice" role="status">{groupActions.notice}</p> : null}
-      <div className="lab-bot-roster-scroll" onClickCapture={event => { keyboardOpen.current = event.detail === 0; }}>{rooms ? <BotRooms scope={scope} rooms={rooms} /> : null}<SharedBotRoster model={roster} groups={workspace.groups} knowledge={workspace.groupsKnowledge} project={projectRoster} place={place} {...(onNewBot ? { onNew: onNewBot } : {})} onSelect={open} hostName={hostName} compact={phone} menu={chatMenu}
+      <div className="lab-bot-roster-scroll" onClickCapture={event => { keyboardOpen.current = event.detail === 0; }}>{rooms ? <BotRooms scope={scope} rooms={rooms} /> : null}<SharedBotRoster model={roster} groups={workspace.groups} knowledge={workspace.groupsKnowledge} project={projectRoster} place={place} {...(onNewBot ? { onNew: () => onNewBot() } : {})} onSelect={open}
+        manage={{ menu: groupActions.groupMenu, collapsed: new Set(rosterDevice.device.collapsed), onToggle: rosterDevice.toggle, defaultTitle, editing: phone && editing,
+          onMoveBot: (row, target) => void groupActions.move(row, target), onPlaceGroup: (id, index) => void groupActions.place(id, index), teamNote: groupActions.teamNote,
+          indexOf: id => orderedGroups(workspace.groups).findIndex(group => group.window.id === id) }} hostName={hostName} compact={phone} menu={chatMenu}
         directoryControls={<div className="lab-bot-directory-controls">
           {directory.sources.map(source => <div key={source.id}><small>{hostName(source.hostId)} · {source.providerId}</small>
             {!source.online ? <p>{t('navigation.botWorkspace.hostOffline')}</p> : null}{source.loading ? <p role="status">{t('navigation.botWorkspace.loadingSessions')}</p> : null}
@@ -251,7 +266,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
         <IconButton icon="close" label={t('details.close')} onClick={() => setDetailsOpen(false)} /></header>
     </aside>
     {actions.sheets}
-    {groupActions.sheets([])}
+    {groupActions.sheets(roster.sections.flatMap(section => section.rows))}
     {contextMenu.menu}
   </main>;
 }

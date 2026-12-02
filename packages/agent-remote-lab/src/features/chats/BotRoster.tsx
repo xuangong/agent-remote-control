@@ -1,12 +1,16 @@
 import { readableTitle } from '../../kernel/readable-title.js';
-import { useContext, type ReactNode } from 'react';
+import { useContext, useId, useRef, type HTMLAttributes, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { WindowGroup, WindowSessionBinding } from '@orchardworks/agent-remote-protocol';
 import { BotPicture } from '../../kernel/BotPicture.js';
 import type { BotRosterModel, BotRow } from '../../kernel/bot-roster.js';
-import { groupSections, showsGroupHeadings } from '../../kernel/assistant-groups.js';
+import { groupSections, showsGroupHeadings, type GroupSection } from '../../kernel/assistant-groups.js';
 import type { BotPlace } from '../../kernel/workbench-mode.js';
 import { sessionKey } from '../../kernel/session-tree.js';
 import { Icon } from '../../ui/Icon.js';
+import { IconButton } from '../../ui/IconButton.js';
+import { Menu, type MenuEntry } from '../../ui/Menu.js';
+import { useRosterDrag, type DragSubject } from './roster-drag.js';
 import { ListRow } from '../../ui/ListRow.js';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
 import { LocaleContext, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
@@ -20,10 +24,11 @@ export function botPlaceKey(place: BotPlace): string {
 }
 
 /** One assistant as a row: avatar, name with its tags, one sentence. The directory adds its marks and action beside it. */
-export function BotMember({ row, current, compact, hostName, onSelect, marks, extra, menu }: { row: BotRow; current: boolean; compact: boolean; hostName(hostId: string): string; onSelect(place: BotPlace): void;
+export function BotMember({ row, current, compact, hostName, onSelect, marks, extra, menu, memberProps }: { row: BotRow; current: boolean; compact: boolean; hostName(hostId: string): string; onSelect(place: BotPlace): void;
   /** Words beside the name, such as Hidden in Chats. */ marks?: ReactNode; /** A control after the row, such as Show in Chats. */ extra?: ReactNode;
   /** Opens the row's context menu: at the pointer for a right-click, beside the row for Shift-F10 or the context menu key. */
-  menu?(anchor: HTMLElement, point?: { x: number; y: number }): void }) {
+  menu?(anchor: HTMLElement, point?: { x: number; y: number }): void;
+  /** Attributes of the row's wrapper: a drag's pointer handler and its state. */ memberProps?: HTMLAttributes<HTMLDivElement> & { 'data-dragging'?: true }}) {
   const t = useTranslate();
   const directory = useTaskDirectory();
   const name = row.name, destination: BotPlace = { kind: 'bot', groupId: row.groupId, viewId: row.viewId };
@@ -56,7 +61,7 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
   const hasMarks = marks !== undefined && marks !== null && marks !== false;
   // The name is the row's only first-line text beside the time: roles, labels and marks are second-level cues that give way before the
   // sentence does, never before the name.
-  return <div className="lab-bot-member">
+  return <div className="lab-bot-member" {...memberProps}>
     <ListRow className="lab-bot-row" aria-label={name} aria-description={description || undefined} aria-labelledby={undefined} aria-describedby={undefined} {...menuEvents}
       tooltip={`${hostName(row.binding.hostId)} · ${row.binding.providerId}`} data-state={row.assistant.state}
       data-bot-place={botPlaceKey(destination)} data-asleep={row.details.asleep || undefined} data-unread={row.unread || undefined} data-needs-you={needsYou || undefined} data-muted={row.muted || undefined}
@@ -89,11 +94,30 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
   </div>;
 }
 
+/** What a sidebar that manages groups adds: each group's menu, its collapsed state on this device, Edit mode and dragging. */
+export interface RosterManagement {
+  /** The group's menu (rename, delete, add, notifications, order); the default group has its own short one. */
+  menu(section: GroupSection, sections: readonly GroupSection[]): MenuEntry[];
+  collapsed: ReadonlySet<string>; onToggle(key: string): void;
+  /** The default group's name on this device. */
+  defaultTitle: string;
+  /** A phone's Edit mode: drag handles show, and a tap opens nothing. */
+  editing: boolean;
+  onMoveBot(row: BotRow, target: string | undefined): void;
+  /** Puts a group at an index among the groups people made. */
+  onPlaceGroup(groupId: string, index: number): void;
+  /** Where a group is among the groups people made now, for a drag that drops it where it is. */
+  indexOf(groupId: string): number;
+  /** "moves Atlas's team (3)" for an assistant on a team. */
+  teamNote(row: BotRow): string | undefined;
+}
+
 /**
  * Chats: the assistants Bot mode shows, by group in the groups' order with the default group last, each group by activity
- * (pinned first, then by latest reply); no headings while the default group is all there is. Then Other sessions.
+ * (pinned first, then by latest reply); no headings while the default group is all there is. Then Other sessions. With `manage`
+ * each heading folds its group and has its menu, and groups and assistants can be dragged.
  */
-export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSelect, onNew, directoryControls, hostName = id => id, compact = false, menu }: {
+export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSelect, onNew, directoryControls, hostName = id => id, compact = false, menu, manage }: {
   model: BotRosterModel; groups: readonly WindowGroup[];
   /** What is known of the list: only a confirmed empty roster says so; one nothing has answered yet keeps a quiet shell and no words. */
   knowledge?: Knowledge; place?: BotPlace; onSelect(place: BotPlace): void; directoryControls: ReactNode;
@@ -105,24 +129,60 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
   compact?: boolean;
   /** A Host's display name for a Host ID; rows show names, never raw IDs. */
   hostName?(hostId: string): string;
+  manage?: RosterManagement;
 }) {
   const t = useTranslate();
-  const sections = groupSections(model, groups, { order: 'activity', defaultTitle: t('navigation.groups.default') });
-  const headings = showsGroupHeadings(sections);
+  const sections = groupSections(model, groups, { order: 'activity', defaultTitle: manage?.defaultTitle ?? t('navigation.groups.default'), keepEmpty: !!manage });
+  const headings = showsGroupHeadings(sections, { managing: !!manage });
   const presentation = listPresentation(sections.length, knowledge);
-  const member = (row: BotRow) => <BotMember key={`${row.groupId}/${row.viewId}`} row={row} compact={compact} hostName={hostName} onSelect={onSelect}
-    current={place?.kind === 'bot' && place.groupId === row.groupId && place.viewId === row.viewId} {...(menu ? { menu: (anchor, point) => menu(row, anchor, point) } : {})} />;
-  return <nav aria-label={t('navigation.chats')} className="lab-bot-roster-list">
+  const list = useRef<HTMLElement>(null), body = useId();
+  const editing = !!manage?.editing;
+  const drag = useRosterDrag({ list, scroller: list, enabled: !!manage, currentIndex: id => manage?.indexOf(id) ?? 0,
+    onBot: (subject, target) => { const row = sections.flatMap(section => section.rows).find(item => botPlaceKey({ kind: 'bot', groupId: item.groupId, viewId: item.viewId }) === subject.key); if (row) manage?.onMoveBot(row, target); },
+    onGroup: (groupId, index) => manage?.onPlaceGroup(groupId, index) });
+  const dragging = drag.state?.subject;
+  const open = editing ? () => undefined : onSelect;
+  const member = (row: BotRow) => { const key = botPlaceKey({ kind: 'bot', groupId: row.groupId, viewId: row.viewId });
+    const subject: DragSubject = { kind: 'bot', key, name: row.name, groupId: row.groupId, ...(manage?.teamNote(row) ? { note: manage.teamNote(row)! } : {}) };
+    return <BotMember key={`${row.groupId}/${row.viewId}`} row={row} compact={compact} hostName={hostName} onSelect={open}
+      current={place?.kind === 'bot' && place.groupId === row.groupId && place.viewId === row.viewId} {...(menu ? { menu: (anchor, point) => menu(row, anchor, point) } : {})}
+      {...(manage ? { memberProps: { onPointerDown: event => drag.begin(subject, event, false), ...(dragging?.kind === 'bot' && dragging.key === key ? { 'data-dragging': true as const } : {}), ...(editing ? { 'data-editing': '' } : {}) } } : {})}
+      {...(editing ? { extra: <IconButton className="lab-drag-handle" icon="grip" label={t('navigation.groups.handleBot', { name: row.name })} data-drag-handle=""
+        onPointerDown={event => { event.stopPropagation(); drag.begin(subject, event, true); }} onContextMenu={event => event.preventDefault()} /> } : {})} />; };
+  const dropAttribute = (section: GroupSection, index: number): 'into' | 'before' | 'after' | undefined => {
+    const drop = drag.state?.drop;
+    if (!drop) return undefined;
+    if (drop.kind === 'into') return drop.groupId === section.groupId ? 'into' : undefined;
+    if (drop.before) return drop.before === section.groupId ? 'before' : undefined;
+    // Past the last group people made: the line sits under it, above the default group.
+    return section.groupId && !sections.slice(index + 1).some(next => next.groupId && next.groupId !== dragging?.groupId) && section.groupId !== dragging?.groupId ? 'after' : undefined;
+  };
+  const rowsOf = (section: GroupSection) => section.rows.map(member);
+  return <nav ref={list} aria-label={t('navigation.chats')} className="lab-bot-roster-list" data-managing={manage ? '' : undefined} data-dragging={dragging ? dragging.kind : undefined}>
     {presentation === 'empty' ? <EmptyState className="lab-bot-empty" icon={<Icon name="chat" size={28} />} title={t('navigation.chatsEmpty')}
       action={onNew ? <Button variant="primary" onClick={onNew}>{t('assistants.startFirst')}</Button> : undefined} />
       : presentation === 'quiet' ? <div className="lab-bot-quiet" data-compact={compact || undefined} aria-hidden="true">{[0, 1, 2].map(index => <div key={index} className="lab-bot-quiet-row"><span className="lab-bot-quiet-picture" /><span className="lab-bot-quiet-lines" /></div>)}</div>
-      : headings ? sections.map(section => { const key = section.groupId ?? 'default';
-        return <section key={key} className="lab-bot-chats lab-chat-group" aria-labelledby={`chat-group-${key}`} data-chat-group={key} data-muted={section.muted || undefined}>
-          <h2 id={`chat-group-${key}`} className="lab-chat-group-title"><span>{section.title}</span>
-            {section.muted ? <span className="lab-bot-muted" role="img" aria-label={t('navigation.groups.muted')}><Icon name="bell-off" size={13} /></span> : null}</h2>
-          {section.rows.map(member)}
+      : headings ? sections.map((section, index) => { const key = section.groupId ?? 'default';
+        const folded = !!manage?.collapsed.has(key), items = manage ? manage.menu(section, sections) : [];
+        const subject: DragSubject | undefined = section.groupId ? { kind: 'group', groupId: section.groupId, title: section.title } : undefined;
+        return <section key={key} className="lab-bot-chats lab-chat-group" aria-labelledby={`chat-group-${key}`} data-chat-group={key} data-group-id={section.groupId} data-muted={section.muted || undefined}
+          data-collapsed={folded || undefined} data-drop={dropAttribute(section, index)} data-dragging={dragging?.kind === 'group' && dragging.groupId === section.groupId ? '' : undefined}>
+          <div className="lab-chat-group-head">
+            <h2 id={`chat-group-${key}`} className="lab-chat-group-title">
+              {manage ? <Button variant="plain" className="lab-chat-group-toggle" aria-expanded={!folded} aria-controls={`${body}-${key}`} onClick={() => manage.onToggle(key)}
+                {...(subject ? { onPointerDown: event => drag.begin(subject, event, false) } : {})}><Icon name={folded ? 'chevron-right' : 'chevron-down'} size={14} /><span>{section.title}</span></Button> : <span>{section.title}</span>}
+              {section.muted ? <span className="lab-bot-muted" role="img" aria-label={t('navigation.groups.muted')}><Icon name="bell-off" size={13} /></span> : null}</h2>
+            {folded ? <span className="lab-chat-group-count" role="img" aria-label={t('navigation.groups.count', { count: section.rows.length })}>{section.rows.length}</span> : null}
+            {editing && subject ? <IconButton className="lab-drag-handle" icon="grip" label={t('navigation.groups.handleGroup', { group: section.title })} data-drag-handle=""
+              onPointerDown={event => { event.stopPropagation(); drag.begin(subject, event, true); }} onContextMenu={event => event.preventDefault()} /> : null}
+            {items.length ? <Menu label={t('assistants.groupActions', { group: section.title })} items={items} /> : null}
+          </div>
+          <div id={`${body}-${key}`} className="lab-chat-group-body" hidden={folded}>
+            {rowsOf(section)}
+            {manage && !section.rows.length ? <p className="lab-chat-group-empty">{compact ? t('navigation.groups.emptyPhone') : t('navigation.groups.emptyHere')}</p> : null}
+          </div>
         </section>; })
-      : <div className="lab-bot-chats">{sections[0]!.rows.map(member)}</div>}
+      : <div className="lab-bot-chats">{rowsOf(sections[0]!)}</div>}
     <details className="lab-bot-section lab-bot-other">
       <summary><h2>{t('assistants.other')}</h2></summary>
       {model.other.map(session => { const destination: BotPlace = { kind: 'session', session }; const host = hostName(session.hostId ?? 'local');
@@ -132,5 +192,12 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, onSel
           data-bot-place={botPlaceKey(destination)} selected={place?.kind === 'session' && sessionKey(place.session) === sessionKey(session)} onClick={() => onSelect(destination)} />; })}
       {directoryControls}
     </details>
+    {drag.state ? createPortal(<>
+      <div className="lab-roster-ghost" role="presentation" style={{ left: drag.state.x, top: drag.state.y }} data-kind={drag.state.subject.kind}>
+        <strong>{drag.state.subject.kind === 'bot' ? drag.state.subject.name : drag.state.subject.title}</strong>
+        {drag.state.subject.kind === 'bot' && drag.state.subject.note ? <small>{drag.state.subject.note}</small> : null}
+      </div>
+      <p className="agent-visually-hidden" role="status">{drag.state.subject.kind === 'bot' ? t('navigation.groups.dragging', { name: drag.state.subject.name }) : t('navigation.groups.draggingGroup', { group: drag.state.subject.title })}</p>
+    </>, document.body) : null}
   </nav>;
 }

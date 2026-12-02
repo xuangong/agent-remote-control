@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SegmentedControl, Sheet, Toggle } from '@orchardworks/agent-client-web/primitives';
+import { SegmentedControl, Sheet, TextInput, Toggle } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { GroupNotifications } from '../../kernel/assistant-groups.js';
 import type { BotRow } from '../../kernel/bot-roster.js';
@@ -29,20 +29,48 @@ export function GroupNameSheet({ title, initial = '', field, placeholder, busy, 
 
 /** A destination of Move to group: a group people made, or the default group (`id` absent). */
 export interface GroupChoice { readonly id?: string; readonly title: string }
-/** Where an assistant goes: every group, the one it is in marked. Choosing another moves it at once. */
-export function MoveToGroupSheet({ name, current, choices, busy, error, onMove, onClose }: {
-  name: string; current?: string; choices: readonly GroupChoice[]; busy: boolean; error?: string; onMove(target: string | undefined): void; onClose(): void;
+/**
+ * Where an assistant goes: every group, the one it is in marked, and New group… last, which names a group and moves it there in one
+ * step. Choosing another group moves at once. `note` says what else moves with it ("Moves Atlas's team (3).").
+ */
+export function MoveToGroupSheet({ name, current, choices, note, busy, error, onMove, onCreate, onClose }: {
+  name: string; current?: string; choices: readonly GroupChoice[]; note?: string; busy: boolean; error?: string;
+  onMove(target: string | undefined): void; onCreate(title: string): void; onClose(): void;
 }) {
   const t = useTranslate();
+  const [naming, setNaming] = useState(false), [title, setTitle] = useState('');
+  const trimmed = title.trim();
   return <Sheet open title={t('navigation.groups.moveTitle', { name })} detent="content" onClose={() => { if (!busy) onClose(); }}>
+    {note ? <p className="lab-sheet-note" data-team-note="">{note}</p> : null}
     <ul className="lab-group-choices" aria-label={t('navigation.groups.moveTitle', { name })}>
       {choices.map(choice => { const here = choice.id === current;
         return <li key={choice.id ?? 'default'}><button type="button" className="lab-group-choice" aria-current={here || undefined} disabled={busy || here} onClick={() => onMove(choice.id)}>
           <span>{choice.title}</span>{here ? <span className="lab-group-choice-mark"><Icon name="check" size={16} />{t('navigation.groups.current')}</span> : null}
         </button></li>; })}
+      <li>{naming
+        ? <form className="lab-group-choice-new" onSubmit={event => { event.preventDefault(); if (trimmed && !busy) onCreate(trimmed); }}>
+          <TextInput aria-label={t('navigation.groups.name')} autoFocus maxLength={256} placeholder={t('navigation.groups.namePlaceholder')} value={title} disabled={busy} onChange={event => setTitle(event.target.value)} />
+          <Button type="submit" variant="primary" disabled={busy || !trimmed} aria-busy={busy || undefined}>{t('common.save')}</Button>
+        </form>
+        : <Button variant="plain" className="lab-group-choice" disabled={busy} onClick={() => setNaming(true)}><span><Icon name="plus" size={16} /> {t('navigation.groups.newInMove')}</span></Button>}</li>
     </ul>
     {error ? <p className="lab-sheet-message" role="alert">{error}</p> : null}
     <div className="lab-sheet-actions"><Button disabled={busy} onClick={onClose}>{t('common.cancel')}</Button></div>
+  </Sheet>;
+}
+
+/** Asks before a group with assistants goes: they move to the default group, and nothing else is lost. */
+export function DeleteGroupSheet({ group, defaultTitle, busy, error, onDelete, onClose }: {
+  group: string; defaultTitle: string; busy: boolean; error?: string; onDelete(): void; onClose(): void;
+}) {
+  const t = useTranslate();
+  return <Sheet open title={t('navigation.groups.deleteTitle', { group })} detent="content" onClose={() => { if (!busy) onClose(); }}>
+    <p className="lab-sheet-note">{t('navigation.groups.deleteNote', { default: defaultTitle })}</p>
+    {error ? <p className="lab-sheet-message" role="alert">{error}</p> : null}
+    <div className="lab-sheet-actions">
+      <Button disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+      <Button variant="destructive" disabled={busy} aria-busy={busy || undefined} onClick={onDelete}>{t('navigation.groups.deleteConfirm')}</Button>
+    </div>
   </Sheet>;
 }
 

@@ -84,7 +84,7 @@ export function useSharedFeeds(scope: Pick<AppInputs & WorkbenchShellSlice & Act
    * Opens New bot where a new bot most likely belongs: the Host and provider of the selected bot, else the selected Host,
    * else the first online Host with a provider.
    */
-  function openNewBot() {
+  function openNewBot(groupId?: string) {
     const usable = (host: RemoteHost) => host.online !== false && (host.id === 'local' ? providers.length > 0 : hostProviders(host).length > 0);
     const like = !windowMode ? selectedBot.view?.binding : undefined;
     const likeHost = like && selectableHosts.find(host => host.id === (like.hostId ?? 'local') && usable(host as RemoteHost));
@@ -94,7 +94,7 @@ export function useSharedFeeds(scope: Pick<AppInputs & WorkbenchShellSlice & Act
       const first = selectableHosts.find(host => usable(host as RemoteHost));
       if (first) selectHost(first as RemoteHost);
     }
-    setNewBot({ open: true });
+    setNewBot({ open: true, ...(groupId ? { groupId } : {}) });
   }
 
   return { askTriggerRef, windowView, sharedFeeds, sharedDrafts, updateTeamRoster, updateTaskRoster, selectableHosts, openNewBot };

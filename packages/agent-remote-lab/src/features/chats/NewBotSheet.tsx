@@ -7,13 +7,15 @@ import { useTranslate } from '@orchardworks/agent-client-web/react';
 export interface NewBotChoice { id: string; name: string; disabled?: boolean }
 
 /**
- * Bot mode's New assistant: where the session runs (Host, provider, workspace), nothing more; model and permissions are set in
- * its composer like any conversation's. Starting it creates the session and a group named after it, which then follows
+ * Bot mode's New assistant: where the session runs (Host, provider, workspace) and the group it goes into, nothing more; model and permissions are set in
+ * its composer like any conversation's. Starting it creates the session and puts it in the chosen group; in the default group (Ungrouped) it gets a group of its own named after it, which then follows
  * the session's title until renamed. A dialog: centred on a desktop, a sheet on a phone.
  */
-export function NewBotSheet({ open, onClose, hosts, hostId, onHostChange, providers, providerId, nativeProviderId, onProviderChange, directory, options, onOptionsChange,
+export function NewBotSheet({ open, onClose, groups, groupId, onGroupChange, hosts, hostId, onHostChange, providers, providerId, nativeProviderId, onProviderChange, directory, options, onOptionsChange,
   canBrowse, unavailableReason, starting, failure, onStart }: {
   open: boolean; onClose(): void;
+  /** The groups people made, in their order, and the one the assistant goes into (absent: the default group, Ungrouped). */
+  groups: readonly NewBotChoice[]; groupId?: string; onGroupChange(groupId: string | undefined): void;
   hosts: readonly NewBotChoice[]; hostId: string; onHostChange(hostId: string): void;
   /** `providerId` is the chosen entry of `providers`; `nativeProviderId` the Host's provider ID behind it, for its workspaces. */
   providers: readonly NewBotChoice[]; providerId: string; nativeProviderId: string; onProviderChange(id: string): void;
@@ -39,6 +41,9 @@ export function NewBotSheet({ open, onClose, hosts, hostId, onHostChange, provid
       {directory && nativeProviderId ? <WorkspaceSelect directory={directory} providerId={nativeProviderId} disabled={starting} canBrowse={canBrowse}
         value={{ workspaceId: options.cwd ? undefined : options.workspaceId, path: options.cwd }}
         onChange={selection => onOptionsChange({ ...options, workspaceId: selection.workspaceId, cwd: selection.workspaceId ? undefined : selection.path })} /> : null}
+      <Field label={t('navigation.newBot.group')}><Select value={groupId ?? ''} disabled={starting} onChange={event => onGroupChange(event.target.value || undefined)}>
+        {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+        <option value="">{t('navigation.groups.default')}</option></Select></Field>
       <p className="lab-sheet-note">{unavailableReason ?? t('navigation.newBot.note')}</p>
       {failure ? <Notice tone="danger">{failure}</Notice> : null}
     </form>

@@ -79,7 +79,7 @@ export function useWorkbenchRecords(scope: Pick<AppInputs & RequestedSessionSlic
   const [creationLocked, setCreationLocked] = useState(false);
 
   /** Bot mode's New bot sheet, and the failure of its last start. */
-  const [newBot, setNewBot] = useState<{ open: boolean; failure?: string }>({ open: false });
+  const [newBot, setNewBot] = useState<{ open: boolean; failure?: string; /** The group the new assistant goes into; absent for the default group. */ groupId?: string }>({ open: false });
 
   /** A bot of the shown Window waiting for confirmation before it is removed from the group. */
   const [removingBot, setRemovingBot] = useState<{ windowId: string; viewId: string }>();

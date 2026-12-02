@@ -26,13 +26,14 @@ type Workspace = Parameters<typeof useGroupActions>[0]['workspace'] & Pick<Retur
 export function AssistantDirectory({ model, project, workspace, focusGroup, hostName = id => id, onOpen, onNew }: {
   model: BotRosterModel; project?(shared: SharedFeedsSnapshot): BotRosterModel; workspace: Workspace;
   /** The group the address names; the directory scrolls to it. */
-  focusGroup?: string; hostName?(hostId: string): string; onOpen(place: BotPlace): void; onNew?(): void;
+  focusGroup?: string; hostName?(hostId: string): string; onOpen(place: BotPlace): void;
+  /** Starts an assistant, in `groupId` when a group's menu, or the focused group, asked for it. */ onNew?(groupId?: string): void;
 }) {
   const t = useTranslate();
   const defaultTitle = t('navigation.groups.default');
   const roster = useSharedRoster(model, project);
   const sections = groupSections(roster, workspace.groups, { order: 'roster', defaultTitle });
-  const actions = useGroupActions({ workspace, defaultTitle });
+  const actions = useGroupActions({ workspace, defaultTitle, ...(onNew ? { onNewAssistant: (groupId: string) => onNew(groupId) } : {}) });
   // A right-click (or Shift-F10) on an assistant offers what its ⋯ menu does.
   const contextMenu = useContextMenu();
   const [error, setError] = useState<string>();
@@ -74,7 +75,7 @@ export function AssistantDirectory({ model, project, workspace, focusGroup, host
       <h1>{t('navigation.directoryTitle')}</h1>
       <span className="lab-directory-head-actions">
         <Pill onClick={actions.newGroup}>{t('navigation.groups.new')}</Pill>
-        {onNew ? <Pill variant="primary" onClick={onNew}>{t('assistants.new')}</Pill> : null}
+        {onNew ? <Pill variant="primary" onClick={() => onNew(focusGroup && sections.some(section => section.groupId === focusGroup) ? focusGroup : undefined)}>{t('assistants.new')}</Pill> : null}
       </span>
     </header>
     {notice ? <p className="lab-bot-notice" role="alert">{notice}</p> : actions.notice ? <p className="lab-bot-notice" role="status">{actions.notice}</p> : null}

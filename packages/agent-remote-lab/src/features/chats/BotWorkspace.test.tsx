@@ -12,6 +12,11 @@ beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', ''); } });
   Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open'); } });
 });
+/** The + menu of the sidebar header: Add, then New assistant. */
+async function newAssistant(app: { button(name: string): HTMLElement }) {
+  await act(async () => app.button('Add').click());
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.includes('New assistant'))!.click());
+}
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); });
 afterAll(() => {
   for (const name of dialogMethods) {
@@ -39,7 +44,7 @@ it.each(['deleted', 'hidden', 'ineligible'] as const)('shows the compact roster 
     await until(() => expect(editor.isConnected).toBe(false));
     expect(app.container.querySelector<HTMLElement>('.lab-bot-roster')!.hidden).toBe(false);
     expect(app.container.querySelector('.lab-bot-roster [role="alert"]')?.textContent).toContain('unavailable');
-    expect(app.button('New assistant')).toBeDefined(); expect(app.button('Retry')).toBeDefined();
+    expect(app.button('Add')).toBeDefined(); expect(app.button('Retry')).toBeDefined();
     expect(location.href).toBe(beforeUrl); expect(app.sendMessages).toEqual([]);
   } finally { await app.close(); }
 });
@@ -108,7 +113,7 @@ it('starts a new bot in its own group, named after its session, and opens its co
   const app = await mountBotApp(scope);
   try {
     expect(app.container.querySelector('input[aria-label="Section title"]')).toBeNull();
-    await act(async () => app.button('New assistant').click());
+    await newAssistant(app);
     const sheet = () => app.container.querySelector<HTMLDialogElement>('dialog:is(.orchard-sheet, .orchard-dialog)[open]');
     expect(sheet()?.querySelector('h2')?.textContent).toBe('New assistant');
     const provider = [...sheet()!.querySelectorAll('label')].find(label => label.textContent === 'Provider')!;
@@ -163,7 +168,7 @@ it('keeps an unconfirmed new group and recovers that same creation on Retry', as
     expect(window.id).toBe(original.window.id); expect(operation).toEqual(identity); app.hostedGroups.set(original.window.id, original); return original;
   });
   try {
-    await act(async () => app.button('New assistant').click());
+    await newAssistant(app);
     await act(async () => visibleButton(app.container.querySelector('dialog:is(.orchard-sheet, .orchard-dialog)[open]')!, 'Start').click());
     await until(() => expect(app.container.textContent).toContain('The new group is not confirmed.'));
     expect(original.window.views[0]?.binding?.nativeSessionId).toBe('N2');
@@ -181,9 +186,9 @@ it('shows the shared sidebar header with the wordmark and a top bar above the co
   try {
     await until(() => expect(app.container.querySelector('.lab-bot-conversation [role="textbox"]')).not.toBeNull());
     const roster = app.container.querySelector<HTMLElement>('.lab-bot-roster')!;
-    // The rail carries the modes and Search: the sidebar's header holds the wordmark and the + action only.
+    // The rail carries the modes and Search: the sidebar's header holds the wordmark and the + menu only.
     expect(roster.querySelector('.lab-sidebar-header nav, .lab-sidebar-header [aria-label="Search"]')).toBeNull();
-    expect(roster.querySelector('.lab-sidebar-header-actions button[aria-label="New assistant"]')).not.toBeNull();
+    expect(roster.querySelector('.lab-sidebar-header-actions button[aria-label="Add"]')).not.toBeNull();
     expect(roster.querySelector('.lab-sidebar-header .orchard-wordmark')?.textContent).toBe('orchard');
     expect(app.container.querySelector('.lab-rail [aria-current="page"]')?.getAttribute('aria-label')).toBe('Chats');
     expect(app.container.querySelector('.lab-bot-conversation header.lab-assistant-top-bar h2 button.lab-assistant-title')?.getAttribute('aria-label')).toBe('A1');

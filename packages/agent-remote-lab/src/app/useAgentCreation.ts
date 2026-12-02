@@ -26,9 +26,9 @@ import type { SessionBindingSlice } from './useSessionBinding.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 
 // Creating a session from the New session form, or a bot from Bot mode.
-export function useAgentCreation(scope: Pick<AppInputs & HostAndStackSlice & ViewSessionStateSlice & SideSelectionSlice & SessionSuccessionBindingSlice & PanelsAndShortcutsSlice & ActiveSessionSlice & WorkbenchRecordsSlice & RequestedSessionSlice & ConversationConnectionsSlice & WorkbenchShellSlice & ViewTargetsSlice & WindowViewActionsSlice & RemoteHostStateSlice & ProviderCreationSlice & ProviderStateSlice & SharedFeedsSlice & StackSelectionSlice & SessionBindingSlice, 'attach' | 'closeContext' | 'createPlanning' | 'creationReservation' | 'creationUnavailableReason' | 'directory' | 'directoryDestination' | 'dispatchPanels' | 'navigation' | 'providerConnectionName' | 'providerId' | 'rememberSession' | 'retryHosts' | 'selectedHost' | 'sessionOptions' | 'setCreationLocked' | 'setDirectoryRevision' | 'setFailure' | 'setNewBot' | 'setProviderName' | 'setSessionNotice' | 'setTransitioning' | 'showView' | 'trackedViews' | 'transitionRef' | 'transport' | 'windowWorkspace' | 'rememberTrackedView' | 'bindDirectorySession'>) {
+export function useAgentCreation(scope: Pick<AppInputs & HostAndStackSlice & ViewSessionStateSlice & SideSelectionSlice & SessionSuccessionBindingSlice & PanelsAndShortcutsSlice & ActiveSessionSlice & WorkbenchRecordsSlice & RequestedSessionSlice & ConversationConnectionsSlice & WorkbenchShellSlice & ViewTargetsSlice & WindowViewActionsSlice & RemoteHostStateSlice & ProviderCreationSlice & ProviderStateSlice & SharedFeedsSlice & StackSelectionSlice & SessionBindingSlice, 'attach' | 'closeContext' | 'createPlanning' | 'creationReservation' | 'creationUnavailableReason' | 'directory' | 'directoryDestination' | 'dispatchPanels' | 'navigation' | 'newBot' | 'providerConnectionName' | 'providerId' | 'rememberSession' | 'retryHosts' | 'selectedHost' | 'sessionOptions' | 'setCreationLocked' | 'setDirectoryRevision' | 'setFailure' | 'setNewBot' | 'setProviderName' | 'setSessionNotice' | 'setTransitioning' | 'showView' | 'trackedViews' | 'transitionRef' | 'transport' | 'windowWorkspace' | 'rememberTrackedView' | 'bindDirectorySession'>) {
   const t = useTranslate();
-  const { attach, closeContext, createPlanning, creationReservation, creationUnavailableReason, directory, directoryDestination, dispatchPanels, navigation, providerConnectionName, providerId, rememberSession, retryHosts, selectedHost, sessionOptions, setCreationLocked, setDirectoryRevision, setFailure, setNewBot, setProviderName, setSessionNotice, setTransitioning, showView, trackedViews, transitionRef, transport, windowWorkspace, rememberTrackedView, bindDirectorySession } = scope;
+  const { attach, closeContext, createPlanning, creationReservation, creationUnavailableReason, directory, directoryDestination, dispatchPanels, navigation, newBot, providerConnectionName, providerId, rememberSession, retryHosts, selectedHost, sessionOptions, setCreationLocked, setDirectoryRevision, setFailure, setNewBot, setProviderName, setSessionNotice, setTransitioning, showView, trackedViews, transitionRef, transport, windowWorkspace, rememberTrackedView, bindDirectorySession } = scope;
 
   /** Creates a session from the New session form or, for `bot`, Bot mode's New bot, which starts a group named after it. */
   async function createAgent(bot = false): Promise<void> {
@@ -52,7 +52,9 @@ export function useAgentCreation(scope: Pick<AppInputs & HostAndStackSlice & Vie
         setDirectoryRevision((current) => current + 1);
         // The session exists now: a group that is not confirmed stays in the roster with Retry.
         setNewBot({ open: false });
-        const created = await windowWorkspace.createBotGroup(windowSessionBinding(session));
+        // The chosen group takes the assistant as a member; with none chosen it starts a group of its own, which the default group holds.
+        const binding = windowSessionBinding(session);
+        const created = newBot.groupId ? await windowWorkspace.addBotToGroup(newBot.groupId, binding) : await windowWorkspace.createBotGroup(binding).then(({ groupId, viewId }) => ({ groupId, viewId }));
         navigation.select({ kind: 'bot', groupId: created.groupId, viewId: created.viewId });
         return;
       }

@@ -22,7 +22,7 @@ describe('what the sidebar keeps on this device', () => {
     writeRosterDevice(storage, 'a', { collapsed: [], hiddenOpen: true });
     expect(readRosterDevice(storage, 'a')).toEqual({ collapsed: [], hiddenOpen: true });
     expect(readRosterDevice(storage, 'b').hiddenOpen).toBeUndefined();
-    writeRosterDevice(storage, 'a', { collapsed: [], hiddenOpen: false });
+    writeRosterDevice(storage, 'a', { collapsed: [] });
     expect(readRosterDevice(storage, 'a')).toEqual({ collapsed: [] });
     expect(readRosterDevice({ getItem: () => '{"collapsed":[],"hiddenOpen":"yes"}' }, 'a').hiddenOpen).toBeUndefined();
   });

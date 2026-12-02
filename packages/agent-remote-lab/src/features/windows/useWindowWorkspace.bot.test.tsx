@@ -75,6 +75,19 @@ it('starts a group from a new session, shown in both modes with bot details, wit
   expect(made.window.views).toEqual([expect.objectContaining({ id: created.viewId, placement: 'primary', binding: { hostId: 'h', providerId: 'p', nativeSessionId: 'new', title: 'New session' } })]);
   expect(made.window.selectedPrimaryViewId).toBe(created.viewId);
 });
+it('adds a new assistant to an existing group in one change, with a face of its own, and makes a Window without bot details a section first', async () => {
+  const backend = server(group('a'), { ...group('b', true), bots: { rank: 'p', members: {} } }, group('c')); history.replaceState(null, '', '/?window=a'); const { read } = await mount('https://bot-add/', true);
+  await vi.waitFor(async () => { await act(async () => {}); expect(read().window?.id).toBe('a'); }, { timeout: 3000, interval: 5 });
+  let added!: { groupId: string; viewId: string };
+  await act(async () => { added = await read().addBotToGroup('b', { hostId: 'h', providerId: 'p', nativeSessionId: 'fresh', title: 'Fresh' }); });
+  const made = backend.groups.get('b')!;
+  expect(added.groupId).toBe('b');
+  expect(made.window.views.map(view => view.id)).toEqual(['main', added.viewId]);
+  expect(made.window.views.at(-1)).toMatchObject({ placement: 'primary', binding: { nativeSessionId: 'fresh' } });
+  expect(made.bots!.members[added.viewId]).toEqual({ picture: expect.objectContaining({ shape: expect.any(String) }) });
+  await act(async () => { added = await read().addBotToGroup('c', { hostId: 'h', providerId: 'p', nativeSessionId: 'other', title: 'Other' }); });
+  expect(backend.groups.get('c')!.bots).toEqual({ rank: expect.any(String), members: { [added.viewId]: expect.any(Object) } });
+});
 it('gives the bot of a group the name it was started with', async () => {
   const backend = server(group('a')); history.replaceState(null, '', '/?window=a'); const { read } = await mount('https://bot-named/', true);
   vi.spyOn(WindowWorkspaceClient.prototype, 'createGroup').mockImplementation(async created => { backend.groups.set(created.window.id, created); return created; });

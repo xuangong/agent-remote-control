@@ -11,11 +11,11 @@ function scopeOf(facts: Record<string, unknown> = {}) {
   const scope = {
     attach: vi.fn(), closeContext: vi.fn(), createPlanning: false, creationReservation: { current: undefined as unknown }, creationUnavailableReason: undefined,
     directory: { create: vi.fn(async (_provider: string, _operation: string, _options: object) => created) }, directoryDestination: () => ({ windowId: 'W', viewId: 'v', binding: 'null' }), dispatchPanels: vi.fn(),
-    navigation: { select: vi.fn() }, providerConnectionName: (host: string, provider: string) => `${provider}@${host}`, providerId: 'codex', rememberSession: vi.fn(),
+    navigation: { select: vi.fn() }, newBot: { open: true } as { open: boolean; groupId?: string }, providerConnectionName: (host: string, provider: string) => `${provider}@${host}`, providerId: 'codex', rememberSession: vi.fn(),
     retryHosts: vi.fn(), selectedHost: { id: 'local' }, sessionOptions: { cwd: '/work' }, setCreationLocked: vi.fn(), setDirectoryRevision: vi.fn(), setFailure: vi.fn(),
     setNewBot: vi.fn(), setProviderName: vi.fn(), setSessionNotice: vi.fn(), setTransitioning: vi.fn((_value: boolean) => { calls.push('transitioning'); }), showView: vi.fn(),
     trackedViews: { select: vi.fn() }, transitionRef: { current: false }, transport: { createAgent: vi.fn(async () => ({ payload: { agentId: 'transport-agent' } })) },
-    windowWorkspace: { createBotGroup: vi.fn(async () => ({ groupId: 'G', viewId: 'V' })) }, rememberTrackedView: vi.fn(), bindDirectorySession: vi.fn(async () => true), ...facts,
+    windowWorkspace: { createBotGroup: vi.fn(async () => ({ groupId: 'G', viewId: 'V' })), addBotToGroup: vi.fn(async (groupId: string) => ({ groupId, viewId: 'W1' })) }, rememberTrackedView: vi.fn(), bindDirectorySession: vi.fn(async () => true), ...facts,
   };
   return { scope, mock: mockScope<typeof useAgentCreation>(scope), calls };
 }
@@ -90,6 +90,17 @@ describe('creating a bot', () => {
     expect(scope.navigation.select).toHaveBeenCalledWith({ kind: 'bot', groupId: 'G', viewId: 'V' });
     expect(scope.setNewBot).toHaveBeenCalledWith({ open: false });
     expect(scope.bindDirectorySession).not.toHaveBeenCalled();
+  });
+  it('puts the new assistant in the group chosen in the sheet when it is created, and starts no group of its own', async () => {
+    const scope = await create({ newBot: { open: true, groupId: 'research' } }, true);
+    expect(scope.windowWorkspace.addBotToGroup).toHaveBeenCalledWith('research', expect.objectContaining({ nativeSessionId: 'native-new' }));
+    expect(scope.windowWorkspace.createBotGroup).not.toHaveBeenCalled();
+    expect(scope.navigation.select).toHaveBeenCalledWith({ kind: 'bot', groupId: 'research', viewId: 'W1' });
+  });
+  it('starts a group of its own, which the default group holds, when no group is chosen', async () => {
+    const scope = await create({}, true);
+    expect(scope.windowWorkspace.addBotToGroup).not.toHaveBeenCalled();
+    expect(scope.windowWorkspace.createBotGroup).toHaveBeenCalledOnce();
   });
   it('does nothing without a directory', async () => {
     const scope = await create({ directory: undefined }, true);

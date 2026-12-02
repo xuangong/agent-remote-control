@@ -135,6 +135,17 @@ describe('sections', () => {
     const research = [group('r', 'Research', [bot('r1')], { rank: 'b' })];
     expect(showsGroupHeadings(groupSections(projectBotRoster(research, [], { status: () => 'idle' }), research, { order: 'activity', defaultTitle: 'Ungrouped' }))).toBe(false);
   });
+  it('heads a lone group people made, and keeps an empty one, when Chats manage groups; the default group alone stays a plain list', () => {
+    const lone = [group('r', 'Research', [bot('r1')], { rank: 'b' }), group('empty', 'Empty', [], { rank: 'c' })];
+    const sections = groupSections(projectBotRoster(lone, [], { status: () => 'idle' }), lone, { order: 'activity', defaultTitle: 'Ungrouped', keepEmpty: true });
+    expect(sections.map(section => section.groupId)).toEqual(['r', 'empty']);
+    expect(showsGroupHeadings(sections.slice(0, 1))).toBe(false);
+    expect(showsGroupHeadings(sections.slice(0, 1), { managing: true })).toBe(true);
+    const plain = [own('p1', 'One')];
+    expect(showsGroupHeadings(groupSections(projectBotRoster(plain, [], { status: () => 'idle' }), plain, { order: 'activity', defaultTitle: 'Ungrouped', keepEmpty: true }), { managing: true })).toBe(false);
+    // Without it, Chats leave an empty group out, as before.
+    expect(groupSections(projectBotRoster(lone, [], { status: () => 'idle' }), lone, { order: 'activity', defaultTitle: 'Ungrouped' }).map(section => section.groupId)).toEqual(['r']);
+  });
 });
 
 describe('moving an assistant', () => {

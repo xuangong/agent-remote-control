@@ -292,3 +292,52 @@ it('offers to start an assistant from an empty roster', async () => {
   await act(async () => action.click());
   expect(started).toBe(1);
 });
+
+/** The roster of a sidebar that manages groups: headings that fold, menus, an empty group kept, handles in Edit. */
+const managed = (overrides: Partial<NonNullable<Parameters<typeof BotRoster>[0]['manage']>> = {}) => ({ menu: () => [], collapsed: new Set<string>(), onToggle: () => {}, defaultTitle: 'Ungrouped', editing: false,
+  onMoveBot: () => {}, onPlaceGroup: () => {}, indexOf: () => 0, teamNote: () => undefined, ...overrides });
+const renderManaged = (groups: WindowGroup[], manage: ReturnType<typeof managed>) => render(<BotRoster model={projectBotRoster(groups, [], { status: () => 'idle' })} groups={groups}
+  onSelect={() => {}} directoryControls={null} manage={manage} />);
+
+it('heads a lone group when it manages groups, folds a group by its heading, and counts what it hides', async () => {
+  const group = botGroup('A');
+  const toggled: string[] = [];
+  const container = await renderManaged([group], managed({ onToggle: key => toggled.push(key) }));
+  const toggle = container.querySelector<HTMLButtonElement>('.lab-chat-group-toggle')!;
+  expect(toggle.textContent).toBe('A');
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  await act(async () => toggle.click());
+  expect(toggled).toEqual(['A']);
+  const folded = await renderManaged([group], managed({ collapsed: new Set(['A']) }));
+  expect(folded.querySelector('.lab-chat-group-toggle')!.getAttribute('aria-expanded')).toBe('false');
+  expect(folded.querySelector<HTMLElement>('.lab-chat-group-body')!.hidden).toBe(true);
+  expect(folded.querySelector('.lab-chat-group-count')!.getAttribute('aria-label')).toBe('2 in this group');
+});
+
+it('keeps an empty group as a place to drop, and shows a handle on each row and each group heading only while editing', async () => {
+  const empty = { ...botGroup('B'), window: { ...botGroup('B').window, views: [] }, bots: { rank: 'b', members: {} } } as WindowGroup;
+  const groups = [botGroup('A'), empty];
+  const idle = await renderManaged(groups, managed());
+  expect(idle.querySelector('[data-chat-group="B"] .lab-chat-group-empty')!.textContent).toBe('No assistants yet. Drag one here.');
+  expect(idle.querySelector('[data-drag-handle]')).toBeNull();
+  const editing = await renderManaged(groups, managed({ editing: true }));
+  expect([...editing.querySelectorAll('[data-drag-handle]')].map(item => item.getAttribute('aria-label'))).toEqual(['Drag to reorder A', 'Drag to move A1', 'Drag to move A2', 'Drag to reorder B']);
+});
+
+it('puts a group menu on each heading, and a short one on the default group, from the menu it is given', async () => {
+  const labels: string[] = [];
+  const container = await renderManaged([botGroup('A')], managed({ menu: section => { labels.push(section.title); return [{ label: 'Rename…', onSelect: () => {} }]; } }));
+  expect(labels).toEqual(['A']);
+  expect(container.querySelector('button[aria-label="Group actions: A"]')).not.toBeNull();
+});
+
+it('opens a row only outside Edit', async () => {
+  const opened: BotPlace[] = [];
+  const group = botGroup('A');
+  const model = projectBotRoster([group], [], { status: () => 'idle' });
+  const mount = (editing: boolean) => render(<BotRoster model={model} groups={[group]} onSelect={place => opened.push(place)} directoryControls={null} manage={managed({ editing })} />);
+  await act(async () => visibleButton(await mount(false), 'A1').click());
+  expect(opened).toHaveLength(1);
+  await act(async () => visibleButton(await mount(true), 'A1').click());
+  expect(opened).toHaveLength(1);
+});

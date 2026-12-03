@@ -1,0 +1,110 @@
+import { Type, type Static } from '@sinclair/typebox';
+import { Value } from '@sinclair/typebox/value';
+
+/**
+ * Session incidents: what a Controller records when an open or a send fails or hangs, the one line it keeps of every open or send, the numbers
+ * computed from those lines, and the Relay's own leg of a request. Everything here is metadata: no conversation content, prompt, tool input or
+ * output, credential or environment value (O15). Unknown fields are refused, so a reader never meets a field it was not written for.
+ */
+const object = { additionalProperties: false } as const;
+const short = Type.String({ minLength: 1, maxLength: 200 });
+const ms = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+const label = Type.String({ minLength: 1, maxLength: 64, pattern: '^[a-z][a-z0-9_]*$' });
+const digest = Type.String({ minLength: 1, maxLength: 64, pattern: '^[a-f0-9]+$' });
+
+/** One request id: the same characters the Controller has always accepted. */
+export const SESSION_REQUEST_ID_PATTERN = '^[a-zA-Z0-9-]{1,80}$';
+export const SessionRequestId = Type.String({ pattern: SESSION_REQUEST_ID_PATTERN });
+export function isSessionRequestId(value: unknown): value is string { return typeof value === 'string' && new RegExp(SESSION_REQUEST_ID_PATTERN).test(value); }
+/** The header a page sends with a request that opens, creates or takes over a session; a send carries its id in the message. */
+export const SESSION_REQUEST_ID_HEADER = 'x-arc-request-id';
+
+export const SESSION_OPEN_STAGES = ['release_wait', 'close', 'owner', 'start', 'register', 'ready'] as const;
+export const SESSION_REQUEST_KINDS = ['session_attach', 'session_create', 'send', 'takeover'] as const;
+export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual'] as const;
+
+export const SessionStageRecord = Type.Object({
+  name: label, startedAtMs: ms, durationMs: ms, outcome: Type.Union([Type.Literal('ok'), Type.Literal('failed'), Type.Literal('timeout'), Type.Literal('pending')]),
+}, object);
+export type SessionStageRecord = Static<typeof SessionStageRecord>;
+
+export const PendingWaitRecord = Type.Object({ label, sessionRef: Type.Optional(digest), startedAtMs: ms, ageMs: ms, deadlineMs: Type.Optional(ms), overdue: Type.Optional(Type.Literal(true)) }, object);
+export type PendingWaitRecord = Static<typeof PendingWaitRecord>;
+
+/** The line the Controller keeps of every finished open or send, and the event it logs (`session_open_completed`). */
+export const SessionRequestSummary = Type.Object({
+  event: Type.Union([Type.Literal('session_open_completed'), Type.Literal('session_send_completed')]),
+  requestId: SessionRequestId, operation: Type.Union(SESSION_REQUEST_KINDS.map(kind => Type.Literal(kind))),
+  outcome: Type.Union([Type.Literal('ok'), Type.Literal('failed')]), code: Type.Optional(label), totalMs: ms,
+  stages: Type.Array(SessionStageRecord, { maxItems: 24 }), sessionRef: Type.Optional(digest), providerId: Type.Optional(short), hang: Type.Optional(Type.Literal(true)),
+  at: ms,
+}, object);
+export type SessionRequestSummary = Static<typeof SessionRequestSummary>;
+
+export const SessionIncident = Type.Object({
+  version: Type.Literal(1), id: Type.String({ pattern: '^inc-[a-z0-9-]{8,60}$' }),
+  trigger: Type.Union(SESSION_INCIDENT_TRIGGERS.map(trigger => Type.Literal(trigger))),
+  capturedAt: ms, requestId: Type.Optional(SessionRequestId), operation: Type.Optional(Type.Union(SESSION_REQUEST_KINDS.map(kind => Type.Literal(kind)))),
+  code: label, sessionRef: Type.Optional(digest), providerId: Type.Optional(short), repeats: ms, lastRepeatAt: Type.Optional(ms),
+  /** The stage that was running or failed: where the request stopped. */
+  stoppedAt: Type.Optional(label), totalMs: Type.Optional(ms),
+  stages: Type.Array(SessionStageRecord, { maxItems: 24 }),
+  timeline: Type.Array(Type.Object({ atMs: ms, event: short }, object), { maxItems: 40 }),
+  pendingWaits: Type.Array(PendingWaitRecord, { maxItems: 20 }),
+  session: Type.Optional(Type.Object({
+    ownership: Type.Optional(Type.Object({ kind: Type.Union([Type.Literal('controller'), Type.Literal('native_cli')]), generation: digest }, object)),
+    handoff: Type.Optional(label), releasing: Type.Optional(Type.Boolean()), startBackoff: Type.Optional(Type.Boolean()), uncertain: Type.Optional(Type.Boolean()),
+    pendingInteractionIds: Type.Array(short, { maxItems: 20 }),
+  }, object)),
+  nativeProcess: Type.Optional(Type.Object({
+    alive: Type.Boolean(), pid: Type.Optional(Type.Integer({ minimum: 1 })), ageMs: Type.Optional(ms),
+    exitCode: Type.Optional(Type.Integer()), signal: Type.Optional(short),
+    children: Type.Array(Type.Object({ pid: Type.Integer({ minimum: 1 }), command: short }, object), { maxItems: 20 }),
+  }, object)),
+  otherWriters: Type.Optional(Type.Array(Type.Object({ pid: Type.Integer({ minimum: 1 }), ageMs: Type.Optional(ms), command: short }, object), { maxItems: 20 })),
+  uplinkDisconnects: Type.Array(Type.Object({ at: ms, reason: short }, object), { maxItems: 20 }),
+  extensions: Type.Optional(Type.Object({ added: Type.Array(short, { maxItems: 20 }), removed: Type.Array(short, { maxItems: 20 }), changed: Type.Array(short, { maxItems: 20 }) }, object)),
+  controller: Type.Object({ version: short }, object),
+  provider: Type.Optional(Type.Object({ path: Type.Optional(Type.String({ maxLength: 400 })), version: Type.Optional(short) }, object)),
+  machine: Type.Object({ loadAverage: Type.Array(Type.Number({ minimum: 0 }), { maxItems: 3 }), freeMemoryRatio: Type.Number({ minimum: 0, maximum: 1 }), controllerRssBytes: ms }, object),
+}, object);
+export type SessionIncident = Static<typeof SessionIncident>;
+export const SESSION_INCIDENT_MAX_BYTES = 32 * 1024;
+export function isSessionIncident(value: unknown): value is SessionIncident { return Value.Check(SessionIncident, value); }
+
+/** What the list shows of an incident: when, which session, the code, where it stopped. */
+export const SessionIncidentSummary = Type.Object({
+  id: SessionIncident.properties.id, trigger: SessionIncident.properties.trigger, capturedAt: ms, code: label, requestId: Type.Optional(SessionRequestId),
+  sessionRef: Type.Optional(digest), providerId: Type.Optional(short), stoppedAt: Type.Optional(label), repeats: ms,
+}, object);
+export type SessionIncidentSummary = Static<typeof SessionIncidentSummary>;
+export const SessionIncidentList = Type.Object({ incidents: Type.Array(SessionIncidentSummary, { maxItems: 50 }) }, object);
+export type SessionIncidentList = Static<typeof SessionIncidentList>;
+export function isSessionIncidentList(value: unknown): value is SessionIncidentList { return Value.Check(SessionIncidentList, value); }
+export function summarizeIncident(incident: SessionIncident): SessionIncidentSummary {
+  return { id: incident.id, trigger: incident.trigger, capturedAt: incident.capturedAt, code: incident.code, ...(incident.requestId ? { requestId: incident.requestId } : {}),
+    ...(incident.sessionRef ? { sessionRef: incident.sessionRef } : {}), ...(incident.providerId ? { providerId: incident.providerId } : {}),
+    ...(incident.stoppedAt ? { stoppedAt: incident.stoppedAt } : {}), repeats: incident.repeats };
+}
+
+/** The manual report a page sends: the request id it was shown, and nothing typed by the person. */
+export const SessionIncidentReport = Type.Object({ requestId: SessionRequestId, sessionRef: Type.Optional(digest) }, object);
+export type SessionIncidentReport = Static<typeof SessionIncidentReport>;
+export function isSessionIncidentReport(value: unknown): value is SessionIncidentReport { return Value.Check(SessionIncidentReport, value); }
+
+/** The numbers of the last window of real use. `successRate` and `p95Ms` are absent when nothing was recorded. */
+export const SessionIncidentStats = Type.Object({
+  windowMs: ms, opens: ms, succeeded: ms, successRate: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })), p95Ms: Type.Optional(ms), hangs: ms,
+  topCodes: Type.Array(Type.Object({ code: label, count: ms }, object), { maxItems: 5 }),
+}, object);
+export type SessionIncidentStats = Static<typeof SessionIncidentStats>;
+export function isSessionIncidentStats(value: unknown): value is SessionIncidentStats { return Value.Check(SessionIncidentStats, value); }
+
+/** The Relay's leg of one request: what it forwarded to the Host and how that ended. */
+export const RelayRequestLeg = Type.Object({
+  requestId: SessionRequestId, hostId: short, kind: label, startedAt: ms,
+  outcome: Type.Union([Type.Literal('pending'), Type.Literal('answered'), Type.Literal('timeout'), Type.Literal('failed'), Type.Literal('host_disconnected')]),
+  events: Type.Array(Type.Object({ atMs: ms, event: label, status: Type.Optional(Type.Integer({ minimum: 100, maximum: 599 })), code: Type.Optional(label) }, object), { maxItems: 16 }),
+}, object);
+export type RelayRequestLeg = Static<typeof RelayRequestLeg>;
+export function isRelayRequestLeg(value: unknown): value is RelayRequestLeg { return Value.Check(RelayRequestLeg, value); }

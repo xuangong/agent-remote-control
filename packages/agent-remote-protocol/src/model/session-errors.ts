@@ -21,6 +21,11 @@ const sessionErrors: Readonly<Record<string, string>> = {
   local_execution_policy: 'The Controller workspace policy does not allow this session. Check its local workspace settings.',
   session_unavailable: 'The native session is unavailable. Refresh the session list and check whether it is still available in the native client.',
   session_attach_failed: 'The Host could not open the native session. Check the Controller log and reopen it from the session list.',
+  process_spawn_failed: 'The native CLI process could not be started on the Host computer. Check that it is installed and signed in, then reopen the session.',
+  resume_rejected: 'The native CLI refused to resume this session. Check the Controller log, then reopen the session.',
+  release_timeout: 'The earlier runtime of this session did not finish closing in time. Wait a moment, then reopen the session.',
+  close_timeout: 'The old runtime of this session did not stop in time. Wait a moment, then reopen the session.',
+  relay_register_failed: 'The Host opened the session but could not register it with the Relay. Reopen the session.',
   session_binding_conflict: 'The session binding conflicts with an existing binding. Refresh the session list and reopen the session.',
   parent_binding_missing: 'Open the parent session before opening this child session.',
   child_attachment_unavailable: 'This provider does not support opening native child sessions.',
@@ -28,6 +33,29 @@ const sessionErrors: Readonly<Record<string, string>> = {
   invalid_provider: 'The selected provider is unavailable on this Host. Refresh the Host and provider list.',
   workspace_unavailable: 'The session workspace is unavailable to the Controller. Check its local workspace settings.',
 };
+
+/** The same words in Chinese, for the codes a person can meet; a code without an entry shows its English words. */
+const sessionErrorsZh: Readonly<Record<string, string>> = {
+  native_unresponsive: '本机上的命令行不再响应。请查看 Controller 日志，然后重新打开会话。',
+  native_owner_busy: '会话的控制权正在切换。请稍等片刻再查看会话。',
+  native_session_owned: '这个会话正由另一个原生客户端控制。接管后才能在这里继续。',
+  native_exited: '处理会话时命令行已退出。请查看 Controller 日志，然后重新打开会话。',
+  native_resume_timeout: '原生运行时没有在期限内恢复会话。请查看 Controller 日志，然后重新打开会话。',
+  session_in_use: '这个会话正被另一个原生客户端使用。请先关闭它，再重新打开会话。',
+  session_attach_failed: '主机无法打开这个会话。请查看 Controller 日志，并从会话列表重新打开。',
+  process_spawn_failed: '无法在主机上启动命令行进程。请确认它已安装并已登录，然后重新打开会话。',
+  resume_rejected: '命令行拒绝恢复这个会话。请查看 Controller 日志，然后重新打开会话。',
+  release_timeout: '这个会话之前的运行时没有及时关闭。请稍等片刻，然后重新打开会话。',
+  close_timeout: '这个会话的旧运行时没有及时停止。请稍等片刻，然后重新打开会话。',
+  relay_register_failed: '主机已打开会话，但无法向中继注册。请重新打开会话。',
+  host_closed: '打开会话时 Controller 停止了。请重新连接，然后重新打开会话。',
+};
+
+/** The person-readable words of a session failure code in both languages; undefined for a code this build does not know. */
+export function sessionErrorWords(code: string): { en: string; zh: string } | undefined {
+  if (!Object.hasOwn(sessionErrors, code)) return undefined;
+  return { en: sessionErrors[code]!, zh: sessionErrorsZh[code] ?? sessionErrors[code]! };
+}
 
 /** The fixed words of a session in use, by the reason the CLI gave. */
 const inUseErrors: Readonly<Record<NativeRefusal['reason'], string>> = {
@@ -43,7 +71,7 @@ export function nativeRefusalOf(value: unknown): NativeRefusal | undefined {
   return { reason: candidate.reason, ...(Number.isSafeInteger(wait) && (wait as number) >= 0 ? { retryAfterMs: wait as number } : {}) };
 }
 
-export function sessionAttachFailure(body: string): { code: string; error: string; nativeOwner?: NativeSessionOwner; nativeRefusal?: NativeRefusal; resetsAt?: number } {
+export function sessionAttachFailure(body: string): { code: string; error: string; words?: { en: string; zh: string }; nativeOwner?: NativeSessionOwner; nativeRefusal?: NativeRefusal; resetsAt?: number } {
   let code: unknown, owner: unknown, value: unknown;
   try { value = JSON.parse(body); code = (value as { code?: unknown } | null)?.code; owner = (value as { nativeOwner?: unknown } | null)?.nativeOwner; } catch { /* Older Hosts may return a non-JSON failure. */ }
   const candidate = owner as Partial<NativeSessionOwner> | undefined;
@@ -54,8 +82,8 @@ export function sessionAttachFailure(body: string): { code: string; error: strin
   // A usage limit keeps the time it resets, when the Host gives a valid one (gap 3).
   const resetsAt = (value as { resetsAt?: unknown } | null)?.resetsAt;
   const reset = code === 'native_usage_limited' && Number.isSafeInteger(resetsAt) && (resetsAt as number) >= 0 ? { resetsAt: resetsAt as number } : {};
-  if (typeof code === 'string' && Object.hasOwn(sessionErrors, code)) return { code, error: sessionErrors[code]!, ...(['native_session_owned','native_session_released','native_owner_changed'].includes(code) && nativeOwner ? {nativeOwner} : {}), ...reset };
-  return { code: 'session_attach_failed', error: sessionErrors.session_attach_failed! };
+  if (typeof code === 'string' && Object.hasOwn(sessionErrors, code)) return { code, error: sessionErrors[code]!, words: sessionErrorWords(code)!, ...(['native_session_owned','native_session_released','native_owner_changed'].includes(code) && nativeOwner ? {nativeOwner} : {}), ...reset };
+  return { code: 'session_attach_failed', error: sessionErrors.session_attach_failed!, words: sessionErrorWords('session_attach_failed')! };
 }
 
 /** Missing and inaccessible bindings deliberately share the same response. */

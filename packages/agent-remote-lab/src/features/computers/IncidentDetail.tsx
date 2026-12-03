@@ -7,7 +7,7 @@ import { formatReportTime } from './host-figures.js';
 import { formatDuration, incidentCodeWords, incidentStageWords } from './incident-words.js';
 
 type Row = readonly [label: string, value: ReactNode];
-const facts = (rows: readonly (Row | undefined | false)[]) => rows.filter((row): row is Row => !!row);
+const facts = (rows: readonly (Row | undefined | false | '')[]) => rows.filter((row): row is Row => !!row);
 const Facts = ({ rows }: { rows: readonly Row[] }) => rows.length ? <dl className="lab-host-facts">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : null;
 const Section = ({ title, children }: { title: string; children: ReactNode }) => <section className="lab-incident-section"><h3 className="lab-incident-heading">{title}</h3>{children}</section>;
 
@@ -21,7 +21,7 @@ export function IncidentDetail({ incident, leg }: { incident: SessionIncident; l
   const locale = useContext(LocaleContext);
   const k = (key: string) => `settings.computer.incidents.${key}` as MessageKey;
   const yesNo = (value: boolean) => t(k(value ? 'yes' : 'no'));
-  const { session, nativeProcess: process, extensions, provider, machine } = incident;
+  const { session, nativeProcess: native, extensions, provider, machine } = incident;
   const changed = extensions ? ([['added', extensions.added], ['removed', extensions.removed], ['changed', extensions.changed]] as const).filter(([, names]) => names.length) : [];
   return <div className="lab-incident-detail">
     <p className="lab-incident-summary">{incidentCodeWords(incident.code, locale, t)}</p>
@@ -54,13 +54,13 @@ export function IncidentDetail({ incident, leg }: { incident: SessionIncident; l
       session.uncertain !== undefined && [t(k('session.uncertain')), yesNo(session.uncertain)],
       [t(k('session.interactions')), String(session.pendingInteractionIds.length)],
     ])} /></Section> : null}
-    {process ? <Section title={t(k('heading.process'))}><Facts rows={facts([
-      [t(k('process.state')), t(k(process.alive ? 'process.running' : 'process.exited'))],
-      process.pid !== undefined && [t(k('process.pid')), String(process.pid)],
-      process.ageMs !== undefined && [t(k('process.age')), formatDuration(process.ageMs)],
-      process.exitCode !== undefined && [t(k('process.exitCode')), String(process.exitCode)],
-      process.signal && [t(k('process.signal')), process.signal],
-      process.children.length > 0 && [t(k('process.children')), process.children.map(child => t(k('writer'), { command: child.command, pid: child.pid })).join(', ')],
+    {native ? <Section title={t(k('heading.process'))}><Facts rows={facts([
+      [t(k('process.state')), t(k(native.alive ? 'process.running' : 'process.exited'))],
+      native.pid !== undefined && [t(k('process.pid')), String(native.pid)],
+      native.ageMs !== undefined && [t(k('process.age')), formatDuration(native.ageMs)],
+      native.exitCode !== undefined && [t(k('process.exitCode')), String(native.exitCode)],
+      native.signal && [t(k('process.signal')), native.signal],
+      native.children.length > 0 && [t(k('process.children')), native.children.map(child => t(k('writer'), { command: child.command, pid: child.pid })).join(', ')],
     ])} /></Section> : null}
     {incident.otherWriters?.length ? <Section title={t(k('heading.writers'))}><Facts rows={incident.otherWriters.map(writer => [t(k('writer'), { command: writer.command, pid: writer.pid }), writer.ageMs !== undefined ? formatDuration(writer.ageMs) : ''] as const)} /></Section> : null}
     {incident.uplinkDisconnects.length ? <Section title={t(k('heading.disconnects'))}><Facts rows={incident.uplinkDisconnects.map(disconnect => [formatReportTime(disconnect.at, locale), disconnect.reason] as const)} /></Section> : null}

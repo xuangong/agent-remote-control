@@ -12,6 +12,9 @@ import { PairingKeys } from './PairingKeys.js';
 import { SecurityPanel } from './SecurityPanel.js';
 import { browserSessions } from '../../kernel/security-client.js';
 import { RemoteHostClient } from '../../kernel/directory-client.js';
+import { HostIncidentStats } from './HostIncidentStats.js';
+import { HostIncidents } from './HostIncidents.js';
+import { incidentFixture } from './incident-fixtures.js';
 
 const zh = (node: React.ReactNode) => render(<LocaleContext.Provider value="zh">{node}</LocaleContext.Provider>);
 afterEach(() => vi.unstubAllGlobals());
@@ -86,5 +89,22 @@ describe('the Computers, pairing and security screens in Chinese', () => {
     vi.stubGlobal('fetch', async () => Response.json({ error: 'Quota exceeded' }, { status: 429 }));
     const sent = await new RemoteHostClient('https://relay.example').hosts().catch(error => error);
     expect(errorWords(sent, t)).toBe('Quota exceeded');
+  });
+
+  it('says the recent problems, the last day\'s opens and an unknown code in the reader\'s words', async () => {
+    const incidents = { incidents: [incidentFixture.summary, { ...incidentFixture.summary, id: 'inc-m1abc2dz-2222', code: 'a_code_from_the_future', stoppedAt: 'register' }] };
+    const owner = { ...host, incidents: true as const, access: 'owner' as const };
+    const reads = { incidents: async () => incidents, incidentStats: async () => incidentFixture.stats };
+    const list = await zh(<HostIncidents host={owner} service={reads} visible />);
+    await act(async () => {});
+    expect(list.textContent).toContain('最近的问题');
+    expect(list.textContent).toContain('停在：向中继注册');
+    expect(list.textContent).toContain('会话请求失败了。');
+    const stats = await zh(<HostIncidentStats host={owner} service={reads} visible />);
+    await act(async () => {});
+    expect(stats.textContent).toContain('最近 24 小时：257 次打开中成功 73%');
+    const none = await zh(<HostIncidentStats host={owner} service={{ incidentStats: async () => ({ windowMs: 86_400_000, opens: 0, succeeded: 0, hangs: 0, topCodes: [] }) }} visible />);
+    await act(async () => {});
+    expect(none.textContent).toContain('最近 24 小时没有记录到会话打开。');
   });
 });

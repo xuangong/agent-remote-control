@@ -10,7 +10,7 @@ import { SessionConnectionNotice, sessionConnectionFailure } from './SessionConn
 const capable: RemoteHost = { id: 'studio', name: 'Studio', online: true, incidents: true, access: 'owner' };
 const summary = { id: 'inc-m1abc2de-7f3a', trigger: 'manual' as const, capturedAt: 1, code: 'manual_report', repeats: 0 };
 const withReporting = (reporting: IncidentReporting, node: React.ReactNode, locale: 'en' | 'zh' = 'en') => <LocaleContext.Provider value={locale}><IncidentReportContext.Provider value={reporting}>{node}</IncidentReportContext.Provider></LocaleContext.Provider>;
-const reporter = (reportIncident = vi.fn(async () => summary)): IncidentReporting => ({ hosts: [capable], service: { reportIncident } });
+const reporter = (reportIncident: IncidentReporting['service']['reportIncident'] = vi.fn(async () => summary)): IncidentReporting => ({ hosts: [capable], service: { reportIncident } });
 const action = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('button.lab-session-report')!;
 
 it('sends the request id of the failed open, and nothing else, then confirms with the record the owner can find', async () => {

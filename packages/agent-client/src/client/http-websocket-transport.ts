@@ -461,7 +461,7 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
     const encoded = encodeClientMessage(request);
     if (encoded.status === 'rejected') throw withMessageKey(new Error('Client message was rejected by the public protocol.'), 'client.error.messageRejected');
     this.observe({ direction: 'outbound', channel: 'http', message: request });
-    const requestId = (request.payload as { requestId?: string }).requestId;
+    const requestId = 'payload' in request && 'requestId' in request.payload ? request.payload.requestId : undefined;
     const message = await this.fetchServerMessage(path, {
       method: 'POST', headers: { 'content-type': 'application/json', ...(requestId ? { [SESSION_REQUEST_ID_HEADER]: requestId } : {}) }, body: encoded.json,
     }, options, requestId);

@@ -2,7 +2,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import type { ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { ClaudeAgentSession } from './session.js';
@@ -11,6 +11,7 @@ function runtime() {
   const pending: any[] = [];
   let release: (() => void) | undefined;
   let closed = false;
+  let held = false;
   let input!: AsyncIterator<any>;
   let options!: Options;
   const push = (frame: any) => { pending.push(frame); release?.(); };
@@ -26,9 +27,9 @@ function runtime() {
       return { still_queued: [], cancelled };
     },
     async setPermissionMode() {},
-    close() { closed = true; release?.(); },
+    close() { if (!held) closed = true; release?.(); },
   };
-  return { push, interrupts, cancelOnInterrupt(ids: string[]) { cancelled = ids; }, get options() { return options; }, get closed() { return closed; },
+  return { hold() { held = true; }, push, interrupts, cancelOnInterrupt(ids: string[]) { cancelled = ids; }, get options() { return options; }, get closed() { return closed; },
     /** The Claude Code process ends: the SDK's message stream finishes. */
     end() { closed = true; release?.(); },
     nextInput: () => input.next(),
@@ -567,4 +568,21 @@ describe('the usage limit Claude Code reports', () => {
       expect((await session.runtimeInfo()).usageLimit).toBeUndefined();
     } finally { await session.dispose(); }
   });
+  it('finishes closing within its bounds when the native stream never ends after close, and tells its owner it is closed', async () => {
+    vi.useFakeTimers();
+    try {
+      const native = runtime();
+      const disposed = vi.fn();
+      const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory, onDispose: disposed });
+      // The stream ignores close: the pump stays inside it.
+      native.hold();
+      let settled: 'resolved' | 'rejected' | undefined;
+      const closing = session.dispose().then(() => { settled = 'resolved'; }, () => { settled = 'rejected'; });
+      await vi.advanceTimersByTimeAsync(5000);
+      await closing;
+      expect(settled).toBe('resolved');
+      expect(disposed).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
 });

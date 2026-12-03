@@ -651,10 +651,11 @@ export class ClaudeAgentSession implements AgentSession {
       this.native?.close();
     }
     return this.closing = (async () => {
-      // A child or an MCP server that does not close must not hold the shutdown: the process is ended instead.
-      let stalled = !await closeWithin(() => this.children.close(), SHUTDOWN_STEP_MS);
-      if (this.hostTools) stalled = !await closeWithin(() => this.hostTools!.server.instance.close(), SHUTDOWN_STEP_MS) || stalled;
-      for (const tools of this.namespaceServers.values()) stalled = !await closeWithin(() => tools.server.instance.close(), SHUTDOWN_STEP_MS) || stalled;
+      // The parts close side by side, each within its bound, so the whole close is bounded by one step and never by their sum. A child or an
+      // MCP server that does not close must not hold the shutdown: the process is ended instead.
+      const parts = [() => this.children.close(), ...(this.hostTools ? [() => this.hostTools!.server.instance.close()] : []),
+        ...[...this.namespaceServers.values()].map(tools => () => tools.server.instance.close())];
+      const stalled = (await Promise.all(parts.map(part => closeWithin(async () => part(), SHUTDOWN_STEP_MS)))).includes(false);
       if (firstClose) {
         if (!this.failure) this.runtimeUpdated();
         this.output.close();
@@ -663,7 +664,8 @@ export class ClaudeAgentSession implements AgentSession {
         if (stalled) await this.process.terminate(PROCESS_GRACE_MS);
         else await this.process.waitForExit(PROCESS_EXIT_MS).catch(() => this.process.terminate(PROCESS_GRACE_MS));
       }
-      if (this.pump) await deadline(this.pump, 5000, 'Claude shutdown');
+      // A stream that does not finish once its process is gone has nothing left to deliver: the session is closed all the same.
+      if (this.pump) await closeWithin(() => this.pump!, SHUTDOWN_STEP_MS);
       this.options.onDispose?.();
     })().catch(error => { this.closing = undefined; throw error; });
   }

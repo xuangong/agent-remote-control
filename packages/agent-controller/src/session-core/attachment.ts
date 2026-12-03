@@ -10,6 +10,7 @@ import { workerToolsIn } from '../bot-tools.js';
 import { watchChainTurns } from './chain-turns.js';
 import { hasHeldChild, mayReconcileIdle, mayReleaseIdle } from './idle-release.js';
 import { releaseGraceMs } from './residency.js';
+import { RELEASE_DEADLINE_MS, withinReleaseDeadline } from '../idle-sessions.js';
 import { withinResumeDeadline } from './resume-deadline.js';
 import { TURN_SILENCE_MS, watchTurns } from './turn-watchdog.js';
 import { watchExit } from './native-exit.js';
@@ -77,9 +78,12 @@ export function createAttachment(ctx: SessionCoreContext) {
   /** Releases a session's runtime in the order of C20: what its journal holds is published, then the runtime closes, then the directory's hold. */
   async function releaseRuntime(binding: Binding): Promise<void> {
     const { providers, relay, terminalRefresh } = ctx;
-    await terminalRefresh.releaseJournal(binding);
-    await relay.closeAgent(binding.agentId);
-    await providers.require(binding.providerId).directory.sessionReleased?.(binding.nativeSessionId);
+    // A release that hangs is a failure that can be retried, never a wait every later attach joins.
+    await withinReleaseDeadline((async () => {
+      await terminalRefresh.releaseJournal(binding);
+      await relay.closeAgent(binding.agentId);
+      await providers.require(binding.providerId).directory.sessionReleased?.(binding.nativeSessionId);
+    })(), RELEASE_DEADLINE_MS);
   }
   async function releaseIfDiverged(binding: Binding): Promise<void> {
     const { liveAgent, providers } = ctx;

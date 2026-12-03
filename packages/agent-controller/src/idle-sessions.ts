@@ -24,7 +24,20 @@ interface Entry {
  * release grace (`watch`), or the default grace. Host-local leases and the shown state survive uplink replacement; elapsed grace uses a
  * monotonic clock.
  */
-export function createIdleSessions(options: { graceMs?: number; reconcileMs?: number } = {}) {
+/** A release past its deadline is a reported failure, so an attach waiting on it can fail and be tried again. */
+export class SessionReleaseTimeoutError extends Error {
+  readonly code = 'session_release_timeout';
+  constructor() { super('Releasing the session did not finish in time. Try again.'); }
+}
+/** How long a release of a runtime may take before it is reported as failed. */
+export const RELEASE_DEADLINE_MS = 30_000;
+export const withinReleaseDeadline = (release: Promise<void>, ms: number): Promise<void> => new Promise<void>((resolve, reject) => {
+  const timer = setTimeout(() => reject(new SessionReleaseTimeoutError()), ms);
+  release.then(() => { clearTimeout(timer); resolve(); }, error => { clearTimeout(timer); reject(error); });
+});
+
+export function createIdleSessions(options: { graceMs?: number; reconcileMs?: number; releaseDeadlineMs?: number } = {}) {
+  const releaseDeadlineMs = options.releaseDeadlineMs ?? RELEASE_DEADLINE_MS;
   const graceMs = options.graceMs ?? 5 * 60_000;
   if (!Number.isSafeInteger(graceMs) || graceMs < 1) throw new RangeError('Idle grace must be a positive integer.');
   const reconcileMs = options.reconcileMs ?? 60_000;
@@ -70,7 +83,7 @@ export function createIdleSessions(options: { graceMs?: number; reconcileMs?: nu
       }
       if (decision === 'wait') continue;
       // Begin closing synchronously so a new lease waits for this exact generation.
-      const releasing = entry.release();
+      const releasing = withinReleaseDeadline(entry.release(), releaseDeadlineMs);
       entry.releasing = releasing;
       void releasing.then(() => { entry.dormant = true; }, () => { entry.idleSince = performance.now(); })
         .finally(() => { if (entry.releasing === releasing) entry.releasing = undefined; });

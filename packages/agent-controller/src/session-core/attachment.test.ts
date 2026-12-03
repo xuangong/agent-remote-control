@@ -185,6 +185,21 @@ describe('releasing an idle session', () => {
     expect(events).toEqual(['diagnostic:session_idle_released']);
   });
 
+  it('fails a release that never settles at its deadline, and releases the session when tried again', async () => {
+    const { h, entry } = await idleRelease();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let hung = true; const close = h.relay.closeAgent.getMockImplementation()!;
+      h.relay.closeAgent.mockImplementation(async (agentId: string) => { if (hung) await new Promise<void>(() => {}); return close(agentId); });
+      const failed = entry.release().then(() => undefined, (error: { code?: string }) => error.code);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await failed).toBe('session_release_timeout');
+      hung = false;
+      await expect(entry.release()).resolves.toBeUndefined();
+      expect(h.log).toContain('directory.sessionReleased:native-1');
+    } finally { vi.useRealTimers(); }
+  });
+
   it('is not changed by a lifecycle diagnostic sink that throws', async () => {
     const sink = vi.fn(() => { throw new Error('sink down'); });
     const { h, entry } = await idleRelease(sink);

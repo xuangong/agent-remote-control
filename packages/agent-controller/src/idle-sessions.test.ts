@@ -61,6 +61,26 @@ it('lets returning demand wait for an already-started release without releasing 
 });
 
 
+it('gives a release that never settles a deadline: a waiting attach gets a reported failure and the next release is tried after a new grace', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] });
+  const idle = createIdleSessions({ graceMs: 1000, releaseDeadlineMs: 5000 });
+  let attempts = 0;
+  const release = vi.fn(() => ++attempts === 1 ? new Promise<void>(() => {}) : Promise.resolve());
+  idle.watch('a', () => true, release);
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(release).toHaveBeenCalledTimes(1);
+  const unpin = idle.retain('a');
+  const waiting = idle.wait('a').then(() => 'passed' as const, (error: { code?: string }) => error.code);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await waiting).toBe('session_release_timeout');
+  // Nothing waits on the stuck release any more.
+  await idle.wait('a');
+  unpin();
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(release).toHaveBeenCalledTimes(2);
+  idle.close();
+});
+
 it('serializes low-frequency checks and starts a full grace only after a check finishes', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
   const idle = createIdleSessions({ graceMs: 1000, reconcileMs: 2000 });

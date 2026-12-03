@@ -6,14 +6,18 @@ import {deadline} from './channel.js';
 export class ClaudeNativeProcess {
  private exited?: Promise<void>;
  private requested = false;
+ private pid?: number;
+ private gone = false;
  constructor(private readonly diagnostic?: (line: string) => void) {}
  readonly spawn = (options: SpawnOptions): SpawnedProcess => {
   const child = spawn(options.command, options.args, {cwd:options.cwd,env:options.env,signal:options.signal,stdio:['pipe','pipe','pipe'],windowsHide:true});
+  this.pid = child.pid;
   child.stderr.on('data', chunk=>{try {this.diagnostic?.(String(chunk));} catch {}});
   this.exited = new Promise<void>((resolve)=>{
    // A spawn error without a PID proves that no native writer was created.
-   child.once('error', ()=>{if (!child.pid) resolve();});
+   child.once('error', ()=>{if (!child.pid) {this.gone=true;resolve();}});
    child.once('exit', (code,signal)=>{
+    this.gone=true;
     try {this.diagnostic?.(JSON.stringify({event:'native_process_exited',providerId:'claude',at:new Date().toISOString(),code,signal,
      outcome:this.requested ? signal || code !== 0 ? 'forced' : 'requested' : 'unexpected'}));} catch {}
     resolve();
@@ -28,4 +32,26 @@ export class ClaudeNativeProcess {
   if (!this.exited) throw new Error('Claude native process was not started; release cannot be confirmed.');
   await deadline(this.exited,timeout,'Claude native process release');
  }
+ /**
+  * Ends the process this object started, by its recorded pid: SIGTERM, then SIGKILL once `graceMs` passed without an exit. A process
+  * that is already gone, or was never started, is signalled nothing. Rejects when even SIGKILL does not end it within `graceMs`.
+  */
+ async terminate(graceMs: number): Promise<'exited' | 'terminated' | 'killed'> {
+  if (!this.exited || this.gone || this.pid === undefined) return 'exited';
+  this.requested = true;
+  const send = (signal: NodeJS.Signals) => {try {process.kill(this.pid!, signal);} catch {/* Already gone. */}};
+  send('SIGTERM');
+  try {await deadline(this.exited, graceMs, 'Claude native process SIGTERM'); return 'terminated';} catch {/* Escalate. */}
+  send('SIGKILL');
+  await deadline(this.exited, Math.max(graceMs, 1000), 'Claude native process SIGKILL');
+  return 'killed';
+ }
+}
+
+/** Runs one step of a shutdown for at most `ms`. False when it did not settle in time, so the caller ends the process instead of waiting. */
+export async function closeWithin(close: () => Promise<unknown>, ms: number): Promise<boolean> {
+ let timer: ReturnType<typeof setTimeout> | undefined;
+ try {
+  return await Promise.race([close().then(()=>true,()=>true), new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),ms);})]);
+ } finally {clearTimeout(timer);}
 }

@@ -1,6 +1,6 @@
 import { RESOURCE_INPUT_CAPABILITIES } from '@orchardworks/agent-provider-sdk';
 import { AgentOperationRejectedError, bindAgentSessionToolNamespaces, prepareAgentOperation, unknownNativeEventLine } from '@orchardworks/agent-provider-sdk';
-import {ClaudeNativeProcess} from './native-process.js';
+import {ClaudeNativeProcess, closeWithin} from './native-process.js';
 import { claudeMessageContent } from './message-content.js';
 import { randomUUID } from 'node:crypto';
 import { query, type Options, type ModelInfo, type PermissionMode, type Query, type SDKMessage, type SDKUserMessage, type SessionMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -67,6 +67,9 @@ export class ClaudeShutdownError extends Error {
     super('Claude native shutdown is unconfirmed.', {cause});
   }
 }
+
+/** Each part of a shutdown, the wait for the process to exit by itself, and the time SIGTERM gets before SIGKILL. */
+const SHUTDOWN_STEP_MS = 5000, PROCESS_EXIT_MS = 10000, PROCESS_GRACE_MS = 3000;
 
 export class ClaudeAgentSession implements AgentSession {
   readonly nativeEvidence: ClaudeNativeEvidence;
@@ -627,7 +630,7 @@ export class ClaudeAgentSession implements AgentSession {
   async openChildSession(nativeSessionId: string): Promise<AgentSession> { return this.children.open(nativeSessionId); }
   async release(): Promise<void> {
     await this.dispose();
-    await this.process.waitForExit(10000);
+    await this.process.waitForExit(PROCESS_EXIT_MS);
   }
   dispose(): Promise<void> {
     if (this.closing) return this.closing;
@@ -642,14 +645,18 @@ export class ClaudeAgentSession implements AgentSession {
       this.native?.close();
     }
     return this.closing = (async () => {
-      await this.children.close();
-      if (this.hostTools) await this.hostTools.server.instance.close();
-      for (const tools of this.namespaceServers.values()) await tools.server.instance.close();
+      // A child or an MCP server that does not close must not hold the shutdown: the process is ended instead.
+      let stalled = !await closeWithin(() => this.children.close(), SHUTDOWN_STEP_MS);
+      if (this.hostTools) stalled = !await closeWithin(() => this.hostTools!.server.instance.close(), SHUTDOWN_STEP_MS) || stalled;
+      for (const tools of this.namespaceServers.values()) stalled = !await closeWithin(() => tools.server.instance.close(), SHUTDOWN_STEP_MS) || stalled;
       if (firstClose) {
         if (!this.failure) this.runtimeUpdated();
         this.output.close();
       }
-      if (this.process.started) await this.process.waitForExit(10000);
+      if (this.process.started) {
+        if (stalled) await this.process.terminate(PROCESS_GRACE_MS);
+        else await this.process.waitForExit(PROCESS_EXIT_MS).catch(() => this.process.terminate(PROCESS_GRACE_MS));
+      }
       if (this.pump) await deadline(this.pump, 5000, 'Claude shutdown');
       this.options.onDispose?.();
     })().catch(error => { this.closing = undefined; throw error; });

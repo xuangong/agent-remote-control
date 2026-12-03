@@ -149,6 +149,7 @@ it('retains failed initialization until native exit can be confirmed, then allow
   const started=vi.spyOn(ClaudeNativeProcess.prototype,'started','get').mockReturnValue(true);
   let canExit=false, failStartup=true;
   const exit=vi.spyOn(ClaudeNativeProcess.prototype,'waitForExit').mockImplementation(async()=>{if(!canExit)throw new Error('Native shutdown deadline');});
+  const terminate=vi.spyOn(ClaudeNativeProcess.prototype,'terminate').mockImplementation(async()=>{if(!canExit)throw new Error('Native shutdown deadline');return 'exited';});
   const provider=new ClaudeAgentProvider({catalog:{list:async()=>[],info:async()=>({cwd:process.cwd()}) as any,messages:async()=>[],children:async()=>[]},query:()=>{
     const events=new Channel<any>();return {[Symbol.asyncIterator]:()=>events[Symbol.asyncIterator](),initializationResult:async()=>{if(failStartup)throw new Error('Initialization failed');return {models:[]};},close:()=>events.close()} as any;
   }});
@@ -161,7 +162,7 @@ it('retains failed initialization until native exit can be confirmed, then allow
     failStartup=false;const reopened=await provider.resumeSession(handle);
     expect((await reopened.runtimeInfo()).sessionId).toBe(handle.sessionId);
     await reopened.dispose();
-  } finally {canExit=true;await provider.dispose();started.mockRestore();exit.mockRestore();}
+  } finally {canExit=true;await provider.dispose();started.mockRestore();exit.mockRestore();terminate.mockRestore();}
 });
 
 it('renames Claude native metadata once without starting a query and reads it back', async () => {

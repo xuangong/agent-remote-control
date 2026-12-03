@@ -92,9 +92,10 @@ describe('over the real process list', () => {
     const launcher = spawn('sh', ['-c', `"${executable}" --resume ${sessionId} >/dev/null 2>&1 & echo $!`], { stdio: ['ignore', 'pipe', 'ignore'] });
     const pid = await new Promise<number>(resolve => launcher.stdout!.once('data', data => resolve(Number(String(data).trim()))));
     cleanup.push(pid);
-    await new Promise(resolve => setTimeout(resolve, 150));
     const control = psProcessControl();
     const self = { uid: process.getuid!(), pid: process.pid, ownPids: new Set<number>() };
+    // The shell has exited and the program is up once its arguments show in the list.
+    await expect.poll(async () => claudeWriters(sessionId, await control.list(), self).length, { timeout: 5000, interval: 25 }).toBe(1);
     const writers = claudeWriters(sessionId, await control.list(), self);
     expect(writers.map(writer => writer.pid)).toEqual([pid]);
     expect(claudeWriters(crypto.randomUUID(), await control.list(), self)).toEqual([]);

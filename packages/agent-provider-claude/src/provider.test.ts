@@ -246,3 +246,19 @@ describe('Claude prompt editing', () => {
     expect(new ClaudeAgentProvider({ catalog: { list: async () => [], info: async () => undefined, messages: async () => [] } }).nativePrefix).toBeUndefined();
   });
 });
+
+it('ends the process of a loaded session by force, and signals nothing for a session it does not hold', async () => {
+  const provider=new ClaudeAgentProvider({catalog:{list:async()=>[],info:async()=>({cwd:process.cwd()}) as any,messages:async()=>[],children:async()=>[]},query:()=>{
+    const events=new Channel<any>();return {[Symbol.asyncIterator]:()=>events[Symbol.asyncIterator](),initializationResult:async()=>({models:[]}),close:()=>events.close()} as any;
+  }});
+  const terminate=vi.spyOn(ClaudeNativeProcess.prototype,'terminate').mockResolvedValue('killed');
+  const handle={providerId:'claude',sessionId:'11111111-1111-4111-8111-111111111111',opaque:'{}'};
+  try {
+    await expect(provider.terminateSession(handle.sessionId,50)).resolves.toBeUndefined();
+    expect(terminate).not.toHaveBeenCalled();
+    const session=await provider.resumeSession(handle);
+    await provider.terminateSession(handle.sessionId,50);
+    expect(terminate).toHaveBeenCalledWith(50);
+    await session.dispose();
+  } finally {await provider.dispose();terminate.mockRestore();}
+});

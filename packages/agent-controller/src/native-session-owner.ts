@@ -21,6 +21,19 @@ export interface NativeSessionLease {
   release():Promise<void>;
 }
 export interface NativeOwnerDiagnostic { event:string; providerId:string; sessionId:string; generation:string; at:string; outcome?:string }
+/** Why a takeover was refused, in words a person can act on. The reason code always travels with it. */
+const REFUSALS:Record<string,string>={
+  native_stop_unconfirmed:'The current owner could not be stopped, so control stays with it and nothing was started. Try again; if it keeps failing, close the other session or restart its Controller.',
+  native_handoff_unknown:'The current owner did not confirm that it released the session, so nothing was started.',
+  native_owner_changed:'The owner of the session changed meanwhile. Check the session before taking over again.',
+  native_owner_busy:'Ownership of the session is changing. Try again in a moment.',
+  succession_admission_closed:'The session is being changed by another operation and cannot be handed over now. Try again when it finishes.',
+  native_handoff_unauthorized:'The current owner refused the request.',
+  invalid_request:'The current owner could not read the request.',
+};
+function refusal(code:string,detail?:string):NativeSessionOwnerError {
+  return new NativeSessionOwnerError(code,`Native takeover was refused (${code}): ${REFUSALS[code]??'the current owner did not accept the handover.'}${detail?` ${detail}`:''}`);
+}
 function location(key:NativeSessionKey) { return join(key.root,createHash('sha256').update(JSON.stringify([key.providerId,key.sessionId])).digest('hex')); }
 function read(path:string):OwnerRecord|undefined {
   try {const record: unknown = JSON.parse(readFileSync(path,'utf8')); if (!validRecord(record)) throw new Error('Invalid ownership record.'); return record;} catch(error) {
@@ -49,7 +62,7 @@ function validRecord(value:unknown):value is OwnerRecord {
     && Number.isSafeInteger(v.pid) && v.pid>0 && Number.isSafeInteger(v.port) && v.port>0 && v.port<65536
     && typeof v.token==='string' && /^[a-f\d]{64}$/.test(v.token);
 }
-export async function acquireNativeSession(options:NativeSessionKey & {kind:NativeOwnerKind; takeOver?:string; requestTimeoutMs?:number; onDiagnostic?:(event:NativeOwnerDiagnostic)=>void}):Promise<NativeSessionLease> {
+export async function acquireNativeSession(options:NativeSessionKey & {kind:NativeOwnerKind; takeOver?:string; requestTimeoutMs?:number; stopDeadlineMs?:number; onDiagnostic?:(event:NativeOwnerDiagnostic)=>void}):Promise<NativeSessionLease> {
   mkdirSync(options.root,{recursive:true,mode:0o700});
   const path=location(options), generation=randomUUID(), token=randomBytes(32).toString('hex');
   const reservation=(id:string)=>path+'.reservation-'+id;
@@ -57,6 +70,7 @@ export async function acquireNativeSession(options:NativeSessionKey & {kind:Nati
   let transferred: ((next: NativeOwnerIdentity) => void) | undefined;
   let admission: NativeHandoffAdmission | undefined;
   let transfer:Promise<NativeHandoffOutcome>|undefined, successor:string|undefined, previousOutcome:NativeHandoffOutcome|undefined;
+  const stopDeadlineMs=options.stopDeadlineMs??10000;
   const diagnose=(event:string,outcome?:string)=> {try {options.onDiagnostic?.({event,providerId:options.providerId,sessionId:options.sessionId,generation,at:new Date().toISOString(),...(outcome?{outcome}:{})});}catch{}};
   const server=createServer((req,res)=> {
     const send=(status:number,body:unknown)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(body));};
@@ -75,7 +89,10 @@ export async function acquireNativeSession(options:NativeSessionKey & {kind:Nati
         successor=next.generation; active=false; diagnose('native_handoff_started');
         transfer=(async()=>{
           try {
-            const outcome=await stop!(identity(next));
+            let timer:ReturnType<typeof setTimeout>|undefined;
+            const outcome=await Promise.race([stop!(identity(next)),new Promise<never>((_,reject)=>{
+              timer=setTimeout(()=>reject(new NativeSessionOwnerError('native_stop_unconfirmed','The native owner did not stop within its deadline.')),stopDeadlineMs);
+            })]).finally(()=>clearTimeout(timer));
             locked(path,()=>{
               if(read(path)?.generation!==generation)throw new Error('Native owner changed during release.');
               const candidate=read(reservation(next.generation));
@@ -86,10 +103,16 @@ export async function acquireNativeSession(options:NativeSessionKey & {kind:Nati
               replace(path,{...next,outcome}); unlinkSync(reservation(next.generation));
             });
             owned=false; grant?.completed(outcome); try {transferred?.(identity(next));} catch {} diagnose('native_handoff_completed',outcome); return outcome;
-          }catch(error){grant?.failed();diagnose('native_handoff_failed','unknown');if(!owned){server.close();server.closeIdleConnections();}throw error;}
+          }catch(error){
+            grant?.failed();diagnose('native_handoff_failed','unknown');
+            if(!owned){server.close();server.closeIdleConnections();}
+            // Ownership never left this endpoint: it is whole again and can be asked, or attach, once more.
+            else {successor=undefined;transfer=undefined;active=true;}
+            throw error;
+          }
         })();
       }
-      try {const outcome=await transfer; res.once('finish',()=>{server.close();server.closeIdleConnections();}); send(200,{outcome});}catch{send(409,{code:'native_handoff_unknown'});}
+      try {const outcome=await transfer; res.once('finish',()=>{server.close();server.closeIdleConnections();}); send(200,{outcome});}catch(error){send(409,{code:error instanceof NativeSessionOwnerError?error.code:'native_handoff_unknown'});}
     })().catch(()=>send(409,{code:'native_handoff_unknown'})));
   });
   server.requestTimeout=15000; server.headersTimeout=5000;
@@ -114,9 +137,9 @@ export async function acquireNativeSession(options:NativeSessionKey & {kind:Nati
       });
       let response:Response;
       try {response=await fetch(`http://127.0.0.1:${prior.port}/takeover`,{method:'POST',headers:{authorization:prior.token,'content-type':'application/json'},body:JSON.stringify(record),signal:AbortSignal.timeout(options.requestTimeoutMs??12000)});}
-      catch {throw new NativeSessionOwnerError('native_handoff_unknown','The old owner did not confirm release. No new native writer was started.');}
+      catch(error) {throw refusal('native_handoff_unknown',`The old owner did not answer (${(error as Error).name==='TimeoutError'?'timed out':'unreachable'}). No new native writer was started.`);}
       const result=await response.json() as {code?:string;outcome?:NativeHandoffOutcome};
-      if(!response.ok)throw new NativeSessionOwnerError(result.code??'native_handoff_unknown','Native takeover was not confirmed. Check the session before retrying.');
+      if(!response.ok)throw refusal(result.code??'native_handoff_unknown');
       if(read(path)?.generation!==generation)throw new NativeSessionOwnerError('native_owner_changed','Native ownership changed before startup.');
       owned=true;previousOutcome=result.outcome;diagnose('native_handoff_received',previousOutcome);
     }

@@ -9,8 +9,10 @@ import {selectTerminalChoice} from './terminal-select.js';
 export async function runManagedStdioCommand(options: {
  providerId: string; executable: string; profile: string; env: NodeJS.ProcessEnv;
  nativeArgs: string[]; resume?: string; takeover: boolean; verifyReleased(): Promise<void>;
+ /** How long the CLI gets to exit after SIGTERM before SIGKILL; default 5 s. */
+ killAfterMs?: number;
 }): Promise<number> {
- const {providerId,executable,profile,env,nativeArgs,resume,takeover,verifyReleased}=options;
+ const {providerId,executable,profile,env,nativeArgs,resume,takeover,verifyReleased,killAfterMs=5000}=options;
   let owner: NativeSessionLease | undefined;
   if (resume && !resume.startsWith('-')) {
     await mkdir(profile,{recursive:true});
@@ -41,12 +43,13 @@ export async function runManagedStdioCommand(options: {
       handoff=true;
       process.stderr.write('\nControl is moving to another client. Interrupting this native session…\n');
       child.kill('SIGTERM');
-      let timer:ReturnType<typeof setTimeout>|undefined;
-      try {
-        await Promise.race([exited,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Native process did not exit.')),8000);})]);
-        await verifyReleased();
-        return process.platform==='win32'?'forced':'requested';
-      }finally{clearTimeout(timer);}
+      const exitsWithin=async(ms:number)=>{let timer:ReturnType<typeof setTimeout>|undefined;
+        try {return await Promise.race([exited.then(()=>true),new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),ms);})]);}finally{clearTimeout(timer);}};
+      // A CLI that ignores the stop request is killed: the takeover must not wait on it, and only an exit confirms the release.
+      let forced=false;
+      if(!await exitsWithin(killAfterMs)) {forced=true;child.kill('SIGKILL');if(!await exitsWithin(3000))throw new Error('Native process did not exit after SIGKILL.');}
+      await verifyReleased();
+      return forced||process.platform==='win32'?'forced':'requested';
     });
     try {
       const result=await exited;

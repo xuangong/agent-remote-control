@@ -1,7 +1,7 @@
 import { nativePrefixResumeHandle, successionResumeHandle } from './local-succession-preparation.js';
 import {readableTitle} from './session-title.js';
 import { resolveAgentNativePrefixCapability, resolveAgentProviderBehaviour, serializeAgentEmptyCreationResult, type AgentNativePrefixTarget, type AgentProviderDescriptor } from '@orchardworks/agent-provider-sdk';
-import {acquireNativeSession, inspectNativeOwner, NativeSessionOwnerError, type NativeSessionLease, type NativeOwnerDiagnostic, type NativeOwnerIdentity, type NativeHandoffGrant} from './native-session-owner.js';
+import {acquireNativeSession, inspectNativeOwner, NativeSessionOwnerError, type NativeSessionLease, type NativeOwnerDiagnostic, type NativeOwnerIdentity, type NativeHandoffGrant, type NativeHandoffOutcome} from './native-session-owner.js';
 import { divergedByContent, mayReleaseDiverged } from './transcript-divergence.js';
 import { randomUUID } from 'node:crypto';
 import type {RemoteSessionSummary} from '@orchardworks/agent-session-runtime';
@@ -39,6 +39,11 @@ export type ManagedStdioProvider = Pick<AgentProviderAdapter, 'createSession' | 
     releaseSession?(id: string): Promise<void>;
     /** Only clean up a failed open owned by this provider; never close an external writer. */
     cleanupFailedSession?(id: string): Promise<void>;
+    /**
+     * Ends the native process this provider started for the session, firmly: a stop request, then a kill once `graceMs` passed. It never
+     * touches a process the provider did not start. Rejects when the process still cannot be confirmed gone.
+     */
+    terminateSession?(id: string, graceMs: number): Promise<void>;
   };
 
 /** Owns stdio sessions and their managed native leases independently of the paired uplink. */
@@ -47,7 +52,7 @@ export function createManagedStdioDirectory(
   displayName: string,
   provider: ManagedStdioProvider,
   workspaces: readonly AgentHostWorkspace[],
-  ownership?: {root: string; onDiagnostic?: (event: NativeOwnerDiagnostic) => void},
+  ownership?: {root: string; onDiagnostic?: (event: NativeOwnerDiagnostic) => void; stopDeadlineMs?: number; terminateAfterMs?: number; terminateGraceMs?: number},
   references?: SessionReferenceStore,
   /** Where the creation handles of sessions created here are kept, for an agent that saves a session only with its first message. */
   creations?: SessionCreationStore,
@@ -55,6 +60,8 @@ export function createManagedStdioDirectory(
   const opened = new Map<string, { session: AgentSession; handle: AgentPersistenceHandle; createdAt: string; extensionIdentity: string; sourceAvailable: boolean; nativeCreation?: string; nativePrefix?: string; owner?: NativeSessionLease }>();
   const leases = new Map<string, NativeSessionLease>();
   const yielded = new Set<string>();
+  /** Managed sessions that were told to shut down: never handed out again, whether or not their runtime still reports itself open. */
+  const retired = new WeakSet<AgentSession>();
   const unconfirmedStarts = new Set<string>();
   const rejectedStarts = new Map<string, { session: AgentSession; owner?: NativeSessionLease }>();
   const controllerTools = new Set<string>();
@@ -125,7 +132,7 @@ export function createManagedStdioDirectory(
       nativeReleased = true;
     };
     const dispose = async () => {
-      shutdownRequested = true;
+      shutdownRequested = true; retired.add(managedSession);
       const entry = opened.get(id);
       if (entry?.session === managedSession) entry.sourceAvailable = false;
       shutdown ??= (async () => {
@@ -138,13 +145,29 @@ export function createManagedStdioDirectory(
       await shutdown;
       if (!transferring) await owner?.release();
     };
+    // The shutdown a takeover asks for has a deadline. Past it the provider ends the process it started, by force; if even that is not
+    // confirmed the handoff fails and this directory holds the session as before, so the next open is not held by a stuck release.
+    const stopWithin = async (): Promise<NativeHandoffOutcome> => {
+      const stopping = (async () => { await dispose(); await releaseNative(); })();
+      void stopping.catch(() => undefined);
+      const within = (ms: number) => new Promise<boolean>(resolve => { const timer = setTimeout(() => resolve(false), ms); void stopping.then(() => { clearTimeout(timer); resolve(true); }, () => { clearTimeout(timer); resolve(true); }); });
+      if (await within(ownership?.terminateAfterMs ?? 5000)) { await stopping; return 'requested'; }
+      const grace = ownership?.terminateGraceMs ?? 2000;
+      ownership?.onDiagnostic?.({event: 'native_stop_deadline_exceeded', providerId, sessionId: id, generation: owner!.generation, at: new Date().toISOString()});
+      if (!provider.terminateSession) throw new NativeSessionOwnerError('native_stop_unconfirmed', 'The native process did not stop and this provider cannot end it.');
+      try { await provider.terminateSession(id, grace); }
+      catch (error) { throw new NativeSessionOwnerError('native_stop_unconfirmed', error instanceof Error ? error.message : 'The native process could not be ended.'); }
+      if (!await within(grace)) throw new NativeSessionOwnerError('native_stop_unconfirmed', 'The native session did not finish closing after its process ended.');
+      await stopping;
+      return 'forced';
+    };
     owner?.activate(async next => {
       transferring = true; yielded.add(id);
-      await onHandoff?.(id, {kind: 'controller', generation: owner.generation});
-      await dispose();
-      // A directory shutdown may have started before this transfer request.
-      await releaseNative();
-      return 'requested';
+      try {
+        await onHandoff?.(id, {kind: 'controller', generation: owner.generation});
+        // A directory shutdown may have started before this transfer request; releaseNative is part of the stop.
+        return await stopWithin();
+      } catch (error) { transferring = false; yielded.delete(id); throw error; }
     }, next => { void onHandoff?.(id, next).catch(error => ownership?.onDiagnostic?.({event: 'native_handoff_notification_failed', providerId, sessionId: id, generation: owner.generation, at: new Date().toISOString(), outcome: String(error)})); }, next => onHandoffAdmission ? onHandoffAdmission(id, { kind: 'controller', generation: owner.generation }, next) : { completed() {}, failed() {} });
     const managedSession = new Proxy(session, {get(target, key) {
       if (key === 'dispose') return dispose;
@@ -435,13 +458,14 @@ export function createManagedStdioDirectory(
         await releaseRejectedStart(nativeSessionId);
         await releaseFailedStart(nativeSessionId);
         const existing = opened.get(nativeSessionId);
-        if (existing && !yielded.has(nativeSessionId) && (await existing.session.runtimeInfo()).status !== 'closed') {
+        if (existing && !yielded.has(nativeSessionId) && !retired.has(existing.session) && (await existing.session.runtimeInfo()).status !== 'closed') {
           assertCreation();
           if (await judge(existing) !== 'reopen') return existing.session;
           await existing.session.dispose();
           await leases.get(nativeSessionId)?.release();
-        } else if (existing && yielded.has(nativeSessionId)) {
-          await existing.session.dispose();
+        } else if (existing) {
+          // A closed runtime, or one whose control moved: its shutdown finishes, and its lease goes, before a new lease is taken.
+          if (yielded.has(nativeSessionId) || retired.has(existing.session)) await existing.session.dispose();
           // Outside the handoff callback, so release can wait for a failed/in-flight transfer.
           await leases.get(nativeSessionId)?.release();
         }

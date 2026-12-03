@@ -279,3 +279,48 @@ describe('a changed extension contract on a runtime the directory still holds', 
     } finally { await f.directory.close(); }
   });
 });
+
+describe('a terminal takeover of a runtime whose process does not stop', () => {
+  async function fixture(terminate: 'ends the process' | 'fails') {
+    const root = await mkdtemp(join(tmpdir(), 'arc-stdio-firm-'));
+    const key = {root, providerId: 'claude', sessionId: 'session'};
+    let exit!: () => void; const exited = new Promise<void>(resolve => { exit = resolve; });
+    let hung = true; const terminated: number[] = []; let opens = 0;
+    const native = (): AgentSession => ({
+      capabilities:{history:true,sendMessage:true,steer:false,cancel:false,readResource:false,interactions:{question:false,planApproval:false,toolApproval:false}},
+      async *observe(){yield {type:'history_boundary'};},
+      async runtimeInfo(){return {providerId:'claude',sessionId:'session',status:hung?'idle':'idle',persistence:{providerId:'claude',sessionId:'session',opaque:'{}'}};},
+      async sendMessage(){}, async respondToInteraction(){},
+      async dispose(){ if (hung) await exited; },
+    });
+    const directory = createManagedStdioDirectory('claude','Claude',{listSessions:async()=>[],createSession:async()=>native(),
+      resumeSession:async()=>{opens++;return native();},releaseSession:async()=>{},
+      async terminateSession(_id: string, graceMs: number) { terminated.push(graceMs); if (terminate === 'fails') throw new Error('process survived SIGKILL'); hung = false; exit(); }},
+      [], {root, terminateAfterMs: 40, terminateGraceMs: 20, stopDeadlineMs: 2000});
+    return {directory, key, terminated, root, get opens() { return opens; }, exit};
+  }
+  it('stops the process firmly after the deadline and completes the handoff as forced', async () => {
+    const f = await fixture('ends the process'); let cli: Awaited<ReturnType<typeof acquireNativeSession>> | undefined;
+    try {
+      await f.directory.open('session');
+      const prior = await inspectNativeOwner(f.key);
+      cli = await acquireNativeSession({...f.key, kind:'native_cli', takeOver: prior!.generation, requestTimeoutMs: 3000});
+      expect(cli.previousOutcome).toBe('forced'); expect(f.terminated).toEqual([20]);
+      expect((await inspectNativeOwner(f.key))?.generation).toBe(cli.generation);
+    } finally { f.exit(); await cli?.release(); await f.directory.close().catch(() => undefined); await rm(f.root,{recursive:true,force:true}); }
+  }, 10000);
+  it('rolls the handoff back when the process cannot be ended, so the next open needs no restart', async () => {
+    const f = await fixture('fails');
+    try {
+      await f.directory.open('session');
+      const prior = await inspectNativeOwner(f.key);
+      await expect(acquireNativeSession({...f.key, kind:'native_cli', takeOver: prior!.generation, requestTimeoutMs: 3000}))
+        .rejects.toMatchObject({code:'native_stop_unconfirmed'});
+      expect((await inspectNativeOwner(f.key))?.generation).toBe(prior!.generation);
+      f.exit();
+      const again = await f.directory.open('session');
+      await expect(again.sendMessage('after the failed handoff')).resolves.toBeUndefined();
+      expect(f.opens).toBe(2);
+    } finally { f.exit(); await f.directory.close().catch(() => undefined); await rm(f.root,{recursive:true,force:true}); }
+  }, 10000);
+});

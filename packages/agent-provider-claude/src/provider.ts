@@ -118,6 +118,11 @@ export class ClaudeAgentProvider implements AgentProviderAdapter {
     if (session) await session.release();
   }
 
+  /** Ends the Claude Code process this provider started for the session: SIGTERM, then SIGKILL after `graceMs`. */
+  async terminateSession(sessionId: string, graceMs: number): Promise<void> {
+    await this.sessions.get(sessionId)?.terminate(graceMs);
+  }
+
   async cleanupFailedSession(sessionId: string): Promise<void> {
     await this.releaseSession(sessionId);
   }

@@ -30,12 +30,35 @@ it('admits one successor and does not stop the winner on competing or stale take
   const results = await Promise.allSettled([acquire({...f,kind:'native_cli',takeOver:old.generation}),acquire({...f,kind:'controller',takeOver:old.generation})]);
   expect(results.filter(result=>result.status==='fulfilled')).toHaveLength(1); expect(stops).toBe(1);
 }, 5000);
-it('keeps ownership unavailable if native release cannot be confirmed', async () => {
-  const f = await fixture(); const old=await acquire({...f,kind:'native_cli'});
-  old.activate(async()=> {throw new Error('release not confirmed');});
+it('rolls a handoff back completely when native release cannot be confirmed, so the owner can be asked again', async () => {
+  const f = await fixture(); const old=await acquire({...f,kind:'native_cli'}); let stops=0, confirm=false;
+  old.activate(async()=> {stops++; if(!confirm)throw new Error('release not confirmed'); return 'requested';});
   await expect(acquire({...f,kind:'controller',takeOver:old.generation})).rejects.toMatchObject({code:'native_handoff_unknown'});
-  expect(old.active).toBe(false); expect((await inspectNativeOwner(f))?.generation).toBe(old.generation);
+  expect(old.active).toBe(true); expect((await inspectNativeOwner(f))?.generation).toBe(old.generation);
   await expect(acquire({...f,kind:'controller'})).rejects.toMatchObject({code:'native_session_owned'});
+  confirm=true;
+  const next=await acquire({...f,kind:'controller',takeOver:old.generation});
+  expect(stops).toBe(2); expect(next.previousOutcome).toBe('requested');
+}, 5000);
+it('gives the stop of the old owner a deadline and rolls the handoff back when it is exceeded', async () => {
+  const f = await fixture(); const diagnostics: string[] = [];
+  const old=await acquire({...f,kind:'controller',stopDeadlineMs:50,onDiagnostic:event=>diagnostics.push(event.event)}); let stops=0, hang=true;
+  old.activate(async()=> {stops++; if(hang) await new Promise<never>(()=>{}); return 'requested';});
+  await expect(acquire({...f,kind:'native_cli',takeOver:old.generation})).rejects.toMatchObject({code:'native_stop_unconfirmed'});
+  expect(old.active).toBe(true); expect((await inspectNativeOwner(f))?.generation).toBe(old.generation);
+  expect(diagnostics).toEqual(['native_handoff_started','native_handoff_failed']);
+  hang=false;
+  const next=await acquire({...f,kind:'native_cli',takeOver:old.generation});
+  expect(stops).toBe(2); expect(next.previousOutcome).toBe('requested'); expect(old.active).toBe(false);
+}, 5000);
+it('tells the requester the reason code of a refusal and what it means', async () => {
+  const f = await fixture(); const old=await acquire({...f,kind:'controller',stopDeadlineMs:30});
+  old.activate(async()=> new Promise<never>(()=>{}));
+  const stuck=await acquire({...f,kind:'native_cli',takeOver:old.generation}).catch(error=>error as Error);
+  expect(stuck.message).toMatch(/native_stop_unconfirmed/); expect(stuck.message).toMatch(/could not be stopped/i);
+  const gone=await fixture(); const holder=await acquire({...gone,kind:'native_cli'}); holder.activate(async()=>'requested');
+  const changed=await acquire({...gone,kind:'controller',takeOver:'00000000-0000-4000-8000-000000000000'}).catch(error=>error as Error);
+  expect(changed).toMatchObject({code:'native_owner_changed'}); expect(changed.message).toMatch(/changed/i);
 }, 5000);
 it('records requested and forced transfers without exposing management credentials', async()=> {
   const f=await fixture(); const diagnostics: unknown[]=[];

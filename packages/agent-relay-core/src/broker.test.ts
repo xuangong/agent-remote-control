@@ -179,6 +179,52 @@ it('asks only a Controller that serves Host status, and tells pages which Hosts 
   expect(rpcs).toBe(0);
 });
 
+it('offers session incidents only for a Controller that advertised them, and forwards the owner\'s reads', async () => {
+  const outdated = await restoredFixture({ ownerSubject: 'alice' });
+  let rpcs = 0;
+  outdated.native.onMessage(data => { if (JSON.parse(data).type === 'rpc_request') rpcs += 1; });
+  const listedBefore = await outdated.broker.handleRequest(new Request('https://relay.example/v1/remote/hosts'), { principalSubject: () => 'alice' });
+  expect((await listedBefore!.json()).hosts[0].incidents).toBeUndefined();
+  const refused = await outdated.broker.handleRequest(new Request('https://relay.example/v1/remote/hosts/host/incidents'), { principalSubject: () => 'alice' });
+  expect(refused?.status).toBe(501);
+  expect(await refused!.json()).toMatchObject({ code: 'unsupported_command' });
+  expect(rpcs).toBe(0);
+
+  const { broker, native } = await restoredFixture({ ownerSubject: 'alice' }, '?incidents=1');
+  const listed = await broker.handleRequest(new Request('https://relay.example/v1/remote/hosts'), { principalSubject: () => 'alice' });
+  expect((await listed!.json()).hosts[0].incidents).toBe(true);
+  const paths: string[] = [];
+  native.onMessage(data => {
+    const message = JSON.parse(data);
+    if (message.type !== 'rpc_request') return;
+    paths.push(`${message.method} ${message.path}`);
+    native.send(JSON.stringify({ uplinkVersion: 2, type: 'rpc_response', requestId: message.requestId, status: 200, body: '{"incidents":[]}' }));
+  });
+  const read = await broker.handleRequest(new Request('https://relay.example/v1/remote/hosts/host/incidents'), { principalSubject: () => 'alice' });
+  expect(read?.status).toBe(200);
+  expect(await read!.json()).toEqual({ incidents: [] });
+  expect(paths).toEqual(['GET /remote/incidents']);
+});
+
+it('sends the Host the request id of the page, and shows the Relay\'s leg of that request to the owner', async () => {
+  const { broker, native } = await restoredFixture({ ownerSubject: 'alice' });
+  const seen: string[] = [];
+  native.onMessage(data => {
+    const message = JSON.parse(data);
+    if (message.type !== 'rpc_request') return;
+    seen.push(message.requestId);
+    native.send(JSON.stringify({ uplinkVersion: 2, type: 'rpc_response', requestId: message.requestId, status: 409, body: JSON.stringify({ code: 'session_in_use', error: 'In use.' }) }));
+  });
+  const attach = await broker.handleRequest(new Request('https://relay.example/v1/remote/hosts/host/attach', { method: 'POST', headers: { 'x-arc-request-id': 'remote-web-abc-1' },
+    body: JSON.stringify({ providerId: 'codex', nativeSessionId: 'native-session' }) }), { principalSubject: () => 'alice' });
+  expect(seen).toEqual(['remote-web-abc-1']);
+  expect(await attach!.json()).toMatchObject({ requestId: 'remote-web-abc-1' });
+  const leg = await broker.handleRequest(new Request('https://relay.example/v1/remote/hosts/host/request-legs/remote-web-abc-1'), { principalSubject: () => 'alice' });
+  expect(leg?.status).toBe(200);
+  expect(await leg!.json()).toMatchObject({ requestId: 'remote-web-abc-1', hostId: 'host', kind: 'attach', outcome: 'answered',
+    events: [{ event: 'rpc_sent' }, { event: 'rpc_answered', status: 409, code: 'session_in_use' }] });
+});
+
 it('shows a Host\'s status to its owner in full and to people it is shared with as session counts only', async () => {
   const { broker, native } = await restoredFixture({ ownerSubject: 'alice' }, '?hostStatus=1');
   const listed = await broker.handleRequest(new Request('https://relay.example/v1/remote/hosts'), { principalSubject: () => 'alice' });

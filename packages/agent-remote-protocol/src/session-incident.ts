@@ -71,6 +71,8 @@ export const SessionIncident = Type.Object({
 export type SessionIncident = Static<typeof SessionIncident>;
 export const SESSION_INCIDENT_MAX_BYTES = 32 * 1024;
 export function isSessionIncident(value: unknown): value is SessionIncident { return Value.Check(SessionIncident, value); }
+/** A copy of `value` holding only the fields of a record, however deep; it is not checked, see `isSessionIncident`. */
+export function cleanSessionIncident(value: unknown): unknown { return Value.Clean(SessionIncident, structuredClone(value)); }
 
 /** What the list shows of an incident: when, which session, the code, where it stopped. */
 export const SessionIncidentSummary = Type.Object({
@@ -78,6 +80,7 @@ export const SessionIncidentSummary = Type.Object({
   sessionRef: Type.Optional(digest), providerId: Type.Optional(short), stoppedAt: Type.Optional(label), repeats: ms,
 }, object);
 export type SessionIncidentSummary = Static<typeof SessionIncidentSummary>;
+export function isSessionIncidentSummary(value: unknown): value is SessionIncidentSummary { return Value.Check(SessionIncidentSummary, value); }
 export const SessionIncidentList = Type.Object({ incidents: Type.Array(SessionIncidentSummary, { maxItems: 50 }) }, object);
 export type SessionIncidentList = Static<typeof SessionIncidentList>;
 export function isSessionIncidentList(value: unknown): value is SessionIncidentList { return Value.Check(SessionIncidentList, value); }

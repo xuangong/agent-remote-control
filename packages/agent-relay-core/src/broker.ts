@@ -184,7 +184,7 @@ export function createHostBroker(options: HostBrokerOptions) {
   const routes: RouteGroup[] = [
     createControllerRoutes({ access, brokerState, rpc, successionAction: succession.action, options }),
     createTeamRoutes({ access, brokerState, teams }),
-    createHostServiceRoutes({ access, brokerState, rpc }),
+    createHostServiceRoutes({ access, brokerState, rpc, requestLegs: hostSession.legs }),
     createPreviewRoutes({ access, brokerState, now, rpc, previews }),
     createPairingRoutes({ access, brokerState, now, ids, rpc, disconnected, previews, deletion, journals, journalSessions, visibleHosts, credentialExpiry, accountBacked, keyHash, sessionBindings, options }),
     createSessionDirectoryRoutes({ access, brokerState, rpc, waitForCreation, userMutation, sharedCatalog }),

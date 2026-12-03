@@ -139,7 +139,8 @@ describe('socket-free plugin uplink host', () => {
     expect(requests).toEqual([
       '/remote/attach', 'negotiate', '/v1/providers?protocolVersion=1.8.0',
       '/v1/sessions/remote-one/snapshot?protocolVersion=1.8.0',
-      '/v1/sessions/remote-one/timeline?protocolVersion=1.8.0&requestId=remote-http-1&direction=tail&limit=10',
+      // Request ids are unique per client, so a request can be traced from the page to the Host.
+      expect.stringMatching(/^\/v1\/sessions\/remote-one\/timeline\?protocolVersion=1\.8\.0&requestId=remote-http-[a-z0-9]+-1&direction=tail&limit=10$/),
     ]);
     expect(controls).toEqual([{ requestId: 'request-1', method: 'POST', path: '/remote/attach', sessionId: 'remote-one', body: '{"nativeSessionId":"native-one"}' }]);
     expect(f.failures).toEqual([]);

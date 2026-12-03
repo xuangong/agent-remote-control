@@ -45,7 +45,7 @@ describe('session incident wire', () => {
 });
 
 describe('session failure words', () => {
-  it.each(['process_spawn_failed', 'resume_rejected', 'release_timeout', 'close_timeout', 'relay_register_failed', 'native_owner_busy', 'native_unresponsive'])('has English and Chinese words for %s', code => {
+  it.each(['process_spawn_failed', 'resume_rejected', 'release_timeout', 'close_timeout', 'relay_register_failed', 'native_owner_busy', 'native_unresponsive', 'open_hung', 'send_hung', 'send_failed', 'reported', 'native_exited'])('has English and Chinese words for %s', code => {
     const words = sessionErrorWords(code)!;
     expect(words.en).toMatch(/^[A-Z]/);
     expect(words.zh).toMatch(/[一-鿿]/);

@@ -26,6 +26,10 @@ const sessionErrors: Readonly<Record<string, string>> = {
   release_timeout: 'The earlier runtime of this session did not finish closing in time. Wait a moment, then reopen the session.',
   close_timeout: 'The old runtime of this session did not stop in time. Wait a moment, then reopen the session.',
   relay_register_failed: 'The Host opened the session but could not register it with the Relay. Reopen the session.',
+  open_hung: 'Opening the session did not finish in time. The Controller recorded what it was still waiting for; check the recent problems of this computer.',
+  send_hung: 'Sending to the session did not finish in time. The Controller recorded what it was still waiting for; check the recent problems of this computer.',
+  send_failed: 'The message could not be sent to the session. Check the recent problems of this computer.',
+  reported: 'This problem was reported from the page. The record holds the request and the state of the session at that time.',
   session_binding_conflict: 'The session binding conflicts with an existing binding. Refresh the session list and reopen the session.',
   parent_binding_missing: 'Open the parent session before opening this child session.',
   child_attachment_unavailable: 'This provider does not support opening native child sessions.',
@@ -49,6 +53,10 @@ const sessionErrorsZh: Readonly<Record<string, string>> = {
   close_timeout: '这个会话的旧运行时没有及时停止。请稍等片刻，然后重新打开会话。',
   relay_register_failed: '主机已打开会话，但无法向中继注册。请重新打开会话。',
   host_closed: '打开会话时 Controller 停止了。请重新连接，然后重新打开会话。',
+  open_hung: '打开会话没有及时完成。Controller 已记录它仍在等待的内容，请查看这台电脑的近期问题。',
+  send_hung: '向会话发送没有及时完成。Controller 已记录它仍在等待的内容，请查看这台电脑的近期问题。',
+  send_failed: '消息无法发送到会话。请查看这台电脑的近期问题。',
+  reported: '这个问题已从页面报告。记录中有当时的请求和会话状态。',
 };
 
 /** The person-readable words of a session failure code in both languages; undefined for a code this build does not know. */

@@ -18,6 +18,8 @@ export function controllerEnvironment(parent, instance) {
     .filter(entry => entry && !entry.split(sep).includes('node_modules')).join(delimiter);
   return {
     ...environment,
+    // Lets a local check shorten the hang deadline of an open (the Controller reads it as AGENT_HOST_OPEN_HANG_MS).
+    ...(/^[1-9]\d{0,8}$/.test(parent.AGENT_HOST_OPEN_HANG_MS ?? '') ? { AGENT_HOST_OPEN_HANG_MS: parent.AGENT_HOST_OPEN_HANG_MS } : {}),
     PATH: path || systemPath,
     AGENT_HOST_STATE_DIR: instance.controller,
     AGENT_HOST_WORKSPACE: instance.workspace,

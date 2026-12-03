@@ -260,6 +260,7 @@ export const settings = {
   'settings.computer.incidents.stage.release_wait': 'Waiting for release',
   'settings.computer.incidents.stage.close': 'Closing',
   'settings.computer.incidents.stage.owner': 'Checking ownership',
+  'settings.computer.incidents.stage.open': 'Opening',
   'settings.computer.incidents.stage.start': 'Starting',
   'settings.computer.incidents.stage.register': 'Registering',
   'settings.computer.incidents.stage.ready': 'Getting ready',

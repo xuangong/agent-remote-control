@@ -7,7 +7,7 @@ export function incidentCodeWords(code: string, locale: Locale, t: Translate): s
 }
 
 const STAGE_WORDS: Readonly<Record<string, MessageKey>> = {
-  release_wait: 'settings.computer.incidents.stage.release_wait', close: 'settings.computer.incidents.stage.close', owner: 'settings.computer.incidents.stage.owner',
+  release_wait: 'settings.computer.incidents.stage.release_wait', open: 'settings.computer.incidents.stage.open', close: 'settings.computer.incidents.stage.close', owner: 'settings.computer.incidents.stage.owner',
   start: 'settings.computer.incidents.stage.start', register: 'settings.computer.incidents.stage.register', ready: 'settings.computer.incidents.stage.ready',
 };
 /** An open's stage in words; a stage a newer Controller names keeps its own name. */

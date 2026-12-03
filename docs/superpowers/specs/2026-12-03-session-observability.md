@@ -61,3 +61,5 @@ Listed in the final report of the step.
 ## As built, where it differs from the plan
 - Ownership and handoff facts, the native process, its children and the other writers come from the directory (`incidentFacts`), which a managed stdio directory implements through its adapter's optional `incidentFacts` (Claude Code). Other directories give none, so their records omit those sections.
 - Machine memory pressure is the free-memory ratio and the Controller's resident size; macOS `memory_pressure` is not run.
+- `AGENT_HOST_OPEN_HANG_MS` shortens the open hang deadline of a Controller (default 20 s); `pnpm local up` passes it to the development Controller so a local check does not wait out the real deadline.
+- The stage of an incident is shown in the row's meta line, not as a badge, because the kit's badge truncates in an item's action area.

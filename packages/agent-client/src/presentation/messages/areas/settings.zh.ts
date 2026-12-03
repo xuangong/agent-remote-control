@@ -260,6 +260,7 @@ export const settings: AreaMessages<typeof english> = {
   'settings.computer.incidents.stage.release_wait': '等待释放',
   'settings.computer.incidents.stage.close': '关闭旧运行时',
   'settings.computer.incidents.stage.owner': '确认会话归属',
+  'settings.computer.incidents.stage.open': '打开会话',
   'settings.computer.incidents.stage.start': '启动会话',
   'settings.computer.incidents.stage.register': '向中继注册',
   'settings.computer.incidents.stage.ready': '等待会话就绪',

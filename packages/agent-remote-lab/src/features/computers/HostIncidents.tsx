@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import type { RelayRequestLeg, SessionIncident, SessionIncidentSummary } from '@orchardworks/agent-remote-protocol';
 import { errorWords } from '@orchardworks/agent-client';
-import { Badge, Dialog } from '@orchardworks/agent-client-web/primitives';
+import { Dialog } from '@orchardworks/agent-client-web/primitives';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
 import { Button } from '../../ui/Button.js';
@@ -27,9 +27,8 @@ export function HostIncidents({ host, service, visible }: { host: RemoteHost; se
   return <SettingsSection title={t('settings.computer.incidents.title')}>
     {incidents?.length === 0 ? <SettingsNote>{t('settings.computer.incidents.none')}</SettingsNote> : null}
     {incidents?.length ? <SettingsList label={t('settings.computer.incidents.title')}>
-      {incidents.map(incident => <SettingsItem key={incident.id} title={nameOf(incident)} meta={`${formatReportTime(incident.capturedAt, locale)} · ${incidentCodeWords(incident.code, locale, t)}`}
+      {incidents.map(incident => <SettingsItem key={incident.id} title={nameOf(incident)} meta={`${formatReportTime(incident.capturedAt, locale)} · ${incidentCodeWords(incident.code, locale, t)}${incident.stoppedAt ? ` · ${t('settings.computer.incidents.stoppedAt', { stage: incidentStageWords(incident.stoppedAt, t) })}` : ''}`}
         actions={<>
-          {incident.stoppedAt ? <Badge tone="warning" label={t('settings.computer.incidents.stoppedAt', { stage: incidentStageWords(incident.stoppedAt, t) })} /> : null}
           <Button size="small" onClick={() => setOpened(incident.id)}>{t('settings.computer.incidents.details')}</Button>
         </>} />)}
     </SettingsList> : null}

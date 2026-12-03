@@ -35,3 +35,9 @@
 .lab-host-provider-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); }
 /* The picker's line about the selected computer: its tags and the way to its page. */
 .lab-host-environment { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--orchard-space-s); min-width: 0; color: var(--orchard-text-secondary); }
+
+/* A recorded session problem in its dialog: the summary line, then one titled block of facts per subject. */
+.lab-incident-detail { display: grid; gap: var(--orchard-space-l); min-width: 0; }
+.lab-incident-summary { margin: 0; color: var(--orchard-text-strong); font-size: var(--orchard-type-body-size); overflow-wrap: anywhere; }
+.lab-incident-section { display: grid; gap: var(--orchard-space-s); min-width: 0; }
+.lab-incident-heading { margin: 0; color: var(--orchard-text-secondary); font: var(--orchard-type-footnote-weight) var(--orchard-type-footnote-size) / 1.3 var(--orchard-font-text); }

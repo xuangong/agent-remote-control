@@ -620,4 +620,9 @@ export const sessions = {
   'sessions.fallbackTitle.original': 'Original conversation',
   'sessions.fallbackTitle.parent': 'Parent conversation',
   'sessions.fallbackTitle.current': 'Current session',
+  'sessions.connection.report': 'Report this problem',
+  'sessions.connection.reporting': 'Reporting…',
+  'sessions.connection.reported': 'Reported. Reference: {id}',
+  'sessions.connection.reportUnavailable': 'This computer needs a Controller update before it can take reports.',
+  'sessions.connection.reportFailed': 'The report could not be sent.',
 } as const satisfies Readonly<Record<string, Message>>;

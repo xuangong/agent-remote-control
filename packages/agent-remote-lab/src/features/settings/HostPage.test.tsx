@@ -8,6 +8,7 @@ import type { ComputerTab } from '../../kernel/destinations.js';
 import type { RemoteHost } from '../../kernel/remote-host.js';
 import { saveHostProviders, saveHostStatus } from '../computers/host-report.js';
 import { formatUptime } from '../computers/HostEnvironmentCard.js';
+import { incidentFixture } from '../computers/incident-fixtures.js';
 import type { ComputerServices } from './computer-services.js';
 import { HostPage } from './HostPage.js';
 
@@ -159,4 +160,40 @@ it('speaks Chinese', async () => {
   await settle();
   expect(tabs(container).map(button => button.textContent)).toEqual(['概览', '编程助手', '连接', '维护']);
   expect(container.querySelector('.lab-host-environment-card h3')?.textContent).toBe('运行环境');
+});
+
+const incidentService = () => ({ incidents: vi.fn(async () => ({ incidents: [incidentFixture.summary] })), incidentStats: vi.fn(async () => incidentFixture.stats), incident: async () => incidentFixture.incident, requestLeg: async () => incidentFixture.leg });
+
+it('shows an owner "Recent problems" on Maintenance and the last day\'s opens on Overview, when the Controller records incidents', async () => {
+  const host = { ...owned, incidents: true as const };
+  const extra = incidentService();
+  const container = await render(<Page host={host} setup={services([host], extra)} />);
+  await settle();
+  expect(container.querySelector('[aria-label="Session opens"]')?.textContent).toContain('73%');
+  expect(container.textContent).not.toContain('Recent problems');
+  await act(async () => tabs(container)[3]!.click());
+  await settle();
+  expect(container.querySelector('[aria-label="Recent problems"]')?.textContent).toContain('The native CLI stopped answering.');
+  expect(container.textContent).toContain('Controller updates');
+});
+
+it('shows neither to a recipient, to a Controller that records no incidents or to an offline computer, and asks for none', async () => {
+  const extra = incidentService();
+  for (const host of [{ ...shared, incidents: true as const }, owned, { ...owned, incidents: true as const, online: false }]) {
+    const container = await render(<Page host={host} setup={services([host], extra)} />);
+    await settle();
+    expect(container.querySelector('[aria-label="Session opens"]')).toBeNull();
+    if (host.access === 'owner') { await act(async () => tabs(container)[3]!.click()); await settle(); }
+    expect(container.textContent).not.toContain('Recent problems');
+  }
+  expect(extra.incidents).not.toHaveBeenCalled();
+  expect(extra.incidentStats).not.toHaveBeenCalled();
+});
+
+it('says the recent problems in Chinese on the Maintenance tab', async () => {
+  const host = { ...owned, incidents: true as const };
+  const container = await render(<LocaleContext.Provider value="zh"><Page host={host} setup={services([host], incidentService())} initial="maintenance" /></LocaleContext.Provider>);
+  await settle();
+  expect(container.textContent).toContain('最近的问题');
+  expect(container.textContent).toContain('停在：启动会话');
 });

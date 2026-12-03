@@ -13,7 +13,7 @@ export type SettingsItemId =
   | 'layoutDiagnostics' | 'trace' | 'inspector'
   | 'account' | 'security' | 'signOut' | 'versions';
 /** What a computer's page holds, by tab: how it is doing, its coding agents, its connections, and for its owner its Controller. */
-export type ComputerItemId = 'status' | 'environment' | 'agents' | 'smartReading' | 'vscodeTunnel' | 'previews' | 'hostSecurity' | 'controllerUpdates' | 'codexDaemon' | 'revoke';
+export type ComputerItemId = 'status' | 'environment' | 'agents' | 'smartReading' | 'vscodeTunnel' | 'previews' | 'hostSecurity' | 'controllerUpdates' | 'codexDaemon' | 'openStats' | 'incidents' | 'revoke';
 
 export interface SettingsFacts {
   /** Signed in through the gateway, as an account that can sign out. */
@@ -39,13 +39,14 @@ export function settingsGroups(facts: SettingsFacts): readonly SettingsGroup[] {
 
 /**
  * A computer's tabs and what each holds. Everyone sees Overview, its coding agents and its connections; only its owner changes its
- * smart reading, its credential and what it can stop, and has Maintenance (Controller updates, the Codex daemon, disconnecting).
+ * smart reading, its credential and what it can stop, and has Maintenance (Controller updates, the Codex daemon, recent session problems, disconnecting),
+ * and the last day's session opens on Overview.
  */
 export function computerTabs({ owned }: ComputerFacts): readonly { readonly tab: ComputerTab; readonly items: readonly ComputerItemId[] }[] {
   return [
-    { tab: 'overview', items: ['status', 'environment'] },
+    { tab: 'overview', items: ['status', ...(owned ? ['openStats' as const] : []), 'environment'] },
     { tab: 'agents', items: ['agents', ...(owned ? ['smartReading' as const] : [])] },
     { tab: 'connections', items: ['vscodeTunnel', 'previews', ...(owned ? ['hostSecurity' as const] : [])] },
-    ...(owned ? [{ tab: 'maintenance' as const, items: ['controllerUpdates', 'codexDaemon', 'revoke'] as const }] : []),
+    ...(owned ? [{ tab: 'maintenance' as const, items: ['controllerUpdates', 'codexDaemon', 'incidents', 'revoke'] as const }] : []),
   ];
 }

@@ -8,6 +8,8 @@ import { ControllerUpdates } from '../computers/ControllerUpdates.js';
 import { HostCodexDaemon } from '../computers/HostCodexDaemon.js';
 import { HostRevoke } from '../computers/HostPairing.js';
 import { HostEnvironmentCard } from '../computers/HostEnvironmentCard.js';
+import { HostIncidents } from '../computers/HostIncidents.js';
+import { HostIncidentStats } from '../computers/HostIncidentStats.js';
 import { formatReportTime } from '../computers/host-figures.js';
 import { HostPreviewGroups } from '../computers/HostPreviewGroups.js';
 import { HostProviders, managesProviders } from '../computers/HostProviders.js';
@@ -30,7 +32,7 @@ interface TabProps { host: RemoteHost; services: ComputerServices; visible: bool
 /**
  * One computer: a header that stays in view (its name, whether it is online, its Controller) over four tabs. Overview is how it is doing and
  * what it runs on; Coding agents, which of them it offers and which program each runs; Connections, its VS Code tunnel, its previews and its
- * credential; Maintenance, its Controller and disconnecting it. A recipient has no Maintenance. An uninstalled computer has no tabs, only
+ * credential; Maintenance, its Controller, its recent session problems and disconnecting it. A recipient has no Maintenance. An uninstalled computer has no tabs, only
  * how to reinstall or remove it. Every fact and setting about a computer is here and nowhere else; other places say one line and link here.
  */
 export function HostPage({ host, services, visible, tab, onTab, onBack }: { host: RemoteHost; services: ComputerServices; visible: boolean; tab: ComputerTab; onTab(tab: ComputerTab): void; onBack(): void }) {
@@ -77,7 +79,7 @@ function Uninstalled({ host, services, date, onGone }: { host: RemoteHost; servi
 
 function TabContent({ tab, ...props }: TabProps & { tab: ComputerTab }) {
   switch (tab) {
-    case 'overview': return <><HostStatusCards host={props.host} report={props.report} /><HostEnvironmentCard host={props.host} status={props.report.status} recorded={props.report.recorded} /></>;
+    case 'overview': return <><HostStatusCards host={props.host} report={props.report} />{props.items.includes('openStats') ? <HostIncidentStats host={props.host} service={props.services.service} visible={props.visible} /> : null}<HostEnvironmentCard host={props.host} status={props.report.status} recorded={props.report.recorded} /></>;
     case 'agents': return <AgentsTab {...props} />;
     case 'connections': return <ConnectionsTab {...props} />;
     case 'maintenance': return <MaintenanceTab {...props} />;
@@ -113,6 +115,7 @@ function MaintenanceTab({ host, services, visible, items, onGone }: TabProps) {
   return <>
     <SettingsSection title={t('settings.computer.updates')}><SettingsBody><ControllerUpdates service={service} hosts={[host]} /></SettingsBody></SettingsSection>
     {host.managed ? <SettingsSection><SettingsBody><HostCodexDaemon host={host} service={service} visible={visible} /></SettingsBody></SettingsSection> : null}
+    {items.includes('incidents') ? <HostIncidents host={host} service={service} visible={visible} /> : null}
     {items.includes('revoke') ? <SettingsSection title={t('settings.computer.revokeTitle')}><SettingsNote>{t('settings.computer.revokeNote')}</SettingsNote>
       <SettingsBody><HostRevoke host={host} service={service} onRevoked={onGone} /></SettingsBody></SettingsSection> : null}
   </>;

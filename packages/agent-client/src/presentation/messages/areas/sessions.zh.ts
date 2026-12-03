@@ -620,4 +620,9 @@ export const sessions: AreaMessages<typeof english> = {
   'sessions.fallbackTitle.original': '原来的对话',
   'sessions.fallbackTitle.parent': '上级对话',
   'sessions.fallbackTitle.current': '当前会话',
+  'sessions.connection.report': '报告这个问题',
+  'sessions.connection.reporting': '正在报告…',
+  'sessions.connection.reported': '已报告。编号：{id}',
+  'sessions.connection.reportUnavailable': '这台电脑需要先更新 Controller，才能接收报告。',
+  'sessions.connection.reportFailed': '没能发送报告。',
 };

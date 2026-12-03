@@ -194,7 +194,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         registered: info => previews.registered({ ...info, url: config.url }) } : undefined,
       onDiagnostic: options.onDiagnostic || runtime.observability ? diagnostic => {
         if (diagnostic.event === 'disconnected') runtime.observability?.noteUplinkDisconnect(diagnostic.reason ?? 'unknown');
-        options.onDiagnostic?.({ ...diagnostic, uplinkGeneration: current.generation });
+        return options.onDiagnostic?.({ ...diagnostic, uplinkGeneration: current.generation });
       } : undefined,
       onStateChange(next) { fence.whenCurrent(current, () => { state = next; runtime.setRelayConnected(next === 'registered'); vscodeTunnel?.setRelayConnected(next === 'registered'); }); } }) };
   };

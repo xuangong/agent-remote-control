@@ -21,3 +21,4 @@ export * from './provider-discovery.js';
 export * from './relay-diagnostics.js';
 export { tellRelayUninstalled } from './cli-uninstall.js';
 export * from './uninstall.js';
+export { runHostRequest, type HostAccess, type HostResponse } from './host-command.js';

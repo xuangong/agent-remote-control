@@ -20,15 +20,15 @@ A 31-hour Controller log of one Mac showed 257 `session_attach` requests, 188 su
 - O1. One request id covers an open, a send and a takeover on all three tiers. It matches `^[a-zA-Z0-9-]{1,80}$` (the pattern the Controller already accepts).
 - O2. The page makes the id: HTTP calls that lead to an attach, child attach, create or takeover carry it in the `X-Arc-Request-Id` header; a send already carries `payload.requestId` through the Relay unchanged, and the client's default ids are unique per client (`remote-web-<random>-<n>`).
 - O3. The Relay adopts a valid page id as the `requestId` of the `rpc_request` it sends to the Host, and mints one when there is none or it is already pending. The Controller's `host_request_started` and `host_request_completed` carry that id, as do the Relay's diagnostic events and every error answer (the page already reads `requestId` from an error body).
-- O4. A send is observed under its `requestId` the same way: the Controller opens a request scope around the operation.
+- O4. A send is observed under its `operationId` (a UUID the page, the Relay and the Controller all carry in the message): the Controller opens a request scope around the `send_message` operation.
 
 ### Stages
 - O5. `createStages(clock)` returns `run(name, fn)`, which records the start, the end, the duration and the outcome (`ok`, `failed`, `timeout`) of one stage and rethrows what `fn` threw. A failure is remembered against the stage (`failedStage(error)`), so the answer's code can be chosen by place and not by text.
-- O6. The stages of an open are `release_wait` (a release in progress, and the idle wait), `close` (closing an old runtime), `owner` (the takeover and lease steps), `start` (starting the native process and resuming the session, one call into the provider), `register` (registering with the Relay) and `ready`. A send has `send`.
+- O6. The stages of an open are `release_wait` (a release in progress, and the idle wait), `owner` (a takeover), `open` (the whole directory open, which holds the next two for a managed stdio runtime), `close` (closing an old runtime), `start` (starting the native process and resuming the session, one call into the provider; a start and a resume cannot be told apart without the provider), `register` (registering with the Relay) and `ready` (the Controller's own bookkeeping). A send has no stages of its own.
 - O7. Each request emits one `session_open_completed` (or `session_send_completed`) event: `requestId`, `operation`, `outcome` (`ok` or `failed`), `code` (precise), `totalMs`, `stages` (name, durationMs, outcome) and the session digest. It is written to the Controller log through the existing request diagnostic sink and counted in the stats. It never carries content.
 
 ### Precise codes
-- O8. Where the generic `session_attach_failed` was answered, the code is chosen by the stage that failed: `release_timeout` (`release_wait`), `close_timeout` (`close`), `native_owner_busy` (`owner`, a handoff in progress), `process_spawn_failed` (`start`, the process did not start), `resume_rejected` (`start`, the CLI refused or failed the resume, not a deadline), `relay_register_failed` (`register`). Existing typed codes (`native_unresponsive`, `native_session_owned`, `session_in_use`, ...) are kept as they are. `session_attach_failed` remains only for a failure with no stage.
+- O8. Where the generic `session_attach_failed` was answered, the code is chosen by the stage that failed: `release_timeout` (`release_wait`), `close_timeout` (`close`), `native_owner_busy` (`owner`, a handoff in progress), `process_spawn_failed` (`start` or `open`, a Node spawn error: the process never ran), `resume_rejected` (`start` or `open`, the CLI refused or failed the resume), `relay_register_failed` (`register`). Existing typed codes (`native_unresponsive`, `native_session_owned`, `session_in_use`, ...) are kept as they are. `session_attach_failed` remains only for a failure with no stage.
 - O9. `session-errors` keeps en and zh words for each code (`sessionErrorWords(code)`); `sessionAttachFailure` returns the English `error` as before and the zh words beside it. An older reader that does not know a new code shows the generic words.
 
 ### Pending waits
@@ -57,3 +57,7 @@ Unit (fake timers and clocks): stages and the summary event; each precise code; 
 ## Deferred
 
 Listed in the final report of the step.
+
+## As built, where it differs from the plan
+- Ownership and handoff facts, the native process, its children and the other writers come from the directory (`incidentFacts`), which a managed stdio directory implements through its adapter's optional `incidentFacts` (Claude Code). Other directories give none, so their records omit those sections.
+- Machine memory pressure is the free-memory ratio and the Controller's resident size; macOS `memory_pressure` is not run.

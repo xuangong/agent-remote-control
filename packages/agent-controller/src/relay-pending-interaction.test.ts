@@ -45,6 +45,8 @@ describe.each([['journal-served', true], ['crude', false]] as const)('an approva
     started.push(r);
     r.sessions.at(-1)!.push(approval);
     const open = await r.openPage();
+    // The request reaches the page through the uplink; wait for it rather than read once.
+    await until(async () => (await pendingOn(open)).length ? true : undefined, 'the request on the page');
     expect(await pendingOn(open)).toEqual([REQUEST]);
     const seen = open.frames.length;
 

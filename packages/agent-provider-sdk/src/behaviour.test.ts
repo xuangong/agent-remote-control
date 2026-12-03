@@ -51,6 +51,8 @@ describe('the behaviour a provider declares', () => {
     expect(resolveAgentProviderBehaviour({ behaviour: { ...unversioned, concurrency } })).toEqual({ ...unversioned, concurrency });
     const heartbeat = { ...declared, turn: { heartbeatMs: 45_000 } };
     expect(resolveAgentProviderBehaviour({ behaviour: heartbeat })).toBe(heartbeat);
+    const terminals = { ...declared, concurrency: { ...declared.concurrency, model: 'fork_on_divergence' as const, probe: 'process_arguments' as const } };
+    expect(resolveAgentProviderBehaviour({ behaviour: terminals })).toBe(terminals);
   });
 
   it.each(misdeclared)('is replaced whole by the undeclared behaviour for %s (C2)', (_label, change) => {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { accountContext, botInstructions, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { coreInstructions, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { BotTools } from './bot-tools.js';
 import type { LibrarySkill } from './skill-library.js';
 
@@ -17,12 +17,17 @@ function fixture() {
 }
 
 describe('what the account shares with a bot', () => {
-  it('puts the facts and the time zone in the standing instructions of every bot, and the skills in those of a provider that cannot load them', async () => {
+  it('leaves the facts, the time zone and the skills out of the instructions a session opens with: they reach it as input and notes, so they never change its contract', async () => {
     const f = fixture();
     await f.tools.refresh('controller');
-    for (const bot of [ref('codex', 'chief'), ref('opencode', 'scribe')]) expect(f.tools.standing(bot)).toMatch(/Time zone: Europe\/Berlin\n- f0a1b2c3d · Prefers short answers\./);
-    expect(f.tools.standing(ref('codex', 'chief'))).not.toContain('release-notes');
-    expect(f.tools.standing(ref('opencode', 'scribe'))).toContain('- release-notes · Write release notes.');
+    for (const bot of [ref('codex', 'chief'), ref('opencode', 'scribe')]) {
+      const text = f.tools.standing(bot)!;
+      expect(text).not.toMatch(/Time zone|Prefers short answers|release-notes|About the person/);
+    }
+    f.set({ about: [{ id: 'a1b2c3d4e', text: 'Works from Berlin.' }], timeZone: 'Asia/Tokyo', skills: [] });
+    const before = f.tools.standing(ref('opencode', 'scribe'));
+    await f.tools.refresh('controller');
+    expect(f.tools.standing(ref('opencode', 'scribe'))).toBe(before);
   });
 
   it('tells listeners when the shared facts change, so a session that opens next starts with them', async () => {
@@ -39,14 +44,14 @@ describe('what the account shares with a bot', () => {
 });
 
 describe('Style and Personality', () => {
-  it('start the standing instructions of a bot in the order the shared fixture names, the same text the Relay composes', async () => {
+  it('start the standing instructions of a bot with its style, its personality and the base instructions, the same core the Relay composes', async () => {
     const fixtureJson = JSON.parse(readFileSync(new URL('../../agent-remote-protocol/src/fixtures/style.v1.json', import.meta.url), 'utf8'));
     const f = fixture();
     f.set({ ...fixtureJson.account.share, skills: [] });
     f.setBots([{ providerId: 'codex', nativeSessionId: 'chief', ...fixtureJson.bot }]);
     await f.tools.refresh('controller');
     const text = f.tools.standing(ref('codex', 'chief'))!;
-    expect(text).toBe(botInstructions(fixtureJson.bot.mission, [], fixtureJson.bot, accountContext(fixtureJson.account.share, 'codex')));
+    expect(text).toBe(coreInstructions(fixtureJson.bot.mission, fixtureJson.bot, fixtureJson.account.share.style));
     expect(text.indexOf(fixtureJson.account.style)).toBeLessThan(text.indexOf(fixtureJson.bot.personality));
     expect(text.indexOf(fixtureJson.bot.personality)).toBeLessThan(text.indexOf('You are an assistant'));
   });

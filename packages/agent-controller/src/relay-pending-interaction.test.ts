@@ -44,9 +44,9 @@ describe.each([['journal-served', true], ['crude', false]] as const)('an approva
     const r = await startRelayAndController({ journalServed });
     started.push(r);
     r.sessions.at(-1)!.push(approval);
+    // The request reaches the Relay through the uplink: wait until a page sees it, then open the page that watches the withdrawal.
+    await until(async () => (await pendingOn(await r.openPage())).length ? true : undefined, 'the request on a page');
     const open = await r.openPage();
-    // The request reaches the page through the uplink; wait for it rather than read once.
-    await until(async () => (await pendingOn(open)).length ? true : undefined, 'the request on the page');
     expect(await pendingOn(open)).toEqual([REQUEST]);
     const seen = open.frames.length;
 

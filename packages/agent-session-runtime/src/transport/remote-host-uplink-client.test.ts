@@ -237,6 +237,24 @@ it.each([true, false])('advertises Host status reads and answers one from the Re
   expect(responses[0]).toMatchObject({ type: 'rpc_response', requestId: 'status', status: 200, body: '{"sampledAt":1}' });
 });
 
+it.each([true, false])('advertises session incident reads only when the Controller serves them (served=%s)', async served => {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  closeables.push(() => new Promise<void>(resolve => { for (const socket of server.clients) socket.terminate(); server.close(() => resolve()); }));
+  let requested: string | null = null;
+  server.on('connection', (socket, request) => {
+    requested = new URL(request.url!, 'http://relay').searchParams.get('incidents');
+    socket.on('message', data => {
+      if (JSON.parse(data.toString()).type === 'register') socket.send(JSON.stringify({ uplinkVersion: 2, type: 'registered', hostId: 'host', heartbeat: { intervalMs: 30000, timeoutMs: 10000 } }));
+    });
+  });
+  const relay = createAgentRemoteRelay({ providers: [] }); closeables.push(() => relay.close());
+  const client = createRemoteHostUplinkClient({ relay, installationId: 'machine', name: 'Machine', remoteKey: 'key', providers: [], ...(served ? { incidents: true as const } : {}),
+    url: `ws://127.0.0.1:${(server.address() as { port: number }).port}/ws/remote-host`, resolveSession: () => undefined, control: async () => ({ status: 404, body: '{}' }) });
+  closeables.push(() => client.close()); await client.ready;
+  expect(requested).toBe(served ? '1' : null);
+});
+
 it.each([true, false])('reports session states only to a Relay that acknowledged them (acknowledged=%s)', async acknowledged => {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise<void>(resolve => server.once('listening', resolve));

@@ -74,6 +74,8 @@ export interface RemoteHostUplinkClientOptions {
   readonly controller?: ControllerIdentity;
   /** Answer Host status reads (sessions, CPU, memory and disks); advertised so a Relay asks only Controllers that can. */
   readonly hostStatus?: true;
+  /** Answer the session incident reads and reports (`/remote/incidents`); advertised so a Relay forwards them only to Controllers that can. */
+  readonly incidents?: true;
   readonly teamManagement?: true;
   /** Request bots (temporary bots, inboxes, links and rooms of main sessions); honored only with teamManagement. */
   readonly tasks?: true;
@@ -210,6 +212,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     // A Relay that understands reply facts acknowledges sessionStates: 2; older ones keep acknowledging 1.
     if (options.sessionStates) { endpoint.searchParams.set('sessionStates', '1'); endpoint.searchParams.set('sessionReplyFacts', '1'); }
     if (options.hostStatus) endpoint.searchParams.set('hostStatus', '1');
+    if (options.incidents) endpoint.searchParams.set('incidents', '1');
     if (options.outbox) endpoint.searchParams.set('outbox', '1');
     endpoint.searchParams.set('control', '1');
     if (options.journal) endpoint.searchParams.set('journal', String(JOURNAL_VERSION));

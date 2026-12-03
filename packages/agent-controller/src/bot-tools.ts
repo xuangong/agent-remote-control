@@ -164,8 +164,17 @@ export class BotTools {
   enabled(ref: NativeSessionRef): boolean { return this.tools(ref) !== 'none'; }
   /** The tools the session is offered. */
   tools(ref: NativeSessionRef): WorkerTools {
-    return this.ports.tasks() && this.bots.has(nativeSessionRefKey(ref)) ? 'tasks' : 'none';
+    return this.offersTasks() && this.bots.has(nativeSessionRefKey(ref)) ? 'tasks' : 'none';
   }
+  /**
+   * Whether this Relay has taken bots' tasks since the Controller started. It stays true while the uplink reconnects, so a bot session
+   * opened during a reconnect has the same tools as before and its contract does not change under it; a call made meanwhile fails as a call.
+   */
+  private offersTasks(): boolean {
+    if (this.ports.tasks()) this.tasksTaken = true;
+    return this.tasksTaken;
+  }
+  private tasksTaken = false;
   /**
    * The standing instructions a bot's session runtime opens with: the core (base instructions, role, mission, style, personality); undefined for a
    * session that is no bot. Memory, About you and skills reach the session as input and notes, so they are not part of its contract.

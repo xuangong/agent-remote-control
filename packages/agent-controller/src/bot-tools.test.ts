@@ -6,9 +6,9 @@ import { BotTools, botToolsGiven, workerToolsIn, WORKER_NAMESPACE } from './bot-
 // The Relay names the bots' main sessions on this Host with their missions; the stub answers as it would.
 function fixture(bots: Array<{ nativeSessionId: string; primary?: true; mission?: string; memory?: Array<{ id: string; text: string }> }>, tasks = true, takesTools = true) {
   const calls: TeamHostCall[] = [];
-  let listed = bots;
-  const tools = new BotTools({ request: async call => { calls.push(call); return { bots: listed.map(bot => ({ providerId: 'codex', ...bot })) }; }, tasks: () => tasks, takesTools: () => takesTools });
-  return { tools, calls, set: (next: typeof bots) => { listed = next; } };
+  let listed = bots, connected = tasks;
+  const tools = new BotTools({ request: async call => { calls.push(call); return { bots: listed.map(bot => ({ providerId: 'codex', ...bot })) }; }, tasks: () => connected, takesTools: () => takesTools });
+  return { tools, calls, set: (next: typeof bots) => { listed = next; }, connect: (next: boolean) => { connected = next; } };
 }
 const ref = (nativeSessionId: string) => ({ controllerId: 'controller', providerId: 'codex', nativeSessionId });
 
@@ -28,6 +28,16 @@ it('follows the bots the Relay names, with their missions, and tells listeners w
   await f.tools.refresh('controller');
   expect(changes).toBe(2);
   expect(f.tools.standing(ref('chief'))).toContain('Ship on Friday.');
+});
+
+it('keeps offering a bot its tools while the uplink reconnects, so its session contract does not change under it', async () => {
+  const f = fixture([{ nativeSessionId: 'chief', mission: 'Lead the release.' }]);
+  await f.tools.refresh('controller');
+  const before = { tools: f.tools.tools(ref('chief')), standing: f.tools.standing(ref('chief')) };
+  f.connect(false);
+  expect({ tools: f.tools.tools(ref('chief')), standing: f.tools.standing(ref('chief')) }).toEqual(before);
+  f.connect(true);
+  expect(f.tools.tools(ref('chief'))).toBe('tasks');
 });
 
 it('offers nothing, and asks nothing, while the Relay has not acknowledged bots', async () => {

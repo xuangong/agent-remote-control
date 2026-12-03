@@ -54,14 +54,14 @@ it.each(['codex','claude','copilot'] as const)('%s reports native create complet
   }finally{await h.directory.close();}
 },5000);
 
-it.each(['codex', 'claude', 'copilot'] as const)('%s rejects binding role extensions to a cached ordinary runtime', async providerId => {
+it.each(['codex', 'claude', 'copilot'] as const)('%s closes a cached ordinary runtime and opens it again with role extensions', async providerId => {
   const h = harness(providerId); const calls: string[] = [];
   try {
     const id = await h.directory.create({});
-    await expect(h.directory.open(id, { extensions: extensions(calls) })).rejects.toThrow(/extensions.*reopen/i);
-    expect(h.created).toHaveLength(1); expect(h.resumed).toHaveLength(0); expect(h.disposals()).toBe(0);
-    await (await h.directory.open(id)).sendMessage('The ordinary session remains available.');
-    expect(calls).toEqual([]);
+    const session = await h.directory.open(id, { extensions: extensions(calls) });
+    expect(h.created).toHaveLength(1); expect(h.resumed).toEqual([expect.objectContaining({ instructions: 'Coordinate this delivery.' })]); expect(h.disposals()).toBe(1);
+    await session.sendMessage('The bound session reads its record.');
+    expect(calls).toEqual(['original']);
   } finally { await h.directory.close(); }
 });
 
@@ -86,15 +86,16 @@ const changes: Array<[string, (value: AgentSessionExtensions) => void]> = [
   ['tool schema', value => { value.tools![0]!.inputSchema = { type: 'object', properties: { revision: { type: 'string' } } }; }],
 ];
 for (const providerId of ['codex', 'claude', 'copilot'] as const) {
-  it.each(changes)(`${providerId} rejects a changed cached %s without replacing the runtime`, async (_field, change) => {
+  it.each(changes)(`${providerId} closes an idle runtime and opens it again with a changed cached %s`, async (_field, change) => {
     const h = harness(providerId); const calls: string[] = [];
     try {
       const id = await h.directory.create(extensions(calls));
       const changed = extensions(calls, 'changed'); change(changed);
-      await expect(h.directory.open(id, { extensions: changed })).rejects.toThrow(/extensions.*reopen/i);
-      expect(h.created).toHaveLength(1); expect(h.resumed).toHaveLength(0); expect(h.disposals()).toBe(0);
-      await (await h.directory.open(id)).sendMessage('The original binding still works.');
-      expect(calls).toEqual(['original']);
+      const session = await h.directory.open(id, { extensions: changed });
+      expect(h.created).toHaveLength(1); expect(h.resumed).toEqual([changed]); expect(h.disposals()).toBe(1);
+      await session.sendMessage('The new binding is the one that answers.');
+      expect(calls).toEqual(['changed']);
+      expect(await h.directory.open(id)).toBe(session);
     } finally { await h.directory.close(); }
   });
 }
@@ -107,12 +108,13 @@ it.each(['codex', 'claude', 'copilot'] as const)('%s forwards extensions on cold
     const next = await h.directory.open('native', { extensions: extensions(calls, 'resumed') });
     await next.sendMessage('Read after cold resume.');
     const changed = extensions(calls, 'changed'); changed.instructions = 'Another delivery.';
-    await expect(h.directory.open('native', { extensions: changed })).rejects.toThrow(/extensions.*reopen/i);
-    expect(h.resumed).toHaveLength(2); expect(calls).toEqual(['resumed']); expect(h.disposals()).toBe(1);
+    const reopened = await h.directory.open('native', { extensions: changed });
+    await reopened.sendMessage('Read after the contract changed.');
+    expect(h.resumed).toHaveLength(3); expect(calls).toEqual(['resumed', 'changed']); expect(h.disposals()).toBe(2);
   } finally { await h.directory.close(); }
 });
 
-it.each(['claude', 'copilot'] as const)('%s checks extension identity after waiting for an ordinary concurrent open', async providerId => {
+it.each(['claude', 'copilot'] as const)('%s opens again with the requested extensions after waiting for an ordinary concurrent open', async providerId => {
   const h = harness(providerId); const calls: string[] = [];
   let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
   let started!: () => void; const ready = new Promise<void>(resolve => { started = resolve; });
@@ -120,9 +122,8 @@ it.each(['claude', 'copilot'] as const)('%s checks extension identity after wait
   try {
     const ordinary = h.directory.open('native'); await ready;
     const opened = h.directory.open('native', { extensions: extensions(calls) });
-    const rejected = expect(opened).rejects.toThrow(/extensions.*reopen/i);
-    release(); await ordinary; await rejected;
-    expect(h.resumed).toHaveLength(1); expect(h.disposals()).toBe(0); expect(calls).toEqual([]);
+    release(); await ordinary; await (await opened).sendMessage('Read through the requested binding.');
+    expect(h.resumed).toHaveLength(2); expect(h.disposals()).toBe(1); expect(calls).toEqual(['original']);
   } finally { release(); await h.directory.close(); }
 });
 

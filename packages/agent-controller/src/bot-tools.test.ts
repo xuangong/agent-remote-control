@@ -181,19 +181,15 @@ describe('what the person wrote to a bot', () => {
   });
 });
 
-it('starts every session of a bot with its memory after its mission, and tells listeners when the memory changes', async () => {
+it('tells listeners when the memory changes, and starts a session with the core only', async () => {
   const fact = { id: 'f0a1b2c3d', text: 'Releases ship on Thursdays.' };
   const f = fixture([{ nativeSessionId: 'chief', mission: 'Lead the release.', memory: [fact] }]);
   let changes = 0; f.tools.onChange(() => { changes++; });
   await f.tools.refresh('controller');
-  expect(f.tools.standing(ref('chief'))).toMatch(/Your mission:\nLead the release\.\n\nYour memory[^\n]*\n- f0a1b2c3d · Releases ship on Thursdays\.$/);
+  expect(f.tools.standing(ref('chief'))).toMatch(/Your mission:\nLead the release\.$/);
   f.set([{ nativeSessionId: 'chief', mission: 'Lead the release.', memory: [{ ...fact, text: 'Releases ship on Fridays.' }] }]);
   await f.tools.refresh('controller');
   expect(changes).toBe(2);
-  expect(f.tools.standing(ref('chief'))).toContain('Releases ship on Fridays.');
-  f.set([{ nativeSessionId: 'chief', mission: 'Lead the release.' }]);
-  await f.tools.refresh('controller');
-  expect(f.tools.standing(ref('chief'))).not.toContain('Your memory');
 });
 
 it('maps remember, forget and set_chief to the Host calls of the calling session, naming no other bot\'s memory', async () => {
@@ -446,4 +442,17 @@ describe('what the end of a sub-session\'s turn carries for its goal', () => {
     expect(calls).toEqual([{ action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, tools: 0, goal: { status: 'active', iterations: 2, tokensUsed: 900, lastReason: 'two fail' } },
       { action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5 }]);
   });
+});
+
+it('gives a session only the core of a bot\'s standing text, so memory, About you and skill changes never change its contract', async () => {
+  const fact = { id: 'f0a1b2c3d', text: 'Releases ship on Thursdays.' };
+  const f = fixture([{ nativeSessionId: 'chief', mission: 'Lead the release.', memory: [fact] }]);
+  await f.tools.refresh('controller');
+  const before = f.tools.standing(ref('chief'));
+  expect(before).toContain('Your mission:\nLead the release.');
+  expect(before).not.toContain('Your memory');
+  expect(before).not.toContain('Releases ship on Thursdays.');
+  f.set([{ nativeSessionId: 'chief', mission: 'Lead the release.', memory: [{ ...fact, text: 'Releases ship on Fridays.' }, { id: 'a1b2c3d4e', text: 'Writes tests first.' }] }]);
+  await f.tools.refresh('controller');
+  expect(f.tools.standing(ref('chief'))).toBe(before);
 });

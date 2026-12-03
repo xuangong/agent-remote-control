@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AgentOperationRejectedError, type AgentSessionExtensions } from '@orchardworks/agent-provider-sdk';
+import type { AgentSessionExtensions } from '@orchardworks/agent-provider-sdk';
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -21,9 +21,14 @@ export function sessionExtensionIdentity(extensions: AgentSessionExtensions = {}
   return createHash('sha256').update(JSON.stringify(canonical(contract))).digest('hex');
 }
 
-export function requireSessionExtensionIdentity(identity: string | undefined, requested: AgentSessionExtensions | undefined): void {
-  // Ordinary browser attachment does not request a new Host extension binding.
-  if (requested === undefined || identity === sessionExtensionIdentity(requested)) return;
-  throw new AgentOperationRejectedError('session_extensions_mismatch',
-    'Session extensions differ from the open native runtime. Explicitly close and reopen the session before binding these extensions.');
+export type SessionExtensionVerdict = 'keep' | 'reopen' | 'defer';
+
+/**
+ * What to do with a runtime a directory still holds when an attach requests extensions. An attach that requests none, or the contract the
+ * runtime already has, keeps it. A different contract closes an idle runtime so it opens again with the new one; a runtime in a turn
+ * finishes it first (`defer`) and is reopened by the first attach after the turn.
+ */
+export function judgeSessionExtensions(identity: string | undefined, requested: AgentSessionExtensions | undefined, status: string): SessionExtensionVerdict {
+  if (requested === undefined || identity === sessionExtensionIdentity(requested)) return 'keep';
+  return status === 'idle' || status === 'failed' ? 'reopen' : 'defer';
 }

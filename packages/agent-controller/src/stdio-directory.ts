@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type {RemoteSessionSummary} from '@orchardworks/agent-session-runtime';
 import type { AgentHistoryQuery, AgentPersistenceHandle, AgentProviderAdapter, AgentSession, AgentSessionExtensions } from '@orchardworks/agent-provider-sdk';
 import type { AgentHostDirectory, AgentHostWorkspace } from './host.js';
-import { requireSessionExtensionIdentity, sessionExtensionIdentity } from './session-extension-identity.js';
+import { judgeSessionExtensions, sessionExtensionIdentity } from './session-extension-identity.js';
 import { SessionReferenceStore, disposeAfterSourceGrantFailure, setSourceReferenceRemoved, sourceReferenceGuard, sourceReferenceState, sourceSessionExtensions, type SourceBindingReader, type SourceGrant } from './session-reference.js';
 import type { SessionCreationStore } from './session-creation-store.js';
 import type { SessionHostAccessSource } from './session-callers.js';
@@ -419,12 +419,17 @@ export function createManagedStdioDirectory(
         if (creationIdentity && opened.get(nativeSessionId)?.nativeCreation !== creationIdentity) throw new Error('Existing attachment does not match the original native creation evidence.');
         if (prefixIdentity && opened.get(nativeSessionId)?.nativePrefix !== prefixIdentity) throw new Error('Existing attachment does not match the original native prefix handle.');
       };
+      // The runtime an attach finds open keeps its contract unless the attach requests another: then an idle one is closed and opened again.
+      const judge = async (entry: { session: AgentSession; extensionIdentity: string } | undefined) => {
+        if (!entry || options?.extensions === undefined) return 'keep' as const;
+        const requested = await resumedExtensions(nativeSessionId, options.extensions, prefixHandle, () => nativeSessionId);
+        return judgeSessionExtensions(entry.extensionIdentity, requested, (await entry.session.runtimeInfo()).status);
+      };
       const pending = loading.get(nativeSessionId);
       if (pending) {
         const session = await pending;
         assertCreation();
-        requireSessionExtensionIdentity(opened.get(nativeSessionId)?.extensionIdentity, options?.extensions === undefined ? undefined : await resumedExtensions(nativeSessionId, options.extensions, prefixHandle, () => nativeSessionId));
-        return session;
+        if (await judge(opened.get(nativeSessionId)) !== 'reopen') return session;
       }
       const opening = (async () => {
         await releaseRejectedStart(nativeSessionId);
@@ -432,10 +437,10 @@ export function createManagedStdioDirectory(
         const existing = opened.get(nativeSessionId);
         if (existing && !yielded.has(nativeSessionId) && (await existing.session.runtimeInfo()).status !== 'closed') {
           assertCreation();
-          requireSessionExtensionIdentity(existing.extensionIdentity, options?.extensions === undefined ? undefined : await resumedExtensions(nativeSessionId, options.extensions, prefixHandle, () => nativeSessionId));
-          return existing.session;
-        }
-        if (existing && yielded.has(nativeSessionId)) {
+          if (await judge(existing) !== 'reopen') return existing.session;
+          await existing.session.dispose();
+          await leases.get(nativeSessionId)?.release();
+        } else if (existing && yielded.has(nativeSessionId)) {
           await existing.session.dispose();
           // Outside the handoff callback, so release can wait for a failed/in-flight transfer.
           await leases.get(nativeSessionId)?.release();

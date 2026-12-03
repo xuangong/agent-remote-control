@@ -5,7 +5,7 @@ import type { AgentInteractionResponse, RoutineSchedule } from '@orchardworks/ag
 import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
 import { lastTurns } from './turn-reading.js';
 import { accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
-import { botInstructions } from './bot-instructions.js';
+import { coreInstructions } from './bot-instructions.js';
 import type { LibrarySkill } from './skill-library.js';
 
 /** The local files of attachments: one a bot sends, and one it downloads. */
@@ -166,10 +166,13 @@ export class BotTools {
   tools(ref: NativeSessionRef): WorkerTools {
     return this.ports.tasks() && this.bots.has(nativeSessionRefKey(ref)) ? 'tasks' : 'none';
   }
-  /** The standing instructions of a bot's main session (base instructions, its mission and its memory); undefined for a session that is no bot. */
+  /**
+   * The standing instructions a bot's session runtime opens with: the core (base instructions, role, mission, style, personality); undefined for a
+   * session that is no bot. Memory, About you and skills reach the session as input and notes, so they are not part of its contract.
+   */
   standing(ref: NativeSessionRef): string | undefined {
     const bot = this.bots.get(nativeSessionRefKey(ref));
-    return bot === undefined ? undefined : botInstructions(bot.mission || undefined, bot.memory, bot, accountContext(this.share, ref.providerId));
+    return bot === undefined ? undefined : coreInstructions(bot.mission || undefined, bot, accountContext(this.share, ref.providerId).style);
   }
   onChange(listener: () => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   /**

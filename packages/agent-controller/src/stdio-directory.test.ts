@@ -1,7 +1,7 @@
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {expect, it} from 'vitest';
+import {describe, expect, it} from 'vitest';
 import {assistantMessageText, standingInstructionsText} from '@orchardworks/agent-remote-protocol';
 import type {AgentSession} from '@orchardworks/agent-provider-sdk';
 import {createManagedStdioDirectory} from './stdio-directory.js';
@@ -240,4 +240,42 @@ it('titles a session after what a person asked, never after an input the Relay f
     readSessionTitle: async (id: string) => titles[id]} as never, [], {root: tmpdir()});
   expect((await directory.list()).map(item => item.title)).toEqual(['Claude session', 'Claude session', 'Fix the failing build']);
   expect(await Promise.all(['a', 'b', 'c'].map(id => directory.sessionTitle!(id)))).toEqual([undefined, undefined, 'Fix the failing build']);
+});
+
+describe('a changed extension contract on a runtime the directory still holds', () => {
+  function fixture() {
+    let status: 'idle' | 'running' = 'idle'; let disposals = 0; const started: Array<string | undefined> = [];
+    const native = (): AgentSession => ({
+      capabilities:{history:true,sendMessage:true,steer:false,cancel:false,readResource:false,interactions:{question:false,planApproval:false,toolApproval:false}},
+      async *observe(){yield {type:'history_boundary'};},
+      async runtimeInfo(){return {providerId:'claude',sessionId:'session',status,persistence:{providerId:'claude',sessionId:'session',opaque:'{}'}};},
+      async sendMessage(){}, async respondToInteraction(){}, async dispose(){disposals++;},
+    });
+    const directory = createManagedStdioDirectory('claude','Claude',{listSessions:async()=>[],createSession:async()=>native(),
+      resumeSession:async (_handle, extensions)=>{started.push(extensions?.instructions);return native();}},[]);
+    return { directory, started, setStatus(next: 'idle' | 'running') { status = next; }, get disposals() { return disposals; } };
+  }
+  it('closes an idle runtime and opens it again with the new contract', async () => {
+    const f = fixture();
+    try {
+      const first = await f.directory.open('session', {extensions:{instructions:'core one'}});
+      expect(await f.directory.open('session', {extensions:{instructions:'core one'}})).toBe(first);
+      const second = await f.directory.open('session', {extensions:{instructions:'core two'}});
+      expect(second).not.toBe(first);
+      expect(f.started).toEqual(['core one', 'core two']);
+      expect(f.disposals).toBe(1);
+    } finally { await f.directory.close(); }
+  });
+  it('lets a busy runtime finish its turn, and opens it again with the new contract once it is idle', async () => {
+    const f = fixture();
+    try {
+      const first = await f.directory.open('session', {extensions:{instructions:'core one'}});
+      f.setStatus('running');
+      expect(await f.directory.open('session', {extensions:{instructions:'core two'}})).toBe(first);
+      expect(f.disposals).toBe(0);
+      f.setStatus('idle');
+      expect(await f.directory.open('session', {extensions:{instructions:'core two'}})).not.toBe(first);
+      expect(f.started).toEqual(['core one', 'core two']);
+    } finally { await f.directory.close(); }
+  });
 });

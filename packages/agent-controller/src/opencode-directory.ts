@@ -1,4 +1,4 @@
-import { sessionExtensionIdentity, requireSessionExtensionIdentity } from './session-extension-identity.js';
+import { sessionExtensionIdentity, judgeSessionExtensions } from './session-extension-identity.js';
 import { SessionReferenceStore, disposeAfterSourceGrantFailure, setSourceReferenceRemoved, sourceReferenceGuard, sourceReferenceState, sourceSessionExtensions, type SourceBindingReader } from './session-reference.js';
 import { randomUUID } from 'node:crypto';
 import type { OpenCodeAgentProvider, OpenCodeSessionSummary } from './providers.js';
@@ -186,14 +186,16 @@ export function createOpenCodeSessionDirectory(provider: OpenCodeDirectoryProvid
       const existing = opened.get(id);
       if (existing && (await existing.session.runtimeInfo()).status !== 'closed') {
         if (prefixIdentity && existing.nativePrefix !== prefixIdentity) throw new Error('Existing attachment does not match the original native prefix handle.');
+        let reopen = false;
         if (prefixIdentity && options?.extensions) {
           const grant = await lookupSourceGrant(id, prefixHandle);
           const source = grant ? sourceExtensions(grant.sourceNativeSessionId, () => id, grant.handle.sessionId) : undefined;
           const requested = source ? { ...options.extensions, systemPrompt: [grant!.systemPrompt, options.extensions.systemPrompt].filter(Boolean).join('\n\n'), tools: [...(source.tools ?? []), ...(options.extensions.tools ?? [])] } : options.extensions;
-          requireSessionExtensionIdentity(existing.prefixExtensions!, requested);
+          reopen = judgeSessionExtensions(existing.prefixExtensions!, requested, (await existing.session.runtimeInfo()).status) === 'reopen';
         }
         if (creationIdentity && existing.nativeCreation !== creationIdentity) throw new Error('Existing attachment does not match the original native creation evidence.');
-        return existing.session;
+        if (!reopen) return existing.session;
+        opened.delete(id); await existing.session.dispose();
       }
       const native = await summary(id); if (!native) throw new Error('OpenCode session was not found.');
       const grant = await lookupSourceGrant(id, prefixHandle);

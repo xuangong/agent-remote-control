@@ -165,16 +165,16 @@ it('rejects conflicting tool names and verifies synthesized extensions for cache
     await directory.create({ sourceNativeSessionId: 'A', instructions: 'same', tools: [userTool] });
     const cached = await directory.open('reader', { extensions: { instructions: 'same', tools: [userTool] } });
     expect(await directory.open('reader', { extensions: { instructions: 'same', tools: [userTool] } })).toBe(cached);
-    await expect(directory.open('reader', { extensions: { instructions: 'different', tools: [userTool] } })).rejects.toThrow(/extensions differ/i);
+    const reopened = await directory.open('reader', { extensions: { instructions: 'different', tools: [userTool] } });
+    expect(reopened).not.toBe(cached);
     await directory.close();
     let finish!: () => void; const gate = new Promise<void>(resolve => { finish = resolve; });
     const resume = f.provider.resumeSession.bind(f.provider); let started!: () => void; const ready = new Promise<void>(resolve => { started = resolve; });
     directory = createManagedStdioDirectory('claude', 'Claude', { ...f.provider, async resumeSession(handle, extensions) { started(); await gate; return resume(handle, extensions); } }, [], undefined, store);
     const one = directory.open('reader', { extensions: { instructions: 'same', tools: [userTool] } }); await ready;
     const two = directory.open('reader', { extensions: { instructions: 'same', tools: [userTool] } });
-    const bad = directory.open('reader', { extensions: { instructions: 'different', tools: [userTool] } });
-    const rejected = expect(bad).rejects.toThrow(/extensions differ/i);
-    finish(); const session = await one; expect(await two).toBe(session); await rejected;
+    const changed = directory.open('reader', { extensions: { instructions: 'different', tools: [userTool] } });
+    finish(); const session = await one; expect(await two).toBe(session); expect(await changed).not.toBe(session);
   } finally { await directory.close(); await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 }, 10000);
 

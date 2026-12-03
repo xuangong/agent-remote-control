@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { CodexAppServerProvider, CodexSessionSummary } from './providers.js';
 import type { AgentProviderAdapter, AgentPersistenceHandle, AgentSession, AgentHistoryQuery } from '@orchardworks/agent-provider-sdk';
 import type { AgentHostDirectory, AgentHostWorkspace } from './host.js';
-import { requireSessionExtensionIdentity, sessionExtensionIdentity } from './session-extension-identity.js';
+import { judgeSessionExtensions, sessionExtensionIdentity } from './session-extension-identity.js';
 import type { SessionHostAccessSource } from './session-callers.js';
 
 import { SessionListing, type SessionListingOptions } from './session-listing.js';
@@ -216,8 +216,9 @@ export function createCodexSessionDirectory(
       const resumedExtensions = extensions || options?.extensions ? { ...(extensions ? { tools: extensions.tools, systemPrompt: grant!.systemPrompt } : {}),
         ...options?.extensions, ...(prefixHandle && grant ? { systemPrompt: [grant.systemPrompt, options?.extensions?.systemPrompt].filter(Boolean).join('\n\n') } : {}), tools: [...(extensions?.tools ?? []), ...(options?.extensions?.tools ?? [])] } : undefined;
       if (reusable) {
-        requireSessionExtensionIdentity(existing.extensionIdentity, resumedExtensions);
-        return existing.session;
+        // A different contract closes an idle runtime and opens it again; a runtime in a turn keeps it until then.
+        if (judgeSessionExtensions(existing.extensionIdentity, resumedExtensions, (await existing.session.runtimeInfo()).status) !== 'reopen') return existing.session;
+        opened.delete(nativeSessionId); await existing.session.dispose();
       }
       const identity = sessionExtensionIdentity(resumedExtensions);
       const access = await hostAccess?.session(nativeSessionId);

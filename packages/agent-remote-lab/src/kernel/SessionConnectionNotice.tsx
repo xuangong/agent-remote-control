@@ -3,6 +3,7 @@ import { errorWords, translator, type MessageKey, type Translate } from '@orchar
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { NativeDaemonRecovery } from './NativeSessionCommands.js';
 import { DirectoryError } from './directory-client.js';
+import { ReportProblem } from './incident-report.js';
 
 export interface SessionConnectionMessage {
   operation?: string;
@@ -11,6 +12,8 @@ export interface SessionConnectionMessage {
   code?: string;
   status?: number;
   requestId?: string;
+  /** The Host the failed request was sent to, for reporting the problem to its owner. */
+  hostId?: string;
   /** The original failure text when a plain-language description replaces it. */
   detail?: string;
   /** The session succession error this notice already explains; its retry belongs here. */
@@ -41,7 +44,7 @@ export function sessionConnectionFailure(error: unknown, retrying: boolean, t: T
   const original = words.trim() && words !== description ? words : undefined;
   return { tone: waiting ? 'status' : 'alert',
     message: retrying ? t('sessions.connection.retrying', { message: description }) : waiting ? t('sessions.connection.waitAndReopen', { message: description }) : description,
-    code, status: detail?.status, requestId: detail?.requestId, ...(original ? { detail: original } : {}) };
+    code, status: detail?.status, requestId: detail?.requestId, ...(detail?.hostId ? { hostId: detail.hostId } : {}), ...(original ? { detail: original } : {}) };
 }
 
 export function SessionConnectionNotice({ notice, action }: { notice: SessionConnectionMessage; action?: ReactNode }) {
@@ -49,6 +52,7 @@ export function SessionConnectionNotice({ notice, action }: { notice: SessionCon
   return <div className="lab-session-notice lab-control-note">
     <p role={notice.tone}>{notice.message}</p>
     {action}
+    <ReportProblem {...(notice.hostId ? { hostId: notice.hostId } : {})} {...(notice.requestId ? { requestId: notice.requestId } : {})} />
     {notice.code === 'native_file_limit' ? <NativeDaemonRecovery /> : null}
     {notice.code || notice.status || notice.requestId || notice.detail ? <details>
       <summary>{t('sessions.connection.details')}</summary>

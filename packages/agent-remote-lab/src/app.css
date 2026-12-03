@@ -1101,6 +1101,9 @@ html[data-input-modality="pointer"] :focus { outline: none !important; }
 .lab-session-notice summary { cursor: pointer; }
 .lab-session-notice dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 6px 0; }
 .lab-session-notice dd { margin: 0; }
+.lab-session-report-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orchard-space-s); margin-top: var(--orchard-space-s); }
+.lab-session-notice .lab-session-report-note { margin: var(--orchard-space-s) 0 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-session-notice .lab-session-report-line .lab-session-report-note { margin: 0; }
 
 .lab-toast-region { position: fixed; z-index: 150; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); width: min(400px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none; max-height: 45dvh; overflow-y: auto; }
 .lab-toast { pointer-events: auto; flex: 0 0 auto; padding: 12px 14px 0; border: 1px solid var(--obs-border-strong); border-radius: var(--obs-radius-md); background: var(--obs-surface); color: var(--obs-text); box-shadow: var(--obs-overlay-shadow); overflow: hidden; overflow-wrap: anywhere; animation: lab-toast-enter 140ms ease-out; }

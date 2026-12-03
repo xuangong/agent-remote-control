@@ -10,15 +10,41 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
-/** Compare native extension contracts while allowing Host callbacks to be recreated. */
-export function sessionExtensionIdentity(extensions: AgentSessionExtensions = {}): string {
-  const contract = {
-    instructions: extensions.instructions ?? null,
-    systemPrompt: extensions.systemPrompt ?? null,
-    tools: [...(extensions.tools ?? [])].map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
-      .sort((left, right) => left.name.localeCompare(right.name)),
+const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex').slice(0, 16);
+
+interface ExtensionParts { instructions: string | null; systemPrompt: string | null; tools: Record<string, string> }
+
+function extensionParts(extensions: AgentSessionExtensions = {}): ExtensionParts {
+  return {
+    instructions: extensions.instructions === undefined ? null : digest(extensions.instructions),
+    systemPrompt: extensions.systemPrompt === undefined ? null : digest(extensions.systemPrompt),
+    tools: Object.fromEntries((extensions.tools ?? []).map(({ name, description, inputSchema }) => [name, digest({ description, inputSchema })]).sort(([left], [right]) => left.localeCompare(right))),
   };
-  return createHash('sha256').update(JSON.stringify(canonical(contract))).digest('hex');
+}
+
+/**
+ * Compare native extension contracts while allowing Host callbacks to be recreated. The identity holds a digest of each part of the contract,
+ * never its text, so a change can be named by part (`describeExtensionChange`).
+ */
+export function sessionExtensionIdentity(extensions: AgentSessionExtensions = {}): string {
+  return JSON.stringify(canonical(extensionParts(extensions)));
+}
+
+/** Which parts of the contract differ between the identity a runtime opened with and the one requested, by part and tool name; never content. */
+export function describeExtensionChange(identity: string | undefined, requested: AgentSessionExtensions | undefined): string {
+  let before: ExtensionParts;
+  try { before = JSON.parse(identity ?? '') as ExtensionParts; } catch { return 'previous contract unknown'; }
+  const after = extensionParts(requested);
+  const parts: string[] = [];
+  if (before.instructions !== after.instructions) parts.push('instructions');
+  if (before.systemPrompt !== after.systemPrompt) parts.push('systemPrompt');
+  const added = Object.keys(after.tools).filter(name => !(name in before.tools));
+  const removed = Object.keys(before.tools).filter(name => !(name in after.tools));
+  const changed = Object.keys(after.tools).filter(name => name in before.tools && before.tools[name] !== after.tools[name]);
+  if (added.length) parts.push(`tools added: ${added.join(',')}`);
+  if (removed.length) parts.push(`tools removed: ${removed.join(',')}`);
+  if (changed.length) parts.push(`tools changed: ${changed.join(',')}`);
+  return parts.join('; ') || 'no part differs';
 }
 
 export type SessionExtensionVerdict = 'keep' | 'reopen' | 'defer';

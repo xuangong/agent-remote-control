@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type {RemoteSessionSummary} from '@orchardworks/agent-session-runtime';
 import type { AgentHistoryQuery, AgentPersistenceHandle, AgentProviderAdapter, AgentSession, AgentSessionExtensions } from '@orchardworks/agent-provider-sdk';
 import type { AgentHostDirectory, AgentHostWorkspace } from './host.js';
-import { judgeSessionExtensions, sessionExtensionIdentity } from './session-extension-identity.js';
+import { describeExtensionChange, judgeSessionExtensions, sessionExtensionIdentity } from './session-extension-identity.js';
 import { SessionReferenceStore, disposeAfterSourceGrantFailure, setSourceReferenceRemoved, sourceReferenceGuard, sourceReferenceState, sourceSessionExtensions, type SourceBindingReader, type SourceGrant } from './session-reference.js';
 import type { SessionCreationStore } from './session-creation-store.js';
 import type { SessionHostAccessSource } from './session-callers.js';
@@ -472,7 +472,11 @@ export function createManagedStdioDirectory(
       const judge = async (entry: { session: AgentSession; extensionIdentity: string } | undefined) => {
         if (!entry || options?.extensions === undefined) return 'keep' as const;
         const requested = await resumedExtensions(nativeSessionId, options.extensions, prefixHandle, () => nativeSessionId);
-        return judgeSessionExtensions(entry.extensionIdentity, requested, (await entry.session.runtimeInfo()).status);
+        const status = (await entry.session.runtimeInfo()).status;
+        const verdict = judgeSessionExtensions(entry.extensionIdentity, requested, status);
+        if (verdict !== 'keep') ownership?.onDiagnostic?.({event: `session_extensions_${verdict}`, providerId, sessionId: nativeSessionId, generation: '', at: new Date().toISOString(),
+          outcome: `${status}: ${describeExtensionChange(entry.extensionIdentity, requested)}`});
+        return verdict;
       };
       const pending = loading.get(nativeSessionId);
       if (pending) {

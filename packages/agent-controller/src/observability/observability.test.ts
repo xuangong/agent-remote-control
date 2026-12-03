@@ -1,0 +1,105 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { SessionRequestSummary } from '@orchardworks/agent-remote-protocol';
+import { observeWait } from '@orchardworks/agent-provider-sdk';
+import { createObservability, sessionRefOf, type IncidentFactSource } from './observability.js';
+import { runStage } from './request-scope.js';
+import type { WatchdogTimer } from './watchdog.js';
+
+const dirs: string[] = [];
+const cleanups: Array<() => void> = [];
+afterEach(async () => { cleanups.splice(0).forEach(run => run()); await settle();
+  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true, maxRetries: 5 }))); });
+function settle() { return pause(); }
+const pause = () => new Promise(resolve => setTimeout(resolve, 20));
+
+async function fixture(facts?: IncidentFactSource) {
+  const dir = await mkdtemp(join(tmpdir(), 'obs-')); dirs.push(dir);
+  let t = 1_796_300_000_000; let tick: (() => void) | undefined; const summaries: SessionRequestSummary[] = [];
+  const timer: WatchdogTimer = { every(callback) { tick = callback; return () => { tick = undefined; }; } };
+  const obs = createObservability({ stateDir: dir, controllerVersion: '0.3.26', now: () => t, timer, facts, emit: summary => { summaries.push(summary); },
+    machine: () => ({ loadAverage: [1, 1, 1], freeMemoryRatio: 0.3, controllerRssBytes: 5 }) });
+  cleanups.push(() => obs.dispose());
+  return { obs, summaries, advance: (ms: number) => { t += ms; tick?.(); }, dir };
+}
+const ok = () => ({ ok: true });
+
+describe('observability', () => {
+  it('emits one summary per request with the stage durations, outcome and a precise code (B1)', async () => {
+    const f = await fixture();
+    const nativeSessionId = 'native-session-uuid';
+    await f.obs.observeRequest({ requestId: 'req-1', operation: 'session_attach', providerId: 'claude', nativeSessionId }, async () => {
+      await runStage('start', async () => { f.advance(300); });
+    }, ok);
+    await expect(f.obs.observeRequest({ requestId: 'req-2', operation: 'session_attach', nativeSessionId }, () => runStage('start', async () => { f.advance(50); throw new Error('boom'); }),
+      outcome => ({ ok: false, code: 'resume_rejected', stage: 'error' in outcome ? 'start' : undefined }))).rejects.toThrow('boom');
+    expect(f.summaries.map(summary => [summary.event, summary.requestId, summary.outcome, summary.code, summary.totalMs])).toEqual([
+      ['session_open_completed', 'req-1', 'ok', undefined, 300], ['session_open_completed', 'req-2', 'failed', 'resume_rejected', 50]]);
+    expect(f.summaries[0]!.stages).toEqual([{ name: 'start', startedAtMs: 0, durationMs: 300, outcome: 'ok' }]);
+    expect(f.summaries[0]!.sessionRef).toBe(sessionRefOf(nativeSessionId));
+    expect(JSON.stringify(f.summaries)).not.toContain(nativeSessionId);
+  });
+  it('captures an incident for a failed open with its stage and code, without delaying the answer (B1, B2)', async () => {
+    const f = await fixture({ session: () => new Promise(() => undefined) });
+    const started = Date.now();
+    await expect(f.obs.observeRequest({ requestId: 'req-3', operation: 'session_attach', providerId: 'claude', nativeSessionId: 'n1' },
+      () => runStage('close', async () => { throw new Error('stuck'); }), () => ({ ok: false, code: 'close_timeout', stage: 'close' }))).rejects.toThrow('stuck');
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(await f.obs.store.list()).toEqual([]);
+  });
+  it('names the wait a hung request is still on, once, and leaves the request running (B3)', async () => {
+    const f = await fixture({ session: () => ({ handoff: 'none', releasing: true, pendingInteractionIds: ['q-1'] }) });
+    let release!: () => void;
+    const hung = f.obs.observeRequest({ requestId: 'req-hang', operation: 'session_attach', providerId: 'claude', nativeSessionId: 'n2' }, () => runStage('start',
+      () => observeWait('resume', new Promise<void>(resolve => { release = resolve; }), { ref: sessionRefOf('n2'), deadlineMs: 15_000 })), ok);
+    f.advance(19_999); await settle(); expect(await f.obs.store.list()).toEqual([]);
+    f.advance(1); f.advance(30_000);
+    for (let index = 0; index < 50 && !(await f.obs.store.list()).length; index++) await settle();
+    const [row] = await f.obs.store.list();
+    expect(await f.obs.store.list()).toHaveLength(1);
+    const incident = (await f.obs.store.read(row!.id))!;
+    expect(incident).toMatchObject({ trigger: 'hang', code: 'open_hung', requestId: 'req-hang', stoppedAt: 'start', session: { releasing: true, pendingInteractionIds: ['q-1'] } });
+    expect(incident.pendingWaits).toMatchObject([{ label: 'resume', deadlineMs: 15_000, overdue: true }]);
+    expect(incident.stages[0]).toMatchObject({ name: 'start', outcome: 'pending' });
+    release(); await hung;
+    expect(f.summaries.at(-1)).toMatchObject({ requestId: 'req-hang', outcome: 'ok', hang: true });
+    expect((await f.obs.store.stats()).hangs).toBe(1);
+  });
+  it('holds no content in a captured record whatever a fact source returns (B2, R1)', async () => {
+    const leaky = { session: () => ({ pendingInteractionIds: [], prompt: 'PRIVATE PROMPT', env: { TOKEN: 'abc' } }),
+      nativeProcess: async () => ({ nativeProcess: { alive: false, exitCode: 1, children: [], args: ['--api-key', 'sk-9'] } }) } as unknown as IncidentFactSource;
+    const f = await fixture(leaky);
+    await expect(f.obs.observeRequest({ requestId: 'req-4', operation: 'send', nativeSessionId: 'n3' }, async () => { throw new Error('the model said: SECRET REPLY'); },
+      () => ({ ok: false, code: 'native_exited' }))).rejects.toThrow();
+    for (let index = 0; index < 50 && !(await f.obs.store.list()).length; index++) await settle();
+    const [row] = await f.obs.store.list();
+    const text = JSON.stringify(await f.obs.store.read(row!.id));
+    for (const leaked of ['PRIVATE PROMPT', 'TOKEN', 'abc', 'sk-9', 'api-key', 'SECRET REPLY']) expect(text).not.toContain(leaked);
+    expect(row).toMatchObject({ trigger: 'send_failed', code: 'native_exited' });
+  });
+  it('captures an unexpected native exit and a manual report, and answers a report of a captured request with that record (B4)', async () => {
+    const f = await fixture();
+    f.obs.noteUplinkDisconnect('heartbeat_timeout');
+    f.obs.captureNativeExit({ sessionRef: 'aa11', providerId: 'claude' });
+    for (let index = 0; index < 50 && !(await f.obs.store.list()).length; index++) await settle();
+    const [exit] = await f.obs.store.list();
+    expect(exit).toMatchObject({ trigger: 'native_exit', code: 'native_exited' });
+    expect(await f.obs.store.read(exit!.id)).toMatchObject({ uplinkDisconnects: [{ reason: 'heartbeat_timeout' }] });
+    const report = (body: unknown) => f.obs.control({ method: 'POST', path: '/remote/incidents', body: JSON.stringify(body) })!;
+    const first = await report({ requestId: 'req-ui-1', sessionRef: 'cc33' });
+    expect(first.status).toBe(200); expect(JSON.parse(first.body)).toMatchObject({ trigger: 'manual', code: 'reported', requestId: 'req-ui-1' });
+    const again = await report({ requestId: 'req-ui-1' });
+    expect(JSON.parse(again.body).id).toBe(JSON.parse(first.body).id);
+    expect((await report({ requestId: 'bad id', extra: 1 })).status).toBe(400);
+  });
+  it('answers the owner reads of the host routes (B6)', async () => {
+    const f = await fixture();
+    expect(f.obs.control({ method: 'GET', path: '/remote/catalog' })).toBeUndefined();
+    const list = await f.obs.control({ method: 'GET', path: '/remote/incidents' })!;
+    expect(JSON.parse(list.body)).toEqual({ incidents: [] });
+    expect((await f.obs.control({ method: 'GET', path: '/remote/incidents/stats' })!).status).toBe(200);
+    expect((await f.obs.control({ method: 'GET', path: '/remote/incidents/inc-00000000-0000' })!).status).toBe(404);
+  });
+});

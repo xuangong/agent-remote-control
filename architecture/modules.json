@@ -459,6 +459,13 @@
       ]
     },
     {
+      "name": "controller-observability",
+      "layer": 2,
+      "paths": [
+        "packages/agent-controller/src/observability/**"
+      ]
+    },
+    {
       "name": "controller-session-core",
       "layer": 2,
       "paths": [

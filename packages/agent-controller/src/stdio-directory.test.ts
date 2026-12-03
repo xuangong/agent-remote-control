@@ -324,3 +324,71 @@ describe('a terminal takeover of a runtime whose process does not stop', () => {
     } finally { f.exit(); await f.directory.close().catch(() => undefined); await rm(f.root,{recursive:true,force:true}); }
   }, 10000);
 });
+
+describe('a terminal that opened the session with a plain CLI command', () => {
+  const behaviour = { concurrency: {model: 'fork_on_divergence' as const, probe: 'process_arguments' as const, othersVisible: 'on_reread' as const},
+    reread: {order: 'siblings_unordered' as const, paging: 'none' as const, withoutAttach: true, cost: 'whole_session' as const},
+    resume: {cost: 'process' as const, deadlineMs: 15000}, input: {identity: 'echoes_client_id' as const, whileBusy: 'queue' as const},
+    limits: {signal: 'event' as const}, failures: {runtime: [], inUse: []}, liveOnly: [] };
+  async function fixture(declared = true) {
+    const root = await mkdtemp(join(tmpdir(), 'arc-stdio-writers-'));
+    let writers: {generation: string; description: string} | undefined = {generation: '5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a', description: 'a Claude Code terminal, process 4242'};
+    const ended: string[] = []; let opens = 0; let endError: Error | undefined;
+    const native = (): AgentSession => ({
+      capabilities:{history:true,sendMessage:true,steer:false,cancel:false,readResource:false,interactions:{question:false,planApproval:false,toolApproval:false}},
+      async *observe(){yield {type:'history_boundary'};},
+      async runtimeInfo(){return {providerId:'claude',sessionId:'session',status:'idle',persistence:{providerId:'claude',sessionId:'session',opaque:'{}'}};},
+      async sendMessage(){}, async respondToInteraction(){}, async dispose(){},
+    });
+    const directory = createManagedStdioDirectory('claude','Claude',{listSessions:async()=>[],createSession:async()=>native(),
+      ...(declared ? {descriptor: {behaviour}} : {}),
+      resumeSession:async()=>{opens++;return native();},
+      nativeWriters: async () => writers,
+      async endNativeWriters(_id: string, generation: string, graceMs: number) { if (endError) throw endError; ended.push(`${generation}:${graceMs}`); writers = undefined; }},
+      [], {root, terminateGraceMs: 25});
+    return {directory, root, ended, get opens() { return opens; }, failEnding(error: Error) { endError = error; }, key: {root, providerId: 'claude', sessionId: 'session'}};
+  }
+  it('asks the person to take over before it opens the session, and starts nothing', async () => {
+    const f = await fixture();
+    try {
+      await expect(f.directory.open('session')).rejects.toMatchObject({code: 'native_session_owned', owner: {kind: 'native_cli', generation: '5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a'}, message: expect.stringContaining('process 4242')});
+      expect(f.opens).toBe(0); expect(f.ended).toEqual([]);
+    } finally { await f.directory.close(); await rm(f.root,{recursive:true,force:true}); }
+  });
+  it('ends the terminal once the person agreed, then opens the session', async () => {
+    const f = await fixture();
+    try {
+      const session = await f.directory.open('session', {takeOver: '5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a'});
+      await expect(session.sendMessage('after the takeover')).resolves.toBeUndefined();
+      expect(f.ended).toEqual(['5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a:25']); expect(f.opens).toBe(1);
+    } finally { await f.directory.close(); await rm(f.root,{recursive:true,force:true}); }
+  });
+  it('refuses a takeover of terminals other than those shown, and ends nothing', async () => {
+    const f = await fixture();
+    try {
+      await expect(f.directory.open('session', {takeOver: '00000000-0000-4000-8000-000000000000'})).rejects.toMatchObject({code: 'native_owner_changed'});
+      expect(f.ended).toEqual([]); expect(f.opens).toBe(0);
+    } finally { await f.directory.close(); await rm(f.root,{recursive:true,force:true}); }
+  });
+  it('reports a terminal that cannot be ended, and opens nothing', async () => {
+    const f = await fixture(); f.failEnding(Object.assign(new Error('A terminal process is still running after it was killed.'), {code: 'native_stop_unconfirmed'}));
+    try {
+      await expect(f.directory.open('session', {takeOver: '5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a'})).rejects.toMatchObject({code: 'native_stop_unconfirmed'});
+      expect(f.opens).toBe(0);
+    } finally { await f.directory.close(); await rm(f.root,{recursive:true,force:true}); }
+  });
+  it('does not look for terminals when the adapter does not declare that a process list shows them', async () => {
+    const f = await fixture(false);
+    try { await f.directory.open('session'); expect(f.opens).toBe(1); }
+    finally { await f.directory.close(); await rm(f.root,{recursive:true,force:true}); }
+  });
+  it('leaves a session held by a CLI of the Controller\'s own command line to the ownership record', async () => {
+    const f = await fixture();
+    let cli: Awaited<ReturnType<typeof acquireNativeSession>> | undefined;
+    try {
+      cli = await acquireNativeSession({...f.key, kind: 'native_cli'}); cli.activate(async () => 'requested');
+      await expect(f.directory.open('session')).rejects.toMatchObject({code: 'native_session_owned', owner: {generation: cli.generation}});
+      expect(f.ended).toEqual([]);
+    } finally { await cli?.release(); await f.directory.close(); await rm(f.root,{recursive:true,force:true}); }
+  });
+});

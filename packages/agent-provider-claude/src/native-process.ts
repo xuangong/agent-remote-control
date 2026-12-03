@@ -28,6 +28,8 @@ export class ClaudeNativeProcess {
  };
  requestShutdown(): void {this.requested=true;}
  get started(): boolean {return !!this.exited;}
+ /** The pid of the process this object started, while it runs. */
+ get processId(): number | undefined {return this.gone ? undefined : this.pid;}
  async waitForExit(timeout: number): Promise<void> {
   if (!this.exited) throw new Error('Claude native process was not started; release cannot be confirmed.');
   await deadline(this.exited,timeout,'Claude native process release');

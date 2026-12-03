@@ -628,6 +628,8 @@ export class ClaudeAgentSession implements AgentSession {
   }
   async readResource(locator: string) { return this.images.readResource(locator); }
   async openChildSession(nativeSessionId: string): Promise<AgentSession> { return this.children.open(nativeSessionId); }
+  /** The pid of the Claude Code process this session started, while it runs. */
+  get processId(): number | undefined { return this.process.processId; }
   /** Ends the process this session started, by force; see `ClaudeNativeProcess.terminate`. */
   async terminate(graceMs: number): Promise<void> {
     await this.process.terminate(graceMs);

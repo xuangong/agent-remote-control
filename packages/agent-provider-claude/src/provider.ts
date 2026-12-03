@@ -6,6 +6,7 @@ import { ClaudeShutdownError, ClaudeAgentSession, type ClaudeSessionConfig, type
 import { isResumableClaudePermissionMode } from './permission-modes.js';
 import { record } from './projector.js';
 import { claudeBehaviour } from './behaviour.js';
+import { claudeWriters, endClaudeWriters, psProcessControl, writersGeneration, type ProcessControl } from './native-writers.js';
 import { claudeEmptyHandle, readClaudeEmptyDescriptor, claudeEvidenceReject, validClaudeId } from './native-evidence.js';
 
 export interface ClaudeSessionSummary {
@@ -17,7 +18,7 @@ export interface ClaudeSessionSummary {
   updatedAt: string;
   state: 'idle' | 'running' | 'waiting' | 'unknown' | 'unavailable';
 }
-export interface ClaudeAgentProviderOptions extends ClaudeSessionOptions { catalog?: ClaudeCatalog }
+export interface ClaudeAgentProviderOptions extends ClaudeSessionOptions { catalog?: ClaudeCatalog; /** The process list and signalling used to find terminals running the session; defaults to `ps`. */ processes?: ProcessControl }
 
 export class ClaudeAgentProvider implements AgentProviderAdapter {
   /** Every timeline observation carries an item identity equal live and in a reread (`src/journal-recording.local.test.ts` records it against the real CLI). */
@@ -121,6 +122,21 @@ export class ClaudeAgentProvider implements AgentProviderAdapter {
   /** Ends the Claude Code process this provider started for the session: SIGTERM, then SIGKILL after `graceMs`. */
   async terminateSession(sessionId: string, graceMs: number): Promise<void> {
     await this.sessions.get(sessionId)?.terminate(graceMs);
+  }
+
+  private writerSelf() {
+    return { uid: process.getuid?.() ?? -1, pid: process.pid, ownPids: new Set([...this.sessions.values()].flatMap(session => session.processId ?? [])) };
+  }
+  /** The processes outside this Controller that run Claude Code on the session (a plain `claude --resume`), named by a generation; undefined when there are none. */
+  async nativeWriters(sessionId: string): Promise<{ generation: string; description: string } | undefined> {
+    if (!validClaudeId(sessionId)) return undefined;
+    const writers = claudeWriters(sessionId, await (this.options.processes ?? psProcessControl()).list(), this.writerSelf());
+    return writers.length ? { generation: writersGeneration(writers),
+      description: writers.length === 1 ? `a Claude Code terminal, process ${writers[0]!.pid}` : `${writers.length} Claude Code terminals, processes ${writers.map(writer => writer.pid).join(', ')}` } : undefined;
+  }
+  /** Ends the processes `nativeWriters` named, SIGTERM then SIGKILL after `graceMs`; never any other process. */
+  async endNativeWriters(sessionId: string, generation: string, graceMs: number): Promise<void> {
+    await endClaudeWriters(sessionId, generation, this.options.processes ?? psProcessControl(), this.writerSelf(), graceMs);
   }
 
   async cleanupFailedSession(sessionId: string): Promise<void> {

@@ -44,6 +44,13 @@ export type ManagedStdioProvider = Pick<AgentProviderAdapter, 'createSession' | 
      * touches a process the provider did not start. Rejects when the process still cannot be confirmed gone.
      */
     terminateSession?(id: string, graceMs: number): Promise<void>;
+    /**
+     * Processes outside this Controller that run the CLI on the session, which no ownership record names (a terminal started with the
+     * CLI's own command). Read only when the adapter declares `concurrency.probe: 'process_arguments'`. `generation` names exactly these.
+     */
+    nativeWriters?(id: string): Promise<{ generation: string; description: string } | undefined>;
+    /** Ends the processes `nativeWriters` named, SIGTERM then SIGKILL after `graceMs`; rejects with `native_owner_changed` when they are others now. */
+    endNativeWriters?(id: string, generation: string, graceMs: number): Promise<void>;
   };
 
 /** Owns stdio sessions and their managed native leases independently of the paired uplink. */
@@ -107,6 +114,25 @@ export function createManagedStdioDirectory(
     if (yielded.has(id) && !takeOver && !await inspectNativeOwner(key)) throw new NativeSessionOwnerError('native_session_released', 'Control was transferred to the CLI. Explicitly take control to reopen this session.', {kind: 'native_cli', generation: leases.get(id)!.generation});
     const value = await acquireNativeSession({...key, kind: 'controller', takeOver});
     leases.set(id, value); yielded.delete(id); return value;
+  }
+  /** The probe the adapter declares for writers it cannot see through an ownership record. */
+  const seesTerminals = resolveAgentProviderBehaviour(provider.descriptor ?? {}).concurrency.probe === 'process_arguments' && !!provider.nativeWriters && !!provider.endNativeWriters;
+  /**
+   * A terminal that opened the session with the CLI's own command left no ownership record, so before this Controller opens the session
+   * the process list is asked. The person is asked to take over (the generation names what they were shown); on their confirmation those
+   * processes are ended, and only then does the session open. A session an ownership record names is left to that record.
+   */
+  async function settleTerminals(id: string, takeOver: string | undefined): Promise<void> {
+    if (!seesTerminals || ownership && await inspectNativeOwner({...ownership, providerId, sessionId: id})) return;
+    const writers = await provider.nativeWriters!(id).catch(() => undefined);
+    if (!writers) return;
+    if (takeOver === undefined) throw new NativeSessionOwnerError('native_session_owned', `This session is open in a terminal outside the Controller (${writers.description}). Taking over ends that terminal process.`, {kind: 'native_cli', generation: writers.generation});
+    if (takeOver !== writers.generation) throw new NativeSessionOwnerError('native_owner_changed', 'The terminal holding this session changed. Check the session before taking over again.', {kind: 'native_cli', generation: writers.generation});
+    try { await provider.endNativeWriters!(id, writers.generation, ownership?.terminateGraceMs ?? 3000); }
+    catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'native_stop_unconfirmed';
+      throw new NativeSessionOwnerError(code, error instanceof Error ? error.message : 'The terminal process could not be ended.');
+    }
   }
   async function releaseFailedStart(id: string): Promise<void> {
     if (!unconfirmedStarts.has(id)) return;
@@ -472,6 +498,7 @@ export function createManagedStdioDirectory(
         let readerReady = false;
         let readerSession: AgentSession | undefined;
         const extensions = await resumedExtensions(nativeSessionId, options?.extensions, prefixHandle, () => readerReady ? nativeSessionId : undefined, () => readerSession);
+        await settleTerminals(nativeSessionId, options?.takeOver);
         const owner = await lease(nativeSessionId, options?.takeOver);
         const identity = sessionExtensionIdentity(extensions);
         // A session created here keeps its creation handle, a Side with its source reference. One that never received

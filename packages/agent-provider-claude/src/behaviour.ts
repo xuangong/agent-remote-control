@@ -7,7 +7,7 @@ import type { AgentProviderBehaviour } from '@orchardworks/agent-provider-sdk';
 export const claudeBehaviour = {
   // Claude Code coordinates no writers: a resident session never sees a terminal's turn, and two turns at once fork the transcript
   // (`terminal-fork.local.test.ts`, O49). Another writer shows only in the transcript, so only a reread sees it.
-  concurrency: { model: 'fork_on_divergence', probe: 'none', othersVisible: 'on_reread' },
+  concurrency: { model: 'fork_on_divergence', probe: 'process_arguments', othersVisible: 'on_reread' },
   // The whole transcript is read, unpaged, in a worker with a deadline (`catalog.ts`); concurrent tool results may come back in
   // another order than they ran.
   reread: { order: 'siblings_unordered', paging: 'none', withoutAttach: true, cost: 'whole_session' },

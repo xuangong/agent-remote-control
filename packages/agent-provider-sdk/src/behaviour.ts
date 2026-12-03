@@ -38,8 +38,8 @@ export const AGENT_LIVE_ONLY_KINDS: readonly AgentLiveOnlyKind[] = ['interaction
 
 export interface AgentConcurrencyBehaviour {
   readonly model: AgentConcurrencyModel;
-  /** How another writer is detected: the CLI says so, a lock file shows it, or nothing does. */
-  readonly probe: 'native' | 'lock_file' | 'none';
+  /** How another writer is detected: the CLI says so, a lock file shows it, the process list shows a process running the CLI on the session (`process_arguments`), or nothing does. */
+  readonly probe: 'native' | 'lock_file' | 'process_arguments' | 'none';
   /** Whether another client's turns reach this attachment: live, only once history is read again, or never. */
   readonly othersVisible: 'live' | 'on_reread' | 'never';
   /** The CLI keeps a session loaded this long after its last client leaves, and refuses a writer outside its clients meanwhile. */
@@ -116,7 +116,7 @@ const duration = (value: unknown): value is number => Number.isSafeInteger(value
 export function validAgentProviderBehaviour(value: unknown): value is AgentProviderBehaviour {
   if (!record(value)) return false;
   const { concurrency, reread, resume, input, turn, limits, failures, liveOnly, verifiedVersion } = value;
-  return record(concurrency) && oneOf(concurrency.model, AGENT_CONCURRENCY_MODELS) && oneOf(concurrency.probe, ['native', 'lock_file', 'none'])
+  return record(concurrency) && oneOf(concurrency.model, AGENT_CONCURRENCY_MODELS) && oneOf(concurrency.probe, ['native', 'lock_file', 'process_arguments', 'none'])
     && oneOf(concurrency.othersVisible, ['live', 'on_reread', 'never'])
     && (concurrency.unloadAfterLastClientMs === undefined || duration(concurrency.unloadAfterLastClientMs))
     && record(reread) && oneOf(reread.order, ['live', 'siblings_unordered']) && oneOf(reread.paging, ['turns', 'messages', 'none'])

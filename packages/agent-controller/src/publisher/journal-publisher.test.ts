@@ -1104,6 +1104,23 @@ describe('releasing a session', () => {
     expect(relay.opens()).toBe(opens);
   });
 
+  it('withdraws the requests that wait for the person, so the Relay stops showing a request nobody can answer', async () => {
+    const relay = scriptedRelay();
+    const publisher = publisherFor(relay);
+    const { session } = await attachSession(publisher, [item('history', 'm1', 'Hello')]);
+    await live(relay);
+    session.push({ type: 'observation', sourceKey: 'approval:requested', occurredAt: 1_725_000_000_500, delivery: 'live',
+      event: { type: 'interaction_requested', provider: 'fake', turnId: 'turn-1', request: { kind: 'tool_approval', requestId: 'approval-1', toolCallId: 'call-1', toolName: 'command',
+        summary: 'Run the tests', detail: { type: 'shell', command: 'pnpm test' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] } } });
+    const heads = () => relay.publishes().flatMap(message => message.entries).filter((value: Wire) => value.op === 'head').map((value: Wire) => value.head.snapshot);
+    await until(() => heads().at(-1)?.pendingInteractions.length === 1 ? true : undefined, 'the head with the request');
+    let done = false;
+    void publisher.release('agent-1').then(() => { done = true; });
+    await until(() => done, 'the release');
+    expect(heads().at(-1)).toMatchObject({ pendingInteractions: [], activeTurn: null });
+    expect(heads().at(-1).status).not.toBe('waiting');
+  });
+
   it('stops waiting for the Relay to acknowledge after 5000 ms, and not before', async () => {
     let acknowledged = 0;
     const relay = scriptedRelay({ onPublish: (_message, answer) => { acknowledged += 1; if (acknowledged === 1) answer.ack(); } });

@@ -42,6 +42,37 @@ describe('the turn watchdog', () => {
     expect(unresponsive).toHaveBeenCalledOnce();
   });
 
+  const requested = (requestId: string) => event({ type: 'interaction_requested', provider: 'fake', turnId: 'turn-1', request: { kind: 'tool_approval', requestId, toolCallId: 'call-1', toolName: 'command',
+    summary: 'Run the tests', detail: { type: 'shell', command: 'pnpm test' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] } });
+  const answered = (requestId: string) => event({ type: 'interaction_resolved', provider: 'fake', turnId: 'turn-1', requestId, response: { kind: 'tool_approval', decision: 'allow', scope: 'once' } });
+
+  it('does not take a turn that waits for the person for a CLI that stopped answering, and counts the silence again from the answer (W4)', async () => {
+    const { session, unresponsive, kinds } = watched();
+    session.push(started('turn-1'));
+    session.push(requested('approval-1'));
+    await vi.advanceTimersByTimeAsync(100 * SILENCE_MS);
+    expect(unresponsive).not.toHaveBeenCalled();
+    expect(kinds()).not.toContain('turn_failed');
+    session.push(answered('approval-1'));
+    await vi.advanceTimersByTimeAsync(SILENCE_MS - 1);
+    expect(unresponsive).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(unresponsive).toHaveBeenCalledOnce();
+  });
+
+  it('keeps waiting while any of several requests is open, and watches again once the last one is withdrawn (W4)', async () => {
+    const { session, unresponsive } = watched();
+    session.push(started('turn-1'));
+    session.push(requested('approval-1'));
+    session.push(requested('approval-2'));
+    session.push(answered('approval-1'));
+    await vi.advanceTimersByTimeAsync(10 * SILENCE_MS);
+    expect(unresponsive).not.toHaveBeenCalled();
+    session.push(event({ type: 'interaction_invalidated', provider: 'fake', turnId: 'turn-1', requestId: 'approval-2', reason: 'The request ended.' }));
+    await vi.advanceTimersByTimeAsync(SILENCE_MS);
+    expect(unresponsive).toHaveBeenCalledOnce();
+  });
+
   it('starts the watch over with every item of the turn, and stops it when the turn ends (W1)', async () => {
     const { session, unresponsive, kinds } = watched();
     session.push(started('turn-1'));

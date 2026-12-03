@@ -169,6 +169,7 @@ export function createJournalPublisher(options: JournalPublisherOptions): Journa
       const publication = sessions.get(agentId);
       if (!publication) return false;
       await publication.drain(5000);
+      await publication.withdraw(2000);
       const serving = publication.requestable;
       publication.stop();
       return serving;

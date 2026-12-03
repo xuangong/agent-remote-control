@@ -1,4 +1,4 @@
-import type { AgentCapabilities, AgentResourceReadResult, AgentRuntimeInfo, AgentSession, ProviderObservation, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import type { AgentInteractionResponse, AgentCapabilities, AgentResourceReadResult, AgentRuntimeInfo, AgentSession, ProviderObservation, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { AgentManager } from '@orchardworks/agent-session-runtime';
 
 const capabilities: AgentCapabilities = {
@@ -11,6 +11,8 @@ export interface OlderPage { observations: ProviderObservation[]; nextCursor?: s
 export class ScriptedSession implements AgentSession {
   readonly capabilities: AgentCapabilities;
   readonly sent: string[] = [];
+  /** The answers the session received to its interaction requests. */
+  readonly answers: Array<{ requestId: string; response: AgentInteractionResponse }> = [];
   private readonly queue: ProviderStreamItem[];
   private waiter: ((item: ProviderStreamItem | undefined) => void) | undefined;
   private disposed = false;
@@ -45,7 +47,7 @@ export class ScriptedSession implements AgentSession {
     return { providerId: this.providerId, sessionId: this.nativeSessionId, status: 'idle', persistence: { providerId: this.providerId, sessionId: this.nativeSessionId, opaque: '{}' } };
   }
   async sendMessage(text: string): Promise<void> { this.sent.push(text); }
-  async respondToInteraction(): Promise<void> {}
+  async respondToInteraction(requestId: string, response: AgentInteractionResponse): Promise<void> { this.answers.push({ requestId, response }); }
   async dispose(): Promise<void> {
     this.disposed = true;
     const waiter = this.waiter;

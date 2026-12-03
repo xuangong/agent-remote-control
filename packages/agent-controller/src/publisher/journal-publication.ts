@@ -215,6 +215,30 @@ export class SessionPublication {
     this.context.cancel(timer);
   }
 
+  /**
+   * The session is being released: what it asked of the person goes with it. A final head without the pending requests and the running turn
+   * is published, so the Relay stops showing a request that nobody can answer once the runtime is gone. Nothing is sent when the session
+   * holds none, or the journal is not live.
+   */
+  async withdraw(timeoutMs: number): Promise<void> {
+    if (this.phase !== 'live') return;
+    const snapshot = this.source.snapshot().payload;
+    if (snapshot.pendingInteractions.length === 0) return;
+    const token = this.cycle;
+    let timer: unknown;
+    const expired = new Promise<void>(resolve => { timer = this.context.schedule(resolve, timeoutMs); });
+    const published = new Promise<void>(resolve => this.enqueue(async () => {
+      try {
+        if (token !== this.cycle || this.phase !== 'live') return;
+        const op: PublishOp = { op: 'head', head: { snapshot: { ...snapshot, pendingInteractions: [], activeTurn: null, status: snapshot.status === 'waiting' || snapshot.status === 'running' ? 'idle' : snapshot.status }, observedAt: this.context.now() } };
+        const bytes = entryBytes(op);
+        if (bytes !== undefined) for (const chunk of chunkOps([{ op, bytes }])) await this.publish(token, chunk);
+      } finally { resolve(); }
+    }));
+    await Promise.race([published, expired]);
+    this.context.cancel(timer);
+  }
+
   /** A message of the Relay about this session. */
   receive(message: JournalRelayMessage): void {
     if (message.type === 'journal_refused') {

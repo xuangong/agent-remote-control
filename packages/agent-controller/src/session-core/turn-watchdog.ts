@@ -14,6 +14,8 @@ import type { DeadlineTimers } from './resume-deadline.js';
  * - W2 At `silenceMs` of silence it emits `turn_failed` for the running turn with code `native_unresponsive` and fixed words, then the
  *   last runtime state it saw as idle with no active turn, once per turn, and calls `unresponsive`. The CLI's own items keep flowing until
  *   the session ends.
+ * - W4 A turn that waits for the person (a live request not yet answered or withdrawn) is not silent: the CLI is waiting on an answer, and
+ *   the watch is off until the last such request is resolved or invalidated, or the turn ends; the silence counts again from then.
  * - W3 Limit: a command that runs silently for longer than `TURN_SILENCE_MS` is taken for a hang (Claude Code stops a Bash command at
  *   10 minutes).
  *
@@ -34,11 +36,13 @@ export function watchTurns(session: AgentSession, options: { silenceMs: number; 
     let runtimeInfo: AgentRuntimeInfo | undefined;
     let next: Promise<IteratorResult<ProviderStreamItem>> | undefined;
     let fired = 0;
+    /** Requests that wait for the person: while one is open the CLI says nothing because it waits. */
+    const waiting = new Set<string>();
     try {
       for (;;) {
         next ??= source.next();
         let timer: unknown;
-        const silence = turn ? new Promise<'silent'>(resolve => { timer = timers.setTimeout(() => resolve('silent'), options.silenceMs); }) : undefined;
+        const silence = turn && waiting.size === 0 ? new Promise<'silent'>(resolve => { timer = timers.setTimeout(() => resolve('silent'), options.silenceMs); }) : undefined;
         const result = silence ? await Promise.race([next, silence]) : await next;
         if (timer !== undefined) timers.clearTimeout(timer);
         if (result === 'silent') {
@@ -59,11 +63,13 @@ export function watchTurns(session: AgentSession, options: { silenceMs: number; 
         if (item.type === 'observation') {
           const event = item.event;
           provider = event.provider;
+          if (event.type === 'interaction_requested' && item.delivery === 'live') waiting.add(event.request.requestId);
+          else if (event.type === 'interaction_resolved' || event.type === 'interaction_invalidated') waiting.delete(event.requestId);
           if (event.type === 'turn_started') turn = { id: event.turnId };
-          else if (event.type === 'turn_completed' || event.type === 'turn_failed' || event.type === 'turn_canceled') turn = undefined;
+          else if (event.type === 'turn_completed' || event.type === 'turn_failed' || event.type === 'turn_canceled') { turn = undefined; waiting.clear(); }
           else if (event.type === 'runtime_updated') {
             runtimeInfo = event.runtimeInfo;
-            if (event.activeTurnId === null) turn = undefined;
+            if (event.activeTurnId === null) { turn = undefined; waiting.clear(); }
             else if (event.activeTurnId !== undefined) turn ??= { id: event.activeTurnId };
           }
         }

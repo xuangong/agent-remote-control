@@ -7,6 +7,7 @@ import { createHostBroker, type HostBroker, type RelaySocket } from '@orchardwor
 import { MemoryJournalStore } from '@orchardworks/agent-remote-journal';
 import { WebSocket, WebSocketServer } from 'ws';
 
+import { createRemoteHostUplinkClient } from '@orchardworks/agent-session-runtime';
 import { createAgentHost, type AgentHostDirectory } from '../host.js';
 import { NativeSessionOwnerError, type NativeOwnerIdentity } from '../native-session-owner.js';
 import { boundary, item, ScriptedSession } from './journal-scripted-session.js';
@@ -66,6 +67,8 @@ export async function startRelayAndController(options: { journalServed: boolean;
     response.end(Buffer.from(await result.arrayBuffer()));
   });
   const refusals: number[] = [];
+  /** The Controller's uplink sockets, as the Relay holds them; ending one is a lost connection the Controller reconnects from. */
+  const uplinks = new Set<import('ws').WebSocket>();
   http.on('upgrade', async (request, socket, head) => {
     const prepared = await broker.prepareUpgrade(new Request(`${ORIGIN}${request.url}`, { headers: { ...(request.headers.authorization ? { authorization: request.headers.authorization } : {}), origin: ORIGIN } }));
     if (!prepared || prepared instanceof Response) {
@@ -76,6 +79,7 @@ export async function startRelayAndController(options: { journalServed: boolean;
     }
     sockets.handleUpgrade(request, socket, head, ws => {
       const hostSide = request.url!.startsWith('/ws/remote-host');
+      if (hostSide) { uplinks.add(ws); ws.on('close', () => uplinks.delete(ws)); }
       const relaySocket: RelaySocket = {
         get readyState() { return ws.readyState; }, get bufferedAmount() { return ws.bufferedAmount; },
         send: data => { if (hostSide) toController.push(JSON.parse(data)); ws.send(data); }, close: (code, reason) => ws.close(code, reason),
@@ -118,7 +122,8 @@ export async function startRelayAndController(options: { journalServed: boolean;
   /** Starts (or restarts) the Controller. */
   async function startController() {
     host = createAgentHost({ registrations: [{ adapter, directory }], installationId: 'relay-session-control', name: 'Host',
-      uplink: { url: `ws://127.0.0.1:${port}/ws/remote-host`, remoteKey: key } });
+      uplink: { url: `ws://127.0.0.1:${port}/ws/remote-host`, remoteKey: key },
+      uplinkClient: clientOptions => createRemoteHostUplinkClient({ ...clientOptions, reconnectBaseDelayMs: 10, reconnectMaxDelayMs: 50 }) });
     closers.push(() => host?.close());
     return (await host.ready).hostId;
   }
@@ -192,6 +197,12 @@ export async function startRelayAndController(options: { journalServed: boolean;
       await until(async () => (await hostsOnline()) === false ? true : undefined, 'the Host to be offline');
     },
     hostsOnline,
+    /** The uplink drops without the Controller stopping: the Relay sees the Host go offline, and the Controller registers again. */
+    async dropUplink() {
+      for (const socket of [...uplinks]) socket.terminate();
+      await until(async () => (await hostsOnline()) === false ? true : undefined, 'the Host to be offline');
+      await until(async () => (await hostsOnline()) ? true : undefined, 'the Controller to register again');
+    },
     startController,
     async dispose() { for (const close of closers.splice(0).reverse()) await close(); },
   };

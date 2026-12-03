@@ -4,6 +4,8 @@ import { AgentOperationRejectedError, AgentRuntimeError } from '@orchardworks/ag
 import { OperationCacheError, UnsupportedAgentCapabilityError, type AgentRemoteHttpResult, type RemoteHostControlRequest } from '@orchardworks/agent-session-runtime';
 
 import { directoryNativeEffect } from '../directory-mutation.js';
+import { currentRequest } from '../observability/request-scope.js';
+import { failedStage } from '../observability/stages.js';
 import { allowedWorkspace, HostExecutionPolicyError } from '../execution-policy.js';
 import { createNativeStartBackoff, nativeStartTarget } from '../native-start-backoff.js';
 import { SuccessionPreparationRejected } from '../local-succession-preparation.js';
@@ -103,6 +105,8 @@ export function createControlRoutes(ctx: SessionCoreContext) {
   const nativeStarts = createNativeStartBackoff();
   // Generic failure responses do not describe their cause; the Controller log records its class and code.
   const failureCauses = new WeakMap<AgentRemoteHttpResult, string>();
+  // The stage a failure passed through, so the incident says where the request stopped even when the code is a typed one.
+  const failureStages = new WeakMap<AgentRemoteHttpResult, string>();
   async function control(request: RemoteHostControlRequest, context?: TrustedSuccessionContext): Promise<AgentRemoteHttpResult> {
     const { options } = ctx;
     const requestId = request.requestId && /^[a-zA-Z0-9-]{1,80}$/.test(request.requestId) ? request.requestId : randomUUID();
@@ -117,8 +121,24 @@ export function createControlRoutes(ctx: SessionCoreContext) {
     };
     diagnostic('host_request_started');
     const backedOff = start && nativeStarts.blocked(start);
-    const result = backedOff || await controlRequest(request, context);
-    if (start && !backedOff) nativeStarts.settle(start, result);
+    const run = async () => {
+      if (backedOff) { const scope = currentRequest(); if (scope) scope.startBackoff = true; }
+      const answer = backedOff || await controlRequest(request, context);
+      if (start && !backedOff) nativeStarts.settle(start, answer);
+      return answer;
+    };
+    // Opens and creations are observed: stages, pending waits, a hang watch and, when one fails, an incident (O5 to O16).
+    const observed = ctx.observability && (operation === 'session_attach' || operation === 'session_create');
+    const result = observed ? await ctx.observability!.observeRequest({ requestId, operation: start?.takeOver ? 'takeover' : operation,
+      ...(start ? { providerId: start.providerId, nativeSessionId: start.nativeSessionId } : {}), ...(request.sessionId ? { agentId: request.sessionId } : {}) }, run, outcome => {
+      if ('error' in outcome) return { ok: false };
+      const answer = outcome.value;
+      if (answer.status < 400) return { ok: true };
+      let code: string | undefined;
+      try { code = (JSON.parse(answer.body) as { code?: unknown }).code as string | undefined; } catch { /* A body that is not JSON has no code. */ }
+      const stage = failureStages.get(answer);
+      return { ok: false, ...(typeof code === 'string' ? { code } : {}), ...(stage ? { stage } : {}) };
+    }) : await run();
     const data = result.status >= 400 ? JSON.parse(result.body) : {};
     const cause = failureCauses.get(result);
     diagnostic('host_request_completed', result.status, typeof data.code === 'string' ? data.code : undefined,
@@ -305,6 +325,8 @@ export function createControlRoutes(ctx: SessionCoreContext) {
     } catch (error) {
       const { result, cause } = failureResponse(error, request);
       if (cause) failureCauses.set(result, cause);
+      const stage = failedStage(error);
+      if (stage) failureStages.set(result, stage);
       return result;
     }
   }

@@ -1,13 +1,16 @@
 import { nativePrefixResumeHandle, successionResumeHandle } from './local-succession-preparation.js';
 import {readableTitle} from './session-title.js';
-import { resolveAgentNativePrefixCapability, resolveAgentProviderBehaviour, serializeAgentEmptyCreationResult, type AgentNativePrefixTarget, type AgentProviderDescriptor } from '@orchardworks/agent-provider-sdk';
+import { currentRequest, runStage } from './observability/request-scope.js';
+import { sessionRefOf } from './observability/observability.js';
+import { observeWait, resolveAgentNativePrefixCapability, resolveAgentProviderBehaviour, serializeAgentEmptyCreationResult, type AgentNativePrefixTarget, type AgentProviderDescriptor } from '@orchardworks/agent-provider-sdk';
 import {acquireNativeSession, inspectNativeOwner, NativeSessionOwnerError, type NativeSessionLease, type NativeOwnerDiagnostic, type NativeOwnerIdentity, type NativeHandoffGrant, type NativeHandoffOutcome} from './native-session-owner.js';
 import { divergedByContent, mayReleaseDiverged } from './transcript-divergence.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type {RemoteSessionSummary} from '@orchardworks/agent-session-runtime';
 import type { AgentHistoryQuery, AgentPersistenceHandle, AgentProviderAdapter, AgentSession, AgentSessionExtensions } from '@orchardworks/agent-provider-sdk';
 import type { AgentHostDirectory, AgentHostWorkspace } from './host.js';
-import { describeExtensionChange, judgeSessionExtensions, sessionExtensionIdentity } from './session-extension-identity.js';
+import type { DirectoryIncidentFacts } from './session-core/types.js';
+import { describeExtensionChange, extensionChangeByName, judgeSessionExtensions, sessionExtensionIdentity } from './session-extension-identity.js';
 import { SessionReferenceStore, disposeAfterSourceGrantFailure, setSourceReferenceRemoved, sourceReferenceGuard, sourceReferenceState, sourceSessionExtensions, type SourceBindingReader, type SourceGrant } from './session-reference.js';
 import type { SessionCreationStore } from './session-creation-store.js';
 import type { SessionHostAccessSource } from './session-callers.js';
@@ -51,6 +54,8 @@ export type ManagedStdioProvider = Pick<AgentProviderAdapter, 'createSession' | 
     nativeWriters?(id: string): Promise<{ generation: string; description: string } | undefined>;
     /** Ends the processes `nativeWriters` named, SIGTERM then SIGKILL after `graceMs`; rejects with `native_owner_changed` when they are others now. */
     endNativeWriters?(id: string, generation: string, graceMs: number): Promise<void>;
+    /** The native process, its children and the other writers of the session, for an incident record; pids, ages and program names only. */
+    incidentFacts?(id: string): Promise<{ process?: NonNullable<DirectoryIncidentFacts['nativeProcess']>; writers: NonNullable<DirectoryIncidentFacts['otherWriters']> }>;
   };
 
 /** Owns stdio sessions and their managed native leases independently of the paired uplink. */
@@ -128,7 +133,7 @@ export function createManagedStdioDirectory(
     if (!writers) return;
     if (takeOver === undefined) throw new NativeSessionOwnerError('native_session_owned', `This session is open in a terminal outside the Controller (${writers.description}). Taking over ends that terminal process.`, {kind: 'native_cli', generation: writers.generation});
     if (takeOver !== writers.generation) throw new NativeSessionOwnerError('native_owner_changed', 'The terminal holding this session changed. Check the session before taking over again.', {kind: 'native_cli', generation: writers.generation});
-    try { await provider.endNativeWriters!(id, writers.generation, ownership?.terminateGraceMs ?? 3000); }
+    try { await observeWait('takeover_call', provider.endNativeWriters!(id, writers.generation, ownership?.terminateGraceMs ?? 3000), { ref: sessionRefOf(id), deadlineMs: (ownership?.terminateGraceMs ?? 3000) * 2 }); }
     catch (error) {
       const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'native_stop_unconfirmed';
       throw new NativeSessionOwnerError(code, error instanceof Error ? error.message : 'The terminal process could not be ended.');
@@ -182,7 +187,7 @@ export function createManagedStdioDirectory(
       const grace = ownership?.terminateGraceMs ?? 2000;
       ownership?.onDiagnostic?.({event: 'native_stop_deadline_exceeded', providerId, sessionId: id, generation: owner!.generation, at: new Date().toISOString()});
       if (!provider.terminateSession) throw new NativeSessionOwnerError('native_stop_unconfirmed', 'The native process did not stop and this provider cannot end it.');
-      try { await provider.terminateSession(id, grace); }
+      try { await observeWait('process_exit', provider.terminateSession(id, grace), { ref: sessionRefOf(id), deadlineMs: grace * 2 }); }
       catch (error) { throw new NativeSessionOwnerError('native_stop_unconfirmed', error instanceof Error ? error.message : 'The native process could not be ended.'); }
       if (!await within(grace)) throw new NativeSessionOwnerError('native_stop_unconfirmed', 'The native session did not finish closing after its process ended.');
       await stopping;
@@ -213,14 +218,15 @@ export function createManagedStdioDirectory(
    * that cannot be confirmed gone fails the reopen, and the next attach tries again.
    */
   async function closeBeforeReopen(id: string, session: AgentSession): Promise<void> {
-    const closing = session.dispose();
+    const ref = sessionRefOf(id);
+    const closing = observeWait('dispose', session.dispose(), { ref, deadlineMs: ownership?.terminateAfterMs ?? 5000 });
     const settled = new Promise<boolean>(resolve => { void closing.then(() => resolve(true), () => resolve(true)); });
     const within = (ms: number) => new Promise<boolean>(resolve => { const timer = setTimeout(() => resolve(false), ms); void settled.then(() => { clearTimeout(timer); resolve(true); }); });
     if (await within(ownership?.terminateAfterMs ?? 5000)) { await closing; return; }
     const grace = ownership?.terminateGraceMs ?? 2000;
     ownership?.onDiagnostic?.({event: 'native_stop_deadline_exceeded', providerId, sessionId: id, generation: '', at: new Date().toISOString(), outcome: 'reopen'});
     if (!provider.terminateSession) throw new Error('The native process did not stop and this provider cannot end it.');
-    try { await provider.terminateSession(id, grace); }
+    try { await observeWait('process_exit', provider.terminateSession(id, grace), { ref, deadlineMs: grace * 2 }); }
     catch (error) { throw new NativeSessionOwnerError('native_stop_unconfirmed', error instanceof Error ? error.message : 'The native process could not be ended.'); }
     if (!await within(grace)) ownership?.onDiagnostic?.({event: 'native_close_abandoned', providerId, sessionId: id, generation: '', at: new Date().toISOString(), outcome: 'process ended; the rest of the shutdown did not finish'});
   }
@@ -469,6 +475,13 @@ export function createManagedStdioDirectory(
         await resolveAgentNativePrefixCapability(provider)!.validate(target);
       },
     } : {}),
+    async incidentFacts(nativeSessionId) {
+      const owner = ownership ? await inspectNativeOwner({ ...ownership, providerId, sessionId: nativeSessionId }).catch(() => undefined) : undefined;
+      const native = await provider.incidentFacts?.(nativeSessionId).catch(() => undefined);
+      return { ...(owner ? { ownership: { kind: owner.kind, generation: createHash('sha256').update(owner.generation).digest('hex').slice(0, 16) } } : {}),
+        handoff: yielded.has(nativeSessionId) ? 'yielded_to_native' : unconfirmedStarts.has(nativeSessionId) ? 'start_unconfirmed' : 'none',
+        ...(native?.process ? { nativeProcess: native.process } : {}), ...(native?.writers.length ? { otherWriters: native.writers } : {}) };
+    },
     setSessionHandoffHandler(handler) { onHandoff = handler; },
     setSessionHandoffAdmission(handler) { onHandoffAdmission = handler; },
     async open(nativeSessionId, options) {
@@ -491,6 +504,7 @@ export function createManagedStdioDirectory(
         const requested = await resumedExtensions(nativeSessionId, options.extensions, prefixHandle, () => nativeSessionId);
         const status = (await entry.session.runtimeInfo()).status;
         const verdict = judgeSessionExtensions(entry.extensionIdentity, requested, status);
+        if (verdict !== 'keep') { const scope = currentRequest(); const diff = extensionChangeByName(entry.extensionIdentity, requested); if (scope && diff) scope.extensions = diff; }
         if (verdict !== 'keep') ownership?.onDiagnostic?.({event: `session_extensions_${verdict}`, providerId, sessionId: nativeSessionId, generation: '', at: new Date().toISOString(),
           outcome: `${status}: ${describeExtensionChange(entry.extensionIdentity, requested)}`});
         return verdict;
@@ -508,11 +522,11 @@ export function createManagedStdioDirectory(
         if (existing && !yielded.has(nativeSessionId) && !retired.has(existing.session) && (await existing.session.runtimeInfo()).status !== 'closed') {
           assertCreation();
           if (await judge(existing) !== 'reopen') return existing.session;
-          await closeBeforeReopen(nativeSessionId, existing.session);
+          await runStage('close', () => closeBeforeReopen(nativeSessionId, existing.session));
           await leases.get(nativeSessionId)?.release();
         } else if (existing) {
           // A closed runtime, or one whose control moved: its shutdown finishes, and its lease goes, before a new lease is taken.
-          if (yielded.has(nativeSessionId) || retired.has(existing.session)) await closeBeforeReopen(nativeSessionId, existing.session);
+          if (yielded.has(nativeSessionId) || retired.has(existing.session)) await runStage('close', () => closeBeforeReopen(nativeSessionId, existing.session));
           // Outside the handoff callback, so release can wait for a failed/in-flight transfer.
           await leases.get(nativeSessionId)?.release();
         }
@@ -531,8 +545,8 @@ export function createManagedStdioDirectory(
         const resumeWith = created ? { ...resumeOptions, initializeEmpty: true } : resumeOptions;
         let session: AgentSession;
         try {
-          session = await provider.resumeSession(handle ?? created ?? existing?.handle ?? { providerId, sessionId: nativeSessionId, opaque: '{}' }, extensions,
-            access ? { ...resumeWith, hostAccess: access } : resumeWith);
+          session = await runStage('start', () => provider.resumeSession(handle ?? created ?? existing?.handle ?? { providerId, sessionId: nativeSessionId, opaque: '{}' }, extensions,
+            access ? { ...resumeWith, hostAccess: access } : resumeWith));
         } catch (error) {
           if (owner) {
             unconfirmedStarts.add(nativeSessionId);

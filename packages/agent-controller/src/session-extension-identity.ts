@@ -47,6 +47,19 @@ export function describeExtensionChange(identity: string | undefined, requested:
   return parts.join('; ') || 'no part differs';
 }
 
+/** The same difference as `describeExtensionChange`, by name: instructions and system prompt as parts, tools by tool name; never content. */
+export function extensionChangeByName(identity: string | undefined, requested: AgentSessionExtensions | undefined): { added: string[]; removed: string[]; changed: string[] } | undefined {
+  let before: ExtensionParts;
+  try { before = JSON.parse(identity ?? '') as ExtensionParts; } catch { return undefined; }
+  const after = extensionParts(requested);
+  return {
+    added: Object.keys(after.tools).filter(name => !(name in before.tools)),
+    removed: Object.keys(before.tools).filter(name => !(name in after.tools)),
+    changed: [...(before.instructions !== after.instructions ? ['instructions'] : []), ...(before.systemPrompt !== after.systemPrompt ? ['systemPrompt'] : []),
+      ...Object.keys(after.tools).filter(name => name in before.tools && before.tools[name] !== after.tools[name])],
+  };
+}
+
 export type SessionExtensionVerdict = 'keep' | 'reopen' | 'defer';
 
 /**

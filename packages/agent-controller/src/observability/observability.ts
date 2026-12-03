@@ -83,8 +83,8 @@ export function createObservability(options: ObservabilityOptions): Observabilit
         ...(scope ? { operation: scope.operation } : {}), ...(target.sessionRef ? { sessionRef: target.sessionRef } : {}), ...(target.providerId ? { providerId: target.providerId } : {}),
         ...(stoppedAt ? { stoppedAt } : {}), ...(scope ? { totalMs: Math.max(0, now() - scope.startedAt), stages: scope.stages.records(), timeline: scope.timeline } : {}),
         pendingWaits: waits.snapshot({ ...(target.requestId ? { requestId: target.requestId } : {}), ...(target.sessionRef ? { sessionRef: target.sessionRef } : {}) }),
-        ...(session ? { session } : {}), ...(process?.nativeProcess ? { nativeProcess: process.nativeProcess } : {}), ...(process?.otherWriters ? { otherWriters: process.otherWriters } : {}),
-        uplinkDisconnects: disconnects.slice(-10), ...(extensions ? { extensions } : {}), controller: { version: options.controllerVersion }, ...(provider ? { provider } : {}), machine: machine() };
+        ...(session || scope?.startBackoff ? { session: { pendingInteractionIds: [], ...session, ...(scope?.startBackoff ? { startBackoff: true } : {}) } } : {}), ...(process?.nativeProcess ? { nativeProcess: process.nativeProcess } : {}), ...(process?.otherWriters ? { otherWriters: process.otherWriters } : {}),
+        uplinkDisconnects: disconnects.slice(-10), ...(scope?.extensions ?? extensions ? { extensions: scope?.extensions ?? extensions } : {}), controller: { version: options.controllerVersion }, ...(provider ? { provider } : {}), machine: machine() };
       const incident = buildIncident(draft);
       const written = await store.write(incident, { manual: extra.manual });
       return written.repeated ? (await store.list()).find(row => row.id === written.id) : (await store.list()).find(row => row.id === incident.id);

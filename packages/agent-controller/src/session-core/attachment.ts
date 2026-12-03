@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PROTOCOL_VERSION } from '@orchardworks/agent-remote-protocol';
-import { AgentOperationRejectedError, resolveAgentProviderBehaviour, serializeAgentEmptyCreationResult } from '@orchardworks/agent-provider-sdk';
+import { AgentOperationRejectedError, observeWait, resolveAgentProviderBehaviour, serializeAgentEmptyCreationResult } from '@orchardworks/agent-provider-sdk';
 import type { RemoteHostSessionLease, SessionWireAgent } from '@orchardworks/agent-session-runtime';
 
 import { directoryNativeEffect } from '../directory-mutation.js';
@@ -15,6 +15,8 @@ import { withinResumeDeadline } from './resume-deadline.js';
 import { TURN_SILENCE_MS, watchTurns } from './turn-watchdog.js';
 import { watchExit } from './native-exit.js';
 import { withReferenceNotes } from '../session-reference-notes.js';
+import { runStage } from '../observability/request-scope.js';
+import { sessionRefOf } from '../observability/observability.js';
 import type { SessionCoreContext } from './context.js';
 import { boundedSourceIdentity, HostRequestError } from './requests.js';
 import type { SessionBinding as Binding } from './types.js';
@@ -79,11 +81,12 @@ export function createAttachment(ctx: SessionCoreContext) {
   async function releaseRuntime(binding: Binding): Promise<void> {
     const { providers, relay, terminalRefresh } = ctx;
     // A release that hangs is a failure that can be retried, never a wait every later attach joins.
-    await withinReleaseDeadline((async () => {
-      await terminalRefresh.releaseJournal(binding);
-      await relay.closeAgent(binding.agentId);
-      await providers.require(binding.providerId).directory.sessionReleased?.(binding.nativeSessionId);
-    })(), RELEASE_DEADLINE_MS);
+    const ref = sessionRefOf(binding.nativeSessionId);
+    await observeWait('release', withinReleaseDeadline((async () => {
+      await observeWait('release_journal', terminalRefresh.releaseJournal(binding), { ref, deadlineMs: RELEASE_DEADLINE_MS });
+      await observeWait('dispose', relay.closeAgent(binding.agentId), { ref, deadlineMs: RELEASE_DEADLINE_MS });
+      await observeWait('release_directory', Promise.resolve(providers.require(binding.providerId).directory.sessionReleased?.(binding.nativeSessionId)), { ref, deadlineMs: RELEASE_DEADLINE_MS });
+    })(), RELEASE_DEADLINE_MS), { ref, deadlineMs: RELEASE_DEADLINE_MS });
   }
   async function releaseIfDiverged(binding: Binding): Promise<void> {
     const { liveAgent, providers } = ctx;
@@ -107,7 +110,7 @@ export function createAttachment(ctx: SessionCoreContext) {
           if (!parent) throw new Error('Native parent session is unavailable.');
         }
       }
-      await idle.wait(agentId);
+      await runStage('release_wait', () => observeWait('idle_wait', idle.wait(agentId), { ref: sessionRefOf(binding.nativeSessionId), deadlineMs: RELEASE_DEADLINE_MS }));
       // A send must not continue from a conversation a terminal has moved on: a diverged, quiet session is released and read again first.
       await releaseIfDiverged(binding);
       await tracked(project(binding.providerId, agentId, binding.nativeSessionId, binding.parentNativeSessionId));
@@ -131,8 +134,8 @@ export function createAttachment(ctx: SessionCoreContext) {
     const existing = sessions.byNative(providerId, nativeSessionId);
     if (takeOver && !takeoverAdmitted) {
       const target = nativeRef({ providerId, nativeSessionId });
-      return directoryOperation(takeoverScope, JSON.stringify([proposedAgentId, takeOver]), 'native_owner_takeover', [target], { takeOver },
-        () => project(providerId, proposedAgentId, nativeSessionId, parentNativeSessionId, takeOver, true, takeoverScope));
+      return runStage('owner', () => directoryOperation(takeoverScope, JSON.stringify([proposedAgentId, takeOver]), 'native_owner_takeover', [target], { takeOver },
+        () => project(providerId, proposedAgentId, nativeSessionId, parentNativeSessionId, takeOver, true, takeoverScope)));
     }
     const bound = await sessions.bind({ providerId, agentId: proposedAgentId, nativeSessionId, ...(parentNativeSessionId ? { parentNativeSessionId } : {}) }, {
       ...(qualifiedResult ? { validateResult(binding: Binding) {
@@ -142,7 +145,7 @@ export function createAttachment(ctx: SessionCoreContext) {
       attach: async binding => {
       proposedAgentId = binding.agentId;
       if (existing) {
-        await idle.wait(proposedAgentId);
+        await runStage('release_wait', () => observeWait('idle_wait', idle.wait(proposedAgentId), { ref: sessionRefOf(nativeSessionId), deadlineMs: RELEASE_DEADLINE_MS }));
         const agent = liveAgent(proposedAgentId);
         if (agent) { assertAttachment(agent); idle.touch(proposedAgentId); return; }
       }
@@ -164,11 +167,13 @@ export function createAttachment(ctx: SessionCoreContext) {
         const extensions = nativePrefix ? await nativePrefixExtensions(nativePrefix.source, () => nativeSessionId)
           : await roles.extensions(genericSuccessionSource(attached) ?? attached, () => attached) ?? workerExtensions(providerId, attached, () => attached);
         ledger.recordWorkerTools(proposedAgentId, workerToolsIn(extensions?.toolNamespaces));
-        const open = () => source.open(nativeSessionId, { ...(takeOver ? { takeOver } : {}), ...(extensions ? { extensions } : {}), ...(nativePrefix ? { nativePrefix: nativePrefix.handle } : {}), ...(nativeCreation ? { nativeCreation, resumeHandle: succession?.contexts.forTarget(nativeRef({ providerId, nativeSessionId }))?.resumeHandle, resumeOptions: { initializeEmpty: succession?.contexts.canInitializeEmpty(nativeRef({ providerId, nativeSessionId })) === true } } : {}) });
+        const ref = sessionRefOf(nativeSessionId);
+        const open = () => observeWait(takeOver ? 'takeover_call' : 'resume', source.open(nativeSessionId, { ...(takeOver ? { takeOver } : {}), ...(extensions ? { extensions } : {}), ...(nativePrefix ? { nativePrefix: nativePrefix.handle } : {}), ...(nativeCreation ? { nativeCreation, resumeHandle: succession?.contexts.forTarget(nativeRef({ providerId, nativeSessionId }))?.resumeHandle, resumeOptions: { initializeEmpty: succession?.contexts.canInitializeEmpty(nativeRef({ providerId, nativeSessionId })) === true } } : {}) }),
+          { ref, ...(takeOver ? {} : { deadlineMs: resumeDeadlineMs }) });
         // A resume the CLI does not answer within its declared deadline frees the binding instead of holding it (gap 4).
         const behaviour = resolveAgentProviderBehaviour(providers.require(providerId).adapter.descriptor);
         const resumeDeadlineMs = behaviour.resume.deadlineMs;
-        const nativeSession = parentNativeSessionId === undefined ? await (takeOver
+        const nativeSession = await runStage('open', async () => parentNativeSessionId === undefined ? await (takeOver
           ? directoryNativeEffect(successionBoundary?.currentEntry(), successionBoundary?.currentEntry()?.targets ?? [], async () => {
             try { return await open(); } catch (error) {
               if (error instanceof NativeSessionOwnerError && ['native_owner_changed', 'native_session_owned', 'succession_admission_closed'].includes(error.code)) throw new AgentOperationRejectedError(error.code, error.message);
@@ -176,9 +181,12 @@ export function createAttachment(ctx: SessionCoreContext) {
             }
           }) : withinResumeDeadline(open(), resumeDeadlineMs))
           : source.openChild ? await withinResumeDeadline(source.openChild(parentNativeSessionId, nativeSessionId), resumeDeadlineMs)
-          : (() => { throw new HostRequestError(400, 'child_attachment_unavailable', 'This provider does not support native child attachment.'); })();
+          : (() => { throw new HostRequestError(400, 'child_attachment_unavailable', 'This provider does not support native child attachment.'); })());
         // A CLI that exits under the session leaves its runtime unusable: it is released, and the next send or open attaches it again.
-        const exiting = watchExit(nativeSession, { exited: () => { void releaseRuntime(binding).catch(() => undefined); } });
+        const exiting = watchExit(nativeSession, { exited: () => {
+          ctx.observability?.captureNativeExit({ providerId, agentId: proposedAgentId, nativeSessionId, sessionRef: ref });
+          void releaseRuntime(binding).catch(() => undefined);
+        } });
         // A turn of a CLI that declares no heartbeat is watched: a silent one ends native_unresponsive and the runtime is released (gap 4).
         const timed = behaviour.turn?.heartbeatMs === undefined
           ? watchTurns(exiting, { silenceMs: TURN_SILENCE_MS, unresponsive: () => { void releaseRuntime(binding).catch(() => undefined); } }) : exiting;
@@ -195,18 +203,20 @@ export function createAttachment(ctx: SessionCoreContext) {
           throw new HostRequestError(503, 'host_closed', 'Agent Host is closed.');
         }
         ledger.stageProjection(proposedAgentId, session);
-        const response = await relay.createAgent({ protocolVersion: PROTOCOL_VERSION, type: 'create_agent', payload: {
+        const response = await runStage('register', () => observeWait('relay_register', relay.createAgent({ protocolVersion: PROTOCOL_VERSION, type: 'create_agent', payload: {
           requestId: `host:${proposedAgentId}`, operationId: randomUUID(), agentId: proposedAgentId, providerId, config: { sessionId: proposedAgentId },
         } }).catch(async (error: unknown) => {
           if (ledger.discardProjection(proposedAgentId, session)) await session.dispose().catch(() => undefined);
           throw error;
-        });
+        }), { ref, deadlineMs: 30_000 }));
         if (response.payload.sessionId !== nativeSessionId) { await relay.closeAgent(proposedAgentId); throw new Error('Provider returned a different native session identity.'); }
+        await runStage('ready', () => {
         ledger.recordAttachment(relay.requireAgent(proposedAgentId), { session: nativeSession, ...(creationIdentity ? { nativeCreation: creationIdentity } : {}), ...(prefixIdentity ? { nativePrefix: prefixIdentity } : {}) });
         for (const relative of sessions.family(providerId, nativeSessionId)) relay.sessionControls?.setNativeOwner(relative.agentId, undefined);
         watch(binding);
         journals.attach({ agentId: proposedAgentId, providerId, nativeSessionId, source: relay.requireAgent(proposedAgentId) });
         if (existing) lifecycle('session_idle_restored', binding);
+        });
       } catch (error) { ledger.discardProjection(proposedAgentId); throw error; }
       finally { parent?.release(); }
       },

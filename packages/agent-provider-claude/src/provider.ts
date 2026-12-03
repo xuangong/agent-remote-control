@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import type { AgentHistoryPage, AgentHistoryQuery, AgentNativePrefixCapability, AgentNativePrefixTarget, AgentPersistenceHandle, AgentProviderAdapter, AgentSession, AgentSessionConfig, AgentSessionExtensions, AgentSessionResumeOptions, AgentProviderNativeEvidence } from '@orchardworks/agent-provider-sdk';
@@ -133,6 +134,22 @@ export class ClaudeAgentProvider implements AgentProviderAdapter {
     const writers = claudeWriters(sessionId, await (this.options.processes ?? psProcessControl()).list(), this.writerSelf());
     return writers.length ? { generation: writersGeneration(writers),
       description: writers.length === 1 ? `a Claude Code terminal, process ${writers[0]!.pid}` : `${writers.length} Claude Code terminals, processes ${writers.map(writer => writer.pid).join(', ')}` } : undefined;
+  }
+  /**
+   * What an incident record says of the session's native process, its children and the other processes writing the session: pids, ages and program
+   * names only, never arguments or environment.
+   */
+  async incidentFacts(sessionId: string): Promise<{ process?: { alive: boolean; pid?: number; ageMs?: number; exitCode?: number; signal?: string; children: Array<{ pid: number; command: string }> };
+    writers: Array<{ pid: number; ageMs?: number; command: string }> }> {
+    const list = await (this.options.processes ?? psProcessControl()).list().catch(() => []);
+    const facts = this.sessions.get(sessionId)?.processFacts;
+    const name = (entry: { args: readonly string[] }) => basename(entry.args[0] ?? 'unknown');
+    const age = (startedAt: string) => { const at = Date.parse(startedAt); return Number.isFinite(at) ? Math.max(0, Date.now() - at) : undefined; };
+    const process = facts ? { alive: facts.alive, ...(facts.pid === undefined ? {} : { pid: facts.pid }), ...(facts.startedAt === undefined ? {} : { ageMs: Math.max(0, Date.now() - facts.startedAt) }),
+      ...(facts.exitCode === undefined ? {} : { exitCode: facts.exitCode }), ...(facts.signal ? { signal: facts.signal } : {}),
+      children: facts.pid === undefined ? [] : list.filter(entry => entry.ppid === facts.pid).slice(0, 20).map(entry => ({ pid: entry.pid, command: name(entry) })) } : undefined;
+    const writers = validClaudeId(sessionId) ? claudeWriters(sessionId, list, this.writerSelf()).slice(0, 20).map(entry => ({ pid: entry.pid, ...(age(entry.startedAt) === undefined ? {} : { ageMs: age(entry.startedAt) }), command: 'claude' })) : [];
+    return { ...(process ? { process } : {}), writers };
   }
   /** Ends the processes `nativeWriters` named, SIGTERM then SIGKILL after `graceMs`; never any other process. */
   async endNativeWriters(sessionId: string, generation: string, graceMs: number): Promise<void> {

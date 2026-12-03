@@ -23,6 +23,10 @@ export interface RequestScope {
   /** For the Controller's own lookups of the session; never recorded. */
   agentId?: string;
   nativeSessionId?: string;
+  /** The parts of the extension contract that differ, by name, when the request found a runtime opened with another one. */
+  extensions?: { added: string[]; removed: string[]; changed: string[] };
+  /** The open repeated an earlier native start failure instead of starting the session. */
+  startBackoff?: boolean;
   hung: boolean;
 }
 

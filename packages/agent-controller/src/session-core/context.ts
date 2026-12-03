@@ -3,6 +3,7 @@ import type { NativeSessionRef, TrustedSuccessionContext } from '@orchardworks/a
 import type { AgentRemoteHttpResult, AgentRemoteRelay, OperationCache, RemoteHostControlRequest, RemoteHostSessionLease, SessionBindings, SessionWireAgent } from '@orchardworks/agent-session-runtime';
 
 import type { createHostStatusReader } from '../host-status.js';
+import type { Observability } from '../observability/index.js';
 import type { createIdleSessions } from '../idle-sessions.js';
 import type { ShownSessions } from './shown-sessions.js';
 import type { SessionSuccessionBoundary } from '../session-succession-boundary.js';
@@ -50,6 +51,8 @@ export type IdleLeases = Pick<ReturnType<typeof createIdleSessions>, 'retain' | 
  */
 export interface SessionCoreContext {
   readonly options: AgentHostRuntimeOptions;
+  /** Stages, pending waits, the hang watch and incident capture; absent where a context is built without them. */
+  readonly observability?: Observability;
   readonly admission: Admission;
   readonly relay: AgentRemoteRelay;
   readonly sessions: BoundSessions<ReturnType<AgentRemoteRelay['requireAgent']>>;

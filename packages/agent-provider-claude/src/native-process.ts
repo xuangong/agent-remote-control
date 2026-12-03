@@ -8,16 +8,20 @@ export class ClaudeNativeProcess {
  private requested = false;
  private pid?: number;
  private gone = false;
+ private startedAt?: number;
+ private exit?: {code: number | null; signal: NodeJS.Signals | null};
  constructor(private readonly diagnostic?: (line: string) => void) {}
  readonly spawn = (options: SpawnOptions): SpawnedProcess => {
   const child = spawn(options.command, options.args, {cwd:options.cwd,env:options.env,signal:options.signal,stdio:['pipe','pipe','pipe'],windowsHide:true});
   this.pid = child.pid;
+  this.startedAt = Date.now();
   child.stderr.on('data', chunk=>{try {this.diagnostic?.(String(chunk));} catch {}});
   this.exited = new Promise<void>((resolve)=>{
    // A spawn error without a PID proves that no native writer was created.
    child.once('error', ()=>{if (!child.pid) {this.gone=true;resolve();}});
    child.once('exit', (code,signal)=>{
     this.gone=true;
+    this.exit={code,signal};
     try {this.diagnostic?.(JSON.stringify({event:'native_process_exited',providerId:'claude',at:new Date().toISOString(),code,signal,
      outcome:this.requested ? signal || code !== 0 ? 'forced' : 'requested' : 'unexpected'}));} catch {}
     resolve();
@@ -28,6 +32,12 @@ export class ClaudeNativeProcess {
  };
  requestShutdown(): void {this.requested=true;}
  get started(): boolean {return !!this.exited;}
+ /** What an incident record says of the process: its pid and age, whether it runs, and how it ended. Never its arguments or environment. */
+ get facts(): {pid?: number; alive: boolean; startedAt?: number; exitCode?: number; signal?: string} | undefined {
+  if (!this.exited) return undefined;
+  return {alive: !this.gone, ...(this.pid === undefined ? {} : {pid: this.pid}), ...(this.startedAt === undefined ? {} : {startedAt: this.startedAt}),
+   ...(this.exit?.code == null ? {} : {exitCode: this.exit.code}), ...(this.exit?.signal ? {signal: this.exit.signal} : {})};
+ }
  /** The pid of the process this object started, while it runs. */
  get processId(): number | undefined {return this.gone ? undefined : this.pid;}
  async waitForExit(timeout: number): Promise<void> {

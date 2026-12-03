@@ -127,6 +127,7 @@ export function createIdleSessions(options: { graceMs?: number; reconcileMs?: nu
     /** A session nobody holds and no page shows ends its idle grace now: the next sweep releases it when it is safe to. */
     expire(id: string) { const entry = entries.get(id); if (entry && !entry.users && !entry.shown) entry.idleSince = Number.NEGATIVE_INFINITY; },
     async wait(id: string) { await entries.get(id)?.releasing; },
+    isReleasing(id: string) { const entry = entries.get(id); return !!entry?.releasing && !entry.dormant; },
     setConnected(value: boolean) {
       if (connected === value) return;
       connected = value;

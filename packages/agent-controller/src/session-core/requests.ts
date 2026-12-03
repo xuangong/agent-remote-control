@@ -1,9 +1,10 @@
-import { isCreationSource, type CreationSource } from '@orchardworks/agent-remote-protocol';
+import { isCreationSource, sessionErrorWords, type CreationSource } from '@orchardworks/agent-remote-protocol';
 import { OperationCacheError, SessionBindingError, RemoteHostCatalogError, type AgentRemoteHttpResult } from '@orchardworks/agent-session-runtime';
 import { AgentOperationRejectedError, AgentRuntimeError, AgentSessionInUseError } from '@orchardworks/agent-provider-sdk';
 
 import { HostExecutionPolicyError } from '../execution-policy.js';
 import { NativeSessionOwnerError } from '../native-session-owner.js';
+import { failedStage } from '../observability/stages.js';
 import { WorkspaceFolderError } from '../workspace-folders.js';
 import type { SessionBinding } from './types.js';
 
@@ -19,8 +20,8 @@ import type { SessionBinding } from './types.js';
  *   legacy source read as one of the same provider.
  * - `parseAttachRequest` needs the proposed identity, a provider and a native session; a child attach needs its parent; a takeover needs a native
  *   owner generation (a UUID) and is never a child attach.
- * - `failureResponse` answers an error: the typed errors keep their own status and code, a failed GET is `catalog_unavailable`, a failed attach is
- *   `session_attach_failed`, anything else is `mutation_outcome_unknown`. Generic answers carry the class and code of the error behind them, never its text.
+ * - `failureResponse` answers an error: the typed errors keep their own status and code, a failed GET is `catalog_unavailable`, a failed attach with no typed cause has the code of the stage it failed in
+ *   (`openFailureCode`: `release_timeout`, `close_timeout`, `native_owner_busy`, `process_spawn_failed`, `resume_rejected`, `relay_register_failed`, else `session_attach_failed`), anything else is `mutation_outcome_unknown`. Generic answers carry the class and code of the error behind them, never its text.
  * - `operationErrorStatus` maps the operation cache's codes: conflict 409, capacity 429, unknown outcome, closed cache, native file limit and a
  *   bad clock 503, the rest 400.
  *
@@ -137,6 +138,24 @@ export function failureCause(error: unknown): string {
   return code ? `${name} ${code}` : name;
 }
 
+/** A Node error from starting a program: the process never ran. */
+const spawnFailure = (error: unknown): boolean => {
+  const { code, syscall } = (error && typeof error === 'object' ? error : {}) as { code?: unknown; syscall?: unknown };
+  return typeof syscall === 'string' && syscall.startsWith('spawn') || code === 'ENOENT' || code === 'EACCES';
+};
+
+/** The code of an attach that failed with no typed cause, chosen by the stage it failed in: each code points at one place (O8). */
+export function openFailureCode(stage: string | undefined, error: unknown): string {
+  switch (stage) {
+    case 'release_wait': return 'release_timeout';
+    case 'close': return 'close_timeout';
+    case 'owner': return 'native_owner_busy';
+    case 'register': return 'relay_register_failed';
+    case 'start': case 'open': return spawnFailure(error) ? 'process_spawn_failed' : 'resume_rejected';
+    default: return 'session_attach_failed';
+  }
+}
+
 /** The answer to a request that failed; `cause` is set only for the generic answers, which do not describe their cause. */
 export function failureResponse(error: unknown, request: { method: string; path: string }): { result: AgentRemoteHttpResult; cause?: string } {
   if (error instanceof AgentOperationRejectedError) return { result: json(operationErrorStatus(error.code), { error: error.message, code: error.code }) };
@@ -155,7 +174,8 @@ export function failureResponse(error: unknown, request: { method: string; path:
   if (error instanceof RemoteHostCatalogError) return { result: json(error.status, { error: error.message, code: error.code }) };
   if (request.method === 'GET') return { result: json(503, { error: 'The Remote Host catalog is unavailable.', code: 'catalog_unavailable' }) };
   if (request.path === '/remote/attach' || request.path === '/remote/child/attach') {
-    return { result: json(503, { error: 'The Host could not open the native session. Check the Controller log and reopen it from the session list.', code: 'session_attach_failed' }), cause: failureCause(error) };
+    const code = openFailureCode(failedStage(error), error);
+    return { result: json(503, { error: sessionErrorWords(code)?.en ?? 'The Host could not open the native session. Check the Controller log and reopen it from the session list.', code }), cause: failureCause(error) };
   }
   return { result: json(503, { error: 'Remote Host operation outcome is unknown.', code: 'mutation_outcome_unknown' }), cause: failureCause(error) };
 }

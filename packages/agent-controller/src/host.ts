@@ -22,6 +22,7 @@ import { createIdleSessions } from './idle-sessions.js';
 import { createShownSessions } from './session-core/shown-sessions.js';
 import { createHostProcessReader } from './host-processes.js';
 import { createHostStatusReader, hostStatusPaths } from './host-status.js';
+import { createObservability } from './observability/index.js';
 import { allowedWorkspace, protectHostDirectory } from './execution-policy.js';
 import { SessionRoles } from './session-role-succession.js';
 import { roleSessionConfig } from './role-session-creation.js';
@@ -103,6 +104,12 @@ export interface AgentHost {
   close(): Promise<void>;
 }
 
+/** The code a failed send is recorded under: the error's own code when it has one, else a general one. */
+const sendFailureCode = (error: unknown): string => {
+  const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : 'send_failed';
+};
+
 export function createAgentHost(options: AgentHostOptions): AgentHost {
   if (options.succession?.enrollment && options.succession.controllerId !== options.installationId) throw new Error('Succession Controller identity must match the installed Controller.');
   const stateDirectory = options.preview?.stateDirectory ?? options.vscodeTunnel?.stateDirectory;
@@ -123,6 +130,15 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   const codexDaemon = options.codexDaemon ? createCodexDaemonControl(options.codexDaemon) : undefined;
   const previews = options.preview ? createControllerPreviews(options.preview) : undefined;
   const vscodeTunnel = options.vscodeTunnel ? createVscodeTunnelManager({ ...options.vscodeTunnel, installationId: options.installationId }) : undefined;
+  // A send is observed under its operation id, which the page, the Relay and the Controller all carry.
+  const observeSends = (execute: SessionWireOperationExecutor): SessionWireOperationExecutor => {
+    const observability = runtime.observability;
+    if (!observability) return execute;
+    return ((agent, operation, work) => operation.kind !== 'send_message' || !/^[a-zA-Z0-9-]{1,80}$/.test(operation.operationId) ? execute(agent, operation, work)
+      : observability.observeRequest({ requestId: operation.operationId, operation: 'send', agentId: agent.agentId, ...sendTarget(agent.agentId) },
+        () => execute(agent, operation, work), outcome => 'error' in outcome ? { ok: false, code: sendFailureCode(outcome.error) } : { ok: true })) as SessionWireOperationExecutor;
+  };
+  const sendTarget = (agentId: string) => { const binding = runtime.sessionBinding(agentId); return binding ? { providerId: binding.providerId, nativeSessionId: binding.nativeSessionId } : {}; };
   let state: AgentHost['state'] = 'connecting';
   const fence = createUplinkFence();
   interface Connection { client: RemoteHostUplinkClient; superseded: boolean }
@@ -134,7 +150,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     // Session commands reach this Host through the Relay too.
     sessionCommands: true as const }));
   /** Every Host route, as the Relay and this computer's command line reach them. */
-  const hostControl = async (request: RemoteHostControlRequest): Promise<AgentRemoteHttpResult> => request.method === 'POST' && request.path === RELAY_DIAGNOSTIC_PATH ? receiveRelayDiagnostics(request.body, options.onRelayDiagnostics) : request.path === '/remote/controller-update' ? (async () => {
+  const hostControl = async (request: RemoteHostControlRequest): Promise<AgentRemoteHttpResult> => runtime.observability?.control(request) ?? (request.method === 'POST' && request.path === RELAY_DIAGNOSTIC_PATH ? receiveRelayDiagnostics(request.body, options.onRelayDiagnostics) : request.path === '/remote/controller-update' ? (async () => {
         try {
           if (request.method === 'GET') {
             if (!updater && !options.onRelayDiagnostics) return { status: 404, body: '' };
@@ -148,7 +164,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         } catch (error) { return { status: 409, body: JSON.stringify({ error: error instanceof Error ? error.message : 'Controller update failed.',
           ...(request.method === 'GET' && options.onRelayDiagnostics ? { diagnosticDelivery: 4 } : {}) }) }; }
       })() : (request.path === '/remote/provider-settings' || request.path.split('?')[0] === '/remote/provider-executable') && options.providerDiscovery ? options.providerDiscovery.control(request) : request.path === '/remote/codex-daemon' && codexDaemon ? codexDaemon.control(request) : request.path.startsWith('/remote/vscode-tunnel') && vscodeTunnel ? vscodeTunnel.control(request)
-        : request.path.startsWith('/remote/previews') && previews ? previews.control(request) : runtime.control(request);
+        : request.path.startsWith('/remote/previews') && previews ? previews.control(request) : runtime.control(request));
   const connect = (config: AgentHostOptions['uplink']): Connection => {
     uplinkUrl = config.url;
     runtime.setRelayConnected(false);
@@ -159,6 +175,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         // A provider can be a coordinator's when its sessions get the task tools as the mode changes: during the session (live) or declared at creation.
         coordinatorProviders: options.registrations.filter(({ adapter }) => ['live', 'creation'].includes(adapter.descriptor.sessionExtensions?.toolNamespaces ?? '')).map(({ adapter }) => adapter.descriptor.providerId) } : {}),
       hostStatus: true,
+      ...(runtime.observability ? { incidents: true as const } : {}),
       ...(runtime.outbox ? { outbox: {
         onAvailable: (available: boolean) => { fence.whenCurrent(current, () => runtime.outbox!.setAvailable(available)); },
         onReady: () => { fence.whenCurrent(current, () => runtime.outbox!.wake()); } } } : {}),
@@ -172,10 +189,13 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       providers: describeProviders(), ...(options.providerDiscovery ? { providerChanges: { current: describeProviders, subscribe: options.providerDiscovery.subscribe, executables: true as const } } : {}), url: config.url, remoteKey: config.remoteKey,
       onCredential: config.onCredential ? credential => fence.persistCredential(current, config.onCredential!, credential) : undefined,
       resolveSession: runtime.resolveSession, acquireSession: runtime.acquireSession, control: hostControl,
-      operationExecutor: scope => runtime.executeOperation(scope),
+      operationExecutor: scope => observeSends(runtime.executeOperation(scope)),
       previews: previews ? { snapshot: previews.snapshot, subscribe: previews.subscribe, disconnected: previews.disconnected,
         registered: info => previews.registered({ ...info, url: config.url }) } : undefined,
-      onDiagnostic: options.onDiagnostic ? diagnostic => options.onDiagnostic!({ ...diagnostic, uplinkGeneration: current.generation }) : undefined,
+      onDiagnostic: options.onDiagnostic || runtime.observability ? diagnostic => {
+        if (diagnostic.event === 'disconnected') runtime.observability?.noteUplinkDisconnect(diagnostic.reason ?? 'unknown');
+        options.onDiagnostic?.({ ...diagnostic, uplinkGeneration: current.generation });
+      } : undefined,
       onStateChange(next) { fence.whenCurrent(current, () => { state = next; runtime.setRelayConnected(next === 'registered'); vscodeTunnel?.setRelayConnected(next === 'registered'); }); } }) };
   };
   connection = connect(options.uplink);
@@ -549,7 +569,26 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     }
     return enrollment.control(request, context);
   };
+  const observability = options.incidents ? createObservability({ stateDir: options.incidents.stateDir, controllerVersion: options.incidents.controllerVersion, emit: options.onRequestSummary,
+    facts: {
+      session(target) {
+        const binding = target.agentId ? sessions.byAgent(target.agentId) : target.providerId && target.nativeSessionId ? sessions.byNative(target.providerId, target.nativeSessionId) : undefined;
+        const agentId = binding?.agentId ?? target.agentId;
+        const pending = agentId ? (liveAgent(agentId)?.snapshot() as { pendingInteractions?: Array<{ requestId: string }> } | undefined)?.pendingInteractions ?? [] : [];
+        return { pendingInteractionIds: pending.map(request => request.requestId).slice(0, 20), ...(agentId ? { releasing: idle.isReleasing(agentId), uncertain: ledger.isUncertain(agentId) } : {}) };
+      },
+      async nativeProcess(target) {
+        const directory = target.providerId ? providers.all().find(registered => registered.directory.providerId === target.providerId)?.directory : undefined;
+        const facts = target.nativeSessionId ? await directory?.incidentFacts?.(target.nativeSessionId) : undefined;
+        return facts ? { nativeProcess: facts.nativeProcess, otherWriters: facts.otherWriters } : undefined;
+      },
+      provider(target) {
+        const registration = options.registrations.find(item => item.adapter.descriptor.providerId === target.providerId);
+        return registration ? { ...(registration.nativeExecutable ? { path: registration.nativeExecutable } : {}), ...(registration.nativeVersion ? { version: registration.nativeVersion } : {}) } : undefined;
+      },
+    } }) : undefined;
   Object.assign(ctx, {
+    ...(observability ? { observability } : {}),
     options, admission, relay, sessions, idle, shown, operationCache, hostStatus, cancelTimeoutMs, successionReady, successionService, succession, successionBoundary,
     team, enrollment, sessionRefs, roles, workerSupport, ledger, successionConfig, nativeSuccession,
     providers, journals, terminalRefresh, automationAccess, sessionCatalog, create, controlRequest, genericSuccessionSource,
@@ -558,12 +597,13 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     workerExtensions: successionWiring.workerExtensions, markShared: successionWiring.markShared, originalCreation, originalNativePrefix, assertHandoffState, acquireSession,
   } satisfies SessionCoreContext);
   for (const value of providers.all()) successionWiring.bindProvider(value);
-  return { relay, sessionStates, journals, sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: idle.setConnected,
+  return { ...(observability ? { observability } : {}), relay, sessionStates, journals, sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: idle.setConnected,
     sessionsShown: sessionKeys => shown.update(sessionKeys),
     // An owner-confirmed update closes admission immediately. Shutdown and the launcher bound cleanup time; session state must not indefinitely defer it.
     beginControllerRestart: () => admission.beginDrain(),
     cancelControllerRestart() { admission.cancelDrain(); },
     resolveSession(agentId) { idle.touch(agentId); return liveAgent(agentId); },
+    sessionBinding(agentId) { const binding = sessions.byAgent(agentId); return binding ? { providerId: binding.providerId, nativeSessionId: binding.nativeSessionId } : undefined; },
     close(): Promise<void> { return closePromise ??= (async () => {
       admission.close();
       await bounded(successionReady, shutdownTimeoutMs).catch(() => undefined);

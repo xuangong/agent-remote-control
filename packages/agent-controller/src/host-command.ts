@@ -20,8 +20,12 @@ Output, exit codes and --operation-id work as for session commands (session --he
   host previews renew|remove <preview-id> [--host H]
   host update [--host H] [--version X.Y.Z]
   host stop-sessions [--host H]
+  host incidents [list] [--host H]
+  host incidents read <incident-id> [--host H]
+  host incidents stats [--host H]
 
-host list, previews and update ask the Relay, so they need agent-remote-controller login.
+host list, previews and update ask the Relay, so they need agent-remote-controller login. host incidents are read-only; "read" adds the Relay's leg of the
+request when you are signed in.
 `;
 
 export type HostResponse = { status: number; data: any };
@@ -80,6 +84,12 @@ export function hostRequest(args: readonly string[]): Record<string, unknown> {
       if (positional[0] !== 'renew' && positional[0] !== 'remove') usage('Use host previews, or host previews renew|remove <preview-id>.');
       return defined({ command, action: positional[0], previewId: positional[1] ?? usage('Name the preview.') });
     }
+    case 'incidents': {
+      allow(); const action = positional[0] ?? 'list';
+      if (action === 'read') { extra(2); return defined({ command, action, incidentId: incidentId(positional[1] ?? usage('Name the incident (host incidents list).')) }); }
+      if (action !== 'list' && action !== 'stats') usage('Use host incidents [list], host incidents read <incident-id> or host incidents stats.');
+      extra(1); return defined({ command, action });
+    }
     case 'update': allow('version', 'operation-id'); extra(0);
       return defined({ command, version: options.get('version'), ...(options.has('version') ? { operationId: operationUuid(operationId(options.get('operation-id'))) } : {}) });
   }
@@ -91,6 +101,7 @@ const answered = ({ status, data }: HostResponse): CommandAnswer => {
   const error = relayError(status, data);
   return { error: { code: status === 409 && error.code === 'request_rejected' ? 'conflict' : error.code, message: error.message } };
 };
+const incidentId = (value: string) => /^inc-[a-z0-9-]{8,60}$/.test(value) ? value : usage('The incident ID is invalid.');
 const safeId = (value: string) => /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : usage('The preview ID is invalid.');
 
 /** Answers one host command over the access it is given; both the Controller and a command line without one use it. */
@@ -133,6 +144,17 @@ export async function runHostRequest(request: Record<string, unknown>, access: H
         const [status, release] = await Promise.all([access.relay('GET', path), access.relay('GET', '/v1/remote/controller-release')]);
         if (status.status !== 200) return answered(status);
         return release.status === 200 ? { result: { status: status.data, release: release.data.release ?? null } } : answered(release);
+      }
+      case 'incidents': {
+        if (request.action === 'stats') return answered(await access.host('GET', 'incidents/stats'));
+        if (request.action !== 'read') return answered(await access.host('GET', 'incidents'));
+        const record = await access.host('GET', `incidents/${incidentId(String(request.incidentId))}`);
+        if (record.status !== 200) return answered(record);
+        // The Relay's leg of the same request, when the Relay can be asked and knows it.
+        const requestId = typeof record.data.requestId === 'string' ? record.data.requestId : undefined;
+        const leg = requestId ? await access.relay('GET', `${await hostPath()}/request-legs/${encodeURIComponent(requestId)}`).catch(() => undefined) : undefined;
+        return { result: { controller: record.data, relay: leg?.status === 200 ? leg.data : null,
+          ...(requestId && leg?.status !== 200 ? { relayNote: 'The Relay has no leg for this request, or you are not signed in to it.' } : {}) } };
       }
       case 'stop-sessions': return answered(await access.host('POST', 'stop', { operationId: request.operationId }));
     }

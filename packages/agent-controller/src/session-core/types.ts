@@ -23,8 +23,16 @@ import type { SessionCaller, SessionCallResult } from '../session-routes.js';
 import type { InputImageStoreOptions, InputResourceStoreOptions, AgentRemoteHttpResult, AgentRemoteRelay, RemoteHostControlRequest, RemoteSessionSummary, RemoteHostSessionLease, SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
 export interface AgentHostWorkspace { id: string; name: string; path: string }
+/** What a directory knows of a session for an incident record: ownership, handoff, the native process and the other writers. Metadata only. */
+export interface DirectoryIncidentFacts {
+  ownership?: { kind: 'controller' | 'native_cli'; generation: string };
+  handoff?: string;
+  nativeProcess?: { alive: boolean; pid?: number; ageMs?: number; exitCode?: number; signal?: string; children: Array<{ pid: number; command: string }> };
+  otherWriters?: Array<{ pid: number; ageMs?: number; command: string }>;
+}
 export interface AgentHostDirectory {
   readonly providerId: string;
+  incidentFacts?(nativeSessionId: string): Promise<DirectoryIncidentFacts>;
   readonly listing?: import('../session-listing.js').HostSessionListing;
   sessionSummary?(nativeSessionId: string): Promise<RemoteSessionSummary | undefined>;
   readonly supportsSourceReferences?: boolean;
@@ -95,6 +103,10 @@ export interface AgentHostRuntimeOptions {
   registrations: readonly AgentHostProviderRegistration[];
   providerEnabled?: (providerId: string) => boolean;
   onRequestDiagnostic?: (diagnostic: AgentHostRequestDiagnostic) => void;
+  /** Where incident records and the open log are kept, and the Controller version they name; absent, nothing is observed. */
+  incidents?: { stateDir: string; controllerVersion: string };
+  /** Receives one summary per finished open or send (`session_open_completed`, `session_send_completed`). */
+  onRequestSummary?: (summary: import('@orchardworks/agent-remote-protocol').SessionRequestSummary) => void;
   idleGraceMs?: number;
   idleReconcileMs?: number;
   onSessionLifecycleDiagnostic?: (diagnostic: { event: 'session_idle_released' | 'session_idle_restored' | 'session_idle_reconciled'; agentId: string; providerId: string }) => void;
@@ -161,6 +173,8 @@ export interface AgentHostRequestDiagnostic {
   cause?: string;
 }
 export interface AgentHostRuntime {
+  /** Present when the Controller was configured with `incidents`. */
+  readonly observability?: import('../observability/index.js').Observability;
   readonly executionRouting?: SessionExecutionRouting;
   /** Role routing, which Team recipients follow across every committed succession. */
   readonly roleRouting?: SessionExecutionRouting;
@@ -190,6 +204,8 @@ export interface AgentHostRuntime {
   beginControllerRestart(): boolean;
   cancelControllerRestart(): void;
   resolveSession(agentId: string): ReturnType<AgentRemoteRelay['requireAgent']> | undefined;
+  /** The provider and native session an agent is bound to, for observing a send. */
+  sessionBinding(agentId: string): { providerId: string; nativeSessionId: string } | undefined;
   close(): Promise<void>;
 }
 /** A session's binding: the Controller-local handle of its runtime, and the native session it holds. */

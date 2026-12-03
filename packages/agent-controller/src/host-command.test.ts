@@ -83,3 +83,51 @@ it('reaches another Host through the Relay with the signed-in owner', async () =
   expect(await runHostRequest({ command: 'read' }, relayHostAccess({ serverUrl: 'https://relay.example', basePath: '/u/alice/', cookieName: 'arc_session', token: 't'.repeat(43), expiresAt: 0 }, 'gone', fetcher)))
     .toMatchObject({ error: { code: 'host_not_found' } });
 });
+
+const incidentRecord = { version: 1, id: 'inc-m1abc2de-7f3a', requestId: 'req-1', code: 'native_unresponsive', trigger: 'hang' };
+
+it('parses the incident commands: list by default, read with an incident id, stats, and nothing else', () => {
+  expect(hostRequest(['incidents'])).toEqual({ command: 'incidents', action: 'list' });
+  expect(hostRequest(['incidents', 'list', '--host', 'h'])).toEqual({ command: 'incidents', action: 'list', host: 'h' });
+  expect(hostRequest(['incidents', 'stats'])).toEqual({ command: 'incidents', action: 'stats' });
+  expect(hostRequest(['incidents', 'read', 'inc-m1abc2de-7f3a'])).toEqual({ command: 'incidents', action: 'read', incidentId: 'inc-m1abc2de-7f3a' });
+  for (const bad of [['incidents', 'read'], ['incidents', 'read', '../x'], ['incidents', 'delete'], ['incidents', 'stats', 'x'], ['incidents', '--enabled', 'true']]) {
+    expect(() => hostRequest(bad)).toThrow();
+  }
+});
+
+it('lists incidents and reads the numbers from the Host, read-only', async () => {
+  const { value, calls } = access({
+    'host GET incidents': () => ({ status: 200, data: { incidents: [] } }),
+    'host GET incidents/stats': () => ({ status: 200, data: { opens: 0, succeeded: 0, hangs: 0, topCodes: [], windowMs: 1 } }),
+  });
+  expect(await runHostRequest({ command: 'incidents', action: 'list' }, value)).toEqual({ result: { incidents: [] } });
+  expect(await runHostRequest({ command: 'incidents', action: 'stats' }, value)).toMatchObject({ result: { opens: 0 } });
+  expect(calls.every(call => call.startsWith('host GET'))).toBe(true);
+});
+
+it('reads an incident and merges the Relay leg of its request', async () => {
+  const leg = { requestId: 'req-1', hostId: 'host-1', kind: 'attach', outcome: 'timeout', events: [] };
+  const { value, calls } = access({
+    'host GET incidents/inc-m1abc2de-7f3a': () => ({ status: 200, data: incidentRecord }),
+    'relay GET /v1/remote/hosts/host-1/request-legs/req-1': () => ({ status: 200, data: leg }),
+  });
+  expect(await runHostRequest({ command: 'incidents', action: 'read', incidentId: 'inc-m1abc2de-7f3a' }, value)).toEqual({ result: { controller: incidentRecord, relay: leg } });
+  expect(calls).toEqual(['host GET incidents/inc-m1abc2de-7f3a', 'relay GET /v1/remote/hosts/host-1/request-legs/req-1']);
+});
+
+it('still reads an incident when the Relay cannot be asked or has no leg, and says so', async () => {
+  const { value } = access({ 'host GET incidents/inc-m1abc2de-7f3a': () => ({ status: 200, data: incidentRecord }) });
+  const answer = await runHostRequest({ command: 'incidents', action: 'read', incidentId: 'inc-m1abc2de-7f3a' }, value);
+  expect(answer).toMatchObject({ result: { controller: incidentRecord, relay: null, relayNote: expect.stringContaining('no leg') } });
+  const missing = access({ 'host GET incidents/inc-m1abc2de-7f3a': () => ({ status: 404, data: { code: 'incident_unknown', error: 'No such incident on this Host.' } }) });
+  expect(await runHostRequest({ command: 'incidents', action: 'read', incidentId: 'inc-m1abc2de-7f3a' }, missing.value)).toEqual({ error: { code: 'incident_unknown', message: 'No such incident on this Host.' } });
+});
+
+it('reaches the incidents of another Host through the Relay routes', async () => {
+  const seen: string[] = [];
+  const fetcher = (async (url: string) => { seen.push(String(url)); return new Response(JSON.stringify({ incidents: [] }), { status: 200, headers: { 'content-type': 'application/json' } }); }) as unknown as typeof fetch;
+  const remote = relayHostAccess({ serverUrl: 'https://relay.example', basePath: '/u/alice/', cookieName: 'arc_session', token: 't'.repeat(43), expiresAt: 0 }, 'host-9', fetcher);
+  await runHostRequest({ command: 'incidents', action: 'list' }, remote);
+  expect(seen[0]).toContain('/v1/remote/hosts/host-9/incidents');
+});

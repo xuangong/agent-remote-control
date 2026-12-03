@@ -1,7 +1,7 @@
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {assistantMessageText, standingInstructionsText} from '@orchardworks/agent-remote-protocol';
 import type {AgentSession} from '@orchardworks/agent-provider-sdk';
 import {createManagedStdioDirectory} from './stdio-directory.js';
@@ -277,6 +277,49 @@ describe('a changed extension contract on a runtime the directory still holds', 
       expect(await f.directory.open('session', {extensions:{instructions:'core two'}})).not.toBe(first);
       expect(f.started).toEqual(['core one', 'core two']);
     } finally { await f.directory.close(); }
+  });
+});
+
+describe('a reopen for a changed contract whose old runtime does not finish closing', () => {
+  async function fixture(terminate: 'ends the process' | 'fails') {
+    const root = await mkdtemp(join(tmpdir(), 'arc-stdio-reopen-')); let status = 'idle'; const started: Array<string | undefined> = []; const terminated: number[] = [];
+    const native = (hang: boolean): AgentSession => ({
+      capabilities:{history:true,sendMessage:true,steer:false,cancel:false,readResource:false,interactions:{question:false,planApproval:false,toolApproval:false}},
+      async *observe(){yield {type:'history_boundary'};},
+      async runtimeInfo(){return {providerId:'claude',sessionId:'session',status:status as 'idle',persistence:{providerId:'claude',sessionId:'session',opaque:'{}'}};},
+      async sendMessage(){}, async respondToInteraction(){}, dispose: () => hang ? new Promise<void>(() => {}) : Promise.resolve(),
+    });
+    const diagnostics: string[] = [];
+    const directory = createManagedStdioDirectory('claude','Claude',{listSessions:async()=>[],createSession:async()=>native(true),
+      resumeSession:async (_handle, extensions)=>{started.push(extensions?.instructions);return native(started.length === 1);},
+      terminateSession: async (_id, grace) => { terminated.push(grace); if (terminate === 'fails') throw new Error('The process could not be ended.'); }},[],
+      {root, onDiagnostic: event => diagnostics.push(event.event)} as never);
+    return { directory, started, terminated, diagnostics };
+  }
+  it('ends the old process and opens the runtime again with the new contract, within the resume deadline', async () => {
+    const f = await fixture('ends the process');
+    vi.useFakeTimers();
+    try {
+      await f.directory.open('session', {extensions:{instructions:'core one'}});
+      const reopened = f.directory.open('session', {extensions:{instructions:'core two'}});
+      await vi.advanceTimersByTimeAsync(8000);
+      await expect(reopened).resolves.toBeDefined();
+      expect(f.started).toEqual(['core one', 'core two']);
+      expect(f.terminated).toHaveLength(1);
+      expect(f.diagnostics).toContain('session_extensions_reopen');
+    } finally { vi.useRealTimers(); }
+  });
+  it('fails the reopen with a reason, and holds the old runtime, when the old process cannot be ended', async () => {
+    const f = await fixture('fails');
+    vi.useFakeTimers();
+    try {
+      await f.directory.open('session', {extensions:{instructions:'core one'}});
+      const reopened = f.directory.open('session', {extensions:{instructions:'core two'}});
+      const failure = expect(reopened).rejects.toThrow(/could not be ended/);
+      await vi.advanceTimersByTimeAsync(8000);
+      await failure;
+      expect(f.started).toEqual(['core one']);
+    } finally { vi.useRealTimers(); }
   });
 });
 

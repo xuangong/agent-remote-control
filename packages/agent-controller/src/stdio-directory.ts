@@ -207,6 +207,23 @@ export function createManagedStdioDirectory(
     }});
     return managedSession;
   }
+  /**
+   * Closes the runtime a reopen replaces. Its shutdown has `terminateAfterMs`; past it the adapter ends the process it started, by force,
+   * and once that is confirmed the reopen goes on whatever the rest of the shutdown (a pump, an MCP server, a journal) still does. A process
+   * that cannot be confirmed gone fails the reopen, and the next attach tries again.
+   */
+  async function closeBeforeReopen(id: string, session: AgentSession): Promise<void> {
+    const closing = session.dispose();
+    const settled = new Promise<boolean>(resolve => { void closing.then(() => resolve(true), () => resolve(true)); });
+    const within = (ms: number) => new Promise<boolean>(resolve => { const timer = setTimeout(() => resolve(false), ms); void settled.then(() => { clearTimeout(timer); resolve(true); }); });
+    if (await within(ownership?.terminateAfterMs ?? 5000)) { await closing; return; }
+    const grace = ownership?.terminateGraceMs ?? 2000;
+    ownership?.onDiagnostic?.({event: 'native_stop_deadline_exceeded', providerId, sessionId: id, generation: '', at: new Date().toISOString(), outcome: 'reopen'});
+    if (!provider.terminateSession) throw new Error('The native process did not stop and this provider cannot end it.');
+    try { await provider.terminateSession(id, grace); }
+    catch (error) { throw new NativeSessionOwnerError('native_stop_unconfirmed', error instanceof Error ? error.message : 'The native process could not be ended.'); }
+    if (!await within(grace)) ownership?.onDiagnostic?.({event: 'native_close_abandoned', providerId, sessionId: id, generation: '', at: new Date().toISOString(), outcome: 'process ended; the rest of the shutdown did not finish'});
+  }
   let discovery: Promise<RemoteSessionSummary[]> | undefined;
   let closed = false;
   let closing: Promise<void> | undefined;
@@ -491,11 +508,11 @@ export function createManagedStdioDirectory(
         if (existing && !yielded.has(nativeSessionId) && !retired.has(existing.session) && (await existing.session.runtimeInfo()).status !== 'closed') {
           assertCreation();
           if (await judge(existing) !== 'reopen') return existing.session;
-          await existing.session.dispose();
+          await closeBeforeReopen(nativeSessionId, existing.session);
           await leases.get(nativeSessionId)?.release();
         } else if (existing) {
           // A closed runtime, or one whose control moved: its shutdown finishes, and its lease goes, before a new lease is taken.
-          if (yielded.has(nativeSessionId) || retired.has(existing.session)) await existing.session.dispose();
+          if (yielded.has(nativeSessionId) || retired.has(existing.session)) await closeBeforeReopen(nativeSessionId, existing.session);
           // Outside the handoff callback, so release can wait for a failed/in-flight transfer.
           await leases.get(nativeSessionId)?.release();
         }

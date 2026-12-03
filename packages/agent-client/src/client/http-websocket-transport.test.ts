@@ -21,6 +21,7 @@ declare const NodeWebSocketConstructor: typeof NodeWebSocket;
 const require = createRequire(import.meta.url);
 const NodeWebSocketRuntime = require('ws') as typeof NodeWebSocket;
 
+const SESSION_CONFIG = { sessionId: 'session-one' };
 const capabilities = {
   history: true, sendMessage: true, steer: true, cancel: true, readResource: true,
   interactions: { question: true, planApproval: true, toolApproval: true },
@@ -90,6 +91,39 @@ describe('HttpWebSocketTransport', () => {
       'http://relay.test/base/v1/sessions/agent%20one/snapshot?protocolVersion=1.8.0',
       'http://relay.test/base/v1/sessions/agent%20one/timeline?protocolVersion=1.8.0&requestId=history-one&direction=after&limit=50&epoch=epoch-one&seq=1',
     ]);
+  });
+
+  it('sends the request id of a create or resume as the request id header, and names it on a failure the Relay answered without one', async () => {
+    const seen: Array<{ url: string; header: string | null }> = [];
+    const transport = new HttpWebSocketTransport('http://relay.test/', {
+      fetch: async (input, init) => {
+        seen.push({ url: String(input), header: new Headers(init?.headers).get('x-arc-request-id') });
+        return new Response(JSON.stringify({ code: 'host_timeout', error: 'The Host did not answer.' }), { status: 504 });
+      },
+      WebSocket: FakeWebSocket,
+      requestId: () => 'req-create-one',
+    });
+    await expect(transport.createAgent('agent-one', 'provider-neutral', SESSION_CONFIG)).rejects.toMatchObject({ code: 'host_timeout', requestId: 'req-create-one' });
+    await expect(transport.resumeAgent('agent-one', { providerId: 'provider-neutral', sessionId: 'session-one', opaque: 'opaque' })).rejects.toMatchObject({ requestId: 'req-create-one' });
+    expect(seen.map(call => [call.url, call.header])).toEqual([['http://relay.test/v1/sessions', 'req-create-one'], ['http://relay.test/v1/sessions/resume', 'req-create-one']]);
+  });
+
+  it('keeps the request id the Relay named over the one it sent', async () => {
+    const transport = new HttpWebSocketTransport('http://relay.test/', {
+      fetch: async () => new Response(JSON.stringify({ code: 'host_timeout', error: 'No.', requestId: 'req-relay' }), { status: 504 }),
+      WebSocket: FakeWebSocket,
+      requestId: () => 'req-page',
+    });
+    await expect(transport.createAgent('agent-one', 'provider-neutral', SESSION_CONFIG)).rejects.toMatchObject({ requestId: 'req-relay' });
+  });
+
+  it('makes default request ids that differ between transports', () => {
+    const ids = new Set<string>();
+    for (let index = 0; index < 5; index++) {
+      const transport = new HttpWebSocketTransport('http://relay.test/', { fetch: async (_input, init) => { ids.add(new Headers(init?.headers).get('x-arc-request-id') ?? ''); return new Response('{}', { status: 500 }); }, WebSocket: FakeWebSocket });
+      void transport.createAgent('agent-one', 'provider-neutral', SESSION_CONFIG).catch(() => undefined);
+    }
+    return vi.waitFor(() => { expect(ids.size).toBe(5); for (const id of ids) expect(id).toMatch(/^[a-zA-Z0-9-]{1,80}$/); });
   });
 
   it('observes each validated HTTP response exactly once', async () => {

@@ -122,6 +122,8 @@ export class RemoteSessionClient {
   private uploadQueue: Promise<unknown> = Promise.resolve();
   private readonly imageDigests = new Map<string, string>();
   private requestCounter = 0;
+  /** Makes this client's default request ids differ from every other client's. */
+  private readonly clientToken = Math.random().toString(36).slice(2, 10) || 'x';
   private reconnectAttempt = 0;
   private unwatchResume?: () => void;
   private cancelReconnect: (() => void) | undefined;
@@ -154,7 +156,7 @@ export class RemoteSessionClient {
     this.reconnectMaxDelayMs = options.reconnectMaxDelayMs ?? 5_000;
     this.scheduleReconnectTask = options.scheduleReconnect ?? scheduleReconnect;
     this.reconnectJitter = options.reconnectJitter ?? Math.random;
-    this.createRequestId = options.requestId ?? (() => `remote-web-${++this.requestCounter}`);
+    this.createRequestId = options.requestId ?? (() => `remote-web-${this.clientToken}-${++this.requestCounter}`);
     this.createOperationId = options.operationId ?? (() => crypto.randomUUID());
   }
 

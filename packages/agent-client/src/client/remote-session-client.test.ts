@@ -113,6 +113,21 @@ describe('RemoteSessionClient', () => {
     client.stop();
   });
 
+  it('makes default request ids that no other client makes, in the characters the Controller accepts', () => {
+    const idOf = () => {
+      const transport = new FakeTransport();
+      const client = connectedClient(transport);
+      void client.sendMessage('hello').catch(() => undefined);
+      const id = (transport.sent.at(-1) as { payload: { requestId: string } }).payload.requestId;
+      client.stop();
+      return id;
+    };
+    const first = idOf(), second = idOf();
+    expect(first).toMatch(/^remote-web-[a-z0-9]+-\d+$/);
+    expect(first).not.toBe(second);
+    expect(second).toMatch(/^[a-zA-Z0-9-]{1,80}$/);
+  });
+
   it.each([undefined, 'immediate', 'next_turn'] as const)('sends %s delivery with the existing message acknowledgement', async (delivery) => {
     const transport = new FakeTransport();
     const client = connectedClient(transport, { requestId: () => 'message-delivery' });

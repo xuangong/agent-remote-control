@@ -1,4 +1,4 @@
-import { isOutboxEntry, isSessionDraft, SESSION_READ_BATCH, type OutboxEntry, type SessionDraft, type SessionRead as SessionReadPosition, type SessionTitleUpdate } from '@orchardworks/agent-remote-protocol';
+import { isOutboxEntry, isSessionDraft, SESSION_READ_BATCH, SESSION_REQUEST_ID_HEADER, type OutboxEntry, type SessionDraft, type SessionRead as SessionReadPosition, type SessionTitleUpdate } from '@orchardworks/agent-remote-protocol';
 import {
   PROTOCOL_VERSION,
   isSessionSuccessionReplay, isSessionSuccessionReplayPage, isSessionSuccessionCurrent,
@@ -214,6 +214,8 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
   private readonly diagnosticListeners = new Set<(diagnostic: RemoteTransportDiagnostic) => void>();
   private readonly protocolListeners = new Set<(observation: RemoteProtocolObservation) => void>();
   private requestCounter = 0;
+  /** Makes this transport's default request ids differ from every other client's. */
+  private readonly clientToken = Math.random().toString(36).slice(2, 10) || 'x';
   private readonly sessionChannels?: SessionChannelPool;
 
   constructor(
@@ -224,7 +226,7 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
     const WebSocketImplementation = dependencies.WebSocket
       ?? (globalThis.WebSocket as unknown as new (url: string) => WebSocketLike);
     this.createWebSocket = dependencies.webSocketFactory ?? ((url) => new WebSocketImplementation(url));
-    this.createRequestId = dependencies.requestId ?? (() => `remote-http-${++this.requestCounter}`);
+    this.createRequestId = dependencies.requestId ?? (() => `remote-http-${this.clientToken}-${++this.requestCounter}`);
     this.createOperationId = dependencies.operationId ?? (() => crypto.randomUUID());
     this.successionSupport = dependencies.sessionSuccessions ? 'unknown' : 'disabled';
     if (dependencies.sessionChannels) {
@@ -459,15 +461,16 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
     const encoded = encodeClientMessage(request);
     if (encoded.status === 'rejected') throw withMessageKey(new Error('Client message was rejected by the public protocol.'), 'client.error.messageRejected');
     this.observe({ direction: 'outbound', channel: 'http', message: request });
+    const requestId = (request.payload as { requestId?: string }).requestId;
     const message = await this.fetchServerMessage(path, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: encoded.json,
-    }, options);
+      method: 'POST', headers: { 'content-type': 'application/json', ...(requestId ? { [SESSION_REQUEST_ID_HEADER]: requestId } : {}) }, body: encoded.json,
+    }, options, requestId);
     if (message.type !== 'agent_session') throw withMessageKey(new Error('Relay response was invalid.'), 'client.error.invalidRelayResponse');
     return message;
   }
 
-  private async fetchServerMessage(path: string, init?: RequestInit, options?: RemoteRequestOptions) {
-    const body = await this.fetchBody(path, init, options);
+  private async fetchServerMessage(path: string, init?: RequestInit, options?: RemoteRequestOptions, sentRequestId?: string) {
+    const body = await this.fetchBody(path, init, options, sentRequestId);
     this.throwIfHttpProtocolError(body);
     const decoded = decodeRemoteServerMessage(body);
     if (decoded.status === 'ok') {
@@ -482,6 +485,7 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
     path: string,
     init?: RequestInit,
     options?: RemoteRequestOptions,
+    sentRequestId?: string,
   ): Promise<string> {
     let response: Response;
     try {
@@ -497,7 +501,7 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
           message: 'Relay request could not be completed.', recoverable: true,
         });
       }
-      throw new RemoteOperationError('network_error', 'Could not reach the Relay. Check your connection and try again.', true, undefined, 'client.error.networkError');
+      throw new RemoteOperationError('network_error', 'Could not reach the Relay. Check your connection and try again.', true, sentRequestId, 'client.error.networkError');
     }
     if (options?.signal?.aborted) throw new Error('Relay request was retired.');
     let body: string;
@@ -518,7 +522,7 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
       this.observe({ direction: 'inbound', channel: 'http', message: decoded.value });
       this.throwProtocolError(decoded.value);
     }
-    const failure = httpFailure(response.status, body);
+    const failure = httpFailure(response.status, body, sentRequestId);
     this.diagnostic({ source: 'http', code: failure.code, message: failure.message, recoverable: failure.recoverable });
     throw failure;
   }
@@ -627,7 +631,8 @@ function waitForAbort<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T
   });
 }
 
-function httpFailure(status: number, body: string): RemoteOperationError {
+/** `sentRequestId` names the request when the Relay's answer does not. */
+function httpFailure(status: number, body: string, sentRequestId?: string): RemoteOperationError {
   let detail: { code?: unknown; error?: unknown; requestId?: unknown } | undefined;
   try {
     const value: unknown = JSON.parse(body);
@@ -644,7 +649,7 @@ function httpFailure(status: number, body: string): RemoteOperationError {
     typeof detail?.code === 'string' && detail.code ? detail.code : `http_${status}`,
     sent ? detail!.error as string : `${fallback} (HTTP ${status})`,
     status >= 500 || status === 408 || status === 429,
-    typeof detail?.requestId === 'string' ? detail.requestId : undefined,
+    typeof detail?.requestId === 'string' ? detail.requestId : sentRequestId,
     sent ? undefined : fallbackKey,
     sent ? undefined : { status },
   );

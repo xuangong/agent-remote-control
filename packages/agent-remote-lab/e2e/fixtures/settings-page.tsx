@@ -13,6 +13,7 @@ import { usePhoneLayout } from '../../src/kernel/usePhoneLayout.js';
 import { saveHostProviders, saveHostStatus } from '../../src/features/computers/host-report.js';
 import { SettingsPage, type SettingsContext } from '../../src/features/settings/SettingsPage.js';
 import { settingsChainClient } from './settings-chain-view.js';
+import incidentFixture from '../../../agent-remote-protocol/src/fixtures/session-incident.v1.json';
 import '../../src/ui/tokens.css';
 import '../../src/app.css';
 import '../../src/session-view-styles';
@@ -26,7 +27,7 @@ const GiB = 2 ** 30;
 const environment = { detectedAt: Date.UTC(2026, 10, 30, 9, 0, 0), os: { platform: 'darwin', name: 'macOS', arch: 'arm64', release: '25.0.0', version: 'Darwin Kernel 25.0.0' }, cpuModel: 'Apple M4 Pro', node: 'v22.12.0',
   wsl: false, container: false, shell: { name: 'zsh', source: 'account' as const }, shells: [], browsers: [], vscode: { status: 'found' as const } };
 const hosts: RemoteHost[] = [
-  host('mac', 'Studio Mac', { environment, providerManagement: true, providers: [{ providerId: 'claude', displayName: 'Claude Code' }, { providerId: 'codex', displayName: 'Codex' }] }),
+  host('mac', 'Studio Mac', { environment, providerManagement: true, ...(params.has('incidents') ? { incidents: true as const } : {}), providers: [{ providerId: 'claude', displayName: 'Claude Code' }, { providerId: 'codex', displayName: 'Codex' }] }),
   host('laptop', 'Offline laptop', { online: false, environment, providerManagement: true, providers: [{ providerId: 'claude', displayName: 'Claude Code' }] }), host('lent', 'Shared server', { access: 'shared' }),
 ];
 const sampledAt = Date.UTC(2026, 10, 30, 10, 0, 0);
@@ -41,6 +42,8 @@ if (params.get('host') === 'laptop') { saveHostStatus('laptop', status); saveHos
 const release = { protocolVersion: '1.8.0', version: '0.2.0', revision: 'b'.repeat(40), sha256: 'c'.repeat(64), asset: 'orchardworks-agent-remote-controller-0.2.0.tgz', nodeMajor: 22, platforms: ['darwin-arm64'] };
 const service: HostPairingService = { hosts: async () => ({ hosts }), pair: async () => { throw new Error('unused'); },
   hostStatus: async () => status, providerSettings: async () => providerSettings,
+  incidents: async () => ({ incidents: [incidentFixture.summary, { ...incidentFixture.summary, id: 'inc-m1abc2dz-1111', capturedAt: incidentFixture.summary.capturedAt - 3_600_000, code: 'resume_rejected', stoppedAt: 'register', providerId: 'codex' }] }),
+  incident: async () => incidentFixture.incident as never, incidentStats: async () => incidentFixture.stats, requestLeg: async () => incidentFixture.leg as never,
   controllerRelease: async () => ({ release }),
   controllerUpdate: async () => ({ phase: 'idle', updatedAt: 0 }),
   revoke: async () => {}, rotate: async () => ({ ok: true as const, status: 'rotated' as const }), stop: async () => ({ results: [] }) };

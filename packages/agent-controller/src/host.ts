@@ -570,6 +570,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     return enrollment.control(request, context);
   };
   const observability = options.incidents ? createObservability({ stateDir: options.incidents.stateDir, controllerVersion: options.incidents.controllerVersion, emit: options.onRequestSummary,
+    ...(options.incidents.openHangMs ? { deadlines: { session_attach: options.incidents.openHangMs } } : {}),
     facts: {
       session(target) {
         const binding = target.agentId ? sessions.byAgent(target.agentId) : target.providerId && target.nativeSessionId ? sessions.byNative(target.providerId, target.nativeSessionId) : undefined;

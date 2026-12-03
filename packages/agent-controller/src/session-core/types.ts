@@ -104,7 +104,7 @@ export interface AgentHostRuntimeOptions {
   providerEnabled?: (providerId: string) => boolean;
   onRequestDiagnostic?: (diagnostic: AgentHostRequestDiagnostic) => void;
   /** Where incident records and the open log are kept, and the Controller version they name; absent, nothing is observed. */
-  incidents?: { stateDir: string; controllerVersion: string };
+  incidents?: { stateDir: string; controllerVersion: string; /** How long an open may stay open before it is reported as a hang (default 20 s). */ openHangMs?: number };
   /** Receives one summary per finished open or send (`session_open_completed`, `session_send_completed`). */
   onRequestSummary?: (summary: import('@orchardworks/agent-remote-protocol').SessionRequestSummary) => void;
   idleGraceMs?: number;

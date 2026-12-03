@@ -239,7 +239,8 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
       diagnostic: event => { writeDiagnostic(JSON.stringify({ event, time: new Date().toISOString() }), diagnosticSecrets); } },
     onSessionLifecycleDiagnostic: diagnostic => { writeDiagnostic(JSON.stringify({ ...diagnostic, timestamp: new Date().toISOString(), pid: process.pid }), diagnosticSecrets); },
     onJournalDiagnostic: diagnostic => { writeDiagnostic(JSON.stringify({ ...diagnostic, timestamp: new Date().toISOString(), pid: process.pid }), diagnosticSecrets); },
-    incidents: { stateDir, controllerVersion: identity?.version ?? 'unknown' },
+    incidents: { stateDir, controllerVersion: identity?.version ?? 'unknown',
+      ...(Number.isSafeInteger(Number(environment.AGENT_HOST_OPEN_HANG_MS)) && Number(environment.AGENT_HOST_OPEN_HANG_MS) > 0 ? { openHangMs: Number(environment.AGENT_HOST_OPEN_HANG_MS) } : {}) },
     onRequestSummary: summary => { writeDiagnostic(JSON.stringify({ ...summary, timestamp: new Date().toISOString(), pid: process.pid }), diagnosticSecrets); },
     onRequestDiagnostic: diagnostic => {
       if (diagnostic.event === 'host_request_completed' && diagnostic.status !== undefined) health.request(diagnostic.operation, diagnostic.status, diagnostic.code);

@@ -29,7 +29,7 @@ A 31-hour Controller log of one Mac showed 257 `session_attach` requests, 188 su
 
 ### Precise codes
 - O8. Where the generic `session_attach_failed` was answered, the code is chosen by the stage that failed: `release_timeout` (`release_wait`), `close_timeout` (`close`), `native_owner_busy` (`owner`, a handoff in progress), `process_spawn_failed` (`start` or `open`, a Node spawn error: the process never ran), `resume_rejected` (`start` or `open`, the CLI refused or failed the resume), `relay_register_failed` (`register`). Existing typed codes (`native_unresponsive`, `native_session_owned`, `session_in_use`, ...) are kept as they are. `session_attach_failed` remains only for a failure with no stage.
-- O9. `session-errors` keeps en and zh words for each code (`sessionErrorWords(code)`); `sessionAttachFailure` returns the English `error` as before and the zh words beside it. An older reader that does not know a new code shows the generic words.
+- O9. `session-errors` keeps en and zh words for each code (`sessionErrorWords(code)`); `sessionAttachFailure` returns the English `error` as before and the the words in both languages are `sessionErrorWords(code)`. An older reader that does not know a new code shows the generic words.
 
 ### Pending waits
 - O10. Every await that can wait long registers `observeWait(label, ref, promise)`: a short label, the session ref and the start time, and unregisters when it settles. Covered: `release`, `idle_wait`, `dispose` (and `dispose_part`), `process_exit`, `takeover_call`, `relay_request`, `resume`, `relay_register`, `owner_stop`.

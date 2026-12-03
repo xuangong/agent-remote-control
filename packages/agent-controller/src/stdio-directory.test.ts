@@ -392,3 +392,29 @@ describe('a terminal that opened the session with a plain CLI command', () => {
     } finally { await cli?.release(); await f.directory.close(); await rm(f.root,{recursive:true,force:true}); }
   });
 });
+
+describe('a takeover whose stop is held up by closing the Relay agent', () => {
+  it('counts the close of the agent in the stop deadline, so a process that does not exit is still ended firmly', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'arc-stdio-agent-'));
+    const key = {root, providerId: 'claude', sessionId: 'session'};
+    let exit!: () => void; const exited = new Promise<void>(resolve => { exit = resolve; }); let hung = true; const terminated: number[] = [];
+    const native = (): AgentSession => ({
+      capabilities:{history:true,sendMessage:true,steer:false,cancel:false,readResource:false,interactions:{question:false,planApproval:false,toolApproval:false}},
+      async *observe(){yield {type:'history_boundary'};},
+      async runtimeInfo(){return {providerId:'claude',sessionId:'session',status:'idle',persistence:{providerId:'claude',sessionId:'session',opaque:'{}'}};},
+      async sendMessage(){}, async respondToInteraction(){}, async dispose(){ if (hung) await exited; },
+    });
+    const directory = createManagedStdioDirectory('claude','Claude',{listSessions:async()=>[],createSession:async()=>native(),resumeSession:async()=>native(),releaseSession:async()=>{},
+      async terminateSession(_id: string, graceMs: number) { terminated.push(graceMs); hung = false; exit(); }}, [], {root, terminateAfterMs: 40, terminateGraceMs: 20, stopDeadlineMs: 2000});
+    // The Relay's agent is closed from the handoff handler; closing it disposes the session, as the real one does.
+    let session: AgentSession | undefined;
+    directory.setSessionHandoffHandler!(async () => { await session!.dispose(); });
+    let cli: Awaited<ReturnType<typeof acquireNativeSession>> | undefined;
+    try {
+      session = await directory.open('session');
+      const prior = await inspectNativeOwner(key);
+      cli = await acquireNativeSession({...key, kind:'native_cli', takeOver: prior!.generation, requestTimeoutMs: 3000});
+      expect(cli.previousOutcome).toBe('forced'); expect(terminated).toEqual([20]);
+    } finally { exit(); await cli?.release(); await directory.close().catch(() => undefined); await rm(root,{recursive:true,force:true}); }
+  }, 10000);
+});

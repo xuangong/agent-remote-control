@@ -104,7 +104,7 @@ export async function acquireNativeSession(options:NativeSessionKey & {kind:Nati
             });
             owned=false; grant?.completed(outcome); try {transferred?.(identity(next));} catch {} diagnose('native_handoff_completed',outcome); return outcome;
           }catch(error){
-            grant?.failed();diagnose('native_handoff_failed','unknown');
+            grant?.failed();diagnose('native_handoff_failed',error instanceof NativeSessionOwnerError?error.code:error instanceof Error?error.name+(error.message?': '+error.message.slice(0,160):''):'unknown');
             if(!owned){server.close();server.closeIdleConnections();}
             // Ownership never left this endpoint: it is whole again and can be asked, or attach, once more.
             else {successor=undefined;transfer=undefined;active=true;}

@@ -174,7 +174,8 @@ export function createManagedStdioDirectory(
     // The shutdown a takeover asks for has a deadline. Past it the provider ends the process it started, by force; if even that is not
     // confirmed the handoff fails and this directory holds the session as before, so the next open is not held by a stuck release.
     const stopWithin = async (): Promise<NativeHandoffOutcome> => {
-      const stopping = (async () => { await dispose(); await releaseNative(); })();
+      // Closing the Relay's agent disposes the session too, so it is part of the stop that has the deadline.
+      const stopping = (async () => { await onHandoff?.(id, {kind: 'controller', generation: owner!.generation}); await dispose(); await releaseNative(); })();
       void stopping.catch(() => undefined);
       const within = (ms: number) => new Promise<boolean>(resolve => { const timer = setTimeout(() => resolve(false), ms); void stopping.then(() => { clearTimeout(timer); resolve(true); }, () => { clearTimeout(timer); resolve(true); }); });
       if (await within(ownership?.terminateAfterMs ?? 5000)) { await stopping; return 'requested'; }
@@ -190,7 +191,6 @@ export function createManagedStdioDirectory(
     owner?.activate(async next => {
       transferring = true; yielded.add(id);
       try {
-        await onHandoff?.(id, {kind: 'controller', generation: owner.generation});
         // A directory shutdown may have started before this transfer request; releaseNative is part of the stop.
         return await stopWithin();
       } catch (error) { transferring = false; yielded.delete(id); throw error; }

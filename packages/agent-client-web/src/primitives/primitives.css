@@ -25,7 +25,7 @@
 @keyframes orchard-mark-glance { 0%, 40%, 100% { transform: translate(0, 0); } 50%, 80% { transform: translate(3px, 1px); } }
 @keyframes orchard-mark-sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(7deg); } }
 
-/* Wordmark: lowercase, rounded, weight 750; the system sans elsewhere. */
+/* Wordmark: "Orchard", rounded, weight 750; the system sans elsewhere. */
 .orchard-wordmark.orchard-wordmark {
   display: inline-flex; align-items: center; gap: calc(var(--orchard-wordmark-size) * 0.5); color: var(--orchard-text-strong);
   font: var(--orchard-type-wordmark-weight) var(--orchard-wordmark-size) / 1 var(--orchard-font-rounded); letter-spacing: -0.02em;

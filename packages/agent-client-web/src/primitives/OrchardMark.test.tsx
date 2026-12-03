@@ -41,6 +41,6 @@ it('writes the static mark as a standalone SVG with brand literals', () => {
 
 it('writes the wordmark in lowercase beside the mark', async () => {
   const container = await render(<Wordmark />);
-  expect(container.querySelector('.orchard-wordmark-text')!.textContent).toBe('orchard');
+  expect(container.querySelector('.orchard-wordmark-text')!.textContent).toBe('Orchard');
   expect(container.querySelector('.orchard-wordmark .orchard-mark')).not.toBeNull();
 });

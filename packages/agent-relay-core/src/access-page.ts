@@ -122,7 +122,7 @@ export function accessView(state: AccessPageState, locale: AccessLocale, facts: 
 export const accessWaitDelayMs = 400;
 /** The Orchard mark, the drawing of `markSvg()` in agent-client-web (a test keeps them equal); the clip has an id of its own. */
 export const accessMark = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><clipPath id="arc-tile"><rect width="64" height="64" rx="15"/></clipPath></defs><g clip-path="url(#arc-tile)"><rect width="64" height="64" fill="#24242a"/><g transform="rotate(-14 32 44)"><path d="M33 20c0-4 1-7 4-9" stroke="#2f8f55" stroke-width="3.2" stroke-linecap="round" fill="none"/><path d="M37 11.5c2-7 10-9 15-6-2 6-10 8-15 6z" fill="#4cc27a"/><path d="M33 19c-17 0-29 12-29 28 0 10 4 19 8 24h42c4-5 8-14 8-24 0-16-12-28-29-28z" fill="#ff7f45"/><ellipse cx="25" cy="35" rx="3.9" ry="6" fill="#16161a"/><ellipse cx="36" cy="35" rx="3.9" ry="6" fill="#16161a"/></g></g></svg>';
-export const accessWordmark = 'orchard';
+export const accessWordmark = 'Orchard';
 
 /**
  * The pages' style: Orchard colours as light-dark() pairs (the page follows the system or the root's colour-scheme), one surface card

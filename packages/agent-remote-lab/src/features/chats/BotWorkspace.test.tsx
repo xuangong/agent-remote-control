@@ -189,7 +189,7 @@ it('shows the shared sidebar header with the wordmark and a top bar above the co
     // The rail carries the modes and Search: the sidebar's header holds the wordmark and the + menu only.
     expect(roster.querySelector('.lab-sidebar-header nav, .lab-sidebar-header [aria-label="Search"]')).toBeNull();
     expect(roster.querySelector('.lab-sidebar-header-actions button[aria-label="Add"]')).not.toBeNull();
-    expect(roster.querySelector('.lab-sidebar-header .orchard-wordmark')?.textContent).toBe('orchard');
+    expect(roster.querySelector('.lab-sidebar-header .orchard-wordmark')?.textContent).toBe('Orchard');
     expect(app.container.querySelector('.lab-rail [aria-current="page"]')?.getAttribute('aria-label')).toBe('Chats');
     expect(app.container.querySelector('.lab-bot-conversation header.lab-assistant-top-bar h2 button.lab-assistant-title')?.getAttribute('aria-label')).toBe('A1');
     // The panels stay: the shell shortcut that hid the sidebar has nothing to hide in Bot mode.

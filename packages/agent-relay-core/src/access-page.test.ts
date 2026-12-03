@@ -77,7 +77,7 @@ describe('the access pages', () => {
       expect(html).not.toContain('Agent Remote');
       expect(html).not.toMatch(/--obs-|--ui-|var\(--(?!arc-)/);
       expect(html).toContain('light-dark(');
-      expect(html).toContain('>orchard<');
+      expect(html).toContain('>Orchard<');
       expect(html).toContain('relay.example');
       expect(html.match(/<h1[ >]/g)).toHaveLength(1);
       if (name === 'callback') {

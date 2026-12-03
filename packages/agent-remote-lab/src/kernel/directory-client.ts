@@ -3,6 +3,7 @@ import { keyedError, withMessageKey, type MessageKey } from '@orchardworks/agent
 import { isHostProviderCandidates, isHostProviderRejection, isHostProviderSettings, type HostProviderCandidates, type HostProviderChange, type HostProviderExecutableChange, type HostProviderSettings } from '@orchardworks/agent-remote-protocol';
 import { providerReasonWords } from './provider-reasons.js';
 import { isHostStatus, type HostStatus } from '@orchardworks/agent-remote-protocol';
+import { SESSION_REQUEST_ID_HEADER, isRelayRequestLeg, isSessionIncident, isSessionIncidentList, isSessionIncidentStats, type RelayRequestLeg, type SessionIncident, type SessionIncidentList, type SessionIncidentReport, type SessionIncidentStats, type SessionIncidentSummary } from '@orchardworks/agent-remote-protocol';
 import { isSuccessionDescription, isSuccessionActionResult, type SuccessionDescription, type SuccessionActionResult, type NativePrefixSelection } from '@orchardworks/agent-remote-protocol';
 export type { SuccessionDescription, SuccessionActionResult } from '@orchardworks/agent-remote-protocol';
 import type {NativeSessionOwner} from '@orchardworks/agent-remote-protocol';
@@ -26,6 +27,8 @@ export interface WorkspaceFolderPage { path: string; parentPath: string | null; 
 export interface CreateSessionOptions { creationSource?: import('@orchardworks/agent-remote-protocol').CreationSource; conversationKind?: 'side' | 'ask'; editNativeSessionId?: string; editTurnId?: string; editMessageId?: string; sourceNativeSessionId?: string; workspaceId?: string; cwd?: string; model?: string; reasoningEffort?: string; planning?: boolean }
 export interface OpenedSession { hostId?: string; agentId: string; providerId: string; nativeSessionId: string; title: string; parentAgentId?: string; parentNativeSessionId?: string; createdAt?: string }
 export class DirectoryError extends Error {
+  /** The Host the failed request was sent to, when it was a Host's. */
+  hostId?: string;
   constructor(message: string, readonly code?: string, readonly status?: number, readonly requestId?: string, readonly nativeOwner?: NativeSessionOwner) { super(message); }
 }
 /** A failure response: the words the Relay sent when it sent any (data stays as sent), else the fallback in the reader's language. */
@@ -39,13 +42,19 @@ export interface SuccessionPrepareInput { operationId: string; providerId: strin
 export class SessionDirectoryClient {
   readonly cachedPages = new Map<string, SessionCatalogPage>();
   constructor(private readonly baseUrl: string, private readonly fetcher: typeof fetch = workspaceFetch, private readonly hostId = 'local') {}
-  private async request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  /** `opening` marks a request that leads to an attach, create or takeover: it carries one request id, which the failure keeps for the page to show and report. */
+  private async request<T>(path: string, body?: unknown, signal?: AbortSignal, opening = false): Promise<T> {
+    const requestId = opening ? `req-${crypto.randomUUID()}` : undefined;
     const response = await this.fetcher(new URL(`v1/remote/${this.hostId === 'local' ? '' : `hosts/${encodeURIComponent(this.hostId)}/`}${path}`, this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`), body === undefined ? { signal } : {
       signal,
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', headers: { 'content-type': 'application/json', ...(requestId ? { [SESSION_REQUEST_ID_HEADER]: requestId } : {}) }, body: JSON.stringify(body),
     });
     const data = await response.json();
-    if (!response.ok) throw failedResponse(data.error ?? data.message, 'Session service is unavailable.', 'hosts.error.sessionService', data.code, response.status, typeof data.requestId === 'string' ? data.requestId : undefined, data.nativeOwner);
+    if (!response.ok) {
+      const failure = failedResponse(data.error ?? data.message, 'Session service is unavailable.', 'hosts.error.sessionService', data.code, response.status, typeof data.requestId === 'string' ? data.requestId : requestId, data.nativeOwner);
+      if (this.hostId !== 'local') failure.hostId = this.hostId;
+      throw failure;
+    }
     return data as T;
   }
   async describeSuccession(providerId: string, nativeSessionId: string, preparation?: NativePrefixSelection): Promise<SuccessionDescription> {
@@ -101,13 +110,13 @@ export class SessionDirectoryClient {
     if (options.hidden) query.set('hidden', '1');
     return this.request(`workspace-folders?${query}`, undefined, signal);
   }
-  attach(providerId: string, nativeSessionId: string, signal?: AbortSignal, takeOver?: string): Promise<{ agentId: string; nativeSessionId?: string }> { return this.request('attach', { providerId, nativeSessionId, ...(takeOver ? {takeOver} : {}) }, signal); }
-  attachHistorical(providerId: string, nativeSessionId: string, roleId: string, signal?: AbortSignal): Promise<{ agentId: string; nativeSessionId: string }> { return this.request('history/attach', { providerId, nativeSessionId, roleId }, signal); }
+  attach(providerId: string, nativeSessionId: string, signal?: AbortSignal, takeOver?: string): Promise<{ agentId: string; nativeSessionId?: string }> { return this.request('attach', { providerId, nativeSessionId, ...(takeOver ? {takeOver} : {}) }, signal, true); }
+  attachHistorical(providerId: string, nativeSessionId: string, roleId: string, signal?: AbortSignal): Promise<{ agentId: string; nativeSessionId: string }> { return this.request('history/attach', { providerId, nativeSessionId, roleId }, signal, true); }
   createFolder(providerId: string, parentPath: string, name: string, signal?: AbortSignal): Promise<{ path: string }> {
     return this.request('workspace-folders/create', { providerId, parentPath, name }, signal);
   }
-  attachChild(providerId: string, parentNativeSessionId: string, nativeSessionId: string, signal?: AbortSignal): Promise<{ agentId: string; nativeSessionId: string }> { return this.request('child/attach', { providerId, parentNativeSessionId, nativeSessionId }, signal); }
-  create(providerId: string, operationId: string, options: CreateSessionOptions): Promise<{ agentId: string; nativeSessionId?: string }> { const { conversationKind, ...native } = options; return this.request('create', { providerId, operationId, ...native, ...(this.hostId !== 'local' && conversationKind ? { conversationKind } : {}) }); }
+  attachChild(providerId: string, parentNativeSessionId: string, nativeSessionId: string, signal?: AbortSignal): Promise<{ agentId: string; nativeSessionId: string }> { return this.request('child/attach', { providerId, parentNativeSessionId, nativeSessionId }, signal, true); }
+  create(providerId: string, operationId: string, options: CreateSessionOptions): Promise<{ agentId: string; nativeSessionId?: string }> { const { conversationKind, ...native } = options; return this.request('create', { providerId, operationId, ...native, ...(this.hostId !== 'local' && conversationKind ? { conversationKind } : {}) }, undefined, true); }
 }
 
 export class RemoteHostClient implements HostPairingService {
@@ -154,6 +163,36 @@ export class RemoteHostClient implements HostPairingService {
   async hostStatus(hostId: string): Promise<HostStatus> {
     const value = await this.request(`hosts/${encodeURIComponent(hostId)}/status`, 'GET', undefined, 15000);
     if (!isHostStatus(value)) throw keyedError('hosts.error.statusUnverified');
+    return value;
+  }
+  /** The Host's recent session problems, newest first. The Relay answers 501 for a Controller that records none. */
+  async incidents(hostId: string): Promise<SessionIncidentList> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/incidents`, 'GET', undefined, 15000);
+    if (!isSessionIncidentList(value)) throw keyedError('hosts.error.incidentsInvalid');
+    return value;
+  }
+  async incident(hostId: string, id: string): Promise<SessionIncident> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/incidents/${encodeURIComponent(id)}`, 'GET', undefined, 15000);
+    if (!isSessionIncident(value)) throw keyedError('hosts.error.incidentsInvalid');
+    return value;
+  }
+  async incidentStats(hostId: string): Promise<SessionIncidentStats> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/incidents/stats`, 'GET', undefined, 15000);
+    if (!isSessionIncidentStats(value)) throw keyedError('hosts.error.incidentsInvalid');
+    return value;
+  }
+  /** Sends a manual report of one request: its id and nothing typed by the person. */
+  async reportIncident(hostId: string, report: SessionIncidentReport): Promise<SessionIncidentSummary> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/incidents`, 'POST', report, 20000);
+    if (!isSessionIncidentList({ incidents: [value] })) throw keyedError('hosts.error.incidentsInvalid');
+    return value as SessionIncidentSummary;
+  }
+  /** The Relay's own leg of one request; undefined when the Relay no longer keeps it. */
+  async requestLeg(hostId: string, requestId: string): Promise<RelayRequestLeg | undefined> {
+    let value: unknown;
+    try { value = await this.request(`hosts/${encodeURIComponent(hostId)}/request-legs/${encodeURIComponent(requestId)}`, 'GET', undefined, 15000); }
+    catch (error) { if (error instanceof DirectoryError && error.status === 404) return undefined; throw error; }
+    if (!isRelayRequestLeg(value)) throw keyedError('hosts.error.incidentsInvalid');
     return value;
   }
   controllerUpdate(hostId: string, input?: { version: string; operationId: string }): Promise<ControllerUpdateStatus> {

@@ -342,6 +342,7 @@ export const hosts: AreaMessages<typeof english> = {
   'hosts.error.providerResult': '没能确认 Host provider 的结果。改设置前请先刷新。',
   'hosts.error.daemonResult': '没能确认守护进程的结果。再次重启前，请先查看状态。',
   'hosts.error.statusUnverified': '没能确认 Host 的状态。',
+  'hosts.error.incidentsInvalid': '没能确认 Host 的问题记录。',
   'hosts.error.rotationResult': '没能确认更换的结果。再试之前请先刷新。',
   'hosts.error.stopResults': '没能确认停止的结果，工作可能还在运行。',
   'hosts.error.smartReading': '没能确认智能阅读的选择。',

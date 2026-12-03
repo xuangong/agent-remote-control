@@ -1,5 +1,7 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
+import { SESSION_REQUEST_ID_HEADER, isSessionRequestId } from '@orchardworks/agent-remote-protocol';
 import { RemoteHostClient, SessionDirectoryClient } from './directory-client.js';
 import { stubMemoryFetch } from '../test/memory-fetch.js';
 
@@ -175,4 +177,62 @@ it('throws the refusal of smart reading with its code and status', async () => {
   stubMemoryFetch(() => ({ status: 409, json: { code: 'journals_unavailable', error: 'This Relay does not keep session journals.' } }));
   const client = new RemoteHostClient('https://relay.example/u/tenant/');
   await expect(client.setSmartReading('host', 'codex', true)).rejects.toMatchObject({ code: 'journals_unavailable', status: 409 });
+});
+
+it('sends one request id with each attach, child attach, historical attach, takeover and create, and a new one each time', async () => {
+  const seen: Array<{ path: string; id: string | null }> = [];
+  stubMemoryFetch(({ path, headers }) => { seen.push({ path, id: headers.get(SESSION_REQUEST_ID_HEADER) }); return { json: { agentId: 'a', nativeSessionId: 'n' } }; });
+  const client = new SessionDirectoryClient('https://relay.example/', fetch, 'studio');
+  await client.attach('codex', 'native');
+  await client.attach('codex', 'native', undefined, 'owner-token');
+  await client.attachChild('codex', 'parent', 'native');
+  await client.attachHistorical('codex', 'native', 'role');
+  await client.create('codex', 'operation', {});
+  expect(seen.map(call => call.path)).toEqual(['attach', 'attach', 'child/attach', 'history/attach', 'create'].map(path => `/v1/remote/hosts/studio/${path}`));
+  expect(seen.every(call => isSessionRequestId(call.id) && call.id!.startsWith('req-'))).toBe(true);
+  expect(new Set(seen.map(call => call.id)).size).toBe(5);
+});
+
+it('sends no request id with a read', async () => {
+  const seen: Array<string | null> = [];
+  stubMemoryFetch(({ headers }) => { seen.push(headers.get(SESSION_REQUEST_ID_HEADER)); return { json: { items: [], hasMore: false, revision: '1' } }; });
+  await new SessionDirectoryClient('https://relay.example/', fetch, 'studio').list('codex');
+  expect(seen).toEqual([null]);
+});
+
+it('keeps the request id of a failed open: the Relay\'s when it named one, else the one the page sent, with the Host it was sent to', async () => {
+  let sent = '';
+  const answers: unknown[] = [{ code: 'host_timeout', error: 'Slow.' }, { code: 'host_timeout', error: 'Slow.', requestId: 'req-relay' }];
+  stubMemoryFetch(({ headers }) => { sent = headers.get(SESSION_REQUEST_ID_HEADER)!; return { status: 504, json: answers.shift() }; });
+  const client = new SessionDirectoryClient('https://relay.example/', fetch, 'studio');
+  const first = await client.attach('codex', 'native').catch(error => error);
+  expect(first).toMatchObject({ code: 'host_timeout', requestId: sent, hostId: 'studio' });
+  expect(await client.attach('codex', 'native').catch(error => error)).toMatchObject({ requestId: 'req-relay' });
+});
+
+it('reads and reports session incidents through the Host routes, and treats a missing Relay leg as none', async () => {
+  const requests: Array<{ method: string; path: string; body: string }> = [];
+  const incident = JSON.parse(readFileSync(new URL('../../../agent-remote-protocol/src/fixtures/session-incident.v1.json', import.meta.url), 'utf8')).incident;
+  stubMemoryFetch(({ method, path, body }) => {
+    requests.push({ method, path, body });
+    if (path.endsWith('/request-legs/req-gone')) return { status: 404, json: { error: 'No such request.' } };
+    if (path.endsWith('/incidents') && method === 'GET') return { json: { incidents: [] } };
+    if (path.endsWith('/incidents/stats')) return { json: { windowMs: 86400000, opens: 0, succeeded: 0, hangs: 0, topCodes: [] } };
+    if (path.endsWith('/incidents') && method === 'POST') return { json: { id: 'inc-m1abc2de-7f3a', trigger: 'manual', capturedAt: 1, code: 'manual_report', repeats: 0 } };
+    return { json: incident };
+  });
+  const client = new RemoteHostClient('https://relay.example/u/tenant/');
+  const base = '/u/tenant/v1/remote/hosts/host%2Fone';
+  expect(await client.incidents('host/one')).toEqual({ incidents: [] });
+  expect(await client.incidentStats('host/one')).toMatchObject({ opens: 0 });
+  expect(await client.incident('host/one', 'inc-m1abc2de-7f3a')).toEqual(incident);
+  expect(await client.reportIncident('host/one', { requestId: 'req-one' })).toMatchObject({ id: 'inc-m1abc2de-7f3a' });
+  expect(await client.requestLeg('host/one', 'req-gone')).toBeUndefined();
+  expect(requests).toEqual([
+    { method: 'GET', path: `${base}/incidents`, body: '' },
+    { method: 'GET', path: `${base}/incidents/stats`, body: '' },
+    { method: 'GET', path: `${base}/incidents/inc-m1abc2de-7f3a`, body: '' },
+    { method: 'POST', path: `${base}/incidents`, body: '{"requestId":"req-one"}' },
+    { method: 'GET', path: `${base}/request-legs/req-gone`, body: '' },
+  ]);
 });

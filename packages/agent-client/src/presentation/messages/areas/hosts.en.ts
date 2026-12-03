@@ -342,6 +342,7 @@ export const hosts = {
   'hosts.error.providerResult': 'The Host provider result could not be verified. Refresh before changing settings.',
   'hosts.error.daemonResult': 'The daemon result could not be verified. Check status before restarting again.',
   'hosts.error.statusUnverified': 'The Host status could not be verified.',
+  'hosts.error.incidentsInvalid': 'The problem records of the Host could not be verified.',
   'hosts.error.rotationResult': 'The rotation result could not be confirmed. Refresh before trying again.',
   'hosts.error.stopResults': 'The stop results could not be confirmed. Work may still be running.',
   'hosts.error.smartReading': 'The smart reading choice could not be verified.',

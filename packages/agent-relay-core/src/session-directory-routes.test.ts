@@ -38,3 +38,24 @@ describe('session references', () => {
     expect(run.calls).toEqual([]);
   });
 });
+
+describe('the request id of a page', () => {
+  const open = async (action: string, headers: Record<string, string>) => {
+    const run = routeFixture({ providers: referencing });
+    const offered: unknown[] = [];
+    const route = createSessionDirectoryRoutes({ access: run.access, brokerState: run.state, rpc: run.rpc, waitForCreation: async operation => operation,
+      userMutation: (async (_host: unknown, _action: string, _body: unknown, _subject: unknown, requestId: unknown) => { offered.push(requestId); return run.bind('a1', 'n1'); }) as never,
+      sharedCatalog: async () => ({ status: 200, body: '{}' }) });
+    const request = new Request(`https://relay.example/v1/remote/hosts/h1/${action}`, { method: 'POST', headers, body: JSON.stringify({ providerId: 'codex', nativeSessionId: 'n1' }) });
+    await route(request, { principalSubject: () => 'owner' } as never, new URL(request.url), 'owner');
+    return offered;
+  };
+
+  it.each(['attach', 'child/attach', 'create'])('is offered to the %s the page asked for', async action => {
+    expect(await open(action, { 'x-arc-request-id': 'remote-web-abc-1' })).toEqual(['remote-web-abc-1']);
+  });
+
+  it('is absent when the page sent none', async () => {
+    expect(await open('attach', {})).toEqual([undefined]);
+  });
+});

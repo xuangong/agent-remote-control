@@ -1,3 +1,4 @@
+import { SESSION_REQUEST_ID_HEADER } from '@orchardworks/agent-remote-protocol';
 import { SharingError } from './host-sharing.js';
 import { required, readBody, principal, type RouteGroup } from './request-input.js';
 import { json, rawJson } from './http-replies.js';
@@ -123,7 +124,8 @@ export function createSessionDirectoryRoutes(ports: SessionDirectoryRoutesPorts)
         return rawJson(result);
       }
       if (['attach', 'child/attach', 'create'].includes(action) && request.method === 'POST') {
-        const operation = userMutation(host, action, await readBody(request), subject);
+        const pageRequestId = request.headers.get(SESSION_REQUEST_ID_HEADER) ?? undefined;
+        const operation = userMutation(host, action, await readBody(request), subject, pageRequestId);
         const binding = await (action === 'create' ? waitForCreation(operation) : operation);
         if (!sessionAllowed(binding, subject)) throw new SharingError(403, 'session_forbidden', 'Session access is unavailable.');
         return json(200, { agentId: binding.agentId, nativeSessionId: binding.nativeSessionId }); }

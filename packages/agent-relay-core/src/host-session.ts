@@ -1,12 +1,13 @@
 import { TeamBroker } from './teams.js';
 import { committed } from './drafts.js';
 import { sessionIdentityMessage } from './session-identity.js';
-import { JOURNAL_VERSION, decodeRemoteHostUplinkMessage, type RemoteHostUplinkMessage } from '@orchardworks/agent-remote-protocol';
+import { JOURNAL_VERSION, decodeRemoteHostUplinkMessage, isSessionRequestId, type RemoteHostUplinkMessage } from '@orchardworks/agent-remote-protocol';
 import { isDeepStrictEqual } from 'node:util';
 import { retainedRecoveryInstallations } from './host-recovery.js';
 import { relayDiagnosticsForVersion, RELAY_DIAGNOSTIC_PATH, type RelayDiagnostic } from '@orchardworks/agent-remote-protocol/model';
 import { BROKER_MAX_FRAME_BYTES, RELAY_SOCKET_OPEN, type BrokerRequestContext, type RelaySocket } from './transport.js';
 import { createJournalConnection, isJournalHostMessage } from './journal-uplink.js';
+import { createRequestLegs } from './request-legs.js';
 import { diagnosticOperation, diagnosticCloseReason } from './host-diagnostics.js';
 import { BrokerError, type DeviceCredential, type Host, type HostBrokerOptions, type RpcResponse } from './broker-types.js';
 import { type BrokerState } from './broker-state.js';
@@ -33,6 +34,8 @@ import { type BrokerScheduler } from './transport.js';
  *   else the connection closes (1012, `heartbeat_timeout`). Acknowledgements of an old nonce do not count.
  * - `rpc` sends one request to the Controller and resolves with its answer, rejects `host_offline` when the connection ends first, and
  *   rejects 504 at its deadline after telling the Controller to cancel. A Host holds at most 128 pending requests (429).
+ *   A request id the caller offers (`adoptedRequestId`) becomes the id of the request unless it is malformed or already pending on the Host.
+ *   `legs` keeps the Relay's leg of each non-diagnostic request (`request-legs.ts`).
  * - `disconnected` ends one connection exactly once: it rejects the pending requests, closes the Host's streams, closes the journal
  *   connection and the previews, and clears what only a connection holds (session states, tunnel token, grants).
  * - It owns the connection's live fields on the Host record and the timers of each connection; it saves records only through
@@ -49,6 +52,8 @@ export interface HostSessionGrants {
   /** The Host asked for tasks, naming the providers whose sessions can be coordinators (they take the task tools). */
   tasksRequested?: false | string[];
   statusRequested?: boolean; outboxRequested?: boolean;
+  /** The Controller answers session incident reads and reports. */
+  incidentsRequested?: boolean;
   journalRequested?: 0 | typeof JOURNAL_VERSION;
   /** The Controller takes the sessions pages show (`journalShown=1`), with the journal grant. */
   shownRequested?: boolean;
@@ -83,6 +88,7 @@ export function createHostSession(ports: HostSessionPorts) {
   const { receiveSessionStates } = views;
   const setTimeout = scheduler.setTimeout.bind(scheduler);
   const clearTimeout = scheduler.clearTimeout.bind(scheduler);
+  const legs = createRequestLegs({ now });
   const uplinkCleanups = new Map<RelaySocket, () => void>();
   function notifySessionStates() {
     try { options.onSessionStates?.(); } catch { /* Sharing states never affects the Host connection. */ }
@@ -96,14 +102,18 @@ export function createHostSession(ports: HostSessionPorts) {
   function diagnostic(host: Host, details: Omit<RelayDiagnostic, 'id' | 'timestamp' | 'source' | 'hostId' | 'relayInstanceId'>) {
     options.diagnostics?.record(host.id, { ...details, connectionId: host.connectionId });
   }
-  function rpc(host: Host, method: 'GET' | 'POST', path: string, sessionId?: string, body?: string, diagnosticRequest = false): Promise<RpcResponse> {
+  function rpc(host: Host, method: 'GET' | 'POST', path: string, sessionId?: string, body?: string, diagnosticRequest = false, adoptedRequestId?: string): Promise<RpcResponse> {
     brokerState.assertHostCurrent(host);
     const generation = host.generation;
     if (host.pending.size >= 128) return Promise.reject(new BrokerError(429, 'host_busy', 'Too many pending Remote Host requests.', true));
-    const requestId = ids.uuid(), startedAt = now();
+    // A page's request id is adopted so one id names the request on every tier; a repeated or malformed one is replaced.
+    const requestId = isSessionRequestId(adoptedRequestId) && !host.pending.has(adoptedRequestId) ? adoptedRequestId : ids.uuid();
+    const startedAt = now();
+    if (!diagnosticRequest) legs.sent(host.id, requestId, path);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         host.pending.delete(requestId);
+        if (!diagnosticRequest) legs.ended(host.id, requestId, 'timeout');
         if (!diagnosticRequest) diagnostic(host, {event:'rpc_timeout', requestId, operation: diagnosticOperation(path), durationMs: Math.max(0, now()-startedAt)});
         try { send(host, { uplinkVersion: 2, type: 'rpc_cancel', requestId }); } catch { /* An offline host has no request to cancel. */ }
         const attach = path === '/remote/attach' || path === '/remote/child/attach';
@@ -117,7 +127,7 @@ export function createHostSession(ports: HostSessionPorts) {
         try { brokerState.assertHostCurrent(host, generation); resolve(value); } catch (error) { reject(error as Error); }
       }, reject, timer, method, path, diagnostic: diagnosticRequest, startedAt });
       try { send(host, { uplinkVersion: 2, type: 'rpc_request', requestId, method, path, ...(sessionId ? { sessionId } : {}), ...(body === undefined ? {} : { body }) }); }
-      catch (error) { clearTimeout(timer); host.pending.delete(requestId); if (!diagnosticRequest) diagnostic(host, {event:'rpc_failed',requestId,operation:diagnosticOperation(path),reason:error instanceof BrokerError && error.code==='host_backpressure'?'host_backpressure':'write_failed'}); reject(error); }
+      catch (error) { clearTimeout(timer); host.pending.delete(requestId); if (!diagnosticRequest) legs.ended(host.id, requestId, 'failed'); if (!diagnosticRequest) diagnostic(host, {event:'rpc_failed',requestId,operation:diagnosticOperation(path),reason:error instanceof BrokerError && error.code==='host_backpressure'?'host_backpressure':'write_failed'}); reject(error); }
     });
   }
   function disconnected(host: Host, socket: RelaySocket, reason: RelayDiagnostic['reason'] = 'socket_closed', closeCode?: number, heartbeatAgeMs?: number, wasClean?: boolean) {
@@ -131,6 +141,7 @@ export function createHostSession(ports: HostSessionPorts) {
     notifySessionStates();
     for (const [requestId, pending] of host.pending) {
       clearTimeout(pending.timer);
+      if (!pending.diagnostic) legs.ended(host.id, requestId, 'host_disconnected');
       const attach = pending.path === '/remote/attach' || pending.path === '/remote/child/attach';
       pending.reject(new BrokerError(503, 'host_offline', attach
         ? 'The Host disconnected while opening the session. Wait for it to reconnect, then reopen the same session.'
@@ -145,7 +156,7 @@ export function createHostSession(ports: HostSessionPorts) {
     host.streams.clear();
   }
   function register(socket: RelaySocket, credential: DeviceCredential, context: BrokerRequestContext, credentialHash: string, grants: HostSessionGrants) {
-    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, outboxRequested = false, journalRequested = 0, shownRequested = false, controlRequested = false } = grants;
+    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, incidentsRequested = false, outboxRequested = false, journalRequested = 0, shownRequested = false, controlRequested = false } = grants;
     let host: Host | undefined;
     let pendingCredential: {hash: string; value: DeviceCredential} | undefined;
     let issuing: Promise<void> | undefined;
@@ -208,6 +219,7 @@ export function createHostSession(ports: HostSessionPorts) {
       host.journalShown = shownRequested && host.journal ? true : undefined;
       if (brokerState.journalDeletions.length > 0) deletion.drain();
       host.hostStatus = statusRequested ? true : undefined;
+      host.incidents = incidentsRequested ? true : undefined;
       if (statesRequested) host.sessionStates ??= { states: new Map() };
       notifySessionStates();
       try { hostReady?.(host); } catch { /* What follows a registration never fails it. */ }
@@ -370,7 +382,7 @@ export function createHostSession(ports: HostSessionPorts) {
         })().catch(() => closeConnection(1011, 'Team response delivery failed'));
       } else if (message.type === 'rpc_response') {
         const pending = host.pending.get(message.requestId);
-        if (pending) { clearTimeout(pending.timer); host.pending.delete(message.requestId); if (!pending.diagnostic && message.status>=400) diagnostic(host, {event:'rpc_failed',requestId:message.requestId,operation:diagnosticOperation(pending.path),status:message.status,durationMs:Math.max(0,now()-pending.startedAt)}); pending.resolve(message); }
+        if (pending) { clearTimeout(pending.timer); host.pending.delete(message.requestId); if (!pending.diagnostic) legs.answered(host.id, message.requestId, message.status, message.body); if (!pending.diagnostic && message.status>=400) diagnostic(host, {event:'rpc_failed',requestId:message.requestId,operation:diagnosticOperation(pending.path),status:message.status,durationMs:Math.max(0,now()-pending.startedAt)}); pending.resolve(message); }
       } else if (message.type === 'stream_opened') {
         const stream = host.streams.get(message.streamId);
         if (stream && stream.socket.readyState === RELAY_SOCKET_OPEN && stream.authorized?.() !== false) { clearTimeout(stream.timer); if(!stream.ready)diagnostic(host,{event:'stream_ready',streamId:message.streamId}); stream.ready = true; for (const buffered of stream.buffered) send(host, { uplinkVersion: 2, type: 'stream_message', streamId: message.streamId, message: buffered }); stream.buffered = []; stream.onReady?.(); }
@@ -447,7 +459,7 @@ export function createHostSession(ports: HostSessionPorts) {
   }
 
   return {
-    register, rpc, send, diagnostic, disconnected, notifySessionStates,
+    register, rpc, legs, send, diagnostic, disconnected, notifySessionStates,
     /** Ends every connection's timers and, with `reason` and `code`, the connections themselves. */
     closeAll(reason: RelayDiagnostic['reason'], code: number) {
       for (const cleanup of [...uplinkCleanups.values()]) cleanup();

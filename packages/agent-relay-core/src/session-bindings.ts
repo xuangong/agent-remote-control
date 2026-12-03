@@ -41,7 +41,7 @@ export interface SessionBindingPorts {
   brokerState: BrokerState;
   access: Access;
   succession: Succession;
-  rpc(host: Host, method: 'GET' | 'POST', path: string, sessionId?: string, body?: string, diagnosticRequest?: boolean): Promise<RpcResponse>;
+  rpc(host: Host, method: 'GET' | 'POST', path: string, sessionId?: string, body?: string, diagnosticRequest?: boolean, adoptedRequestId?: string): Promise<RpcResponse>;
   ids: RelayIds;
   now(): number;
   scheduler: BrokerScheduler;
@@ -171,7 +171,7 @@ export function createSessionBindings(ports: SessionBindingPorts) {
     if (brokerState.bindings.size + bindingClaims > 4096 || brokerState.completedCreations.size + creationClaims > 4096) throw new BrokerError(429, 'capacity_exceeded', 'Session completion capacity is reserved by pending operations.', true);
     assertAssociationCapacity(brokerState.associations);
   }
-  async function mutate(host: Host, action: string, body: Record<string, unknown>, creatorSubject?: string, shared?: SharedCreation): Promise<Binding> {
+  async function mutate(host: Host, action: string, body: Record<string, unknown>, creatorSubject?: string, shared?: SharedCreation, requestId?: string): Promise<Binding> {
     brokerState.assertHostCurrent(host); const admittedGeneration = host.generation;
     const callerSubject = creatorSubject ?? ownerSubject;
     const providerId = host.legacyDsh ? 'dsh' : required(body.providerId, 'providerId');
@@ -279,8 +279,8 @@ export function createSessionBindings(ports: SessionBindingPorts) {
           if (!isNativeSessionRef(recovered.source) || !isNativeSessionRef(recovered.reader) || nativeSessionRefKey(recovered.source) !== nativeSessionRefKey(source!) || recovered.reader.controllerId !== host.installationId || recovered.reader.providerId !== providerId || recovered.operationId !== body.operationId) throw new BrokerError(409,'association_outcome_unknown','Source creation result evidence does not match.');
           recoveredReaderId = recovered.reader.nativeSessionId;
           assertMutationAccess();
-          result = await rpc(host,'POST','/remote/attach',proposedAgentId,JSON.stringify({providerId,nativeSessionId:recoveredReaderId}));
-        } else result = await rpc(host, 'POST', `/remote/${action}`, proposedAgentId, JSON.stringify(request));
+          result = await rpc(host,'POST','/remote/attach',proposedAgentId,JSON.stringify({providerId,nativeSessionId:recoveredReaderId}),false,requestId);
+        } else result = await rpc(host, 'POST', `/remote/${action}`, proposedAgentId, JSON.stringify(request), false, requestId);
         brokerState.assertHostCurrent(host, generation);
         if (result.status >= 300) {
           if (attaching) {
@@ -439,7 +439,7 @@ export function createSessionBindings(ports: SessionBindingPorts) {
       })]);
     } finally { clearTimeout(timer); }
   }
-  async function userMutation(host: Host, action: string, body: Record<string, unknown>, subject?: string): Promise<Binding> {
+  async function userMutation(host: Host, action: string, body: Record<string, unknown>, subject?: string, requestId?: string): Promise<Binding> {
     brokerState.assertHostCurrent(host);
     if (action === 'create' && body.conversationKind !== undefined && (!['side', 'ask'].includes(String(body.conversationKind)) || typeof body.sourceNativeSessionId !== 'string' || body.editNativeSessionId !== undefined)) {
       throw new BrokerError(400, 'invalid_request', 'A Side or Ask requires a source session.');
@@ -466,7 +466,7 @@ export function createSessionBindings(ports: SessionBindingPorts) {
         body = { ...body, creationSource: { providerId: provenance.providerId, nativeSessionId: provenance.nativeSessionId } };
       }
     }
-    if (owner(subject)) return mutate(host, action, body);
+    if (owner(subject)) return mutate(host, action, body, undefined, undefined, requestId);
     requireAccess(host.id, subject);
     const providerId = host.legacyDsh ? 'dsh' : required(body.providerId, 'providerId');
     if (action !== 'create') {
@@ -486,7 +486,7 @@ export function createSessionBindings(ports: SessionBindingPorts) {
           if (result.status === 200 && Array.isArray(children) && children.some(child => child?.nativeSessionId === nativeSessionId)) {
             requireAccess(host.id, subject);
             if (existing && existing.creatorSubject !== subject) throw new SharingError(403, 'session_forbidden', 'Session access is unavailable.');
-            return mutate(host, action, body, subject);
+            return mutate(host, action, body, subject, undefined, requestId);
           }
         }
       }
@@ -512,7 +512,7 @@ export function createSessionBindings(ports: SessionBindingPorts) {
       const admissionId = createHash('sha256').update(creationKey).digest('hex');
       if (!body.sourceNativeSessionId || !brokerState.associations.admissions.some(row => row.id === admissionId)) throw new SharingError(409, 'creation_outcome_unknown', 'A previous creation is unresolved. Its quota reservation is retained; ask the Host owner to reconcile it.');
     }
-    const operation = mutate(host, action, { ...body, operationId: reservation.nativeRequestId }, subject, { subject: subject!, operationId, fingerprint, reservation });
+    const operation = mutate(host, action, { ...body, operationId: reservation.nativeRequestId }, subject, { subject: subject!, operationId, fingerprint, reservation }, requestId);
     const sharedOperation = { fingerprint, result: operation }; sharedCreates.set(reservation.key, sharedOperation);
     try { return await operation; } finally { if (sharedCreates.get(reservation.key) === sharedOperation) sharedCreates.delete(reservation.key); }
   }

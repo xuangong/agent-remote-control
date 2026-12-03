@@ -215,6 +215,61 @@ describe('host session requests', () => {
     expect(socket.of('rpc_cancel')).toHaveLength(1);
   });
 
+  it('adopts the request id of the page as the id the Host sees, and mints one for a malformed or pending id', async () => {
+    const run = hostSessionFixture();
+    const socket = await run.connect();
+    const calls = [
+      run.session.rpc(run.host()!, 'POST', '/remote/attach', 'a', '{}', false, 'remote-web-abc-1'),
+      run.session.rpc(run.host()!, 'POST', '/remote/attach', 'a', '{}', false, 'remote-web-abc-1'),
+      run.session.rpc(run.host()!, 'POST', '/remote/attach', 'a', '{}', false, 'not a valid id!'),
+      run.session.rpc(run.host()!, 'POST', '/remote/attach', 'a', '{}'),
+    ];
+    const ids = socket.of('rpc_request').map(request => request.requestId);
+    expect(ids[0]).toBe('remote-web-abc-1');
+    expect(new Set(ids).size).toBe(4);
+    for (const id of ids.slice(1)) expect(id).not.toBe('remote-web-abc-1');
+    expect(ids[2]).not.toBe('not a valid id!');
+    for (const id of ids) await socket.receive({ uplinkVersion: 2, type: 'rpc_response', requestId: id, status: 200, body: '{}' });
+    await Promise.all(calls);
+    // Once answered, the id is free again.
+    const again = run.session.rpc(run.host()!, 'POST', '/remote/attach', 'a', '{}', false, 'remote-web-abc-1');
+    expect(socket.of('rpc_request').at(-1)!.requestId).toBe('remote-web-abc-1');
+    run.session.closeAll('relay_closed', 1001);
+    await again.catch(() => undefined);
+  });
+
+  it('keeps the leg of a request: answered with the Host\'s code, timed out, and cut off by a disconnect', async () => {
+    const run = hostSessionFixture({ heartbeat: { intervalMs: 600_000, timeoutMs: 10_000 } });
+    const socket = await run.connect();
+    const hostId = run.host()!.id;
+    const answered = run.session.rpc(run.host()!, 'POST', '/remote/attach', 'a', '{}', false, 'req-answered');
+    run.clock.advance(25);
+    await socket.receive({ uplinkVersion: 2, type: 'rpc_response', requestId: 'req-answered', status: 409, body: '{"code":"session_in_use","error":"x"}' });
+    await answered;
+    expect(run.session.legs.get(hostId, 'req-answered')).toMatchObject({ kind: 'attach', outcome: 'answered', events: [{ atMs: 0, event: 'rpc_sent' }, { atMs: 25, event: 'rpc_answered', status: 409, code: 'session_in_use' }] });
+
+    const timedOut = run.session.rpc(run.host()!, 'GET', '/remote/catalog', undefined, undefined, false, 'req-timeout');
+    const timeout = expect(timedOut).rejects.toMatchObject({ status: 504 });
+    run.clock.advance(30_000);
+    await timeout;
+    expect(run.session.legs.get(hostId, 'req-timeout')).toMatchObject({ kind: 'catalog', outcome: 'timeout', events: [{ event: 'rpc_sent' }, { atMs: 30_000, event: 'rpc_timeout' }] });
+
+    const cut = run.session.rpc(run.host()!, 'POST', '/remote/create', undefined, '{}', false, 'req-cut');
+    const cutOff = expect(cut).rejects.toMatchObject({ status: 503 });
+    socket.finishClose({ code: 1006 });
+    await cutOff;
+    expect(run.session.legs.get(hostId, 'req-cut')).toMatchObject({ kind: 'create', outcome: 'host_disconnected' });
+  });
+
+  it('keeps no leg of a diagnostic request', async () => {
+    const run = hostSessionFixture();
+    await run.connect();
+    const call = run.session.rpc(run.host()!, 'GET', '/remote/controller-update', undefined, undefined, true, 'req-diagnostic');
+    run.session.closeAll('relay_closed', 1001);
+    await call.catch(() => undefined);
+    expect(run.session.legs.get(run.host()!.id, 'req-diagnostic')).toBeUndefined();
+  });
+
   it('refuses a request while the Host is offline or its output is backed up', async () => {
     const run = hostSessionFixture();
     const socket = await run.connect();

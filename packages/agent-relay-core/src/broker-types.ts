@@ -39,6 +39,8 @@ export type Host = {
   providerExecutables?: true;
   /** The Controller answers Host status reads; it said so when it connected. */
   hostStatus?: true;
+  /** The Controller answers session incident reads and reports; it said so when it connected. */
+  incidents?: true;
   /** The Controller delivers messages from the outbox; it said so when it last connected, and the Host keeps it while offline. */
   outbox?: 1;
   /** Providers whose sessions are read from their journals; saved with the Host. Absent: every read goes to the Controller. */

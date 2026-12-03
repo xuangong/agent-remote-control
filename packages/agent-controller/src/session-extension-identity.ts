@@ -18,7 +18,7 @@ function extensionParts(extensions: AgentSessionExtensions = {}): ExtensionParts
   return {
     instructions: extensions.instructions === undefined ? null : digest(extensions.instructions),
     systemPrompt: extensions.systemPrompt === undefined ? null : digest(extensions.systemPrompt),
-    tools: Object.fromEntries((extensions.tools ?? []).map(({ name, description, inputSchema }) => [name, digest({ description, inputSchema })]).sort(([left], [right]) => left.localeCompare(right))),
+    tools: Object.fromEntries((extensions.tools ?? []).map(({ name, description, inputSchema }) => [name, digest({ description, inputSchema })])),
   };
 }
 

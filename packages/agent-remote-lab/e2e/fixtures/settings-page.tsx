@@ -13,7 +13,7 @@ import { usePhoneLayout } from '../../src/kernel/usePhoneLayout.js';
 import { saveHostProviders, saveHostStatus } from '../../src/features/computers/host-report.js';
 import { SettingsPage, type SettingsContext } from '../../src/features/settings/SettingsPage.js';
 import { settingsChainClient } from './settings-chain-view.js';
-import incidentFixture from '../../../agent-remote-protocol/src/fixtures/session-incident.v1.json';
+import * as incidentFixture from './session-incident-data.js';
 import '../../src/ui/tokens.css';
 import '../../src/app.css';
 import '../../src/session-view-styles';
@@ -43,7 +43,7 @@ const release = { protocolVersion: '1.8.0', version: '0.2.0', revision: 'b'.repe
 const service: HostPairingService = { hosts: async () => ({ hosts }), pair: async () => { throw new Error('unused'); },
   hostStatus: async () => status, providerSettings: async () => providerSettings,
   incidents: async () => ({ incidents: [incidentFixture.summary, { ...incidentFixture.summary, id: 'inc-m1abc2dz-1111', capturedAt: incidentFixture.summary.capturedAt - 3_600_000, code: 'resume_rejected', stoppedAt: 'register', providerId: 'codex' }] }),
-  incident: async () => incidentFixture.incident as never, incidentStats: async () => incidentFixture.stats, requestLeg: async () => incidentFixture.leg as never,
+  incident: async () => incidentFixture.incident, incidentStats: async () => incidentFixture.stats, requestLeg: async () => incidentFixture.leg,
   controllerRelease: async () => ({ release }),
   controllerUpdate: async () => ({ phase: 'idle', updatedAt: 0 }),
   revoke: async () => {}, rotate: async () => ({ ok: true as const, status: 'rotated' as const }), stop: async () => ({ results: [] }) };

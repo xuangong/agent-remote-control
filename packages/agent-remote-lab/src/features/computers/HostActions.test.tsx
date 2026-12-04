@@ -70,6 +70,17 @@ describe('machine now', () => {
     await click(button(view, '立即结束进程'));
     expect(view.querySelector('[role="alert"]')?.textContent).toBe('这不是这个 Controller 启动的进程，所以不会动它。');
   });
+  it('words the history in the page\'s language from the stored note, in English and in Chinese', async () => {
+    const en = await render(<HostActions host={host} service={service()} visible save={() => undefined} />);
+    await act(async () => {});
+    expect(en.textContent).toContain('Restarted; back online as 0.3.30.');
+    expect(en.textContent).toContain('Process 77 is not one this Controller started.');
+    const cn = await zh(<HostActions host={host} service={service()} visible save={() => undefined} />);
+    await act(async () => {});
+    expect(cn.textContent).toContain('已重启，并以 0.3.30 重新上线。');
+    expect(cn.textContent).toContain('进程 77 不是这个 Controller 启动的。');
+    expect(cn.textContent).not.toMatch(/Restarted|is not one/);
+  });
   it('says to update an older Controller, shows nothing for a recipient or an offline computer, and reads nothing from any of them', async () => {
     const machineStatus = vi.fn(async () => maintenanceFixture.status);
     const older = await render(<MachineStatusPanel host={{ ...host, maintenance: undefined }} service={service({ machineStatus })} visible />);

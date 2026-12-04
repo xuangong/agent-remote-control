@@ -3,7 +3,7 @@ import { createEndProcess, type EndProcessPorts } from './end-process.js';
 
 const owned = { pid: 5151, providerId: 'claude', nativeSessionId: 'abc', address: 'local/claude/abc', alive: true };
 function setup(overrides: Partial<EndProcessPorts> = {}) {
-  const calls: string[] = [], recorded: Array<{ outcome: string; summary: string }> = [];
+  const calls: string[] = [], recorded: Array<{ outcome: string; note: { code: string } }> = [];
   const ports: EndProcessPorts = {
     tracked: async () => [owned],
     end: async found => { calls.push(`end:${found.pid}`); return 'killed'; },

@@ -1,4 +1,4 @@
-import type { HostActionEntry, HostMaintenanceRefusal, RestartAccepted, RestartRequest } from '@orchardworks/agent-remote-protocol';
+import type { HostActionEntry, HostActionNote, HostMaintenanceRefusal, RestartAccepted, RestartRequest } from '@orchardworks/agent-remote-protocol';
 import type { MaintenanceAnswer } from './end-process.js';
 import type { Supervisor } from './types.js';
 
@@ -23,8 +23,8 @@ export interface RestartPorts {
   cancelDrain(): void;
   /** The host's clean shutdown, then the end of the process. */
   exit(): void;
-  record(entry: { outcome: HostActionEntry['outcome']; summary: string }): Promise<string>;
-  update(id: string, patch: { outcome: HostActionEntry['outcome']; summary?: string }): Promise<void>;
+  record(entry: { outcome: HostActionEntry['outcome']; note: HostActionNote }): Promise<string>;
+  update(id: string, patch: { outcome: HostActionEntry['outcome']; note?: HostActionNote }): Promise<void>;
   later(ms: number, run: () => void): void;
   startedAt: number;
   delayMs: number;
@@ -38,12 +38,12 @@ export function createRestart(ports: RestartPorts) {
       const { supervisor } = ports;
       if (!supervisor) {
         const error = 'This Controller runs in the foreground, so nothing would start it again. Start it with agent-remote-controller start, then restart it.';
-        await ports.record({ outcome: 'refused', summary: 'Restart refused: the Controller runs in the foreground.' });
+        await ports.record({ outcome: 'refused', note: { code: 'restart_unsupervised' } });
         return refuse('unsupervised', error);
       }
       if (pending) return pending.operationId === request.operationId ? pending.answer : refuse('restart_pending', 'A restart is already under way.');
       if (!ports.beginDrain()) return refuse('restart_pending', 'The Controller is already stopping.');
-      const id = await ports.record({ outcome: 'accepted', summary: `Restarting through ${supervisor.kind}.` });
+      const id = await ports.record({ outcome: 'accepted', note: { code: 'restart_started', supervisor: supervisor.kind } });
       const answer: MaintenanceAnswer = { status: 202, body: { operationId: request.operationId, supervisor: supervisor.kind, startedAt: ports.startedAt } satisfies RestartAccepted };
       pending = { operationId: request.operationId, answer };
       ports.later(ports.delayMs, () => {
@@ -53,7 +53,7 @@ export function createRestart(ports: RestartPorts) {
             ports.exit();
           } catch {
             pending = undefined; ports.cancelDrain();
-            await ports.update(id, { outcome: 'failed', summary: 'The restart could not be arranged; the Controller keeps running.' }).catch(() => undefined);
+            await ports.update(id, { outcome: 'failed', note: { code: 'restart_failed' } }).catch(() => undefined);
           }
         })();
       });

@@ -6,7 +6,7 @@ import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js
 import { Button } from '../../ui/Button.js';
 import { SettingsBody, SettingsItem, SettingsList, SettingsNote, SettingsSection } from '../../ui/SettingsRow.js';
 import { formatReportTime } from './host-figures.js';
-import { maintenanceWords } from '../../kernel/maintenance-words.js';
+import { actionNoteWords, maintenanceWords } from '../../kernel/maintenance-words.js';
 import '../../kernel/maintenance.css';
 
 type ActionService = Pick<HostPairingService, 'restartController' | 'machineStatus' | 'diagnosticsBundle' | 'actionHistory'>;
@@ -122,7 +122,7 @@ function ActionHistory({ host, service, visible, version }: { host: RemoteHost; 
   return <SettingsSection title={t('hosts.maintenance.history')}>
     {entries.length === 0 ? <SettingsNote>{t('hosts.maintenance.historyNone')}</SettingsNote> : <SettingsList label={t('hosts.maintenance.history')}>
       {entries.map(entry => <SettingsItem key={entry.id} title={t(`hosts.maintenance.action.${entry.action}` as MessageKey)}
-        meta={<span className="lab-maintenance-history-meta" data-outcome={entry.outcome}>{formatReportTime(entry.at, locale)} · {t(`hosts.maintenance.outcome.${entry.outcome}` as MessageKey)}</span>}><p className="lab-maintenance-note">{entry.summary}</p></SettingsItem>)}
+        meta={<span className="lab-maintenance-history-meta" data-outcome={entry.outcome}>{formatReportTime(entry.at, locale)} · {t(`hosts.maintenance.outcome.${entry.outcome}` as MessageKey)}</span>}><p className="lab-maintenance-note">{actionNoteWords(entry.note, t)}</p></SettingsItem>)}
     </SettingsList>}
   </SettingsSection>;
 }

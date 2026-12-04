@@ -1,4 +1,4 @@
-import { isEndProcessRequest, isRestartRequest, type DiagnosticsBundle, type HostActionEntry, type HostActionHistory, type HostMaintenanceAction, type HostMaintenanceRefusal, type MachineStatus } from '@orchardworks/agent-remote-protocol';
+import { isEndProcessRequest, isRestartRequest, type DiagnosticsBundle, type HostActionEntry, type HostActionHistory, type HostActionNote, type HostMaintenanceAction, type HostMaintenanceRefusal, type MachineStatus } from '@orchardworks/agent-remote-protocol';
 import type { MaintenanceAnswer } from './end-process.js';
 
 /**
@@ -15,7 +15,7 @@ import type { MaintenanceAnswer } from './end-process.js';
 export interface HostMaintenancePorts {
   status(): Promise<MachineStatus>;
   history(): Promise<HostActionHistory>;
-  record(entry: { action: HostMaintenanceAction; outcome: HostActionEntry['outcome']; summary: string }): Promise<string>;
+  record(entry: { action: HostMaintenanceAction; outcome: HostActionEntry['outcome']; note: HostActionNote }): Promise<string>;
   restart: { request(body: { operationId: string }): Promise<MaintenanceAnswer> };
   endProcess: { request(body: { pid: number } | { address: string }): Promise<MaintenanceAnswer> };
   diagnostics(): Promise<{ filename: string; zip: Buffer; shortened: string[] }>;
@@ -39,7 +39,7 @@ export function createHostMaintenance(ports: HostMaintenancePorts) {
       if (request.method === 'POST') { try { body = JSON.parse(request.body ?? 'null'); } catch { body = undefined; } }
       if (action === 'status') {
         const status = await ports.status();
-        if (new URLSearchParams(query).get('record') === '1') await ports.record({ action: 'status', outcome: 'completed', summary: 'Read the machine status.' }).catch(() => undefined);
+        if (new URLSearchParams(query).get('record') === '1') await ports.record({ action: 'status', outcome: 'completed', note: { code: 'status_read' } }).catch(() => undefined);
         return reply(200, status);
       }
       if (action === 'history') return reply(200, await ports.history());
@@ -48,10 +48,10 @@ export function createHostMaintenance(ports: HostMaintenancePorts) {
       if (!body || typeof body !== 'object' || Object.keys(body).length) return refusal(400, 'A diagnostics bundle takes no options.');
       try {
         const bundle = await ports.diagnostics();
-        await ports.record({ action: 'diagnostics', outcome: 'completed', summary: `Built a diagnostics bundle of ${bundle.zip.length} bytes${bundle.shortened.length ? `, shortened: ${bundle.shortened.join(', ')}` : ''}.` });
+        await ports.record({ action: 'diagnostics', outcome: 'completed', note: { code: 'diagnostics_built', bytes: bundle.zip.length, shortened: bundle.shortened.length } });
         return reply(200, { filename: bundle.filename, bytes: bundle.zip.length, zipBase64: bundle.zip.toString('base64'), shortened: bundle.shortened } satisfies DiagnosticsBundle);
       } catch {
-        await ports.record({ action: 'diagnostics', outcome: 'failed', summary: 'The diagnostics bundle could not be built.' }).catch(() => undefined);
+        await ports.record({ action: 'diagnostics', outcome: 'failed', note: { code: 'diagnostics_failed' } }).catch(() => undefined);
         return reply(500, { code: 'bundle_too_large', error: 'The diagnostics bundle could not be built.' } satisfies HostMaintenanceRefusal);
       }
     },

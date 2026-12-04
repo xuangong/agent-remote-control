@@ -12,17 +12,17 @@ export function installMaintenance(service: HostPairingService, hosts: RemoteHos
   let status: MachineStatus = params.get('memory') === 'low' ? lowMemoryStatus() : structuredClone(measured);
   let history: HostActionEntry[] = structuredClone(recorded.entries);
   let away = 0, startedAt = status.controller.startedAt;
-  const note = (action: HostActionEntry['action'], outcome: HostActionEntry['outcome'], summary: string) => { history = [{ id: `act-fixture-${history.length}`, action, at: Date.now(), outcome, summary }, ...history]; };
+  const note = (action: HostActionEntry['action'], outcome: HostActionEntry['outcome'], noted: HostActionEntry['note']) => { history = [{ id: `act-fixture-${history.length}`, action, at: Date.now(), outcome, note: noted }, ...history]; };
   Object.assign(service, {
     machineStatus: async (_hostId: string, options: { record?: boolean } = {}) => {
       if (away > 0) { away -= 1; throw new DirectoryError('The computer is away.', 'host_offline', 503); }
-      if (options.record) note('status', 'completed', 'Read the machine status.');
+      if (options.record) note('status', 'completed', { code: 'status_read' });
       return { ...status, controller: { ...status.controller, startedAt } };
     },
     restartController: async (_hostId: string, operationId: string) => {
-      if (params.get('restart') === 'foreground') { note('restart', 'refused', 'Restart refused: the Controller runs in the foreground.'); throw new DirectoryError('This Controller runs in the foreground.', 'unsupervised', 409); }
+      if (params.get('restart') === 'foreground') { note('restart', 'refused', { code: 'restart_unsupervised' }); throw new DirectoryError('This Controller runs in the foreground.', 'unsupervised', 409); }
       const accepted = { operationId, supervisor: 'launchd' as const, startedAt };
-      note('restart', 'accepted', 'Restarting through launchd.');
+      note('restart', 'accepted', { code: 'restart_started', supervisor: 'launchd' });
       away = 1; startedAt += 60_000;
       return accepted;
     },
@@ -30,10 +30,10 @@ export function installMaintenance(service: HostPairingService, hosts: RemoteHos
       const found = status.processes.find(process => process.endable && (process.pid === target.pid || process.address === target.address));
       if (!found) throw new DirectoryError('Process is not one this Controller started.', 'process_not_owned', 409);
       status = { ...status, processes: status.processes.filter(process => process !== found) };
-      note('end_process', 'completed', `Ended process ${found.pid}; the session is released.`);
+      note('end_process', 'completed', { code: 'end_done', pid: found.pid, provider: found.providerId ?? 'claude', session: (found.address ?? '').split('/').pop()!.slice(0, 8), ended: 'killed' });
       return { pid: found.pid, address: found.address!, outcome: 'killed' as const, released: true as const };
     },
-    diagnosticsBundle: async () => { note('diagnostics', 'completed', 'Built a diagnostics bundle.'); return bundle; },
+    diagnosticsBundle: async () => { note('diagnostics', 'completed', { code: 'diagnostics_built', bytes: bundle.bytes, shortened: bundle.shortened.length }); return bundle; },
     actionHistory: async () => ({ entries: history }),
   } satisfies Partial<HostPairingService>);
 }

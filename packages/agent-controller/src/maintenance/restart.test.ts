@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createRestart, type RestartPorts } from './restart.js';
 
 function setup(overrides: Partial<RestartPorts> = {}) {
-  const events: string[] = []; const recorded: Array<{ id: string; outcome: string; summary: string }> = [];
+  const events: string[] = []; const recorded: Array<{ id: string; outcome: string; note: { code: string } }> = [];
   let clock = 0, draining = false;
   const queued: Array<{ at: number; run: () => void }> = [];
   const ports: RestartPorts = {

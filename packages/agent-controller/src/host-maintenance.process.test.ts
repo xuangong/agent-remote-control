@@ -73,7 +73,7 @@ it.skipIf(process.platform === 'win32')('restarts through its service manager: r
   expect(later.body.controller.startedAt).toBeGreaterThan(startedAt);
   const history = await relay.ask('GET', '/remote/maintenance/history');
   expect(history.body.entries[0]).toMatchObject({ action: 'restart', outcome: 'completed' });
-  expect(history.body.entries[0].summary).toContain('back online');
+  expect(history.body.entries[0].note.code).toBe('restart_back');
   second.kill('SIGTERM'); await once(second, 'exit');
 }, 40_000);
 

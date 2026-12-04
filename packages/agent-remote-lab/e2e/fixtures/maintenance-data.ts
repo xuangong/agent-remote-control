@@ -73,14 +73,14 @@ export const history: { entries: HostActionEntry[] } = {
       "action": "restart",
       "at": 1796300000000,
       "outcome": "completed",
-      "summary": "Restarted through launchd; back online as 0.3.30."
+      "note": { "code": "restart_back", "version": "0.3.30" }
     },
     {
       "id": "act-m1abc2df-7f3b",
       "action": "end_process",
       "at": 1796300100000,
       "outcome": "refused",
-      "summary": "Process 77 is not one this Controller started."
+      "note": { "code": "end_not_owned", "pid": 77 }
     }
   ]
 };

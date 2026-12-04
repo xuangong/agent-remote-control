@@ -15,9 +15,9 @@ function ports(initial?: string) {
 describe('action history', () => {
   it('records each action as a public entry, newest first, and writes it to the Controller log', async () => {
     const t = ports(); const history = createActionHistory(t.p);
-    await history.record({ action: 'status', outcome: 'completed', summary: 'Read the machine status.' });
+    await history.record({ action: 'status', outcome: 'completed', note: { code: 'status_read' } });
     t.tick(5);
-    await history.record({ action: 'end_process', outcome: 'refused', summary: 'Process 77 is not one this Controller started.' });
+    await history.record({ action: 'end_process', outcome: 'refused', note: { code: 'end_not_owned', pid: 77 } });
     const { entries } = await history.list();
     expect(isHostActionHistory({ entries })).toBe(true);
     expect(entries.map(entry => entry.action)).toEqual(['end_process', 'status']);
@@ -26,31 +26,34 @@ describe('action history', () => {
   });
   it('keeps the newest fifty and survives a restart of the Controller', async () => {
     const t = ports(); let history = createActionHistory(t.p);
-    for (let index = 0; index < 55; index++) await history.record({ action: 'status', outcome: 'completed', summary: `read ${index}` });
+    for (let index = 0; index < 55; index++) await history.record({ action: 'status', outcome: 'completed', note: { code: 'end_not_owned', pid: index + 1 } });
     history = createActionHistory({ ...t.p, read: async () => t.stored() });
     const { entries } = await history.list();
     expect(entries).toHaveLength(50);
-    expect(entries[0]!.summary).toBe('read 54');
+    expect(entries[0]!.note).toEqual({ code: 'end_not_owned', pid: 55 });
   });
   it('settles a restart that was accepted once the Controller is running again', async () => {
     const t = ports(); let history = createActionHistory(t.p);
-    const entry = await history.record({ action: 'restart', outcome: 'accepted', summary: 'Restarting through launchd.' });
+    const entry = await history.record({ action: 'restart', outcome: 'accepted', note: { code: 'restart_started', supervisor: 'launchd' } });
     history = createActionHistory({ ...t.p, read: async () => t.stored() });
     await history.settleRestarts('0.3.30');
     const [settled] = (await history.list()).entries;
     expect(settled).toMatchObject({ id: entry.id, outcome: 'completed' });
-    expect(settled!.summary).toContain('0.3.30');
+    expect(settled!.note).toEqual({ code: 'restart_back', version: '0.3.30' });
   });
   it('starts empty from a missing or unreadable file, and never carries a stored field the public entry lacks', async () => {
-    for (const stored of [undefined, 'not json', JSON.stringify({ entries: [{ id: 'act-xxxxxxxx', action: 'restart', at: 1, outcome: 'completed', summary: 's', command: 'rm -rf /' }] })]) {
+    for (const stored of [undefined, 'not json', JSON.stringify({ entries: [{ id: 'act-xxxxxxxx', action: 'restart', at: 1, outcome: 'completed', note: { code: 'restart_back' }, command: 'rm -rf /' }] }),
+      JSON.stringify({ entries: [{ id: 'act-xxxxxxxx', action: 'restart', at: 1, outcome: 'completed', summary: 'Restarted; back online.' }] }),
+      JSON.stringify({ entries: [{ id: 'act-xxxxxxxx', action: 'restart', at: 1, outcome: 'completed', note: { code: 'restart_back', text: 'free prose' } }] })]) {
       const history = createActionHistory(ports(stored).p);
       expect((await history.list()).entries).toEqual([]);
     }
   });
-  it('shortens a long summary instead of storing it whole, and removes line breaks', async () => {
+  it('stores a note as a code and its parameters only, and writes that code to the log', async () => {
     const t = ports(); const history = createActionHistory(t.p);
-    const entry = await history.record({ action: 'diagnostics', outcome: 'failed', summary: `a\nb ${'x'.repeat(500)}` });
-    expect(entry.summary.length).toBeLessThanOrEqual(300);
-    expect(entry.summary).not.toContain('\n');
+    const entry = await history.record({ action: 'end_process', outcome: 'completed', note: { code: 'end_done', pid: 12, provider: 'claude', session: 'abcd1234', ended: 'terminated' } });
+    expect(Object.keys(entry).sort()).toEqual(['action', 'at', 'id', 'note', 'outcome']);
+    expect(JSON.parse(t.log[0]!)).toMatchObject({ note: { code: 'end_done', pid: 12 } });
+    expect(isHostActionHistory({ entries: [entry] })).toBe(true);
   });
 });

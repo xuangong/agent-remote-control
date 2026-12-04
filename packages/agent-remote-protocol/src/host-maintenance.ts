@@ -101,14 +101,32 @@ export const DiagnosticsBundle = Type.Object({
 }, object);
 export type DiagnosticsBundle = Static<typeof DiagnosticsBundle>;
 
+/** What an action did, as a code and its parameters: the page words it in the reader's language, so no prose is stored or sent. */
+export const HOST_ACTION_NOTE_CODES = ['status_read', 'restart_unsupervised', 'restart_started', 'restart_back', 'restart_failed', 'end_not_owned', 'end_not_running',
+  'end_invalid_target', 'end_survived', 'end_done', 'diagnostics_built', 'diagnostics_failed'] as const;
+export type HostActionNoteCode = (typeof HOST_ACTION_NOTE_CODES)[number];
+export const HostActionNote = Type.Object({
+  code: Type.Union(HOST_ACTION_NOTE_CODES.map(code => Type.Literal(code))),
+  pid: Type.Optional(Type.Integer({ minimum: 1 })),
+  provider: Type.Optional(text(64)),
+  /** The first characters of the native session id. */
+  session: Type.Optional(text(16)),
+  ended: Type.Optional(Type.Union([Type.Literal('exited'), Type.Literal('terminated'), Type.Literal('killed')])),
+  supervisor: Type.Optional(Type.Union([Type.Literal('launchd'), Type.Literal('systemd'), Type.Literal('windows')])),
+  version: Type.Optional(text(64)),
+  bytes: Type.Optional(bytes),
+  /** How many files the size bound shortened. */
+  shortened: Type.Optional(Type.Integer({ minimum: 0, maximum: 32 })),
+}, object);
+export type HostActionNote = Static<typeof HostActionNote>;
+
 export const HostActionEntry = Type.Object({
   id: Type.String({ pattern: '^act-[a-z0-9-]{8,60}$' }),
   action: Type.Union(HOST_MAINTENANCE_ACTIONS.map(action => Type.Literal(action))),
   at: Type.Integer({ minimum: 0 }),
   /** `accepted` is a restart that was started and has not been confirmed by the next start; `completed` is confirmed. */
   outcome: Type.Union([Type.Literal('accepted'), Type.Literal('completed'), Type.Literal('refused'), Type.Literal('failed')]),
-  /** One line saying what was done, without a command, path or content. */
-  summary: Type.String({ maxLength: 300 }),
+  note: HostActionNote,
 }, object);
 export type HostActionEntry = Static<typeof HostActionEntry>;
 export const HostActionHistory = Type.Object({ entries: Type.Array(HostActionEntry, { maxItems: HOST_ACTION_HISTORY_LIMIT }) }, object);

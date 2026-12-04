@@ -89,6 +89,15 @@ describe('observability', () => {
     expect(record).toMatchObject({ approval: { cause: 'framed', chainFound: false } });
     expect(JSON.stringify(record)).not.toContain('native-session-uuid');
   });
+  it('captures a runtime ended by force, with the waits still pending for its session and the machine load', async () => {
+    const f = await fixture();
+    void f.obs.waits.observe('dispose', new Promise(() => {}), { ref: sessionRefOf('native-session-uuid'), deadlineMs: 5000 });
+    f.obs.captureDisposeForced({ providerId: 'claude', nativeSessionId: 'native-session-uuid', sessionRef: sessionRefOf('native-session-uuid') });
+    for (let index = 0; index < 50 && !(await f.obs.store.list()).length; index++) await settle();
+    const [row] = await f.obs.store.list();
+    expect(row).toMatchObject({ trigger: 'dispose_forced', code: 'dispose_forced', providerId: 'claude' });
+    expect(await f.obs.store.read(row!.id)).toMatchObject({ pendingWaits: [{ label: 'dispose' }], machine: { loadAverage: expect.any(Array) } });
+  });
   it('captures an unexpected native exit and a manual report, and answers a report of a captured request with that record (B4)', async () => {
     const f = await fixture();
     f.obs.noteUplinkDisconnect('heartbeat_timeout');

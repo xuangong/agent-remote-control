@@ -28,9 +28,10 @@ it('E30: the page shows the machine now with the session process the Controller 
   await showsText(page, 'Start');
   await openSettings(page, 'Computers');
   await openComputer(page, 'E2E Host');
-  await showsText(page, 'Machine now');
+  await showsText(page, 'What uses this machine');
   await showsText(page, 'Stuck work');
-  expect(await page.getByText('Everything else:').count()).toBe(1);
+  // The rows close with the remainder, which names nothing.
+  expect(await page.locator('.lab-machine-row[data-key="others"]').count()).toBe(1);
 
   const refused = await actAsLocalUser(stack.origin, async request => { const answer = await request('POST', `v1/remote/hosts/${stack.hostId}/maintenance/end-process`, { pid: bystander.pid }); return { status: answer.status, body: await answer.json() }; });
   expect(refused).toMatchObject({ status: 409, body: { code: 'process_not_owned' } });

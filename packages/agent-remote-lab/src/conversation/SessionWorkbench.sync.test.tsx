@@ -1,0 +1,51 @@
+import { act, type ReactNode } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { AgentReplicaState, ConversationSync } from '@orchardworks/agent-client';
+import type { AgentInteractionRequest } from '@orchardworks/agent-remote-protocol';
+import { render } from '../test/setup.js';
+import { replicaState } from '../test/fixtures.js';
+import { SessionWorkbench } from './ConversationSurface.js';
+import { AssistantDetailsHostContext } from './assistant/details-host.js';
+import { ToastProvider } from '../kernel/Toast.js';
+
+const approval: AgentInteractionRequest = { kind: 'tool_approval', requestId: 'write', toolCallId: 'call', toolName: 'Write', summary: 'Allow Write?',
+  detail: { type: 'write', filePath: '/w/notes.md' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
+const withRequest = (timeline: Partial<AgentReplicaState['timeline']> = {}): AgentReplicaState =>
+  ({ ...replicaState, pendingInteractions: [approval], timeline: { ...replicaState.timeline, ...timeline } });
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+function mount(state: AgentReplicaState, reports: Array<ConversationSync | undefined>): Promise<HTMLDivElement> {
+  const host = { surface: 'panel' as const, open: false, setOpen() {}, reportSync: (sync: ConversationSync | undefined) => { reports.push(sync); } };
+  const node: ReactNode = <ToastProvider><AssistantDetailsHostContext.Provider value={host}>
+    <SessionWorkbench state={state} sessionStatus="ready" actions={{ respondToInteraction: async () => {} }} headingMode="assistant" />
+  </AssistantDetailsHostContext.Provider></ToastProvider>;
+  return render(node);
+}
+const approvalButtons = (container: HTMLElement) => [...container.querySelectorAll<HTMLButtonElement>('.agent-tool-approval button')];
+
+it('reports syncing and keeps a saved request from being answered while the rows are the device copy', async () => {
+  const reports: Array<ConversationSync | undefined> = [];
+  const container = await mount(withRequest({ restoredFromDevice: true }), reports);
+  expect(reports.at(-1)).toBe('syncing');
+  expect(approvalButtons(container).length).toBeGreaterThan(0);
+  for (const button of approvalButtons(container)) expect(button.matches(':disabled')).toBe(true);
+});
+
+it('reports nothing and offers the request once the rows are confirmed by the Relay', async () => {
+  const reports: Array<ConversationSync | undefined> = [];
+  const container = await mount(withRequest(), reports);
+  expect(reports.at(-1)).toBeUndefined();
+  expect(approvalButtons(container).length).toBeGreaterThan(0);
+  for (const button of approvalButtons(container)) expect(button.matches(':disabled')).toBe(false);
+});
+
+it('reports the saved-history wording while the device is offline, and syncing once the network answers', async () => {
+  const reports: Array<ConversationSync | undefined> = [];
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  await mount(withRequest({ restoredFromDevice: true }), reports);
+  expect(reports.at(-1)).toBe('offline_saved');
+  online.mockReturnValue(true);
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(reports.at(-1)).toBe('syncing');
+});

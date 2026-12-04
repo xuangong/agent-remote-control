@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { conversationSync } from './conversation-sync.js';
+import type { AgentReplicaState } from '../replica/types.js';
+
+function replica(timeline: Partial<AgentReplicaState['timeline']> = {}): AgentReplicaState {
+  return {
+    agent: { id: 'a' } as AgentReplicaState['agent'],
+    timeline: { epoch: 'e1', initialized: true, entries: [], nextSeq: 4, hasOlder: false, pendingLive: [], ...timeline },
+    pendingInteractions: [], interactionRevision: 0, interactionChanges: {}, resources: {}, diagnostics: [], retiredEpochs: [],
+  };
+}
+
+describe('conversationSync', () => {
+  it('has nothing to say before a replica holds rows', () => {
+    expect(conversationSync(undefined, { online: true })).toBeUndefined();
+    expect(conversationSync({ ...replica(), agent: null }, { online: true })).toBeUndefined();
+    expect(conversationSync(replica({ initialized: false, restoredFromDevice: true }), { online: true })).toBeUndefined();
+  });
+
+  it('is syncing while the rows are the device copy, and ends when the first page confirms them', () => {
+    expect(conversationSync(replica({ restoredFromDevice: true }), { online: true })).toBe('syncing');
+    expect(conversationSync(replica(), { online: true })).toBeUndefined();
+  });
+
+  it('is syncing while a replacement epoch is heard of and not yet read', () => {
+    expect(conversationSync(replica({ pendingEpoch: 'e2' }), { online: true })).toBe('syncing');
+  });
+
+  it('says it shows saved history, instead of syncing forever, while the device is offline', () => {
+    expect(conversationSync(replica({ restoredFromDevice: true }), { online: false })).toBe('offline_saved');
+    expect(conversationSync(replica({ restoredFromDevice: true }), { online: true })).toBe('syncing');
+  });
+
+  it('does not call a caught-up conversation offline', () => {
+    expect(conversationSync(replica(), { online: false })).toBeUndefined();
+  });
+});

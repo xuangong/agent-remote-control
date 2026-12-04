@@ -1,8 +1,8 @@
 // The conversation surface both views draw: the frame that composes a session's heading, timeline, composer, command
 // details and the assistant's details, from the session's state and the actions its operations allow.
-import { useCallback, useContext, useId, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { remoteSessionState, sessionActivityLabel, sessionNotice, sessionNoticeWords, type SessionFacts } from '@orchardworks/agent-client';
+import { conversationSync, remoteSessionState, sessionActivityLabel, sessionNotice, sessionNoticeWords, type SessionFacts } from '@orchardworks/agent-client';
 import type { AgentCommand, BotFact } from '@orchardworks/agent-remote-protocol';
 import { AgentCommandDetails, LocaleContext, OpeningReplyContext, PreviewDock, ProcessModeContext, SessionAttributions, TimelineLettersVisible, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionViewFrame } from './SessionViewFrame.js';
@@ -10,6 +10,7 @@ import { SessionViewOptions } from './SessionViewOptions.js';
 import { SessionHeadingActionsPresentationContext } from './SessionHeadingActions.js';
 import { AssistantDetailsHostContext, type AssistantDetailsHost } from './assistant/details-host.js';
 import { usePhoneLayout } from '../kernel/usePhoneLayout.js';
+import { useBrowserOnline } from '../kernel/useBrowserOnline.js';
 import { useLettersVisible, useProcessMode } from './useProcessMode.js';
 import { ConversationComposer } from './ConversationComposer.js';
 import { ConversationDetails } from './ConversationDetails.js';
@@ -71,6 +72,14 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   // A message quoted from the timeline's menu goes into this conversation's composer, when the composer takes text.
   const [quote, setQuote] = useState<{ id: number; text: string }>();
   const quoteMessage = useCallback((text: string) => setQuote(previous => ({ id: (previous?.id ?? 0) + 1, text })), []);
+  // Rows kept from an earlier read stay on screen at once; while the Relay has not confirmed them the header says so and their requests wait.
+  const online = useBrowserOnline();
+  const sync = conversationSync(state, { online });
+  const reportSync = providedHost?.reportSync;
+  useEffect(() => {
+    reportSync?.(sync);
+    return () => reportSync?.(undefined);
+  }, [reportSync, sync]);
   const quotable = !readOnly && !mutationBlocked && !nativeTakeover && (hasReplica || draftOnly);
   // The one business notice of the session (target T5), said once: above the timeline for a refused, failed or unavailable
   // session, in the composer's context for an offline Host or a usage limit, and by the composer's control notice for a read-only lease.
@@ -94,7 +103,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
     <OpeningReplyContext.Provider value={detailsHost?.latestReply}><ConversationTimeline toolsTargetRef={setTimelineToolsTarget} toolsCollapsible={headingMode === 'toolbar'} toolsScope={displayScope}
       searchTriggerTarget={headingMode === 'inline' || tileChrome ? headingSearchTarget : assistantChrome ? detailsHost?.tools ?? null : undefined} nativeTakeover={!!nativeTakeover} readOnly={readOnly} state={state} sessionStatus={sessionStatus} attachingAgentId={attachingAgentId}
       visible={visible} readingPositions={readingPositions} actions={actions} revealEntry={revealEntry}
-      notice={timelineNotice} hasTarget={hasTarget} runtimeMutationDisabled={runtimeMutationDisabled}
+      notice={timelineNotice} hasTarget={hasTarget} runtimeMutationDisabled={runtimeMutationDisabled} syncing={sync !== undefined}
       onInspectEntry={onInspectEntry} onOpenChildSession={onOpenChildSession} childrenFor={childrenFor} resolveSessionLink={resolveSessionLink}
       questionDrafts={questionDrafts} onQuestionDraftChange={onQuestionDraftChange} entrySelection={entrySelection} timelineStart={timelineStart} timelineEnd={timelineEnd} loadingNotice={loadingNotice} assistant={assistant}
       onQuote={quotable ? quoteMessage : undefined} /></OpeningReplyContext.Provider>

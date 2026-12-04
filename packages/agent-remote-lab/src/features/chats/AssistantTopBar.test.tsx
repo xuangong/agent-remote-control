@@ -19,3 +19,20 @@ it('keeps the sentence of a state that is not a message, and describes the butto
   const button = container.querySelector('button')!;
   expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe('Something went wrong');
 });
+
+it('says it is syncing, or that it shows saved history offline, in place of the assistant\'s state, and goes back to the state when caught up', async () => {
+  const withSync = (sync?: 'syncing' | 'offline_saved') =>
+    <AssistantTopBar id="a" name="Chief" status={{ state: 'needs_you', sentence: 'x', mood: 'needs_you' }} sync={sync} detailsOpen={false} onToggleDetails={() => {}} />;
+  const syncing = await render(withSync('syncing'));
+  expect(sentence(syncing)).toBe('Syncing…');
+  expect(syncing.querySelector('.lab-assistant-sentence')?.getAttribute('data-sync')).toBe('syncing');
+  expect(sentence(await render(withSync('offline_saved')))).toBe('Offline, showing saved history');
+  const caughtUp = await render(withSync(undefined));
+  expect(sentence(caughtUp)).toBe('Waiting for you');
+  expect(caughtUp.querySelector('.lab-assistant-sentence')?.hasAttribute('data-sync')).toBe(false);
+});
+
+it('speaks the sync state when the assistant has no state yet', async () => {
+  const container = await render(<AssistantTopBar id="a" name="Chief" sync="syncing" detailsOpen={false} onToggleDetails={() => {}} />);
+  expect(sentence(container)).toBe('Syncing…');
+});

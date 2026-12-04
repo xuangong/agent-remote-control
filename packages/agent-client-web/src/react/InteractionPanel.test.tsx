@@ -166,3 +166,25 @@ it('preserves an unsubmitted answer across a connection interruption', async () 
  expect(container.querySelector<HTMLInputElement>('input[name="runtime-custom"]')?.value).toBe('Keep this answer');
  expect(respond).not.toHaveBeenCalled();
 });
+
+it('does not offer a card from the saved copy as answerable while the conversation syncs, and says why', async () => {
+  const respond = vi.fn().mockResolvedValue(undefined);
+  const container = await render(<InteractionPanel request={request} onResponse={respond} syncing />);
+  expect(container.querySelector('input')?.matches(':disabled')).toBe(true);
+  expect(container.querySelector('[role="status"]')?.textContent).toBe('Checking that this is still waiting for you…');
+  expect(container.textContent).not.toContain('Waiting for connection');
+  await rerender(container, <InteractionPanel request={request} onResponse={respond} />);
+  expect(container.querySelector('input')?.matches(':disabled')).toBe(false);
+  expect(container.querySelector('[role="status"]')).toBeNull();
+  expect(respond).not.toHaveBeenCalled();
+});
+
+it('does not answer an approval while syncing even when its button is activated', async () => {
+  const respond = vi.fn().mockResolvedValue(undefined);
+  const approval: AgentInteractionRequest = { kind: 'tool_approval', requestId: 'write', toolCallId: 'call', toolName: 'Write', summary: 'Allow Write?',
+    detail: { type: 'write', filePath: '/w/notes.md' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
+  const container = await render(<InteractionPanel request={approval} onResponse={respond} syncing />);
+  for (const control of container.querySelectorAll<HTMLButtonElement>('button')) expect(control.matches(':disabled')).toBe(true);
+  for (const control of container.querySelectorAll<HTMLButtonElement>('button')) await act(async () => control.click());
+  expect(respond).not.toHaveBeenCalled();
+});

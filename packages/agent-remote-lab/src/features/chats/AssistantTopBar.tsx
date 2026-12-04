@@ -1,6 +1,6 @@
 import { forwardRef, useId, type ReactNode } from 'react';
 import type { WindowBotDetails } from '@orchardworks/agent-remote-protocol';
-import type { AssistantStatus } from '@orchardworks/agent-client';
+import type { AssistantStatus, ConversationSync } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { BotPicture } from '../../kernel/BotPicture.js';
 
@@ -14,17 +14,19 @@ export const AssistantTopBar = forwardRef<HTMLButtonElement, {
   /** Whether its details are open, and the panel or sheet they open in. */
   detailsOpen: boolean; detailsId?: string; onToggleDetails?(): void;
   leading?: ReactNode; trailing?: ReactNode;
-}>(function AssistantTopBar({ id, picture, name, status, detailsOpen, detailsId, onToggleDetails, leading, trailing }, ref) {
+  /** The conversation is behind the Relay: its words replace the state, which is the saved copy's and may be old. */
+  sync?: ConversationSync;
+}>(function AssistantTopBar({ id, picture, name, status, sync, detailsOpen, detailsId, onToggleDetails, leading, trailing }, ref) {
   const sentenceId = useId();
   const t = useTranslate();
   // A quiet assistant's sentence is its latest reply; the bar says the state instead.
-  const sentence = !status ? undefined : status.state === 'idle' || status.state === 'unknown' ? t('assistant.header.idle')
+  const sentence = sync ? t(sync === 'syncing' ? 'assistant.header.syncing' : 'assistant.header.offlineSaved') : !status ? undefined : status.state === 'idle' || status.state === 'unknown' ? t('assistant.header.idle')
     : status.state === 'working' ? t('assistant.header.working') : status.state === 'needs_you' ? t('assistant.header.needsYou') : status.sentence;
   const content = <>
-    <BotPicture id={id} picture={picture} size={28} mood={status?.mood ?? 'idle'} />
+    <BotPicture id={id} picture={picture} size={28} mood={sync ? 'idle' : status?.mood ?? 'idle'} />
     <span className="lab-assistant-title-text">
       <span className="lab-assistant-name">{name}</span>
-      {status && sentence ? <span id={sentenceId} className="lab-assistant-sentence" data-state={status.state}>{sentence}</span> : null}
+      {sentence ? <span id={sentenceId} className="lab-assistant-sentence" data-state={status?.state ?? 'unknown'} {...(sync ? { 'data-sync': sync } : {})}>{sentence}</span> : null}
     </span>
   </>;
   return <header className="lab-assistant-top-bar">

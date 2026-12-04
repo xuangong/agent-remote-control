@@ -73,6 +73,8 @@ export interface AgentTimelineProps {
   readonly onInteractionResponse?: (requestId: string, response: AgentInteractionResponse) => Promise<void>;
   readonly interactionDisabled?: boolean;
   readonly interactionsWaitingForConnection?: boolean;
+  /** The rows are a saved copy the Relay has not confirmed: requests in it are not answerable until the copy is confirmed. */
+  readonly interactionsSyncing?: boolean;
   readonly interactionsReadOnly?: boolean;
   readonly onResourceRequest?: (binding: ResourceBinding) => Promise<void | ResourceResponseState>;
   readonly onResourceResolve?: (locator: string, sourceLocator?: string) => Promise<ResourceBinding>;
@@ -108,6 +110,7 @@ export function AgentTimeline({
   onInteractionResponse,
   interactionDisabled = false,
   interactionsWaitingForConnection = false,
+  interactionsSyncing = false,
   interactionsReadOnly = false,
   onDownloadResource,
   onResourceRequest,
@@ -253,11 +256,12 @@ export function AgentTimeline({
   const pending = state.pendingInteractions.length ? <div className="agent-turn-requests">
     {state.pendingInteractions.map((request) => <fieldset
       className="agent-interaction-lock"
-      disabled={interactionDisabled}
+      disabled={interactionDisabled || interactionsSyncing}
       key={JSON.stringify([state.agent?.id, request.requestId])}
     ><InteractionPanel
         readOnly={interactionsReadOnly}
         waitingForConnection={interactionsWaitingForConnection}
+        syncing={interactionsSyncing}
         request={request}
         onResponse={onInteractionResponse}
         assistantName={assistantName}

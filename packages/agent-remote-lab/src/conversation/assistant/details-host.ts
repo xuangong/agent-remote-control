@@ -1,4 +1,5 @@
 import { createContext } from 'react';
+import type { ConversationSync } from '@orchardworks/agent-client';
 import type { WindowBotDetails } from '@orchardworks/agent-remote-protocol';
 import type { MenuEntry } from '../../ui/Menu.js';
 import type { CardAction } from './AssistantCard.js';
@@ -34,6 +35,8 @@ export interface AssistantDetailsHost {
   readonly latestReply?: string;
   /** A place in the host's top bar for the conversation's own tools (its search). */
   readonly tools?: HTMLElement | null;
+  /** The conversation says whether it is behind the Relay, for the host's top bar; undefined once it has caught up or left. */
+  reportSync?(sync: ConversationSync | undefined): void;
 }
 
 export const AssistantDetailsHostContext = createContext<AssistantDetailsHost | undefined>(undefined);

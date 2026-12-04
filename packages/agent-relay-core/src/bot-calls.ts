@@ -25,6 +25,7 @@ import { assertWritable, forgotten, remembered } from './bot-memory.js';
 import { subSessionId } from './chain-scope.js';
 import { cutReply } from './reply-text.js';
 import type { AttachmentStore } from './attachments.js';
+import { chooseHost } from './host-choice.js';
 import type { HostPlaces } from './host-places.js';
 
 type Call<A extends TeamHostCall['action']> = Extract<TeamHostCall, { action: A }>;
@@ -41,7 +42,7 @@ const clip = (text: string, limit: number) => text.length > limit ? `${text.slic
 const fail = (message: string): never => { throw new Error(message); };
 /** What an item records of where its bot works, and what the creating call returns of it. */
 const placeLinks = (place?: { name: string; cwd: string }): BoardLink[] => place ? [{ kind: 'host', value: place.name.slice(0, 300) }, { kind: 'folder', value: place.cwd.slice(0, 300) }] : [];
-const placeResult = (place?: { name: string; cwd: string }) => place ? { host: place.name, folder: place.cwd } : {};
+const placeResult = (place?: { name: string; cwd: string; chose?: string }) => place ? { host: place.name, folder: place.cwd, ...(place.chose ? { chose: place.chose } : {}) } : {};
 const fold = (text: string) => text.trim().toLocaleLowerCase('en');
 const running = (team: SavedTeam) => team.status === 'active' && (team.task?.state === 'working' || team.task?.state === 'needs_input');
 export { subSessionId };
@@ -142,21 +143,23 @@ export class BotCalls {
    * Where the bot is to work when the caller chose: its Host and folder, an existing one or a new one created once (a replay of the same
    * operation finds the folder its first call made). Undefined when the caller chose nothing: the bot works beside its chief.
    */
-  private async chosenPlace(hostId: string, call: Pick<Call<'create_bot'>, 'host' | 'cwd' | 'newFolder' | 'provider' | 'operationId' | 'owner'> & { workspace?: string }): Promise<{ hostId: string; name: string; cwd: string } | undefined> {
+  private async chosenPlace(hostId: string, call: Pick<Call<'create_bot'>, 'host' | 'os' | 'cwd' | 'newFolder' | 'provider' | 'operationId' | 'owner'> & { workspace?: string }): Promise<{ hostId: string; name: string; cwd: string; chose?: string } | undefined> {
     if (call.host === undefined && call.cwd === undefined && call.newFolder === undefined) return undefined;
     if (call.cwd !== undefined && call.newFolder !== undefined) fail('Give cwd or new_folder, not both.');
     if (call.cwd === undefined && call.newFolder === undefined) {
-      if (call.host === undefined || call.host === hostId) return undefined;
+      if (call.host === undefined || (call.host === hostId && call.host !== 'auto')) return undefined;
       fail('Name the folder the bot works in on that Host: an existing one (cwd) or a new one (new_folder). list_hosts shows them.');
     }
     if (call.workspace === 'worktree') fail('A worktree starts from your own commit; choose a folder with workspace same or read_only.');
     const places = this.places ?? fail('Choosing a Host or folder is not available on this Relay.');
-    const target = call.host ?? hostId, providerId = call.provider ?? call.owner.providerId;
-    const name = places.name(target);
+    const providerId = call.provider ?? call.owner.providerId;
     const first = this.broker.ports.read().find(team => team.operationId === call.operationId && (team.task || team.inbox))?.members[0];
-    if (first?.cwd) return { hostId: first.hostId, name, cwd: first.cwd };
-    if (call.cwd !== undefined) { await places.assertFolder(target, providerId, call.cwd); return { hostId: target, name, cwd: call.cwd }; }
-    return { hostId: target, name, cwd: await places.createFolder(target, providerId, call.newFolder!.name, call.newFolder!.under) };
+    if (first?.cwd) return { hostId: first.hostId, name: places.name(first.hostId), cwd: first.cwd };
+    // `auto` is chosen once, here, from the Hosts' load as they report it now; a replay above finds the Host its first call chose.
+    const picked = call.host === 'auto' ? chooseHost(await places.list({ ...(call.os ? { os: call.os } : {}), ...(call.provider ? { provider: call.provider } : {}) }), { ...(call.os ? { os: call.os } : {}), ...(call.provider ? { provider: call.provider } : {}) }) : undefined;
+    const target = picked?.place.id ?? call.host ?? hostId, name = places.name(target), chose = picked?.reason;
+    if (call.cwd !== undefined) { await places.assertFolder(target, providerId, call.cwd); return { hostId: target, name, cwd: call.cwd, ...(chose ? { chose } : {}) }; }
+    return { hostId: target, name, cwd: await places.createFolder(target, providerId, call.newFolder!.name, call.newFolder!.under), ...(chose ? { chose } : {}) };
   }
   /** A bot recruits a standing bot (bots design 2.2): it reports in, and the person finds it in Chats in its chief's group. */
   async create(hostId: string, call: Call<'create_bot'>) {
@@ -651,7 +654,7 @@ export class BotCalls {
   /** The Hosts of the account with what each reports, for choosing where a bot works. */
   async listHosts(hostId: string, call: Call<'list_hosts'>) {
     this.caller(hostId, call.owner);
-    return { hosts: await (this.places ?? fail('Choosing a Host is not available on this Relay.')).list(call.os === undefined ? undefined : { os: call.os }) };
+    return { hosts: await (this.places ?? fail('Choosing a Host is not available on this Relay.')).list(call.os === undefined && call.provider === undefined ? undefined : { ...(call.os ? { os: call.os } : {}), ...(call.provider ? { provider: call.provider } : {}) }) };
   }
   /** Where a bot's conversation is, for `read_bot`: any standing bot of the account (the person's bots are not secret from each other). A sub-session is no bot: `readSub` reads it. */
   readSession(hostId: string, call: Call<'bot_session'>): { providerId: string; nativeSessionId: string; status?: string; for?: string; queued_input?: number } {

@@ -59,6 +59,41 @@ function hostPlaces(hosts: HostPlace[], refuse?: string) {
 const studio: HostPlace = { id: 'studio', name: 'Studio', online: true, providers: ['codex'], cpu: { usage: 0.1, cores: 10 }, memory: { used: 20, total: 64 }, sessions: 1,
   workspaces: [{ path: '/Users/x/projects', folders: ['/Users/x/projects/shop'] }] };
 
+const windows: HostPlace = { id: 'office', name: 'office-windows', online: true, providers: ['codex', 'pi'], os: { family: 'windows', name: 'Windows', version: '11', arch: 'x64' }, cpu: { usage: 0.2, cores: 8 }, memory: { used: 38, total: 100 }, sessions: 1, load: 'idle',
+  workspaces: [{ path: 'C:/work', folders: [] }] };
+const crowded: HostPlace = { ...windows, id: 'pc', name: 'crowded-windows', memory: { used: 96, total: 100 }, load: 'overloaded', workspaces: [{ path: 'D:/work', folders: [] }] };
+
+describe('a Host chosen by the Relay', () => {
+  const create = (f: ReturnType<typeof fixture>, extra: Record<string, unknown>) => f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'op', name: 'Builder', prompt: 'Build it.', ...extra } as never);
+  it('starts a sub-session on the best Host of the system, says what it chose and why, and makes the new folder there', async () => {
+    const { places, calls } = hostPlaces([studio, crowded, windows]), f = fixture(places);
+    const created = await create(f, { host: 'auto', os: 'windows', newFolder: { name: 'port' } });
+    expect(created).toMatchObject({ host: 'office-windows', folder: 'C:/work/port', chose: 'chose office-windows: Windows 11, 62% memory free, 1 session' });
+    expect(calls).toEqual(['create office port']);
+    expect(f.seats.at(-1)).toMatchObject({ hostId: 'office', cwd: 'C:/work/port' });
+  });
+  it('picks for a standing bot by agent, and still takes an existing folder', async () => {
+    const f = fixture(hostPlaces([studio, windows]).places);
+    const created = await f.broker.hostCall('mac', { action: 'create_bot', owner: f.as('chief'), operationId: 'op', name: 'Scribe', mission: 'Docs.', host: 'auto', provider: 'pi', cwd: 'C:/work' } as never);
+    expect(created).toMatchObject({ host: 'office-windows', folder: 'C:/work' });
+  });
+  it('refuses with the reason when nothing matches, when every match is overloaded, and when no folder is named', async () => {
+    const f = fixture(hostPlaces([studio, crowded]).places);
+    await expect(create(f, { host: 'auto', os: 'linux', newFolder: { name: 'x' } })).rejects.toThrow('No online Host runs linux');
+    await expect(create(f, { host: 'auto', os: 'windows', newFolder: { name: 'x' } })).rejects.toThrow('Every matching Host is overloaded: crowded-windows');
+    await expect(create(f, { host: 'auto', os: 'macos' })).rejects.toThrow('Name the folder');
+    expect(f.state().filter(team => team.task)).toHaveLength(0);
+  });
+  it('repeats an operation on the Host its first call chose, without choosing again', async () => {
+    const { places, calls } = hostPlaces([windows, { ...windows, id: 'other', name: 'other-windows', memory: { used: 10, total: 100 } }]), f = fixture(places);
+    const first = await create(f, { host: 'auto', os: 'windows', newFolder: { name: 'port' } }) as { host: string };
+    expect(first.host).toBe('other-windows');
+    const again = await create(f, { host: 'auto', os: 'windows', newFolder: { name: 'port' } });
+    expect(again).toMatchObject({ host: 'other-windows' });
+    expect(calls.filter(call => call.startsWith('create'))).toHaveLength(1);
+  });
+});
+
 describe('bots on another Host', () => {
   it('lists the Hosts of the account to any bot, and to nothing that is no bot', async () => {
     const f = fixture(hostPlaces([studio]).places);

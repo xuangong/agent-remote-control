@@ -33,7 +33,7 @@ describe('list_hosts', () => {
 
   it('shows each Host with its CLIs, load, running sessions and workspaces with their folders, and none of the process list', async () => {
     const { places } = stack([host('mac')], workspaces);
-    expect(await places.list()).toEqual([{ id: 'mac', name: 'MAC', online: true, providers: ['claude', 'codex'], cpu: { usage: 0.4, cores: 8 }, memory: { used: 60, total: 100 }, sessions: 2,
+    expect(await places.list()).toEqual([{ id: 'mac', name: 'MAC', online: true, providers: ['claude', 'codex'], cpu: { usage: 0.4, cores: 8 }, memory: { used: 60, total: 100 }, sessions: 2, load: 'idle',
       workspaces: [{ path: '/work', folders: ['/work/shop', '/work/docs'] }, { path: '/code', folders: ['/work/shop', '/work/docs'] }] }]);
   });
   it('lists an offline Host without asking it, leaves out a part the Controller does not answer, and skips Hosts that run no bots', async () => {
@@ -55,13 +55,29 @@ describe('list_hosts', () => {
     expect(listed[0]!.workspaces![0]!.folders).toHaveLength(PLACES_FOLDER_LIMIT);
     expect(PLACES_DETAIL_LIMIT).toBe(8);
   });
-  it('lists an online Host beyond the detail limit compactly and reads nothing from it', async () => {
+  it('reads the load of every online Host but the workspaces of only the first eight', async () => {
     const many = Array.from({ length: 10 }, (_, index) => host(`h${index}`));
     const { places, calls } = stack(many, workspaces);
     const listed = await places.list();
     expect(listed).toHaveLength(10);
-    expect(listed[9]).toEqual({ id: 'h9', name: 'H9', online: true, providers: ['claude', 'codex'] });
-    expect(calls.some(call => call.startsWith('h9 '))).toBe(false);
+    expect(listed[9]).toEqual({ id: 'h9', name: 'H9', online: true, providers: ['claude', 'codex'], cpu: { usage: 0.4, cores: 8 }, memory: { used: 60, total: 100 }, sessions: 2, load: 'idle' });
+    expect(calls.filter(call => call.startsWith('h9 '))).toEqual(['h9 GET /remote/host-status']);
+  });
+});
+
+describe('list_hosts for a system or an agent', () => {
+  const loaded = (used: number, cpu: number, running: number) => () => ({ status: 200, value: { ...status, cpu: { cores: 8, usage: cpu }, memory: { total: 100, used }, sessions: { ...status.sessions, running } } });
+  const mac = (platform: string) => ({ os: { platform, name: platform === 'darwin' ? 'macOS' : 'Windows', arch: 'arm64', release: platform === 'darwin' ? '25.2.0' : '10.0.26100' }, wsl: false });
+  const hosts = [host('mini', { environment: mac('darwin') } as Partial<Host>), host('studio', { environment: mac('darwin') } as Partial<Host>), host('office', { environment: mac('win32'), providers: [{ providerId: 'codex' }] } as Partial<Host>)];
+  const answers = { '/remote/workspaces': workspaces['/remote/workspaces'], 'mini /remote/host-status': loaded(96, 0.1, 0), 'studio /remote/host-status': loaded(20, 0.1, 3), 'office /remote/host-status': loaded(38, 0.3, 1) };
+  it('marks each online Host idle, busy or overloaded', async () => {
+    const { places } = stack(hosts, answers);
+    expect(new Map((await places.list()).map(place => [place.id, place.load]))).toEqual(new Map([['mini', 'overloaded'], ['studio', 'idle'], ['office', 'idle']]));
+  });
+  it('orders the matches by spare capacity, with an overloaded Host last', async () => {
+    const { places } = stack(hosts, answers);
+    expect((await places.list({ os: 'macos' })).map(place => place.id)).toEqual(['studio', 'mini']);
+    expect((await places.list({ provider: 'codex' })).map(place => place.id)).toEqual(['studio', 'office', 'mini']);
   });
 });
 

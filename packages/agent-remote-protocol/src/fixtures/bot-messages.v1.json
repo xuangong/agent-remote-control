@@ -373,6 +373,30 @@
           "nativeSessionId": "main"
         },
         "os": "macos"
+      },
+      {
+        "action": "create_bot",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "operationId": "op",
+        "name": "Scribe",
+        "mission": "Keep the docs.",
+        "host": "auto",
+        "os": "windows",
+        "newFolder": {
+          "name": "docs"
+        }
+      },
+      {
+        "action": "list_hosts",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "os": "linux",
+        "provider": "codex"
       }
     ],
     "invalid": [
@@ -751,6 +775,18 @@
           "providerId": "claude",
           "nativeSessionId": "main"
         },
+        "os": "bsd"
+      },
+      {
+        "action": "create_bot",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "operationId": "op",
+        "name": "Scribe",
+        "mission": "Keep the docs.",
+        "host": "auto",
         "os": "bsd"
       }
     ]

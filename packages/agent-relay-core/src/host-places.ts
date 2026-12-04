@@ -5,6 +5,7 @@ import { effectiveHostName, hostOsOf, type HostOs, type HostOsFamily } from '@or
  */
 import { isHostStatus } from '@orchardworks/agent-remote-protocol';
 import type { Host } from './broker-types.js';
+import { loadOf, rankPlaces, type HostLoad } from './host-choice.js';
 import type { HostSession } from './host-session.js';
 import { RELAY_SOCKET_OPEN } from './transport.js';
 
@@ -18,13 +19,15 @@ export interface HostPlace {
   id: string; name: string; online: boolean; providers: string[];
   /** The operating system the Host's Controller reported; absent for a Controller that has not reported one. */
   os?: HostOs;
+  /** How much room an online Host has, from its reported memory and CPU: see `loadOf`. */
+  load?: HostLoad;
   cpu?: { usage: number; cores: number }; memory?: { used: number; total: number }; sessions?: number;
   /** Each workspace root with the paths of its folders, as the page's folder picker reads them. */
   workspaces?: Array<{ path: string; folders: string[] }>;
 }
 export interface HostPlaces {
-  /** Every Host that runs bots, online first, the first `PLACES_DETAIL_LIMIT` online ones in detail; `os` keeps only that system's Hosts. */
-  list(filter?: { os?: HostOsFamily }): Promise<HostPlace[]>;
+  /** Every Host that runs bots, online first, the first `PLACES_DETAIL_LIMIT` online ones in detail; `os` and `provider` keep only the Hosts that match, then ordered by spare capacity (`rankPlaces`); every online Host reports its load, only the detailed ones their workspaces. */
+  list(filter?: { os?: HostOsFamily; provider?: string }): Promise<HostPlace[]>;
   /** The Host's name, or its id when no Host answers to it. */
   name(hostId: string): string;
   /** Throws, saying why, unless the Host's Controller allows this folder as a working directory. */
@@ -61,15 +64,17 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
   };
   async function describe(host: Host, detailed: boolean): Promise<HostPlace> {
     const providers = host.providers.map(provider => provider.providerId), os = hostOsOf(host.environment), place: HostPlace = { id: host.id, name: effectiveHostName(host), online: online(host), providers, ...(os ? { os } : {}) };
-    if (!place.online || !detailed) return place;
+    if (!place.online) return place;
     const [status, roots] = await Promise.all([
       host.hostStatus ? read(async () => { const answer = await ask(host, 'GET', '/remote/host-status'); return isHostStatus(answer.value) ? answer.value : undefined; }) : undefined,
-      read(async () => (await Promise.all(providers.map(providerId => read(() => workspacesOf(host, providerId)).then(paths => (paths ?? []).map(path => ({ providerId, path })))))).flat()),
+      !detailed ? undefined : read(async () => (await Promise.all(providers.map(providerId => read(() => workspacesOf(host, providerId)).then(paths => (paths ?? []).map(path => ({ providerId, path })))))).flat()),
     ]);
     if (status) {
       if (status.cpu) place.cpu = { usage: status.cpu.usage, cores: status.cpu.cores };
       if (status.memory) place.memory = { used: status.memory.used, total: status.memory.total };
       place.sessions = status.sessions.running;
+      const load = loadOf(place);
+      if (load) place.load = load;
     }
     const unique = [...new Map((roots ?? []).map(root => [root.path, root])).values()].slice(0, PLACES_WORKSPACE_LIMIT);
     if (unique.length) place.workspaces = await Promise.all(unique.map(async ({ providerId, path }) => {
@@ -81,8 +86,10 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
   return {
     name: hostId => { const host = ports.hosts().find(item => item.id === hostId); return host ? effectiveHostName(host) : hostId; },
     async list(filter) {
-      const hosts = ports.hosts().filter(runsBots).filter(host => filter?.os === undefined || hostOsOf(host.environment)?.family === filter.os).sort((a, b) => Number(online(b)) - Number(online(a)));
-      return Promise.all(hosts.map((host, index) => describe(host, index < PLACES_DETAIL_LIMIT)));
+      const hosts = ports.hosts().filter(runsBots).filter(host => (filter?.os === undefined || hostOsOf(host.environment)?.family === filter.os)
+        && (filter?.provider === undefined || host.providers.some(provider => provider.providerId === filter.provider))).sort((a, b) => Number(online(b)) - Number(online(a)));
+      const described = await Promise.all(hosts.map((host, index) => describe(host, index < PLACES_DETAIL_LIMIT)));
+      return filter?.os !== undefined || filter?.provider !== undefined ? rankPlaces(described) : described;
     },
     async assertFolder(hostId, providerId, path) {
       const host = find(hostId), answer = await ask(host, 'GET', `/remote/workspace-folders?${query(providerId, path)}`);

@@ -184,7 +184,8 @@ export const TeamHostCall = Type.Union([
     /** A goal it works toward from its first turn until it is met. */
     goal: Type.Optional(TaskGoalAsk),
     /** Where it works: a Host the caller read from `list_hosts` (default: the caller's own), and in it one existing folder, or a new folder created under a workspace of that Host. */
-    host: Type.Optional(id), cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
+    /** `host: 'auto'` lets the Relay pick the Host with the most spare capacity that runs `os` and `provider`. */
+    host: Type.Optional(id), os: Type.Optional(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')])), cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
     newFolder: Type.Optional(Type.Object({ name: Type.String({ minLength: 1, maxLength: 255 }), under: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })) }, object)) }, object),
   // More work for a sub-session of the caller. title: one line naming this piece of work. delivery: queue (between turns) or interrupt (stop the running turn first).
   Type.Object({ action: Type.Literal('send_to_sub_session'), owner: BotCaller, subSessionId: id, operationId: id, text: Type.String({ minLength: 1, maxLength: TASK_BRIEF_LIMIT }),
@@ -224,7 +225,8 @@ export const TeamHostCall = Type.Union([
     /** The item of the caller's board this bot is created for: it records the assignee and the brief, and the bot's input names it. */
     item: Type.Optional(BoardItem.properties.key), cause: Type.Optional(TurnCause),
     /** Where the bot works: a Host the caller read from `list_hosts` (default: the caller's own), and in it one existing folder, or a new folder created under a workspace of that Host. */
-    host: Type.Optional(id), cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
+    /** `host: 'auto'` lets the Relay pick the Host with the most spare capacity that runs `os` and `provider`. */
+    host: Type.Optional(id), os: Type.Optional(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')])), cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
     newFolder: Type.Optional(Type.Object({ name: Type.String({ minLength: 1, maxLength: 255 }), under: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })) }, object)) }, object),
   Type.Object({ action: Type.Literal('bot_message'), owner: BotCaller, operationId: id, to: Type.String({ minLength: 1, maxLength: 300 }), text: BotText, cause: Type.Optional(TurnCause),
     replyTo: Type.Optional(AssistantMessageId), status: Type.Optional(Type.Union([Type.Literal('progress'), Type.Literal('done'), Type.Literal('failed'), Type.Literal('needs_input'), Type.Literal('ack')])),
@@ -254,7 +256,7 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('attachment_read'), owner: BotCaller, attachment: AttachmentId, offset: Type.Integer({ minimum: 0 }) }, object),
   Type.Object({ action: Type.Literal('list_bots'), owner: BotCaller }, object),
   /** The Hosts the caller's account runs, with what each reports and its workspaces' folders, for choosing where a bot works. */
-  Type.Object({ action: Type.Literal('list_hosts'), owner: BotCaller, /** Only the Hosts that run this system. */ os: Type.Optional(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')])) }, object),
+  Type.Object({ action: Type.Literal('list_hosts'), owner: BotCaller, /** Only the Hosts that run this system and this agent, best spare capacity first. */ os: Type.Optional(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')])), provider: Type.Optional(id) }, object),
   // A bot's turn ended: its Host counts the turn and its usage in the turn's chain.
   Type.Object({ action: Type.Literal('chain_turn'), owner: BotCaller, cause: TurnCause, tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage) }, object),
   // A bot's provider reported a usage limit (the CLI's own window), until `resetsAt` when it says: unattended work of that provider waits.

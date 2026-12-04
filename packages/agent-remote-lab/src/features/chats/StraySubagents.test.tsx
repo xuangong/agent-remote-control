@@ -11,7 +11,7 @@ const groups: WindowGroup[] = [{ window: { schemaVersion: 3, id: 'g', revision: 
   bots: { rank: 'm', members: {} } }];
 
 it('lists each subagent saved as an assistant with its parent, and changes nothing until the person confirms', async () => {
-  const apply = vi.fn(async () => {});
+  const apply = vi.fn(async (_steps: Array<{ groupId: string }>) => {});
   const container = await render(<StraySubagents groups={groups} nameOf={(_, viewId) => viewId === 'lead' ? 'Atlas' : viewId} apply={apply} />);
   expect([...container.querySelectorAll('[data-stray-subagent]')].map(item => [item.querySelector('.lab-stray-name')?.textContent, item.querySelector('.lab-stray-parent')?.textContent]))
     .toEqual([['Review transport', 'Subagent of Atlas'], ['Lost helper', 'No parent assistant: it will be removed']]);
@@ -20,7 +20,7 @@ it('lists each subagent saved as an assistant with its parent, and changes nothi
   expect(document.body.textContent).toContain('Clean up 2 subagents?');
   await act(async () => [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find(button => button.textContent === 'Clean up')!.click());
   expect(apply).toHaveBeenCalledTimes(1);
-  const steps = apply.mock.calls[0]![0] as Array<{ groupId: string }>;
+  const steps = apply.mock.calls[0]![0];
   expect(steps.map(step => step.groupId)).toEqual(['g']);
 });
 

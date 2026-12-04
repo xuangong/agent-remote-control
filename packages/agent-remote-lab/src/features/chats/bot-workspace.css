@@ -279,11 +279,13 @@ html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; use
 .lab-subagent-rollup[data-state="needs_you"] { background: var(--orchard-brand); }
 .lab-subagents { margin: 0; padding: 0; list-style: none; border-inline-start: 1px solid var(--orchard-separator, var(--orchard-fill)); }
 .lab-subagent { display: flex; align-items: center; min-width: 0; }
-.lab-subagent-open { display: flex; flex: 1 1 auto; align-items: center; gap: var(--orchard-space-xs); min-width: 0; min-height: 32px; padding-block: var(--orchard-space-2xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); text-align: start; }
+.lab-subagent-open { display: flex; flex: 1 1 auto; align-items: center; gap: var(--orchard-space-xs); min-width: 0; min-height: 32px; padding-block: var(--orchard-space-xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); text-align: start; }
 .lab-subagent-open > svg { flex: none; }
-.lab-subagent-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-subagent-text { display: flex; flex: 1 1 auto; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.lab-subagent-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-subagent-meta { display: flex; align-items: center; gap: var(--orchard-space-xs); }
 .lab-subagent-tag { flex: none; padding: 0 var(--orchard-space-xs); border: 1px solid var(--orchard-control-border, var(--orchard-fill)); border-radius: var(--orchard-radius-pill); font-size: var(--orchard-type-caption-size); line-height: 1.5; }
-.lab-subagent-state { flex: none; margin-inline-start: auto; font-size: var(--orchard-type-caption-size); }
+.lab-subagent-state { flex: none; font-size: var(--orchard-type-caption-size); }
 .lab-subagent-state[data-state="needs_you"] { color: var(--orchard-text-strong); font-weight: 600; }
 .lab-subagent-state[data-state="failed"] { color: var(--orchard-danger-text); }
 .lab-subagent[data-current] .lab-subagent-open { color: var(--orchard-text-strong); background: var(--orchard-fill); }

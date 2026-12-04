@@ -60,7 +60,24 @@ const quiet = Array.from({ length: extra }, (_, index) => ({ id: `helper-${index
 const views = [ASSISTANTS[0], ...(guide ? [ASSISTANTS[1], ASSISTANTS[2]] : [ASSISTANTS[2], ASSISTANTS[1]]), ...quiet].map(item => item.id === 'reviewer' && !guide ? { ...createWindowView(item.id, binding(item.id, item.title), 'attached'), attachedTo: 'chief' }
   : createWindowView(item.id, binding(item.id, item.id === 'chief' ? chiefName : item.title), 'primary'));
 views.push({ ...createWindowView('chief-ask', { ...binding('chief-ask', SAMPLE.ask) }, 'float'), bindingPolicy: 'managed', closeWith: 'chief', feature: { kind: 'ask', id: 'ask-1' } });
+// ?subagents=1 gives Chief three native subagents it opened (working, waiting for you, done) and Builder one; each is an attached view
+// bound with its parent, as opening a subagent in Chats saves it. ?stray=1 adds two subagents an earlier build saved as assistants.
+const withSubagents = new URLSearchParams(location.search).has('subagents');
+const withStray = new URLSearchParams(location.search).has('stray');
+const SUBAGENTS = browserLocale() === 'zh'
+  ? [{ id: 'explore', parent: 'chief', title: '看看 notes 文件夹', activity: 'running' }, { id: 'checklist', parent: 'chief', title: '核对发布清单', activity: 'waiting' }, { id: 'audit', parent: 'chief', title: '检查日志', activity: 'idle' }, { id: 'lint', parent: 'builder', title: '跑一遍 lint', activity: 'running' }] as const
+  : [{ id: 'explore', parent: 'chief', title: 'Explore the notes folder', activity: 'running' }, { id: 'checklist', parent: 'chief', title: 'Check the release checklist', activity: 'waiting' }, { id: 'audit', parent: 'chief', title: 'Audit the logs', activity: 'idle' }, { id: 'lint', parent: 'builder', title: 'Run the linter', activity: 'running' }] as const;
+const subagentBinding = (item: { id: string; parent: string; title: string }) => ({ ...binding(item.id, item.title), parentNativeSessionId: `${item.parent}-session` });
+// An attached view follows the view it is attached to, as a Window keeps its views.
+if (withSubagents) for (const item of SUBAGENTS) {
+  const last = views.reduce((found, view, index) => view.id === item.parent || view.attachedTo === item.parent || (found >= 0 && view.attachedTo?.startsWith('sub-') && views[found]?.attachedTo === item.parent) ? index : found, -1);
+  views.splice(last + 1, 0, { ...createWindowView(`sub-${item.id}`, subagentBinding(item), 'attached'), attachedTo: item.parent });
+}
+if (withStray) views.push(createWindowView('stray-checklist', subagentBinding({ id: 'stray-checklist', parent: 'chief', title: browserLocale() === 'zh' ? '核对迁移脚本' : 'Check the migration' }), 'primary'),
+  createWindowView('stray-lost', subagentBinding({ id: 'stray-lost', parent: 'gone', title: browserLocale() === 'zh' ? '清理临时文件' : 'Clean temp files' }), 'primary'));
 const GUIDE_BOTS = { atlas: 'b_' + '1'.repeat(32), reviewer: 'b_' + '2'.repeat(32), worker: 'b_' + '3'.repeat(32) };
+const activityOf = (session: { nativeSessionId: string }) => (ASSISTANTS.find(item => `${item.id}-session` === session.nativeSessionId)?.activity
+  ?? SUBAGENTS.find(item => `${item.id}-session` === session.nativeSessionId)?.activity ?? 'unknown') as SessionActivityStatus;
 const initialGroup: WindowGroup = {
   window: { schemaVersion: 3, id: 'notes', revision: 0, title: SAMPLE.group, selectedPrimaryViewId: 'chief', selectedViewId: 'chief', views },
   // Each assistant has its own name, stored with its details as a bot's first edit stores it.
@@ -123,7 +140,8 @@ const settingsContext: SettingsContext = {
 
 /** Bot mode with the assistants of `initialGroup`, the rail (or the phone's tab bar) beside it and Settings over it; `conversation` renders the conversation of the assistant shown. */
 export function BotFixture({ conversation }: { conversation(props: { assistant: { name: string; avatar: ReactNode }; visible: boolean; headingMode: 'assistant';
-  details: Partial<AssistantRef>; childrenFor(): readonly { nativeSessionId: string; title: string }[] }): ReactNode }) {
+  details: Partial<AssistantRef>; childrenFor(): readonly { nativeSessionId: string; title: string }[];
+  /** The conversation is a subagent's: the session it shows names its parent. */ subagent?: { nativeSessionId: string; title: string; parentNativeSessionId: string } }): ReactNode }) {
   const [groups, setGroups] = useState<WindowGroup[]>(initialGroups);
   const latest = useRef(groups); latest.current = groups;
   const navigation = useWorkbenchMode('fixture');
@@ -149,24 +167,31 @@ export function BotFixture({ conversation }: { conversation(props: { assistant: 
   } as unknown as BotWorkspaceProps['workspace'];
   const t = translator(browserLocale());
   const roster = projectBotRoster(groups, [], {
-    status: session => (ASSISTANTS.find(item => `${item.id}-session` === session.nativeSessionId)?.activity ?? 'unknown') as SessionActivityStatus,
+    status: activityOf,
     reply: session => { const reply = ASSISTANTS.find(item => `${item.id}-session` === session.nativeSessionId && 'reply' in item); return reply && 'reply' in reply ? { replyAt: Date.now() - 120_000, preview: reply.reply } : undefined; },
     unread: () => true, host: () => ({ online: true, name: 'Mac mini' }), t,
   });
   const phone = usePhoneLayout();
-  const everyone = projectBotRoster(groups, [], { status: session => (ASSISTANTS.find(item => `${item.id}-session` === session.nativeSessionId)?.activity ?? 'unknown') as SessionActivityStatus, host: () => ({ online: true, name: 'Mac mini' }), t, everyone: true });
+  const everyone = projectBotRoster(groups, [], { status: activityOf, host: () => ({ online: true, name: 'Mac mini' }), t, everyone: true });
   const go = (target: Parameters<typeof navigation.open>[0]) => navigation.open(target, navigation.page ? 'replace' : 'push');
   const place = navigation.place;
   const group = place?.kind === 'bot' || place?.kind === 'section' ? readGroup(place.groupId) : undefined;
   const view = place?.kind === 'bot' ? group?.window.views.find(item => item.id === place.viewId) : undefined;
   const selected = { group, view, slot: view ? { id: view.id } : undefined, loading: false, error: undefined, retry: async () => {} } as unknown as BotWorkspaceProps['selected'];
   const describeConversation = (next: NonNullable<typeof place>): SessionSurfaceDescriptor | undefined => {
+    if (next.kind === 'session') return { slotId: `session:${next.session.nativeSessionId}`, titleInteraction: undefined, props: { target: { hostId: 'mac', ...next.session }, visible: true } } as unknown as SessionSurfaceDescriptor;
     if (next.kind !== 'bot') return;
     const target = readGroup(next.groupId)?.window.views.find(item => item.id === next.viewId)?.binding;
     return target ? { slotId: next.viewId, titleInteraction: undefined, props: { target, visible: true } } as unknown as SessionSurfaceDescriptor : undefined;
   };
   const mount: NonNullable<BotWorkspaceProps['mount']> = ({ descriptor }) => {
     // Another group's assistant (?groups=1) shows its own name and picture, from the group it is in now.
+    if (place?.kind === 'session' && place.session.parentNativeSessionId) {
+      const own = SUBAGENTS.find(item => `${item.id}-session` === place.session.nativeSessionId);
+      return <>{conversation({ visible: descriptor.props.visible !== false, headingMode: 'assistant', details: { id: place.session.nativeSessionId, name: place.session.title }, childrenFor: () => [],
+        subagent: { nativeSessionId: place.session.nativeSessionId, title: own?.title ?? place.session.title, parentNativeSessionId: place.session.parentNativeSessionId },
+        assistant: { name: own?.title ?? place.session.title, avatar: <AssistantAvatar id={place.session.nativeSessionId} size={26} mood="idle" /> } })}</>;
+    }
     const shownGroup = place?.kind === 'bot' ? place.groupId : 'notes';
     const stored = readGroup(shownGroup)?.bots?.members[descriptor.slotId];
     const assistant = ASSISTANTS.find(item => item.id === descriptor.slotId && shownGroup === 'notes') ?? { ...ASSISTANTS[2], id: descriptor.slotId, title: stored?.name ?? descriptor.slotId };

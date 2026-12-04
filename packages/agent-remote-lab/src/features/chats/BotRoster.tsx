@@ -119,9 +119,11 @@ function SubagentBranch({ row, current, compact, onOpen, onDismiss }: { row: Bot
           <Button variant="plain" className="lab-subagent-open" aria-current={current && sessionKey(current) === sessionKey(child.binding) || undefined}
             aria-label={`${title} · ${t('assistants.subagentOf', { name: row.name })}${child.state === 'unknown' ? '' : ` · ${state}`}`} onClick={() => onOpen(place(child))}>
             <Icon name="sessions" size={14} />
-            <span className="lab-subagent-title">{title}</span>
-            <span className="lab-subagent-tag">{t('assistants.subagent')}</span>
-            {child.state === 'unknown' ? null : <span className="lab-subagent-state" data-state={child.state}>{state}</span>}
+            <span className="lab-subagent-text">
+              <span className="lab-subagent-title">{title}</span>
+              <span className="lab-subagent-meta"><span className="lab-subagent-tag">{t('assistants.subagent')}</span>
+                {child.state === 'unknown' ? null : <span className="lab-subagent-state" data-state={child.state}>{state}</span>}</span>
+            </span>
           </Button>
           {onDismiss ? <IconButton className="lab-subagent-dismiss" icon="close" label={t('assistants.subagentDismiss', { title })} onClick={() => onDismiss(child)} /> : null}
         </li>;

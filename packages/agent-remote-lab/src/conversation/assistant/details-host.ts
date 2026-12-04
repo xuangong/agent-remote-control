@@ -2,6 +2,8 @@ import { createContext } from 'react';
 import type { WindowBotDetails } from '@orchardworks/agent-remote-protocol';
 import type { MenuEntry } from '../../ui/Menu.js';
 import type { CardAction } from './AssistantCard.js';
+import type { SubagentState } from '../../kernel/bot-roster.js';
+import type { SubagentParentRef } from './SubagentDetails.js';
 
 /** An assistant on a computer whose Controller was uninstalled: the computer's name, when, and how its place removes the assistant. */
 export interface AssistantUninstalled { readonly host: string; readonly at?: number; remove?(): void }
@@ -32,6 +34,8 @@ export interface AssistantDetailsHost {
   readonly uninstalled?: AssistantUninstalled;
   /** The assistant's newest reply as its list row has it: a conversation not loaded yet shows it as its last bubble. */
   readonly latestReply?: string;
+  /** The conversation is a native subagent: its details are a subagent's (its parent and its state), never an assistant's. */
+  readonly subagent?: { readonly title: string; readonly parent?: SubagentParentRef; readonly state?: SubagentState };
   /** A place in the host's top bar for the conversation's own tools (its search). */
   readonly tools?: HTMLElement | null;
 }

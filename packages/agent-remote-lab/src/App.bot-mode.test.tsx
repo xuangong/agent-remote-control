@@ -702,3 +702,19 @@ it('says a subagent is read-only where its provider takes no input, and still le
     expect(app.sendMessages).toEqual([]);
   } finally { await app.close(); }
 });
+
+it('shows a subagent\'s own details, not an assistant\'s, with its parent and a way back to it', async () => {
+  const app = await openWorker('http://localhost/bot-subagent-details/', {});
+  try {
+    await until(() => expect(app.container.querySelector('.lab-assistant-details .lab-subagent-details')).not.toBeNull());
+    const panel = app.container.querySelector('.lab-assistant-details')!;
+    expect(panel.querySelector('.lab-assistant-card-name')?.textContent).toBe('Review transport');
+    expect(panel.querySelector('.lab-subagent-tag')?.textContent).toBe('Subagent');
+    expect(panel.querySelector('[data-subagent-state]')).not.toBeNull();
+    expect(panel.textContent).not.toMatch(/Your assistant|Setup|Mission|Routines/);
+    expect(panel.querySelector('.lab-details-tabs')).toBeNull();
+    await act(async () => [...panel.querySelectorAll('button')].find(button => button.textContent === 'Open parent conversation')!.click());
+    await until(() => expect(app.container.querySelector('.lab-assistant-details .lab-subagent-details')).toBeNull());
+    expect(app.container.querySelector('.lab-assistant-details .lab-assistant-card')?.textContent).toContain('Your assistant');
+  } finally { await app.close(); }
+});

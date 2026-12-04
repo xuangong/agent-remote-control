@@ -35,6 +35,7 @@ import { OpeningReplyContext, TimelineSkeleton, useTranslate } from '@orchardwor
 import { AssistantTopBar } from './AssistantTopBar.js';
 import { AssistantDetailsHostContext, type AssistantDetailsHost } from '../../conversation/assistant/details-host.js';
 import { useAssistantNames } from '../../kernel/names-context.js';
+import { subagentParent } from '../../kernel/subagent-parent.js';
 import { useContextMenu } from '../../ui/ContextMenu.js';
 import { OrchardMark } from '@orchardworks/agent-client-web/primitives';
 import { shortcutKeys } from '../../kernel/shortcuts.js';
@@ -170,12 +171,17 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   const info = panelPlace?.kind === 'bot' ? botInfo?.(panelPlace) : undefined;
   const workbench = useContext(BotWorkbenchContext);
   const botId = panelPlace?.kind === 'bot' ? workspace.readGroup(panelPlace.groupId)?.bots?.members[panelPlace.viewId]?.botId : undefined;
+  const shownSubagent = panelPlace?.kind === 'session' && panelPlace.session.parentNativeSessionId !== undefined ? panelPlace.session : undefined;
+  const subagentOwner = shownSubagent ? subagentParent(roster.sections.flatMap(section => section.rows), { ...shownSubagent, parentNativeSessionId: shownSubagent.parentNativeSessionId! }) : undefined;
+  const subagent = shownSubagent ? { title: names.session(shownSubagent), ...(subagentOwner ? { parent: { name: subagentOwner.name, open: () => navigation.select(subagentOwner.place) } } : {}),
+    ...(subagentOwner?.state ? { state: subagentOwner.state } : {}) } : undefined;
   const detailsHost: AssistantDetailsHost = {
     surface: phone ? 'sheet' : 'panel', slot: detailsSlot, tools: toolsSlot, open: detailsShown, setOpen: setDetailsOpen,
     ...(botRow && botSection ? { actions: [...(workbench && botId ? [{ label: t('windows.workbench.open'), icon: 'window', onSelect: () => void workbench.openWorkbench(botId) } as const] : []),
         ...actions.cardActions(botRow, botSection.title, groupActions.assistantMenu(botRow, { rename: false }))],
       ...(onPinToWindow ? { action: { label: t('card.pin'), icon: 'window' as const, onSelect: () => onPinToWindow({ groupId: botRow.groupId, viewId: botRow.viewId }) } } : {}),
       setPicture: (picture: BotPicture) => actions.setPicture(botRow, picture), rename: (name: string) => actions.rename(botRow, name) } : {}),
+    ...(subagent ? { subagent } : {}),
     ...(info ? { where: info } : {}),
     ...(info?.uninstalledAt !== undefined ? { uninstalled: { host: info.host, at: info.uninstalledAt, ...(botRow && botSection ? { remove: () => actions.requestRemove(botRow, botSection.title) } : {}) } } : {}),
     ...(botRow?.reply?.preview ? { latestReply: botRow.reply.preview } : {}),

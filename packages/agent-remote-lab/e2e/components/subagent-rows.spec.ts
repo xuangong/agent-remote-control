@@ -15,10 +15,10 @@ const sheet = (page: Page) => page.locator('dialog[open]');
 const words = {
   'en-US': { group: 'Notes', research: 'Research', chief: 'Chief', states: ['Working', 'Waiting for you', 'Done'], titles: ['Explore the notes folder', 'Check the release checklist', 'Audit the logs'], tag: 'Subagent',
     hide: 'Hide subagents of Chief', show: 'Show subagents of Chief', dismiss: 'Dismiss Audit the logs', readOnly: 'This subagent is read-only. Send it messages from its parent conversation.',
-    cleanup: 'Subagents saved as assistants (2)', clean: 'Clean up…', confirmTitle: 'Clean up 2 subagents?', confirm: 'Clean up', parentOf: 'Subagent of Chief', none: 'No parent assistant: it will be removed', staffOf: /Staff of/ },
+    cleanup: 'Subagents saved as assistants (2)', clean: 'Clean up…', confirmTitle: 'Clean up 2 subagents?', confirm: 'Clean up', details: { open: 'Open parent conversation', parent: 'Parent', state: 'State', files: 'Files', yourAssistant: 'Your assistant' }, parentOf: 'Subagent of Chief', none: 'No parent assistant: it will be removed', staffOf: /Staff of/ },
   'zh-CN': { group: '笔记', research: '研究', chief: '团团', states: ['工作中', '等你处理', '已完成'], titles: ['看看 notes 文件夹', '核对发布清单', '检查日志'], tag: '子代理',
     hide: '收起 团团 的子代理', show: '展开 团团 的子代理', dismiss: '移除 检查日志', readOnly: '这个子代理只能看，不能直接给它发消息，请在它的上级对话里发。',
-    cleanup: '被存成助手的子代理（2）', clean: '清理…', confirmTitle: '清理 2 个子代理？', confirm: '清理', parentOf: '团团 的子代理', none: '没有所属助手，将被移除', staffOf: /的下属|下属/ },
+    cleanup: '被存成助手的子代理（2）', clean: '清理…', confirmTitle: '清理 2 个子代理？', confirm: '清理', details: { open: '打开上级对话', parent: '上级', state: '状态', files: '文件', yourAssistant: '你的 AI 助手' }, parentOf: '团团 的子代理', none: '没有所属助手，将被移除', staffOf: /的下属|下属/ },
 } as const;
 
 for (const locale of ['en-US', 'zh-CN'] as const) test.describe(locale, () => {
@@ -95,10 +95,45 @@ for (const locale of ['en-US', 'zh-CN'] as const) test.describe(locale, () => {
     await expect(rows(page).nth(1)).toHaveAttribute('data-current', 'true');
     const conversation = page.locator('.lab-bot-conversation');
     await expect(conversation).toContainText(w.titles[1]);
-    await expect(conversation.locator('.agent-composer-note')).toHaveText(w.readOnly);
+    // The disabled composer says it once, in its placeholder; the line under it stays for assistive technology and is not shown.
+    await expect(conversation.getByTestId('prompt-input')).toHaveAttribute('placeholder', w.readOnly);
+    await expect(conversation.getByTestId('prompt-input')).toBeDisabled();
+    await expect(conversation.getByText(w.readOnly, { exact: true })).toHaveCount(1);
+    await expect(conversation.locator('.agent-composer-note').filter({ hasText: w.readOnly })).toBeHidden();
     await expect(conversation.getByTestId('prompt-submit')).toBeDisabled();
     await expect(conversation.locator('[data-choice="allow"]').first()).toBeEnabled();
     await shot(page, info, locale, 'read-only-subagent');
+  });
+
+  test('shows a subagent\'s own details: a Subagent tag, its parent with a way back, its state and files, and nothing of a bot', async ({ page }, info) => {
+    await page.goto(url());
+    await rows(page).nth(0).locator('.lab-subagent-open').click();
+    await expect(rows(page).nth(0)).toHaveAttribute('data-current', 'true');
+    // On a phone the details are a sheet that the conversation's title opens.
+    if (phone(page) && await sheet(page).count() === 0) await page.locator('.lab-bot-conversation .lab-assistant-title').click();
+    const details = phone(page) ? sheet(page) : page.locator('aside.lab-assistant-details');
+    const card = details.locator('.lab-subagent-details');
+    await expect(card).toBeVisible();
+    await expect(card.locator('.lab-assistant-card-name')).toHaveText(w.titles[0]);
+    await expect(card.locator('.lab-subagent-tag')).toHaveText(w.tag);
+    await expect(card.locator('[data-subagent-parent]')).toContainText(w.chief);
+    await expect(card.locator('[data-subagent-state]')).toHaveText(w.states[0]);
+    await expect(card.getByText(w.details.files, { exact: true })).toBeVisible();
+    // None of a bot's parts: its tabs, role, mission, setup, routines, pause row or "Your assistant".
+    await expect(card.locator('.lab-details-tabs')).toHaveCount(0);
+    await expect(card.getByText(w.details.yourAssistant)).toHaveCount(0);
+    await expect(card.locator('.lab-routines, .lab-bot-pause, [aria-label*="Mission" i]')).toHaveCount(0);
+    const box = (await card.boundingBox())!, view = page.viewportSize()!;
+    expect(box.x + box.width).toBeLessThanOrEqual(view.width + 1);
+    await expect(card.getByRole('button', { name: w.details.open, exact: true })).toBeVisible();
+    await shot(page, info, locale, 'details');
+    await page.screenshot({ path: `/tmp/subagent-shots/details-${info.project.name}-${locale}.png` });
+    // Open parent conversation leaves the subagent for its bot, whose details are the bot's again.
+    await card.getByRole('button', { name: w.details.open, exact: true }).click();
+    await expect(page.locator('.lab-subagent-details')).toHaveCount(0);
+    await expect(rows(page).nth(0)).not.toHaveAttribute('data-current', 'true');
+    if (phone(page) && await sheet(page).count() === 0) await page.locator('.lab-bot-conversation .lab-assistant-title').click();
+    await expect((phone(page) ? sheet(page) : page.locator('aside.lab-assistant-details')).getByText(w.details.yourAssistant)).toBeVisible();
   });
 
   test('opens a subagent whose provider takes input with its composer open', async ({ page }, info) => {

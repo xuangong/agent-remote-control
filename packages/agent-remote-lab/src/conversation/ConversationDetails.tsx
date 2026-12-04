@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom';
 import { sessionFiles, timelineEntryKey, type AgentReplicaState, type RemoteSessionState, type RemoteSessionStatus } from '@orchardworks/agent-client';
 import { FilePreviewContext, useTaskDirectory, useTranslate, type AgentChildSessionView } from '@orchardworks/agent-client-web/react';
 import type { AssistantRef } from './assistant/AssistantDetails.js';
+import { SubagentDetails } from './assistant/SubagentDetails.js';
+import { subagentState } from '../kernel/bot-roster.js';
 import { ModelSettings } from './assistant/ModelSettings.js';
 import { PlanningControl } from './PlanningControl.js';
 import type { AssistantDetailsHost } from './assistant/details-host.js';
@@ -88,7 +90,11 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
         resources: state.resources, ...(actions.resolveResource ? { resolveResource: actions.resolveResource } : {}), ...(actions.requestResource ? { requestResource: actions.requestResource } : {}) } });
     } } : {}),
   } : undefined;
-  const panel = assistantRef && host ? <Suspense fallback={null}><AssistantDetails assistant={assistantRef} surface={host.surface} onClose={() => host.setOpen(false)} /></Suspense> : null;
+  // A native subagent is not an assistant: its details are its own small view, from the same files and live state.
+  const liveState = state?.agent ? subagentState(state.agent.status) : undefined;
+  const subagentPanel = detailsShown && host?.subagent ? <SubagentDetails title={host.subagent.title} parent={host.subagent.parent} state={host.subagent.state && host.subagent.state !== 'unknown' ? host.subagent.state : liveState} files={files}
+    openFile={assistantRef?.openFile} surface={host.surface} onClose={() => host.setOpen(false)} /> : null;
+  const panel = host?.subagent ? subagentPanel : assistantRef && host ? <Suspense fallback={null}><AssistantDetails assistant={assistantRef} surface={host.surface} onClose={() => host.setOpen(false)} /></Suspense> : null;
   return panel && host?.surface === 'panel' && host.slot ? createPortal(panel, host.slot) : panel;
 }
 

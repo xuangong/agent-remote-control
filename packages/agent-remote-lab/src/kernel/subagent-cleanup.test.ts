@@ -34,3 +34,24 @@ it('turns a stray back into an attached subagent of its parent, or removes it wh
   expect(b.map(view => view.id)).toEqual(['own']);
   expect(straySubagents(result, name)).toEqual([]);
 });
+
+const work = (id: string, bot: string, extra: Partial<ReturnType<typeof binding>> = {}) => ({ ...binding(id), subSessionOf: { hostId: 'host', providerId: 'codex', nativeSessionId: bot }, ...extra });
+
+it('lists a sub-session saved as a plain view with its bot, a subagent of one under the same bot, and leaves attached work sessions alone', () => {
+  const groups = [group('a', [createWindowView('lead', binding('lead'), 'primary'), { ...createWindowView('ok', work('built', 'lead'), 'attached'), attachedTo: 'lead' },
+      createWindowView('yam', work('yam-session', 'lead'), 'primary'), createWindowView('deep', binding('deep', 'yam-session'), 'primary')]),
+    group('b', [createWindowView('orphan', work('orphan', 'gone'), 'primary')])];
+  const items = straySubagents(groups, name);
+  expect(items.map(item => [item.kind, item.groupId, item.viewId, item.parent?.viewId])).toEqual([['work', 'a', 'yam', 'lead'], ['subagent', 'a', 'deep', 'lead'], ['work', 'b', 'orphan', undefined]]);
+  expect(items[0]!.parent!.name).toBe('a/lead');
+});
+
+it('turns a stray work session back into an attached work session of its bot, or removes it when its bot is gone', () => {
+  const groups = [group('a', [createWindowView('lead', binding('lead'), 'primary'), createWindowView('yam', work('yam-session', 'lead'), 'primary')]),
+    group('b', [createWindowView('orphan', work('orphan', 'gone'), 'primary'), createWindowView('own', binding('own'), 'primary')])];
+  let result = groups;
+  for (const step of cleanupOperations(straySubagents(groups, name), () => 'adopted')) result = result.map(item => item.window.id === step.groupId ? applyGroupOperation(item, step.operation) : item);
+  expect(result[0]!.window.views.map(view => [view.id, view.placement, view.attachedTo, view.binding?.subSessionOf?.nativeSessionId])).toEqual([['lead', 'primary', undefined, undefined], ['adopted', 'attached', 'lead', 'lead']]);
+  expect(result[1]!.window.views.map(view => view.id)).toEqual(['own']);
+  expect(straySubagents(result, name)).toEqual([]);
+});

@@ -1,4 +1,4 @@
-import { botViews, hasBotAppearance, subagentViewsOf, windowSessionIdentity, type WindowBotDetails, type WindowGroup, type WindowSessionBinding, type WindowView } from '@orchardworks/agent-remote-protocol';
+import { botViews, hasBotAppearance, subagentViewsOf, workSessionViewsOf, windowSessionIdentity, type WindowBotDetails, type WindowGroup, type WindowSessionBinding, type WindowView } from '@orchardworks/agent-remote-protocol';
 import { assistantStatus, translator, type AssistantStatus, type Translate } from '@orchardworks/agent-client';
 import type { SessionActivityStatus } from './session-activity-status.js';
 import { sessionKey, type SessionEntry } from './session-tree.js';
@@ -22,6 +22,11 @@ export interface SubagentRow {
   /** The subagent's own title, never an assistant's name. */
   title: string; activity: SessionActivityStatus; state: SubagentState;
 }
+/**
+ * A sub-session its bot started (a work session): shown nested under that bot beside its subagents, never as a bot of its own. The
+ * person may open it, talk to it and dismiss it; only its bot and the person direct it.
+ */
+export type WorkSessionRow = SubagentRow;
 export const subagentState = (activity: SessionActivityStatus): SubagentState =>
   activity === 'running' || activity === 'starting' ? 'working' : activity === 'waiting' ? 'needs_you' : activity === 'idle' || activity === 'closed' ? 'done' : activity === 'failed' ? 'failed' : 'unknown';
 export interface BotRow {
@@ -33,6 +38,8 @@ export interface BotRow {
   details: WindowBotDetails; role?: BotRole; asks: BotAsk[];
   /** The subagents this bot opened, oldest first; they nest under the bot and are not bots. */
   subagents: SubagentRow[];
+  /** The work sessions (sub-sessions) of this bot the person opened, oldest first; they nest under the bot and are not bots. */
+  workSessions: WorkSessionRow[];
   /** The session's activity, and what the assistant is doing in one sentence (needs you, working, Host offline, resting…). */
   activity: SessionActivityStatus; assistant: AssistantStatus;
   /** The bot's latest reply, as its Host reported it, and whether the owner has not seen it yet. */
@@ -124,6 +131,10 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
     }
   }
   // Groups keep catalog (creation) order, as Windows do: giving a bot a label or hiding one never moves its group.
+  const childRow = (groupId: string, child: WindowView & { binding: WindowSessionBinding }): SubagentRow => {
+    const session = { hostId: child.binding.hostId, providerId: child.binding.providerId, nativeSessionId: child.binding.nativeSessionId }, activity = options.status(session);
+    return { groupId, viewId: child.id, binding: child.binding, session, title: child.binding.title, activity, state: subagentState(activity) };
+  };
   const sections = shownGroups.flatMap((group): BotSection[] => {
     const members = group.bots?.members ?? {};
     const visible = candidatesOf.get(group)!.filter(({ view }) => owner.get(windowSessionIdentity(view.binding)) === JSON.stringify([group.window.id, view.id]));
@@ -146,10 +157,8 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
       return { groupId: group.window.id, viewId: view.id, binding: view.binding, name: names.view(group.window.id, view.id), session, details, activity, assistant,
         ...(botRole(view, options.t) ? { role: botRole(view, options.t)! } : {}),
         asks: asks.filter(ask => ask.closeWith === view.id).map(ask => ({ viewId: ask.id, title: ask.binding?.title ?? 'Ask' })),
-        subagents: subagentViewsOf(group, view).map((child): SubagentRow => {
-          const childSession = { hostId: child.binding.hostId, providerId: child.binding.providerId, nativeSessionId: child.binding.nativeSessionId }, childActivity = options.status(childSession);
-          return { groupId: group.window.id, viewId: child.id, binding: child.binding, session: childSession, title: child.binding.title, activity: childActivity, state: subagentState(childActivity) };
-        }),
+        subagents: subagentViewsOf(group, view).map(child => childRow(group.window.id, child)),
+        workSessions: workSessionViewsOf(group, view).map(child => childRow(group.window.id, child)),
         ...(reply ? { reply } : {}), ...(latest && options.unread?.(latest.owner, latest.reply.replyAt) ? { unread: true as const } : {}),
         ...(draft?.trim() ? { draft } : {}), ...(waiting ? { waiting: true as const } : {}), ...(details.muted || group.bots?.muted ? { muted: true as const } : {}),
         ...(everyone && (details.hidden || !hasBotAppearance(group)) ? { hiddenInChats: true as const } : {}),

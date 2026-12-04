@@ -15,6 +15,7 @@ export const composer = {
   'composer.placeholderTo': 'Message {name}…',
   'composer.noTarget': 'Open or attach to an Agent first.',
   'composer.recordingReadOnly': 'This recording is read-only.',
+  'composer.readOnlySubagentHint': 'This subagent is read-only. Send it messages from its parent conversation.',
   'composer.readOnlyHint': 'This session is read-only. Direct input is disabled.',
   'composer.hint': 'Enter to send · Shift+Enter or hold Send for a new line · / for commands',
   'composer.hintBusy': 'Enter to send now · Shift+Enter or hold Send for a new line · / for commands',

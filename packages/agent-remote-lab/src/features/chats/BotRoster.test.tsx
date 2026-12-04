@@ -370,3 +370,52 @@ it('marks a resting assistant, and shows a group heading its unread dot only whi
   const folded = await mount(['A']);
   expect(folded.querySelector('.lab-chat-group-head .lab-bot-section-unread')).not.toBeNull();
 });
+
+const subagentView = (id: string, parent: string, to: string, title = id) => ({ ...createWindowView(id, { ...botTarget(id), title, parentNativeSessionId: parent }, 'attached'), attachedTo: to });
+function teamWithSubagents() {
+  const group = botGroup('A');
+  group.window.views.push(createWindowView('A3', botTarget('A3'), 'primary'), subagentView('review', 'A1', 'A1', 'Review transport'), subagentView('audit', 'A1', 'A1', 'Audit logs'));
+  group.bots!.members = { A1: { name: 'Chief', botId: 'b_' + '1'.repeat(32) }, A2: { name: 'Staff', botId: 'b_' + '2'.repeat(32), chief: 'b_' + '1'.repeat(32) } };
+  const states: Record<string, 'running' | 'waiting' | 'idle'> = { review: 'running', audit: 'waiting' };
+  return { group, model: projectBotRoster([group], [], { status: session => states[session.nativeSessionId] ?? 'idle' }) };
+}
+
+it('nests a bot\'s subagents under its row, apart from a staff bot: no picture, a Subagent tag and a state, never a bot row', async () => {
+  const { group, model } = teamWithSubagents();
+  const container = await render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />);
+  const staff = visibleButton(container, 'Staff');
+  expect(staff.querySelector('[data-chief]')?.textContent).toBe('Staff of Chief');
+  expect(staff.querySelector('.orchard-avatar-body, [data-shape]')).not.toBeNull();
+  const branch = container.querySelector('[data-subagents-of="A1"]')!;
+  expect(branch.closest('.lab-bot-branch')?.querySelector('[data-bot-place]')?.getAttribute('data-bot-place')).toBe(JSON.stringify(['A', 'A1']));
+  const rows = [...branch.querySelectorAll('[data-subagent-place]')];
+  expect(rows.map(row => [row.querySelector('.lab-subagent-title')?.textContent, row.querySelector('.lab-subagent-tag')?.textContent, row.querySelector('.lab-subagent-state')?.textContent]))
+    .toEqual([['Review transport', 'Subagent', 'Working'], ['Audit logs', 'Subagent', 'Waiting for you']]);
+  expect(rows.every(row => row.querySelector('.orchard-avatar-body, [data-shape]') === null && !row.hasAttribute('data-bot-place') && row.closest('.lab-bot-member') === null)).toBe(true);
+  expect([...container.querySelectorAll('[data-bot-place]')].map(row => row.getAttribute('data-bot-place'))).toEqual([JSON.stringify(['A', 'A1']), JSON.stringify(['A', 'A2']), JSON.stringify(['A', 'A3'])]);
+  expect(container.querySelector('[data-subagents-of="A3"]')).toBeNull();
+});
+
+it('opens a subagent as a session carrying its parent, folds and unfolds its list, and dismisses it by a button', async () => {
+  const { group, model } = teamWithSubagents();
+  let selected: BotPlace | undefined; const dismissed: string[] = [];
+  const container = await render(<BotRoster model={model} groups={[group]} onSelect={place => { selected = place; }} onDismissSubagent={child => dismissed.push(child.viewId)} directoryControls={null} />);
+  await act(async () => visibleButton(container, 'Review transport · Subagent of Chief · Working').click());
+  expect(selected).toEqual({ kind: 'session', session: { hostId: 'local', providerId: 'recorded', nativeSessionId: 'review', title: 'Review transport', parentNativeSessionId: 'A1' } });
+  await act(async () => visibleButton(container, 'Dismiss Audit logs').click());
+  expect(dismissed).toEqual(['audit']);
+  const toggle = visibleButton(container, 'Hide subagents of Chief');
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(container.querySelector<HTMLElement>('.lab-subagents')!.hidden).toBe(true);
+  expect(container.querySelector('.lab-subagent-rollup')?.getAttribute('data-state')).toBe('needs_you');
+  await act(async () => visibleButton(container, 'Show subagents of Chief').click());
+  expect(container.querySelector<HTMLElement>('.lab-subagents')!.hidden).toBe(false);
+});
+
+it('marks the open subagent as current', async () => {
+  const { group, model } = teamWithSubagents();
+  const container = await render(<BotRoster model={model} groups={[group]} place={{ kind: 'session', session: { hostId: 'local', providerId: 'recorded', nativeSessionId: 'audit', title: 'Audit logs', parentNativeSessionId: 'A1' } }} onSelect={() => {}} directoryControls={null} />);
+  expect([...container.querySelectorAll('[data-subagent-place]')].map(row => row.hasAttribute('data-current'))).toEqual([false, true]);
+  expect(visibleButton(container, 'Chief').getAttribute('aria-current')).toBeNull();
+});

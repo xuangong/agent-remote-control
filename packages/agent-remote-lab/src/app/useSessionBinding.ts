@@ -1,4 +1,5 @@
 import { bindPlan, focusesVisibleSession, returnsToParent } from '../features/sessions/session-binding.js';
+import { withKnownParent } from '../features/session-links/child-session-plan.js';
 import { createWindowView, hasBotAppearance, isBotView, rebindsBot, type WindowSessionBinding } from '@orchardworks/agent-remote-protocol';
 import { windowSessionBinding } from '../kernel/window-workspace.js';
 import { windowBindingKey } from '../kernel/window-composition.js';
@@ -38,7 +39,7 @@ export function useSessionBinding(scope: Pick<AppInputs & HostAndStackSlice & Vi
     if (!letterNavigation) letterRequest.current?.abort();
     if (!directory || transitionRef.current) return false;
     rememberTrackedView();
-    const selection = { ...item, hostId: item.hostId ?? selectedHost.id };
+    const selection = withKnownParent(sessionEntries, { ...item, hostId: item.hostId ?? selectedHost.id });
     if (focusesVisibleSession({ targetPrimaryViewId, placement, primarySlot, sessionIntent, keepOriginal, restoreView: !!restoreView, takeOver, onRestoring: !!onRestoring })) {
       const visible = familyPath.find(entry => sessionKey(entry) === sessionKey(selection));
       if (visible && !replicaFor(visible.agentId).getState().sessionControl?.nativeOwner) {

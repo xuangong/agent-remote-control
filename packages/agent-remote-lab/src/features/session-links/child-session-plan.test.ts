@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { besideChildSession, childOpensBeside, childRequestCurrent, directParentOf, knownChildOf, replacingChildSession } from './child-session-plan.js';
+import { besideChildSession, childOpensBeside, childRequestCurrent, directParentOf, knownChildOf, replacingChildSession, withKnownParent } from './child-session-plan.js';
 
 const origin = { agentId: 'a-parent', providerId: 'codex', nativeSessionId: 'parent', hostId: 'h1' };
 const child = { nativeSessionId: 'child', title: 'Child', createdAt: '2026-01-01T00:00:00.000Z' };
@@ -79,5 +79,22 @@ describe('an answer that arrives late', () => {
     expect(childRequestCurrent({ generation: 3, side: { issued: 1, latest: 1 } }, 3)).toBe(true);
     expect(childRequestCurrent({ generation: 3, side: { issued: 1, latest: 2 } }, 3)).toBe(false);
     expect(childRequestCurrent({ generation: 3, side: { issued: 1, latest: 1 } }, 4)).toBe(false);
+  });
+});
+
+describe('withKnownParent', () => {
+  const entries = [{ providerId: 'codex', nativeSessionId: 'kid', hostId: 'local', parentNativeSessionId: 'lead', parentAgentId: 'agent-lead' }, { providerId: 'codex', nativeSessionId: 'plain', hostId: 'local' }];
+  it('gives a session the directory lists as a child its parent, from whichever path opens it', () => {
+    expect(withKnownParent(entries, { providerId: 'codex', nativeSessionId: 'kid', hostId: 'local', title: 'Kid' })).toMatchObject({ parentNativeSessionId: 'lead', parentAgentId: 'agent-lead' });
+  });
+  it('leaves ordinary sessions, other hosts, history views and sessions that name a parent as they are', () => {
+    const plain = { providerId: 'codex', nativeSessionId: 'plain', hostId: 'local', title: 'Plain' };
+    expect(withKnownParent(entries, plain)).toBe(plain);
+    const elsewhere = { providerId: 'codex', nativeSessionId: 'kid', hostId: 'other', title: 'Kid' };
+    expect(withKnownParent(entries, elsewhere)).toBe(elsewhere);
+    const past = { providerId: 'codex', nativeSessionId: 'kid', hostId: 'local', title: 'Kid', sessionIntent: 'history' as const };
+    expect(withKnownParent(entries, past)).toBe(past);
+    const named = { providerId: 'codex', nativeSessionId: 'kid', hostId: 'local', title: 'Kid', parentNativeSessionId: 'else' };
+    expect(withKnownParent(entries, named)).toBe(named);
   });
 });

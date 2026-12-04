@@ -36,6 +36,8 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
   missing?: readonly string[];
   /** Native subagents a session reports, by the parent's native session id; the Host attaches each as a child session. */
   children?: Readonly<Record<string, readonly AgentChildSession[]>>;
+  /** What a session's snapshot says beyond the default, by native session id: a subagent's capabilities, or a request waiting for the person. */
+  snapshots?: Readonly<Record<string, Partial<NonNullable<AgentReplicaState['agent']>>>>;
   /** The session's changeable settings: the Provider offers them and takes a change. */
   settings?: NonNullable<AgentReplicaState['agent']>['runtimeInfo']['settings'] } = {}) {
   let workspace!: ReturnType<typeof workspaceHooks.useWindowWorkspace>;
@@ -77,7 +79,8 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
   const sharedOutbox = new SessionOutboxStore(), queued: Array<{ id: string; nativeSessionId: string; text: string }> = [], cancelled: string[] = [];
   const attachments: string[] = [], sendMessages: Array<{ agentId: string; text?: string }> = [];
   const settingChanges: Array<{ agentId: string; settingId: string; value: string }> = [];
-  const snapshot = (agentId: string) => ({ ...replicaState.agent!, id: agentId, status: 'idle' as const,
+  const interactionResponses: Array<{ agentId: string; requestId: string; response: unknown }> = [];
+  const snapshot = (agentId: string) => ({ ...replicaState.agent!, id: agentId, status: 'idle' as const, ...options.snapshots?.[agentId.slice(6)],
     ...(options.settings ? { capabilities: { ...replicaState.agent!.capabilities, sessionSettings: true } } : {}),
     runtimeInfo: { ...replicaState.agent!.runtimeInfo, sessionId: agentId.slice(6), connection: { state: 'connected' as const }, ...(options.settings ? { settings: options.settings } : {}),
       ...(options.children?.[agentId.slice(6)] ? { childSessions: [...options.children[agentId.slice(6)]!] } : {}) } });
@@ -126,6 +129,9 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
         else if (message.type === 'set_session_setting') {
           settingChanges.push({ agentId, settingId: message.payload.settingId, value: message.payload.value });
           listener.onMessage({ protocolVersion: PROTOCOL_VERSION, type: 'command_acknowledged', payload: { agentId, requestId: message.payload.requestId, command: 'set_session_setting' } });
+        } else if (message.type === 'interaction_response') {
+          interactionResponses.push({ agentId, requestId: message.payload.requestId, response: message.payload.response });
+          listener.onMessage({ protocolVersion: PROTOCOL_VERSION, type: 'command_acknowledged', payload: { agentId, requestId: message.payload.requestId, command: 'interaction_response' } });
         } else if (message.type === 'send_message') {
           sendMessages.push({ agentId, text: 'text' in message.payload ? message.payload.text : undefined });
           const acknowledge = () => listener.onMessage({ protocolVersion: PROTOCOL_VERSION, type: 'command_acknowledged', payload: { agentId, requestId: message.payload.requestId, command: 'send_message' } });
@@ -162,7 +168,7 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
     return createElement(WorkspaceReady.Provider, { value: inheritedReady && ready }, createElement(App, { baseUrl, directory, transport, userScoped: options.hosted, hostService }));
   }
   const container = await render(createElement(Access));
-  return { container, workspace: () => workspace, succession: () => succession, sendMessages, settingChanges, attachments, transport, hostedGroups, setAccessReady: (ready: boolean) => setAccessReady(ready), setScope: (scope: string) => setScope(scope), setReplays(value: SessionSuccessionReplay[]) { replays = value; },
+  return { container, workspace: () => workspace, succession: () => succession, sendMessages, settingChanges, interactionResponses, attachments, transport, hostedGroups, setAccessReady: (ready: boolean) => setAccessReady(ready), setScope: (scope: string) => setScope(scope), setReplays(value: SessionSuccessionReplay[]) { replays = value; },
     activityListeners, releaseInspect: () => releaseInspect(),
     /** Whether the Host list reports the Host online from now on. */
     setHostOnline(online: boolean) { hostOnline = online; },

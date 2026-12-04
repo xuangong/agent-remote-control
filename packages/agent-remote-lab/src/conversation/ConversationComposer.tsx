@@ -12,11 +12,11 @@ import type { LabWorkbenchActions, SessionWorkbenchProps } from './session-workb
 
 type Passed = Pick<SessionWorkbenchProps, 'composerStatus' | 'composerContext' | 'composerNotice' | 'authenticationNotice' | 'nativeTakeover' | 'host' | 'opening' | 'openFailed'
   | 'onPendingInputChange' | 'pendingFirstInputContext' | 'consoleCommands' | 'onExecuteConsoleCommand' | 'draftSessionKey' | 'draftScope' | 'imageDraftBinding' | 'imageRecipient'
-  | 'messageDraft' | 'onMessageDraftChange' | 'sendLater' | 'renderSessionSettingError' | 'renderCommandError' | 'handoff'>;
+  | 'messageDraft' | 'onMessageDraftChange' | 'sendLater' | 'renderSessionSettingError' | 'renderCommandError' | 'handoff' | 'readOnlyHint'>;
 
 export function ConversationComposer({ composerStatus, composerContext, composerNotice, authenticationNotice, reauthenticate, hostNotice, uninstalledNotice, nativeTakeover, host, opening, openFailed,
   onPendingInputChange, pendingFirstInputContext, consoleCommands, onExecuteConsoleCommand, draftSessionKey, draftScope, imageDraftBinding, imageRecipient, messageDraft, onMessageDraftChange,
-  sendLater, renderSessionSettingError, renderCommandError, handoff, state, session, sessionStatus, visible, draftOnly, hasTarget, readOnly, controlReadOnly, recordingReadOnly,
+  sendLater, renderSessionSettingError, renderCommandError, handoff, readOnlyHint, state, session, sessionStatus, visible, draftOnly, hasTarget, readOnly, controlReadOnly, recordingReadOnly,
   mutationBlocked, chromeless, recipient, actions, feedbackActions, takeControl, onInspectCommand, quote, mentions }: Passed & {
   state?: AgentReplicaState; session: RemoteSessionState; sessionStatus: RemoteSessionStatus; visible: boolean; draftOnly: boolean;
   /** The view has a session to show, resolved or not. */
@@ -69,6 +69,7 @@ export function ConversationComposer({ composerStatus, composerContext, composer
             sessionState={session}
             host={host}
             draftOnly={draftOnly}
+            {...(readOnlyHint ? { readOnlyHint } : {})}
             opening={opening}
             openFailed={openFailed}
             mutationBlocked={mutationBlocked}

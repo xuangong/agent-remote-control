@@ -46,6 +46,8 @@ export interface AgentComposerProps {
   compact?: boolean;
   /** Prevent editing while preserving capabilities and the current draft. */
   readOnly?: boolean;
+  /** What the composer says where its session takes no input; the default is the plain read-only note. A subagent says where to write instead. */
+  readOnlyHint?: string;
   /** Keep local storage editing available while native attachment is unavailable. */
   draftOnly?: boolean;
   /** Preserve draft editing while a handoff reserves native mutations. */
@@ -147,7 +149,7 @@ interface Draft {
   feedback?: { kind: 'success' | 'error'; message: string; delivery?: boolean; commandError?: unknown };
 }
 
-export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppliedSessionState, readOnly: forcedReadOnly = false, draftOnly: draftOnlyRequested = false, opening = false, openFailed = false, mutationBlocked = false, readOnlyLabel, readOnlyNotice, recipient, readOnlyCollapsed = false, state, sessionControls, settings = 'inline', renderSessionSettingError, renderCommandError, sessionKey, host, pendingFirstInputContext: firstInputContext, draft: controlledDraft, onDraftChange, onPendingInputChange, onSendMessage, onCancel, onSetSessionSetting, onListCommands, onExecuteCommand, onInspectCommand, onRequestResource, onResolveResource, attachments, consoleCommands = [], onExecuteConsoleCommand, visible = true, activityVisible = visible, draftScope, imageDraftBinding, imageRecipient, onUploadImage, onUploadResource, onSendMessageContent, sendLater, quote, mentions }: AgentComposerProps) {
+export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppliedSessionState, readOnly: forcedReadOnly = false, readOnlyHint: suppliedReadOnlyHint, draftOnly: draftOnlyRequested = false, opening = false, openFailed = false, mutationBlocked = false, readOnlyLabel, readOnlyNotice, recipient, readOnlyCollapsed = false, state, sessionControls, settings = 'inline', renderSessionSettingError, renderCommandError, sessionKey, host, pendingFirstInputContext: firstInputContext, draft: controlledDraft, onDraftChange, onPendingInputChange, onSendMessage, onCancel, onSetSessionSetting, onListCommands, onExecuteCommand, onInspectCommand, onRequestResource, onResolveResource, attachments, consoleCommands = [], onExecuteConsoleCommand, visible = true, activityVisible = visible, draftScope, imageDraftBinding, imageRecipient, onUploadImage, onUploadResource, onSendMessageContent, sendLater, quote, mentions }: AgentComposerProps) {
   const t = useTranslate();
   const draftOnly = draftOnlyRequested;
   const pendingFirstInputContext = firstInputContext !== undefined;
@@ -277,7 +279,7 @@ export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppli
   const firstInputImageNotice = t('composer.imagesAfterHistory');
   const isCommand = !hasAttachments && text.trimStart().startsWith('/');
   const nativeCommandsEnabled = !draftOnly && !mutationBlocked && !readOnly && capabilities?.commands === true;
-  const readOnlyHint = t('composer.readOnlyHint');
+  const readOnlyHint = suppliedReadOnlyHint ?? t('composer.readOnlyHint');
   const wantsCommands = !draftOnly && !currentDraft.commandsDismissed && Boolean((!readOnly && isCommand) || currentDraft.commandsOpen);
   const directory = useAgentCommands(agentId, ready && wantsCommands && nativeCommandsEnabled, onListCommands);
   const commandQuery = !readOnly && isCommand ? text.trimStart().slice(1) : '';

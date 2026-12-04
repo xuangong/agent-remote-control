@@ -13,6 +13,7 @@ export const composer: AreaMessages<typeof english> = {
   'composer.placeholderTo': '给 {name} 发消息…',
   'composer.noTarget': '先打开或接入一个 Agent。',
   'composer.recordingReadOnly': '这段记录只能看，不能改。',
+  'composer.readOnlySubagentHint': '这个子代理只能看，不能直接给它发消息，请在它的上级对话里发。',
   'composer.readOnlyHint': '这段会话只能看，暂时不能直接输入。',
   'composer.hint': 'Enter 发送 · Shift+Enter 或长按发送键换行 · / 打开命令',
   'composer.hintBusy': 'Enter 马上发送 · Shift+Enter 或长按发送键换行 · / 打开命令',

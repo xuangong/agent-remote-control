@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { beforeAll, afterEach, expect, it, vi } from 'vitest';
 import { createWindowView, isBotView } from '@orchardworks/agent-remote-protocol';
+import { replicaState } from './test/fixtures.js';
 import { botGroup, botTarget, mountBotApp, seedGroup, until, visibleButton } from './test/bot-mode-fixtures.js';
 import * as workspaceHooks from './features/windows/useWindowWorkspace.js';
 import * as trackingHooks from './features/sessions/useSessionTracking.js';
@@ -662,5 +663,42 @@ it('opens a native subagent from a bot as that bot\'s child: nested under it, ne
     await act(async () => row.querySelector<HTMLButtonElement>('.lab-subagent-dismiss')!.click());
     await until(() => expect(app.workspace().readGroup('B')!.window.views.some(view => view.binding?.nativeSessionId === 'B1-worker')).toBe(false));
     expect(app.container.querySelector('[data-subagents-of]')).toBeNull();
+  } finally { await app.close(); }
+});
+
+const worker = { nativeSessionId: 'B1-worker', title: 'Review transport', role: 'Reviewer', createdAt: '2026-09-10T00:00:00Z', status: 'idle' as const, observation: 'live' as const };
+async function openWorker(scope: string, options: Parameters<typeof mountBotApp>[1]) {
+  seedGroup(scope, botGroup('B')); history.replaceState(null, '', '/?mode=bot&section=B&bot=B1');
+  const app = await mountBotApp(scope, { children: { B1: [worker] }, ...options });
+  await until(() => expect(app.container.querySelector('.lab-bot-conversation [data-child-session-id]')).not.toBeNull());
+  await act(async () => app.container.querySelector<HTMLButtonElement>('.lab-bot-conversation [data-child-session-id]')!.click());
+  await until(() => expect(app.attachments).toContain('B1-worker'));
+  return app;
+}
+const writeBox = () => document.querySelector<HTMLElement>('.lab-bot-conversation [role="textbox"]')!;
+
+it('lets the person message a subagent whose provider takes input, and the message goes to the subagent', async () => {
+  const app = await openWorker('http://localhost/bot-subagent-send/', {});
+  try {
+    await until(() => expect(app.container.querySelector('.lab-bot-conversation [data-testid="prompt-submit"]')).not.toBeNull());
+    await act(async () => { setPromptText(writeBox(), 'Look at the second file'); writeBox().dispatchEvent(new Event('input', { bubbles: true })); });
+    await until(() => expect(app.container.querySelector('.lab-bot-conversation [data-testid="prompt-submit"]:enabled')).not.toBeNull());
+    await act(async () => app.container.querySelector<HTMLButtonElement>('.lab-bot-conversation [data-testid="prompt-submit"]')!.click());
+    await until(() => expect(app.sendMessages).toEqual([{ agentId: 'agent-B1-worker', text: 'Look at the second file' }]));
+  } finally { await app.close(); }
+});
+
+it('says a subagent is read-only where its provider takes no input, and still lets the person answer its approval', async () => {
+  const plan = { kind: 'plan_approval' as const, requestId: 'child-plan', plan: 'Review the child plan', allowedActions: ['approve' as const] };
+  const app = await openWorker('http://localhost/bot-subagent-readonly/', { snapshots: { 'B1-worker': { capabilities: { ...replicaState.agent!.capabilities, sendMessage: false, cancel: false }, pendingInteractions: [plan] } } });
+  try {
+    await until(() => expect(app.container.querySelector('.lab-bot-conversation .agent-plan [data-choice="allow"]')).not.toBeNull());
+    const input = app.container.querySelector<HTMLElement>('.lab-bot-conversation [data-testid="prompt-input"]')!;
+    const hint = document.getElementById(input.getAttribute('aria-describedby')!)!;
+    expect(hint.textContent).toBe('This subagent is read-only. Send it messages from its parent conversation.');
+    expect(app.container.querySelector<HTMLButtonElement>('.lab-bot-conversation [data-testid="prompt-submit"]')?.disabled).toBe(true);
+    await act(async () => app.container.querySelector<HTMLButtonElement>('.lab-bot-conversation .agent-plan [data-choice="allow"]')!.click());
+    await until(() => expect(app.interactionResponses).toEqual([{ agentId: 'agent-B1-worker', requestId: 'child-plan', response: { kind: 'plan_approval', action: 'approve' } }]));
+    expect(app.sendMessages).toEqual([]);
   } finally { await app.close(); }
 });

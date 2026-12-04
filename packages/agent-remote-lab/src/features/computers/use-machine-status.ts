@@ -9,7 +9,7 @@ type StatusService = Pick<HostPairingService, 'machineStatus'>;
 /** The owner of an online computer whose Controller declared the maintenance actions is the only reader; an older Controller says to update. */
 export const maintainsHost = (host: RemoteHost): boolean => host.online && host.maintenance === true && host.access !== 'shared';
 
-export interface MachineStatusReading { status?: MachineStatus; error?: string; loading: boolean; refresh(): void }
+export interface MachineStatusReading { status?: MachineStatus; error?: string; loading: boolean; /** Reads again as the person asked: the read is written to the Host's action history. */ refresh(): void; /** Reads again after an action, without recording a read. */ reload(): void }
 
 /**
  * The machine now: read once when the page is visible, and again each time the person asks (which is also written to the Host's action history). A read in flight
@@ -29,5 +29,6 @@ export function useMachineStatus(host: RemoteHost, service: StatusService, visib
   }, [host.id, service, t]);
   useEffect(() => { if (visible && eligible) read(false); }, [visible, eligible, host.id, read]);
   const refresh = useCallback(() => read(true), [read]);
-  return { ...state, loading, refresh };
+  const reload = useCallback(() => read(false), [read]);
+  return { ...state, loading, refresh, reload };
 }

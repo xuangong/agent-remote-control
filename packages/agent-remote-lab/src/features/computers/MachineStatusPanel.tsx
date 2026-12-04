@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
 import { lowMemory, type MachineProcess, type MachineStatus } from '@orchardworks/agent-remote-protocol';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
@@ -19,6 +19,7 @@ type PanelService = Pick<HostPairingService, 'machineStatus' | 'endProcess'>;
 export function MachineStatusPanel({ host, service, visible }: { host: RemoteHost; service: PanelService; visible: boolean }) {
   const t = useTranslate();
   const reading = useMachineStatus(host, service, visible);
+  const [ended, setEnded] = useState<number>();
   if (host.access === 'shared' || !service.machineStatus) return null;
   const title = t('hosts.maintenance.title');
   if (!host.online) return null;
@@ -31,11 +32,12 @@ export function MachineStatusPanel({ host, service, visible }: { host: RemoteHos
       </div>
     </SettingsBody>
     {reading.error ? <SettingsNote><span role="status">{reading.error}</span></SettingsNote> : null}
-    {status ? <StatusFigures host={host} service={service} status={status} onEnded={reading.refresh} /> : null}
+    {ended !== undefined ? <SettingsNote><span role="status">{t('hosts.maintenance.ended', { pid: ended })}</span></SettingsNote> : null}
+    {status ? <StatusFigures host={host} service={service} status={status} onEnded={pid => { setEnded(pid); reading.reload(); }} /> : null}
   </SettingsSection>;
 }
 
-function StatusFigures({ host, service, status, onEnded }: { host: RemoteHost; service: PanelService; status: MachineStatus; onEnded(): void }) {
+function StatusFigures({ host, service, status, onEnded }: { host: RemoteHost; service: PanelService; status: MachineStatus; onEnded(pid: number): void }) {
   const t = useTranslate();
   const locale = useContext(LocaleContext);
   const low = lowMemory(status), freePercent = status.memory.total ? Math.round(status.memory.free / status.memory.total * 100) : 0;
@@ -60,7 +62,7 @@ function StatusFigures({ host, service, status, onEnded }: { host: RemoteHost; s
   </>;
 }
 
-function ProcessItem({ host, service, process, locale, onEnded }: { host: RemoteHost; service: PanelService; process: MachineProcess; now: number; locale: string; onEnded(): void }) {
+function ProcessItem({ host, service, process, locale, onEnded }: { host: RemoteHost; service: PanelService; process: MachineProcess; now: number; locale: string; onEnded(pid: number): void }) {
   const t = useTranslate();
   const name = process.kind === 'controller' ? t('hosts.maintenance.processController') : process.title || host.providers?.find(provider => provider.providerId === process.providerId)?.displayName || process.providerId || String(process.pid);
   const figures = t('hosts.maintenance.processFigures', { memory: processBytes(process.rss), cpu: Math.round(process.cpu * 100), age: process.ageMs === undefined ? '–' : spanWords(process.ageMs, locale) });

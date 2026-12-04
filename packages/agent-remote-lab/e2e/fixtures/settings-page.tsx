@@ -14,6 +14,7 @@ import { saveHostProviders, saveHostStatus } from '../../src/features/computers/
 import { SettingsPage, type SettingsContext } from '../../src/features/settings/SettingsPage.js';
 import { settingsChainClient } from './settings-chain-view.js';
 import * as incidentFixture from './session-incident-data.js';
+import { installMaintenance } from './host-maintenance-service.js';
 import '../../src/ui/tokens.css';
 import '../../src/app.css';
 import '../../src/session-view-styles';
@@ -47,6 +48,7 @@ const service: HostPairingService = { hosts: async () => ({ hosts }), pair: asyn
   controllerRelease: async () => ({ release }),
   controllerUpdate: async () => ({ phase: 'idle', updatedAt: 0 }),
   revoke: async () => {}, rotate: async () => ({ ok: true as const, status: 'rotated' as const }), stop: async () => ({ results: [] }) };
+installMaintenance(service, hosts, params);
 const tunnel = { status: async () => ({ status: 'stopped' as const, processAlive: false, updatedAt: 0 }), start: async () => ({ status: 'starting' as const, processAlive: true, updatedAt: 0 }), stop: async () => ({ status: 'stopped' as const, processAlive: false, updatedAt: 0 }) };
 const context: SettingsContext = {
   facts: { account: true, notificationsAvailable: true }, account: { name: 'Alice', email: 'alice@example.com', ready: true, openSecurity() {}, signOut() {} }, baseUrl: '/u/alice/', chainClient: settingsChainClient(),

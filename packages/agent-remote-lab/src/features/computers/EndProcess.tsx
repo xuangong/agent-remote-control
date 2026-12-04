@@ -13,14 +13,14 @@ type Progress = { state: 'idle' } | { state: 'confirming' } | { state: 'ending' 
  * "End process" for one native process the Controller started: a button that asks first, in place, then ends it by pid or by session address. Only the Controller's own tracked
  * processes can be named; it refuses any other and the refusal is shown in words. Afterwards the session is released and opening it again resumes it.
  */
-export function EndProcess({ host, service, target, name, label, onEnded }: { host: RemoteHost; service: EndService; target: EndProcessRequest; name?: string; label?: string; onEnded?(): void }) {
+export function EndProcess({ host, service, target, name, label, onEnded }: { host: RemoteHost; service: EndService; target: EndProcessRequest; name?: string; label?: string; onEnded?(pid: number): void }) {
   const t = useTranslate();
   const [progress, setProgress] = useState<Progress>({ state: 'idle' });
   const end = service.endProcess?.bind(service);
   if (!end || host.maintenance !== true || host.access === 'shared') return null;
   const run = async () => {
     setProgress({ state: 'ending' });
-    try { const result = await end(host.id, target); setProgress({ state: 'ended', pid: result.pid }); onEnded?.(); }
+    try { const result = await end(host.id, target); setProgress({ state: 'ended', pid: result.pid }); onEnded?.(result.pid); }
     catch (error) { setProgress({ state: 'failed', message: maintenanceWords(error, t, 'hosts.maintenance.endFailed') }); }
   };
   if (progress.state === 'ended') return <p className="lab-maintenance-note" role="status">{t('hosts.maintenance.ended', { pid: progress.pid })}</p>;

@@ -12,7 +12,7 @@ const request: Extract<AgentInteractionRequest, { kind: 'tool_approval' }> = {
 const calls: string[] = [];
 (window as unknown as { calls: string[] }).calls = calls;
 const refusal = () => Object.assign(new Error('Interaction request is no longer pending.'), { code: 'stale_interaction' });
-const agent = { ...replicaState.agent!, status: 'waiting' as const, pendingInteractions: [request] };
+const agent = { ...replicaState.agent!, status: 'waiting' as const, pendingInteractions: [request], capabilities: { ...replicaState.agent!.capabilities, cancel: true } };
 
 createRoot(document.getElementById('root')!).render(<div className="lab-shell" style={{ display: 'block' }}><LabWorkbench state={{ ...replicaState, agent, pendingInteractions: [request],
   timeline: { ...replicaState.timeline, hasOlder: false, entries: [] } }} sessionStatus="ready"

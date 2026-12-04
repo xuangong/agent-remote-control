@@ -21,7 +21,7 @@ export const SESSION_REQUEST_ID_HEADER = 'x-arc-request-id';
 
 export const SESSION_OPEN_STAGES = ['release_wait', 'close', 'owner', 'start', 'register', 'ready'] as const;
 export const SESSION_REQUEST_KINDS = ['session_attach', 'session_create', 'send', 'takeover'] as const;
-export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction'] as const;
+export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction', 'approval_refused'] as const;
 
 export const SessionStageRecord = Type.Object({
   name: label, startedAtMs: ms, durationMs: ms, outcome: Type.Union([Type.Literal('ok'), Type.Literal('failed'), Type.Literal('timeout'), Type.Literal('pending')]),
@@ -52,6 +52,10 @@ export const StaleInteraction = Type.Object({
 }, object);
 export type StaleInteraction = Static<typeof StaleInteraction>;
 
+/** The person's choice for a chain that was refused: what started the turn, and whether the Relay found its chain. Never the request, its command or its folder. */
+export const ApprovalRefusal = Type.Object({ cause: Type.Union([Type.Literal('person'), Type.Literal('framed'), Type.Literal('none')]), chainFound: Type.Boolean() }, object);
+export type ApprovalRefusal = Static<typeof ApprovalRefusal>;
+
 export const SessionIncident = Type.Object({
   version: Type.Literal(1), id: Type.String({ pattern: '^inc-[a-z0-9-]{8,60}$' }),
   trigger: Type.Union(SESSION_INCIDENT_TRIGGERS.map(trigger => Type.Literal(trigger))),
@@ -70,6 +74,7 @@ export const SessionIncident = Type.Object({
     claimedInteractionIds: Type.Optional(Type.Array(short, { maxItems: 20 })),
   }, object)),
   interaction: Type.Optional(StaleInteraction),
+  approval: Type.Optional(ApprovalRefusal),
   nativeProcess: Type.Optional(Type.Object({
     alive: Type.Boolean(), pid: Type.Optional(Type.Integer({ minimum: 1 })), ageMs: Type.Optional(ms),
     exitCode: Type.Optional(Type.Integer()), signal: Type.Optional(short),

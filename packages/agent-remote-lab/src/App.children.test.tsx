@@ -290,7 +290,7 @@ it('uses child input capabilities while keeping its native approval actionable',
   const input = f.container.querySelector<HTMLTextAreaElement>('[data-testid="prompt-input"]')!;
   expect(promptDisabled(f.container)).toBe(true);
   const hint = f.container.querySelector(`#${input.getAttribute('aria-describedby')}`)!;
-  expect(hint.textContent).toBe('This session is read-only. Direct input is disabled.');
+  expect(hint.textContent).toBe('This subagent is read-only. Send it messages from its parent conversation.');
   expect(hint.classList.contains('agent-visually-hidden')).toBe(false);
   expect(f.container.querySelector<HTMLButtonElement>('[data-testid="prompt-submit"]')?.disabled).toBe(true);
   const approve = f.container.querySelector<HTMLButtonElement>('.agent-plan [data-choice="allow"]') ?? undefined;
@@ -299,7 +299,7 @@ it('uses child input capabilities while keeping its native approval actionable',
   expect(f.respondToInteraction).toHaveBeenCalledWith('child-plan', { kind: 'plan_approval', action: 'approve' });
   await act(async () => f.container.querySelector<HTMLButtonElement>('[aria-label="Conversation path"] button')!.click());
   expect(promptDisabled(f.container)).toBe(false);
-  expect(f.container.textContent).not.toContain('This session is read-only.');
+  expect(f.container.textContent).not.toContain('read-only.');
   await draft(f.container, 'Parent input');
   expect(f.container.querySelector<HTMLButtonElement>('[data-testid="prompt-submit"]')?.disabled).toBe(false);
 });

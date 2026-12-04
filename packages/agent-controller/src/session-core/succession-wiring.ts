@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { sessionRefOf } from '../observability/observability.js';
 import { nativePrefixSegmentAncestors, nativeSessionRefKey, type NativePrefixSelection, type NativeSessionRef } from '@orchardworks/agent-remote-protocol';
 import { serializeAgentInputMaterialization, type AgentNativeValidityToken, type AgentProviderAdapter, type AgentSession, type AgentSessionExtensions } from '@orchardworks/agent-provider-sdk';
 import { type RemoteHostSessionLease } from '@orchardworks/agent-session-runtime';
@@ -141,6 +142,7 @@ export function createSuccessionWiring(ctx: SessionCoreContext) {
     const { mutationFamily, sessions, nativeRef, operationCache, relay, successionBoundary } = ctx;
     if (successionBoundary) directory.setSessionHandoffAdmission?.((nativeSessionId, current, next) =>
       admitNativeOwnerTransfer(operationCache, successionBoundary, mutationFamily([nativeRef({ providerId: directory.providerId, nativeSessionId })]), current, next));
+    directory.setDisposeForcedHandler?.(nativeSessionId => ctx.observability?.captureDisposeForced({ providerId: directory.providerId, nativeSessionId, sessionRef: sessionRefOf(nativeSessionId) }));
     directory.setSessionHandoffHandler?.(async (nativeSessionId, next) => {
     const family = sessions.family(directory.providerId, nativeSessionId);
     for (const binding of family) relay.sessionControls?.setNativeOwner(binding.agentId, next);

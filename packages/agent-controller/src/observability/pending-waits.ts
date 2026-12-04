@@ -11,13 +11,20 @@ import { currentRequest } from './request-scope.js';
  * - P2 A wait remembers the request it was started in, so `snapshot` can list a request's waits; a wait of the same session without a request (a release
  *   the idle sweep started) is listed with them.
  * - P3 A wait past its `deadlineMs` is `overdue`; the registry cancels nothing.
+ * - P6 An `abandonable` wait still pending `ABANDON_GRACE_MS` after its deadline is unlisted and fails with `WaitAbandonedError`, so a stuck close or
+ *   resume never keeps a waiter, or an entry, past deadline plus grace. The work underneath is detached, not cancelled; its late outcome is dropped.
  * - P4 At most 512 waits are listed; more are still awaited, unlisted.
  * - P5 A wait carries a label and a digest, never the text the wait is about.
  *
- * Ports: the clock.
+ * Ports: the clock; the global timers.
  */
 interface Entry { label: string; ref?: string; requestId?: string; startedAt: number; deadlineMs?: number }
 export const MAX_PENDING_WAITS = 512;
+export const ABANDON_GRACE_MS = 5000;
+export class WaitAbandonedError extends Error {
+  readonly code = 'wait_abandoned';
+  constructor(readonly label: string) { super(`The wait for ${label} did not finish within its deadline and was given up.`); }
+}
 
 export interface WaitRegistry {
   readonly observe: WaitObserver;
@@ -32,9 +39,16 @@ export function createWaitRegistry(now: () => number): WaitRegistry {
     const entry: Entry = { label, startedAt: now(), ...(options.ref ? { ref: options.ref } : {}), ...(options.deadlineMs === undefined ? {} : { deadlineMs: options.deadlineMs }),
       ...(currentRequest() ? { requestId: currentRequest()!.requestId } : {}) };
     entries.add(entry);
-    const done = () => { entries.delete(entry); };
-    wait.then(done, done);
-    return wait;
+    if (!options.abandonable || options.deadlineMs === undefined) {
+      const done = () => { entries.delete(entry); };
+      wait.then(done, done);
+      return wait;
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { entries.delete(entry); reject(new WaitAbandonedError(label)); }, options.deadlineMs! + ABANDON_GRACE_MS);
+      timer.unref?.();
+      wait.then(value => { clearTimeout(timer); entries.delete(entry); resolve(value); }, error => { clearTimeout(timer); entries.delete(entry); reject(error); });
+    });
   };
   return {
     observe,

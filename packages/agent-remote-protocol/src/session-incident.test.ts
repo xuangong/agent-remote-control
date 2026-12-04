@@ -17,6 +17,7 @@ describe('session incident wire', () => {
     expect(isSessionIncidentReport(fixture.staleReport)).toBe(true);
     expect(isSessionIncident(fixture.staleIncident)).toBe(true);
     expect(isSessionIncident(fixture.approvalRefusedIncident)).toBe(true);
+    expect(isSessionIncident(fixture.disposeForcedIncident)).toBe(true);
     expect(Value.Check(SessionRequestSummary, fixture.request)).toBe(true);
   });
   it('refuses a stale-answer report that carries more than ids and a verdict', () => {

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { createWaitRegistry } from './pending-waits.js';
+import { describe, expect, it, vi } from 'vitest';
+import { ABANDON_GRACE_MS, WaitAbandonedError, createWaitRegistry } from './pending-waits.js';
 import { createRequestScope, runInRequest } from './request-scope.js';
 
 const clock = () => { let t = 0; return { now: () => t, advance: (ms: number) => { t += ms; } }; };
@@ -38,5 +38,33 @@ describe('pending waits', () => {
     for (let index = 0; index < 600; index++) void registry.observe('release', gate().promise, {});
     expect(registry.size()).toBe(512);
     await expect(registry.observe('release', Promise.resolve(5), {})).resolves.toBe(5);
+  });
+  describe('an abandonable wait past its deadline and grace (P6)', () => {
+    it('settles with a typed failure and leaves the registry, whatever the work does later', async () => {
+      vi.useFakeTimers();
+      try {
+        const registry = createWaitRegistry(() => Date.now()); const work = gate();
+        const observed = registry.observe('dispose', work.promise, { ref: 'aa', deadlineMs: 5000, abandonable: true });
+        const failure = expect(observed).rejects.toBeInstanceOf(WaitAbandonedError);
+        await vi.advanceTimersByTimeAsync(5000 + ABANDON_GRACE_MS - 1);
+        expect(registry.size()).toBe(1);
+        await vi.advanceTimersByTimeAsync(1);
+        await failure;
+        expect(registry.size()).toBe(0);
+        work.fail(new Error('late')); work.open();
+        await vi.advanceTimersByTimeAsync(0);
+      } finally { vi.useRealTimers(); }
+    });
+    it('passes a wait that settles in time, and one without the flag stays listed and awaited', async () => {
+      vi.useFakeTimers();
+      try {
+        const registry = createWaitRegistry(() => Date.now()); const fast = gate(); const plain = gate();
+        const settled = registry.observe('dispose', fast.promise, { deadlineMs: 5000, abandonable: true });
+        void registry.observe('relay_register', plain.promise, { deadlineMs: 5000 });
+        fast.open('ok'); await expect(settled).resolves.toBe('ok');
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(registry.snapshot().map(wait => wait.label)).toEqual(['relay_register']);
+      } finally { vi.useRealTimers(); }
+    });
   });
 });

@@ -41,6 +41,12 @@
     "uplinkDisconnects": [], "controller": { "version": "0.3.29" }, "machine": { "loadAverage": [0.4, 0.3, 0.2], "freeMemoryRatio": 0.5, "controllerRssBytes": 100000000 },
     "approval": { "cause": "framed", "chainFound": false }
   },
+  "disposeForcedIncident": {
+    "version": 1, "id": "inc-m1abc2dg-7f3d", "trigger": "dispose_forced", "capturedAt": 1796300000000,
+    "code": "dispose_forced", "sessionRef": "9f86d081884c7d65", "providerId": "claude", "repeats": 0, "stages": [], "timeline": [],
+    "pendingWaits": [{ "label": "dispose", "sessionRef": "9f86d081884c7d65", "startedAtMs": 1796299960000, "ageMs": 40000, "deadlineMs": 30000, "overdue": true }],
+    "uplinkDisconnects": [], "controller": { "version": "0.3.29" }, "machine": { "loadAverage": [17.2, 19.2, 18.2], "freeMemoryRatio": 0.043, "controllerRssBytes": 194543616 }
+  },
   "staleIncident": {
     "version": 1, "id": "inc-m1abc2de-7f3b", "trigger": "stale_interaction", "capturedAt": 1796300000000, "requestId": "req-3b9d1e70-5a2c-4c8e-9f41-6d0a7e2b1c55",
     "code": "interaction_stale", "sessionRef": "9f86d081884c7d65", "providerId": "claude", "repeats": 0, "stages": [], "timeline": [], "pendingWaits": [],

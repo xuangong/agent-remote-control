@@ -14,6 +14,8 @@ export interface ChainStore { read(): readonly BotChain[]; change<T>(update: (ch
 export type Passed = NonNullable<BotChain['passed']>[number];
 type Session = { providerId: string; nativeSessionId: string };
 const fail = (message: string): never => { throw new Error(message); };
+/** The chain already holds the most standing approvals. */
+export class ChainApprovalLimitError extends Error { constructor() { super('This chain already holds the most standing approvals; revoke one first.'); } }
 const chainId = (parts: unknown[]) => 'c_' + createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
 /** The chain of the person's input to a session, named by its message. */
 export const personChainId = (session: Session, messageId: string) => chainId(['person', session.providerId, session.nativeSessionId, messageId]);
@@ -40,13 +42,17 @@ export class BotChains {
    * message the Relay handed to that session; a turn with neither starts a chain of its own.
    */
   find(teams: readonly SavedTeam[], session: Session & { hostId: string }, cause: TurnCause | undefined): { id: string; cause: BotChain['cause'] } {
+    return this.known(teams, session, cause) ?? { id: chainId(['bot', randomUUID()]), cause: 'bot' };
+  }
+  /** The chain of a bot's turn when the turn has one: the person's input names it, or the Relay framed the input of a message in it. */
+  known(teams: readonly SavedTeam[], session: Session & { hostId: string }, cause: TurnCause | undefined): { id: string; cause: BotChain['cause'] } | undefined {
     if (cause?.kind === 'person') return { id: personChainId(session, cause.messageId), cause: 'person' };
     let latest: { id: string; at: number } | undefined;
     for (const team of teams) for (const member of team.members) {
       if (!member.chain || !member.nativeSessionId || latest && member.chain.at <= latest.at) continue;
       if (this.sameSession({ hostId: member.hostId, providerId: member.providerId, nativeSessionId: member.nativeSessionId }, session)) latest = member.chain;
     }
-    return latest ? { id: latest.id, cause: 'bot' } : { id: chainId(['bot', randomUUID()]), cause: 'bot' };
+    return latest ? { id: latest.id, cause: 'bot' } : undefined;
   }
   /** Adds what a call in a chain did, starting the chain at this bot if it is new. */
   async record(scope: ChainScope, start: { cause: BotChain['cause']; bot: string }, turn?: { tokens: number; costUsd?: number; estimatedUsd?: number }): Promise<void> {
@@ -79,7 +85,7 @@ export class BotChains {
     await this.store.change(chains => {
       const now = this.now(), chain = chains.find(item => item.id === id) ?? began(chains, id, start, now);
       if (chain.approvals?.some(item => item.cwd === cwd)) return;
-      if ((chain.approvals?.length ?? 0) >= CHAIN_APPROVAL_LIMIT) fail('This chain already holds the most standing approvals; revoke one first.');
+      if ((chain.approvals?.length ?? 0) >= CHAIN_APPROVAL_LIMIT) throw new ChainApprovalLimitError();
       (chain.approvals ??= []).push({ cwd, at: now, applied: 0 });
       chain.updatedAt = now;
     });

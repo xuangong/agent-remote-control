@@ -56,6 +56,13 @@ export const conversation: AreaMessages<typeof english> = {
 
   'approval.allow': '好的',
   'approval.allowChain': '本次协作链、此文件夹内一律允许',
+  'approval.refused.chain_unknown': '这一轮还没有协作链可供允许。没有生效，可以重新选择。',
+  'approval.refused.not_a_bot_session': '这个对话不是某个助手的主会话，没有协作链可供允许。没有生效，可以重新选择。',
+  'approval.refused.chain_stopped': '你已经停止了这条协作链，这个选择不会起作用。没有生效，可以重新选择。',
+  'approval.refused.chain_approval_limit': '这条协作链的长期允许已经到上限。没有生效，可以重新选择。',
+  'approval.refused.chain_approval_unreachable': '中继没有回应，这个选择没有记下。没有生效，可以重新选择。',
+  'approval.refused.chain_folder_unknown': '不知道这个会话所在的文件夹，这个选择没有记下。没有生效，可以重新选择。',
+  'approval.refused.chain_approval_refused': '为这条协作链所作的选择没有记下。没有生效，可以重新选择。',
   'approval.notNow': '先别',
   'approval.showChanges': '看看要改什么',
   'approval.hideChanges': '收起',

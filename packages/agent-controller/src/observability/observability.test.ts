@@ -79,6 +79,16 @@ describe('observability', () => {
     for (const leaked of ['PRIVATE PROMPT', 'TOKEN', 'abc', 'sk-9', 'api-key', 'SECRET REPLY']) expect(text).not.toContain(leaked);
     expect(row).toMatchObject({ trigger: 'send_failed', code: 'native_exited' });
   });
+  it('captures a refused choice for a chain with its code, its cause and whether a chain was found, and nothing of the request', async () => {
+    const f = await fixture();
+    f.obs.captureApprovalRefused({ providerId: 'claude', nativeSessionId: 'native-session-uuid' }, { code: 'chain_unknown', cause: 'framed', chainFound: false });
+    for (let index = 0; index < 50 && !(await f.obs.store.list()).length; index++) await settle();
+    const [row] = await f.obs.store.list();
+    expect(row).toMatchObject({ trigger: 'approval_refused', code: 'chain_unknown', providerId: 'claude', sessionRef: sessionRefOf('native-session-uuid') });
+    const record = await f.obs.store.read(row!.id);
+    expect(record).toMatchObject({ approval: { cause: 'framed', chainFound: false } });
+    expect(JSON.stringify(record)).not.toContain('native-session-uuid');
+  });
   it('captures an unexpected native exit and a manual report, and answers a report of a captured request with that record (B4)', async () => {
     const f = await fixture();
     f.obs.noteUplinkDisconnect('heartbeat_timeout');

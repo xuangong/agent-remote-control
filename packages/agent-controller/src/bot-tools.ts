@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { TurnCauses, type ChainApprovals, type PersonInput, type TurnReport } from './session-core/chain-turns.js';
+import { TurnCauses, ChainChoiceRefused, type ChainApprovals, type PersonInput, type TurnReport } from './session-core/chain-turns.js';
 import type { AgentSessionGoal, AgentSessionTool, AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
 import type { AgentInteractionResponse, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
@@ -29,6 +29,8 @@ export interface BotToolsPorts {
   takesTools?(ref: NativeSessionRef): boolean;
   /** The session is a sub-session's own session on this Host: its Team and seat, which a turn's end names. */
   workerSeat?(ref: NativeSessionRef): { teamId: string; memberId: string } | undefined;
+  /** The person's choice for a chain was refused: for the Controller's log and its incidents; holds no content. */
+  approvalRefused?(note: { code: string; cause: 'person' | 'framed' | 'none'; chainFound: boolean; ref: NativeSessionRef }): void;
   /** Answers a pending interaction of a session on this Host, as the person's decision applied. */
   answer?(ref: NativeSessionRef, requestId: string, response: AgentInteractionResponse): Promise<void>;
   /** The models the session's provider offers (its `model` session setting), or undefined when it lists none; a routine's model is one of them. */
@@ -154,9 +156,17 @@ export class BotTools {
     const call = (cwd: string, grant?: true) => { const cause = this.causes.of(ref);
       return this.ports.request({ action: 'chain_approval', owner, ...(cause ? { cause } : {}), cwd, ...(grant ? { grant } : {}) }); };
     return {
-      offered: () => this.ports.tasks() && !!this.ports.answer && (this.tools(ref) === 'tasks' || this.ports.answering?.(ref) === true || !!this.ports.workerSeat?.(ref)),
+      // A turn whose input this Host did not see has no cause, so there is no chain to attach the choice to: it is not offered.
+      offered: () => this.ports.tasks() && !!this.ports.answer && this.causes.of(ref) !== undefined && (this.tools(ref) === 'tasks' || this.ports.answering?.(ref) === true || !!this.ports.workerSeat?.(ref)),
       covers: async cwd => ((await call(cwd)) as { allowed?: unknown })?.allowed === true,
-      grant: async cwd => { await call(cwd, true); },
+      grant: async cwd => {
+        let result: unknown;
+        try { result = await call(cwd, true); } catch { throw new ChainChoiceRefused('chain_approval_unreachable', 'The Relay did not answer, so the choice could not be recorded.'); }
+        const refused = (result as { refused?: { code?: unknown; reason?: unknown } } | undefined)?.refused;
+        if (refused) throw new ChainChoiceRefused(typeof refused.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(refused.code) ? refused.code : 'chain_approval_refused',
+          typeof refused.reason === 'string' && refused.reason ? refused.reason.slice(0, 300) : 'The choice for this chain could not be recorded.');
+      },
+      refused: refusal => this.ports.approvalRefused?.({ code: refusal.code, cause: this.causes.of(ref)?.kind === 'person' ? 'person' : this.causes.of(ref) ? 'framed' : 'none', chainFound: refusal.code === 'chain_stopped' || refusal.code === 'chain_approval_limit', ref }),
       allow: requestId => this.ports.answer!(ref, requestId, { kind: 'tool_approval', decision: 'allow', scope: 'once' }),
     };
   }

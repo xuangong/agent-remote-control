@@ -16,7 +16,7 @@ import { Unattended, memoryUnattended, type UnattendedStore } from './unattended
 import { Library, memoryLibrary, type LibraryStore } from './account-library.js';
 import { BotPages } from './bot-pages.js';
 import { BotBoard } from './bot-board.js';
-import { BotChains, editChainId, goalChainId, memoryChains, type ChainStore } from './chains.js';
+import { BotChains, ChainApprovalLimitError, editChainId, goalChainId, memoryChains, type ChainStore } from './chains.js';
 import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './chain-scope.js';
 import { actOnBot, stopInTeams } from './audit.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, type TaskPorts } from './tasks.js';
@@ -292,6 +292,29 @@ export class TeamBroker {
     }
     return { used: { ...(call.tools !== undefined ? { tools: call.tools } : {}), tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd }, ...(halted ? { halt: { status: halted.status, reason: halted.reason } } : {}) };
   }
+  /** Whether a standing approval of the turn's chain covers tool use in this folder. A turn without a chain, or a caller that is no bot, is covered by nothing. */
+  private async chainCovers(hostId: string, call: Extract<TeamHostCall, { action: 'chain_approval' }>): Promise<{ allowed: boolean }> {
+    const bots = this.bots ?? fail(unavailableAssistants), found = this.chains.known(this.ports.read(), { hostId, ...call.owner }, call.cause), bot = bots.callerKey(hostId, call.owner);
+    return { allowed: found ? await this.chains.covers(found.id, bot, call.cwd) : false };
+  }
+  /**
+   * The person's choice "for this chain in this folder". A turn the person began has the chain of their input, started here when it is new.
+   * A choice that cannot hold is refused with a code and a reason, never recorded: a turn of no chain (a later request would never find it
+   * again), a caller that is no bot's main session, a chain the person stopped, a chain at its limit.
+   */
+  private async grantChainApproval(hostId: string, call: Extract<TeamHostCall, { action: 'chain_approval' }>): Promise<{ chain: string } | { refused: { code: string; reason: string } }> {
+    const refuse = (code: string, reason: string) => ({ refused: { code, reason } });
+    const bots = this.bots ?? fail(unavailableAssistants);
+    let bot: string;
+    try { bot = bots.callerKey(hostId, call.owner); } catch (error) { return refuse('not_a_bot_session', error instanceof Error ? error.message : 'This session is not a bot\'s main session.'); }
+    const found = this.chains.known(this.ports.read(), { hostId, ...call.owner }, call.cause);
+    if (!found) return refuse('chain_unknown', 'This turn belongs to no chain yet, so there is nothing to allow for.');
+    if (this.chains.stopped(found.id, bot)) return refuse('chain_stopped', 'You stopped this chain, so a choice for it would not apply.');
+    try { await this.chains.approve(found.id, { cause: found.cause, bot }, call.cwd); }
+    catch (error) { if (error instanceof ChainApprovalLimitError) return refuse('chain_approval_limit', error.message); throw error; }
+    return { chain: found.id };
+  }
+
   async hostCall(hostId: string, call: TeamHostCall, assertCurrent: () => void = () => {}): Promise<unknown> {
     assertCurrent();
     // A Controller that does not run tasks never sees them.
@@ -359,9 +382,7 @@ export class TeamBroker {
       if (session) this.ports.alertChain?.(session, `limit:${provider}:${call.resetsAt ?? Math.floor(this.ports.now() / 3_600_000)}`);
       return { provider };
     }
-    if (call.action === 'chain_approval') { const bots = this.bots ?? fail(unavailableAssistants), found = this.chains.find(this.ports.read(), { hostId, ...call.owner }, call.cause), bot = bots.callerKey(hostId, call.owner);
-      if (!call.grant) return { allowed: await this.chains.covers(found.id, bot, call.cwd) };
-      await this.chains.approve(found.id, { cause: found.cause, bot }, call.cwd); return { chain: found.id }; }
+    if (call.action === 'chain_approval') return call.grant ? this.grantChainApproval(hostId, call) : this.chainCovers(hostId, call);
     if (call.action === 'set_routine') { const bots = this.bots ?? fail(unavailableAssistants), found = this.chains.find(this.ports.read(), { hostId, ...call.owner }, call.cause); return bots.setRoutine(hostId, call, this.chains.unattended(found.id)); }
     if (call.action === 'list_routines') return (this.bots ?? fail(unavailableAssistants)).listRoutines(hostId, call);
     if (call.action === 'read_usage') return (this.bots ?? fail(unavailableAssistants)).readUsage(hostId, call);

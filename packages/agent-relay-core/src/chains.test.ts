@@ -247,9 +247,46 @@ describe('standing approvals the person gave a chain (bots plan 9d)', () => {
     expect(await chains.covers(first, ids.chief, '/repo')).toBe(false);
   });
 
+  const refusal = (code: string) => ({ refused: { code, reason: expect.any(String) } });
+
+  it('starts the chain of a turn the person began directly, so the choice is recorded and applies to the next request of that turn', async () => {
+    const f = fixture();
+    expect(f.broker.chains.list()).toEqual([]);
+    expect(await ask(f, 'chief', person('direct-1'), '/repo', true)).toEqual({ chain: expect.stringMatching(/^c_/) });
+    expect(f.chain()).toMatchObject({ cause: 'person', bot: ids.chief, approvals: [{ cwd: '/repo', applied: 0 }] });
+    expect(await ask(f, 'chief', person('direct-1'))).toEqual({ allowed: true });
+  });
+
+  it('refuses, with a code and a reason, a choice that cannot hold, and records nothing', async () => {
+    const f = fixture();
+    // Framed input of a session no message of the Relay reached: the turn belongs to no chain that a later request could find again.
+    expect(await ask(f, 'chief', framed, '/repo', true)).toEqual(refusal('chain_unknown'));
+    // A session that is no bot's main session.
+    expect(await ask(f, 'nobody', person('u1'), '/repo', true)).toEqual(refusal('not_a_bot_session'));
+    expect(f.broker.chains.list()).toEqual([]);
+    // A chain the person stopped answers nothing, so the choice would be silent.
+    await ask(f, 'chief', person('u2'), '/repo', true);
+    await f.broker.chainAction({ action: 'stop', chainId: f.chain().id });
+    expect(await ask(f, 'chief', person('u2'), '/other', true)).toEqual(refusal('chain_stopped'));
+    expect(f.chain().approvals).toHaveLength(1);
+  });
+
+  it('refuses a choice past the limit of standing approvals with its own code', async () => {
+    const f = fixture();
+    for (let n = 0; n < CHAIN_APPROVAL_LIMIT; n++) await ask(f, 'chief', person('u1'), `/repo${n}`, true);
+    expect(await ask(f, 'chief', person('u1'), '/one-more', true)).toEqual(refusal('chain_approval_limit'));
+    expect(f.chain().approvals).toHaveLength(CHAIN_APPROVAL_LIMIT);
+  });
+
+  it('answers a request about a turn without a chain as not allowed', async () => {
+    const f = fixture();
+    expect(await ask(f, 'chief', framed)).toEqual({ allowed: false });
+    expect(f.broker.chains.list()).toEqual([]);
+  });
+
   it('holds a limited number of standing approvals in one chain', async () => {
     const f = fixture();
     for (let n = 0; n < CHAIN_APPROVAL_LIMIT; n++) await ask(f, 'chief', person('u1'), `/repo${n}`, true);
-    await expect(ask(f, 'chief', person('u1'), '/one-more', true)).rejects.toThrow('most standing approvals');
+    await expect(f.broker.chains.approve(f.chain().id, { cause: 'person', bot: ids.chief }, '/direct')).rejects.toThrow('most standing approvals');
   });
 });

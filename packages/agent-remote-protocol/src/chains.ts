@@ -27,6 +27,9 @@ export const CHAIN_APPROVAL_LIMIT = 20;
  * choosing it allows the request once and records a standing approval in the chain (bots plan 9d).
  */
 export const CHAIN_APPROVAL_POLICY = 'chain-folder';
+/** Why the choice for a chain is refused without effect: the codes of the refusal, which the page tells the person in their words. */
+export const CHAIN_APPROVAL_REFUSALS = ['chain_unknown', 'not_a_bot_session', 'chain_stopped', 'chain_approval_limit', 'chain_approval_unreachable', 'chain_folder_unknown', 'chain_approval_refused'] as const;
+export type ChainApprovalRefusal = typeof CHAIN_APPROVAL_REFUSALS[number];
 
 /**
  * What started the turn a bot calls from, as its Host sees it: the person's input (its message id), or input the Relay framed, whose

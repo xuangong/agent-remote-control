@@ -1,4 +1,4 @@
-import { AgentOperationRejectedError, AgentRuntimeError } from '@orchardworks/agent-provider-sdk';
+import { AgentOperationRefusedError, AgentOperationRejectedError, AgentRuntimeError } from '@orchardworks/agent-provider-sdk';
 import { createHash } from 'node:crypto';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -224,10 +224,12 @@ export function createOperationCache(options: OperationCacheOptions = {}): Opera
       } catch (error) {
         if (error instanceof AgentOperationRejectedError) {
           const errorCode = safeErrorCode(error);
+          // Only a refusal written for the person keeps its words, bounded; the person sees why, and a replay says the same.
+          const errorMessage = error instanceof AgentOperationRefusedError ? boundedWords(error.message, Math.min(REFUSAL_WORDS_BYTES, resultReservation)) : undefined;
           settle(key, fingerprint, reservedBytes, {
-            state: 'rejected', errorCode, bytes: entryBytes(key, 0), settledAt: validNow(now),
+            state: 'rejected', errorCode, errorMessage, bytes: entryBytes(key, errorMessage ? Buffer.byteLength(errorMessage) : 0), settledAt: validNow(now),
           });
-          throw new OperationCacheError(errorCode, 'The operation was rejected without side effects.');
+          throw new OperationCacheError(errorCode, errorMessage ?? 'The operation was rejected without side effects.');
         }
         const errorCode = error instanceof AgentRuntimeError && error.code === 'native_file_limit' ? error.code : undefined;
         settle(key, fingerprint, reservedBytes, {
@@ -380,6 +382,13 @@ function digest(value: string): string {
 }
 function entryBytes(key: string, resultBytes: number): number {
   return ENTRY_OVERHEAD_BYTES + Buffer.byteLength(key) + resultBytes;
+}
+const REFUSAL_WORDS_BYTES = 512;
+/** The text cut to at most `limit` bytes without splitting a character; undefined when nothing is left. */
+function boundedWords(text: string, limit: number): string | undefined {
+  let words = text.trim();
+  while (words && Buffer.byteLength(words) > limit) words = words.slice(0, -1);
+  return words || undefined;
 }
 function safeErrorCode(error: unknown): string {
   const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined;

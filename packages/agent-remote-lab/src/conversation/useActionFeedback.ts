@@ -1,6 +1,6 @@
 // How a conversation reports the failure of an action it ran: a toast in business words, or the reauthentication notice.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { errorWords, isUncertainSend, type MessageKey } from '@orchardworks/agent-client';
+import { approvalRefusalCode, errorWords, isUncertainSend, type MessageKey } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { useFeedbackToast } from '../kernel/Toast.js';
 import type { LabWorkbenchActions } from './session-workbench-props.js';
@@ -29,7 +29,8 @@ export function useActionFeedback(actions: LabWorkbenchActions, sessionId: strin
     sendMessage: report('composer.action.send', actions.sendMessage, isUncertainSend), sendMessageContent: report('composer.action.send', actions.sendMessageContent, isUncertainSend),
     retryMessage: report('composer.action.retry', actions.retryMessage, isUncertainSend),
     steer: report('composer.action.steer', actions.steer), cancel: report('composer.action.stop', actions.cancel),
-    respondToInteraction: report('composer.action.respond', actions.respondToInteraction),
+    // A choice refused without effect is told on the card of the request, with its reason.
+    respondToInteraction: report('composer.action.respond', actions.respondToInteraction, error => approvalRefusalCode(error) !== undefined),
     setPlanning: report('composer.action.mode', actions.setPlanning), setSessionSetting: report('composer.action.setting', actions.setSessionSetting),
     listCommands: report('composer.action.commands', actions.listCommands), executeCommand: report('composer.action.command', actions.executeCommand),
     loadOlder: report('composer.action.history', actions.loadOlder),

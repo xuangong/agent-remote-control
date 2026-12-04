@@ -274,6 +274,7 @@ export const settings = {
   'settings.computer.incidents.trigger.native_exit': 'Native CLI exited',
   'settings.computer.incidents.trigger.manual': 'Reported from the page',
   'settings.computer.incidents.trigger.stale_interaction': 'A request answered after it ended',
+  'settings.computer.incidents.trigger.approval_refused': 'A choice for a chain was refused',
   'settings.computer.incidents.operation.session_attach': 'Open session',
   'settings.computer.incidents.operation.session_create': 'Create session',
   'settings.computer.incidents.operation.send': 'Send message',

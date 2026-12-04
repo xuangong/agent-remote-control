@@ -35,6 +35,12 @@
     "requestId": "req-3b9d1e70-5a2c-4c8e-9f41-6d0a7e2b1c55", "sessionRef": "9f86d081884c7d65", "agentId": "agent-3f2b6c8d",
     "interaction": { "interactionId": "claude:toolu_01:7c1f2a9e", "refusedBy": "controller", "pageHeld": ["claude:toolu_01:7c1f2a9e"], "shown": true }
   },
+  "approvalRefusedIncident": {
+    "version": 1, "id": "inc-m1abc2df-7f3c", "trigger": "approval_refused", "capturedAt": 1796300000000,
+    "code": "chain_unknown", "sessionRef": "9f86d081884c7d65", "providerId": "claude", "repeats": 0, "stages": [], "timeline": [], "pendingWaits": [],
+    "uplinkDisconnects": [], "controller": { "version": "0.3.29" }, "machine": { "loadAverage": [0.4, 0.3, 0.2], "freeMemoryRatio": 0.5, "controllerRssBytes": 100000000 },
+    "approval": { "cause": "framed", "chainFound": false }
+  },
   "staleIncident": {
     "version": 1, "id": "inc-m1abc2de-7f3b", "trigger": "stale_interaction", "capturedAt": 1796300000000, "requestId": "req-3b9d1e70-5a2c-4c8e-9f41-6d0a7e2b1c55",
     "code": "interaction_stale", "sessionRef": "9f86d081884c7d65", "providerId": "claude", "repeats": 0, "stages": [], "timeline": [], "pendingWaits": [],

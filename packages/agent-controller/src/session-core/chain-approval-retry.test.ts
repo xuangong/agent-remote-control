@@ -16,6 +16,7 @@ const observation = (event: ProviderObservation['event'], key: string): Provider
 const approval = observation({ type: 'interaction_requested', provider: 'fake', turnId: 'turn-1', request: { kind: 'tool_approval', requestId: REQUEST, toolCallId: 'call-1', toolName: 'Bash',
   summary: 'Run a command', detail: { type: 'shell', command: 'echo $HOME' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] } }, 'approval');
 const runtime = observation({ type: 'runtime_updated', provider: 'fake', runtimeInfo: { providerId: 'fake', sessionId: 'native', status: 'idle', cwd: '/repo', persistence: { providerId: 'fake', sessionId: 'native', opaque: '{}' } } }, 'runtime');
+const person = observation({ type: 'timeline', provider: 'fake', item: { type: 'user_message', text: 'Fix it.', messageId: 'u1' } }, 'person');
 const CHAIN = { kind: 'tool_approval', decision: 'allow', scope: 'policy', policyId: 'chain-folder' } as const;
 const ONCE = { kind: 'tool_approval', decision: 'allow', scope: 'once' } as const;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -27,7 +28,7 @@ async function botApproval(relay: { grantFails: boolean }) {
   const session = new ScriptedSession('fake', 'native', [boundary()]);
   const watched = watchChainTurns(session, ref, tools.causes, () => {}, () => {}, tools.approvalsFor(ref));
   const manager = await attachScripted(Object.assign(Object.create(watched), { observe: watched.observe.bind(watched) }) as ScriptedSession);
-  session.push(runtime); session.push(approval);
+  session.push(runtime); session.push(person); session.push(approval);
   await settle(); await settle();
   return { manager, session };
 }
@@ -38,7 +39,7 @@ describe('answering a bot\'s tool approval when the chain choice cannot be recor
     const { manager, session } = await botApproval(relay);
     expect(manager.snapshot().payload.pendingInteractions.map(request => request.requestId)).toEqual([REQUEST]);
 
-    await expect(manager.respondToInteraction(REQUEST, CHAIN)).rejects.toBeInstanceOf(Error);
+    await expect(manager.respondToInteraction(REQUEST, CHAIN)).rejects.toMatchObject({ code: 'chain_approval_unreachable', message: 'The Relay did not answer, so the choice could not be recorded.' });
     expect(session.answers).toEqual([]);
 
     await expect(manager.respondToInteraction(REQUEST, ONCE)).resolves.toBeUndefined();

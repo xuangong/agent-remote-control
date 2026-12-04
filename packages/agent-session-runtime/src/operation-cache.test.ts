@@ -188,3 +188,26 @@ it.each([new Error('private native details'), new OperationCacheError('operation
     await expect(cache.execute(descriptor(), work)).rejects.toThrow('The operation was rejected before dispatch.');
   } finally { await cache.close(); }
 });
+
+describe('a refusal written for the person', () => {
+  it('reaches the person with its code and message on the first attempt and on a replay, and the dispatch runs once', async () => {
+    const { AgentOperationRefusedError } = await import('@orchardworks/agent-provider-sdk');
+    const cache = createOperationCache();
+    const dispatch = vi.fn(async () => { throw new AgentOperationRefusedError('chain_approval_limit', 'This chain already holds the most standing approvals.'); });
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) await expect(cache.execute(descriptor(), { dispatch })).rejects.toMatchObject({ code: 'chain_approval_limit', message: 'This chain already holds the most standing approvals.' });
+      expect(dispatch).toHaveBeenCalledTimes(1);
+    } finally { await cache.close(); }
+  });
+  it('bounds a long message, and keeps the generic words for a rejection nobody wrote for the person', async () => {
+    const { AgentOperationRefusedError, AgentOperationRejectedError } = await import('@orchardworks/agent-provider-sdk');
+    const cache = createOperationCache();
+    try {
+      const long = await cache.execute(descriptor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), { dispatch: async () => { throw new AgentOperationRefusedError('chain_unknown', 'x'.repeat(2000)); } }).catch(error => error as Error);
+      expect(Buffer.byteLength(long.message)).toBeLessThanOrEqual(512);
+      expect(long.message.startsWith('xxx')).toBe(true);
+      await expect(cache.execute(descriptor('cccccccc-cccc-4ccc-8ccc-cccccccccccc'), { dispatch: async () => { throw new AgentOperationRejectedError('native_rejected', 'path /Users/me/secret'); } }))
+        .rejects.toMatchObject({ code: 'native_rejected', message: 'The operation was rejected without side effects.' });
+    } finally { await cache.close(); }
+  });
+});

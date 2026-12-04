@@ -99,6 +99,17 @@ export class AgentOperationRejectedError extends Error {
   }
 }
 
+/**
+ * A rejection whose message was written for the person and holds nothing of the native runtime: the operation cache hands it on as it is
+ * (bounded) with its code, where any other rejection reaches the person as a generic refusal.
+ */
+export class AgentOperationRefusedError extends AgentOperationRejectedError {
+  constructor(code: string, message: string) {
+    super(code, message);
+    this.name = 'AgentOperationRefusedError';
+  }
+}
+
 /** Run only side-effect-free preparation before native dispatch or callback resolution.
  * Recheck session admission synchronously after awaiting preparation.
  */

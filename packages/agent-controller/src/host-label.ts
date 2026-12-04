@@ -6,9 +6,18 @@
  * Relay down) the Host is `{ id }` alone and the command still succeeds. A command that names no Host adds none. Ports: `ask`, which
  * answers the `host list` and `host read` commands of whichever channel the command line uses.
  */
+import { hostOsOf, isHostOsFamily, isHostEnvironment, type HostOs } from '@orchardworks/agent-remote-protocol';
+
 /** The answer shape of a command channel, as this module needs it. */
 export type HostAnswer = { result: Record<string, unknown> } | { error: { code: string; message: string } };
-export interface HostRef { id: string; name?: string }
+export interface HostRef { id: string; name?: string; os?: HostOs }
+
+/** The system of a Host entry of the Relay's list: its reported environment, or the compact `os` of a row already read. */
+export function osOfEntry(entry: Record<string, unknown>): HostOs | undefined {
+  const os = entry.os as Partial<HostOs> | undefined;
+  if (os && isHostOsFamily(os.family) && typeof os.name === 'string' && typeof os.arch === 'string') return os as HostOs;
+  return isHostEnvironment(entry.environment) ? hostOsOf(entry.environment) : undefined;
+}
 export type HostAsk = (command: 'list' | 'read') => Promise<HostAnswer>;
 export interface HostDirectory {
   find(id: string): Promise<HostRef>;
@@ -19,18 +28,18 @@ export interface HostDirectory {
 }
 
 export function hostDirectory(ask: HostAsk): HostDirectory {
-  let names: Promise<Map<string, string>> | undefined;
+  let names: Promise<Map<string, HostRef>> | undefined;
   const load = () => names ??= (async () => {
-    const map = new Map<string, string>();
+    const map = new Map<string, HostRef>();
     try {
       const answer = await ask('list');
       const listed = 'result' in answer && Array.isArray(answer.result.hosts) ? answer.result.hosts as Array<Record<string, unknown>> : [];
-      for (const host of listed) if (typeof host.id === 'string' && typeof host.name === 'string') map.set(host.id, host.name);
+      for (const host of listed) if (typeof host.id === 'string' && typeof host.name === 'string') { const os = osOfEntry(host); map.set(host.id, { id: host.id, name: host.name, ...(os ? { os } : {}) }); }
     } catch { /* The id alone is still true. */ }
     return map;
   })();
   let own: Promise<string | undefined> | undefined;
-  const find = async (id: string): Promise<HostRef> => { const name = (await load()).get(id); return name === undefined ? { id } : { id, name }; };
+  const find = async (id: string): Promise<HostRef> => (await load()).get(id) ?? { id };
   return {
     find,
     own: () => own ??= ask('read').then(answer => 'result' in answer ? (answer.result.host as { id?: unknown } | undefined)?.id : undefined, () => undefined).then(id => typeof id === 'string' ? id : undefined),

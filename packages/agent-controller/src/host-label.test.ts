@@ -59,3 +59,18 @@ describe('the Hosts a Window uses', () => {
     expect(await directory().value.viewHosts(window as never)).toEqual({ v1: { id: 'host-2', name: 'Main Mac' }, v3: { id: 'host-9' } });
   });
 });
+
+describe('the system of the Host a command names', () => {
+  const environment = { detectedAt: 1, os: { platform: 'darwin', name: 'macOS', arch: 'arm64', release: '25.2.0' }, wsl: false, container: false, shell: { source: 'unknown' }, shells: [], browsers: [], vscode: { status: 'unknown' } };
+  it('carries the system the Host reported beside its name', async () => {
+    const listed = { result: { hosts: [{ id: 'host-1', name: 'Mac mini', environment }, { id: 'host-2', name: 'Old', online: true }] } } as CommandAnswer;
+    expect(await withHost({ command: 'read', target: 'host-1/codex/s1' }, { session: { address: 'host-1/codex/s1' } }, directory(listed).value))
+      .toMatchObject({ host: { id: 'host-1', name: 'Mac mini', os: { family: 'macos', name: 'macOS', version: '26', arch: 'arm64' } } });
+    expect((await withHost({ command: 'read', target: 'host-2/codex/s1' }, { session: { address: 'host-2/codex/s1' } }, directory(listed).value)).host).toEqual({ id: 'host-2', name: 'Old' });
+  });
+  it('reads the system from a compact Host row too', async () => {
+    const listed = { result: { hosts: [{ id: 'host-1', name: 'Mac mini', os: { family: 'macos', name: 'macOS', version: '26', arch: 'arm64' } }] } } as CommandAnswer;
+    expect((await withHost({ command: 'inspect', target: 'host-1/codex/s1' }, { session: { address: 'host-1/codex/s1' } }, directory(listed).value)).host)
+      .toMatchObject({ os: { family: 'macos' } });
+  });
+});

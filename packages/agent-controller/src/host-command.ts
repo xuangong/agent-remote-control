@@ -2,6 +2,8 @@ import { createConnection } from 'node:net';
 import { HOST_NAME_LIMIT, normalizeHostName } from '@orchardworks/agent-remote-protocol';
 import { commandChannel, type CommandAnswer, type ManagementAccess } from './command-client.js';
 import { CliError, EXIT_OK, operationId, operationUuid, parseOptions, printError, printResult, usage } from './command-output.js';
+import { isHostOsFamily, type HostOsFamily } from '@orchardworks/agent-remote-protocol';
+import { osOfEntry } from './host-label.js';
 import { relayError, relayRequest, type CliCredentials } from './relay-client.js';
 
 const help = `Usage: agent-remote-controller host <command>
@@ -9,7 +11,7 @@ const help = `Usage: agent-remote-controller host <command>
 A Host is named with --host ID (see host list); without it, the command is about this computer's Host.
 Output, exit codes and --operation-id work as for session commands (session --help).
 
-  host list
+  host list [--os macos|linux|windows] [--full]
   host read [--host H]
   host providers [--host H]
   host providers set <provider> --enabled true|false [--host H]
@@ -48,13 +50,18 @@ export interface HostAccess {
 /** Builds the request a host command sends; the Controller or the Relay checks it again. */
 export function hostRequest(args: readonly string[]): Record<string, unknown> {
   const [command, ...rest] = args;
-  const { positional, options } = parseOptions(rest, { host: 'value', enabled: 'value', provider: 'value', path: 'value', 'accept-license': 'flag', version: 'value', 'operation-id': 'value', clear: 'flag' });
+  const { positional, options } = parseOptions(rest, { host: 'value', os: 'value', full: 'flag', enabled: 'value', provider: 'value', path: 'value', 'accept-license': 'flag', version: 'value', 'operation-id': 'value', clear: 'flag' });
   const host = options.get('host');
   const allow = (...names: string[]) => { for (const name of options.keys()) if (name !== 'host' && !names.includes(name)) usage(`--${name} does not apply to host ${command}.`); };
   const extra = (count: number) => { if (positional.length > count) usage(`Unexpected argument: ${positional[count]}.`); };
   const defined = (value: Record<string, unknown>) => Object.fromEntries(Object.entries({ host, ...value }).filter(([, item]) => item !== undefined));
   switch (command) {
-    case 'list': allow(); extra(0); if (host) usage('host list lists every Host.'); return { command };
+    case 'list': {
+      allow('os', 'full'); extra(0); if (host) usage('host list lists every Host.');
+      const os = options.get('os');
+      if (os !== undefined && !isHostOsFamily(os)) usage('--os is macos, linux or windows.');
+      return { command, ...(os ? { os } : {}), ...(options.has('full') ? { full: true } : {}) };
+    }
     case 'read': case 'stop-sessions': allow(...(command === 'stop-sessions' ? ['operation-id'] : [])); extra(0);
       return defined({ command, ...(command === 'stop-sessions' ? { operationId: operationUuid(operationId(options.get('operation-id'))) } : {}) });
     case 'providers': {
@@ -112,6 +119,19 @@ const answered = ({ status, data }: HostResponse): CommandAnswer => {
   const error = relayError(status, data);
   return { error: { code: status === 409 && error.code === 'request_rejected' ? 'conflict' : error.code, message: error.message } };
 };
+/** One row per Host, or with `full` the Relay's records; `os` keeps only the Hosts that run that system. */
+function hostList(response: HostResponse, request: Record<string, unknown>): CommandAnswer {
+  if (response.status < 200 || response.status >= 300 || !Array.isArray(response.data?.hosts)) return answered(response);
+  const family = request.os as HostOsFamily | undefined;
+  const hosts = (response.data.hosts as Array<Record<string, unknown>>).filter(host => family === undefined || osOfEntry(host)?.family === family);
+  if (request.full === true) return { result: { ...response.data, hosts } };
+  return { result: { hosts: hosts.map(host => {
+    const os = osOfEntry(host), version = (host.controller as { version?: unknown } | undefined)?.version;
+    return { id: host.id, name: host.name, ...(host.nameSet === true && typeof host.machineName === 'string' ? { machineName: host.machineName } : {}),
+      online: host.online === true, ...(host.uninstalled === true ? { uninstalled: true } : {}), ...(os ? { os } : {}), ...(typeof version === 'string' ? { controller: version } : {}),
+      providers: Array.isArray(host.providers) ? (host.providers as Array<{ providerId?: unknown }>).flatMap(provider => typeof provider.providerId === 'string' ? [provider.providerId] : []) : [] };
+  }) } };
+}
 const incidentId = (value: string) => /^inc-[a-z0-9-]{8,60}$/.test(value) ? value : usage('The incident ID is invalid.');
 const safeId = (value: string) => /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : usage('The preview ID is invalid.');
 
@@ -125,7 +145,7 @@ export async function runHostRequest(request: Record<string, unknown>, access: H
       return providers?.[0]?.providerId ?? fail('unsupported_configuration', 'The Host has no provider.');
     };
     switch (request.command) {
-      case 'list': return answered(await access.relay('GET', '/v1/remote/hosts'));
+      case 'list': return hostList(await access.relay('GET', '/v1/remote/hosts'), request);
       case 'read': return { result: { host: await access.describe() } };
       case 'providers': {
         if (request.action !== 'set' && request.action !== 'path') return answered(await access.host('GET', 'provider-settings'));

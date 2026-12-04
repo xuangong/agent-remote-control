@@ -358,4 +358,7 @@ export const hosts = {
   'hosts.name.failed': 'The name could not be saved. Try again.',
   'hosts.name.forbidden': 'Only the owner of this computer can rename it.',
   'hosts.error.hostName': 'The new name could not be verified.',
+  'hosts.load.idle': 'idle',
+  'hosts.load.busy': 'busy',
+  'hosts.load.overloaded': 'overloaded',
 } as const satisfies Readonly<Record<string, Message>>;

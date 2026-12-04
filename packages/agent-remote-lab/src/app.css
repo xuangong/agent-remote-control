@@ -1483,3 +1483,5 @@ html[data-input-modality="pointer"] :focus { outline: none !important; }
   .lab-session-ref-add::after { content: ''; position: absolute; inset: -12px -8px -4px; }
   .lab-session-ref-picker li button { min-height: 44px; }
 }
+
+.lab-host-pairing option[data-load="overloaded"] { color: var(--orchard-warning); }

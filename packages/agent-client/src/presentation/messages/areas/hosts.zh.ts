@@ -358,4 +358,7 @@ export const hosts: AreaMessages<typeof english> = {
   'hosts.name.failed': '没能保存名称，再试一次吧。',
   'hosts.name.forbidden': '只有这台电脑的所有者可以重命名。',
   'hosts.error.hostName': '没能确认新的名称。',
+  'hosts.load.idle': '空闲',
+  'hosts.load.busy': '繁忙',
+  'hosts.load.overloaded': '过载',
 };

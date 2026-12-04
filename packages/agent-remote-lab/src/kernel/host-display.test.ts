@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostLabels, hostSystemParts, hostWithOs } from './host-display.js';
+import { hostLabels, hostLoadOf, hostSystemParts, hostWithOs } from './host-display.js';
 import type { RemoteHost } from './remote-host.js';
 
 const environment = (platform: string, name: string, release: string, wsl = false) => ({ detectedAt: 1, os: { platform, name, arch: 'arm64', release }, wsl, container: false, shell: { source: 'unknown' as const }, shells: [], browsers: [], vscode: { status: 'unknown' as const } });
@@ -27,5 +27,19 @@ describe('the system line of a list row', () => {
     expect(hostSystemParts(host('a', 'x', { environment: environment('darwin', 'macOS', '25.2.0') }))).toEqual(['macOS 26', 'arm64']);
     expect(hostSystemParts(host('b', 'x', { controller: { version: '0.1.0', revision: 'a'.repeat(40), platform: 'linux', arch: 'x64', nodeMajor: 22, remoteUpdate: true } }))).toEqual(['linux', 'x64']);
     expect(hostSystemParts(host('c', 'x'))).toEqual([]);
+  });
+});
+
+describe('the load mark of a computer', () => {
+  it('maps the reported figures to one word and none when there are none', () => {
+    expect(hostLoadOf({ memory: { used: 40, total: 100 }, cpu: { usage: 0.2 } })).toBe('idle');
+    expect(hostLoadOf({ memory: { used: 80, total: 100 }, cpu: { usage: 0.2 } })).toBe('busy');
+    expect(hostLoadOf({ memory: { used: 40, total: 100 }, cpu: { usage: 0.9 } })).toBe('overloaded');
+    expect(hostLoadOf(undefined)).toBeUndefined();
+    expect(hostLoadOf({})).toBeUndefined();
+  });
+  it('is written after the system', () => {
+    expect(hostWithOs('Mac mini', host('a', 'x', { environment: environment('darwin', 'macOS', '25.2.0') }), 'busy')).toBe('Mac mini · macOS 26 · busy');
+    expect(hostWithOs('Old', host('c', 'x'), 'idle')).toBe('Old · idle');
   });
 });

@@ -30,8 +30,10 @@ const initial: RemoteHost[] = [
   host('0000-bbbb-c3d4', 'CPC-xanzh-FIB1W', { online: false, environment: environment('win32', 'Windows', '10.0.19045', 'x64') }),
   host('0000-cccc-e5f6', 'Main Mac', { machineName: 'homelab', nameSet: true, environment: environment('darwin', 'macOS', '25.2.0', 'arm64') }),
   host('0000-dddd-0a0b', 'office-wsl2', { environment: environment('linux', 'Ubuntu', '6.6.0-microsoft-standard', 'x64', true) }),
-  host('0000-eeee-0c0d', 'Lent server', { access: 'shared' }),
+  host('0000-eeee-0c0d', 'Lent server', { access: 'shared', hostStatus: undefined }),
 ];
+const load: Record<string, [number, number]> = { '0000-aaaa-a1b2': [30, 0.1], '0000-cccc-e5f6': [80, 0.2], '0000-dddd-0a0b': [95, 0.9] };
+const status = (id: string) => { const [used, usage] = load[id] ?? [30, 0.1]; return { sampledAt: Date.UTC(2026, 11, 3), sessions: { running: 1, waiting: 0, idle: 0, failed: 0 }, cpu: { cores: 8, usage }, memory: { total: 100, used } }; };
 const machine = new Map(initial.map(item => [item.id, item.machineName ?? item.name]));
 
 function Fixture() {
@@ -39,7 +41,7 @@ function Fixture() {
   const [selected, setSelected] = useState(initial[2]!.id);
   const services: ComputerServices = { hosts, loaded: true, previewClient: new HttpPreviewClient('http://fixture/'),
     tunnelService: { status: async () => { throw new Error('unused'); }, start: async () => { throw new Error('unused'); }, stop: async () => { throw new Error('unused'); } } as ComputerServices['tunnelService'],
-    service: { hosts: async () => ({ hosts }), pair: async () => { throw new Error('unused'); },
+    service: { hosts: async () => ({ hosts }), hostStatus: async (id: string) => status(id), pair: async () => { throw new Error('unused'); },
       async setHostName(hostId, name) {
         if (params.has('fail')) throw new Error('The Relay is unavailable.');
         const reported = machine.get(hostId)!;
@@ -53,7 +55,7 @@ function Fixture() {
       } },
     openPreviewSource: () => undefined, onRevoked: () => undefined };
   return params.get('view') === 'picker'
-    ? <div style={{ maxWidth: 420, padding: 16 }}><HostPairing selectedHostId={selected} hosts={hosts} onSelect={item => setSelected(item.id)} onRetryHosts={() => undefined} onOpenComputer={() => undefined} /></div>
+    ? <div style={{ maxWidth: 420, padding: 16 }}><HostPairing selectedHostId={selected} hosts={hosts} onSelect={item => setSelected(item.id)} onRetryHosts={() => undefined} readStatus={async id => status(id)} onOpenComputer={() => undefined} /></div>
     : <div style={{ maxWidth: 760, margin: '0 auto' }}><ComputerSettings services={services} visible /></div>;
 }
 createRoot(document.getElementById('root')!).render(<LocaleProvider language={bindLanguage(document, localStorage, window)}><MotionProvider><ToastProvider><Fixture /></ToastProvider></MotionProvider></LocaleProvider>);

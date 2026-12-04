@@ -6,8 +6,8 @@ import { expect, test, type Page } from '@playwright/test';
 // one name are told apart by the end of their ids, and the list and the Host select say which system each runs. The `host-names` fixture has no Relay.
 const SHOTS = '/tmp/host-names-shots';
 const words = {
-  en: { rename: 'Rename', save: 'Save', reset: "Use the computer's name", reported: 'Reported by the computer: homelab', failed: 'The name could not be saved. Try again.', invalid: 'Use 1 to 64 characters.' },
-  zh: { rename: '重命名', save: '保存', reset: '使用电脑上报的名称', reported: '电脑上报的名称：homelab', failed: '没能保存名称，再试一次吧。', invalid: '请输入 1 到 64 个字符。' },
+  en: { idle: 'idle', busy: 'busy', overloaded: 'overloaded', rename: 'Rename', save: 'Save', reset: "Use the computer's name", reported: 'Reported by the computer: homelab', failed: 'The name could not be saved. Try again.', invalid: 'Use 1 to 64 characters.' },
+  zh: { idle: '空闲', busy: '繁忙', overloaded: '过载', rename: '重命名', save: '保存', reset: '使用电脑上报的名称', reported: '电脑上报的名称：homelab', failed: '没能保存名称，再试一次吧。', invalid: '请输入 1 到 64 个字符。' },
 } as const;
 const open = async (page: Page, query = '') => { await page.goto(`/e2e/fixtures/host-names.html?${query}`); await expect(page.locator('.lab-host-card').first()).toBeVisible(); };
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
@@ -93,6 +93,21 @@ for (const locale of ['en', 'zh'] as const) {
       await expect(options.nth(2)).toContainText('macOS 26');
       await expect(options.nth(3)).toContainText('Ubuntu (WSL)');
       await shoot(page, 'picker', info.project.name, locale);
+    });
+
+    test('the Host select marks how much room each online computer has, marks an overloaded one as a warning and still lets it be chosen', async ({ page }, info) => {
+      await page.goto('/e2e/fixtures/host-names.html?view=picker');
+      const options = page.locator('#remote-host option');
+      await expect(options.nth(0)).toContainText(w.idle);
+      await expect(options.nth(2)).toContainText(w.busy);
+      await expect(options.nth(3)).toContainText(w.overloaded);
+      await expect(options.nth(3)).toHaveAttribute('data-load', 'overloaded');
+      await expect(options.nth(1)).not.toContainText(w.idle);
+      await expect(options.nth(4)).not.toContainText(w.idle);
+      await expect(options.nth(3)).toBeEnabled();
+      await page.locator('#remote-host').selectOption({ index: 3 });
+      await expect(page.locator('#remote-host')).toHaveValue('0000-dddd-0a0b');
+      await shoot(page, 'picker-load', info.project.name, locale);
     });
   });
 }

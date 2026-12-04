@@ -4,7 +4,7 @@ import { Button, Dialog, Field, Notice, Select, TextInput } from '@orchardworks/
 import { WorkspaceSelect } from '../../kernel/WorkspaceSelect.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 
-export interface NewBotChoice { id: string; name: string; disabled?: boolean }
+export interface NewBotChoice { id: string; name: string; disabled?: boolean; /** How much room the computer has, when its figures are known. */ load?: 'idle' | 'busy' | 'overloaded' }
 
 /**
  * Bot mode's New assistant: where the session runs (Host, provider, workspace) and the group it goes into, nothing more; model and permissions are set in
@@ -32,7 +32,7 @@ export function NewBotSheet({ open, onClose, groups, groupId, onGroupChange, hos
     <form id={form} className="lab-new-bot" aria-label={t('assistants.new')} onSubmit={event => { event.preventDefault(); if (ready && !starting) onStart(); }}>
       {hosts.length > 1
         ? <Field label={t('navigation.host')}><Select value={hostId} disabled={starting} onChange={event => onHostChange(event.target.value)}>
-          {hosts.map(host => <option key={host.id} value={host.id} disabled={host.disabled}>{host.name}</option>)}</Select></Field>
+          {hosts.map(host => <option key={host.id} value={host.id} disabled={host.disabled} {...(host.load ? { 'data-load': host.load } : {})}>{host.load ? `${host.name} · ${t(`hosts.load.${host.load}`)}` : host.name}</option>)}</Select></Field>
         // One Host is still named: the bot runs there.
         : hosts.length === 1 ? <Field label={t('navigation.host')}><TextInput readOnly value={hosts[0]!.name} /></Field> : null}
       <Field label={t('navigation.provider')}><Select value={providerId} disabled={starting || !providers.length} onChange={event => onProviderChange(event.target.value)}>

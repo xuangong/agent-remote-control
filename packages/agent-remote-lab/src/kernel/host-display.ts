@@ -1,5 +1,5 @@
 // How a computer is written wherever it is named: a list label that tells equal names apart, and the system it runs.
-import { disambiguateHostNames, hostOsLabel, hostOsOf, type HostOs } from '@orchardworks/agent-remote-protocol';
+import { disambiguateHostNames, hostLoad, hostOsLabel, hostOsOf, type HostLoad, type HostOs, type HostStatus } from '@orchardworks/agent-remote-protocol';
 import type { RemoteHost } from './remote-host.js';
 
 /** One label per Host id; Hosts whose names collide carry the last four characters of their id. */
@@ -10,11 +10,14 @@ export function hostLabels(hosts: readonly Pick<RemoteHost, 'id' | 'name'>[]): M
 /** The system a Host reported, when it did. */
 export const hostSystem = (host: Pick<RemoteHost, 'environment'>): HostOs | undefined => hostOsOf(host.environment);
 
-/** "Mac mini · macOS 26", or the label alone for a Host that reported no system. */
-export function hostWithOs(label: string, host: Pick<RemoteHost, 'environment'>): string {
+/** "Mac mini · macOS 26 · busy": the label, the system when the Host reported one, and the load word when its figures are known. */
+export function hostWithOs(label: string, host: Pick<RemoteHost, 'environment'>, loadWord?: string): string {
   const os = hostSystem(host);
-  return os ? `${label} · ${hostOsLabel(os)}` : label;
+  return [label, ...(os ? [hostOsLabel(os)] : []), ...(loadWord ? [loadWord] : [])].join(' · ');
 }
+
+/** How much room a computer has, from its last status; undefined without figures. */
+export const hostLoadOf = (status: { memory?: HostStatus['memory'] | undefined; cpu?: { usage: number } | undefined } | undefined): HostLoad | undefined => status ? hostLoad({ memory: status.memory, cpu: status.cpu }) : undefined;
 
 /** The system as a list line says it: "macOS 26", then the architecture; an older Controller's platform and architecture when no environment came. */
 export function hostSystemParts(host: Pick<RemoteHost, 'environment' | 'controller'>): string[] {

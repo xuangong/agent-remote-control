@@ -1,4 +1,6 @@
 import { hostDisplayLabel, hostEnvironmentLabels, matchesHostEnvironment } from './host-environment.js';
+import type { HostStatus } from '@orchardworks/agent-remote-protocol';
+import { useHostLoads } from './use-host-loads.js';
 import { hostLabels } from '../../kernel/host-display.js';
 import { useFeedbackToast } from '../../kernel/Toast.js';
 import { useState } from 'react';
@@ -48,13 +50,17 @@ export function HostRevoke({ host, service, onRevoked, uninstalled = false }: { 
 }
 
 /** The Host select of the sessions panels: the connected Host, a filter, its environment and the creation allowance. */
-export function HostPairing({ selectedHostId, selectionLocked, onSelect, hosts, hostError, onRetryHosts, onNewSession, onOpenComputer, compact = false }: {
+export function HostPairing({ selectedHostId, selectionLocked, onSelect, hosts, hostError, onRetryHosts, onNewSession, onOpenComputer, readStatus, compact = false }: {
+  /** Reads a computer's status, for the load word beside its name in the select. */
+  readStatus?(hostId: string): Promise<HostStatus>;
   compact?: boolean;
   selectedHostId: string; selectionLocked?: boolean; onSelect(host: RemoteHost): void; hosts: RemoteHost[]; hostError?: string; onRetryHosts(): void; onNewSession?(): void; onOpenComputer?(hostId: string): void;
 }) {
   const t = useTranslate();
   const [filter, setFilter] = useState('');
   const labels = hostLabels(hosts);
+  const loads = useHostLoads(readStatus, hosts, true);
+  const loadWord = (id: string) => loads[id] ? t(`hosts.load.${loads[id]}`) : undefined;
   const matchingHosts = hosts.filter(host => matchesHostEnvironment(host, filter));
   const selectedHost = hosts.find(host => host.id === selectedHostId);
   const quota = selectedHost?.sessionQuota;
@@ -74,10 +80,10 @@ export function HostPairing({ selectedHostId, selectionLocked, onSelect, hosts, 
     <div className="lab-directory-heading"><h2>{t('hosts.picker.title')}</h2><Button size="small" variant="plain" onClick={onRetryHosts}>{t('hosts.picker.retry')}</Button></div>
     {!compact ? hostFilter : null}
     <label className={compact ? 'agent-visually-hidden' : undefined} htmlFor="remote-host">{t('hosts.picker.connected')}</label>
-    <Select id="remote-host" title={selectedHost ? hostDisplayLabel(selectedHost, t, labels.get(selectedHost.id)) : undefined} value={selectedHostId} disabled={selectionLocked} onChange={(event) => { const host = hosts.find((item) => item.id === event.target.value); if (host) onSelect(host); }}>
+    <Select id="remote-host" title={selectedHost ? hostDisplayLabel(selectedHost, t, labels.get(selectedHost.id), loadWord(selectedHost.id)) : undefined} value={selectedHostId} disabled={selectionLocked} onChange={(event) => { const host = hosts.find((item) => item.id === event.target.value); if (host) onSelect(host); }}>
       {hosts.length > 0 && !selectedHost ? <option value={selectedHostId}>{t('hosts.picker.select')}</option> : null}
       {selectedHost && !matchingHosts.includes(selectedHost) ? <option value={selectedHost.id} disabled>{t('hosts.picker.filteredOut', { name: selectedHost.name })}</option> : null}
-      {hosts.length ? matchingHosts.map((host) => <option key={host.id} value={host.id}>{hostDisplayLabel(host, t, labels.get(host.id))}</option>) : <option value={selectedHostId}>{t('hosts.picker.none')}</option>}
+      {hosts.length ? matchingHosts.map((host) => <option key={host.id} value={host.id} {...(loads[host.id] ? { 'data-load': loads[host.id] } : {})}>{hostDisplayLabel(host, t, labels.get(host.id), loadWord(host.id))}</option>) : <option value={selectedHostId}>{t('hosts.picker.none')}</option>}
     </Select>
     {compact ? <details className="lab-host-disclosure"><summary>{t('hosts.picker.disclosure')}{filter.trim() ? <span>{t('hosts.picker.filtered')}</span> : null}</summary><div>{hostFilter}{environment}</div></details> : environment}
     {quota ? <p className="lab-control-note" role="status">{t('hosts.picker.quota', { used: quota.used, limit: quota.limit })}{quotaExhausted ? ` ${t('hosts.picker.quotaReached')}` : ''}</p> : null}

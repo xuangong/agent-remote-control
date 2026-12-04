@@ -28,3 +28,23 @@ it('words its state and its actions in Chinese, and has no parent action when no
   expect(container.querySelector('[data-subagent-state]')?.textContent).toBe('等你处理');
   expect(container.querySelector('[data-subagent-parent]')).toBeNull();
 });
+
+it('says a work session is one, with its bot, state, goal and files, and no bot parts, in both languages', async () => {
+  const open = vi.fn();
+  const container = await show({ kind: 'work', parent: { name: 'Puff', open }, goal: 'Ship the board', files: [{ path: '/work/board.md', source: 'change', change: 'modified', entryKey: 'e1' }] });
+  expect(container.querySelector('.lab-subagent-tag')?.textContent).toBe('Work session');
+  expect(container.querySelector('[data-work-session-goal]')?.textContent).toBe('Ship the board');
+  expect(container.querySelector('[data-subagent-parent]')?.textContent).toContain('Puff');
+  expect(container.textContent).toContain('board.md');
+  await act(async () => [...container.querySelectorAll('button')].find(item => item.textContent === 'Open parent conversation')!.click());
+  expect(open).toHaveBeenCalledOnce();
+  expect(container.textContent).not.toMatch(/Your assistant|Setup|Mission|Routines|Pause|Sessions/);
+  const zh = await show({ kind: 'work', state: 'working', goal: '交付看板' }, 'zh');
+  expect(zh.querySelector('.lab-subagent-tag')?.textContent).toBe('工作会话');
+  expect(zh.querySelector('[data-work-session-goal]')?.textContent).toBe('交付看板');
+  expect(zh.querySelector('[data-subagent-state]')?.textContent).toBe('工作中');
+});
+
+it('shows no goal section when the bot set none', async () => {
+  expect((await show({ kind: 'work' })).querySelector('[data-work-session-goal]')).toBeNull();
+});

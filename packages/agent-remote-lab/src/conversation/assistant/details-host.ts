@@ -35,8 +35,11 @@ export interface AssistantDetailsHost {
   readonly uninstalled?: AssistantUninstalled;
   /** The assistant's newest reply as its list row has it: a conversation not loaded yet shows it as its last bubble. */
   readonly latestReply?: string;
-  /** The conversation is a native subagent: its details are a subagent's (its parent and its state), never an assistant's. */
-  readonly subagent?: { readonly title: string; readonly parent?: SubagentParentRef; readonly state?: SubagentState };
+  /**
+   * The conversation is a native subagent or a bot's work session (a sub-session): its details are its own (its parent, its state and, for a
+   * work session, its goal), never an assistant's.
+   */
+  readonly subagent?: { readonly title: string; readonly kind?: 'subagent' | 'work'; readonly parent?: SubagentParentRef; readonly state?: SubagentState; readonly goal?: string };
   /** A place in the host's top bar for the conversation's own tools (its search). */
   readonly tools?: HTMLElement | null;
   /** The conversation says whether it is behind the Relay, for the host's top bar; undefined once it has caught up or left. */

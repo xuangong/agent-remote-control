@@ -92,7 +92,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   } : undefined;
   // A native subagent is not an assistant: its details are its own small view, from the same files and live state.
   const liveState = state?.agent ? subagentState(state.agent.status) : undefined;
-  const subagentPanel = detailsShown && host?.subagent ? <SubagentDetails title={host.subagent.title} parent={host.subagent.parent} state={host.subagent.state && host.subagent.state !== 'unknown' ? host.subagent.state : liveState} files={files}
+  const subagentPanel = detailsShown && host?.subagent ? <SubagentDetails kind={host.subagent.kind ?? 'subagent'} title={host.subagent.title} parent={host.subagent.parent} goal={host.subagent.goal} state={host.subagent.state && host.subagent.state !== 'unknown' ? host.subagent.state : liveState} files={files}
     openFile={assistantRef?.openFile} surface={host.surface} onClose={() => host.setOpen(false)} /> : null;
   const panel = host?.subagent ? subagentPanel : assistantRef && host ? <Suspense fallback={null}><AssistantDetails assistant={assistantRef} surface={host.surface} onClose={() => host.setOpen(false)} /></Suspense> : null;
   return panel && host?.surface === 'panel' && host.slot ? createPortal(panel, host.slot) : panel;

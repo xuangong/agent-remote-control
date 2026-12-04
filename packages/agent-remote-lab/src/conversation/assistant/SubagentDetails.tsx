@@ -13,12 +13,13 @@ import './assistant.css';
 export interface SubagentParentRef { readonly name: string; open(): void }
 
 /**
- * The details of a native subagent: what it is (a Subagent tag on its own title), the bot it belongs to with a way back to that
- * bot's conversation, what it is doing, and the files it changed or shared. A subagent is not a bot, so none of a bot's parts
- * (role, mission, setup, routines, pause) appear. A panel beside the conversation, or a sheet on a phone.
+ * The details of a native subagent or of a bot's work session (a sub-session): what it is (a Subagent or Work session tag on its own
+ * title), the bot it belongs to with a way back to that bot's conversation, what it is doing, its goal when its bot set one, and the
+ * files it changed or shared. Neither is a bot, so none of a bot's parts (role, mission, setup, routines, pause) appear. A panel beside
+ * the conversation, or a sheet on a phone.
  */
-export function SubagentDetails({ title, parent, state, files, openFile, surface, onClose }: {
-  title: string; parent?: SubagentParentRef | undefined; state?: SubagentState | undefined; files?: readonly SessionFile[] | undefined;
+export function SubagentDetails({ kind = 'subagent', title, parent, state, goal, files, openFile, surface, onClose }: {
+  kind?: 'subagent' | 'work'; title: string; parent?: SubagentParentRef | undefined; state?: SubagentState | undefined; goal?: string | undefined; files?: readonly SessionFile[] | undefined;
   openFile?: ((file: SessionFile, trigger: HTMLElement) => void) | undefined; surface: 'panel' | 'sheet'; onClose(): void;
 }) {
   const t = useTranslate();
@@ -30,7 +31,7 @@ export function SubagentDetails({ title, parent, state, files, openFile, surface
       <div className="lab-assistant-card" data-details-card>
         <div className="lab-details-identity"><div className="lab-details-identity-text">
           <p className="lab-assistant-card-name" title={title}>{title}</p>
-          <p className="lab-assistant-card-role"><span className="lab-subagent-tag">{t('assistants.subagent')}</span></p>
+          <p className="lab-assistant-card-role"><span className="lab-subagent-tag" data-kind={kind}>{t(kind === 'work' ? 'assistants.workSession' : 'assistants.subagent')}</span></p>
         </div></div>
       </div>
     </div>
@@ -38,6 +39,7 @@ export function SubagentDetails({ title, parent, state, files, openFile, surface
       {parent ? <DetailsSection title={t('details.subagent.parent')}><DetailsRows><DetailRow title={parent.name} attrs={{ 'data-subagent-parent': 'true' }} /></DetailsRows>
         <DetailsBody><Button size="small" onClick={parent.open}>{t('details.subagent.openParent')}</Button></DetailsBody></DetailsSection> : null}
       {word ? <DetailsSection title={t('details.subagent.state')}><DetailsRows><DetailRow title={word} attrs={{ 'data-subagent-state': state! }} /></DetailsRows></DetailsSection> : null}
+      {goal ? <DetailsSection title={t('details.workSession.goal')}><DetailsRows><DetailRow title={goal} attrs={{ 'data-work-session-goal': 'true' }} /></DetailsRows></DetailsSection> : null}
       {files ? <DetailsSection title={t('details.files')}><FilesList files={files} {...(openFile ? { onOpen: openFile } : {})} /></DetailsSection> : null}
     </div>
   </div>;

@@ -30,7 +30,7 @@ import { useRosterDevice } from '../../kernel/roster-device.js';
 import { useToast } from '../../kernel/Toast.js';
 import { useScrollHold } from '../../kernel/useScrollHold.js';
 import { botViews, type BotPicture, type WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
-import { errorWords } from '@orchardworks/agent-client';
+import { errorWords, type ConversationSync } from '@orchardworks/agent-client';
 import { OpeningReplyContext, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
 import { AssistantTopBar } from './AssistantTopBar.js';
 import { AssistantDetailsHostContext, type AssistantDetailsHost } from '../../conversation/assistant/details-host.js';
@@ -167,6 +167,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   useEffect(() => { setDetailsOpen(!compact); }, [compact]);
   const [detailsSlot, setDetailsSlot] = useState<HTMLElement | null>(null);
   const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
+  const [sync, setSync] = useState<ConversationSync>();
   const detailsShown = detailsOpen && !!panelDescriptor && panelShown;
   const info = panelPlace?.kind === 'bot' ? botInfo?.(panelPlace) : undefined;
   const workbench = useContext(BotWorkbenchContext);
@@ -176,7 +177,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   const subagent = shownSubagent ? { title: names.session(shownSubagent), ...(subagentOwner ? { parent: { name: subagentOwner.name, open: () => navigation.select(subagentOwner.place) } } : {}),
     ...(subagentOwner?.state ? { state: subagentOwner.state } : {}) } : undefined;
   const detailsHost: AssistantDetailsHost = {
-    surface: phone ? 'sheet' : 'panel', slot: detailsSlot, tools: toolsSlot, open: detailsShown, setOpen: setDetailsOpen,
+    surface: phone ? 'sheet' : 'panel', slot: detailsSlot, tools: toolsSlot, open: detailsShown, setOpen: setDetailsOpen, reportSync: setSync,
     ...(botRow && botSection ? { actions: [...(workbench && botId ? [{ label: t('windows.workbench.open'), icon: 'window', onSelect: () => void workbench.openWorkbench(botId) } as const] : []),
         ...actions.cardActions(botRow, botSection.title, groupActions.assistantMenu(botRow, { rename: false }))],
       ...(onPinToWindow ? { action: { label: t('card.pin'), icon: 'window' as const, onSelect: () => onPinToWindow({ groupId: botRow.groupId, viewId: botRow.viewId }) } } : {}),
@@ -266,7 +267,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
     {phone ? <div ref={stack.scrim} className="lab-bot-scrim" aria-hidden="true" /> : null}
     <section ref={stack.conversation} className="lab-bot-conversation orchard-panel" aria-label={t('navigation.botConversation')} hidden={phone && !panelShown}>
       {phone && !stack.systemSwipe ? <div ref={stack.edge} className="lab-bot-edge" aria-hidden="true" /> : null}
-      {panelConversation ? <SharedTopBar ref={title} place={panelPlace} row={botRow} project={projectRoster} name={name}
+      {panelConversation ? <SharedTopBar ref={title} place={panelPlace} row={botRow} project={projectRoster} name={name} sync={sync}
         detailsOpen={detailsShown} detailsId={detailsId} onToggleDetails={panelDescriptor ? () => setDetailsOpen(open => !open) : undefined}
         leading={phone ? <Button ref={backButton} variant="plain" className="lab-bot-back" aria-label={t('assistants.back')} onClick={back}><Icon name="chevron-left" size={20} />{t('assistants.backShort')}</Button> : undefined}
         trailing={<span ref={setToolsSlot} className="lab-assistant-tools" />} /> : null}

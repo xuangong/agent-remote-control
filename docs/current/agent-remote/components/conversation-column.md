@@ -3,7 +3,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 11 | 0 | 11 | 0 |
+| 12 | 0 | 12 | 0 |
 
 ## Purpose
 - V1. A roster row is the avatar and two lines of one height (64 px). Line one is the name, a star after it for the primary assistant, and the time at its end; line two is the sentence, led by the role, label, chief mark or a directory mark as quiet text. A name is cut only by its own length, never by a tag, at 390, 768 and 1440 px; a row with no message says so ("No messages yet"), so the list never jumps. An empty roster offers "Start an assistant"; the touch welcome names no keyboard shortcut. (Tests: `BotRoster.test.tsx`, `roster-rows.spec.ts`.)
@@ -17,6 +17,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 ## Guarantees
 - V8. Message text sets in the body size of the type scale. On a phone a bubble takes the width its row leaves beside the avatar, lists indent 20 px per level, and the line height is 1.5 (1.65 in Chinese). (Tests: `chats-conversation` and `chats-activity` baselines, desktop and phone, light and dark, English and Chinese.)
 - V9. A reading position is a line of text, not an offset: when only the foot of a message shows under the top, the position is kept against the next message, and the character the reader was on stays on its line after a reload with another type size and after the window narrows. It never reads a row of a turn the browser has not rendered. (Tests: `chat-scroll-memory.spec.ts` on Chromium and WebKit, desktop and phone; `useTimelineScroll.test.tsx`, `timeline-entry-index.test.ts`.)
+- V13. A conversation opens from this device's saved copy at once, and while the Relay has not confirmed that copy the header's second line says "Syncing…" in place of the assistant's state, which is the copy's and may be old; the line ends the moment the connection's first page confirms the rows (or a replacement epoch is read). While the device has no network the line says "Offline, showing saved history" and does not claim to sync, and it changes to "Syncing…" when the network answers. In that window a request taken from the copy is shown but not answerable ("Checking that this is still waiting for you…"), the composer stays usable and a message typed is sent normally, because the Relay orders it. The newer turns arrive without moving the reading position: a reader at the end follows the new end, a reader further back keeps the same row at the same height and gets the "Back to latest" pill. Behind means exactly `timeline.restoredFromDevice` or a pending replacement epoch (`conversationSync`); no row of the Chats list is marked, since its sentence and time come from the Relay's shared states, not from the copy. (Tests: `conversation-sync.test.ts`, `AssistantTopBar.test.tsx`, `SessionWorkbench.sync.test.tsx`, `InteractionPanel.test.tsx`, `AgentTimeline.turns.test.tsx`, `conversation-sync.spec.ts` on Chromium and WebKit, desktop and phone.)
 
 ## Errors and refusals
 - V10. A failed goal action stays visible in a narrow column, where the rest of the summary is dropped. (Tests: `ConversationPins.test.tsx`, `session-goal-pinned.spec.ts`.)
@@ -37,9 +38,12 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 | V10 | `ConversationPins.test.tsx`, `session-goal-pinned.spec.ts` |
 | V11 | `AgentTimeline.unloaded.test.tsx` |
 | V12 | `conversation-polish.spec.ts`, `composer-capsule.spec.ts`, `AgentTimeline.answers.test.tsx` |
+| V13 | `conversation-sync.test.ts` (behind, caught up, offline), `AssistantTopBar.test.tsx` (header words), `SessionWorkbench.sync.test.tsx` (report and gate), `InteractionPanel.test.tsx`, `AgentTimeline.turns.test.tsx` (saved request unanswerable), `conversation-sync.spec.ts` (Chromium and WebKit; desktop and phone; English and Chinese) |
 
 ## Mutations the tests catch
 | Clause | Mutation | Test that fails |
 |---|---|---|
 | V4 | events never folded (`activityBlocks` finds no event) | `activity-runs.test.ts`, `AgentTimeline.activity.test.tsx` |
 | V9 | the top message kept by its pixel offset when only its foot shows (`FOOT_ONLY = 0`) | `chat-scroll-memory.spec.ts` rewrap and narrow tests on Chromium |
+| V13 | `conversationSync` never reports behind (`behind = false`) | `conversation-sync.test.ts`, `SessionWorkbench.sync.test.tsx`, `conversation-sync.spec.ts` header, offline and request tests |
+| V13 | a syncing conversation leaves its requests answerable (`waiting` ignores `syncing`) | `InteractionPanel.test.tsx`, `AgentTimeline.turns.test.tsx` |

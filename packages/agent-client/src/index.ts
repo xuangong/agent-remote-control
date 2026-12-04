@@ -46,3 +46,4 @@ export * from './client/image-upload.js';
 export * from './display-lease.js';
 
 export * from './presentation/index.js';
+export * from './client/conversation-sync.js';

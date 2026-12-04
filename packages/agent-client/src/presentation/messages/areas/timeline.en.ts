@@ -389,6 +389,7 @@ export const timeline = {
   'timeline.interaction.ended': 'This request is no longer pending. The work may have moved on.',
   'timeline.interaction.continue': 'Continue',
   'timeline.interaction.continueFailed': 'Could not continue.',
+  'timeline.interaction.syncing': 'Checking that this is still waiting for you…',
   'timeline.interaction.failed': 'Interaction response failed.',
   'timeline.interaction.notReady': 'Interaction unavailable. It can be answered when the session is ready.',
   'timeline.interaction.unavailable': 'Interaction unavailable',

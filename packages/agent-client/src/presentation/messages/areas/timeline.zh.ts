@@ -389,6 +389,7 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.interaction.ended': '这个请求已经不在等待回复了，工作可能已经往下走了。',
   'timeline.interaction.continue': '继续',
   'timeline.interaction.continueFailed': '没能继续。',
+  'timeline.interaction.syncing': '正在确认这是否仍在等你回复…',
   'timeline.interaction.failed': '回复没成功。',
   'timeline.interaction.notReady': '现在还不能回答，会话准备好后就可以了。',
   'timeline.interaction.unavailable': '现在还不能回答',

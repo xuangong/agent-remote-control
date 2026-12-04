@@ -1,3 +1,4 @@
+import { useBrowserOnline } from './kernel/useBrowserOnline.js';
 import { relayLinkView, watchPageResume, type ChannelLink } from '@orchardworks/agent-client';
 import { DeviceLinkContext, type DeviceLink } from './kernel/device-link.js';
 import type { AccountFacts } from './kernel/account.js';
@@ -233,15 +234,4 @@ export function GatewayController({ children, navigate = navigateToLogin, automa
   // While the Relay has not answered, the page is the wordless shell, whether or not this device has been here before.
   if (access === undefined) return <WorkspaceShell />;
   return entry(failed ? 'unavailable' : 'signin');
-}
-
-function useBrowserOnline(): boolean {
-  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine !== false);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
-  }, []);
-  return online;
 }

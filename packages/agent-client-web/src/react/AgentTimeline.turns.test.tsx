@@ -114,6 +114,20 @@ describe('the timeline renders turns', () => {
     expect(last).toBe(card);
   });
 
+  it('shows a request of a saved copy but leaves it unanswerable until the copy is confirmed', async () => {
+    const respond = vi.fn(async () => {});
+    const request = { kind: 'tool_approval' as const, requestId: 'write', toolCallId: 'call', toolName: 'Write', summary: 'Allow Write?',
+      detail: { type: 'write' as const, filePath: '/w/notes.md' }, allowedDecisions: ['allow' as const, 'deny' as const], allowScopes: ['once' as const] };
+    const state = { ...conversation(true), pendingInteractions: [request] };
+    const container = await render(<AgentTimeline state={state} assistant={{ name: 'Chief' }} onInteractionResponse={respond} interactionsSyncing />);
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>('.agent-tool-approval button')];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) expect(button.matches(':disabled')).toBe(true);
+    expect(container.querySelector('.agent-turn-requests [role="status"]')?.textContent).toBe('Checking that this is still waiting for you…');
+    await rerender(container, <AgentTimeline state={state} assistant={{ name: 'Chief' }} onInteractionResponse={respond} />);
+    for (const button of container.querySelectorAll<HTMLButtonElement>('.agent-tool-approval button')) expect(button.matches(':disabled')).toBe(false);
+  });
+
   it('shows "Assistant" and no avatar when the host names no assistant', async () => {
     const container = await render(<AgentTimeline state={conversation()} />);
     // Each answer bubble keeps the avatar's room, so the answers line up as they would with one.

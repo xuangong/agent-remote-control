@@ -12,7 +12,7 @@ import { useMessageMenu } from './useMessageMenu.js';
 import { useStaleInteractionReport } from '../kernel/incident-report.js';
 
 export const ConversationTimeline = memo(function ConversationTimeline({ hostId, nativeTakeover, readOnly, state, sessionStatus, attachingAgentId, visible, readingPositions, actions, revealEntry,
-  notice, hasTarget, runtimeMutationDisabled, onInspectEntry, onOpenChildSession, childrenFor, resolveSessionLink,
+  notice, hasTarget, runtimeMutationDisabled, syncing = false, onInspectEntry, onOpenChildSession, childrenFor, resolveSessionLink,
   questionDrafts, onQuestionDraftChange, toolsTargetRef, toolsCollapsible, toolsScope, searchTriggerTarget, entrySelection, timelineStart, timelineEnd, loadingNotice, assistant, onQuote }: Pick<SessionWorkbenchProps, 'readOnly' | 'state' | 'sessionStatus' | 'attachingAgentId' | 'visible' | 'actions' | 'revealEntry' | 'onInspectEntry' | 'onOpenChildSession' | 'childrenFor' | 'resolveSessionLink' | 'questionDrafts' | 'onQuestionDraftChange' | 'timelineStart' | 'timelineEnd' | 'entrySelection' | 'loadingNotice' | 'assistant' | 'hostId'> & {
     readingPositions: NonNullable<Parameters<typeof useTimelineScroll>[2]>; toolsTargetRef(node: HTMLDivElement | null): void; toolsCollapsible: boolean; toolsScope?: string;
     /** The session's notice when it belongs above the timeline: refused, failed or unavailable. */
@@ -22,6 +22,8 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
     /** A visible heading hosts the search trigger so it never covers Timeline content; null until it mounts. */
     searchTriggerTarget?: HTMLElement | null;
     runtimeMutationDisabled: boolean; nativeTakeover?: boolean;
+    /** The rows are a saved copy the Relay has not confirmed: the requests in them wait. */
+    syncing?: boolean;
     /** Quotes a message into this conversation's composer; absent while the composer takes no text. */
     onQuote?(text: string): void;
   }) {
@@ -147,6 +149,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
               interactionsReadOnly={readOnly}
               interactionsWaitingForConnection={!readOnly && (sessionStatus !== 'ready' || runtimeMutationDisabled)}
               interactionDisabled={sessionStatus !== 'ready' || runtimeMutationDisabled}
+              interactionsSyncing={syncing}
               onDownloadResource={actions.downloadResource}
               onResourceRequest={actions.requestResource}
               onResourceResolve={actions.resolveResource}

@@ -19,6 +19,8 @@ export interface InteractionPanelProps {
   readonly request: AgentInteractionRequest;
   readonly readOnly?: boolean;
   readonly waitingForConnection?: boolean;
+  /** The conversation shows a saved copy that the Relay has not confirmed: the card may no longer be pending, so it is not answerable yet. */
+  readonly syncing?: boolean;
   readonly onResponse?: (requestId: string, response: AgentInteractionResponse) => Promise<void>;
   readonly questionDraft?: QuestionDraft;
   readonly onQuestionDraftChange?: (draft: QuestionDraft) => void;
@@ -37,7 +39,9 @@ export interface InteractionPanelProps {
  */
 export function InteractionPanel(props: InteractionPanelProps) {
   const t = useTranslate();
-  return <fieldset className="agent-interaction-lock" disabled={props.readOnly || props.waitingForConnection || !props.onResponse}><InteractionContent {...props} />{props.waitingForConnection && !props.readOnly ? <p role="status">{t('timeline.interaction.waiting')}</p> : null}</fieldset>;
+  const { syncing, ...content } = props;
+  const waiting = !!props.waitingForConnection || !!syncing;
+  return <fieldset className="agent-interaction-lock" disabled={props.readOnly || waiting || !props.onResponse}><InteractionContent {...content} waitingForConnection={waiting} />{waiting && !props.readOnly ? <p role="status">{syncing ? t('timeline.interaction.syncing') : t('timeline.interaction.waiting')}</p> : null}</fieldset>;
 }
 
 /** What stays where a request that ended was: a short notice, and the one way to go on. */

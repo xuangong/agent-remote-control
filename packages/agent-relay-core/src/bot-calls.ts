@@ -33,7 +33,7 @@ type Owner = { providerId: string; nativeSessionId: string };
 /** answer: the bot's answer session this caller is, which may read, keep the board and the memory, and answer, nothing more. */
 export type Bot = { key: string; name: string; standing?: Assistant; task?: SavedTeam; answer?: SavedTeam };
 /** session: the bot's main session when it is on the caller's Host, which the Controller reads the goal of; it is never shown to a bot. */
-export interface BotListing { id: string; name: string; label?: string; mission?: string; primary?: true; session?: { providerId: string; nativeSessionId: string } }
+export interface BotListing { id: string; name: string; label?: string; mission?: string; primary?: true; host?: { id: string; name: string }; session?: { providerId: string; nativeSessionId: string } }
 /** An item as a list shows it: where it stands, without its brief. */
 const summary = (item: BoardItem) => ({ key: item.key, title: item.title, status: item.status, assignee: item.assignee, ...(item.report ? { report: item.report } : {}) });
 const clip = (text: string, limit: number) => text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
@@ -642,7 +642,7 @@ export class BotCalls {
   list(hostId: string, call: Call<'list_bots'>) {
     const self = this.caller(hostId, call.owner);
     const standing = accountDirectory(this.ports.groups()).filter(item => item.key.startsWith('b_') && item.key !== self.key && !item.hidden)
-      .map((item): BotListing => ({ id: item.key, name: item.name, ...(item.label ? { label: item.label } : {}), ...(item.mission ? { mission: item.mission } : {}), ...(item.primary ? { primary: true as const } : {}), ...this.peer(item),
+      .map((item): BotListing => ({ id: item.key, name: item.name, ...(item.label ? { label: item.label } : {}), ...(item.mission ? { mission: item.mission } : {}), ...(item.primary ? { primary: true as const } : {}), ...this.peer(item), ...(item.hostId ? { host: { id: item.hostId, name: this.places?.name(item.hostId) ?? item.hostId } } : {}),
         ...(item.hostId === hostId && item.nativeSessionId ? { session: { providerId: item.providerId, nativeSessionId: item.nativeSessionId } } : {}) }));
     // A standing bot also reads where its open board items stand here.
     const open = (self.standing && this.board.read(self.standing)?.items.filter(entry => boardItemOpen(entry.status)).map(summary)) || [];

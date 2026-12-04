@@ -1,3 +1,4 @@
+import { effectiveHostName } from '@orchardworks/agent-remote-protocol';
 /**
  * Where a bot can work: the account's Hosts that run bots, what each reports now, and the folders of its workspaces. Everything is
  * read from the Controller when asked and never stored; a Host that does not answer is listed without that part.
@@ -40,7 +41,7 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
   const find = (hostId: string): Host => {
     const host = ports.hosts().find(item => item.id === hostId && runsBots(item));
     if (!host) throw new Error('No Host of this account answers to that id. List them with list_hosts.');
-    if (!online(host)) throw new Error(`Host "${host.name}" is offline.`);
+    if (!online(host)) throw new Error(`Host "${effectiveHostName(host)}" is offline.`);
     return host;
   };
   const ask = async (host: Host, method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; value: any }> => {
@@ -56,7 +57,7 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
     return answer.value.workspaces.flatMap((workspace: { path?: unknown }) => typeof workspace.path === 'string' ? [workspace.path] : []);
   };
   async function describe(host: Host): Promise<HostPlace> {
-    const providers = host.providers.map(provider => provider.providerId), place: HostPlace = { id: host.id, name: host.name, online: online(host), providers };
+    const providers = host.providers.map(provider => provider.providerId), place: HostPlace = { id: host.id, name: effectiveHostName(host), online: online(host), providers };
     if (!place.online) return place;
     const [status, roots] = await Promise.all([
       host.hostStatus ? read(async () => { const answer = await ask(host, 'GET', '/remote/host-status'); return isHostStatus(answer.value) ? answer.value : undefined; }) : undefined,
@@ -75,20 +76,20 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
     return place;
   }
   return {
-    name: hostId => ports.hosts().find(item => item.id === hostId)?.name ?? hostId,
+    name: hostId => { const host = ports.hosts().find(item => item.id === hostId); return host ? effectiveHostName(host) : hostId; },
     async list() {
       const hosts = ports.hosts().filter(runsBots).sort((a, b) => Number(online(b)) - Number(online(a))).slice(0, PLACES_HOST_LIMIT);
       return Promise.all(hosts.map(describe));
     },
     async assertFolder(hostId, providerId, path) {
       const host = find(hostId), answer = await ask(host, 'GET', `/remote/workspace-folders?${query(providerId, path)}`);
-      if (answer.status !== 200) throw new Error(`Host "${host.name}" does not open ${path}: it is not a folder of its workspaces. Choose one from list_hosts or create a new one with new_folder.`);
+      if (answer.status !== 200) throw new Error(`Host "${effectiveHostName(host)}" does not open ${path}: it is not a folder of its workspaces. Choose one from list_hosts or create a new one with new_folder.`);
     },
     async createFolder(hostId, providerId, name, under) {
       const host = find(hostId), parent = under ?? (await workspacesOf(host, providerId))[0];
-      if (!parent) throw new Error(`Host "${host.name}" has no workspace to create a folder under.`);
+      if (!parent) throw new Error(`Host "${effectiveHostName(host)}" has no workspace to create a folder under.`);
       const answer = await ask(host, 'POST', '/remote/workspace-folders/create', { providerId, parentPath: parent, name });
-      if (answer.status !== 201 || typeof answer.value?.path !== 'string') throw new Error(`Host "${host.name}" did not create ${name} under ${parent}: ${[answer.value?.message, answer.value?.error].find(text => typeof text === 'string') ?? 'refused'}`);
+      if (answer.status !== 201 || typeof answer.value?.path !== 'string') throw new Error(`Host "${effectiveHostName(host)}" did not create ${name} under ${parent}: ${[answer.value?.message, answer.value?.error].find(text => typeof text === 'string') ?? 'refused'}`);
       return answer.value.path;
     },
   };

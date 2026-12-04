@@ -24,6 +24,13 @@ const workspaces = { '/remote/workspaces': () => ({ status: 200, value: { worksp
   '/remote/host-status': () => ({ status: 200, value: status }) };
 
 describe('list_hosts', () => {
+  it('names a Host as its owner named it, and otherwise as the machine reports it', async () => {
+    const { places } = stack([host('mac', { customName: 'Main Mac' } as Partial<Host>), host('pc')], workspaces);
+    expect((await places.list()).map(place => place.name)).toEqual(['Main Mac', 'PC']);
+    expect(places.name('mac')).toBe('Main Mac');
+  });
+
+
   it('shows each Host with its CLIs, load, running sessions and workspaces with their folders, and none of the process list', async () => {
     const { places } = stack([host('mac')], workspaces);
     expect(await places.list()).toEqual([{ id: 'mac', name: 'MAC', online: true, providers: ['claude', 'codex'], cpu: { usage: 0.4, cores: 8 }, memory: { used: 60, total: 100 }, sessions: 2,

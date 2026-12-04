@@ -67,6 +67,12 @@ describe('bots on another Host', () => {
     await expect(fixture().broker.hostCall('mac', { action: 'list_hosts', owner: f.as('chief') })).rejects.toThrow('not available on this Relay');
   });
 
+  it('says which Host each listed bot runs on, by the name its owner gave the Host', async () => {
+    const f = fixture(hostPlaces([{ ...studio, id: 'mac', name: 'Main Mac' }]).places);
+    const listed = await f.broker.hostCall('mac', { action: 'list_bots', owner: f.as('chief') }) as { bots: Array<{ host?: { id: string; name: string } }> };
+    for (const bot of listed.bots) expect(bot.host).toEqual({ id: 'mac', name: 'Main Mac' });
+  });
+
   it('starts a sub-session in a folder of another Host, and the item records the Host and the folder', async () => {
     const { places, calls } = hostPlaces([studio]), f = fixture(places);
     await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Build the shop', brief: 'Build it.' }] });

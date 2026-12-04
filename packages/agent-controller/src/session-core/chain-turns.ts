@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { CHAIN_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TaskGoalReport, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
-import { AgentOperationRejectedError, type AgentSession, type AgentSessionGoal, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import { AgentOperationRefusedError, type AgentSession, type AgentSessionGoal, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { accountUsage, type SessionUsage, type UsageParts } from '../session-usage.js';
 
 const fail = (message: string): never => { throw new Error(message); };
@@ -32,10 +32,16 @@ export interface ChainApprovals {
   offered(): boolean;
   /** Whether a standing approval of the turn's chain covers tool use in this folder; counts the use. */
   covers(cwd: string): Promise<boolean>;
-  /** Records the person's choice for the turn's chain. */
+  /** Records the person's choice for the turn's chain; a choice that cannot hold throws `ChainChoiceRefused`. */
   grant(cwd: string): Promise<void>;
+  /** A choice was refused: noted on this Host (code, cause and whether a chain was found; never content). */
+  refused(refusal: ChainChoiceRefused): void;
   /** Answers the pending request with the person's recorded decision: allow once. */
   allow(requestId: string): Promise<void>;
+}
+/** Why the person's choice for the chain could not be recorded: a code, and a reason that is safe to show them. */
+export class ChainChoiceRefused extends Error {
+  constructor(readonly code: string, reason: string) { super(reason); this.name = 'ChainChoiceRefused'; }
 }
 type ToolApproval = Extract<AgentInteractionRequest, { kind: 'tool_approval' }>;
 const ALLOW_ONCE: AgentInteractionResponse = { kind: 'tool_approval', decision: 'allow', scope: 'once' };
@@ -149,7 +155,11 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
       if (original && response.kind === 'tool_approval' && response.decision === 'allow' && response.scope === 'policy' && response.policyId === CHAIN_APPROVAL_POLICY) {
         // Nothing has reached the adapter yet: a choice that cannot be recorded is a refusal with proof of no effect, so the request stays answerable.
         try { await approvals!.grant(await folder() ?? fail('This session\'s working directory is unknown.')); }
-        catch (error) { throw new AgentOperationRejectedError('operation_rejected', error instanceof Error && error.message ? error.message : 'The choice for this chain could not be recorded.'); }
+        catch (error) {
+          const refusal = error instanceof ChainChoiceRefused ? error : new ChainChoiceRefused('chain_folder_unknown', 'The working directory of this session is unknown, so the choice could not be recorded.');
+          try { approvals!.refused(refusal); } catch { /* Noting a refusal cannot change it. */ }
+          throw new AgentOperationRefusedError(refusal.code, refusal.message);
+        }
         response = ALLOW_ONCE;
       }
       return target.respondToInteraction(requestId, response);

@@ -241,6 +241,7 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
     onJournalDiagnostic: diagnostic => { writeDiagnostic(JSON.stringify({ ...diagnostic, timestamp: new Date().toISOString(), pid: process.pid }), diagnosticSecrets); },
     incidents: { stateDir, controllerVersion: identity?.version ?? 'unknown',
       ...(Number.isSafeInteger(Number(environment.AGENT_HOST_OPEN_HANG_MS)) && Number(environment.AGENT_HOST_OPEN_HANG_MS) > 0 ? { openHangMs: Number(environment.AGENT_HOST_OPEN_HANG_MS) } : {}) },
+    onApprovalRefused: note => { writeDiagnostic(JSON.stringify({ event: 'approval_refused', ...note, timestamp: new Date().toISOString(), pid: process.pid }), diagnosticSecrets); },
     onRequestSummary: summary => { writeDiagnostic(JSON.stringify({ ...summary, timestamp: new Date().toISOString(), pid: process.pid }), diagnosticSecrets); },
     onRequestDiagnostic: diagnostic => {
       if (diagnostic.event === 'host_request_completed' && diagnostic.status !== undefined) health.request(diagnostic.operation, diagnostic.status, diagnostic.code);

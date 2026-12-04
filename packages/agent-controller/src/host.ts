@@ -518,6 +518,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     try { return lease.agent.snapshot().payload.runtimeInfo.cwd; } finally { lease.release(); }
   };
   const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref),
+    approvalRefused: ({ ref, ...note }) => { options.onApprovalRefused?.(note); observability?.captureApprovalRefused(ref, note); },
     takesTools: ref => {
       const binding = sessions.byNative(ref.providerId, ref.nativeSessionId);
       return botToolsGiven({ capability: providers.require(ref.providerId).adapter.descriptor.sessionExtensions?.toolNamespaces,

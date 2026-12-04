@@ -107,6 +107,8 @@ export interface AgentHostRuntimeOptions {
   incidents?: { stateDir: string; controllerVersion: string; /** How long an open may stay open before it is reported as a hang (default 20 s). */ openHangMs?: number };
   /** Receives one summary per finished open or send (`session_open_completed`, `session_send_completed`). */
   onRequestSummary?: (summary: import('@orchardworks/agent-remote-protocol').SessionRequestSummary) => void;
+  /** Receives one line when the person's choice for a chain was refused: its code, the cause of the turn and whether a chain was found; no content. */
+  onApprovalRefused?: (note: { code: string; cause: 'person' | 'framed' | 'none'; chainFound: boolean }) => void;
   idleGraceMs?: number;
   idleReconcileMs?: number;
   onSessionLifecycleDiagnostic?: (diagnostic: { event: 'session_idle_released' | 'session_idle_restored' | 'session_idle_reconciled'; agentId: string; providerId: string }) => void;

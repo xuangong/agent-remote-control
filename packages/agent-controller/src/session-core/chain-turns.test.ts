@@ -160,17 +160,17 @@ describe('standing approvals of a chain (bots plan 9d)', () => {
   const chainChoice = (value: { policies?: Array<{ policyId: string }> } | undefined) => value?.policies?.some(policy => policy.policyId === 'chain-folder') === true;
 
   /** The Relay's side of it as the Host sees it: standing approvals by chain (the person's message) and folder, and the requests it was asked about. */
-  function setup(options: { bot?: boolean } = {}) {
-    const standing = new Set<string>(), asked: string[] = [], answered: Array<{ requestId: string; response: unknown }> = [];
+  function setup(options: { bot?: boolean; grant?: () => unknown; directory?: string | null } = {}) {
+    const standing = new Set<string>(), asked: string[] = [], answered: Array<{ requestId: string; response: unknown }> = [], noted: unknown[] = [];
     const causes = new TurnCauses();
     const tools = new BotTools({ tasks: () => true, answer: async (_ref, requestId, response) => { answered.push({ requestId, response }); },
       request: async call => {
         if (call.action !== 'chain_approval') return {};
         const key = `${call.cause?.kind === 'person' ? call.cause.messageId : 'framed'}|${call.cwd}`;
         asked.push(key);
-        if (call.grant) { standing.add(key); return { chain: key }; }
+        if (call.grant) { if (options.grant) return options.grant(); standing.add(key); return { chain: key }; }
         return { allowed: standing.has(key) };
-      } });
+      }, approvalRefused: note => { noted.push(note); } });
     if (options.bot !== false) (tools as unknown as { bots: Map<string, unknown> }).bots.set(nativeSessionRefKey(ref), { mission: '', memory: [] });
     const session = new ScriptedSession('fake', 'native', [boundary()]), responses: unknown[] = [], items: ProviderStreamItem[] = [];
     session.respondToInteraction = async (_id, response) => { responses.push(response); };
@@ -179,7 +179,7 @@ describe('standing approvals of a chain (bots plan 9d)', () => {
     const settle = () => new Promise(resolve => setTimeout(resolve, 0));
     const pending = (requestId: string) => items.map(item => item.type === 'observation' && item.event.type === 'interaction_requested' ? item.event.request : undefined).find(value => value?.requestId === requestId);
     void causes;
-    return { session, watching, standing, asked, answered, responses, items, settle, pending };
+    return { session, watching, standing, asked, answered, responses, items, settle, pending, noted };
   }
 
   it('offers "for this chain in this folder" on a bot\'s tool approval, records the choice when the person makes it, and the adapter hears allow once', async () => {
@@ -228,6 +228,58 @@ describe('standing approvals of a chain (bots plan 9d)', () => {
     sessionOnly.session.push(runtime('/repo')); sessionOnly.session.push(input('Fix it.', 'u1')); sessionOnly.session.push(requested({ ...request('r2'), allowScopes: ['session'] as never }));
     await sessionOnly.settle();
     expect(chainChoice(sessionOnly.pending('r2'))).toBe(false);
+  });
+});
+
+describe('a choice for the chain that cannot be recorded', () => {
+  const request = (requestId: string) => ({ kind: 'tool_approval' as const, requestId, toolCallId: `call-${requestId}`, toolName: 'Bash', summary: 'Bash', detail: { type: 'shell' as const, command: 'ls' },
+    allowedDecisions: ['allow' as const, 'deny' as const], allowScopes: ['once' as const] });
+  const requested = (value: ReturnType<typeof request>) => event({ type: 'interaction_requested', provider: 'fake', request: value });
+  const runtime = (cwd: string) => event({ type: 'runtime_updated', provider: 'fake', runtimeInfo: { providerId: 'fake', sessionId: 'native', status: 'idle', cwd, persistence: { providerId: 'fake', sessionId: 'native', opaque: '{}' } } });
+  const CHAIN = { kind: 'tool_approval', decision: 'allow', scope: 'policy', policyId: 'chain-folder' } as const;
+  const chainChoice = (value: { policies?: Array<{ policyId: string }> } | undefined) => value?.policies?.some(policy => policy.policyId === 'chain-folder') === true;
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  // The Relay's answers as the Host reads them, and the Host's own, by what the person's turn was.
+  const bot = (grant: () => unknown) => {
+    const noted: unknown[] = [];
+    const tools = new BotTools({ tasks: () => true, answer: async () => undefined, request: async call => call.action === 'chain_approval' && call.grant ? grant() : { allowed: false }, approvalRefused: note => { noted.push(note); } });
+    (tools as unknown as { bots: Map<string, unknown> }).bots.set(nativeSessionRefKey(ref), { mission: '', memory: [] });
+    const session = new ScriptedSession('fake', 'native', [boundary()]), responses: unknown[] = [], items: ProviderStreamItem[] = [];
+    session.respondToInteraction = async (_id, response) => { responses.push(response); };
+    const watching = watchChainTurns(session, ref, tools.causes, () => {}, () => {}, tools.approvalsFor(ref));
+    void (async () => { for await (const item of watching.observe()) items.push(item); })();
+    const pending = (requestId: string) => items.map(item => item.type === 'observation' && item.event.type === 'interaction_requested' ? item.event.request : undefined).find(value => value?.requestId === requestId);
+    return { session, watching, responses, noted, pending };
+  };
+
+  it('offers no chain choice on a turn whose input this Host did not see, because it has nothing to attach the choice to', async () => {
+    const f = bot(() => ({ chain: 'c' }));
+    f.session.push(runtime('/repo')); f.session.push(requested(request('r1')));
+    await settle();
+    expect(chainChoice(f.pending('r1'))).toBe(false);
+  });
+
+  it.each([
+    ['the Relay refuses it', () => ({ refused: { code: 'chain_approval_limit', reason: 'This chain already holds the most standing approvals; revoke one first.' } }), 'chain_approval_limit', 'This chain already holds the most standing approvals; revoke one first.', true],
+    ['the Relay finds no chain', () => ({ refused: { code: 'chain_unknown', reason: 'This turn belongs to no chain yet, so there is nothing to allow for.' } }), 'chain_unknown', 'This turn belongs to no chain yet, so there is nothing to allow for.', false],
+    ['the Relay does not answer', () => { throw new Error('socket hang up at 10.0.0.2'); }, 'chain_approval_unreachable', 'The Relay did not answer, so the choice could not be recorded.', false],
+  ])('refuses with its code and a reason when %s, leaves the request answerable, and notes it without content', async (_name, grant, code, reason, chainFound) => {
+    const f = bot(grant);
+    f.session.push(runtime('/repo')); f.session.push(input('Fix it.', 'u1')); f.session.push(requested(request('r1')));
+    await settle();
+    await expect(f.watching.respondToInteraction('r1', CHAIN)).rejects.toMatchObject({ name: 'AgentOperationRefusedError', code, message: reason });
+    expect(f.responses).toEqual([]);
+    expect(f.noted).toEqual([{ code, cause: 'person', chainFound, ref }]);
+    await f.watching.respondToInteraction('r1', { kind: 'tool_approval', decision: 'allow', scope: 'once' });
+    expect(f.responses).toEqual([{ kind: 'tool_approval', decision: 'allow', scope: 'once' }]);
+  });
+
+  it('offers no chain choice when the folder of the session is unknown', async () => {
+    const f = bot(() => ({ chain: 'c' }));
+    f.session.runtimeInfo = async () => { throw new Error('closed'); };
+    f.session.push(input('Fix it.', 'u1')); f.session.push(requested(request('r1')));
+    await settle();
+    expect(chainChoice(f.pending('r1'))).toBe(false);
   });
 });
 

@@ -25,8 +25,18 @@ describe('the sub-session directory', () => {
     directory.open('b');
     directory.open('a');
     expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith({ hostId: 'mac', providerId: 'claude', nativeSessionId: 'a-session', title: 'Task a' });
+    expect(open).toHaveBeenCalledWith({ hostId: 'mac', providerId: 'claude', nativeSessionId: 'a-session', title: 'Task a', owner: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' } });
     expect(directory.owned({ providerId: 'claude', nativeSessionId: 'main' }).map(task => [task.taskId, task.state])).toEqual([['b', 'queued'], ['a', 'working']]);
+  });
+
+  it('knows a session to be a sub-session of a bot from the Teams: its bot session, state and goal; a Side the person started is none', () => {
+    const goal = { objective: 'Ship the board', mechanism: 'loop', status: 'active', iterations: 0, tokensUsed: 0, startedAt: 1, updatedAt: 1 } as TeamTask['goal'];
+    const directory = taskDirectory([taskTeam('a', { goal }), taskTeam('s', { startedBy: 'person' }), taskTeam('q', {}, { ready: false })], () => {});
+    expect(directory.workSessionOf!({ hostId: 'mac', providerId: 'claude', nativeSessionId: 'a-session' })).toEqual({ taskId: 'a', title: 'Task a', owner: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' }, state: 'working', goal: 'Ship the board' });
+    expect(directory.workSessionOf!({ providerId: 'claude', nativeSessionId: 'a-session' })?.taskId).toBe('a');
+    expect(directory.workSessionOf!({ hostId: 'other', providerId: 'claude', nativeSessionId: 'a-session' })).toBeUndefined();
+    expect(directory.workSessionOf!({ hostId: 'mac', providerId: 'claude', nativeSessionId: 's-session' })).toBeUndefined();
+    expect(directory.workSessionOf!({ hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' })).toBeUndefined();
   });
 
   it('groups a bot\'s sub-sessions in its details, and a row opens the session', async () => {
@@ -86,7 +96,7 @@ describe('the sub-session directory', () => {
       expect(directory.canOpenBot!(id(9))).toBe(false);
       directory.openBot!(id(2));
       directory.openBot!('s_' + '5'.repeat(32));
-      expect(open.mock.calls).toEqual([[{ hostId: 'mac', providerId: 'claude', nativeSessionId: 'tracker', title: 'Tracker' }], [{ hostId: 'mac', providerId: 'claude', nativeSessionId: 't1-session', title: 'Regression' }]]);
+      expect(open.mock.calls).toEqual([[{ hostId: 'mac', providerId: 'claude', nativeSessionId: 'tracker', title: 'Tracker' }], [{ hostId: 'mac', providerId: 'claude', nativeSessionId: 't1-session', title: 'Regression', owner: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'chief' } }]]);
     });
   });
 

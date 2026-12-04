@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { beforeAll, afterEach, expect, it, vi } from 'vitest';
-import { createWindowView, isBotView } from '@orchardworks/agent-remote-protocol';
+import { createWindowView, isBotView, isWorkSessionView, type Team, type TeamTask } from '@orchardworks/agent-remote-protocol';
+import { writeStoredTasks } from './kernel/team-roster-store.js';
 import { replicaState } from './test/fixtures.js';
 import { botGroup, botTarget, mountBotApp, seedGroup, until, visibleButton } from './test/bot-mode-fixtures.js';
 import * as workspaceHooks from './features/windows/useWindowWorkspace.js';
@@ -716,5 +717,60 @@ it('shows a subagent\'s own details, not an assistant\'s, with its parent and a 
     await act(async () => [...panel.querySelectorAll('button')].find(button => button.textContent === 'Open parent conversation')!.click());
     await until(() => expect(app.container.querySelector('.lab-assistant-details .lab-subagent-details')).toBeNull());
     expect(app.container.querySelector('.lab-assistant-details .lab-assistant-card')?.textContent).toContain('Your assistant');
+  } finally { await app.close(); }
+});
+
+/** A sub-session of the bot B1 as the Relay keeps it: a task whose worker has its own session. */
+function workTeam(title: string, session: string, task: Partial<TeamTask> = {}): Team {
+  const member = { hostId: 'local', providerId: 'recorded', responsibility: '', activity: 'idle' as const, summary: '', updatedAt: 1 };
+  return { id: `task-${session}`, operationId: `op-${session}`, revision: 1, title, status: 'active', createdAt: 1, updatedAt: 1, source: { hostId: 'local', providerId: 'recorded', nativeSessionId: 'B1', title: 'B1' }, messages: [],
+    members: [{ ...member, id: `${session}-w`, role: 'leader', name: 'Worker', creation: 'ready', nativeSessionId: session }, { ...member, id: `${session}-o`, role: 'requester', name: 'B1', creation: 'ready', nativeSessionId: 'B1' }],
+    task: { title, brief: 'Build it.', state: 'working', createdAt: 1, updatedAt: 1, ...task } as TeamTask } as Team;
+}
+
+it('opens a bot\'s sub-session from its details as that bot\'s work session: nested under it, never a bot, with its own details', async () => {
+  const scope = 'http://localhost/bot-work-session/'; seedGroup(scope, botGroup('B')); history.replaceState(null, '', '/?mode=bot&section=B&bot=B1');
+  writeStoredTasks(scope, [workTeam('Build the board', 'B1-build', { goal: { objective: 'Ship the board', mechanism: 'loop', status: 'active', want: 'active', iterations: 0, tokensUsed: 0, usdUsed: 0, quietTurns: 0, blockedTurns: 0, startedAt: 1, updatedAt: 1 } })]);
+  const app = await mountBotApp(scope);
+  try {
+    await until(() => expect(app.container.querySelector('.lab-assistant-tasks .lab-detail-row-main')).not.toBeNull());
+    await act(async () => app.container.querySelector<HTMLButtonElement>('.lab-assistant-tasks .lab-detail-row-main')!.click());
+    await until(() => expect(app.container.querySelector('[data-work-sessions-of="B1"] [data-work-session-place]')).not.toBeNull());
+    const saved = app.workspace().readGroup('B')!.window.views.find(view => view.binding?.nativeSessionId === 'B1-build')!;
+    expect([saved.placement, saved.attachedTo, saved.binding?.subSessionOf?.nativeSessionId, saved.binding?.parentNativeSessionId]).toEqual(['attached', 'B1', 'B1', undefined]);
+    expect(isBotView(saved)).toBe(false); expect(isWorkSessionView(saved)).toBe(true);
+    expect([...app.container.querySelectorAll('nav[aria-label="Chats"] [data-bot-place]')].map(row => row.getAttribute('data-bot-place')))
+      .toEqual([JSON.stringify(['B', 'B1']), JSON.stringify(['B', 'B2']), JSON.stringify(['local', 'recorded', 'Other'])]);
+    const row = app.container.querySelector('[data-work-sessions-of="B1"] [data-work-session-place]')!;
+    expect(row.textContent).toContain('Build the board'); expect(row.textContent).toContain('Work session');
+    // The conversation is the work session's: a composer, and details that are its own with the bot it works for and its goal.
+    await until(() => expect(app.attachments).toContain('B1-build'));
+    await until(() => expect(app.container.querySelector('.lab-assistant-details .lab-subagent-details')).not.toBeNull());
+    const panel = app.container.querySelector('.lab-assistant-details')!;
+    expect(panel.querySelector('.lab-subagent-tag')?.textContent).toBe('Work session');
+    expect(panel.querySelector('[data-work-session-goal]')?.textContent).toBe('Ship the board');
+    expect(panel.querySelector('[data-subagent-state]')?.textContent).toBe('Working');
+    expect(panel.textContent).not.toMatch(/Your assistant|Setup|Mission|Routines/);
+    expect(app.container.querySelector('.lab-bot-conversation [data-testid="prompt-input"]')).not.toBeNull();
+    await act(async () => [...panel.querySelectorAll('button')].find(button => button.textContent === 'Open parent conversation')!.click());
+    await until(() => expect(app.container.querySelector('.lab-assistant-details .lab-subagent-details')).toBeNull());
+    // Dismissing it closes its view and leaves both bots.
+    await act(async () => app.container.querySelector<HTMLButtonElement>('[data-work-sessions-of="B1"] .lab-subagent-dismiss')!.click());
+    await until(() => expect(app.workspace().readGroup('B')!.window.views.some(view => view.binding?.nativeSessionId === 'B1-build')).toBe(false));
+    expect(app.container.querySelector('[data-work-sessions-of]')).toBeNull();
+  } finally { await app.close(); }
+});
+
+it('nests a sub-session saved as a plain view under its bot and offers it for cleanup, naming the bot', async () => {
+  const scope = 'http://localhost/bot-work-stray/'; const group = botGroup('B');
+  group.window.views.push(createWindowView('stray', { ...botTarget('B1-yam'), title: 'Yam', subSessionOf: { hostId: 'local', providerId: 'recorded', nativeSessionId: 'B1' } }, 'primary'));
+  seedGroup(scope, group); history.replaceState(null, '', '/?mode=bot&section=B&bot=B1');
+  const app = await mountBotApp(scope);
+  try {
+    await until(() => expect(app.container.querySelector('[data-work-sessions-of="B1"] [data-work-session-place]')).not.toBeNull());
+    expect([...app.container.querySelectorAll('nav[aria-label="Chats"] [data-bot-place]')].map(row => row.getAttribute('data-bot-place')))
+      .toEqual([JSON.stringify(['B', 'B1']), JSON.stringify(['B', 'B2']), JSON.stringify(['local', 'recorded', 'Other'])]);
+    await until(() => expect(app.container.querySelector('[data-stray-subagent="stray"]')).not.toBeNull());
+    expect(app.container.querySelector('[data-stray-subagent="stray"]')?.textContent).toBe('YamWork session of B1');
   } finally { await app.close(); }
 });

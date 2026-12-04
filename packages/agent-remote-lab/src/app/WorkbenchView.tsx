@@ -1,4 +1,5 @@
 // The Workbench screen: the context providers, the Window-mode shell and the Bot-mode surfaces, composed from the views of the views directory.
+import { openWorkSession } from '../kernel/work-session-open.js';
 import { useWatchTeamRoster } from '../kernel/useTeamRoster.js';
 import { LiveConnectionsContext } from '../kernel/useLiveBudget.js';
 import { WindowSessionBridgeContext } from '../kernel/window-session-bridge-context.js';
@@ -78,7 +79,16 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
   useWatchTeamRoster(!!tasks?.some(team => team.inbox?.pages?.some(page => page.team)));
   const taskClient = useMemo(() => new RemoteTeamClient(baseUrl, workspaceFetch), [baseUrl]);
   const chainClient = useMemo(() => new RemoteChainClient(baseUrl, workspaceFetch), [baseUrl]);
-  const tasksDirectory = useMemo(() => taskDirectory(tasks, worker => void openSession(worker, undefined, undefined, false, undefined, undefined, undefined, undefined, compactLayout ? 'primary' : undefined),
+  const tasksDirectory = useMemo(() => taskDirectory(tasks, worker => {
+      // In Chats a sub-session opens as a work session of its bot, nested under it, and is never saved as a bot of its own.
+      if (!windowMode && worker.owner) {
+        const opened = openWorkSession(windowWorkspace.groups, worker.owner, worker);
+        navigation.select(opened.place);
+        if (opened.save) void windowWorkspace.operateGroup(opened.save.groupId, opened.save.operation).catch(() => undefined);
+        return;
+      }
+      void openSession(worker, undefined, undefined, false, undefined, undefined, undefined, undefined, compactLayout ? 'primary' : undefined);
+    },
     async (taskId, action) => { const team = await taskClient.action({ teamId: taskId, action }); updateTaskRoster(baseUrl, [...(tasks ?? []).filter(item => item.id !== team.id), team]); }, windowWorkspace.groups,
     async (botId, chief) => { await chainClient.act({ action: 'set_chief', botId, chief }); },
     async (source, bot, text) => { const team = await taskClient.ask({ operationId: crypto.randomUUID(), source, bot: bot.botId, text }); updateTaskRoster(baseUrl, [...(tasks ?? []).filter(item => item.id !== team.id), team]); },
@@ -90,7 +100,7 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
     },
     (card, agentId) => sendPersonInput(transport, agentId, bringBackText(card, t)),
     async (botId, primary) => { await chainClient.act({ action: 'set_primary', botId, primary }); }),
-    [tasks, openSession, compactLayout, taskClient, chainClient, updateTaskRoster, baseUrl, windowWorkspace.groups, transport, t]);
+    [tasks, openSession, windowMode, navigation.select, compactLayout, taskClient, chainClient, updateTaskRoster, baseUrl, windowWorkspace.groups, transport, t]);
   // The routines of the bots come with the roster; the account's side (time zone, pause, budget) is read when a bot's details are open.
   const routineDirectory = useMemo(() => ({ ...tasksDirectory,
     routinesOf: (botId: string) => tasks?.find(team => team.inbox?.botId === botId && team.status === 'active')?.inbox?.routines ?? (tasks?.some(team => team.inbox?.botId === botId) ? [] : undefined),

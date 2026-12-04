@@ -1,6 +1,6 @@
 import { assistantName, assistantNames, translator, type Translate } from '@orchardworks/agent-client';
 import { readableTitle } from './readable-title.js';
-import { accountAssistants, viewAssistantKey, type WindowGroup, type WindowGroupEdit, type WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
+import { accountAssistants, isWorkSessionView, viewAssistantKey, windowSessionIdentity, type WindowGroup, type WindowGroupEdit, type WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
 
 export { accountAssistants, viewAssistantKey };
 
@@ -12,7 +12,7 @@ const sessionAssistantKey = (session: NamedSession): string => `session:${sessio
 /** The names the assistants of an account are called by (`assistantNames`): every bot view of every group, Bot mode's rows and Window mode's tiles alike. */
 export interface AccountNames {
   view(groupId: string, viewId: string): string;
-  /** A session in no group is named among the assistants; a subagent is no assistant and is called by its own title. */
+  /** A session in no group is named among the assistants; a subagent or a bot's work session is no assistant and is called by its own title. */
   session(session: NamedSession): string;
 }
 
@@ -21,8 +21,13 @@ export function accountNames(groups: readonly WindowGroup[], t: Translate = tran
   const assistants = accountAssistants(groups);
   const names = new Map(assistantNames(assistants, t));
   // An assistant the groups do not hold yet (a view being created, a session of Other sessions) is named among them.
+  const works = new Map(groups.flatMap(group => group.window.views.filter(isWorkSessionView).map(view => [windowSessionIdentity(view.binding), view.binding.title] as const)));
   const of = (key: string) => names.get(key) ?? names.set(key, assistantName({ key }, assistants, t)).get(key)!;
-  return { view: (groupId, viewId) => of(viewAssistantKey(groupId, viewId)), session: session => session.parentNativeSessionId !== undefined ? readableTitle(session.title ?? '') || session.nativeSessionId : of(sessionAssistantKey(session)) };
+  return { view: (groupId, viewId) => of(viewAssistantKey(groupId, viewId)), session: session => {
+    if (session.parentNativeSessionId !== undefined) return readableTitle(session.title ?? '') || session.nativeSessionId;
+    const work = works.get(windowSessionIdentity({ hostId: session.hostId ?? 'local', providerId: session.providerId, nativeSessionId: session.nativeSessionId }));
+    return work !== undefined ? readableTitle(work) || session.nativeSessionId : of(sessionAssistantKey(session));
+  } };
 }
 
 /**

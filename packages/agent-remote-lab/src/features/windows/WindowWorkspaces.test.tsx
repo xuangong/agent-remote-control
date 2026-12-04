@@ -466,6 +466,7 @@ it('lists the group\'s bots by name, role and place, with Sides beside their sou
     createWindowView('sleepy', binding('e', 'Backups')),
     createWindowView('empty'),
     createWindowView('old', binding('f', 'Earlier run', { sessionIntent: 'history' })),
+    createWindowView('work', binding('g', 'Build the board', { subSessionOf: { hostId: 'host', providerId: 'codex', nativeSessionId: 'a' } })),
   ];
   const window: WorkspaceWindow = { schemaVersion: 3, id: 'release', title: 'Release', revision: 1, selectedPrimaryViewId: 'main', selectedViewId: 'main', views };
   // The bots are named as their sessions are titled; the list reads the account's names.
@@ -490,6 +491,7 @@ it('lists the group\'s bots by name, role and place, with Sides beside their sou
     { id: 'sleepy', depth: undefined, name: 'Backups', tags: [], detail: 'Asleep · Needs you' },
     { id: 'empty', depth: undefined, name: 'Empty view', tags: [], detail: null },
     { id: 'old', depth: undefined, name: 'Earlier run', tags: [], detail: 'Earlier session' },
+    { id: 'work', depth: undefined, name: 'Build the board', tags: [], detail: 'Work session' },
   ]);
   // The Window row counts its bots, and leads with what most needs the owner.
   expect(container.querySelector('[data-window-id="release"] small')?.textContent).toBe('Needs you · 6 bots · 4 open');

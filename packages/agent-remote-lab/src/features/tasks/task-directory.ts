@@ -3,12 +3,27 @@ import type { PageView, SideCard, TaskDirectory } from '@orchardworks/agent-clie
 import type { Translate } from '@orchardworks/agent-client';
 
 /** A worker session the page can open: a task's Leader once its session exists. */
-export interface TaskWorker { hostId: string; providerId: string; nativeSessionId: string; title: string }
+export interface TaskWorker {
+  hostId: string; providerId: string; nativeSessionId: string; title: string;
+  /** The bot session a sub-session works for; absent for a standing bot's own main session. */
+  owner?: { hostId: string; providerId: string; nativeSessionId: string };
+}
 
 export function taskWorker(tasks: readonly Team[] | undefined, taskId: string): TaskWorker | undefined {
   const team = tasks?.find(item => item.id === taskId && !!item.task), worker = team?.members[0];
   if (!team || !worker || worker.creation !== 'ready' || !worker.nativeSessionId) return undefined;
-  return { hostId: worker.hostId, providerId: worker.providerId, nativeSessionId: worker.nativeSessionId, title: team.task?.title ?? team.title };
+  const owner = team.members[1];
+  return { hostId: worker.hostId, providerId: worker.providerId, nativeSessionId: worker.nativeSessionId, title: team.task?.title ?? team.title,
+    ...(team.task?.startedBy !== 'person' && owner?.nativeSessionId ? { owner: { hostId: owner.hostId, providerId: owner.providerId, nativeSessionId: owner.nativeSessionId } } : {}) };
+}
+
+/** The sub-session a bot started that a session is the worker of: the bot session it works for, its state and its goal. A Side the person started is none. */
+export function workSessionOf(tasks: readonly Team[] | undefined, session: { hostId?: string; providerId: string; nativeSessionId: string }) {
+  const team = (tasks ?? []).find(item => item.task && item.task.startedBy !== 'person' && item.members[0]?.nativeSessionId === session.nativeSessionId && item.members[0].providerId === session.providerId
+    && (session.hostId === undefined || item.members[0].hostId === session.hostId));
+  if (!team) return undefined;
+  const view = taskView(team);
+  return { taskId: team.id, title: view.title, owner: view.owner, state: view.state, ...(view.goal ? { goal: view.goal.objective } : {}) };
 }
 
 /** What a side's answer says when the person brings it back into the conversation: their own words, quoting the answer. */
@@ -32,6 +47,8 @@ export function taskDirectory(tasks: readonly Team[] | undefined, open: (worker:
     return task ? taskWorker(tasks, task.id) : undefined;
   };
   return {
+    // A sub-session a bot started, found by its session; a Side the person started is the person's own conversation and is none.
+    workSessionOf: session => workSessionOf(tasks, session),
     canOpen: taskId => !!taskWorker(tasks, taskId),
     open: taskId => { const worker = taskWorker(tasks, taskId); if (worker) open(worker); },
     act,

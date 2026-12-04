@@ -53,7 +53,7 @@ function viewLine(t: Translate, view: WindowView, name: string, details: WindowB
       detail: <>{place}{shown ? <> · <StatusWord state={shown} /></> : null}</> };
   }
   if (view.feature?.kind === 'ask') return { name: readableTitle(view.binding?.title) || t('windows.role.ask'), tags: [<span key="role" className="lab-bot-role">{t('windows.role.ask')}</span>] };
-  const kind = view.binding?.sessionIntent === 'history' ? t('windows.kind.history') : view.binding?.parentNativeSessionId ? t('windows.kind.subagent') : undefined;
+  const kind = view.binding?.sessionIntent === 'history' ? t('windows.kind.history') : view.binding?.parentNativeSessionId ? t('windows.kind.subagent') : view.binding?.subSessionOf ? t('windows.kind.workSession') : undefined;
   return { name: viewTitle(view, t), tags: [], detail: kind || live ? <>{kind}{kind && live ? ' · ' : null}{live ? <StatusWord state={live} /> : null}</> : undefined };
 }
 

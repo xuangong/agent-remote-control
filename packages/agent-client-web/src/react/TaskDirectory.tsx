@@ -19,6 +19,8 @@ export interface AnswerSession { readonly teamId: string; readonly conversation:
 export interface TaskDirectory {
   canOpen(taskId: string): boolean;
   open(taskId: string): void;
+  /** The bot's task a session is the worker of (a sub-session), when the Relay records it: the bot session it works for, its state and its goal. */
+  workSessionOf?(session: { hostId?: string; providerId: string; nativeSessionId: string }): { taskId: string; title: string; owner: { hostId: string; providerId: string; nativeSessionId: string }; state: TaskView['state']; goal?: string } | undefined;
   /** The tasks a session owns, newest first. */
   owned(owner: { providerId: string; nativeSessionId: string }): readonly TaskView[];
   /** A bot's standing staff: the bots it created and is chief of (bots design 10). */

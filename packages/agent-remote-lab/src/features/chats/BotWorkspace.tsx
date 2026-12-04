@@ -31,11 +31,14 @@ import { useToast } from '../../kernel/Toast.js';
 import { useScrollHold } from '../../kernel/useScrollHold.js';
 import { botViews, type BotPicture, type WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
 import { errorWords, type ConversationSync } from '@orchardworks/agent-client';
-import { OpeningReplyContext, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
+import { OpeningReplyContext, TimelineSkeleton, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
 import { AssistantTopBar } from './AssistantTopBar.js';
 import { AssistantDetailsHostContext, type AssistantDetailsHost } from '../../conversation/assistant/details-host.js';
 import { useAssistantNames } from '../../kernel/names-context.js';
 import { subagentParent } from '../../kernel/subagent-parent.js';
+import { workSessionParent } from '../../kernel/work-session-parent.js';
+import { subagentState } from '../../kernel/bot-roster.js';
+import { readableTitle } from '../../kernel/readable-title.js';
 import { useContextMenu } from '../../ui/ContextMenu.js';
 import { OrchardMark } from '@orchardworks/agent-client-web/primitives';
 import { shortcutKeys } from '../../kernel/shortcuts.js';
@@ -142,10 +145,10 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
     const shown = navigation.place;
     if (shown?.kind === 'bot' && shown.groupId === from.groupId && shown.viewId === from.viewId) navigation.select({ kind: 'bot', ...to });
   } });
-  /** The person dismisses a subagent from under its bot: its saved view closes, and the conversation falls back to the bot when it was open. */
+  /** The person dismisses a subagent or work session from under its bot: its saved view closes, and the conversation falls back to the bot when it was open. */
   function dismissSubagent(child: SubagentRow) {
-    const shown = navigation.place, owner = roster.sections.flatMap(section => section.rows).find(row => row.subagents.some(item => item.viewId === child.viewId));
-    if (shown?.kind === 'session' && shown.session.parentNativeSessionId !== undefined && sessionKey(shown.session) === sessionKey(child.binding) && owner) navigation.select({ kind: 'bot', groupId: owner.groupId, viewId: owner.viewId });
+    const shown = navigation.place, owner = roster.sections.flatMap(section => section.rows).find(row => [...row.subagents, ...row.workSessions].some(item => item.viewId === child.viewId));
+    if (shown?.kind === 'session' && sessionKey(shown.session) === sessionKey(child.binding) && owner) navigation.select({ kind: 'bot', groupId: owner.groupId, viewId: owner.viewId });
     void workspace.operateGroup(child.groupId, { type: 'view.close', viewId: child.viewId }).catch(error => setError(error instanceof Error ? error.message : String(error)));
   }
   /** The cleanup's steps, one group at a time: a refused step stops it with the groups it reached already changed. */
@@ -172,8 +175,20 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   const info = panelPlace?.kind === 'bot' ? botInfo?.(panelPlace) : undefined;
   const workbench = useContext(BotWorkbenchContext);
   const botId = panelPlace?.kind === 'bot' ? workspace.readGroup(panelPlace.groupId)?.bots?.members[panelPlace.viewId]?.botId : undefined;
+  const rows = roster.sections.flatMap(section => section.rows);
+  // A sub-session its bot started is a work session of that bot, whether the person saved it under the bot or the Relay's Teams say so.
+  const tasks = useTaskDirectory();
+  const shownSession = panelPlace?.kind === 'session' && panelPlace.session.parentNativeSessionId === undefined ? panelPlace.session : undefined;
+  const workInfo = shownSession ? tasks?.workSessionOf?.(shownSession) : undefined;
+  const savedWork = shownSession ? rows.some(row => row.workSessions.some(item => sessionKey(item.session) === sessionKey({ ...shownSession, hostId: shownSession.hostId ?? 'local' }))) : false;
+  const workOwner = shownSession && (workInfo || savedWork) ? workSessionParent(rows, shownSession, workInfo?.owner) : undefined;
+  // The Relay's own word on the task wins over what the session's activity says.
+  const workState = workInfo ? subagentState(workInfo.state === 'needs_input' ? 'waiting' : workInfo.state === 'working' || workInfo.state === 'queued' ? 'running' : 'idle') : workOwner?.state;
+  const workSession = shownSession && (workInfo || savedWork) ? { kind: 'work' as const, title: readableTitle(shownSession.title) || workInfo?.title || shownSession.nativeSessionId,
+    ...(workOwner ? { parent: { name: workOwner.name, open: () => navigation.select(workOwner.place) } } : {}), ...(workState ? { state: workState } : {}),
+    ...(workInfo?.goal ? { goal: workInfo.goal } : {}) } : undefined;
   const shownSubagent = panelPlace?.kind === 'session' && panelPlace.session.parentNativeSessionId !== undefined ? panelPlace.session : undefined;
-  const subagentOwner = shownSubagent ? subagentParent(roster.sections.flatMap(section => section.rows), { ...shownSubagent, parentNativeSessionId: shownSubagent.parentNativeSessionId! }) : undefined;
+  const subagentOwner = shownSubagent ? subagentParent(rows, { ...shownSubagent, parentNativeSessionId: shownSubagent.parentNativeSessionId! }) : undefined;
   const subagent = shownSubagent ? { title: names.session(shownSubagent), ...(subagentOwner ? { parent: { name: subagentOwner.name, open: () => navigation.select(subagentOwner.place) } } : {}),
     ...(subagentOwner?.state ? { state: subagentOwner.state } : {}) } : undefined;
   const detailsHost: AssistantDetailsHost = {
@@ -182,7 +197,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
         ...actions.cardActions(botRow, botSection.title, groupActions.assistantMenu(botRow, { rename: false }))],
       ...(onPinToWindow ? { action: { label: t('card.pin'), icon: 'window' as const, onSelect: () => onPinToWindow({ groupId: botRow.groupId, viewId: botRow.viewId }) } } : {}),
       setPicture: (picture: BotPicture) => actions.setPicture(botRow, picture), rename: (name: string) => actions.rename(botRow, name) } : {}),
-    ...(subagent ? { subagent } : {}),
+    ...(workSession ? { subagent: workSession } : subagent ? { subagent } : {}),
     ...(info ? { where: info } : {}),
     ...(info?.uninstalledAt !== undefined ? { uninstalled: { host: info.host, at: info.uninstalledAt, ...(botRow && botSection ? { remove: () => actions.requestRemove(botRow, botSection.title) } : {}) } } : {}),
     ...(botRow?.reply?.preview ? { latestReply: botRow.reply.preview } : {}),
@@ -220,7 +235,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
     } catch (reason) { if (currentScope.current === requestScope) setError(errorWords(reason, t, 'navigation.botWorkspace.failed')); }
   }
   // An assistant is called by its name, never by its session's title (often its first prompt).
-  const name = panelPlace?.kind === 'session' ? names.session(panelPlace.session)
+  const name = workSession ? workSession.title : panelPlace?.kind === 'session' ? names.session(panelPlace.session)
     : panelPlace?.kind === 'bot' ? botRow?.name ?? names.view(panelPlace.groupId, panelPlace.viewId) : '';
   return <main ref={root} className="lab-bot-workspace" hidden={!visible || covered} {...(!visible || covered ? { inert: '' } : {})} data-workbench-mode="bot" data-compact={compact || undefined} data-phone={phone || undefined}
     data-details={detailsShown && !phone || undefined} data-chat={phone && showConversation || undefined}

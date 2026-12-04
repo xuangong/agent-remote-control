@@ -21,7 +21,7 @@ export const SESSION_REQUEST_ID_HEADER = 'x-arc-request-id';
 
 export const SESSION_OPEN_STAGES = ['release_wait', 'close', 'owner', 'start', 'register', 'ready'] as const;
 export const SESSION_REQUEST_KINDS = ['session_attach', 'session_create', 'send', 'takeover'] as const;
-export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction', 'approval_refused'] as const;
+export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction', 'approval_refused', 'dispose_forced'] as const;
 
 export const SessionStageRecord = Type.Object({
   name: label, startedAtMs: ms, durationMs: ms, outcome: Type.Union([Type.Literal('ok'), Type.Literal('failed'), Type.Literal('timeout'), Type.Literal('pending')]),

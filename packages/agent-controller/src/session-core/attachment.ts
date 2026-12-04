@@ -11,7 +11,7 @@ import { watchChainTurns } from './chain-turns.js';
 import { hasHeldChild, mayReconcileIdle, mayReleaseIdle } from './idle-release.js';
 import { releaseGraceMs } from './residency.js';
 import { RELEASE_DEADLINE_MS, withinReleaseDeadline } from '../idle-sessions.js';
-import { withinResumeDeadline } from './resume-deadline.js';
+import { observedResume, withinResumeDeadline } from './resume-deadline.js';
 import { TURN_SILENCE_MS, watchTurns } from './turn-watchdog.js';
 import { watchExit } from './native-exit.js';
 import { withReferenceNotes } from '../session-reference-notes.js';
@@ -84,7 +84,7 @@ export function createAttachment(ctx: SessionCoreContext) {
     const ref = sessionRefOf(binding.nativeSessionId);
     await observeWait('release', withinReleaseDeadline((async () => {
       await observeWait('release_journal', terminalRefresh.releaseJournal(binding), { ref, deadlineMs: RELEASE_DEADLINE_MS });
-      await observeWait('dispose', relay.closeAgent(binding.agentId), { ref, deadlineMs: RELEASE_DEADLINE_MS });
+      await observeWait('dispose', relay.closeAgent(binding.agentId), { ref, deadlineMs: RELEASE_DEADLINE_MS, abandonable: true });
       await observeWait('release_directory', Promise.resolve(providers.require(binding.providerId).directory.sessionReleased?.(binding.nativeSessionId)), { ref, deadlineMs: RELEASE_DEADLINE_MS });
     })(), RELEASE_DEADLINE_MS), { ref, deadlineMs: RELEASE_DEADLINE_MS });
   }
@@ -168,8 +168,8 @@ export function createAttachment(ctx: SessionCoreContext) {
           : await roles.extensions(genericSuccessionSource(attached) ?? attached, () => attached) ?? workerExtensions(providerId, attached, () => attached);
         ledger.recordWorkerTools(proposedAgentId, workerToolsIn(extensions?.toolNamespaces));
         const ref = sessionRefOf(nativeSessionId);
-        const open = () => observeWait(takeOver ? 'takeover_call' : 'resume', source.open(nativeSessionId, { ...(takeOver ? { takeOver } : {}), ...(extensions ? { extensions } : {}), ...(nativePrefix ? { nativePrefix: nativePrefix.handle } : {}), ...(nativeCreation ? { nativeCreation, resumeHandle: succession?.contexts.forTarget(nativeRef({ providerId, nativeSessionId }))?.resumeHandle, resumeOptions: { initializeEmpty: succession?.contexts.canInitializeEmpty(nativeRef({ providerId, nativeSessionId })) === true } } : {}) }),
-          { ref, ...(takeOver ? {} : { deadlineMs: resumeDeadlineMs }) });
+        const opening = () => source.open(nativeSessionId, { ...(takeOver ? { takeOver } : {}), ...(extensions ? { extensions } : {}), ...(nativePrefix ? { nativePrefix: nativePrefix.handle } : {}), ...(nativeCreation ? { nativeCreation, resumeHandle: succession?.contexts.forTarget(nativeRef({ providerId, nativeSessionId }))?.resumeHandle, resumeOptions: { initializeEmpty: succession?.contexts.canInitializeEmpty(nativeRef({ providerId, nativeSessionId })) === true } } : {}) });
+        const open = () => takeOver ? observeWait('takeover_call', opening(), { ref }) : observedResume(opening(), resumeDeadlineMs, ref);
         // A resume the CLI does not answer within its declared deadline frees the binding instead of holding it (gap 4).
         const behaviour = resolveAgentProviderBehaviour(providers.require(providerId).adapter.descriptor);
         const resumeDeadlineMs = behaviour.resume.deadlineMs;
@@ -179,7 +179,7 @@ export function createAttachment(ctx: SessionCoreContext) {
               if (error instanceof NativeSessionOwnerError && ['native_owner_changed', 'native_session_owned', 'succession_admission_closed'].includes(error.code)) throw new AgentOperationRejectedError(error.code, error.message);
               throw error;
             }
-          }) : withinResumeDeadline(open(), resumeDeadlineMs))
+          }) : open())
           : source.openChild ? await withinResumeDeadline(source.openChild(parentNativeSessionId, nativeSessionId), resumeDeadlineMs)
           : (() => { throw new HostRequestError(400, 'child_attachment_unavailable', 'This provider does not support native child attachment.'); })());
         // A CLI that exits under the session leaves its runtime unusable: it is released, and the next send or open attaches it again.

@@ -53,6 +53,8 @@ export interface Observability {
   readonly store: IncidentStore;
   observeRequest<T>(input: RequestInput, work: () => Promise<T>, judge: (outcome: { value: T } | { error: unknown }) => Verdict): Promise<T>;
   captureNativeExit(target: IncidentTarget): void;
+  /** A runtime's dispose did not finish and its process was ended by force: one record with the session's pending waits and the machine's load. */
+  captureDisposeForced(target: IncidentTarget): void;
   /** The person's choice for a chain was refused: one record with its code and what the refusal depended on, never the request. */
   captureApprovalRefused(session: { providerId: string; nativeSessionId: string }, refusal: ApprovalRefusal & { code: string }): void;
   noteUplinkDisconnect(reason: string): void;
@@ -135,6 +137,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
       }
     },
     captureNativeExit(target) { void capture('native_exit', 'native_exited', undefined, { target }); },
+    captureDisposeForced(target) { void capture('dispose_forced', 'dispose_forced', undefined, { target }); },
     captureApprovalRefused(session, { code, ...approval }) {
       void capture('approval_refused', code, undefined, { approval, target: { providerId: session.providerId, nativeSessionId: session.nativeSessionId, sessionRef: sessionRefOf(session.nativeSessionId) } });
     },

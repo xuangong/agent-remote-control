@@ -1,3 +1,4 @@
+import {spawn} from 'node:child_process';
 import {describe,expect,it,vi} from 'vitest';
 import {ClaudeNativeProcess,closeWithin} from './native-process.js';
 
@@ -36,6 +37,23 @@ it('ends a process that ignores SIGTERM with SIGKILL after the grace', async () 
  const began=Date.now();
  await expect(runtime.terminate(150)).resolves.toBe('killed');
  expect(child.signalCode).toBe('SIGKILL');expect(Date.now()-began).toBeGreaterThanOrEqual(140);
+});
+
+const alive=(pid:number)=>{try {process.kill(pid,0);return true;} catch {return false;}};
+const grandchildScript=`const {spawn}=require('node:child_process');
+const grandchild=spawn(process.execPath,['-e',"process.on('SIGTERM',()=>{});setInterval(()=>{},1000);"],{stdio:'ignore'});
+process.on('SIGTERM',()=>{});setInterval(()=>{},1000);console.log('ready '+grandchild.pid);`;
+
+it('ends the process group it started, including a child that ignores SIGTERM, and no process outside it', async () => {
+ const runtime=new ClaudeNativeProcess();
+ const bystander=spawn(process.execPath,['-e','setInterval(()=>{},1000);'],{stdio:'ignore'});
+ const child=runtime.spawn({command:process.execPath,args:['-e',grandchildScript],env:process.env,signal:new AbortController().signal});
+ const grandchildPid=await new Promise<number>(resolve=>child.stdout!.once('data',chunk=>resolve(Number(String(chunk).split(' ')[1]))));
+ try {
+  await expect(runtime.terminate(150)).resolves.toBe('killed');
+  await vi.waitFor(()=>expect(alive(grandchildPid)).toBe(false),{timeout:2000});
+  expect(alive(bystander.pid!)).toBe(true);
+ } finally {bystander.kill('SIGKILL');}
 });
 
 it('signals nothing for a process that already exited or was never started', async () => {

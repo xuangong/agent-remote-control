@@ -680,6 +680,9 @@ export class AgentManager {
     });
   }
 
+  /** The requests an answer was taken for and that are not yet resolved or withdrawn: a further answer to one is refused as stale. */
+  claimedInteractions(): string[] { return [...this.claimedInteractionIds]; }
+
   validateInteractionResponse(requestId: string, response: AgentInteractionResponse): void {
     const pending = this.state.payload.pendingInteractions.find((request) => request.requestId === requestId);
     if (!pending || this.claimedInteractionIds.has(requestId)) {

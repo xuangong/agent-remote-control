@@ -30,5 +30,16 @@
     "requestId": "req-7c1f2a9e-0b3d-4e55-9a10-3f2b6c8d1e44", "hostId": "host-1", "kind": "attach", "startedAt": 1796299980000, "outcome": "timeout",
     "events": [{ "atMs": 0, "event": "rpc_sent" }, { "atMs": 30000, "event": "rpc_timeout", "code": "session_attach_timeout" }]
   },
-  "report": { "requestId": "req-7c1f2a9e-0b3d-4e55-9a10-3f2b6c8d1e44", "sessionRef": "9f86d081884c7d65" }
+  "report": { "requestId": "req-7c1f2a9e-0b3d-4e55-9a10-3f2b6c8d1e44", "sessionRef": "9f86d081884c7d65" },
+  "staleReport": {
+    "requestId": "req-3b9d1e70-5a2c-4c8e-9f41-6d0a7e2b1c55", "sessionRef": "9f86d081884c7d65", "agentId": "agent-3f2b6c8d",
+    "interaction": { "interactionId": "claude:toolu_01:7c1f2a9e", "refusedBy": "controller", "pageHeld": ["claude:toolu_01:7c1f2a9e"], "shown": true }
+  },
+  "staleIncident": {
+    "version": 1, "id": "inc-m1abc2de-7f3b", "trigger": "stale_interaction", "capturedAt": 1796300000000, "requestId": "req-3b9d1e70-5a2c-4c8e-9f41-6d0a7e2b1c55",
+    "code": "interaction_stale", "sessionRef": "9f86d081884c7d65", "providerId": "claude", "repeats": 0, "stages": [], "timeline": [], "pendingWaits": [],
+    "session": { "pendingInteractionIds": ["claude:toolu_01:7c1f2a9e"], "claimedInteractionIds": ["claude:toolu_01:7c1f2a9e"] },
+    "interaction": { "interactionId": "claude:toolu_01:7c1f2a9e", "refusedBy": "controller", "pageHeld": ["claude:toolu_01:7c1f2a9e"], "shown": true },
+    "uplinkDisconnects": [], "controller": { "version": "0.3.28" }, "machine": { "loadAverage": [0.5, 0.4, 0.3], "freeMemoryRatio": 0.3, "controllerRssBytes": 120000000 }
+  }
 }

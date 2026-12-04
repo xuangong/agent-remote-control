@@ -575,8 +575,10 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       session(target) {
         const binding = target.agentId ? sessions.byAgent(target.agentId) : target.providerId && target.nativeSessionId ? sessions.byNative(target.providerId, target.nativeSessionId) : undefined;
         const agentId = binding?.agentId ?? target.agentId;
-        const pending = agentId ? (liveAgent(agentId)?.snapshot() as { pendingInteractions?: Array<{ requestId: string }> } | undefined)?.pendingInteractions ?? [] : [];
-        return { pendingInteractionIds: pending.map(request => request.requestId).slice(0, 20), ...(agentId ? { releasing: idle.isReleasing(agentId), uncertain: ledger.isUncertain(agentId) } : {}) };
+        const live = agentId ? liveAgent(agentId) : undefined;
+        const pending = (live?.snapshot() as { pendingInteractions?: Array<{ requestId: string }> } | undefined)?.pendingInteractions ?? [];
+        return { pendingInteractionIds: pending.map(request => request.requestId).slice(0, 20), ...(live ? { claimedInteractionIds: live.claimedInteractions().slice(0, 20) } : {}),
+          ...(agentId ? { releasing: idle.isReleasing(agentId), uncertain: ledger.isUncertain(agentId) } : {}) };
       },
       async nativeProcess(target) {
         const directory = target.providerId ? providers.all().find(registered => registered.directory.providerId === target.providerId)?.directory : undefined;

@@ -386,6 +386,7 @@ export const timeline = {
   'timeline.entry.inspect': 'Inspect event in Trace',
   'timeline.entry.inspectHint': 'Inspect in Trace',
   'timeline.interaction.waiting': 'Waiting for connection to respond.',
+  'timeline.interaction.ended': 'This request is no longer waiting for an answer.',
   'timeline.interaction.failed': 'Interaction response failed.',
   'timeline.interaction.notReady': 'Interaction unavailable. It can be answered when the session is ready.',
   'timeline.interaction.unavailable': 'Interaction unavailable',

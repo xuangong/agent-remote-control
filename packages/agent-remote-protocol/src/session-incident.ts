@@ -21,7 +21,7 @@ export const SESSION_REQUEST_ID_HEADER = 'x-arc-request-id';
 
 export const SESSION_OPEN_STAGES = ['release_wait', 'close', 'owner', 'start', 'register', 'ready'] as const;
 export const SESSION_REQUEST_KINDS = ['session_attach', 'session_create', 'send', 'takeover'] as const;
-export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual'] as const;
+export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction'] as const;
 
 export const SessionStageRecord = Type.Object({
   name: label, startedAtMs: ms, durationMs: ms, outcome: Type.Union([Type.Literal('ok'), Type.Literal('failed'), Type.Literal('timeout'), Type.Literal('pending')]),
@@ -41,6 +41,17 @@ export const SessionRequestSummary = Type.Object({
 }, object);
 export type SessionRequestSummary = Static<typeof SessionRequestSummary>;
 
+/**
+ * An answer to a request that waits for the person, refused as stale: who refused it, and which request ids the page still held when it did. The ids are the
+ * provider's own request ids, never their content.
+ */
+export const StaleInteraction = Type.Object({
+  interactionId: short, refusedBy: Type.Union([Type.Literal('page'), Type.Literal('controller')]),
+  /** The requests the page's replica held as pending, and whether the card that was clicked was still shown from them. */
+  pageHeld: Type.Array(short, { maxItems: 20 }), shown: Type.Boolean(),
+}, object);
+export type StaleInteraction = Static<typeof StaleInteraction>;
+
 export const SessionIncident = Type.Object({
   version: Type.Literal(1), id: Type.String({ pattern: '^inc-[a-z0-9-]{8,60}$' }),
   trigger: Type.Union(SESSION_INCIDENT_TRIGGERS.map(trigger => Type.Literal(trigger))),
@@ -55,7 +66,10 @@ export const SessionIncident = Type.Object({
     ownership: Type.Optional(Type.Object({ kind: Type.Union([Type.Literal('controller'), Type.Literal('native_cli')]), generation: digest }, object)),
     handoff: Type.Optional(label), releasing: Type.Optional(Type.Boolean()), startBackoff: Type.Optional(Type.Boolean()), uncertain: Type.Optional(Type.Boolean()),
     pendingInteractionIds: Type.Array(short, { maxItems: 20 }),
+    /** The requests the session already took an answer for and has not seen resolved: a further answer to one of them is refused. */
+    claimedInteractionIds: Type.Optional(Type.Array(short, { maxItems: 20 })),
   }, object)),
+  interaction: Type.Optional(StaleInteraction),
   nativeProcess: Type.Optional(Type.Object({
     alive: Type.Boolean(), pid: Type.Optional(Type.Integer({ minimum: 1 })), ageMs: Type.Optional(ms),
     exitCode: Type.Optional(Type.Integer()), signal: Type.Optional(short),
@@ -90,8 +104,11 @@ export function summarizeIncident(incident: SessionIncident): SessionIncidentSum
     ...(incident.stoppedAt ? { stoppedAt: incident.stoppedAt } : {}), repeats: incident.repeats };
 }
 
-/** The manual report a page sends: the request id it was shown, and nothing typed by the person. */
-export const SessionIncidentReport = Type.Object({ requestId: SessionRequestId, sessionRef: Type.Optional(digest) }, object);
+/**
+ * The manual report a page sends: the request id it was shown, and nothing typed by the person. A refused answer to a request that waits for the person adds
+ * the session's stream id and what the page held (`interaction`), so the Controller can set it beside what the session holds.
+ */
+export const SessionIncidentReport = Type.Object({ requestId: SessionRequestId, sessionRef: Type.Optional(digest), agentId: Type.Optional(short), interaction: Type.Optional(StaleInteraction) }, object);
 export type SessionIncidentReport = Static<typeof SessionIncidentReport>;
 export function isSessionIncidentReport(value: unknown): value is SessionIncidentReport { return Value.Check(SessionIncidentReport, value); }
 

@@ -7,7 +7,8 @@ import { ClaudeChildren } from './children.js';
 async function harness(parent = 'root', saved: any[] = []) {
   const events = new Channel<any>();
   let closed = false;
-  const session = await ClaudeAgentSession.open({ sessionId: parent, cwd: '/work' }, { query: () => ({
+  let options: any;
+  const session = await ClaudeAgentSession.open({ sessionId: parent, cwd: '/work' }, { query: (input: any) => (options = input.options, {
     [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](), initializationResult: async () => ({}),
     close() { closed = true; events.close(); }, interrupt: async () => {}, setPermissionMode: async () => {},
   }) as any, catalog: { list: async () => [], info: async () => undefined, messages: async () => [], children: async () => saved,
@@ -17,10 +18,47 @@ async function harness(parent = 'root', saved: any[] = []) {
     tool_use_id: `tool-${id}`, description: 'Review implementation', subagent_type: 'Explore', spawn_depth: 1, ...extras });
   const child = async () => { await expect.poll(async () => (await session.runtimeInfo()).childSessions?.length).toBe(1);
     const descriptor = (await session.runtimeInfo()).childSessions![0]!; return { descriptor, view: await session.openChildSession(descriptor.nativeSessionId) }; };
-  return { session, push, start, child, fail: () => events.fail(new Error('Native transport ended')), closed: () => closed };
+  /** A permission request of a tool call, as the CLI asks it; `agentID` names the subagent it runs in. */
+  const ask = (toolUseID: string, extras: { agentID?: string } = {}) => options.canUseTool('Bash', { command: 'echo $HOME' }, { signal: new AbortController().signal, toolUseID, ...extras }) as Promise<{ behavior: string }>;
+  const observed: any[] = [];
+  void (async () => { for await (const item of session.observe()) observed.push(item); })().catch(() => undefined);
+  const seen = (type: string) => observed.flatMap(item => item.type === 'observation' && item.event.type === type ? [item.event] : []);
+  return { ask, seen, session, push, start, child, fail: () => events.fail(new Error('Native transport ended')), closed: () => closed };
 }
 
 describe('Claude native child projections', () => {
+  it('withdraws what a subagent asked of the person when the subagent ends, so no card outlives it and the session is not left waiting', async () => {
+    const h = await harness();
+    try {
+      h.start('task');
+      await h.child();
+      const decision = h.ask('inner-tool', { agentID: 'task' });
+      await expect.poll(() => h.seen('interaction_requested').length).toBe(1);
+      expect((await h.session.runtimeInfo()).status).toBe('waiting');
+      h.push({ type: 'system', subtype: 'task_notification', task_id: 'task', status: 'completed' });
+      await expect.poll(() => h.seen('interaction_invalidated').length, { timeout: 500 }).toBe(1);
+      await expect(decision).resolves.toMatchObject({ behavior: 'deny' });
+      const request = h.seen('interaction_requested')[0].request.requestId;
+      expect(h.seen('interaction_invalidated')).toMatchObject([{ requestId: request }]);
+      expect(h.seen('interaction_resolved')).toEqual([]);
+      expect((await h.session.runtimeInfo()).status).not.toBe('waiting');
+    } finally { await h.session.dispose(); }
+  });
+  it('withdraws a subagent\'s request found by its tool call when the request does not name the subagent, and keeps the root\'s own requests', async () => {
+    const h = await harness();
+    try {
+      h.start('task');
+      await h.child();
+      h.push({ type: 'assistant', parent_tool_use_id: 'tool-task', uuid: 'inner', message: { id: 'm1', content: [{ type: 'tool_use', id: 'inner-tool', name: 'Bash', input: { command: 'pwd' } }] } });
+      const inner = h.ask('inner-tool'), own = h.ask('root-tool');
+      await expect.poll(() => h.seen('interaction_requested').length).toBe(2);
+      h.push({ type: 'system', subtype: 'task_notification', task_id: 'task', status: 'completed' });
+      await expect.poll(() => h.seen('interaction_invalidated').length, { timeout: 500 }).toBe(1);
+      await expect(inner).resolves.toMatchObject({ behavior: 'deny' });
+      expect((await h.session.runtimeInfo()).status).toBe('waiting');
+      void own;
+    } finally { await h.session.dispose(); }
+  });
   it('reports unavailable saved transcripts instead of opening an empty historical child', async () => {
     const h = await harness();
     try {

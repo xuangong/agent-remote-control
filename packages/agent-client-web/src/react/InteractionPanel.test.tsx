@@ -166,3 +166,57 @@ it('preserves an unsubmitted answer across a connection interruption', async () 
  expect(container.querySelector<HTMLInputElement>('input[name="runtime-custom"]')?.value).toBe('Keep this answer');
  expect(respond).not.toHaveBeenCalled();
 });
+
+describe('a request the session refused as no longer pending', () => {
+  const approval: AgentInteractionRequest = { kind: 'tool_approval', requestId: 'bash-1', toolCallId: 'call-1', toolName: 'Bash', summary: 'Run a command', detail: { type: 'shell', command: 'echo $HOME' },
+    allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
+  const stale = (messageKey?: 'client.error.staleInteraction') => Object.assign(new Error('Interaction request is no longer pending.'), { code: 'stale_interaction', ...(messageKey ? { messageKey } : {}) });
+
+  it('turns into a notice nobody can click, says it ended, and reports the refusal once with who refused it', async () => {
+    const stale1 = vi.fn();
+    const container = await render(<InteractionPanel request={approval} onResponse={async () => { throw stale(); }} onStale={stale1} />);
+    await act(async () => button(container, 'Allow').click());
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('This request is no longer pending');
+    expect(container.querySelector('button')).toBeNull();
+    expect(stale1).toHaveBeenCalledOnce();
+    expect(stale1).toHaveBeenCalledWith({ request: approval, refusedBy: 'controller' });
+  });
+
+  it('says the page itself refused when the page\'s own check did', async () => {
+    const onStale = vi.fn();
+    const container = await render(<InteractionPanel request={approval} onResponse={async () => { throw stale('client.error.staleInteraction'); }} onStale={onStale} />);
+    await act(async () => button(container, 'Allow').click());
+    expect(onStale).toHaveBeenCalledWith({ request: approval, refusedBy: 'page' });
+    onStale.mockClear();
+    const held = await render(<InteractionPanel request={approval} onResponse={async () => { throw Object.assign(stale('client.error.staleInteraction'), { held: ['other'] }); }} onStale={onStale} />);
+    await act(async () => button(held, 'Allow').click());
+    expect(onStale).toHaveBeenCalledWith({ request: approval, refusedBy: 'page', clientHeld: ['other'] });
+  });
+
+  it('offers Continue when nothing else waits for the person: it asks to continue, and the notice says what happened to the result', async () => {
+    const onContinue = vi.fn().mockResolvedValue(undefined);
+    const container = await render(<InteractionPanel request={approval} onResponse={async () => { throw stale(); }} onContinue={onContinue} />);
+    await act(async () => button(container, 'Allow').click());
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('work may have moved on');
+    await act(async () => button(container, 'Continue').click());
+    expect(onContinue).toHaveBeenCalledOnce();
+  });
+
+  it('offers no Continue unless the timeline offers it, and shows a failed Continue and lets it be tried again', async () => {
+    const container = await render(<InteractionPanel request={approval} onResponse={async () => { throw stale(); }} />);
+    await act(async () => button(container, 'Allow').click());
+    expect([...container.querySelectorAll('button')].map(candidate => candidate.textContent)).toEqual([]);
+    const failing = await render(<InteractionPanel request={approval} onResponse={async () => { throw stale(); }} onContinue={async () => { throw new Error('No control.'); }} />);
+    await act(async () => button(failing, 'Allow').click());
+    await act(async () => button(failing, 'Continue').click());
+    expect(failing.querySelector('[role="alert"]')?.textContent).toContain('No control.');
+    expect(button(failing, 'Continue').disabled).toBe(false);
+  });
+
+  it('does not turn into a notice for any other failure', async () => {
+    const container = await render(<InteractionPanel request={approval} onResponse={async () => { throw new Error('Connection lost.'); }} />);
+    await act(async () => button(container, 'Allow').click());
+    expect(container.textContent).toContain('Connection lost.');
+    expect(button(container, 'Allow')).toBeTruthy();
+  });
+});

@@ -573,9 +573,10 @@ export class RemoteSessionClient {
   }
 
   respondToInteraction(requestId: string, response: AgentInteractionResponse, operationId?: string): Promise<CommandAcknowledgementMessage> {
-    if (!operationId && !this.replica.getState().pendingInteractions.some((request) => request.requestId === requestId)) {
-      return this.observeRejection(Promise.reject(new RemoteOperationError(
-        'stale_interaction', 'This interaction is no longer pending.', false, requestId, 'client.error.staleInteraction')));
+    const held = this.replica.getState().pendingInteractions.map((request) => request.requestId);
+    if (!operationId && !held.includes(requestId)) {
+      return this.observeRejection(Promise.reject(Object.assign(new RemoteOperationError(
+        'stale_interaction', 'This interaction is no longer pending.', false, requestId, 'client.error.staleInteraction'), { held })));
     }
     const message = {
       protocolVersion: PROTOCOL_VERSION,

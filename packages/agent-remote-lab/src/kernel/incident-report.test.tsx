@@ -1,9 +1,10 @@
 import { act } from 'react';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LocaleContext } from '@orchardworks/agent-client-web/react';
 import { render } from '../test/setup.js';
 import { DirectoryError } from './directory-client.js';
-import { IncidentReportContext, ReportProblem, type IncidentReporting } from './incident-report.js';
+import { IncidentReportContext, ReportProblem, useStaleInteractionReport, type IncidentReporting } from './incident-report.js';
+import type { AgentInteractionRequest } from '@orchardworks/agent-remote-protocol';
 import type { RemoteHost } from './remote-host.js';
 import { SessionConnectionNotice, sessionConnectionFailure } from './SessionConnectionNotice.js';
 
@@ -79,4 +80,33 @@ it('shows the action on a failed open of a Host with the request id the failure 
   const container = await render(withReporting(reporter(reportIncident), <SessionConnectionNotice notice={notice} />));
   await act(async () => action(container).click());
   expect(reportIncident).toHaveBeenCalledWith('studio', { requestId: 'req-kept' });
+});
+
+describe('a refused answer to a request that waits for the person', () => {
+  const request: AgentInteractionRequest = { kind: 'tool_approval', requestId: 'claude:toolu_01:abc', toolCallId: 'call-1', toolName: 'Bash', summary: 'Run', detail: { type: 'shell', command: 'pwd' }, allowedDecisions: ['allow'], allowScopes: ['once'] };
+  type Refusal = Parameters<ReturnType<typeof useStaleInteractionReport>>[0];
+  let refuse!: (refusal: Refusal) => void;
+  function Probe({ hostId }: { hostId?: string }) { refuse = useStaleInteractionReport(hostId, 'agent-1'); return null; }
+
+  it('is reported once for the request with ids only: who refused, which requests the page held, and whether the card was shown', async () => {
+    const reportIncident = vi.fn(async (_hostId: string, _report: unknown) => summary);
+    await render(withReporting(reporter(reportIncident), <Probe hostId="studio" />));
+    await act(async () => { refuse({ request, refusedBy: 'page', clientHeld: [], held: ['claude:toolu_01:abc'] }); refuse({ request, refusedBy: 'controller', held: [] }); });
+    expect(reportIncident).toHaveBeenCalledTimes(1);
+    const [hostId, payload] = reportIncident.mock.calls[0]! as [string, Record<string, unknown>];
+    expect(hostId).toBe('studio');
+    expect(payload).toMatchObject({ agentId: 'agent-1', interaction: { interactionId: 'claude:toolu_01:abc', refusedBy: 'page', pageHeld: [], shown: true } });
+    expect(typeof payload.requestId).toBe('string');
+    expect(JSON.stringify(payload)).not.toContain('pwd');
+  });
+
+  it('sends nothing to a computer that cannot take reports or is lent to the reader', async () => {
+    const reportIncident = vi.fn(async () => summary);
+    const lent: IncidentReporting = { hosts: [{ ...capable, access: 'shared' }, { ...capable, id: 'old', incidents: undefined }], service: { reportIncident } };
+    await render(withReporting(lent, <Probe hostId="studio" />));
+    await act(async () => refuse({ request, refusedBy: 'controller', held: [request.requestId] }));
+    await render(withReporting(lent, <Probe hostId="old" />));
+    await act(async () => refuse({ request, refusedBy: 'controller', held: [request.requestId] }));
+    expect(reportIncident).not.toHaveBeenCalled();
+  });
 });

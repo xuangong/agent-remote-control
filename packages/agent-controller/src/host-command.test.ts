@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { hostRequest, relayHostAccess, runHostRequest, type HostAccess, type HostResponse } from './host-command.js';
+import { describe, expect, it } from 'vitest';
+import { hostRequest, relayHostAccess, runHostRequest, saveBundle, waitForRestart, type HostAccess, type HostResponse } from './host-command.js';
 import { CliError } from './command-output.js';
 
 function access(routes: Record<string, (body?: unknown) => HostResponse>, registered: string | null = 'host-1') {
@@ -130,4 +130,60 @@ it('reaches the incidents of another Host through the Relay routes', async () =>
   const remote = relayHostAccess({ serverUrl: 'https://relay.example', basePath: '/u/alice/', cookieName: 'arc_session', token: 't'.repeat(43), expiresAt: 0 }, 'host-9', fetcher);
   await runHostRequest({ command: 'incidents', action: 'list' }, remote);
   expect(seen[0]).toContain('/v1/remote/hosts/host-9/incidents');
+});
+
+describe('the maintenance commands', () => {
+  const status = { controller: { startedAt: 100 } };
+  it('parses the four named actions and nothing that takes a command', () => {
+    expect(hostRequest(['status'])).toEqual({ command: 'status' });
+    expect(hostRequest(['status', '--host', 'h'])).toEqual({ command: 'status', host: 'h' });
+    expect(hostRequest(['restart', '--host', 'h'])).toMatchObject({ command: 'restart', host: 'h', operationId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(hostRequest(['restart', '--operation-id', 'op-1']).operationId).toBe(hostRequest(['restart', '--operation-id', 'op-1']).operationId);
+    expect(hostRequest(['restart', '--wait'])).toMatchObject({ command: 'restart', wait: true });
+    expect(hostRequest(['end-process', '5151'])).toEqual({ command: 'end-process', pid: 5151 });
+    expect(hostRequest(['end-process', 'local/claude/abc', '--host', 'h'])).toEqual({ command: 'end-process', address: 'local/claude/abc', host: 'h' });
+    expect(hostRequest(['diagnostics'])).toEqual({ command: 'diagnostics' });
+    expect(hostRequest(['diagnostics', '--out', 'bundle.zip'])).toEqual({ command: 'diagnostics', out: 'bundle.zip' });
+    for (const args of [['status', 'x'], ['restart', '--out', 'x'], ['end-process'], ['end-process', '1', '2'], ['end-process', '0'], ['end-process', 'rm -rf /'], ['end-process', '5151', '--signal', 'KILL'], ['diagnostics', '--path', '/etc'], ['diagnostics', 'x']]) {
+      expect(() => hostRequest(args)).toThrow(CliError);
+    }
+  });
+  it('asks the Host for each action by its fixed route', async () => {
+    const t = access({
+      'host GET maintenance/status?record=1': () => ({ status: 200, data: status }),
+      'host POST maintenance/restart': body => ({ status: 202, data: { ...(body as object), supervisor: 'launchd', startedAt: 100 } }),
+      'host POST maintenance/end-process': body => ({ status: 200, data: { ...(body as object), outcome: 'killed', released: true } }),
+      'host POST maintenance/diagnostics': () => ({ status: 200, data: { filename: 'b.zip', bytes: 3, zipBase64: 'AAEC', shortened: [] } }),
+    });
+    expect(await runHostRequest({ command: 'status' }, t.value)).toEqual({ result: status });
+    expect(await runHostRequest({ command: 'restart', operationId: 'restart-op-0001' }, t.value)).toMatchObject({ result: { operationId: 'restart-op-0001', supervisor: 'launchd' } });
+    expect(await runHostRequest({ command: 'end-process', pid: 5151 }, t.value)).toMatchObject({ result: { pid: 5151, released: true } });
+    expect(await runHostRequest({ command: 'end-process', address: 'local/claude/abc' }, t.value)).toMatchObject({ result: { address: 'local/claude/abc' } });
+    expect(await runHostRequest({ command: 'diagnostics', out: '/etc/passwd' }, t.value)).toMatchObject({ result: { filename: 'b.zip' } });
+    expect(t.calls).toContain('host POST maintenance/diagnostics {}');
+    expect(t.calls.filter(call => call.includes('end-process'))).toEqual(['host POST maintenance/end-process {"pid":5151}', 'host POST maintenance/end-process {"address":"local/claude/abc"}']);
+  });
+  it('says why a Host refused, in the Host\'s words', async () => {
+    const t = access({ 'host POST maintenance/restart': () => ({ status: 409, data: { code: 'unsupervised', error: 'This Controller runs in the foreground.' } }),
+      'host POST maintenance/end-process': () => ({ status: 409, data: { code: 'process_not_owned', error: 'Process 1 is not one this Controller started.' } }) });
+    expect(await runHostRequest({ command: 'restart', operationId: 'restart-op-0001' }, t.value)).toEqual({ error: { code: 'unsupervised', message: 'This Controller runs in the foreground.' } });
+    expect(await runHostRequest({ command: 'end-process', pid: 1 }, t.value)).toEqual({ error: { code: 'process_not_owned', message: 'Process 1 is not one this Controller started.' } });
+  });
+  it('waits for a restart until the Controller reports a later start, and gives up at the deadline', async () => {
+    let now = 0; const reads: number[] = [];
+    const sleep = async (ms: number) => { now += ms; };
+    const ok = await waitForRestart(async () => { reads.push(now); return now < 9_000 ? undefined : { controller: { startedAt: 500 } }; }, 100, { now: () => now, sleep, timeoutMs: 60_000, pollMs: 3_000 });
+    expect(ok).toEqual({ back: true, startedAt: 500 });
+    expect(reads).toEqual([0, 3_000, 6_000, 9_000]);
+    const same = await waitForRestart(async () => ({ controller: { startedAt: 100 } }), 100, { now: () => now, sleep, timeoutMs: 10_000, pollMs: 3_000 });
+    expect(same).toEqual({ back: false });
+  });
+  it('writes a bundle only where it was told, from the Host\'s answer, and never prints the zip', async () => {
+    const written: Array<[string, Buffer]> = [];
+    const result = await saveBundle({ filename: 'host-diagnostics-1.zip', bytes: 3, zipBase64: 'AAEC', shortened: ['controller.log'] }, undefined, async (file, data) => { written.push([file, data]); }, '/work');
+    expect(written).toEqual([['/work/host-diagnostics-1.zip', Buffer.from([0, 1, 2])]]);
+    expect(result).toEqual({ file: '/work/host-diagnostics-1.zip', bytes: 3, shortened: ['controller.log'] });
+    const out = await saveBundle({ filename: 'x.zip', bytes: 3, zipBase64: 'AAEC', shortened: [] }, 'mine.zip', async (file, data) => { written.push([file, data]); }, '/work');
+    expect(out.file).toBe('/work/mine.zip');
+  });
 });

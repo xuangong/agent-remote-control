@@ -3,7 +3,7 @@ Module: `agent-client/src/client/session-presentation.ts` and `agent-client/src/
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 22 | 4 | 4 | 0 |
+| 23 | 4 | 4 | 0 |
 
 ## Purpose
 - C1. One pure function set says what a person sees of a session: its one business notice (`sessionNotice`), whether the composer takes input and whether a send goes now (`composerAvailability`), and the activity label (`sessionActivityLabel`). Views read these and never read connection phase, control check, synchronization or runtime recovery for words or enablement (target T5).
@@ -38,6 +38,7 @@ Module: `agent-client/src/client/session-presentation.ts` and `agent-client/src/
 - C20. R7 (gap 3): the account's usage limit, as the adapter reports it (`runtimeInfo.usageLimit { resetsAt }`), is the notice `usage_limited` after the lease's, worded with when it resets (today, tomorrow or a date, with the time, in the reader's locale, `momentWords`); the composer stays enabled, and while the reset is known and ahead of `now` a send waits for it (`dispatch: 'when_ready'`). A reset that `now` has passed no longer limits. The Workbench says it beside the composer.
 - C21. A failed or unavailable session's notice carries the name of the Host it is on when the Relay gave one (`hostName`), and its words end with "This happened on <Host>." (zh: "问题出在 <Host> 上。"); the composer's disabled words say the same. Without a Host name the words are as before. (Tests: `session-presentation.test.ts`, the vector rows "Host named".)
 - C22. The notice of a session that failed to open (`SessionConnectionNotice`, in the lab) names the computer the request was sent to in the same words, using the page's label of that computer (equal names told apart); a request with no known computer says nothing. (Tests: `SessionConnectionNotice.test.tsx`, `host-runs-on.spec.ts`.)
+- C23. A session found in the command palette shows "<computer> · <agent>" under its title, the computer written as the computers list writes it (two equal names carry the last four characters of the id). (Test: `command-items.test.ts`.)
 
 | Clause | Test(s) that prove it |
 |---|---|

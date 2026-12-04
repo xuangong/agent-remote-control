@@ -1,10 +1,9 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { open, readFile, statfs } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, statfs, writeFile } from 'node:fs/promises';
 import { cpus, freemem, homedir, loadavg, totalmem, uptime } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { atomicPrivate } from '../autostart-state.js';
 import { readProcessRows } from '../host-processes.js';
 import { createActionHistory } from './action-history.js';
 import { buildDiagnosticsBundle } from './diagnostics-bundle.js';
@@ -53,6 +52,14 @@ export interface HostMaintenanceAccess {
 }
 
 const run = promisify(execFile);
+
+/** Writes a file only the owner can read, replacing it whole: a reader sees the old file or the new one. */
+async function writePrivate(path: string, text: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const next = `${path}.${process.pid}.tmp`;
+  await writeFile(next, text, { mode: 0o600 });
+  await rename(next, path);
+}
 const LOG_TAIL_READ = 2 * 1024 * 1024;
 
 async function readTail(path: string): Promise<string> {
@@ -72,7 +79,7 @@ export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, ho
   const { stateDir } = options;
   const history = createActionHistory({
     read: async () => { try { return await readFile(join(stateDir, 'host-actions.json'), 'utf8'); } catch { return undefined; } },
-    write: text => atomicPrivate(join(stateDir, 'host-actions.json'), text),
+    write: text => writePrivate(join(stateDir, 'host-actions.json'), text),
     now: Date.now, id: () => `act-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`, log: options.log,
   });
   const tracked = async () => host.tracked(await host.hostId());

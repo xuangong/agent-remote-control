@@ -6,8 +6,8 @@ import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js
 import { Button } from '../../ui/Button.js';
 import { SettingsBody, SettingsItem, SettingsList, SettingsNote, SettingsSection } from '../../ui/SettingsRow.js';
 import { formatReportTime } from './host-figures.js';
-import { maintenanceWords } from './maintenance-words.js';
-import './maintenance.css';
+import { maintenanceWords } from '../../kernel/maintenance-words.js';
+import '../../kernel/maintenance.css';
 
 type ActionService = Pick<HostPairingService, 'restartController' | 'machineStatus' | 'diagnosticsBundle' | 'actionHistory'>;
 

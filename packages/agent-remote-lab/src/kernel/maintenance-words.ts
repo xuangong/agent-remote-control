@@ -1,6 +1,6 @@
 import { errorWords, type MessageKey, type Translate } from '@orchardworks/agent-client';
 import { HOST_MAINTENANCE_REFUSALS } from '@orchardworks/agent-remote-protocol';
-import { DirectoryError } from '../../kernel/directory-client.js';
+import { DirectoryError } from './directory-client.js';
 
 /** The words for a maintenance failure: the Controller's own refusal code in this reader's language, else the failure's words, else `fallback`. */
 export function maintenanceWords(error: unknown, t: Translate, fallback: MessageKey): string {

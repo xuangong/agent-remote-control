@@ -3,14 +3,14 @@
 import type { HostActionEntry, MachineStatus } from '@orchardworks/agent-remote-protocol';
 import { DirectoryError } from '../../src/kernel/directory-client.js';
 import type { HostPairingService, RemoteHost } from '../../src/kernel/remote-host.js';
-import { lowMemoryStatus, maintenanceFixture } from '../../src/features/computers/maintenance-fixtures.js';
+import { bundle, history as recorded, lowMemoryStatus, status as measured } from './maintenance-data.js';
 
 export function installMaintenance(service: HostPairingService, hosts: RemoteHost[], params: URLSearchParams): void {
   // Without the parameter the Controller is an older one: the page has the methods but the Host does not declare the capability.
   const mac = hosts.find(candidate => candidate.id === 'mac')!;
   if (params.has('maintenance')) hosts.splice(hosts.indexOf(mac), 1, { ...mac, maintenance: true });
-  let status: MachineStatus = params.get('memory') === 'low' ? lowMemoryStatus() : structuredClone(maintenanceFixture.status);
-  let history: HostActionEntry[] = structuredClone(maintenanceFixture.history.entries);
+  let status: MachineStatus = params.get('memory') === 'low' ? lowMemoryStatus() : structuredClone(measured);
+  let history: HostActionEntry[] = structuredClone(recorded.entries);
   let away = 0, startedAt = status.controller.startedAt;
   const note = (action: HostActionEntry['action'], outcome: HostActionEntry['outcome'], summary: string) => { history = [{ id: `act-fixture-${history.length}`, action, at: Date.now(), outcome, summary }, ...history]; };
   Object.assign(service, {
@@ -33,7 +33,7 @@ export function installMaintenance(service: HostPairingService, hosts: RemoteHos
       note('end_process', 'completed', `Ended process ${found.pid}; the session is released.`);
       return { pid: found.pid, address: found.address!, outcome: 'killed' as const, released: true as const };
     },
-    diagnosticsBundle: async () => { note('diagnostics', 'completed', 'Built a diagnostics bundle.'); return maintenanceFixture.bundle; },
+    diagnosticsBundle: async () => { note('diagnostics', 'completed', 'Built a diagnostics bundle.'); return bundle; },
     actionHistory: async () => ({ entries: history }),
   } satisfies Partial<HostPairingService>);
 }

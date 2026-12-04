@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MachineStatus } from '@orchardworks/agent-remote-protocol';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
-import { maintenanceWords } from './maintenance-words.js';
+import { maintenanceWords } from '../../kernel/maintenance-words.js';
 
 type StatusService = Pick<HostPairingService, 'machineStatus'>;
 

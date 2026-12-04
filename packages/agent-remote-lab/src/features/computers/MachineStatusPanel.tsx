@@ -4,11 +4,11 @@ import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/reac
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
 import { Button } from '../../ui/Button.js';
 import { SettingsBody, SettingsItem, SettingsList, SettingsNote, SettingsRow, SettingsSection } from '../../ui/SettingsRow.js';
-import { EndProcess } from './EndProcess.js';
+import { EndProcess } from '../../kernel/EndProcess.js';
 import { formatBytes, processBytes } from './host-figures.js';
-import { spanWords } from './maintenance-words.js';
+import { spanWords } from '../../kernel/maintenance-words.js';
 import { useMachineStatus } from './use-machine-status.js';
-import './maintenance.css';
+import '../../kernel/maintenance.css';
 
 type PanelService = Pick<HostPairingService, 'machineStatus' | 'endProcess'>;
 

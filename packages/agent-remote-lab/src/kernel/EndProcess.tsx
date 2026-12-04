@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { EndProcessRequest } from '@orchardworks/agent-remote-protocol';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
-import { Button } from '../../ui/Button.js';
+import type { HostPairingService, RemoteHost } from './remote-host.js';
+import { Button } from '../ui/Button.js';
 import { maintenanceWords } from './maintenance-words.js';
 import './maintenance.css';
 

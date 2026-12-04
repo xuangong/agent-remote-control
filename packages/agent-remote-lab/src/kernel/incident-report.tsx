@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useRef, useState } from 'react'
 import type { AgentInteractionRequest } from '@orchardworks/agent-remote-protocol';
 import { errorWords } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { EndProcess } from '../features/computers/EndProcess.js';
+import { EndProcess } from './EndProcess.js';
 import { Button } from '../ui/Button.js';
 import type { HostPairingService, RemoteHost } from './remote-host.js';
 

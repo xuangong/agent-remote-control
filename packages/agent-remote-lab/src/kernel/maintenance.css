@@ -7,3 +7,6 @@
 .lab-maintenance-confirm p { margin: 0; color: var(--orchard-text-strong); font-size: var(--orchard-type-caption-size); }
 .lab-maintenance-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .lab-maintenance-history-meta { color: var(--orchard-text-secondary); }
+.lab-maintenance-action { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.lab-maintenance-action + .lab-maintenance-action { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--orchard-border-subtle, rgba(0, 0, 0, 0.08)); }
+.lab-maintenance-action p { margin: 0; }

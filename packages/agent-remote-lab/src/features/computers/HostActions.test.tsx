@@ -145,3 +145,11 @@ describe('restart and diagnostics', () => {
     for (const text of ['远程操作', '重启 Controller', '下载诊断包', '最近的操作', '已完成', '被拒绝']) expect(view.textContent).toContain(text);
   });
 });
+
+it('keeps the component fixtures\' maintenance records equal to the protocol fixture', async () => {
+  const data = await import('../../../e2e/fixtures/maintenance-data.js');
+  expect(data.status).toEqual(maintenanceFixture.status);
+  expect(data.history).toEqual(maintenanceFixture.history);
+  expect(data.bundle).toEqual(maintenanceFixture.bundle);
+  expect(data.restartAccepted).toEqual(maintenanceFixture.restartAccepted);
+});

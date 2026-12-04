@@ -7,6 +7,7 @@
  */
 import { messageCatalogue, translator, type MessageKey, type MessageParams, type Translate } from './messages.js';
 import { withMessageKey } from './locale-choice.js';
+import { CHAIN_APPROVAL_REFUSALS, type ChainApprovalRefusal } from '@orchardworks/agent-remote-protocol';
 
 export { withMessageKey, type MessageKeyed } from './locale-choice.js';
 import type { MessageKeyed } from './locale-choice.js';
@@ -45,4 +46,16 @@ export function errorWords(error: unknown, t: Translate, fallback?: MessageKey):
   if (messageKey) return t(messageKey, messageParams);
   if (typeof message === 'string' && message.trim()) return storedWords(message, t);
   return fallback ? t(fallback) : '';
+}
+
+const refusalCodes: readonly string[] = CHAIN_APPROVAL_REFUSALS;
+/** The code of a choice for a chain that was refused without effect, or undefined for any other error. */
+export function approvalRefusalCode(error: unknown): ChainApprovalRefusal | undefined {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' && refusalCodes.includes(code) ? code as ChainApprovalRefusal : undefined;
+}
+/** What a refused choice for a chain tells the person: why, and that nothing happened and they can choose again. */
+export function approvalRefusalWords(error: unknown, t: Translate): string | undefined {
+  const code = approvalRefusalCode(error);
+  return code ? t(`approval.refused.${code}`) : undefined;
 }

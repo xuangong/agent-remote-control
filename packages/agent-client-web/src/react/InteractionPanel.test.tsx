@@ -221,6 +221,24 @@ describe('a request the session refused as no longer pending', () => {
   });
 });
 
+describe('a choice for the chain that was refused', () => {
+  const chainApproval: AgentInteractionRequest = { kind: 'tool_approval', requestId: 'run', toolCallId: 'call', toolName: 'Bash', summary: 'Run a command',
+    detail: { type: 'shell', command: 'ls' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once', 'policy'], policies: [{ policyId: 'chain-folder', description: 'for this chain' }] };
+  const refusal = (code: string) => Object.assign(new Error('The operation was rejected without side effects.'), { code });
+
+  it('says on the card why and that nothing happened, keeps every button live, and lets the person choose again', async () => {
+    const respond = vi.fn().mockRejectedValueOnce(refusal('chain_unknown')).mockResolvedValue(undefined);
+    const container = await render(<InteractionPanel request={chainApproval} onResponse={respond} />);
+    await act(async () => button(container, 'Allow for this chain in this folder').click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('No chain to allow for yet. Nothing changed; you can choose again.');
+    expect(container.textContent).not.toContain('rejected without side effects');
+    for (const label of ['Allow', 'Allow for this chain in this folder', 'Not now']) expect(button(container, label).disabled).toBe(false);
+    await act(async () => button(container, 'Allow').click());
+    expect(respond).toHaveBeenLastCalledWith('run', { kind: 'tool_approval', decision: 'allow', scope: 'once' });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
 it('does not offer a card from the saved copy as answerable while the conversation syncs, and says why', async () => {
   const respond = vi.fn().mockResolvedValue(undefined);
   const container = await render(<InteractionPanel request={request} onResponse={respond} syncing />);

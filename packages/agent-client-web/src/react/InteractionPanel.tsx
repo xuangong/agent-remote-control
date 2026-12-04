@@ -1,4 +1,4 @@
-import { errorWords } from '@orchardworks/agent-client';
+import { approvalRefusalWords, errorWords } from '@orchardworks/agent-client';
 import { useRef, useState, type ReactNode } from 'react';
 import type {
   AgentInteractionRequest,
@@ -89,7 +89,8 @@ function InteractionContent({ request, onResponse, questionDraft, onQuestionDraf
         onStale?.({ request, refusedBy: messageKey ? 'page' : 'controller', ...(held ? { clientHeld: held } : {}) });
         return;
       }
-      setFailure(errorWords(error, t, 'timeline.interaction.failed'));
+      // A choice refused without effect says why on the card, and the card stays answerable.
+      setFailure(approvalRefusalWords(error, t) ?? errorWords(error, t, 'timeline.interaction.failed'));
       inFlight.current = false;
       setPending(false);
     }

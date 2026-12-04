@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RemoteOperationError } from '../client/transport.js';
 import { sessionActivityLabel, sessionNoticeWords } from '../client/session-presentation.js';
 import { describe as describeSend } from '../replica/send-state.js';
-import { errorWords, keyedError, storedWords, withMessageKey } from './error-words.js';
+import { approvalRefusalWords, errorWords, keyedError, storedWords, withMessageKey } from './error-words.js';
 import { translator } from './messages.js';
 
 const zh = translator('zh');
@@ -56,5 +56,21 @@ describe('session words in Chinese', () => {
     const facts = { session: { activity: 'running', connection: 'ready', control: undefined, operations: { send_message: { allowed: true } } } } as unknown as Parameters<typeof sessionActivityLabel>[0];
     expect(sessionActivityLabel(facts, false, zh)).toBe('在忙');
     expect(describeSend('sending', undefined, zh).label).toBe('正在发送…');
+  });
+});
+
+describe('words of a refused choice for a chain', () => {
+  it.each([
+    ['chain_unknown', 'No chain to allow for yet. Nothing changed; you can choose again.', '这一轮还没有协作链可供允许。没有生效，可以重新选择。'],
+    ['chain_approval_limit', 'This chain already has the most standing allowances. Nothing changed; you can choose again.', '这条协作链的长期允许已经到上限。没有生效，可以重新选择。'],
+  ])('says why and that nothing happened for %s, in both languages', (code, english, chinese) => {
+    const error = new RemoteOperationError(code, 'English from the Controller', false);
+    expect(approvalRefusalWords(error, en)).toBe(english);
+    expect(approvalRefusalWords(error, zh)).toBe(chinese);
+  });
+  it('is nothing for any other error, so those keep their own words', () => {
+    expect(approvalRefusalWords(new RemoteOperationError('operation_rejected', 'x', false), en)).toBeUndefined();
+    expect(approvalRefusalWords(new Error('plain'), en)).toBeUndefined();
+    expect(approvalRefusalWords(undefined, en)).toBeUndefined();
   });
 });

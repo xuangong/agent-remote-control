@@ -61,6 +61,13 @@ export const conversation = {
   // Inline approvals: plain choices, the rest one tap away.
   'approval.allow': 'Allow',
   'approval.allowChain': 'Allow for this chain in this folder',
+  'approval.refused.chain_unknown': 'No chain to allow for yet. Nothing changed; you can choose again.',
+  'approval.refused.not_a_bot_session': 'This conversation is not the main session of an assistant, so it has no chain to allow for. Nothing changed; you can choose again.',
+  'approval.refused.chain_stopped': 'You stopped this chain, so the choice would not apply. Nothing changed; you can choose again.',
+  'approval.refused.chain_approval_limit': 'This chain already has the most standing allowances. Nothing changed; you can choose again.',
+  'approval.refused.chain_approval_unreachable': 'The Relay did not answer, so the choice was not recorded. Nothing changed; you can choose again.',
+  'approval.refused.chain_folder_unknown': 'The folder of this session is unknown, so the choice was not recorded. Nothing changed; you can choose again.',
+  'approval.refused.chain_approval_refused': 'The choice for this chain was not recorded. Nothing changed; you can choose again.',
   'approval.notNow': 'Not now',
   'approval.showChanges': 'Show what changes',
   'approval.hideChanges': 'Hide what changes',

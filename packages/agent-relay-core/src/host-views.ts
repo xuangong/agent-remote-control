@@ -41,7 +41,7 @@ export function createHostViews({ brokerState, access, accountBacked, ownerSubje
     });
   }
   function visibleHosts(subject?: string) {
-    return [...brokerState.hosts.values()].filter(host => hostAllowed(host.id, subject)).map(({ id, name, customName, providers: named, legacyDsh, socket, ready, credentialRotation, environment, controller, providerManagement, providerExecutables, teamManagement, hostStatus, incidents, outbox, control, tasks, coordinatorProviders, uninstalledAt }) => {
+    return [...brokerState.hosts.values()].filter(host => hostAllowed(host.id, subject)).map(({ id, name, customName, providers: named, legacyDsh, socket, ready, credentialRotation, environment, controller, providerManagement, providerExecutables, teamManagement, hostStatus, incidents, maintenance, outbox, control, tasks, coordinatorProviders, uninstalledAt }) => {
     // A provider whose assistants can be coordinators: the Host runs tasks and gives that provider's sessions the task tools.
     const providers = named.map(provider => tasks === 1 && coordinatorProviders?.includes(provider.providerId) ? { ...provider, coordinator: true as const } : provider);
     return {
@@ -50,6 +50,7 @@ export function createHostViews({ brokerState, access, accountBacked, ownerSubje
       ...(teamManagement ? { teamManagement } : {}),
       ...(hostStatus ? { hostStatus } : {}),
       ...(incidents ? { incidents } : {}),
+      ...(maintenance ? { maintenance } : {}),
       ...(providerManagement ? { providerManagement } : {}),
       ...(providerExecutables ? { providerExecutables } : {}),
       ...(controller ? { controller } : {}),

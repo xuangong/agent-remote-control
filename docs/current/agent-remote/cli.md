@@ -135,6 +135,10 @@ host stop-sessions [--host H]
 host rename <name> [--host H]
 host rename --clear [--host H]
 host incidents [list] | read <incident-id> | stats [--host H]
+host status [--host H]
+host restart [--host H] [--wait] [--operation-id ID]
+host end-process <session-address|pid> [--host H]
+host diagnostics [--host H] [--out FILE]
 ```
 
 `host list` prints one compact row per Host (name, system family, version and architecture, online, Controller version, providers); `--os` keeps one system, `--full` prints the Relay's records. `host rename` sets the name the owner gives a computer, through `PUT /v1/remote/hosts/<id>/name` at the Relay (owner only, 1 to 64 characters; `--clear` sends `null`). The Relay keeps it beside the name the machine reports, a Controller that registers again never overwrites it, and `host list` shows it as `name` with `machineName` and `nameSet: true`. Output `{ host: { id, name, machineName, nameSet } }`. Without `--host`, `host incidents list` covers every Host the Relay lists: this Host's own through its route and the others through the Relay, 4 at once; each row carries `host: { id, name }`, rows are newest first, and a Host that is offline, uninstalled, too old to keep incidents or failing is in `unreachableHosts` with a reason (`offline`, `uninstalled`, `unsupported` or the failure's code). With no sign-in only this Host's incidents are listed. `host incidents read` without `--host` tries this Host first and then the other online Hosts, answers the first record found with its `host`, and when none has it the error names the Hosts it tried. `incidents stats` stays about one Host.

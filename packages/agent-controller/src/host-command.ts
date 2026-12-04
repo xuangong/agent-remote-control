@@ -1,5 +1,7 @@
+import { writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { HOST_NAME_LIMIT, normalizeHostName } from '@orchardworks/agent-remote-protocol';
+import { isAbsolute, join, resolve } from 'node:path';
 import { commandChannel, type CommandAnswer, type ManagementAccess } from './command-client.js';
 import { CliError, EXIT_OK, operationId, operationUuid, parseOptions, printError, printResult, usage } from './command-output.js';
 import { isHostOsFamily, type HostOsFamily } from '@orchardworks/agent-remote-protocol';
@@ -25,9 +27,18 @@ Output, exit codes and --operation-id work as for session commands (session --he
   host stop-sessions [--host H]
   host rename <name> [--host H]
   host rename --clear [--host H]
+  host status [--host H]
+  host restart [--host H] [--wait] [--operation-id ID]
+  host end-process <session-address|pid> [--host H]
+  host diagnostics [--host H] [--out FILE]
   host incidents [list] [--host H]
   host incidents read <incident-id> [--host H]
   host incidents stats [--host H]
+
+status, restart, end-process and diagnostics are fixed maintenance actions; none runs a command you give it. status reads load, memory, disk and the processes the Controller started.
+restart restarts the Controller through its service manager (refused when it runs in the foreground); --wait reports when it is back. end-process ends only a native process this
+Controller started and still tracks, by its pid or its session address, then releases the session. diagnostics writes a zip of logs, incidents, status and an allow-listed config
+(no conversation, token, key or environment value). An older Controller answers "Update this computer to use this".
 
 host list, rename, previews and update ask the Relay, so they need agent-remote-controller login. rename sets the name the owner gives a computer (shown on every
 page and in every command; the Controller never overwrites it; --clear goes back to the name the machine reports). Without --host, host incidents list covers every Host
@@ -50,7 +61,7 @@ export interface HostAccess {
 /** Builds the request a host command sends; the Controller or the Relay checks it again. */
 export function hostRequest(args: readonly string[]): Record<string, unknown> {
   const [command, ...rest] = args;
-  const { positional, options } = parseOptions(rest, { host: 'value', os: 'value', full: 'flag', enabled: 'value', provider: 'value', path: 'value', 'accept-license': 'flag', version: 'value', 'operation-id': 'value', clear: 'flag' });
+  const { positional, options } = parseOptions(rest, { host: 'value', os: 'value', full: 'flag', enabled: 'value', provider: 'value', path: 'value', 'accept-license': 'flag', version: 'value', 'operation-id': 'value', clear: 'flag', wait: 'flag', out: 'value' });
   const host = options.get('host');
   const allow = (...names: string[]) => { for (const name of options.keys()) if (name !== 'host' && !names.includes(name)) usage(`--${name} does not apply to host ${command}.`); };
   const extra = (count: number) => { if (positional.length > count) usage(`Unexpected argument: ${positional[count]}.`); };
@@ -108,6 +119,17 @@ export function hostRequest(args: readonly string[]): Record<string, unknown> {
       const given = positional[0] ?? usage('Give the name, or --clear to use the name the computer reports.');
       return defined({ command, name: normalizeHostName(given) ?? usage(`A name is 1 to ${HOST_NAME_LIMIT} characters.`) });
     }
+    case 'status': allow(); extra(0); return defined({ command });
+    case 'restart': allow('operation-id', 'wait'); extra(0);
+      return defined({ command, operationId: operationUuid(operationId(options.get('operation-id'))), ...(options.has('wait') ? { wait: true } : {}) });
+    case 'end-process': {
+      allow(); extra(1);
+      const target = positional[0] ?? usage('Name a session address or a pid.');
+      if (/^\d+$/.test(target)) { const pid = Number(target); if (pid < 1 || pid > 4_194_304) usage('That is not a process id.'); return defined({ command, pid }); }
+      if (!/^[^/\s]+\/[^/\s]+\/[^/\s]+$/.test(target)) usage('Name a session address (<host>/<provider>/<session>) or a pid.');
+      return defined({ command, address: target });
+    }
+    case 'diagnostics': allow('out'); extra(0); return defined({ command, ...(options.has('out') ? { out: options.get('out') } : {}) });
     case 'update': allow('version', 'operation-id'); extra(0);
       return defined({ command, version: options.get('version'), ...(options.has('version') ? { operationId: operationUuid(operationId(options.get('operation-id'))) } : {}) });
   }
@@ -191,6 +213,10 @@ export async function runHostRequest(request: Record<string, unknown>, access: H
         if (record.status !== 200) return answered(record);
         return { result: await withRelayLeg(record.data, `${await hostPath()}/request-legs/`, access) };
       }
+      case 'status': return answered(await access.host('GET', 'maintenance/status?record=1'));
+      case 'restart': return answered(await access.host('POST', 'maintenance/restart', { operationId: request.operationId }));
+      case 'end-process': return answered(await access.host('POST', 'maintenance/end-process', typeof request.pid === 'number' ? { pid: request.pid } : { address: request.address }));
+      case 'diagnostics': return answered(await access.host('POST', 'maintenance/diagnostics', {}));
       case 'stop-sessions': return answered(await access.host('POST', 'stop', { operationId: request.operationId }));
     }
     return { error: { code: 'invalid_request', message: 'Unknown host command.' } };
@@ -283,15 +309,44 @@ export function relayHostAccess(credentials: CliCredentials, hostId: string, fet
   };
 }
 
+/** Polls a Host's status until its Controller reports a start later than `startedAt`, which means the restart is done. */
+export async function waitForRestart(readStatus: () => Promise<{ controller?: { startedAt?: number } } | undefined>, startedAt: number,
+  options: { now(): number; sleep(ms: number): Promise<void>; timeoutMs: number; pollMs: number }): Promise<{ back: true; startedAt: number } | { back: false }> {
+  const until = options.now() + options.timeoutMs;
+  while (true) {
+    const status = await readStatus().catch(() => undefined);
+    const next = status?.controller?.startedAt;
+    if (next !== undefined && next > startedAt) return { back: true, startedAt: next };
+    if (options.now() >= until) return { back: false };
+    await options.sleep(options.pollMs);
+  }
+}
+
+/** Writes a diagnostics bundle the Host answered with, to `out` or its own file name in `directory`; the zip is never printed. */
+export async function saveBundle(bundle: { filename: string; bytes: number; zipBase64: string; shortened: string[] }, out: string | undefined,
+  write: (file: string, data: Buffer) => Promise<void>, directory: string): Promise<{ file: string; bytes: number; shortened: string[] }> {
+  const file = out ? (isAbsolute(out) ? out : resolve(directory, out)) : join(directory, bundle.filename);
+  const data = Buffer.from(bundle.zipBase64, 'base64');
+  await write(file, data);
+  return { file, bytes: data.length, shortened: bundle.shortened };
+}
+
 export async function runHostCommand(args: readonly string[], env: NodeJS.ProcessEnv, write: (text: string) => void,
   management: () => Promise<ManagementAccess | undefined> = async () => undefined, connect: typeof createConnection = createConnection,
   credentials: () => Promise<CliCredentials | undefined> = async () => undefined): Promise<number> {
   if (!args.length || ['help', '--help', '-h'].includes(args[0]!)) { write(help); return args.length ? EXIT_OK : 2; }
   try {
-    const request = hostRequest(args);
-    const answer = await (await commandChannel(env, management, connect, credentials)).call('host', request);
+    const { out, wait, ...request } = hostRequest(args) as Record<string, unknown> & { out?: string; wait?: true };
+    const channel = await commandChannel(env, management, connect, credentials);
+    const answer = await channel.call('host', request);
     if ('error' in answer) throw new CliError(answer.error.code, answer.error.message);
-    return printResult(write, answer.result);
+    let result = answer.result as any;
+    if (request.command === 'diagnostics') result = await saveBundle(result, out, (file, data) => writeFile(file, data, { mode: 0o600, flag: 'wx' }), process.cwd());
+    if (request.command === 'restart' && wait && typeof result?.startedAt === 'number') {
+      const status = async () => { const read = await channel.call('host', { command: 'status', ...(request.host ? { host: request.host } : {}) }); return 'error' in read ? undefined : read.result as { controller?: { startedAt?: number } }; };
+      result = { ...result, ...await waitForRestart(status, result.startedAt, { now: Date.now, sleep: ms => new Promise(done => setTimeout(done, ms)), timeoutMs: 120_000, pollMs: 3_000 }) };
+    }
+    return printResult(write, result);
   } catch (error) {
     return printError(write, error);
   }

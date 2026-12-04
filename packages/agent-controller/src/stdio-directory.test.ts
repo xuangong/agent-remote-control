@@ -292,7 +292,7 @@ describe('a reopen for a changed contract whose old runtime does not finish clos
     const diagnostics: string[] = [];
     const directory = createManagedStdioDirectory('claude','Claude',{listSessions:async()=>[],createSession:async()=>native(true),
       resumeSession:async (_handle, extensions)=>{started.push(extensions?.instructions);return native(started.length === 1);},
-      terminateSession: async (_id, grace) => { terminated.push(grace); if (terminate === 'fails') throw new Error('The process could not be ended.'); }},[],
+      terminateSession: async (_id, grace) => { terminated.push(grace); if (terminate === 'fails') throw new Error('The process could not be ended.'); return 'terminated' as const; }},[],
       {root, onDiagnostic: event => diagnostics.push(event.event)} as never);
     return { directory, started, terminated, diagnostics };
   }
@@ -338,7 +338,7 @@ describe('a terminal takeover of a runtime whose process does not stop', () => {
     });
     const directory = createManagedStdioDirectory('claude','Claude',{listSessions:async()=>[],createSession:async()=>native(),
       resumeSession:async()=>{opens++;return native();},releaseSession:async()=>{},
-      async terminateSession(_id: string, graceMs: number) { terminated.push(graceMs); if (terminate === 'fails') throw new Error('process survived SIGKILL'); hung = false; exit(); }},
+      async terminateSession(_id: string, graceMs: number) { terminated.push(graceMs); if (terminate === 'fails') throw new Error('process survived SIGKILL'); hung = false; exit(); return 'killed' as const; }},
       [], {root, terminateAfterMs: 40, terminateGraceMs: 20, stopDeadlineMs: 2000});
     return {directory, key, terminated, root, get opens() { return opens; }, exit};
   }
@@ -448,7 +448,7 @@ describe('a takeover whose stop is held up by closing the Relay agent', () => {
       async sendMessage(){}, async respondToInteraction(){}, async dispose(){ if (hung) await exited; },
     });
     const directory = createManagedStdioDirectory('claude','Claude',{listSessions:async()=>[],createSession:async()=>native(),resumeSession:async()=>native(),releaseSession:async()=>{},
-      async terminateSession(_id: string, graceMs: number) { terminated.push(graceMs); hung = false; exit(); }}, [], {root, terminateAfterMs: 40, terminateGraceMs: 20, stopDeadlineMs: 2000});
+      async terminateSession(_id: string, graceMs: number) { terminated.push(graceMs); hung = false; exit(); return 'killed' as const; }}, [], {root, terminateAfterMs: 40, terminateGraceMs: 20, stopDeadlineMs: 2000});
     // The Relay's agent is closed from the handoff handler; closing it disposes the session, as the real one does.
     let session: AgentSession | undefined;
     directory.setSessionHandoffHandler!(async () => { await session!.dispose(); });

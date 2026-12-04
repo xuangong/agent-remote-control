@@ -2,11 +2,12 @@ import { createContext, useCallback, useContext, useRef, useState } from 'react'
 import type { AgentInteractionRequest } from '@orchardworks/agent-remote-protocol';
 import { errorWords } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { EndProcess } from './EndProcess.js';
 import { Button } from '../ui/Button.js';
 import type { HostPairingService, RemoteHost } from './remote-host.js';
 
 /** What a conversation needs to report a problem: the Hosts the page knows and the way to send a report to one of them. */
-export interface IncidentReporting { readonly hosts: readonly RemoteHost[]; readonly service: Pick<HostPairingService, 'reportIncident'> }
+export interface IncidentReporting { readonly hosts: readonly RemoteHost[]; readonly service: Pick<HostPairingService, 'reportIncident' | 'endProcess'> }
 export const IncidentReportContext = createContext<IncidentReporting | undefined>(undefined);
 
 type Progress = { state: 'idle' } | { state: 'sending' } | { state: 'sent'; reference: string } | { state: 'failed'; message: string };
@@ -61,4 +62,19 @@ export function useStaleInteractionReport(hostId: string | undefined, agentId: s
       interaction: { interactionId: id.slice(0, 200), refusedBy: refusal.refusedBy, pageHeld: ids(refusal.clientHeld ?? refusal.held), shown: refusal.held.includes(id) } })
       .catch(() => { reported.current.delete(id); });
   }, [capable, report, hostId, agentId]);
+}
+
+/** The failures of an open that a native process which stopped answering can cause. */
+const STUCK_CODES: ReadonlySet<string> = new Set(['session_attach_timeout', 'session_attach_wait_timeout', 'native_resume_timeout', 'native_history_timeout', 'native_request_timeout', 'native_unresponsive', 'session_release_timeout', 'native_stop_unconfirmed']);
+
+/**
+ * "End its stuck process" under an error of a session open that a stuck native process can cause: it names the session by its address and the Controller ends only a process it started
+ * for it, after asking in place. A Host that is an older Controller, or is lent to the reader, offers nothing.
+ */
+export function EndStuckProcess({ hostId, code, session }: { hostId?: string; code?: string; session?: { providerId: string; nativeSessionId: string } }) {
+  const t = useTranslate();
+  const reporting = useContext(IncidentReportContext);
+  const host = hostId ? reporting?.hosts.find(candidate => candidate.id === hostId) : undefined;
+  if (!hostId || !session || !code || !STUCK_CODES.has(code) || !host || !reporting || host.maintenance !== true || host.access === 'shared' || !reporting.service.endProcess) return null;
+  return <div className="lab-session-report-line" data-action="end-process"><EndProcess host={host} service={reporting.service} target={{ address: `${hostId}/${session.providerId}/${session.nativeSessionId}` }} label={t('sessions.connection.endProcess')} /></div>;
 }

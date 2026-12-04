@@ -635,4 +635,5 @@ export const sessions = {
   'sessions.connection.reported': 'Reported. Reference: {id}',
   'sessions.connection.reportUnavailable': 'This computer needs a Controller update before it can take reports.',
   'sessions.connection.reportFailed': 'The report could not be sent.',
+  'sessions.connection.endProcess': 'End its stuck process',
 } as const satisfies Readonly<Record<string, Message>>;

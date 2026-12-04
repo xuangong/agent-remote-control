@@ -3,7 +3,7 @@ import { errorWords, translator, type MessageKey, type Translate } from '@orchar
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { NativeDaemonRecovery } from './NativeSessionCommands.js';
 import { DirectoryError } from './directory-client.js';
-import { ReportProblem } from './incident-report.js';
+import { EndStuckProcess, ReportProblem } from './incident-report.js';
 import { HostUninstallationsContext } from './host-uninstallations.js';
 
 export interface SessionConnectionMessage {
@@ -23,6 +23,8 @@ export interface SessionConnectionMessage {
   detail?: string;
   /** The session succession error this notice already explains; its retry belongs here. */
   successionError?: string;
+  /** The session the failed open was for, so its stuck native process can be ended from the notice. */
+  session?: { providerId: string; nativeSessionId: string };
 }
 
 const FAILURE_CODES = ['native_unresponsive', 'native_session_owned', 'native_owner_changed', 'native_stop_unconfirmed', 'resume_rejected', 'session_attach_failed', 'session_extensions_mismatch', 'provider_unavailable'] as const;
@@ -66,6 +68,7 @@ export function SessionConnectionNotice({ notice, action }: { notice: SessionCon
   return <div className="lab-session-notice lab-control-note">
     <p role={notice.tone}>{named ?? notice.message}{host && !notice.words ? <> <span className="lab-session-notice-host" data-notice-host>{t('client.notice.onHost', { host: host.label })}</span></> : null}</p>
     {action}
+    <EndStuckProcess code={notice.code} {...(notice.hostId ? { hostId: notice.hostId } : {})} {...(notice.session ? { session: notice.session } : {})} />
     <ReportProblem {...(notice.hostId ? { hostId: notice.hostId } : {})} {...(notice.requestId ? { requestId: notice.requestId } : {})} />
     {notice.code === 'native_file_limit' ? <NativeDaemonRecovery /> : null}
     {notice.code || notice.status || notice.requestId || notice.detail ? <details>

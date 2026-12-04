@@ -41,6 +41,8 @@ export type Host = {
   hostStatus?: true;
   /** The Controller answers session incident reads and reports; it said so when it connected. */
   incidents?: true;
+  /** The Controller answers the fixed maintenance actions (status, restart, end a process, diagnostics); it said so when it connected. */
+  maintenance?: true;
   /** The Controller delivers messages from the outbox; it said so when it last connected, and the Host keeps it while offline. */
   outbox?: 1;
   /** Providers whose sessions are read from their journals; saved with the Host. Absent: every read goes to the Controller. */

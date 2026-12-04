@@ -81,6 +81,13 @@ export interface AgentHostDirectory {
   models?(): Promise<unknown> | unknown;
   create(input: Omit<AgentSessionConfig, 'sessionId'> & { workspaceId?: string; sourceNativeSessionId?: string; editNativeSessionId?: string; editTurnId?: string; editMessageId?: string }, evidence?: DirectoryMutationEvidence): Promise<string>;
   setSessionHandoffAdmission?(handler: (nativeSessionId: string, current: NativeOwnerIdentity, next: NativeOwnerIdentity) => NativeHandoffGrant): void;
+  /** Called when a runtime's dispose did not finish and its process was ended by force; the runtime is gone by then. */
+  setDisposeForcedHandler?(handler: (nativeSessionId: string) => void): void;
+  /**
+   * Ends the native process of the session's runtime on the owner's request, firmly (SIGTERM, then SIGKILL after `graceMs`), and forgets the runtime once the process is
+   * confirmed gone, so the next `open` resumes the session from its transcript. Rejects, holding the runtime as it was, when the process cannot be confirmed gone.
+   */
+  endNativeProcess?(nativeSessionId: string, graceMs: number): Promise<'exited' | 'terminated' | 'killed'>;
   setSessionHandoffHandler?(handler: (nativeSessionId: string, next: NativeOwnerIdentity) => Promise<void>): void;
   open(nativeSessionId: string, options?: { takeOver?: string; extensions?: AgentSessionExtensions; nativeCreation?: AgentEmptyCreationResult; nativePrefix?: AgentPersistenceHandle; resumeHandle?: AgentPersistenceHandle; resumeOptions?: AgentSessionResumeOptions }): Promise<AgentSession>;
   openChild?(parentNativeSessionId: string, nativeSessionId: string): Promise<AgentSession>;
@@ -203,6 +210,8 @@ export interface AgentHostRuntime {
   setRelayConnected(connected: boolean): void;
   /** The complete set of this Host's sessions that pages show (`journal_shown`), as journal session keys; they stay resident. */
   sessionsShown(sessionKeys: readonly string[]): void;
+  /** What the fixed maintenance actions need of the runtime: the native processes it tracks, releasing a session, admission and what a diagnostics bundle reads. */
+  maintenanceAccess: Omit<import('../maintenance/wiring.js').HostMaintenanceAccess, 'hostId'>;
   beginControllerRestart(): boolean;
   cancelControllerRestart(): void;
   resolveSession(agentId: string): ReturnType<AgentRemoteRelay['requireAgent']> | undefined;

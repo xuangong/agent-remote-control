@@ -46,7 +46,7 @@ const closeCode = Type.Union([
 
 const requestPath = Type.String({
   maxLength: 8192,
-  pattern: '^/(remote/(catalog(?:/(?:revision|session|listing))?|workspaces|workspace-folders(?:/create)?(?=\\?|$)|models|succession/enrollment(?=$)|diagnostics/relay(?=$)|controller-update(?=$)|codex-daemon(?=$)|host-status(?=$)|incidents(?:/(?:stats|inc-[a-z0-9-]{8,60}))?(?=$)|team/(?:create-seat|support-bundle|support-patch|session-models)(?=$)|provider-settings(?=$)|provider-executable(?=\\?|$)|session/rename(?=$)|session/refs(?=\\?|$)|session/call(?=$)|child/attach|attach|create|stop|vscode-tunnel(?:/(?:start|stop))?(?=$)|previews(?:/unregister)?)|v1/(providers|sessions))(?:[/?][^#]*)?$',
+  pattern: '^/(remote/(catalog(?:/(?:revision|session|listing))?|workspaces|workspace-folders(?:/create)?(?=\\?|$)|models|succession/enrollment(?=$)|diagnostics/relay(?=$)|controller-update(?=$)|codex-daemon(?=$)|host-status(?=$)|maintenance/(?:status|history|restart|end-process|diagnostics)(?=\\?|$)|incidents(?:/(?:stats|inc-[a-z0-9-]{8,60}))?(?=$)|team/(?:create-seat|support-bundle|support-patch|session-models)(?=$)|provider-settings(?=$)|provider-executable(?=\\?|$)|session/rename(?=$)|session/refs(?=\\?|$)|session/call(?=$)|child/attach|attach|create|stop|vscode-tunnel(?:/(?:start|stop))?(?=$)|previews(?:/unregister)?)|v1/(providers|sessions))(?:[/?][^#]*)?$',
 });
 
 export const RemoteHostUplinkMessage = Type.Union([
@@ -149,7 +149,7 @@ function validRemoteHostUplinkMessage(value: unknown): value is RemoteHostUplink
       || pathname === '/remote/provider-executable' || pathname === '/remote/session/refs' || pathname === '/remote/incidents' || pathname === '/remote/catalog/listing') return value.method === 'GET' ? value.body === undefined : value.body !== undefined;
     if (pathname.startsWith('/remote/')) {
       const isRead = pathname === '/remote/catalog' || pathname === '/remote/catalog/revision'
-        || pathname === '/remote/catalog/session' || pathname === '/remote/workspaces' || pathname === '/remote/workspace-folders' || pathname === '/remote/models' || pathname === '/remote/vscode-tunnel' || pathname === '/remote/host-status' || pathname.startsWith('/remote/incidents/');
+        || pathname === '/remote/catalog/session' || pathname === '/remote/workspaces' || pathname === '/remote/workspace-folders' || pathname === '/remote/models' || pathname === '/remote/vscode-tunnel' || pathname === '/remote/host-status' || pathname === '/remote/maintenance/status' || pathname === '/remote/maintenance/history' || pathname.startsWith('/remote/incidents/');
       if ((isRead && (value.method !== 'GET' || value.body !== undefined))
         || (!isRead && (value.method !== 'POST' || value.body === undefined))) return false;
     }

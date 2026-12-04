@@ -139,6 +139,9 @@ export class AgentBusyError extends AgentOperationRejectedError {
   }
 }
 
+/** How long a close waits for the observation stream to end once the provider session is disposed. */
+export const AGENT_CLOSE_SETTLE_MS = 5000;
+
 export class AgentManager {
   readonly ready: Promise<void>;
   readonly settled: Promise<void>;
@@ -771,7 +774,8 @@ export class AgentManager {
     try {
       await this.session.dispose();
     } finally {
-      await this.settled.catch(() => undefined);
+      // The provider is closed by now; a stream that still does not end has nothing left to deliver, so the close does not wait for it.
+      await Promise.race([this.settled.catch(() => undefined), new Promise<void>(resolve => { setTimeout(resolve, AGENT_CLOSE_SETTLE_MS).unref?.(); })]);
     }
   }
 

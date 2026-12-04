@@ -277,6 +277,7 @@ export const settings = {
   'settings.computer.incidents.trigger.manual': 'Reported from the page',
   'settings.computer.incidents.trigger.stale_interaction': 'A request answered after it ended',
   'settings.computer.incidents.trigger.approval_refused': 'A choice for a chain was refused',
+  'settings.computer.incidents.trigger.dispose_forced': 'The native CLI did not close and was ended',
   'settings.computer.incidents.operation.session_attach': 'Open session',
   'settings.computer.incidents.operation.session_create': 'Create session',
   'settings.computer.incidents.operation.send': 'Send message',

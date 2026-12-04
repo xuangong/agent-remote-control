@@ -254,7 +254,7 @@ it('ends the process of a loaded session by force, and signals nothing for a ses
   const terminate=vi.spyOn(ClaudeNativeProcess.prototype,'terminate').mockResolvedValue('killed');
   const handle={providerId:'claude',sessionId:'11111111-1111-4111-8111-111111111111',opaque:'{}'};
   try {
-    await expect(provider.terminateSession(handle.sessionId,50)).resolves.toBeUndefined();
+    await expect(provider.terminateSession(handle.sessionId,50)).resolves.toMatch(/^(exited|terminated|killed)$/);
     expect(terminate).not.toHaveBeenCalled();
     const session=await provider.resumeSession(handle);
     await provider.terminateSession(handle.sessionId,50);

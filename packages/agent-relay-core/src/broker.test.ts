@@ -206,6 +206,33 @@ it('offers session incidents only for a Controller that advertised them, and for
   expect(paths).toEqual(['GET /remote/incidents']);
 });
 
+it('offers the maintenance actions only for a Controller that declared them, and forwards the owner\'s request', async () => {
+  const outdated = await restoredFixture({ ownerSubject: 'alice' });
+  let rpcs = 0;
+  outdated.native.onMessage(data => { if (JSON.parse(data).type === 'rpc_request') rpcs += 1; });
+  const listedBefore = await outdated.broker.handleRequest(new Request('https://relay.example/v1/remote/hosts'), { principalSubject: () => 'alice' });
+  expect((await listedBefore!.json()).hosts[0].maintenance).toBeUndefined();
+  const refused = await outdated.broker.handleRequest(new Request('https://relay.example/v1/remote/hosts/host/maintenance/status'), { principalSubject: () => 'alice' });
+  expect(refused?.status).toBe(501);
+  expect(await refused!.json()).toMatchObject({ code: 'unsupported_command' });
+  expect(rpcs).toBe(0);
+
+  const { broker, native } = await restoredFixture({ ownerSubject: 'alice' }, '?maintenance=1');
+  const listed = await broker.handleRequest(new Request('https://relay.example/v1/remote/hosts'), { principalSubject: () => 'alice' });
+  expect((await listed!.json()).hosts[0].maintenance).toBe(true);
+  const paths: string[] = [];
+  native.onMessage(data => {
+    const message = JSON.parse(data);
+    if (message.type !== 'rpc_request') return;
+    paths.push(`${message.method} ${message.path}`);
+    native.send(JSON.stringify({ uplinkVersion: 2, type: 'rpc_response', requestId: message.requestId, status: 200, body: '{"entries":[]}' }));
+  });
+  const read = await broker.handleRequest(new Request('https://relay.example/v1/remote/hosts/host/maintenance/history'), { principalSubject: () => 'alice' });
+  expect(read?.status).toBe(200);
+  expect(await read!.json()).toEqual({ entries: [] });
+  expect(paths).toEqual(['GET /remote/maintenance/history']);
+});
+
 it('sends the Host the request id of the page, and shows the Relay\'s leg of that request to the owner', async () => {
   const { broker, native } = await restoredFixture({ ownerSubject: 'alice' });
   const seen: string[] = [];

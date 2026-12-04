@@ -110,6 +110,8 @@ export interface ScriptedProviderOptions {
   nativeGoals?: boolean;
   /** The adapter declares that it keeps a session read-only (`sessionAccess.readOnly`), as Claude Code and Codex do: a bot's self-review needs it. */
   readOnly?: boolean;
+  /** The native process a session runs, as a provider that starts one reports it: its pid and whether it is running. Sessions it returns nothing for have no process. */
+  nativeProcess?(nativeSessionId: string): { pid: number; alive: boolean; ageMs?: number } | undefined;
 }
 
 export function scriptedProvider(options: ScriptedProviderOptions = {}) {
@@ -327,6 +329,20 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     workspaces: async () => options.workspaceRoot ? [{ id: 'root', name: 'Projects', path: options.workspaceRoot }] : [],
     create: async config => { const id = `${providerId}-new-${++created}`; startedIn.set(id, config.cwd); give(id, config); known.set(id, { title: 'New session', history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), diverged: false }); return id; },
     canReleaseSession: () => true,
+    // The stand-in ends the stub process its scripted runtime reports, as a provider ends the process it started.
+    ...(options.nativeProcess ? { endNativeProcess: async (nativeSessionId: string, graceMs: number) => {
+      const pid = options.nativeProcess!(nativeSessionId)?.pid;
+      const alive = () => { try { process.kill(pid!, 0); return true; } catch { return false; } };
+      if (pid === undefined || !alive()) return 'exited' as const;
+      for (const [signal, outcome] of [['SIGTERM', 'terminated'], ['SIGKILL', 'killed']] as const) {
+        try { process.kill(pid, signal); } catch { return outcome; }
+        const until = Date.now() + graceMs;
+        while (alive() && Date.now() < until) await new Promise(done => setTimeout(done, 25));
+        if (!alive()) return outcome;
+      }
+      throw new Error('The process did not end.');
+    } } : {}),
+    ...(options.nativeProcess ? { incidentFacts: async (nativeSessionId: string) => { const process = options.nativeProcess!(nativeSessionId); return { ...(process ? { nativeProcess: { ...process, children: [] } } : {}), otherWriters: [] }; } } : {}),
     ...(options.workspaceRoot && !options.succession ? { sessionWorkspace: async (nativeSessionId: string) => startedIn.get(nativeSessionId) ?? options.workspaceRoot! } : {}),
     ...(options.succession ? { sessionWorkspace: async () => options.succession!.workspace, supportsSourceReferences: true, supportsBoundedSourceCreate: async () => true,
       sourceReferences: async () => [], setSourceBindingReader: () => {} } : {}),

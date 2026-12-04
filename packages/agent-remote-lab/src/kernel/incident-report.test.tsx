@@ -110,3 +110,24 @@ describe('a refused answer to a request that waits for the person', () => {
     expect(reportIncident).not.toHaveBeenCalled();
   });
 });
+
+describe('ending the stuck process from a session notice', () => {
+  const maintained: RemoteHost = { ...capable, maintenance: true };
+  const endProcess = vi.fn(async (_hostId: string, _target: unknown) => ({ pid: 5151, address: 'studio/claude/abc', outcome: 'killed' as const, released: true as const }));
+  const notice = (host: RemoteHost, code = 'session_attach_timeout') => withReporting({ hosts: [host], service: { reportIncident: vi.fn(async () => summary), endProcess } },
+    <SessionConnectionNotice notice={{ tone: 'alert', message: 'The session did not open.', code, hostId: 'studio', session: { providerId: 'claude', nativeSessionId: 'abc' } }} />);
+  const end = (container: HTMLElement) => [...container.querySelectorAll('button')].find(candidate => candidate.textContent === 'End its stuck process');
+  it('names the session by its address and asks before ending anything', async () => {
+    const container = await render(notice(maintained));
+    await act(async () => end(container)!.click());
+    expect(endProcess).not.toHaveBeenCalled();
+    await act(async () => [...container.querySelectorAll('button')].find(candidate => candidate.textContent === 'End process now')!.click());
+    expect(endProcess).toHaveBeenCalledWith('studio', { address: 'studio/claude/abc' });
+    expect(container.textContent).toContain('Ended process 5151.');
+  });
+  it('offers nothing for an older Controller, a recipient, or a failure a stuck process does not cause', async () => {
+    expect(end(await render(notice(capable)))).toBeUndefined();
+    expect(end(await render(notice({ ...maintained, access: 'shared' })))).toBeUndefined();
+    expect(end(await render(notice(maintained, 'session_binding_unavailable')))).toBeUndefined();
+  });
+});

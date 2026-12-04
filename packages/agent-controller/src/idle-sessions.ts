@@ -126,6 +126,20 @@ export function createIdleSessions(options: { graceMs?: number; reconcileMs?: nu
     touch(id: string) { const entry = entries.get(id); if (entry) reset(entry); },
     /** A session nobody holds and no page shows ends its idle grace now: the next sweep releases it when it is safe to. */
     expire(id: string) { const entry = entries.get(id); if (entry && !entry.users && !entry.shown) entry.idleSince = Number.NEGATIVE_INFINITY; },
+    /**
+     * Releases the session's runtime now, whoever holds or shows it: for a runtime whose native process was ended from outside, which can serve nobody. The release
+     * is the one the sweep runs, under the same deadline, and a release already under way is joined. A session that is not watched, or already released, has nothing to release.
+     */
+    async releaseNow(id: string): Promise<void> {
+      const entry = entries.get(id);
+      if (!entry || entry.dormant || closed) return;
+      if (!entry.releasing) {
+        const releasing = withinReleaseDeadline(entry.release(), releaseDeadlineMs);
+        entry.releasing = releasing;
+        void releasing.then(() => { entry.dormant = true; }, () => undefined).finally(() => { if (entry.releasing === releasing) entry.releasing = undefined; });
+      }
+      await entry.releasing;
+    },
     async wait(id: string) { await entries.get(id)?.releasing; },
     isReleasing(id: string) { const entry = entries.get(id); return !!entry?.releasing && !entry.dormant; },
     setConnected(value: boolean) {

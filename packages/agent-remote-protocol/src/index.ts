@@ -27,6 +27,7 @@ export * from './session-channel-wire.js';
 export * from './image-input.js';
 export * from './host-environment.js';
 export * from './host-status.js';
+export * from './host-maintenance.js';
 export * from './session-incident.js';
 export * from './pairing.js';
 

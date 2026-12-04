@@ -7,6 +7,7 @@ import { ClaudeShutdownError, ClaudeAgentSession, type ClaudeSessionConfig, type
 import { isResumableClaudePermissionMode } from './permission-modes.js';
 import { record } from './projector.js';
 import { claudeBehaviour } from './behaviour.js';
+import { closeWithin } from './native-process.js';
 import { claudeWriters, endClaudeWriters, psProcessControl, writersGeneration, type ProcessControl } from './native-writers.js';
 import { claudeEmptyHandle, readClaudeEmptyDescriptor, claudeEvidenceReject, validClaudeId } from './native-evidence.js';
 
@@ -120,9 +121,17 @@ export class ClaudeAgentProvider implements AgentProviderAdapter {
     if (session) await session.release();
   }
 
-  /** Ends the Claude Code process this provider started for the session: SIGTERM, then SIGKILL after `graceMs`. */
-  async terminateSession(sessionId: string, graceMs: number): Promise<void> {
-    await this.sessions.get(sessionId)?.terminate(graceMs);
+  /**
+   * Ends the Claude Code process this provider started for the session: SIGTERM, then SIGKILL after `graceMs`. The runtime goes with its process: what is left of its
+   * shutdown is finished within a bound and the session is forgotten, so it can be loaded again from its transcript.
+   */
+  async terminateSession(sessionId: string, graceMs: number): Promise<'exited' | 'terminated' | 'killed'> {
+    const session = this.sessions.get(sessionId);
+    if (!session) return 'exited';
+    const outcome = await session.terminate(graceMs);
+    await closeWithin(() => session.dispose(), 3000);
+    if (this.sessions.get(sessionId) === session) this.sessions.delete(sessionId);
+    return outcome;
   }
 
   private writerSelf() {

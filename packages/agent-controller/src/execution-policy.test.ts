@@ -197,3 +197,11 @@ it('forwards the original durable checkpoint and keeps source and candidate work
   await expect(directory.verifyNativePrefix!(target, handle)).rejects.toThrow(/workspace/i);
   expect(calls).toBe(1);
 });
+
+it('reports the native process facts of the directory it protects, so incident records and the maintenance actions see them', async () => {
+  const f = await fixture();
+  const facts = { nativeProcess: { alive: true, pid: 4242, children: [] }, otherWriters: [] };
+  const directory = protectHostDirectory({ ...f.source, incidentFacts: async () => facts }, f.policy!);
+  await expect(directory.incidentFacts!('any')).resolves.toBe(facts);
+  expect(protectHostDirectory(f.source, f.policy!).incidentFacts).toBeUndefined();
+});

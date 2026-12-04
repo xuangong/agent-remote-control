@@ -73,6 +73,21 @@ export function createWindowsAutostart(options: WindowsAutostartOptions) {
         return child.pid;
       } finally { await log.close(); }
     },
+    /**
+     * A replacement Controller for a restart: a detached process that waits until the running one (`parentPid`) is gone, then starts the same job. Windows has no manager that
+     * starts a job that exits, so the restart arranges its own.
+     */
+    async relaunchAfterExit(parentPid: number) {
+      const log = await open(join(stateDir, 'agent-host.log'), 'a', 0o600);
+      try {
+        const waiter = 'const [pid, node, cli] = process.argv.slice(1); const gone = () => { try { process.kill(Number(pid), 0); return false; } catch { return true; } };'
+          + ' const wait = () => gone() ? require("node:child_process").spawn(node, [cli, "_serve"], { detached: true, windowsHide: true, stdio: "ignore" }).unref() : setTimeout(wait, 500); wait();';
+        const child = spawn(options.nodePath, ['-e', waiter, String(parentPid), options.nodePath, options.cliPath], { cwd: options.cwd,
+          env: { ...process.env, ...environment, AGENT_HOST_SERVER: undefined, AGENT_HOST_REMOTE_KEY: undefined, AGENT_HOST_LAUNCHD: undefined }, detached: true, windowsHide: true, stdio: ['ignore', log.fd, log.fd] });
+        await new Promise<void>((done, reject) => { child.once('spawn', done); child.once('error', reject); });
+        child.unref();
+      } finally { await log.close(); }
+    },
     async stop() { await request('stop'); },
     async disable() {
       await atomicPrivate(join(stateDir, 'autostart.json'), JSON.stringify({ enabled: false }));

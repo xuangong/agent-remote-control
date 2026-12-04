@@ -635,4 +635,5 @@ export const sessions: AreaMessages<typeof english> = {
   'sessions.connection.reported': '已报告。编号：{id}',
   'sessions.connection.reportUnavailable': '这台电脑需要先更新 Controller，才能接收报告。',
   'sessions.connection.reportFailed': '没能发送报告。',
+  'sessions.connection.endProcess': '结束它卡住的进程',
 };

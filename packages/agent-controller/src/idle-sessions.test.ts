@@ -233,3 +233,29 @@ describe('the release grace of one session', () => {
     idle.close();
   });
 });
+
+it('releases a held and shown session on request, joins a release under way, and leaves an unwatched or released one alone', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+  const release = vi.fn(async () => {});
+  const idle = createIdleSessions({ graceMs: 60_000 });
+  idle.watch('a', () => false, release);
+  idle.retain('a'); idle.show('a', true);
+  await Promise.all([idle.releaseNow('a'), idle.releaseNow('a')]);
+  expect(release).toHaveBeenCalledTimes(1);
+  await idle.releaseNow('a'); await idle.releaseNow('unknown');
+  expect(release).toHaveBeenCalledTimes(1);
+  idle.close();
+});
+
+it('reports a release that fails and lets a later request try again', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+  let fail = true;
+  const release = vi.fn(async () => { if (fail) throw new Error('busy'); });
+  const idle = createIdleSessions({ graceMs: 60_000 });
+  idle.watch('a', () => false, release);
+  await expect(idle.releaseNow('a')).rejects.toThrow('busy');
+  fail = false;
+  await idle.releaseNow('a');
+  expect(release).toHaveBeenCalledTimes(2);
+  idle.close();
+});

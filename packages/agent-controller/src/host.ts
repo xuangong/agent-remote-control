@@ -21,6 +21,8 @@ import { createProviderRegistry } from './session-core/provider-registry.js';
 import { createIdleSessions } from './idle-sessions.js';
 import { createShownSessions } from './session-core/shown-sessions.js';
 import { createHostProcessReader } from './host-processes.js';
+import { trackedNativeProcesses } from './maintenance/tracked-processes.js';
+import { createHostMaintenanceRuntime, type HostMaintenanceOptions } from './maintenance/wiring.js';
 import { createHostStatusReader, hostStatusPaths } from './host-status.js';
 import { createObservability } from './observability/index.js';
 import { allowedWorkspace, protectHostDirectory } from './execution-policy.js';
@@ -70,6 +72,8 @@ export type { AgentHostDirectory, AgentHostProviderRegistration, AgentHostReques
 export interface AgentHostOptions extends AgentHostRuntimeOptions {
   providerDiscovery?: HostProviderDiscovery;
   codexDaemon?: { stateDir: string; restart(operationId: string): Promise<void> };
+  /** The fixed maintenance actions (machine status, restart, end a process, diagnostics); a Controller without it does not declare the capability. */
+  maintenance?: HostMaintenanceOptions;
   controller?: { identity: ControllerIdentity; stateDir: string; restart(version: string, clean?: boolean): void | Promise<void>;
     /** Where the update reads and installs a release; the defaults are GitHub and the Controller's package directory. */
     release?: (version: string) => Promise<ControllerRelease>; install?: (release: ControllerRelease, clean?: boolean) => Promise<void> };
@@ -126,6 +130,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     ...(stateDirectory ? { outbox: { file: join(stateDirectory, 'outbox-receipts.json'), request: (call: OutboxHostCall) => connection.client.outboxRequest(call) } } : {}) });
   options.providerDiscovery?.onRegistration(runtime.addRegistration);
   runtime.setRelayConnected(false);
+  const maintenance = options.maintenance ? createHostMaintenanceRuntime(options.maintenance, { hostId: registeredHostId, ...runtime.maintenanceAccess }) : undefined;
+  void maintenance?.settle();
   const updater = options.controller ? createControllerUpdater({ ...options.controller, beginRestart: runtime.beginControllerRestart, cancelRestart: runtime.cancelControllerRestart }) : undefined;
   const codexDaemon = options.codexDaemon ? createCodexDaemonControl(options.codexDaemon) : undefined;
   const previews = options.preview ? createControllerPreviews(options.preview) : undefined;
@@ -150,7 +156,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     // Session commands reach this Host through the Relay too.
     sessionCommands: true as const }));
   /** Every Host route, as the Relay and this computer's command line reach them. */
-  const hostControl = async (request: RemoteHostControlRequest): Promise<AgentRemoteHttpResult> => runtime.observability?.control(request) ?? (request.method === 'POST' && request.path === RELAY_DIAGNOSTIC_PATH ? receiveRelayDiagnostics(request.body, options.onRelayDiagnostics) : request.path === '/remote/controller-update' ? (async () => {
+  const hostControl = async (request: RemoteHostControlRequest): Promise<AgentRemoteHttpResult> => request.path.startsWith('/remote/maintenance/') && maintenance ? ((await maintenance.control(request)) ?? { status: 404, body: '' }) : runtime.observability?.control(request) ?? (request.method === 'POST' && request.path === RELAY_DIAGNOSTIC_PATH ? receiveRelayDiagnostics(request.body, options.onRelayDiagnostics) : request.path === '/remote/controller-update' ? (async () => {
         try {
           if (request.method === 'GET') {
             if (!updater && !options.onRelayDiagnostics) return { status: 404, body: '' };
@@ -175,6 +181,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         // A provider can be a coordinator's when its sessions get the task tools as the mode changes: during the session (live) or declared at creation.
         coordinatorProviders: options.registrations.filter(({ adapter }) => ['live', 'creation'].includes(adapter.descriptor.sessionExtensions?.toolNamespaces ?? '')).map(({ adapter }) => adapter.descriptor.providerId) } : {}),
       hostStatus: true,
+      ...(maintenance ? { maintenance: true as const } : {}),
       ...(runtime.observability ? { incidents: true as const } : {}),
       ...(runtime.outbox ? { outbox: {
         onAvailable: (available: boolean) => { fence.whenCurrent(current, () => runtime.outbox!.setAvailable(available)); },
@@ -251,6 +258,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       }
     },
     close() { return closePromise ??= (async () => { fence.close(); state = 'closed';
+      maintenance?.stop();
       connection.superseded = true;
       await bounded(Promise.allSettled([updater?.close(), connection.client.close(), previews?.close(), vscodeTunnel?.close(), runtime.close()]), options.shutdownTimeoutMs ?? 5000);
     })(); },
@@ -374,6 +382,12 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       .map(({ directory }) => ({ providerId: directory.providerId, read: async () => catalogSessionStates(await directory.list()) })),
   });
   const hostProcesses = createHostProcessReader();
+  /** The native processes this Controller started for its sessions, read from the providers' own records. */
+  const trackedProcesses = (hostId: string | undefined) => trackedNativeProcesses({
+    bindings: () => sessions.all(),
+    facts: async (providerId, nativeSessionId) => { const facts = await providers.get(providerId)?.directory.incidentFacts?.(nativeSessionId); const native = facts?.nativeProcess; return native ? { ...(native.pid === undefined ? {} : { pid: native.pid }), alive: native.alive, ...(native.ageMs === undefined ? {} : { ageMs: native.ageMs }) } : undefined; },
+    titles: async providerId => new Map(((await providers.get(providerId)?.directory.list()) ?? []).map(item => [item.nativeSessionId, item.title] as const)),
+  }, hostId);
   const hostStatus = createHostStatusReader({ sessions: liveSessionStates, processes: () => hostProcesses.read(),
     paths: () => hostStatusPaths(async () => (await Promise.all(providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false)
       .map(async ({ directory }) => (await directory.workspaces()).map(workspace => workspace.path)))).flat()) });
@@ -604,6 +618,18 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   return { ...(observability ? { observability } : {}), relay, sessionStates, journals, sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: idle.setConnected,
     sessionsShown: sessionKeys => shown.update(sessionKeys),
     // An owner-confirmed update closes admission immediately. Shutdown and the launcher bound cleanup time; session state must not indefinitely defer it.
+    maintenanceAccess: {
+      tracked: (hostId: string | undefined) => trackedProcesses(hostId),
+      async end(process: { providerId: string; nativeSessionId: string }, graceMs: number) {
+        const directory = providers.get(process.providerId)?.directory;
+        if (!directory?.endNativeProcess) throw new Error('This provider cannot end its process.');
+        return directory.endNativeProcess(process.nativeSessionId, graceMs);
+      },
+      async release(process: { providerId: string; nativeSessionId: string }) { const binding = sessions.byNative(process.providerId, process.nativeSessionId); if (binding) await idle.releaseNow(binding.agentId); },
+      beginDrain: () => admission.beginDrain(), cancelDrain: () => admission.cancelDrain(),
+      async providers() { return options.registrations.map(item => ({ providerId: item.adapter.descriptor.providerId, enabled: options.providerEnabled?.(item.directory.providerId) !== false, ...(item.nativeVersion ? { version: item.nativeVersion } : {}), ...(item.nativeExecutable ? { path: item.nativeExecutable } : {}) })); },
+      async incidents() { const store = observability?.store; if (!store) return []; return (await Promise.all((await store.list()).map(summary => store.read(summary.id).catch(() => undefined)))).flatMap(record => record ?? []); },
+    },
     beginControllerRestart: () => admission.beginDrain(),
     cancelControllerRestart() { admission.cancelDrain(); },
     resolveSession(agentId) { idle.touch(agentId); return liveAgent(agentId); },

@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AgentManagerEvent } from './agent-manager-events.js';
-import { AgentManager, InteractionResponseError } from './agent-manager.js';
+import { AGENT_CLOSE_SETTLE_MS, AgentManager, InteractionResponseError } from './agent-manager.js';
 import { InMemoryResourceStore } from './resources/resource-store.js';
 import { createSettledSessionWire as createSessionWire } from './session-wire.test-fixture.js';
 
@@ -1277,6 +1277,25 @@ function timelineObservation(sourceKey: string, text: string, occurredAt: number
     },
   };
 }
+
+describe('AgentManager close', () => {
+  it('finishes when the provider closed but its stream never ends, within the settle bound', async () => {
+    vi.useFakeTimers();
+    try {
+      const stream = new ManualProviderStream();
+      stream.push({ type: 'history_boundary' });
+      const manager = await AgentManager.attach({
+        agentId: 'stuck-stream', provider: { providerId: 'codex', displayName: 'Codex' }, epoch: 'e',
+        session: sessionFor(stream, { async dispose() {} }),
+        resourceStore: new InMemoryResourceStore(),
+      });
+      await manager.ready;
+      const closing = manager.close();
+      await vi.advanceTimersByTimeAsync(AGENT_CLOSE_SETTLE_MS);
+      await expect(closing).resolves.toBeUndefined();
+    } finally { vi.useRealTimers(); }
+  });
+});
 
 function sessionFor(
   stream: ManualProviderStream,

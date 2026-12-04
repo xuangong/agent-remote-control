@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { promisify } from 'node:util';
 import { HOST_STATUS_PROCESS_LIMIT, type HostStatus } from '@orchardworks/agent-remote-protocol';
 
-export interface ProcessRow { pid: number; ppid: number; /** Cores' worth: 1 is one full core. */ cpu: number; /** Resident bytes. */ memory: number; command: string }
+export interface ProcessRow { pid: number; ppid: number; /** Cores' worth: 1 is one full core. */ cpu: number; /** Resident bytes. */ memory: number; command: string; /** Cumulative processor seconds, where the platform gives them; two readings give the current figure. */ seconds?: number }
 type HostProcesses = NonNullable<HostStatus['processes']>;
 
 /** `ps -axo pid=,ppid=,pcpu=,rss=,command=`: one process per line, RSS in kilobytes. */
@@ -67,6 +67,17 @@ export interface HostProcessSources {
   /** The Controller's own process id. */
   pid?: number;
   run?(command: string, args: readonly string[]): Promise<string>;
+}
+
+/** The whole process table with one bounded command; empty on a platform or failure it cannot read. */
+export async function readProcessRows(sources: HostProcessSources = {}): Promise<ProcessRow[]> {
+  const platform = sources.platform ?? process.platform;
+  const run = sources.run ?? (async (command: string, args: readonly string[]) => (await execute(command, [...args], { timeout: 5_000, maxBuffer: 16 * 1024 * 1024 })).stdout);
+  try {
+    if (platform === 'darwin' || platform === 'linux') return parsePosixProcesses(await run('ps', ['-axo', 'pid=,ppid=,pcpu=,rss=,command=']));
+    if (platform === 'win32') return parseWindowsProcesses(await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_SCRIPT]));
+  } catch { /* A process list that cannot be read is an empty one. */ }
+  return [];
 }
 
 /** Reads the process list with one bounded command; a platform or failure it cannot read yields nothing. */

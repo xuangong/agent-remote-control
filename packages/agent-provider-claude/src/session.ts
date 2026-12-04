@@ -633,8 +633,8 @@ export class ClaudeAgentSession implements AgentSession {
   get processId(): number | undefined { return this.process.processId; }
   get processFacts() { return this.process.facts; }
   /** Ends the process this session started, by force; see `ClaudeNativeProcess.terminate`. */
-  async terminate(graceMs: number): Promise<void> {
-    await this.process.terminate(graceMs);
+  async terminate(graceMs: number): Promise<'exited' | 'terminated' | 'killed'> {
+    return this.process.terminate(graceMs);
   }
   async release(): Promise<void> {
     await this.dispose();

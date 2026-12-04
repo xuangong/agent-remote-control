@@ -7,13 +7,17 @@ export class ClaudeNativeProcess {
  private exited?: Promise<void>;
  private requested = false;
  private pid?: number;
+ private group=false;
  private gone = false;
  private startedAt?: number;
  private exit?: {code: number | null; signal: NodeJS.Signals | null};
  constructor(private readonly diagnostic?: (line: string) => void) {}
  readonly spawn = (options: SpawnOptions): SpawnedProcess => {
-  const child = spawn(options.command, options.args, {cwd:options.cwd,env:options.env,signal:options.signal,stdio:['pipe','pipe','pipe'],windowsHide:true});
+  const child = spawn(options.command, options.args, {cwd:options.cwd,env:options.env,signal:options.signal,stdio:['pipe','pipe','pipe'],windowsHide:true,
+   // Its own process group, so ending the runtime ends what the CLI started under it (tool shells, MCP servers) and nothing else.
+   detached:process.platform!=='win32'});
   this.pid = child.pid;
+  this.group = process.platform!=='win32';
   this.startedAt = Date.now();
   child.stderr.on('data', chunk=>{try {this.diagnostic?.(String(chunk));} catch {}});
   this.exited = new Promise<void>((resolve)=>{
@@ -45,13 +49,15 @@ export class ClaudeNativeProcess {
   await deadline(this.exited,timeout,'Claude native process release');
  }
  /**
-  * Ends the process this object started, by its recorded pid: SIGTERM, then SIGKILL once `graceMs` passed without an exit. A process
+  * Ends the process this object started, by its recorded pid and the process group it leads: SIGTERM, then SIGKILL once `graceMs` passed without an exit. A process
   * that is already gone, or was never started, is signalled nothing. Rejects when even SIGKILL does not end it within `graceMs`.
   */
  async terminate(graceMs: number): Promise<'exited' | 'terminated' | 'killed'> {
   if (!this.exited || this.gone || this.pid === undefined) return 'exited';
   this.requested = true;
-  const send = (signal: NodeJS.Signals) => {try {process.kill(this.pid!, signal);} catch {/* Already gone. */}};
+  const send = (signal: NodeJS.Signals) => {
+   try {process.kill(this.group ? -this.pid! : this.pid!, signal);} catch {try {process.kill(this.pid!, signal);} catch {/* Already gone. */}}
+  };
   send('SIGTERM');
   try {await deadline(this.exited, graceMs, 'Claude native process SIGTERM'); return 'terminated';} catch {/* Escalate. */}
   send('SIGKILL');

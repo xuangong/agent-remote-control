@@ -1,9 +1,12 @@
 import { AgentRuntimeError } from '@orchardworks/agent-provider-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { withinResumeDeadline } from './resume-deadline.js';
+import { installWaitObserver } from '@orchardworks/agent-provider-sdk';
 
-afterEach(() => { vi.useRealTimers(); });
+import { createWaitRegistry } from '../observability/pending-waits.js';
+import { observedResume, withinResumeDeadline } from './resume-deadline.js';
+
+afterEach(() => { vi.useRealTimers(); installWaitObserver(undefined); });
 
 function pendingOpen() {
   let settle!: { resolve(session: { dispose(): Promise<void> }): void; reject(error: unknown): void };
@@ -48,5 +51,19 @@ describe('the resume deadline', () => {
     await Promise.all([withinResumeDeadline(failed.open, 1000).catch(() => undefined), vi.advanceTimersByTimeAsync(1000)]);
     failed.settle.reject(new Error('late'));
     await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('leaves no pending resume wait once the request failed at its deadline, though the CLI never answers (RD4)', async () => {
+    vi.useFakeTimers();
+    const registry = createWaitRegistry(() => Date.now()); installWaitObserver(registry.observe);
+    const never = pendingOpen();
+    const failure = expect(observedResume(never.open, 15_000, 'ab12')).rejects.toMatchObject({ code: 'native_unresponsive' });
+    expect(registry.snapshot()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await failure;
+    expect(registry.size()).toBe(0);
+    never.settle.resolve(never.session);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(never.session.dispose).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,7 +6,7 @@ import { botGroup, botTarget, visibleButton } from '../../test/bot-mode-fixtures
 import { createWindowView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { render } from '../../test/setup.js';
 import { markChainsSeen, observeChains, resetChainAlerts } from '../../kernel/chain-alerts.js';
-import { TaskDirectoryContext } from '@orchardworks/agent-client-web/react';
+import { LocaleContext, TaskDirectoryContext } from '@orchardworks/agent-client-web/react';
 import type { BotPlace } from '../../kernel/workbench-mode.js';
 
 it('renders accessible metadata and fallback Host identity without hidden members or invented results', async () => {
@@ -418,4 +418,49 @@ it('marks the open subagent as current', async () => {
   const container = await render(<BotRoster model={model} groups={[group]} place={{ kind: 'session', session: { hostId: 'local', providerId: 'recorded', nativeSessionId: 'audit', title: 'Audit logs', parentNativeSessionId: 'A1' } }} onSelect={() => {}} directoryControls={null} />);
   expect([...container.querySelectorAll('[data-subagent-place]')].map(row => row.hasAttribute('data-current'))).toEqual([false, true]);
   expect(visibleButton(container, 'Chief').getAttribute('aria-current')).toBeNull();
+});
+
+const workView = (id: string, to: string, title = id) => ({ ...createWindowView(id, { ...botTarget(id), title, subSessionOf: botTarget('A1') }, 'attached'), attachedTo: to });
+function teamWithWorkSessions() {
+  const { group } = teamWithSubagents();
+  group.window.views.push(workView('build', 'A1', 'Build the board'), workView('docs', 'A1', 'Write the docs'));
+  const states: Record<string, 'running' | 'waiting' | 'idle'> = { review: 'running', build: 'running', docs: 'waiting' };
+  return { group, model: projectBotRoster([group], [], { status: session => states[session.nativeSessionId] ?? 'idle' }) };
+}
+
+it('nests a bot\'s work sessions in a list of their own beside its subagents: a Work session tag and a state, never a bot row', async () => {
+  const { group, model } = teamWithWorkSessions();
+  const container = await render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />);
+  const branch = container.querySelector('[data-work-sessions-of="A1"]')!;
+  expect(branch.closest('.lab-bot-branch')?.querySelector('[data-subagents-of="A1"]')).not.toBeNull();
+  expect(branch.querySelector('.lab-subagent-toggle')?.textContent).toContain('Work sessions of Chief');
+  const rows = [...branch.querySelectorAll('[data-work-session-place]')];
+  expect(rows.map(row => [row.querySelector('.lab-subagent-title')?.textContent, row.querySelector('.lab-subagent-tag')?.textContent, row.querySelector('.lab-subagent-state')?.textContent]))
+    .toEqual([['Build the board', 'Work session', 'Working'], ['Write the docs', 'Work session', 'Waiting for you']]);
+  expect(rows.every(row => row.getAttribute('data-kind') === 'work' && row.querySelector('.orchard-avatar-body, [data-shape]') === null && !row.hasAttribute('data-bot-place') && row.closest('.lab-bot-member') === null)).toBe(true);
+  expect([...container.querySelectorAll('[data-subagent-place]')].map(row => row.querySelector('.lab-subagent-title')?.textContent)).toEqual(['Review transport', 'Audit logs']);
+  expect([...container.querySelectorAll('[data-bot-place]')].map(row => row.getAttribute('data-bot-place'))).toEqual([JSON.stringify(['A', 'A1']), JSON.stringify(['A', 'A2']), JSON.stringify(['A', 'A3'])]);
+});
+
+it('opens a work session as a plain session, folds its list apart from the subagents, dismisses it and marks it current', async () => {
+  const { group, model } = teamWithWorkSessions();
+  let selected: BotPlace | undefined; const dismissed: string[] = [];
+  const container = await render(<BotRoster model={model} groups={[group]} onSelect={place => { selected = place; }} onDismissSubagent={child => dismissed.push(child.viewId)} directoryControls={null}
+    place={{ kind: 'session', session: { hostId: 'local', providerId: 'recorded', nativeSessionId: 'docs', title: 'Write the docs' } }} />);
+  await act(async () => visibleButton(container, 'Build the board · Work session of Chief · Working').click());
+  expect(selected).toEqual({ kind: 'session', session: { hostId: 'local', providerId: 'recorded', nativeSessionId: 'build', title: 'Build the board' } });
+  expect([...container.querySelectorAll('[data-work-session-place]')].map(row => row.hasAttribute('data-current'))).toEqual([false, true]);
+  await act(async () => visibleButton(container, 'Dismiss Write the docs').click());
+  expect(dismissed).toEqual(['docs']);
+  await act(async () => visibleButton(container, 'Hide work sessions of Chief').click());
+  expect(container.querySelector<HTMLElement>('[data-work-sessions-of] .lab-subagents')!.hidden).toBe(true);
+  expect(container.querySelector<HTMLElement>('[data-subagents-of] .lab-subagents')!.hidden).toBe(false);
+  expect(container.querySelector('[data-work-sessions-of] .lab-subagent-rollup')?.getAttribute('data-state')).toBe('needs_you');
+});
+
+it('words the work sessions list in Chinese', async () => {
+  const { group, model } = teamWithWorkSessions();
+  const container = await render(<LocaleContext.Provider value="zh"><BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} /></LocaleContext.Provider>);
+  expect(container.querySelector('[data-work-sessions-of="A1"] .lab-subagent-toggle')?.textContent).toContain('Chief 的工作会话');
+  expect(container.querySelector('[data-work-session-place] .lab-subagent-tag')?.textContent).toBe('工作会话');
 });

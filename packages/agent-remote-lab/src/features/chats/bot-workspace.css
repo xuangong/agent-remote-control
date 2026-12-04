@@ -292,6 +292,11 @@ html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; use
 .lab-subagent-dismiss { flex: none; opacity: .6; }
 .lab-subagent:hover .lab-subagent-dismiss, .lab-subagent-dismiss:focus-visible { opacity: 1; }
 @media (pointer: coarse) { .lab-subagent-open, .lab-subagent-toggle { min-height: 44px; } .lab-subagent-dismiss { opacity: 1; } }
+/* A bot's work sessions (its sub-sessions) sit apart from its subagents and from staff assistants: a brand-tinted rail, a filled tag, their own glyph. */
+.lab-subagent-branch[data-kind="work"] .lab-subagents { border-inline-start-color: var(--orchard-brand); }
+.lab-subagent[data-kind="work"] .lab-subagent-tag { border-color: transparent; background: var(--orchard-fill); color: var(--orchard-text-strong); font-weight: 600; }
+.lab-subagent[data-kind="work"] .lab-subagent-open > svg { color: var(--orchard-brand); }
+
 
 /* Cleanup of subagents an earlier build saved as assistants: a note, the list, and the one action. */
 .lab-stray-note { margin: 0 var(--orchard-space-l) var(--orchard-space-xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }

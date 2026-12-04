@@ -8,7 +8,7 @@ import { Button } from '../../ui/Button.js';
 import { Icon } from '../../ui/Icon.js';
 
 /**
- * Chats' cleanup of subagents an earlier build saved as assistants: it lists each by name with the assistant it belongs to, and only
+ * Chats' cleanup of subagents and work sessions (a bot's sub-sessions) an earlier build saved as assistants: it lists each by name with the assistant it belongs to, and only
  * after the person confirms turns each back into a subagent of that assistant (or removes it when the assistant is gone). It sits
  * under Hidden, the place for what Chats leaves out, and is absent while there is nothing to clean up.
  */
@@ -33,7 +33,7 @@ export function StraySubagents({ groups, nameOf, apply }: { groups: readonly Win
       {items.map(item => <li key={`${item.groupId}/${item.viewId}`} className="lab-stray-item" data-stray-subagent={item.viewId}>
         <Icon name="sessions" size={14} />
         <span className="lab-stray-name">{label(item)}</span>
-        <span className="lab-stray-parent">{item.parent ? t('assistants.subagentCleanup.parent', { name: item.parent.name }) : t('assistants.subagentCleanup.noParent')}</span>
+        <span className="lab-stray-parent">{item.parent ? t(item.kind === 'work' ? 'assistants.workSessionCleanup.parent' : 'assistants.subagentCleanup.parent', { name: item.parent.name }) : t('assistants.subagentCleanup.noParent')}</span>
       </li>)}
     </ul>
     <div className="lab-stray-actions"><Button size="small" onClick={() => { setFailed(false); setConfirming(true); }}>{t('assistants.subagentCleanup.action')}</Button></div>
@@ -44,7 +44,7 @@ export function StraySubagents({ groups, nameOf, apply }: { groups: readonly Win
       <p className="lab-sheet-message">{t('assistants.subagentCleanup.note')}</p>
       <ul className="lab-stray-list">
         {items.map(item => <li key={`${item.groupId}/${item.viewId}`} className="lab-stray-item"><span className="lab-stray-name">{label(item)}</span>
-          <span className="lab-stray-parent">{item.parent ? t('assistants.subagentCleanup.parent', { name: item.parent.name }) : t('assistants.subagentCleanup.noParent')}</span></li>)}
+          <span className="lab-stray-parent">{item.parent ? t(item.kind === 'work' ? 'assistants.workSessionCleanup.parent' : 'assistants.subagentCleanup.parent', { name: item.parent.name }) : t('assistants.subagentCleanup.noParent')}</span></li>)}
       </ul>
       {failed ? <p role="alert" className="lab-sheet-message">{t('assistants.subagentCleanup.failed')}</p> : null}
     </Dialog>

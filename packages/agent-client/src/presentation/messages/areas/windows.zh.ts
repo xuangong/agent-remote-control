@@ -32,6 +32,7 @@ export const windows: AreaMessages<typeof english> = {
   'windows.role.ask': 'Ask',
   'windows.kind.history': '更早的会话',
   'windows.kind.subagent': '子代理',
+  'windows.kind.workSession': '工作会话',
   'windows.summary.views': { other: '{count} 个视图' },
   'windows.summary.bots': { other: '{count} 个 Bot' },
   'windows.summary.botsOpen': '{bots} · {open} 个展开着',

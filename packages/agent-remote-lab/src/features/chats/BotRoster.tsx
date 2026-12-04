@@ -95,37 +95,40 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
 }
 
 /**
- * The subagents a bot opened, nested under its row: a lighter row each, with a branch glyph in place of an avatar, a "Subagent" tag and
- * what it is doing. A subagent is not an assistant: it has no menu, cannot be dragged (it moves with its bot) and can be dismissed.
+ * The children a bot opened, nested under its row in a list of their own: subagents (native, in-turn) and work sessions (its
+ * sub-sessions). A lighter row each, with a glyph in place of an avatar, a tag naming the kind and what it is doing. A child is not an
+ * assistant: it has no menu, cannot be dragged (it moves with its bot) and can be dismissed. A work session takes input from the person,
+ * so it is drawn apart: a filled tag and its own glyph, never like a subagent or a staff assistant.
  */
-function SubagentBranch({ row, current, compact, onOpen, onDismiss }: { row: BotRow; current?: SessionEntry; compact: boolean; onOpen(place: BotPlace): void; onDismiss?(child: SubagentRow): void }) {
+function ChildBranch({ kind, row, rows, current, compact, onOpen, onDismiss }: { kind: 'subagent' | 'work'; row: BotRow; rows: readonly SubagentRow[]; current?: SessionEntry; compact: boolean; onOpen(place: BotPlace): void; onDismiss?(child: SubagentRow): void }) {
   const t = useTranslate();
   const [folded, setFolded] = useState(false), body = useId();
-  const needsYou = row.subagents.some(child => child.state === 'needs_you'), working = row.subagents.some(child => child.state === 'working');
+  const words = kind === 'work' ? 'assistants.workSession' : 'assistants.subagent';
+  const needsYou = rows.some(child => child.state === 'needs_you'), working = rows.some(child => child.state === 'working');
   const place = (child: SubagentRow): BotPlace => ({ kind: 'session', session: { hostId: child.binding.hostId, providerId: child.binding.providerId, nativeSessionId: child.binding.nativeSessionId,
-    title: child.binding.title, parentNativeSessionId: child.binding.parentNativeSessionId } });
-  return <div className="lab-subagent-branch" data-subagents-of={row.viewId} data-collapsed={folded || undefined} data-compact={compact || undefined}>
+    title: child.binding.title, ...(kind === 'subagent' ? { parentNativeSessionId: child.binding.parentNativeSessionId } : {}) } });
+  return <div className="lab-subagent-branch" data-kind={kind} {...(kind === 'work' ? { 'data-work-sessions-of': row.viewId } : { 'data-subagents-of': row.viewId })} data-collapsed={folded || undefined} data-compact={compact || undefined}>
     <Button variant="plain" className="lab-subagent-toggle" aria-expanded={!folded} aria-controls={body} onClick={() => setFolded(value => !value)}
-      aria-label={t(folded ? 'assistants.subagentsShow' : 'assistants.subagentsHide', { name: row.name })}>
-      <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} /><span>{t('assistants.subagents', { name: row.name })}</span>
-      <span className="lab-subagent-count">{row.subagents.length}</span>
+      aria-label={t(folded ? `${words}sShow` : `${words}sHide`, { name: row.name })}>
+      <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} /><span>{t(`${words}s`, { name: row.name })}</span>
+      <span className="lab-subagent-count">{rows.length}</span>
       {folded && (needsYou || working) ? <span className="lab-subagent-rollup" data-state={needsYou ? 'needs_you' : 'working'} role="img" aria-label={t(`assistants.subagentState.${needsYou ? 'needs_you' : 'working'}`)} /> : null}
     </Button>
-    <ul id={body} className="lab-subagents" hidden={folded} aria-label={t('assistants.subagents', { name: row.name })}>
-      {row.subagents.map(child => {
+    <ul id={body} className="lab-subagents" hidden={folded} aria-label={t(`${words}s`, { name: row.name })}>
+      {rows.map(child => {
         const title = readableTitle(child.title) || child.binding.nativeSessionId, state = t(`assistants.subagentState.${child.state === 'unknown' ? 'done' : child.state}`);
-        return <li key={child.viewId} className="lab-subagent" data-subagent-place={sessionKey(child.binding)} data-state={child.state}
+        return <li key={child.viewId} className="lab-subagent" data-kind={kind} {...(kind === 'work' ? { 'data-work-session-place': sessionKey(child.binding) } : { 'data-subagent-place': sessionKey(child.binding) })} data-state={child.state}
           data-current={current && sessionKey(current) === sessionKey(child.binding) || undefined}>
           <Button variant="plain" className="lab-subagent-open" aria-current={current && sessionKey(current) === sessionKey(child.binding) || undefined}
-            aria-label={`${title} · ${t('assistants.subagentOf', { name: row.name })}${child.state === 'unknown' ? '' : ` · ${state}`}`} onClick={() => onOpen(place(child))}>
-            <Icon name="sessions" size={14} />
+            aria-label={`${title} · ${t(`${words}Of`, { name: row.name })}${child.state === 'unknown' ? '' : ` · ${state}`}`} onClick={() => onOpen(place(child))}>
+            <Icon name={kind === 'work' ? 'wrench' : 'sessions'} size={14} />
             <span className="lab-subagent-text">
               <span className="lab-subagent-title">{title}</span>
-              <span className="lab-subagent-meta"><span className="lab-subagent-tag">{t('assistants.subagent')}</span>
+              <span className="lab-subagent-meta"><span className="lab-subagent-tag">{t(words)}</span>
                 {child.state === 'unknown' ? null : <span className="lab-subagent-state" data-state={child.state}>{state}</span>}</span>
             </span>
           </Button>
-          {onDismiss ? <IconButton className="lab-subagent-dismiss" icon="close" label={t('assistants.subagentDismiss', { title })} onClick={() => onDismiss(child)} /> : null}
+          {onDismiss ? <IconButton className="lab-subagent-dismiss" icon="close" label={t(`${words}Dismiss`, { title })} onClick={() => onDismiss(child)} /> : null}
         </li>;
       })}
     </ul>
@@ -194,8 +197,11 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, focus
       {...(manage ? { memberProps: { onPointerDown: event => drag.begin(subject, event, false), ...(dragging?.kind === 'bot' && dragging.key === key ? { 'data-dragging': true as const } : {}), ...(editing ? { 'data-editing': '' } : {}) } } : {})}
       {...(editing ? { extra: <IconButton className="lab-drag-handle" icon="grip" label={t('navigation.groups.handleBot', { name: row.name })} data-drag-handle=""
         onPointerDown={event => { event.stopPropagation(); drag.begin(subject, event, true); }} onContextMenu={event => event.preventDefault()} /> } : {})} />;
-    return row.subagents.length ? <div key={`${row.groupId}/${row.viewId}`} className="lab-bot-branch">{bot}
-      <SubagentBranch row={row} compact={compact} onOpen={open} {...(place?.kind === 'session' ? { current: place.session } : {})} {...(onDismissSubagent ? { onDismiss: onDismissSubagent } : {})} /></div> : bot; };
+    if (!row.subagents.length && !row.workSessions.length) return bot;
+    const shown = { compact, onOpen: open, ...(place?.kind === 'session' ? { current: place.session } : {}), ...(onDismissSubagent ? { onDismiss: onDismissSubagent } : {}) };
+    return <div key={`${row.groupId}/${row.viewId}`} className="lab-bot-branch">{bot}
+      {row.subagents.length ? <ChildBranch kind="subagent" row={row} rows={row.subagents} {...shown} /> : null}
+      {row.workSessions.length ? <ChildBranch kind="work" row={row} rows={row.workSessions} {...shown} /> : null}</div>; };
   const dropAttribute = (section: GroupSection, index: number): 'into' | 'before' | 'after' | undefined => {
     const drop = drag.state?.drop;
     if (!drop) return undefined;

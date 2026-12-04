@@ -32,6 +32,7 @@ export const windows = {
   'windows.role.ask': 'Ask',
   'windows.kind.history': 'Earlier session',
   'windows.kind.subagent': 'Subagent',
+  'windows.kind.workSession': 'Work session',
   'windows.summary.views': { one: '{count} view', other: '{count} views' },
   'windows.summary.bots': { one: '{count} bot', other: '{count} bots' },
   'windows.summary.botsOpen': '{bots} · {open} open',

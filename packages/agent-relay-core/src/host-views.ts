@@ -1,4 +1,4 @@
-import { SESSION_STATE_LIMIT, type HostSessionState, type RemoteHostUplinkMessage } from '@orchardworks/agent-remote-protocol';
+import { effectiveHostName, SESSION_STATE_LIMIT, type HostSessionState, type RemoteHostUplinkMessage } from '@orchardworks/agent-remote-protocol';
 import { type Access } from './access.js';
 import { type BrokerState } from './broker-state.js';
 import { type HostStates, type VisibleHostStates } from './broker-types.js';
@@ -41,7 +41,7 @@ export function createHostViews({ brokerState, access, accountBacked, ownerSubje
     });
   }
   function visibleHosts(subject?: string) {
-    return [...brokerState.hosts.values()].filter(host => hostAllowed(host.id, subject)).map(({ id, name, providers: named, legacyDsh, socket, ready, credentialRotation, environment, controller, providerManagement, providerExecutables, teamManagement, hostStatus, incidents, outbox, control, tasks, coordinatorProviders, uninstalledAt }) => {
+    return [...brokerState.hosts.values()].filter(host => hostAllowed(host.id, subject)).map(({ id, name, customName, providers: named, legacyDsh, socket, ready, credentialRotation, environment, controller, providerManagement, providerExecutables, teamManagement, hostStatus, incidents, outbox, control, tasks, coordinatorProviders, uninstalledAt }) => {
     // A provider whose assistants can be coordinators: the Host runs tasks and gives that provider's sessions the task tools.
     const providers = named.map(provider => tasks === 1 && coordinatorProviders?.includes(provider.providerId) ? { ...provider, coordinator: true as const } : provider);
     return {
@@ -54,7 +54,7 @@ export function createHostViews({ brokerState, access, accountBacked, ownerSubje
       ...(providerExecutables ? { providerExecutables } : {}),
       ...(controller ? { controller } : {}),
       ...(environment ? { environment } : {}),
-      ...(credentialRotation ? {credentialRotation:true} : {}), id, name, online: uninstalledAt === undefined && ready === true && socket?.readyState === RELAY_SOCKET_OPEN, providers,
+      ...(credentialRotation ? {credentialRotation:true} : {}), id, name: effectiveHostName({ name, customName }), ...(customName ? { machineName: name, nameSet: true as const } : {}), online: uninstalledAt === undefined && ready === true && socket?.readyState === RELAY_SOCKET_OPEN, providers,
       ...(uninstalledAt !== undefined ? { uninstalled: true as const, uninstalledAt } : {}),
       ...(accountBacked && owner(subject) ? { managed: true } : {}),
       ...(ownerSubject ? { access: owner(subject) ? 'owner' as const : 'shared' as const } : {}),

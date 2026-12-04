@@ -91,6 +91,48 @@ describe('pairing keys', () => {
   });
 });
 
+describe('a Host name the owner gives', () => {
+  const addHost = (state: ReturnType<typeof setup>['state']) => {
+    state.hosts.set('h1', { id: 'h1', installationId: 'inst', name: 'Machine name', providers: [], legacyDsh: false, generation: 1, pending: new Map(), streams: new Map() });
+  };
+
+  it('saves the cleaned name beside the machine-reported one and answers with both', async () => {
+    const run = setup({ ownerSubject: 'owner' }); addHost(run.state);
+    await expect(run.call('PUT', '/v1/remote/hosts/h1/name', { name: '  Main \u0007 Mac ' }, 'owner')).resolves.toMatchObject({ status: 200, body: { name: 'Main Mac', machineName: 'Machine name', nameSet: true } });
+    expect(run.state.hosts.get('h1')).toMatchObject({ name: 'Machine name', customName: 'Main Mac' });
+    expect(run.state.snapshot().hosts[0]).toMatchObject({ name: 'Machine name', customName: 'Main Mac' });
+  });
+
+  it('goes back to the machine-reported name when the name is cleared', async () => {
+    const run = setup({ ownerSubject: 'owner' }); addHost(run.state);
+    await run.call('PUT', '/v1/remote/hosts/h1/name', { name: 'Main Mac' }, 'owner');
+    await expect(run.call('PUT', '/v1/remote/hosts/h1/name', { name: null }, 'owner')).resolves.toMatchObject({ status: 200, body: { name: 'Machine name', nameSet: false } });
+    expect(run.state.hosts.get('h1')).not.toHaveProperty('customName', expect.anything());
+    expect(run.state.snapshot().hosts[0]).not.toHaveProperty('customName');
+  });
+
+  it('allows two Hosts to share a name', async () => {
+    const run = setup({ ownerSubject: 'owner' }); addHost(run.state);
+    run.state.hosts.set('h2', { ...run.state.hosts.get('h1')!, id: 'h2', installationId: 'inst-2' });
+    await run.call('PUT', '/v1/remote/hosts/h1/name', { name: 'Same' }, 'owner');
+    await expect(run.call('PUT', '/v1/remote/hosts/h2/name', { name: 'Same' }, 'owner')).resolves.toMatchObject({ status: 200 });
+  });
+
+  it.each([['no name', {}], ['an empty name', { name: '   ' }], ['a name that is not text', { name: 4 }], ['a name over the limit', { name: 'x'.repeat(65) }], ['anything else', { name: 'A', extra: 1 }]])('refuses %s', async (_label, body) => {
+    const run = setup({ ownerSubject: 'owner' }); addHost(run.state);
+    await expect(run.call('PUT', '/v1/remote/hosts/h1/name', body, 'owner')).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
+    expect(run.state.hosts.get('h1')!.customName).toBeUndefined();
+  });
+
+  it('lets only the owner rename, answers 404 for an unknown Host and 405 for another method', async () => {
+    const run = setup({ ownerSubject: 'owner' }); addHost(run.state);
+    await expect(run.call('PUT', '/v1/remote/hosts/h1/name', { name: 'Mine' }, 'guest')).rejects.toMatchObject({ status: 403, code: 'owner_required' });
+    await expect(run.call('PUT', '/v1/remote/hosts/none/name', { name: 'Mine' }, 'owner')).rejects.toMatchObject({ status: 404, code: 'host_not_found' });
+    await expect(run.call('POST', '/v1/remote/hosts/h1/name', { name: 'Mine' }, 'owner')).resolves.toMatchObject({ status: 405 });
+    expect(run.state.hosts.get('h1')!.customName).toBeUndefined();
+  });
+});
+
 describe('smart reading and revocation', () => {
   const addHost = (state: ReturnType<typeof setup>['state']) => {
     state.hosts.set('h1', { id: 'h1', installationId: 'inst', name: 'Host', providers: [{ providerId: 'codex', displayName: 'Codex' }], legacyDsh: false, generation: 1, pending: new Map(), streams: new Map() });

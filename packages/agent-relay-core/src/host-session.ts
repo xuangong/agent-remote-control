@@ -298,6 +298,7 @@ export function createHostSession(ports: HostSessionPorts) {
             outbox: outboxRequested && options.outbox ? 1 as const : undefined,
             ...(existing?.gatewayKeyRequested ? { gatewayKeyRequested: true } : {}),
             ...(existing?.smartReading ? { smartReading: existing.smartReading } : {}),
+            ...(existing?.customName ? { customName: existing.customName } : {}),
             // A Controller that registers again is installed: it clears the uninstalled mark.
             uninstalledAt: undefined,
             providers, legacyDsh: 'providerId' in message, ...(message.credentialRotation ? {credentialRotation:true} : {credentialRotation:undefined}) };

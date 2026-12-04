@@ -1,7 +1,7 @@
 import { JOURNAL_DELETION_LIMIT } from './state.js';
 import { type HostRecoverySelection, type RevokedHost } from './host-recovery.js';
 import { MAX_PAIRING_HISTORY, pairingStatus, visiblePairing, type SavedPairingKey } from './pairing-keys.js';
-import { isPairingPurpose } from '@orchardworks/agent-remote-protocol';
+import { effectiveHostName, HOST_NAME_LIMIT, isPairingPurpose, normalizeHostName } from '@orchardworks/agent-remote-protocol';
 import { HostSharing, SharingError } from './host-sharing.js';
 import { createHostPreviews } from './host-previews.js';
 import { createJournalSessions } from './journal-sessions.js';
@@ -137,6 +137,27 @@ export function createPairingRoutes(ports: PairingRoutesPorts): RouteGroup {
       if (Object.keys(body).some(key => key !== 'operationId')) throw new BrokerError(400, 'invalid_request', 'Stop accepts only an operation identity.');
       const result = await rpc(host, 'POST', '/remote/stop', undefined, JSON.stringify({ operationId: required(body.operationId, 'operationId') }));
       return rawJson(result);
+    }
+    const naming = /^\/v1\/remote\/hosts\/([^/]+)\/name$/.exec(url.pathname);
+    if (naming) {
+      requireOwner(subject);
+      const host = brokerState.hosts.get(naming[1]!);
+      if (!host) throw new BrokerError(404, 'host_not_found', 'The Remote Host is unknown.');
+      if (request.method !== 'PUT') return json(405, { error: 'Method is not allowed.' });
+      const body = await readBody(request);
+      // A name is text of 1 to HOST_NAME_LIMIT characters; null goes back to the name the machine reports.
+      const name = body.name === null ? null : normalizeHostName(body.name);
+      if (Object.keys(body).some(key => key !== 'name') || name === undefined) {
+        throw new BrokerError(400, 'invalid_request', `Give the name as text of 1 to ${HOST_NAME_LIMIT} characters, or null to use the name the computer reports.`);
+      }
+      await brokerState.commit(draft => {
+        brokerState.assertHostCurrent(host);
+        const saved = draft.hosts.find(value => value.id === host.id);
+        if (!saved) throw new BrokerError(404, 'host_not_found', 'The Remote Host is unknown.');
+        if (name === null) delete saved.customName; else saved.customName = name;
+        return { value: undefined, publish() { host.customName = name ?? undefined; } };
+      });
+      return json(200, { id: host.id, name: effectiveHostName(host), machineName: host.name, nameSet: host.customName !== undefined });
     }
     const reading = /^\/v1\/remote\/hosts\/([^/]+)\/smart-reading$/.exec(url.pathname);
     if (reading) {

@@ -45,6 +45,8 @@ export type Host = {
   outbox?: 1;
   /** Providers whose sessions are read from their journals; saved with the Host. Absent: every read goes to the Controller. */
   smartReading?: string[];
+  /** The name the owner gave the computer. `name` stays what the machine reports; a registration never touches this. */
+  customName?: string;
   /** The Controller publishes session journals on this connection; set when the Relay acknowledges it, never persisted. */
   journal?: JournalConnection;
   /** The Controller takes the sessions pages show (`journal_shown`) on this journal connection; set on registration, never persisted. */
@@ -99,7 +101,7 @@ export interface RemoteHostBrokerState {
   previews?: HostPreviewState[];
   sharing?: HostSharingState;
   keys: Array<[string, DeviceCredential]>;
-  hosts: Array<Pick<Host, 'id' | 'installationId' | 'name' | 'providers' | 'legacyDsh' | 'credentialRotation' | 'gatewayKeyRequested' | 'environment' | 'pairingPurpose' | 'controller' | 'providerManagement' | 'providerExecutables' | 'teamManagement' | 'outbox' | 'smartReading' | 'uninstalledAt'>>;
+  hosts: Array<Pick<Host, 'id' | 'installationId' | 'name' | 'providers' | 'legacyDsh' | 'credentialRotation' | 'gatewayKeyRequested' | 'environment' | 'pairingPurpose' | 'controller' | 'providerManagement' | 'providerExecutables' | 'teamManagement' | 'outbox' | 'smartReading' | 'customName' | 'uninstalledAt'>>;
   bindings: Array<Omit<Binding, 'generation' | 'recovery'>>;
   creations: Array<[string, { fingerprint: string; agentId: string }]>;
 }

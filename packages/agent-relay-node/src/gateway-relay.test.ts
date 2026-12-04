@@ -425,3 +425,42 @@ it('records a view of an attached child session as a child in the account\'s gro
   expect(Object.keys(group.bots.members)).toEqual(['lead']);
   host.close();
 }, 10000);
+
+it('records a view of a bot\'s sub-session as its work session, so it is never a bot, listed or messaged, even when the page saves it plain', async () => {
+  const f = await setup(); const alice = await f.login('alice');
+  const pair = await (await alice.request('v1/remote/pairings', {})).json() as { key: string };
+  const query = 'control=1&team=1&teamSuccession=1&tasks=1&coordinatorProvider=codex';
+  const host = new WebSocket(f.url.replace('http:', 'ws:') + `/ws/remote-host?${query}`, { headers: { authorization: `Bearer ${pair.key}` } });
+  await once(host, 'open'); const registration = once(host, 'message');
+  host.send(JSON.stringify({ uplinkVersion: 2, type: 'register', installationId: 'work-host', name: 'Work Host', providers: [{ providerId: 'codex', displayName: 'Codex' }] }));
+  const hostId = JSON.parse((await registration)[0].toString()).hostId as string;
+  const calls = new Map<string, (value: unknown) => void>();
+  host.on('message', raw => {
+    const message = JSON.parse(raw.toString()); 
+    if (message.type === 'team_response') { calls.get(message.requestId)?.(JSON.parse(message.body)); return; }
+    if (message.type !== 'rpc_request') return;
+    const body = message.path === '/remote/attach' ? { agentId: 'lead-agent', nativeSessionId: 'lead-native' }
+      : message.path === '/remote/team/create-seat' ? (member => ({ ...member, creation: 'ready', activity: 'idle', nativeSessionId: member.role === 'requester' ? member.nativeSessionId : 'builder-native', cwd: '/repo' }))(JSON.parse(message.body).member)
+      : {};
+    host.send(JSON.stringify({ uplinkVersion: 2, type: 'rpc_response', requestId: message.requestId, status: 200, body: JSON.stringify(body) }));
+  });
+  expect((await alice.request(`v1/remote/hosts/${hostId}/attach`, { providerId: 'codex', nativeSessionId: 'lead-native' })).status).toBe(200);
+  const session = (nativeSessionId: string, title: string) => ({ hostId, providerId: 'codex', nativeSessionId, title });
+  const view = (id: string, nativeSessionId: string, title: string) => createWindowView(id, session(nativeSessionId, title), 'primary');
+  const bots = { rank: 'm', members: { lead: { name: 'Lead' } } };
+  const created = await alice.request('v1/windows', { operationId: 'a0000000-0000-4000-8000-000000000002', issuedAt: Date.now(),
+    window: { schemaVersion: 3, id: 'work', title: 'Work', revision: 0, selectedPrimaryViewId: 'lead', selectedViewId: 'lead', views: [view('lead', 'lead-native', 'Lead')] }, bots });
+  expect(created.status, await created.clone().text()).toBe(200);
+  const ask = (call: unknown) => new Promise<any>(resolve => { const requestId = `r${calls.size}`; calls.set(requestId, resolve); host.send(JSON.stringify({ uplinkVersion: 2, type: 'team_request', requestId, call })); });
+  const started = await ask({ action: 'create_sub_session', owner: { providerId: 'codex', nativeSessionId: 'lead-native' }, operationId: 'sub-op-1', name: 'Builder', prompt: 'Build it.' });
+  expect(started, JSON.stringify(started)).toMatchObject({ sub_session_id: expect.any(String) });
+  const read = async () => (await (await fetch(f.url + alice.state.basePath + 'v1/windows', { headers: { cookie: alice.cookie } })).json() as { groups: Array<{ window: { id: string; views: Array<{ id: string; binding: { subSessionOf?: unknown } }> }; bots: { members: Record<string, unknown> } }> });
+  const mutated = await alice.request('v1/windows/work/operations', { operationId: 'a0000000-0000-4000-8000-000000000003', issuedAt: Date.now(), baseRevision: 0,
+    operation: { type: 'view.create', view: view('builder', 'builder-native', 'Builder') } });
+  expect(await mutated.clone().json(), 'mutation').toMatchObject({ result: { status: 'committed' } });
+  const group = (await read()).groups.find(item => item.window.id === 'work')!;
+  expect(group.window.views.find(item => item.id === 'builder')!.binding.subSessionOf).toEqual({ hostId, providerId: 'codex', nativeSessionId: 'lead-native' });
+  expect(Object.keys(group.bots.members)).toEqual(['lead']);
+  expect(await ask({ action: 'list_assistants', owner: { providerId: 'codex', nativeSessionId: 'lead-native' } })).toEqual({ assistants: [] });
+  host.close();
+}, 10000);

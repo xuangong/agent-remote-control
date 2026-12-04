@@ -262,6 +262,15 @@ export function createHostBroker(options: HostBrokerOptions) {
     /** The parent session this Host recorded for a session that was attached as another session's child. */
     parentSessionOf: (item: { hostId: string; providerId: string; nativeSessionId: string }): string | undefined =>
       brokerState.nativeBindings.get(JSON.stringify([item.hostId, item.providerId, item.nativeSessionId]))?.parentNativeSessionId,
+    /** The session of the bot a session is a sub-session of, when this Host's Teams record it as the worker of a task. */
+    workParentOf: (item: { hostId: string; providerId: string; nativeSessionId: string }): { hostId: string; providerId: string; nativeSessionId: string } | undefined => {
+      for (const team of brokerState.teams) {
+        const worker = team.task ? team.members[0] : undefined, owner = team.members[1];
+        if (worker && owner?.nativeSessionId && worker.hostId === item.hostId && worker.providerId === item.providerId && worker.nativeSessionId === item.nativeSessionId)
+          return { hostId: owner.hostId, providerId: owner.providerId, nativeSessionId: owner.nativeSessionId };
+      }
+      return undefined;
+    },
     sessionRelations(subject: string): SessionRelation[] {
       const result: SessionRelation[] = [];
       for (const binding of brokerState.bindings.values()) {

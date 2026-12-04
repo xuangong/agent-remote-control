@@ -169,7 +169,8 @@ export function createHostedRelay(options: HostedRelayOptions) {
   };
   const favorites = createFavorites(state, starAccess, (snapshot, subject, hostId, source) => !!successionLocator(snapshot, subject, hostId, source));
   const windows = createWindowWorkspaces(state, (subject, binding) => [...tenants.values()].some(value => value.broker.canStarSession(binding, subject)), Date.now,
-    binding => { for (const value of tenants.values()) { const parent = value.broker.parentSessionOf(binding); if (parent !== undefined) return parent; } return undefined; });
+    binding => { for (const value of tenants.values()) { const parent = value.broker.parentSessionOf(binding); if (parent !== undefined) return parent; } return undefined; },
+    binding => { for (const value of tenants.values()) { const owner = value.broker.workParentOf(binding); if (owner !== undefined) return owner; } return undefined; });
   const sessionTitles = createSessionTitles(state, (subject, item) => [...tenants.values()].some(value => value.broker.canStarSession(item, subject)));
   const successions = createSuccessionReplay(() => state.read(), (subject, hostId, source) => successionLocator(state.read(), subject, hostId, source));
   const migrations = createSessionMigrations(state, (subject, item) => [...tenants.values()].some(value => value.broker.canStarSession(item, subject)));

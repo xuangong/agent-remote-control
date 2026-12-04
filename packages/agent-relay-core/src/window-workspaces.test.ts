@@ -15,10 +15,10 @@ const window = (): WorkspaceWindow => ({ schemaVersion: 3, id: 'window', title: 
 const botId = expect.stringMatching(/^b_[0-9a-f]{32}$/);
 const servers: Server[] = []; const cleanups: Array<() => void> = [];
 afterEach(async () => { cleanups.splice(0).forEach(fn => fn()); await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }))); });
-async function fixture(initial?: HostedRelayState, parents: Readonly<Record<string, string>> = {}) {
+async function fixture(initial?: HostedRelayState, parents: Readonly<Record<string, string>> = {}, works: Readonly<Record<string, { hostId: string; providerId: string; nativeSessionId: string }>> = {}) {
   let saved = initial ?? emptyRelayState(auth); let clock = Date.now(); let allowed = true;
   const state = createRelayState(auth, { initial: saved, async commit(next) { saved = structuredClone(next); } }, () => {}, () => {});
-  const service = createWindowWorkspaces(state, (subject, session) => allowed && subject === 'alice' && session.hostId === 'host', () => clock, session => parents[session.nativeSessionId]);
+  const service = createWindowWorkspaces(state, (subject, session) => allowed && subject === 'alice' && session.hostId === 'host', () => clock, session => parents[session.nativeSessionId], session => works[session.nativeSessionId]);
   cleanups.push(() => service.close());
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -605,4 +605,30 @@ it('stores a view bound later to a known child as a child of its parent', async 
   expect(bound.body).toMatchObject({ result: { status: 'committed' } });
   const stored = (f.saved().workspaceWindows![0]!.window!.views).find(view => view.id === 'late')!;
   expect(stored.binding?.parentNativeSessionId).toBe('native');
+});
+
+it('never counts a session the Relay knows to be a sub-session as a bot, and marks it as a work session of its bot', async () => {
+  const owner = { hostId: 'host', providerId: binding.providerId, nativeSessionId: 'native' };
+  const f = await fixture(undefined, {}, { builder: owner });
+  const group = { window: { ...window(), id: 'team', views: [createWindowView('primary', binding, 'primary'), createWindowView('stray', { ...binding, nativeSessionId: 'builder', title: 'Builder' }, 'primary')] },
+    bots: { rank: 'm', members: { primary: { name: 'Lead' }, stray: { name: 'Builder' } } } };
+  expect((await f.call('', 'POST', { operationId: 'create-team', issuedAt: Date.now(), ...group })).body).toMatchObject({ result: { status: 'committed' } });
+  type Read = { window: { views: Array<{ id: string; binding: { subSessionOf?: unknown; parentNativeSessionId?: string } }> }; bots: { members: Record<string, unknown> } };
+  const read = (await f.call('/team')).body as Read;
+  expect(read.window.views.find(view => view.id === 'stray')!.binding).toMatchObject({ subSessionOf: owner });
+  expect(read.window.views.find(view => view.id === 'stray')!.binding.parentNativeSessionId).toBeUndefined();
+  expect(read.window.views.find(view => view.id === 'primary')!.binding.subSessionOf).toBeUndefined();
+  expect(Object.keys(read.bots.members)).toEqual(['primary']);
+  const listed = (await f.call('')).body as { groups: Array<{ bots?: { members: Record<string, unknown> } }> };
+  expect(Object.keys(listed.groups[0]!.bots!.members)).toEqual(['primary']);
+});
+
+it('stores a view bound later to a known sub-session as a work session of its bot', async () => {
+  const owner = { hostId: 'host', providerId: binding.providerId, nativeSessionId: 'native' };
+  const f = await fixture(undefined, {}, { builder: owner });
+  await f.create();
+  const bound = await f.call('/window/operations', 'POST', f.mutation('add-builder', 0, { type: 'batch', operations: [
+    { type: 'view.create', view: createWindowView('late', { ...binding, nativeSessionId: 'builder', title: 'Builder' }, 'primary') }] }));
+  expect(bound.body).toMatchObject({ result: { status: 'committed' } });
+  expect(f.saved().workspaceWindows![0]!.window!.views.find(view => view.id === 'late')!.binding?.subSessionOf).toEqual(owner);
 });

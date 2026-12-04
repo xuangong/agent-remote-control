@@ -81,11 +81,13 @@ export function validWindowState(value: unknown): value is SavedWorkspaceWindow[
 }
 /**
  * `parentOf` answers the parent session the Relay has recorded for a session, when it is a child. A view of such a session
- * carries that parent in every group the service reads or writes, so a subagent is never a bot, whatever a client sent.
+ * carries that parent in every group the service reads or writes, so a subagent is never a bot, whatever a client sent. `workParentOf`
+ * answers the bot session a session is a sub-session of; its views carry that bot the same way, so a sub-session is never a bot either.
  */
 export function createWindowWorkspaces(state: RelayState, canReadSession: (subject: string, binding: WindowSessionBinding) => boolean, now = Date.now,
-  parentOf: (binding: WindowSessionBinding) => string | undefined = () => undefined) {
-  const adopt = (group: WindowGroup) => withKnownParents(group, parentOf);
+  parentOf: (binding: WindowSessionBinding) => string | undefined = () => undefined,
+  workParentOf: (binding: WindowSessionBinding) => WindowSessionBinding['subSessionOf'] = () => undefined) {
+  const adopt = (group: WindowGroup) => withKnownParents(group, parentOf, workParentOf);
   const save = (row: SavedWorkspaceWindow, group: WindowGroup) => store(row, adopt(group));
   const waiters = new Map<string, Set<() => void>>(); let closed = false;
   /** A row as pages read it, merged with the bot records of the same snapshot (bots design 2.1). */

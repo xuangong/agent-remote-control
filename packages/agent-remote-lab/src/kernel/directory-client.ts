@@ -167,8 +167,9 @@ export class RemoteHostClient implements HostPairingService {
     return value;
   }
   /** The machine now: load, memory, disks and the processes the Controller started. \`record\` writes the read to the Host's action history; the Relay answers 501 for an older Controller. */
-  async machineStatus(hostId: string, options: { record?: boolean } = {}): Promise<MachineStatus> {
-    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/maintenance/status${options.record ? '?record=1' : ''}`, 'GET', undefined, 20000);
+  async machineStatus(hostId: string, options: { record?: boolean; watch?: boolean } = {}): Promise<MachineStatus> {
+    const flags = [options.record ? 'record=1' : '', options.watch ? 'watch=1' : ''].filter(Boolean);
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/maintenance/status${flags.length ? `?${flags.join('&')}` : ''}`, 'GET', undefined, 20000);
     if (!isMachineStatus(value)) throw keyedError('hosts.error.maintenanceInvalid');
     return value;
   }

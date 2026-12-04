@@ -40,7 +40,7 @@ export interface HostPairingService {
   controllerUpdate?(hostId: string, input?: { version: string; operationId: string }): Promise<ControllerUpdateStatus>;
   hostStatus?(hostId: string): Promise<HostStatus>;
   /** The fixed maintenance actions of a Host whose Controller declared \`maintenance\`. */
-  machineStatus?(hostId: string, options?: { record?: boolean }): Promise<MachineStatus>;
+  machineStatus?(hostId: string, options?: { record?: boolean; watch?: boolean }): Promise<MachineStatus>;
   restartController?(hostId: string, operationId: string): Promise<RestartAccepted>;
   endProcess?(hostId: string, target: EndProcessRequest): Promise<EndProcessResult>;
   diagnosticsBundle?(hostId: string): Promise<DiagnosticsBundle>;

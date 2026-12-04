@@ -1,71 +1,101 @@
-import { useContext, useState } from 'react';
-import { lowMemory, type MachineProcess, type MachineStatus } from '@orchardworks/agent-remote-protocol';
+import { useContext, useMemo, useRef, useState } from 'react';
+import { lowMemory, type MachineStatus } from '@orchardworks/agent-remote-protocol';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
+import type { MessageKey } from '@orchardworks/agent-client';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
-import { Button } from '../../ui/Button.js';
-import { SettingsBody, SettingsItem, SettingsList, SettingsNote, SettingsRow, SettingsSection } from '../../ui/SettingsRow.js';
+import { SettingsBody, SettingsNote, SettingsSection } from '../../ui/SettingsRow.js';
 import { EndProcess } from '../../kernel/EndProcess.js';
-import { formatBytes, processBytes } from './host-figures.js';
+import { formatBytes, processBytes, usageText } from './host-figures.js';
 import { spanWords } from '../../kernel/maintenance-words.js';
+import { MachineChart } from './MachineChart.js';
+import { remainderOf, remainderSeries, seriesOf, shownRows, stableOrder, viewRows, type SortMetric, type ViewRow } from './machine-view.js';
 import { useMachineStatus } from './use-machine-status.js';
 import '../../kernel/maintenance.css';
 
 type PanelService = Pick<HostPairingService, 'machineStatus' | 'endProcess'>;
 
 /**
- * "Machine now" on a computer's Overview: load, memory with a warning under 10% free, swap, disks, uptime and the Controller, then the Controller and each native process it
- * started with an End process action, and a line for everything else that never names it. A refresh button reads again. An older Controller says to update.
+ * "What uses this machine" on a computer's Overview, live while watched: the machine's CPU and memory as a large number and a curve of the last two minutes, then one list whose rows add up to
+ * both meters: the Controller, each session it runs (with End process), the programs on the machine by name, and a last row for the remainder. Each row has its own CPU curve; the column
+ * headers sort by CPU or memory, and the order holds still between samples unless a row is clearly ahead. Programs outside the Controller have no action, only a hint to handle them on that
+ * computer. An older Controller says to update.
  */
 export function MachineStatusPanel({ host, service, visible }: { host: RemoteHost; service: PanelService; visible: boolean }) {
   const t = useTranslate();
   const reading = useMachineStatus(host, service, visible);
   const [ended, setEnded] = useState<number>();
   if (host.access === 'shared' || !service.machineStatus) return null;
-  const title = t('hosts.maintenance.title');
+  const title = t('hosts.processes');
   if (!host.online) return null;
   if (host.maintenance !== true) return <SettingsSection title={title}><SettingsNote>{t('hosts.maintenance.needsUpdate')}</SettingsNote></SettingsSection>;
   const { status } = reading;
   return <SettingsSection title={title}>
-    <SettingsBody>
-      <div className="lab-maintenance-bar">
-        <Button size="small" disabled={reading.loading} onClick={reading.refresh}>{t(reading.loading ? 'hosts.maintenance.refreshing' : 'hosts.maintenance.refresh')}</Button>
-      </div>
-    </SettingsBody>
     {reading.error ? <SettingsNote><span role="status">{reading.error}</span></SettingsNote> : null}
     {ended !== undefined ? <SettingsNote><span role="status">{t('hosts.maintenance.ended', { pid: ended })}</span></SettingsNote> : null}
-    {status ? <StatusFigures host={host} service={service} status={status} onEnded={pid => { setEnded(pid); reading.reload(); }} /> : null}
+    {status ? <Figures host={host} service={service} status={status} onEnded={pid => { setEnded(pid); reading.reload(); }} /> : null}
   </SettingsSection>;
 }
 
-function StatusFigures({ host, service, status, onEnded }: { host: RemoteHost; service: PanelService; status: MachineStatus; onEnded(pid: number): void }) {
+const percent = (share: number) => share >= 0.095 ? `${Math.round(share * 100)}%` : `${(share * 100).toFixed(1)}%`;
+
+function Figures({ host, service, status, onEnded }: { host: RemoteHost; service: PanelService; status: MachineStatus; onEnded(pid: number): void }) {
   const t = useTranslate();
   const locale = useContext(LocaleContext);
+  const [metric, setMetric] = useState<SortMetric>('cpu');
+  const kept = useRef<{ metric: SortMetric; keys: string[] }>();
+  const rows = useMemo(() => viewRows(status), [status]);
+  const order = useMemo(() => {
+    const keys = stableOrder(kept.current?.metric === metric ? kept.current.keys : undefined, rows, metric);
+    kept.current = { metric, keys };
+    return keys;
+  }, [rows, metric]);
+  const shown = shownRows(order, rows);
+  const remainder = remainderOf(status, shown);
+  const { history } = status;
+  const at = history?.at ?? [], interval = history?.intervalMs ?? 2000;
   const low = lowMemory(status), freePercent = status.memory.total ? Math.round(status.memory.free / status.memory.total * 100) : 0;
   const number = (value: number) => value.toFixed(value >= 10 ? 1 : 2);
-  const disk = (kind: 'home' | 'state') => status.disks.find(item => item.kind === kind);
+  const facts = [status.load ? `${t('hosts.maintenance.load')} ${number(status.load[0])} · ${number(status.load[1])} · ${number(status.load[2])}` : '',
+    status.swap ? `${t('hosts.maintenance.swap')} ${t('hosts.maintenance.swapValue', { used: formatBytes(status.swap.used), total: formatBytes(status.swap.total) })}` : '',
+    `${t('hosts.maintenance.uptime')} ${spanWords(status.uptime * 1000, locale)}`].filter(Boolean).join(' · ');
+  const named = (row: ViewRow) => row.kind === 'controller' ? t('hosts.maintenance.processController')
+    : row.kind === 'session' ? row.title || host.providers?.find(provider => provider.providerId === row.providerId)?.displayName || row.providerId || String(row.pid) : row.name ?? '';
+  const detail = (row: ViewRow) => row.kind === 'session' ? `${row.pid} · ${row.providerId ?? ''}${row.ageMs === undefined ? '' : ` · ${spanWords(row.ageMs, locale)}`}`
+    : row.kind === 'controller' ? String(row.pid) : t(row.kind === 'helper' ? 'hosts.maintenance.helperCount' : 'hosts.maintenance.programCount', { count: row.count ?? 1 });
+  const sorter = (key: SortMetric) => <button type="button" className="lab-machine-sort" aria-pressed={metric === key} onClick={() => setMetric(key)}>{t(`hosts.maintenance.sort.${key}` as MessageKey)}</button>;
   return <>
     {low ? <SettingsNote tone="warning">{t('hosts.maintenance.lowMemory', { percent: freePercent })}</SettingsNote> : null}
-    <div className="lab-maintenance-figures" role="group" aria-label={t('hosts.maintenance.title')}>
-      {status.load ? <SettingsRow label={t('hosts.maintenance.load')}><span className="lab-maintenance-value" translate="no">{t('hosts.maintenance.loadValue', { one: number(status.load[0]), five: number(status.load[1]), fifteen: number(status.load[2]), count: status.cpus })}</span></SettingsRow> : null}
-      <SettingsRow label={t('hosts.maintenance.memory')}><span className="lab-maintenance-value" data-warning={low || undefined}>{t('hosts.maintenance.memoryValue', { used: formatBytes(status.memory.used), free: formatBytes(status.memory.free), percent: freePercent })}</span></SettingsRow>
-      {status.swap ? <SettingsRow label={t('hosts.maintenance.swap')}><span className="lab-maintenance-value">{t('hosts.maintenance.swapValue', { used: formatBytes(status.swap.used), total: formatBytes(status.swap.total) })}</span></SettingsRow> : null}
-      {(['home', 'state'] as const).map(kind => disk(kind) ? <SettingsRow key={kind} label={t(kind === 'home' ? 'hosts.maintenance.diskHome' : 'hosts.maintenance.diskState')}>
-        <span className="lab-maintenance-value">{t('hosts.maintenance.diskValue', { free: formatBytes(disk(kind)!.free), total: formatBytes(disk(kind)!.total) })}</span></SettingsRow> : null)}
-      <SettingsRow label={t('hosts.maintenance.uptime')}><span className="lab-maintenance-value">{spanWords(status.uptime * 1000, locale)}</span></SettingsRow>
-      <SettingsRow label={t('hosts.maintenance.controller')}><span className="lab-maintenance-value" translate="no">{status.controller.version
-        ? t('hosts.maintenance.controllerValue', { version: status.controller.version, memory: processBytes(status.controller.rss) }) : t('hosts.maintenance.controllerUnversioned', { memory: processBytes(status.controller.rss) })}</span></SettingsRow>
+    <SettingsBody>
+      <div className="lab-machine-charts" role="group" aria-label={t('hosts.maintenance.title')}>
+        <figure className="lab-machine-chart">
+          <figcaption><span>{status.cpu.basis === 'average' ? t('hosts.maintenance.cpuAverage') : 'CPU'}</span><strong className="lab-machine-big" data-metric="cpu">{percent(status.cpu.usage)}</strong><small>{t('hosts.cores', { count: status.cpus })}</small></figcaption>
+          <MachineChart at={at} values={history?.cpu ?? []} max={1} intervalMs={interval} label={t('hosts.maintenance.cpuCurve')} />
+        </figure>
+        <figure className="lab-machine-chart">
+          <figcaption><span>{t('hosts.memory')}</span><strong className="lab-machine-big" data-metric="memory" data-warning={low || undefined}>{Math.round(status.memory.used / Math.max(1, status.memory.total) * 100)}%</strong><small>{usageText(status.memory.used, status.memory.total)}</small></figcaption>
+          <MachineChart at={at} values={history?.memory ?? []} max={status.memory.total} intervalMs={interval} label={t('hosts.maintenance.memoryCurve')} />
+        </figure>
+      </div>
+      <p className="lab-maintenance-note lab-machine-facts">{facts}</p>
+    </SettingsBody>
+    <div className="lab-machine-table" role="group" aria-label={t('hosts.processes')}>
+      <div className="lab-machine-head"><span>{t('hosts.maintenance.sort.name')}</span><span aria-hidden="true" />{sorter('cpu')}{sorter('memory')}</div>
+      <ul className="lab-machine-rows">
+        {shown.map(row => <li key={row.key} className="lab-machine-row" data-kind={row.kind} data-key={row.key}>
+          <span className="lab-machine-name"><strong translate="no" title={named(row)}>{named(row)}</strong><small translate="no">{detail(row)}</small></span>
+          <span className="lab-machine-spark"><MachineChart size="small" at={at} values={seriesOf(history, row.key)} max={1} intervalMs={interval} /></span>
+          <span className="lab-machine-figure" data-cell="cpu">{percent(row.cpu)}</span><span className="lab-machine-figure" data-cell="memory">{processBytes(row.rss)}</span>
+          {row.kind === 'session' && row.endable && row.pid !== undefined ? <span className="lab-machine-action"><EndProcess host={host} service={service} target={{ pid: row.pid }} name={named(row)} onEnded={onEnded} /></span> : null}
+        </li>)}
+        <li className="lab-machine-row" data-kind="remainder" data-key="others">
+          <span className="lab-machine-name"><strong>{t(remainder.count > 0 ? 'hosts.maintenance.remainder' : 'hosts.maintenance.remainderSystem', { count: remainder.count })}</strong></span>
+          <span className="lab-machine-spark"><MachineChart size="small" at={at} values={remainderSeries(history, status, shown)} max={1} intervalMs={interval} /></span>
+          <span className="lab-machine-figure" data-cell="cpu">{percent(remainder.cpu)}</span><span className="lab-machine-figure" data-cell="memory">{processBytes(remainder.rss)}</span>
+        </li>
+      </ul>
     </div>
-    <SettingsList label={t('hosts.maintenance.processes')}>
-      {status.processes.map(process => <ProcessItem key={process.pid} host={host} service={service} process={process} now={status.sampledAt} locale={locale} onEnded={onEnded} />)}
-    </SettingsList>
-    <SettingsNote>{t('hosts.maintenance.others', { count: status.others.count, memory: processBytes(status.others.rss) })}</SettingsNote>
+    {status.more > 0 ? <SettingsNote>{t('hosts.maintenance.moreSessions', { count: status.more })}</SettingsNote> : null}
+    <SettingsNote>{t('hosts.maintenance.memoryHint')}</SettingsNote>
+    {status.programs.some(program => program.relation === 'other') ? <SettingsNote>{t(`hosts.maintenance.otherHint.${status.platform}` as MessageKey)}</SettingsNote> : null}
   </>;
-}
-
-function ProcessItem({ host, service, process, locale, onEnded }: { host: RemoteHost; service: PanelService; process: MachineProcess; now: number; locale: string; onEnded(pid: number): void }) {
-  const t = useTranslate();
-  const name = process.kind === 'controller' ? t('hosts.maintenance.processController') : process.title || host.providers?.find(provider => provider.providerId === process.providerId)?.displayName || process.providerId || String(process.pid);
-  const figures = t('hosts.maintenance.processFigures', { memory: processBytes(process.rss), cpu: Math.round(process.cpu * 100), age: process.ageMs === undefined ? '–' : spanWords(process.ageMs, locale) });
-  return <SettingsItem title={<span translate="no">{name}</span>} meta={<><span translate="no">{process.pid}{process.providerId ? ` · ${process.providerId}` : ''}</span> · {figures}</>}
-    actions={process.endable ? <EndProcess host={host} service={service} target={{ pid: process.pid }} name={name} onEnded={onEnded} /> : null} />;
 }

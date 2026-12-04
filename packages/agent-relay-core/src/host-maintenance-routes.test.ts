@@ -34,6 +34,21 @@ describe('the maintenance actions of a Host', () => {
     expect(run.calls).toEqual([{ method: 'GET', path: '/remote/maintenance/status?record=1' }]);
   });
 
+  it('passes on only the two fixed flags of a status read, and no other query', async () => {
+    const run = setup();
+    run.answerWith(() => ({ status: 200, body: JSON.stringify(fixture.status) }));
+    await run.call(run.route, 'GET', `${base}/status?watch=1&record=1&path=/etc/passwd`);
+    await run.call(run.route, 'GET', `${base}/status?watch=1`);
+    expect(run.calls).toEqual([{ method: 'GET', path: '/remote/maintenance/status?record=1&watch=1' }, { method: 'GET', path: '/remote/maintenance/status?watch=1' }]);
+  });
+
+  it('never gives a guest the programs of the machine: the status, with its program names, is the owner\'s alone', async () => {
+    const run = setup();
+    run.answerWith(() => ({ status: 200, body: JSON.stringify(fixture.status) }));
+    await expect(run.call(run.route, 'GET', `${base}/status?watch=1`, undefined, 'guest')).rejects.toMatchObject({ status: 403 });
+    expect(run.calls).toEqual([]);
+  });
+
   it('is the owner\'s: a guest of the Host is refused before the Controller is asked', async () => {
     const run = setup();
     for (const [method, action, body] of routes) await expect(run.call(run.route, method, `${base}/${action}`, body, 'guest')).rejects.toMatchObject({ status: 403, code: 'owner_required' });

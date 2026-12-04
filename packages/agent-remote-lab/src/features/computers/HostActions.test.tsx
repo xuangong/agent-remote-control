@@ -18,34 +18,6 @@ const zh = (node: React.ReactNode) => render(<LocaleContext.Provider value="zh">
 afterEach(() => { vi.useRealTimers(); document.documentElement.lang = 'en'; });
 
 describe('machine now', () => {
-  it('shows load, memory, swap, disks, uptime, the Controller, its processes and a count of everything else without naming it', async () => {
-    const view = await render(<MachineStatusPanel host={host} service={service()} visible />);
-    await act(async () => {});
-    const text = view.textContent ?? '';
-    expect(text).toContain('18.2');
-    expect(text).toContain('Fix the build');
-    expect(text).toContain('412 processes');
-    expect(text).toContain('Swap');
-    expect(view.querySelectorAll('.lab-setting-item')).toHaveLength(2);
-    expect(JSON.stringify(maintenanceFixture.status)).not.toMatch(/command|argv|environment/);
-  });
-  it('warns when free memory is under ten per cent, and not at ten', async () => {
-    const view = await render(<MachineStatusPanel host={host} service={service({ machineStatus: async () => lowMemoryStatus() })} visible />);
-    await act(async () => {});
-    expect(view.textContent).toContain('Only 5% of memory is free');
-    const fine = await render(<MachineStatusPanel host={host} service={service({ machineStatus: async () => ({ ...lowMemoryStatus(), memory: { total: 100, used: 90, free: 10 } }) })} visible />);
-    await act(async () => {});
-    expect(fine.textContent).not.toContain('of memory is free');
-  });
-  it('reads again, as a recorded read, only when the refresh button is pressed', async () => {
-    const machineStatus = vi.fn(async () => maintenanceFixture.status);
-    const view = await render(<MachineStatusPanel host={host} service={service({ machineStatus })} visible />);
-    await act(async () => {});
-    expect(machineStatus).toHaveBeenLastCalledWith('studio', {});
-    await click(button(view, 'Refresh'));
-    expect(machineStatus).toHaveBeenLastCalledWith('studio', { record: true });
-    expect(machineStatus).toHaveBeenCalledTimes(2);
-  });
   it('offers End process only on a process the Controller started, asks first, and reads again after it ended', async () => {
     const endProcess = vi.fn(async () => ({ pid: 5151, address: 'local/claude/x', outcome: 'killed' as const, released: true as const }));
     const machineStatus = vi.fn(async () => maintenanceFixture.status);

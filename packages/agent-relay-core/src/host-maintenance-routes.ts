@@ -50,7 +50,9 @@ export function createHostMaintenanceRoutes(ports: HostMaintenanceRoutesPorts): 
       if (!action.request(input)) throw new BrokerError(400, 'invalid_request', 'A maintenance action takes only its own fixed fields.');
       body = JSON.stringify(input);
     }
-    const record = name === 'status' && url.searchParams.get('record') === '1' ? '?record=1' : '';
+    // Only the two fixed flags of a status read are forwarded, never the query as the caller wrote it.
+    const flags = name === 'status' ? [url.searchParams.get('record') === '1' ? 'record=1' : '', url.searchParams.get('watch') === '1' ? 'watch=1' : ''].filter(Boolean) : [];
+    const record = flags.length ? `?${flags.join('&')}` : '';
     const result = await rpc(target, action.method, `/remote/maintenance/${name}${record}`, undefined, body);
     requireOwner(principal(context)); requireAccess(hostId, principal(context));
     let value: unknown;

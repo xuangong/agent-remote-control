@@ -3,6 +3,8 @@ import { createConnection } from 'node:net';
 import { commandChannel, type CommandChannel, type ManagementAccess } from './command-client.js';
 import { CliError, EXIT_OK, operationId, printError, printResult, usage } from './command-output.js';
 import type { CliCredentials } from './relay-client.js';
+import { hostDirectory, withHost } from './host-label.js';
+import { findSessions, FIND_DEFAULT_LIMIT, FIND_MAX_LIMIT } from './session-find.js';
 import { handoffSession, namedSession, starSession } from './session-relay.js';
 import { resolveLinkTarget, type TargetTerminal } from './session-target.js';
 
@@ -13,6 +15,7 @@ Every command prints JSON. Exit 0 done, 1 failed (see error.code), 2 wrong usage
 may not have happened (inspect before trying again with the same --operation-id).
 
   session list [--host H] [--provider P] [--cwd DIR] [--refresh] [--limit 1..50] [--cursor C]
+  session find <text> [--limit 1..50]
   session read <address> [--limit 0..10] [--cursor C] [--search TEXT] [--turn TURN_ID] [--text-offset N]
   session inspect <address>
   session link (<address> | --here [--provider P] | --pick [--provider P]) [--bot [NAME]] [--qr]
@@ -33,6 +36,9 @@ link without an address means the calling session inside a session's shell; --he
 (Claude Code's shell names its own session; other providers need --provider); --pick lists this directory's recent sessions
 to choose by number. --bot asks the page to make the session a bot, with NAME if given: put the address before --bot, or
 write --bot=NAME. --qr draws the link on stderr; the page asks before it changes anything.
+Reads, lists and inspections say which computer the session is on (host: { id, name }). find looks for the words of a title, directory or
+address on every online Host and names each session's Host; Hosts that cannot be read are in unreachableHosts. It needs agent-remote-controller login
+or a running Controller that is logged in.
 read --limit 0 describes a session without its history. attach opens the session's native CLI in this terminal,
 on the Host that has it. Stars and handoffs are kept by the Relay, so they need agent-remote-controller login.
 `;
@@ -44,6 +50,7 @@ const specs: Record<string, Spec> = {
   list: { host: 'value', provider: 'value', cwd: 'value', refresh: 'flag', limit: 'value', cursor: 'value' },
   read: { limit: 'value', cursor: 'value', search: 'value', turn: 'value', 'text-offset': 'value' },
   inspect: {},
+  find: { limit: 'value' },
   link: { qr: 'flag', here: 'flag', pick: 'flag', provider: 'value', bot: 'optional' },
   attach: { 'take-over': 'flag' },
   handoff: { ...common, to: 'value' },
@@ -105,6 +112,13 @@ export async function sessionRequest(args: readonly string[]): Promise<Record<st
   const extra = (count: number) => { if (positional.length > count) usage(`Unexpected argument: ${positional[count]}.`); };
   switch (command) {
     case 'list': extra(0); return defined({ command, host: one(values, 'host'), providerId: one(values, 'provider'), cwd: one(values, 'cwd'), refresh: values.has('refresh') ? true : undefined, limit: integer(values, 'limit'), cursor: one(values, 'cursor') });
+    case 'find': {
+      const words = positional.join(' ').trim();
+      if (!words) usage('Give the words to look for in a title, directory or address.');
+      const limit = integer(values, 'limit');
+      if (limit !== undefined && (limit < 1 || limit > FIND_MAX_LIMIT)) usage(`--limit is 1 to ${FIND_MAX_LIMIT}.`);
+      return defined({ command, text: words, limit });
+    }
     case 'read': extra(1); return defined({ command, target: address(0), limit: integer(values, 'limit'), cursor: one(values, 'cursor'), search: one(values, 'search'),
       turnId: one(values, 'turn'), textOffset: integer(values, 'text-offset') });
     case 'link': {
@@ -207,6 +221,7 @@ export async function runSessionCommand(args: readonly string[], env: NodeJS.Pro
       if ('error' in answer) throw new CliError(answer.error.code, answer.error.message, answer.error.code === 'outcome_unknown' && typeof value.operationId === 'string' ? { operationId: value.operationId } : undefined);
       return answer.result;
     };
+    if (request.command === 'find') return printResult(write, await findSessions(channel, request.text as string, (request.limit as number | undefined) ?? FIND_DEFAULT_LIMIT));
     if (request.command === 'handoff') {
       return printResult(write, await handoffSession(await namedSession(channel, request.target as string), { operationId: request.operationId as string,
         ...(typeof request.targetProviderId === 'string' ? { targetProviderId: request.targetProviderId } : {}) }, await credentials(), io.fetcher));
@@ -225,7 +240,10 @@ export async function runSessionCommand(args: readonly string[], env: NodeJS.Pro
       if (args.includes('--qr') && typeof result.url === 'string') await io.qr?.(result.url);
       return printResult(write, result);
     }
-    return printResult(write, await call(request));
+    const result = await call(request);
+    if (request.command !== 'read' && request.command !== 'list' && request.command !== 'inspect') return printResult(write, result);
+    const asked = (command: 'list' | 'read') => channel.call('host', { command });
+    return printResult(write, await withHost(request, result, hostDirectory(asked)));
   } catch (error) {
     return printError(write, error);
   }

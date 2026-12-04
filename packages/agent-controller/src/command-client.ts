@@ -46,7 +46,7 @@ export async function relayCall(credentials: CliCredentials, scope: string, requ
   hostId = commandHost(request)): Promise<CommandAnswer> {
   if (scope !== 'session' && scope !== 'host') return { error: { code: 'invalid_request', message: `Unknown command group: ${scope}.` } };
   if (!hostId || hostId === 'local' || hostId === 'self') {
-    if (scope === 'host' && request.command === 'list') return runHostRequest(request, relayHostAccess(credentials, '', fetcher));
+    if (scope === 'host' && (request.command === 'list' || request.command === 'incidents' && request.allHosts === true)) return runHostRequest(request, relayHostAccess(credentials, '', fetcher));
     return { error: { code: 'invalid_request', message: `Without a running Controller here, name the Host: ${scope === 'host' ? 'give --host' : 'give a full session address or --host'}.` } };
   }
   if (scope === 'host') return runHostRequest(request, relayHostAccess(credentials, hostId, fetcher));

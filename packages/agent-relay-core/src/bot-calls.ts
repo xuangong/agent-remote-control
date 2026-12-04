@@ -642,7 +642,7 @@ export class BotCalls {
   list(hostId: string, call: Call<'list_bots'>) {
     const self = this.caller(hostId, call.owner);
     const standing = accountDirectory(this.ports.groups()).filter(item => item.key.startsWith('b_') && item.key !== self.key && !item.hidden)
-      .map((item): BotListing => ({ id: item.key, name: item.name, ...(item.label ? { label: item.label } : {}), ...(item.mission ? { mission: item.mission } : {}), ...(item.primary ? { primary: true as const } : {}), ...this.peer(item), ...(item.hostId ? { host: { id: item.hostId, name: this.places?.name(item.hostId) ?? item.hostId } } : {}),
+      .map((item): BotListing => ({ id: item.key, name: item.name, ...(item.label ? { label: item.label } : {}), ...(item.mission ? { mission: item.mission } : {}), ...(item.primary ? { primary: true as const } : {}), ...this.peer(item), ...(item.hostId && this.places ? { host: { id: item.hostId, name: this.places.name(item.hostId) } } : {}),
         ...(item.hostId === hostId && item.nativeSessionId ? { session: { providerId: item.providerId, nativeSessionId: item.nativeSessionId } } : {}) }));
     // A standing bot also reads where its open board items stand here.
     const open = (self.standing && this.board.read(self.standing)?.items.filter(entry => boardItemOpen(entry.status)).map(summary)) || [];

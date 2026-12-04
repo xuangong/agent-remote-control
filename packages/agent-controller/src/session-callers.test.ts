@@ -345,7 +345,7 @@ describe('session commands', () => {
     expect(JSON.parse(output).error.code).toBe('session_not_found');
     output = '';
     expect(await runSessionCommand(['read', 'host-1/codex/thread', '--limit', '0'], env, text => { output += text; })).toBe(0);
-    expect(JSON.parse(output)).toEqual({ session: expect.objectContaining({ address: 'host-1/codex/thread', title: 'thread title' }), entries: [] });
+    expect(JSON.parse(output)).toEqual({ session: expect.objectContaining({ address: 'host-1/codex/thread', title: 'thread title' }), entries: [], host: { id: 'host-1' } });
     expect(claude.histories).toHaveLength(0);
   });
 

@@ -88,7 +88,7 @@ export interface AgentHostOptions extends AgentHostRuntimeOptions {
   /** Sends a command naming another Host there, through the Relay as the signed-in command line. */
   forwardCommand?(scope: string, hostId: string, request: Record<string, unknown>): Promise<SessionCallResult>;
   /** A request to the Relay as the signed-in command line, for what only the Relay keeps. */
-  relayRequest?(method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; data: any }>;
+  relayRequest?(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<{ status: number; data: any }>;
 }
 export interface AgentHostUplinkDiagnostic extends RemoteHostUplinkDiagnostic { uplinkGeneration: number }
 export interface AgentHost {

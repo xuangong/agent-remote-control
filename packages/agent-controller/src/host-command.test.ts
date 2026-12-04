@@ -87,10 +87,10 @@ it('reaches another Host through the Relay with the signed-in owner', async () =
 const incidentRecord = { version: 1, id: 'inc-m1abc2de-7f3a', requestId: 'req-1', code: 'native_unresponsive', trigger: 'hang' };
 
 it('parses the incident commands: list by default, read with an incident id, stats, and nothing else', () => {
-  expect(hostRequest(['incidents'])).toEqual({ command: 'incidents', action: 'list' });
+  expect(hostRequest(['incidents'])).toEqual({ command: 'incidents', action: 'list', allHosts: true });
   expect(hostRequest(['incidents', 'list', '--host', 'h'])).toEqual({ command: 'incidents', action: 'list', host: 'h' });
   expect(hostRequest(['incidents', 'stats'])).toEqual({ command: 'incidents', action: 'stats' });
-  expect(hostRequest(['incidents', 'read', 'inc-m1abc2de-7f3a'])).toEqual({ command: 'incidents', action: 'read', incidentId: 'inc-m1abc2de-7f3a' });
+  expect(hostRequest(['incidents', 'read', 'inc-m1abc2de-7f3a'])).toEqual({ command: 'incidents', action: 'read', incidentId: 'inc-m1abc2de-7f3a', allHosts: true });
   for (const bad of [['incidents', 'read'], ['incidents', 'read', '../x'], ['incidents', 'delete'], ['incidents', 'stats', 'x'], ['incidents', '--enabled', 'true']]) {
     expect(() => hostRequest(bad)).toThrow();
   }
@@ -130,4 +130,64 @@ it('reaches the incidents of another Host through the Relay routes', async () =>
   const remote = relayHostAccess({ serverUrl: 'https://relay.example', basePath: '/u/alice/', cookieName: 'arc_session', token: 't'.repeat(43), expiresAt: 0 }, 'host-9', fetcher);
   await runHostRequest({ command: 'incidents', action: 'list' }, remote);
   expect(seen[0]).toContain('/v1/remote/hosts/host-9/incidents');
+});
+
+const listed = (hosts: Array<Record<string, unknown>>) => ({ status: 200, data: { hosts } });
+const known = [
+  { id: 'host-1', name: 'Mac mini', online: true, incidents: true },
+  { id: 'host-2', name: 'Office PC', online: true, incidents: true },
+  { id: 'host-3', name: 'Laptop', online: false, incidents: true },
+  { id: 'host-4', name: 'Broken', online: true, incidents: true },
+  { id: 'host-5', name: 'Old Controller', online: true },
+];
+const row = (id: string, capturedAt: number) => ({ id, trigger: 'error', capturedAt, code: 'stalled', repeats: 1 });
+
+it('parses host rename: a name, or --clear, for this Host or a named one', () => {
+  expect(hostRequest(['rename', 'Main Mac'])).toEqual({ command: 'rename', name: 'Main Mac' });
+  expect(hostRequest(['rename', 'Main Mac', '--host', 'h'])).toEqual({ command: 'rename', name: 'Main Mac', host: 'h' });
+  expect(hostRequest(['rename', '--clear'])).toEqual({ command: 'rename', name: null });
+  for (const args of [['rename'], ['rename', 'A', '--clear'], ['rename', 'A', 'B'], ['rename', 'x'.repeat(65)], ['rename', '  ']]) expect(() => hostRequest(args)).toThrow(CliError);
+});
+
+it('renames a Host through the Relay and prints its names', async () => {
+  const { value, calls } = access({ 'relay PUT /v1/remote/hosts/host-1/name': body => ({ status: 200, data: { id: 'host-1', name: (body as { name: string }).name, machineName: 'Mac mini', nameSet: true } }) });
+  expect(await runHostRequest({ command: 'rename', name: 'Main Mac' }, value)).toEqual({ result: { host: { id: 'host-1', name: 'Main Mac', machineName: 'Mac mini', nameSet: true } } });
+  expect(calls).toEqual(['relay PUT /v1/remote/hosts/host-1/name {"name":"Main Mac"}']);
+  const refused = access({ 'relay PUT /v1/remote/hosts/host-1/name': () => ({ status: 403, data: { code: 'owner_required', error: 'Only the owner.' } }) });
+  expect(await runHostRequest({ command: 'rename', name: 'X' }, refused.value)).toEqual({ error: { code: 'owner_required', message: 'Only the owner.' } });
+});
+
+it('lists the incidents of every Host with its name, newest first, and names the Hosts it could not read', async () => {
+  const { value } = access({
+    'relay GET /v1/remote/hosts': () => listed(known),
+    'host GET incidents': () => ({ status: 200, data: { incidents: [row('inc-aaaaaaaa-0001', 100)] } }),
+    'relay GET /v1/remote/hosts/host-2/incidents': () => ({ status: 200, data: { incidents: [row('inc-bbbbbbbb-0002', 300)] } }),
+    'relay GET /v1/remote/hosts/host-4/incidents': () => ({ status: 504, data: { code: 'host_timeout', error: 'The Host did not answer.' } }),
+  });
+  expect(await runHostRequest({ command: 'incidents', action: 'list', allHosts: true }, value)).toEqual({ result: {
+    incidents: [{ ...row('inc-bbbbbbbb-0002', 300), host: { id: 'host-2', name: 'Office PC' } }, { ...row('inc-aaaaaaaa-0001', 100), host: { id: 'host-1', name: 'Mac mini' } }],
+    unreachableHosts: [{ id: 'host-3', name: 'Laptop', reason: 'offline' }, { id: 'host-4', name: 'Broken', reason: 'host_timeout' }, { id: 'host-5', name: 'Old Controller', reason: 'unsupported' }],
+  } });
+});
+
+it('reads one incident from whichever Host has it, trying its own Host first, and says which Hosts it tried when none has it', async () => {
+  const record = { id: 'inc-m1abc2de-7f3a', code: 'stalled' };
+  const missing = { status: 404, data: { code: 'incident_unknown', error: 'No such incident on this Host.' } };
+  const { value, calls } = access({
+    'relay GET /v1/remote/hosts': () => listed(known),
+    'host GET incidents/inc-m1abc2de-7f3a': () => missing,
+    'relay GET /v1/remote/hosts/host-2/incidents/inc-m1abc2de-7f3a': () => ({ status: 200, data: record }),
+  });
+  expect(await runHostRequest({ command: 'incidents', action: 'read', incidentId: 'inc-m1abc2de-7f3a', allHosts: true }, value))
+    .toEqual({ result: { controller: record, relay: null, host: { id: 'host-2', name: 'Office PC' } } });
+  expect(calls.slice(0, 3)).toEqual(['relay GET /v1/remote/hosts', 'host GET incidents/inc-m1abc2de-7f3a', 'relay GET /v1/remote/hosts/host-2/incidents/inc-m1abc2de-7f3a']);
+  const none = access({ 'relay GET /v1/remote/hosts': () => listed(known), 'host GET incidents/inc-m1abc2de-7f3a': () => missing });
+  expect(await runHostRequest({ command: 'incidents', action: 'read', incidentId: 'inc-m1abc2de-7f3a', allHosts: true }, none.value)).toEqual({ error: {
+    code: 'incident_unknown', message: 'No Host has this incident. Tried: Mac mini (host-1), Office PC (host-2), Broken (host-4). Pass --host to ask one Host.' } });
+});
+
+it('reads only its own Host when the Relay cannot be asked', async () => {
+  const { value } = access({ 'host GET incidents': () => ({ status: 200, data: { incidents: [] } }) });
+  value.relay = async () => { throw new CliError('signed_out', 'Sign in.'); };
+  expect(await runHostRequest({ command: 'incidents', action: 'list', allHosts: true }, value)).toEqual({ result: { incidents: [] } });
 });

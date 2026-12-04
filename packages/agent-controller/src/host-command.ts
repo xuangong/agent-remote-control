@@ -1,4 +1,5 @@
 import { createConnection } from 'node:net';
+import { HOST_NAME_LIMIT, normalizeHostName } from '@orchardworks/agent-remote-protocol';
 import { commandChannel, type CommandAnswer, type ManagementAccess } from './command-client.js';
 import { CliError, EXIT_OK, operationId, operationUuid, parseOptions, printError, printResult, usage } from './command-output.js';
 import { relayError, relayRequest, type CliCredentials } from './relay-client.js';
@@ -20,11 +21,15 @@ Output, exit codes and --operation-id work as for session commands (session --he
   host previews renew|remove <preview-id> [--host H]
   host update [--host H] [--version X.Y.Z]
   host stop-sessions [--host H]
+  host rename <name> [--host H]
+  host rename --clear [--host H]
   host incidents [list] [--host H]
   host incidents read <incident-id> [--host H]
   host incidents stats [--host H]
 
-host list, previews and update ask the Relay, so they need agent-remote-controller login. host incidents are read-only; "read" adds the Relay's leg of the
+host list, rename, previews and update ask the Relay, so they need agent-remote-controller login. rename sets the name the owner gives a computer (shown on every
+page and in every command; the Controller never overwrites it; --clear goes back to the name the machine reports). Without --host, host incidents list covers every Host
+(each row carries host { id, name }; Hosts that are offline or fail are in unreachableHosts) and host incidents read finds the incident on any Host. host incidents are read-only; "read" adds the Relay's leg of the
 request when you are signed in.
 `;
 
@@ -37,13 +42,13 @@ export interface HostAccess {
   host(method: 'GET' | 'POST', path: string, body?: unknown): Promise<HostResponse>;
   describe(): Promise<Record<string, unknown>>;
   /** A request to the Relay as the signed-in owner. */
-  relay(method: 'GET' | 'POST', path: string, body?: unknown): Promise<HostResponse>;
+  relay(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<HostResponse>;
 }
 
 /** Builds the request a host command sends; the Controller or the Relay checks it again. */
 export function hostRequest(args: readonly string[]): Record<string, unknown> {
   const [command, ...rest] = args;
-  const { positional, options } = parseOptions(rest, { host: 'value', enabled: 'value', provider: 'value', path: 'value', 'accept-license': 'flag', version: 'value', 'operation-id': 'value' });
+  const { positional, options } = parseOptions(rest, { host: 'value', enabled: 'value', provider: 'value', path: 'value', 'accept-license': 'flag', version: 'value', 'operation-id': 'value', clear: 'flag' });
   const host = options.get('host');
   const allow = (...names: string[]) => { for (const name of options.keys()) if (name !== 'host' && !names.includes(name)) usage(`--${name} does not apply to host ${command}.`); };
   const extra = (count: number) => { if (positional.length > count) usage(`Unexpected argument: ${positional[count]}.`); };
@@ -86,9 +91,15 @@ export function hostRequest(args: readonly string[]): Record<string, unknown> {
     }
     case 'incidents': {
       allow(); const action = positional[0] ?? 'list';
-      if (action === 'read') { extra(2); return defined({ command, action, incidentId: incidentId(positional[1] ?? usage('Name the incident (host incidents list).')) }); }
+      if (action === 'read') { extra(2); return defined({ command, action, incidentId: incidentId(positional[1] ?? usage('Name the incident (host incidents list).')), ...(host === undefined ? { allHosts: true } : {}) }); }
       if (action !== 'list' && action !== 'stats') usage('Use host incidents [list], host incidents read <incident-id> or host incidents stats.');
-      extra(1); return defined({ command, action });
+      extra(1); return defined({ command, action, ...(host === undefined && action !== 'stats' ? { allHosts: true } : {}) });
+    }
+    case 'rename': {
+      allow('clear'); extra(1);
+      if (options.has('clear')) { if (positional.length) usage('Give a name, or --clear, not both.'); return defined({ command, name: null }); }
+      const given = positional[0] ?? usage('Give the name, or --clear to use the name the computer reports.');
+      return defined({ command, name: normalizeHostName(given) ?? usage(`A name is 1 to ${HOST_NAME_LIMIT} characters.`) });
     }
     case 'update': allow('version', 'operation-id'); extra(0);
       return defined({ command, version: options.get('version'), ...(options.has('version') ? { operationId: operationUuid(operationId(options.get('operation-id'))) } : {}) });
@@ -145,16 +156,20 @@ export async function runHostRequest(request: Record<string, unknown>, access: H
         if (status.status !== 200) return answered(status);
         return release.status === 200 ? { result: { status: status.data, release: release.data.release ?? null } } : answered(release);
       }
+      case 'rename': {
+        const { status, data } = await access.relay('PUT', `${await hostPath()}/name`, { name: request.name });
+        return status >= 200 && status < 300 ? { result: { host: { id: data.id, name: data.name, ...(data.machineName === undefined ? {} : { machineName: data.machineName }), nameSet: data.nameSet === true } } } : answered({ status, data });
+      }
       case 'incidents': {
+        if (request.allHosts === true && request.action !== 'stats') {
+          const everywhere = await acrossHosts(request, access);
+          if (everywhere) return everywhere;
+        }
         if (request.action === 'stats') return answered(await access.host('GET', 'incidents/stats'));
         if (request.action !== 'read') return answered(await access.host('GET', 'incidents'));
         const record = await access.host('GET', `incidents/${incidentId(String(request.incidentId))}`);
         if (record.status !== 200) return answered(record);
-        // The Relay's leg of the same request, when the Relay can be asked and knows it.
-        const requestId = typeof record.data.requestId === 'string' ? record.data.requestId : undefined;
-        const leg = requestId ? await access.relay('GET', `${await hostPath()}/request-legs/${encodeURIComponent(requestId)}`).catch(() => undefined) : undefined;
-        return { result: { controller: record.data, relay: leg?.status === 200 ? leg.data : null,
-          ...(requestId && leg?.status !== 200 ? { relayNote: 'The Relay has no leg for this request, or you are not signed in to it.' } : {}) } };
+        return { result: await withRelayLeg(record.data, `${await hostPath()}/request-legs/`, access) };
       }
       case 'stop-sessions': return answered(await access.host('POST', 'stop', { operationId: request.operationId }));
     }
@@ -166,9 +181,75 @@ export async function runHostRequest(request: Record<string, unknown>, access: H
 }
 function fail(code: string, message: string): never { throw new CliError(code, message); }
 
+/** The Relay's leg of the same request, when the Relay can be asked and knows it. */
+async function withRelayLeg(record: Record<string, any>, legPath: string, access: HostAccess): Promise<Record<string, unknown>> {
+  const requestId = typeof record.requestId === 'string' ? record.requestId : undefined;
+  const leg = requestId ? await access.relay('GET', `${legPath}${encodeURIComponent(requestId)}`).catch(() => undefined) : undefined;
+  return { controller: record, relay: leg?.status === 200 ? leg.data : null,
+    ...(requestId && leg?.status !== 200 ? { relayNote: 'The Relay has no leg for this request, or you are not signed in to it.' } : {}) };
+}
+
+interface ListedHost { id: string; name: string; online: boolean; incidents: boolean; uninstalled: boolean }
+/** The account's Hosts as the Relay lists them, or undefined when the Relay cannot be asked (not signed in, unreachable). */
+async function accountHosts(access: HostAccess): Promise<ListedHost[] | undefined> {
+  try {
+    const listed = await access.relay('GET', '/v1/remote/hosts');
+    if (listed.status !== 200 || !Array.isArray(listed.data?.hosts)) return undefined;
+    return (listed.data.hosts as Array<Record<string, unknown>>).filter(host => typeof host.id === 'string').map(host => ({ id: String(host.id), name: typeof host.name === 'string' ? host.name : String(host.id),
+      online: host.online === true, incidents: host.incidents === true, uninstalled: host.uninstalled === true }));
+  } catch { return undefined; }
+}
+const FAN_OUT = 4;
+async function inBatches<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  for (let at = 0; at < items.length; at += FAN_OUT) results.push(...await Promise.all(items.slice(at, at + FAN_OUT).map(work)));
+  return results;
+}
+
+/**
+ * Incidents on every Host: this Host's own through its route, the others through the Relay, at most FAN_OUT at once. A Host that is
+ * offline, uninstalled, too old or failing is named in `unreachableHosts` with a reason. Undefined when the Relay cannot be asked, so the
+ * caller answers for this Host alone.
+ */
+async function acrossHosts(request: Record<string, unknown>, access: HostAccess): Promise<CommandAnswer | undefined> {
+  const hosts = await accountHosts(access);
+  if (!hosts) return undefined;
+  const own = await access.id();
+  const unreachableHosts: Array<{ id: string; name: string; reason: string }> = [];
+  const readable = hosts.filter(host => {
+    const reason = host.uninstalled ? 'uninstalled' : !host.online ? 'offline' : !host.incidents ? 'unsupported' : undefined;
+    if (reason) unreachableHosts.push({ id: host.id, name: host.name, reason });
+    return !reason;
+  });
+  const ask = (host: ListedHost, path: string) => host.id === own ? access.host('GET', path) : access.relay('GET', `/v1/remote/hosts/${encodeURIComponent(host.id)}/${path}`);
+  const failed = (host: ListedHost, reason: string) => { unreachableHosts.push({ id: host.id, name: host.name, reason }); };
+  const reasonOf = (error: unknown) => { const code = (error as { code?: unknown } | null)?.code; return typeof code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : 'unreachable'; };
+  if (request.action === 'read') {
+    const id = incidentId(String(request.incidentId));
+    const ordered = [...readable.filter(host => host.id === own), ...readable.filter(host => host.id !== own)];
+    for (const host of ordered) {
+      let answer: HostResponse;
+      try { answer = await ask(host, `incidents/${id}`); } catch (error) { failed(host, reasonOf(error)); continue; }
+      if (answer.status === 200) return { result: { ...await withRelayLeg(answer.data, `/v1/remote/hosts/${encodeURIComponent(host.id)}/request-legs/`, access), host: { id: host.id, name: host.name } } };
+      if (answer.status !== 404) failed(host, relayError(answer.status, answer.data).code);
+    }
+    return { error: { code: 'incident_unknown', message: `No Host has this incident. Tried: ${ordered.map(host => `${host.name} (${host.id})`).join(', ') || 'none'}. Pass --host to ask one Host.` } };
+  }
+  const rows = (await inBatches(readable, async (host): Promise<Array<Record<string, unknown>>> => {
+    try {
+      const answer = await ask(host, 'incidents');
+      if (answer.status !== 200 || !Array.isArray(answer.data?.incidents)) { failed(host, answer.status === 200 ? 'invalid_answer' : relayError(answer.status, answer.data).code); return []; }
+      return (answer.data.incidents as Array<Record<string, unknown>>).map(row => ({ ...row, host: { id: host.id, name: host.name } }));
+    } catch (error) { failed(host, reasonOf(error)); return []; }
+  })).flat().sort((left, right) => Number(right.capturedAt ?? 0) - Number(left.capturedAt ?? 0));
+  const order = new Map(hosts.map((host, index) => [host.id, index]));
+  unreachableHosts.sort((left, right) => order.get(left.id)! - order.get(right.id)!);
+  return { result: { incidents: rows, unreachableHosts } };
+}
+
 /** A Host reached through the Relay, by a command line without a Controller or a Controller naming another Host. */
 export function relayHostAccess(credentials: CliCredentials, hostId: string, fetcher: typeof fetch = fetch): HostAccess {
-  const relay = (method: 'GET' | 'POST', path: string, body?: unknown) => relayRequest(credentials, method, path, body, fetcher);
+  const relay = (method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown) => relayRequest(credentials, method, path, body, fetcher);
   return {
     id: async () => hostId,
     host: (method, path, body) => relay(method, `/v1/remote/hosts/${encodeURIComponent(hostId)}/${path}`, body),

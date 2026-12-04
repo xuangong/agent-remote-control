@@ -145,3 +145,18 @@ it('closes, inspects, exports, applies and repopulates an empty Window over HTTP
     expect(created.output.window.views).toEqual([createWindowView('first-dock')]);
   } finally { await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });
+
+it('says which computer each bound view of an inspected Window runs on, and leaves unbound views out', async () => {
+  const f = await fixture();
+  const session = JSON.stringify({ hostId: 'mac', providerId: 'codex', nativeSessionId: 's1', title: 'Demo' });
+  await f.run(['view', 'create', 'w1', '--view-id', 'dock', '--session', session, '--base-revision', '0']);
+  const asked: string[] = [];
+  const fetcher = (async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith('/v1/remote/hosts')) { asked.push(String(url)); return new Response(JSON.stringify({ hosts: [{ id: 'mac', name: 'Main Mac' }] }), { status: 200 }); }
+    return fetch(url, init);
+  }) as typeof fetch;
+  let output = '';
+  expect(await runWindowCommand(['inspect', 'w1'], f.env, text => { output += text; }, fetcher)).toBe(0);
+  expect(JSON.parse(output).viewHosts).toEqual({ dock: { id: 'mac', name: 'Main Mac' } });
+  expect(asked).toHaveLength(1);
+});

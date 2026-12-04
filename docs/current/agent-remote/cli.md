@@ -47,6 +47,7 @@ The command line sends its session as a cookie with the Relay's own `origin`, as
 
 ```sh
 session list [--host H] [--provider P] [--cwd DIR] [--refresh] [--limit 1..50] [--cursor C]
+session find <text> [--limit 1..50]
 session read <address> [--limit 0..10] [--cursor C] [--search TEXT] [--turn TURN_ID] [--text-offset N]
 session inspect <address>
 session link (<address> | --here [--provider P] | --pick [--provider P]) [--bot [NAME]] [--qr]
@@ -70,6 +71,7 @@ All of them except `attach`, `handoff` and `--star` run on the Host in one handl
 - `create` uses the Host's own creation path (operation cache, workspace policy). `--from` makes the source a reference the agent hears about with its first input; `--context` quotes the source's recent conversation into the first message.
 - `send`, `steer`, `cancel`, `answer`, `set` take a lease on the session and run as operations of scope `host:cli`, with the same receipts as the website's.
 - `release` lets the Controller close an idle session's native process when nothing else needs it.
+- `list`, `read` and `inspect` add `host: { id, name }` to their answer, after the Controller answered: the command line asks the Relay's Host list once (the owner's name for the Host if set, else the machine's) and gives `{ id }` alone when it cannot be had (`host-label.ts`). `session find <text>` reads the Relay's Host list, then each online Host's `session list` (at most 4 pages of 50 per Host, 4 Hosts at once) and keeps sessions whose title, directory or address holds every word, newest first; it prints `host` on each and `unreachableHosts` with a reason for the Hosts it could not read (`session-find.ts`).
 - `list --cwd DIR` keeps the sessions whose recorded working directory is DIR (a trailing separator is ignored); `--refresh` first asks a provider that lists only on request (Codex) to list again, and waits until that listing ends.
 - `link` prints the website link that opens the session; `--qr` also draws it on stderr. See [Handing a native session to the page](#handing-a-native-session-to-the-page).
 
@@ -130,7 +132,12 @@ host previews [--host H]
 host previews renew|remove <preview-id> [--host H]
 host update [--host H] [--version X.Y.Z]
 host stop-sessions [--host H]
+host rename <name> [--host H]
+host rename --clear [--host H]
+host incidents [list] | read <incident-id> | stats [--host H]
 ```
+
+`host rename` sets the name the owner gives a computer, through `PUT /v1/remote/hosts/<id>/name` at the Relay (owner only, 1 to 64 characters; `--clear` sends `null`). The Relay keeps it beside the name the machine reports, a Controller that registers again never overwrites it, and `host list` shows it as `name` with `machineName` and `nameSet: true`. Output `{ host: { id, name, machineName, nameSet } }`. Without `--host`, `host incidents list` covers every Host the Relay lists: this Host's own through its route and the others through the Relay, 4 at once; each row carries `host: { id, name }`, rows are newest first, and a Host that is offline, uninstalled, too old to keep incidents or failing is in `unreachableHosts` with a reason (`offline`, `uninstalled`, `unsupported` or the failure's code). With no sign-in only this Host's incidents are listed. `host incidents read` without `--host` tries this Host first and then the other online Hosts, answers the first record found with its `host`, and when none has it the error names the Hosts it tried. `incidents stats` stays about one Host.
 
 One implementation, `runHostRequest` (`host-command.ts`), runs over either the Controller's own routes (`/remote/<path>`) or the Relay's (`/v1/remote/hosts/<id>/<path>`), which apply the website's checks. `host read` describes this Host from the Controller (identity, providers, environment, Controller version and update state) and another from the Relay's Host list. `providers set` and `providers path` write at the revision they just read. `host providers` lists each coding agent with its state, the reason code and data when it cannot run, and the executable in use (its source, resolved path and native version). `providers path` chooses the program a coding agent runs on that computer, or `auto` to find it again; the Controller checks that the path is absolute, a file, resolves a Windows `.cmd` shim to its npm entry and meets the minimum version before it saves, and a refusal leaves the saved choice unchanged. Only the owner can make the choice: a session's shell is refused, here and on another Host, and over the Relay the website's recent sign-in check applies. `list`, `previews` and `update` go to the Relay: it keeps the Host list, preview registrations and the Controller release.
 
@@ -165,7 +172,7 @@ Sessions the Controller did not start or resume, such as a native terminal sessi
 
 The variables reach Codex commands through `shell_environment_policy.set`, which Codex applies after its default exclusions.
 
-`AGENT_HOST_SESSION_BIN`, an absolute directory, adds a third variable: `PATH`, with that directory before the Controller's own `PATH`, so the sessions' commands run the commands it holds. A [local development instance](../../local-development.md#the-test-directory-and-its-command-mapping) uses it to make `agent-remote-controller` in its sessions the development build. Claude Code sessions with a credential run these without asking: `session read`, `session list`, `session ref list`, `session inspect`, `host read`, `host list`, and `role` commands, which are the tools they run without asking too.
+`AGENT_HOST_SESSION_BIN`, an absolute directory, adds a third variable: `PATH`, with that directory before the Controller's own `PATH`, so the sessions' commands run the commands it holds. A [local development instance](../../local-development.md#the-test-directory-and-its-command-mapping) uses it to make `agent-remote-controller` in its sessions the development build. Claude Code sessions with a credential run these without asking: `session read`, `session list`, `session ref list`, `session find`, `session inspect`, `host read`, `host list`, and `role` commands, which are the tools they run without asking too.
 
 ### Share recipients
 

@@ -29,6 +29,7 @@ Agent Remote Control's Controller runs agent sessions on the user's computers (H
 
 ```sh
 agent-remote-controller session list [--host H] [--provider P] [--limit 1..50] [--cursor C]
+agent-remote-controller session find TEXT [--limit 1..50]
 agent-remote-controller session read ADDRESS [--limit 0..10] [--cursor C] [--search TEXT] [--turn TURN_ID] [--text-offset N]
 agent-remote-controller session inspect ADDRESS
 agent-remote-controller session link (ADDRESS | --here [--provider P] | --pick [--provider P]) [--bot [NAME]] [--qr]
@@ -44,6 +45,8 @@ agent-remote-controller session ref list [--session ADDRESS]
 agent-remote-controller session ref add|remove ADDRESS [--session ADDRESS]
 ```
 
+- Every `list`, `read` and `inspect` answer says which computer the session is on: `host: { id, name }`. Name that computer when you tell the user where a session is; the id is a bare UUID and means nothing to them.
+- `find TEXT` looks for the words in the title, directory or address of sessions on every online Host and prints each match's `address` and `host`; use it when the user names a conversation or topic and you do not know its Host. Hosts it could not read are in `unreachableHosts` (offline, uninstalled, failing). It does not read conversations: follow it with `read ADDRESS --search TEXT`.
 - `list` shows sessions newest first with `address`, `title`, `cwd`, `state` (`running`, `waiting`, `idle`, `failed`, `unknown`), `refs`, `referencedBy` and `self: true` on yours. Pass `nextCursor` back with `--cursor`, keeping the same other options.
 - `read` returns the newest entries first, up to 10 per page; `--limit 0` describes the session without its history. `--search TEXT` finds user and final assistant messages; `--turn TURN_ID` reads one whole turn with tool results (use only a `turnId` you read); an entry with `textOffset` and `totalChars` continues with `--turn TURN_ID --text-offset N`. Read only what the task needs.
 - `inspect` shows a session's status, settings with their options, planning, and `pendingInteractions`: requests waiting for an answer, such as tool approvals and questions.
@@ -85,12 +88,14 @@ agent-remote-controller window view create|bind|close|select|move|resize|place|c
 agent-remote-controller window operation ID OPERATION_ID
 ```
 
-`--session` is `{"hostId","providerId","nativeSessionId","title"}`. Changes check the Window's revision; on `revision_conflict`, inspect and retry. Run `window --help` for every option.
+`window inspect` adds `viewHosts`: the computer `{ id, name }` of each view that holds a session. `--session` is `{"hostId","providerId","nativeSessionId","title"}`. Changes check the Window's revision; on `revision_conflict`, inspect and retry. Run `window --help` for every option.
 
 ## Hosts
 
 ```sh
 agent-remote-controller host list
+agent-remote-controller host rename NAME [--host H] | host rename --clear [--host H]
+agent-remote-controller host incidents [list | read INCIDENT_ID | stats] [--host H]
 agent-remote-controller host read [--host H]
 agent-remote-controller host providers [--host H] | host providers set P --enabled true|false [--host H]
 agent-remote-controller host workspaces [--host H] [--provider P] [--path DIR] | host workspaces create PARENT NAME [--host H]
@@ -100,7 +105,9 @@ agent-remote-controller host update [--host H] [--version X.Y.Z]
 agent-remote-controller host stop-sessions [--host H]
 ```
 
-Without `--host` they are about this computer's Host. Updating a Controller or stopping its sessions interrupts running work: do it only when the user asks.
+`host list` gives each Host's `name`: the name its owner gave it if any, else the one the machine reports (`machineName` and `nameSet: true` show when the owner named it). `host rename` sets that name for the user, and only when the user asks; `--clear` goes back to the machine's name. `host incidents` without `--host` covers every Host: each row has `host: { id, name }` and Hosts that could not be read are in `unreachableHosts`; `host incidents read ID` finds the incident on whichever Host has it. When a session has a problem, start there to learn which computer it is on.
+
+Without `--host` the other Host commands are about this computer's Host. Updating a Controller or stopping its sessions interrupts running work: do it only when the user asks.
 
 ## Anything else
 

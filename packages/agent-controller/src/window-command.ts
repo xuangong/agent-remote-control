@@ -4,6 +4,7 @@ import { createWindowView, decodeWorkspaceWindow, isWindowOperation, isWindowOpe
   type WindowOperation, type WindowSessionBinding, type WorkspaceWindow } from '@orchardworks/agent-remote-protocol';
 
 import { CliError, printError } from './command-output.js';
+import { hostDirectory } from './host-label.js';
 import { relayRequest, type CliCredentials } from './relay-client.js';
 
 class CommandError extends Error {
@@ -123,7 +124,12 @@ export async function runWindowCommand(args: string[], credentials: () => Promis
     };
     if (command === 'inspect' || command === 'export') {
       const window = await snapshot();
-      if (command === 'inspect') output({ window });
+      if (command === 'inspect') {
+        // Each bound view says which computer it runs on; a Relay that cannot be asked leaves the id alone.
+        const hosts = hostDirectory(async which => which === 'list' ? { result: await relayRequest(signedIn!, 'GET', '/v1/remote/hosts', undefined, fetcher, timeout).then(answer => answer.status === 200 ? answer.data : {}) } : { error: { code: 'unsupported', message: 'No own Host.' } });
+        const viewHosts = await hosts.viewHosts(window);
+        output({ window, ...(Object.keys(viewHosts).length ? { viewHosts } : {}) });
+      }
       else { const { schemaVersion: _, id: __, revision: ___, ...layout } = window; output(layout); }
       return 0;
     }

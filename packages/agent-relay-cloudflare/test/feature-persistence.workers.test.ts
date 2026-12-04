@@ -108,6 +108,15 @@ const features: Feature[] = [
       expect(view.library).toMatchObject({ about: [{ text: 'Prefers short answers.' }], skills: [{ name: 'release-notes', version: 1, body: 'Steps.' }] });
     };
   } },
+  { name: 'the name an owner gave a Host', async keep(f, alice) {
+    const host = await pairedHost(f, alice);
+    const named = await f.json(alice.basePath + `v1/remote/hosts/${host.hostId}/name`, alice.cookie, { name: 'Main Mac' }, 'PUT');
+    expect(named.status).toBe(200);
+    return async (f, again) => {
+      const listed = await (await f.json(again.basePath + 'v1/remote/hosts', again.cookie)).json() as { hosts: Array<{ id: string; name: string; machineName?: string; nameSet?: true }> };
+      expect(listed.hosts.find(item => item.id === host.hostId)).toMatchObject({ name: 'Main Mac', machineName: 'Workers Host', nameSet: true });
+    };
+  } },
   { name: 'a device\'s push subscription', async keep(f, alice) {
     // The Relay answers with its key only once Web Crypto in workerd has imported the pair and signed with it.
     const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/workers-device', keys: { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' }, locale: 'zh' };

@@ -40,14 +40,14 @@ export type SessionNotice =
   /** The Host's Controller was uninstalled, on `uninstalledAt` when the Relay said. */
   | { readonly kind: 'host_uninstalled'; readonly hostName?: string; readonly uninstalledAt?: number }
   | { readonly kind: 'ended' }
-  | { readonly kind: 'failed'; readonly message: string }
+  | { readonly kind: 'failed'; readonly message: string; readonly hostName?: string }
   | { readonly kind: 'terminal_in_control' }
   | { readonly kind: 'other_controller' }
   | { readonly kind: 'read_only' }
   /** The CLI refuses the Controller as a client of the session, for this reason (O48). */
   | { readonly kind: 'cli_refused'; readonly reason?: NativeRefusalReason }
   /** The Relay refused the session for good (`refuseDisconnected`), or a non-recoverable diagnostic. */
-  | { readonly kind: 'unavailable'; readonly message: string }
+  | { readonly kind: 'unavailable'; readonly message: string; readonly hostName?: string }
   /** The adapter reports the native runtime unavailable. Sends wait (owner decision 1). */
   | { readonly kind: 'agent_unavailable'; readonly message: string }
   /** The account reached its usage limit, which resets at `resetsAt` when the CLI said; `now` is when it was read (R7). */
@@ -91,10 +91,11 @@ export function sessionNotice(facts: SessionFacts): SessionNotice | undefined {
   const condition = host && hostCondition(host);
   if (condition?.state === 'uninstalled') return { kind: 'host_uninstalled', ...(host!.name ? { hostName: host!.name } : {}), ...(condition.uninstalledAt === undefined ? {} : { uninstalledAt: condition.uninstalledAt }) };
   // Only a refusal for good is a notice. Diagnostics outlive reconnects, so an older one never speaks for a later attempt.
-  if (session.connection === 'unavailable') return { kind: 'unavailable', message: failure ?? UNAVAILABLE };
+  const on = host?.name ? { hostName: host.name } : {};
+  if (session.connection === 'unavailable') return { kind: 'unavailable', message: failure ?? UNAVAILABLE, ...on };
   if (session.activity === 'failed') {
     const agent = replica?.agent;
-    return { kind: 'failed', message: agent?.runtimeInfo.failure?.message.trim() || agent?.lastError?.trim() || FAILED };
+    return { kind: 'failed', message: agent?.runtimeInfo.failure?.message.trim() || agent?.lastError?.trim() || FAILED, ...on };
   }
   if (session.activity === 'closed') return { kind: 'ended' };
   if (host?.online === false) return host.name ? { kind: 'host_offline', hostName: host.name } : { kind: 'host_offline' };
@@ -105,6 +106,9 @@ export function sessionNotice(facts: SessionFacts): SessionNotice | undefined {
   if (session.runtime?.state === 'unavailable') return { kind: 'agent_unavailable', message: `The agent is not available on ${host?.name ?? ITS_HOST}.` };
   return undefined;
 }
+
+/** A failure's words followed by the Host it happened on, when the Host is known. */
+const onHost = (words: string, hostName: string | undefined, t: Translate) => hostName ? `${/[.!?。！？]$/.test(words) ? words : `${words}.`} ${t('client.notice.onHost', { host: hostName })}` : words;
 
 /**
  * Plain words for a notice, for example "Mac mini is offline. Messages will be delivered when it is back." A usage limit's reset is said
@@ -124,8 +128,8 @@ export function sessionNoticeWords(notice: SessionNotice, t: Translate = transla
     case 'read_only': return leaseNoticeLabel('read_only', t);
     case 'cli_refused': return leaseNoticeLabel('cli_refused', t, notice.reason);
     // The client's own default words are translated; a failure the agent, the Relay or a Controller described stays as sent.
-    case 'failed': return notice.message === FAILED ? t('client.notice.failedNoDetails') : notice.message;
-    case 'unavailable': return notice.message === UNAVAILABLE ? t('client.notice.unavailable') : notice.message;
+    case 'failed': return onHost(notice.message === FAILED ? t('client.notice.failedNoDetails') : notice.message, notice.hostName, t);
+    case 'unavailable': return onHost(notice.message === UNAVAILABLE ? t('client.notice.unavailable') : notice.message, notice.hostName, t);
     case 'agent_unavailable': {
       const host = AGENT_UNAVAILABLE.exec(notice.message)?.[1];
       return host === undefined ? notice.message : t('client.notice.agentUnavailable', { host: host === ITS_HOST ? t('client.notice.itsHost') : host });

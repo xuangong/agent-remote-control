@@ -22,6 +22,14 @@ describe('the presentation of a session, row by row', () => {
     expect(sessionNoticeWords({ kind: 'terminal_in_control' })).toBe('Native CLI has control');
   });
 
+  it('names the Host a failed or unavailable session is on, and says nothing of a Host it does not know', () => {
+    expect(sessionNoticeWords({ kind: 'failed', message: 'Model quota exhausted.', hostName: 'Mac mini' })).toBe('Model quota exhausted. This happened on Mac mini.');
+    expect(sessionNoticeWords({ kind: 'unavailable', message: 'This session is unavailable.', hostName: 'Mac mini' })).toBe('This session is unavailable. This happened on Mac mini.');
+    expect(sessionNoticeWords({ kind: 'failed', message: 'Model quota exhausted.' })).toBe('Model quota exhausted.');
+    const facts = buildSessionFacts('unavailable', { snapshot: { status: 'idle' }, diagnostic: { message: 'Session was deleted', recoverable: false } }, { online: true, name: 'Mac mini' });
+    expect(sessionNotice(facts)).toEqual({ kind: 'unavailable', message: 'Session was deleted', hostName: 'Mac mini' });
+  });
+
   it('says when a usage limit resets, in business words (R7)', () => {
     const at = (resetsAt: number) => sessionNoticeWords({ kind: 'usage_limited', resetsAt, now: LIMIT_NOW }, translator('en'), 'en');
     expect(at(LIMIT_RESETS_AT)).toMatch(/^This account's usage limit resets today at \d\d:00\. Messages you send wait and go out then\.$/);
@@ -49,6 +57,8 @@ describe('the words of a session in Chinese', () => {
     [{ kind: 'unavailable', message: 'Session was deleted' }, 'Session was deleted'],
     [{ kind: 'agent_unavailable', message: 'The agent is not available on Mac mini.' }, 'Mac mini 上的 Agent 暂时用不了。'],
     [{ kind: 'agent_unavailable', message: 'The agent is not available on its Host.' }, '它所在的 Host 上的 Agent 暂时用不了。'],
+    [{ kind: 'failed', message: 'Model quota exhausted.', hostName: 'Mac mini' }, 'Model quota exhausted. 问题出在 Mac mini 上。'],
+    [{ kind: 'unavailable', message: 'This session is unavailable.', hostName: 'Mac mini' }, '这段会话现在用不了。 问题出在 Mac mini 上。'],
     [{ kind: 'usage_limited' }, '这个账号的用量到上限了，额度恢复后才能接着发消息。'],
   ];
 

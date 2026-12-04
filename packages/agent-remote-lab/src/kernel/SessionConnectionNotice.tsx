@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { errorWords, translator, type MessageKey, type Translate } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { NativeDaemonRecovery } from './NativeSessionCommands.js';
 import { DirectoryError } from './directory-client.js';
 import { ReportProblem } from './incident-report.js';
+import { HostUninstallationsContext } from './host-uninstallations.js';
 
 export interface SessionConnectionMessage {
   operation?: string;
@@ -49,8 +50,9 @@ export function sessionConnectionFailure(error: unknown, retrying: boolean, t: T
 
 export function SessionConnectionNotice({ notice, action }: { notice: SessionConnectionMessage; action?: ReactNode }) {
   const t = useTranslate();
+  const host = useContext(HostUninstallationsContext).hostPlace?.(notice.hostId ?? '');
   return <div className="lab-session-notice lab-control-note">
-    <p role={notice.tone}>{notice.message}</p>
+    <p role={notice.tone}>{notice.message}{host ? <> <span className="lab-session-notice-host" data-notice-host>{t('client.notice.onHost', { host: host.label })}</span></> : null}</p>
     {action}
     <ReportProblem {...(notice.hostId ? { hostId: notice.hostId } : {})} {...(notice.requestId ? { requestId: notice.requestId } : {})} />
     {notice.code === 'native_file_limit' ? <NativeDaemonRecovery /> : null}

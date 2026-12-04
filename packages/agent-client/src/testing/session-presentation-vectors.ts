@@ -135,6 +135,9 @@ export const SESSION_PRESENTATION_VECTORS: readonly SessionPresentationVector[] 
   { name: 'ready, failed with a runtime failure', facts: buildSessionFacts('ready', { snapshot: agent('failed', { failure: 'Model quota exhausted.' }), control: CONTROL.granted }),
     notice: { kind: 'failed', message: 'Model quota exhausted.' }, composer: disabled('failed', 'Model quota exhausted.'), label: 'Agent failed' },
   // 10. Refused for good by the Relay.
+  // A failure on a named Host says which Host it was on.
+  { name: 'ready, failed with a runtime failure, Host named', facts: buildSessionFacts('ready', { snapshot: agent('failed', { failure: 'Model quota exhausted.' }), control: CONTROL.granted }, { online: true, name: 'Mac mini' }),
+    notice: { kind: 'failed', message: 'Model quota exhausted.', hostName: 'Mac mini' }, composer: disabled('failed', 'Model quota exhausted. This happened on Mac mini.'), label: 'Agent failed' },
   { name: 'unavailable, session deleted', facts: buildSessionFacts('unavailable', { snapshot: idle, diagnostic: { message: 'Session was deleted', recoverable: false } }),
     notice: { kind: 'unavailable', message: 'Session was deleted' }, composer: disabled('unavailable', 'Session was deleted'), label: undefined },
   { name: 'unavailable, no Snapshot, no reason', facts: buildSessionFacts('unavailable', undefined),
@@ -152,9 +155,9 @@ export const SESSION_PRESENTATION_VECTORS: readonly SessionPresentationVector[] 
   // 13. Two business facts at once: the notice takes the first of the order (refused, failed, ended, Host offline, lease, runtime),
   // and the composer takes the first of its own reasons.
   { name: 'refused for good, and the agent had failed: the refusal speaks', facts: buildSessionFacts('unavailable', { snapshot: agent('failed', { failure: 'Model quota exhausted.' }), diagnostic: { message: 'Session was deleted', recoverable: false } }, { online: false, name: 'Mac mini' }),
-    notice: { kind: 'unavailable', message: 'Session was deleted' }, composer: disabled('unavailable', 'Session was deleted'), label: undefined },
+    notice: { kind: 'unavailable', message: 'Session was deleted', hostName: 'Mac mini' }, composer: disabled('unavailable', 'Session was deleted. This happened on Mac mini.'), label: undefined },
   { name: 'failed and the Host offline: the failure speaks', facts: buildSessionFacts('ready', { snapshot: agent('failed', { failure: 'Model quota exhausted.' }), control: CONTROL.granted }, { online: false, name: 'Mac mini' }),
-    notice: { kind: 'failed', message: 'Model quota exhausted.' }, composer: disabled('failed', 'Model quota exhausted.'), label: 'Agent failed' },
+    notice: { kind: 'failed', message: 'Model quota exhausted.', hostName: 'Mac mini' }, composer: disabled('failed', 'Model quota exhausted. This happened on Mac mini.'), label: 'Agent failed' },
   { name: 'failed and read-only: the failure speaks and blocks', facts: buildSessionFacts('ready', { snapshot: agent('failed', { failure: 'Model quota exhausted.' }), control: CONTROL.readOnly }),
     notice: { kind: 'failed', message: 'Model quota exhausted.' }, composer: disabled('failed', 'Model quota exhausted.'), label: 'Agent failed' },
   { name: 'closed and the Host offline: the end speaks', facts: buildSessionFacts('ready', { snapshot: agent('closed'), control: CONTROL.granted }, { online: false, name: 'Mac mini' }),

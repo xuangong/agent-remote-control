@@ -1,0 +1,9 @@
+.lab-maintenance-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.lab-maintenance-figures { display: grid; }
+.lab-maintenance-value { color: var(--orchard-text-strong); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.lab-maintenance-value[data-warning] { color: var(--orchard-status-warning, var(--orchard-text-strong)); font-weight: 600; }
+.lab-maintenance-note { margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-maintenance-confirm { display: grid; gap: 8px; min-width: 0; }
+.lab-maintenance-confirm p { margin: 0; color: var(--orchard-text-strong); font-size: var(--orchard-type-caption-size); }
+.lab-maintenance-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.lab-maintenance-history-meta { color: var(--orchard-text-secondary); }

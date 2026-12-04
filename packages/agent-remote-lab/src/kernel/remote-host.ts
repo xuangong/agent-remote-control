@@ -1,5 +1,5 @@
 // What the Workbench knows of a Host and how it pairs one: the types every feature reads, served by the Relay's Host routes.
-import type { HostProviderCandidates, HostProviderChange, HostProviderExecutableChange, HostProviderSettings, CodexDaemonRestart, CodexDaemonStatus, ControllerIdentity, ControllerReleaseDiscovery, ControllerUpdateStatus, HostEnvironment, HostStatus, PairingPurpose, RelayRequestLeg, SessionIncident, SessionIncidentList, SessionIncidentReport, SessionIncidentStats, SessionIncidentSummary } from '@orchardworks/agent-remote-protocol';
+import type { DiagnosticsBundle, EndProcessRequest, EndProcessResult, HostActionHistory, MachineStatus, RestartAccepted, HostProviderCandidates, HostProviderChange, HostProviderExecutableChange, HostProviderSettings, CodexDaemonRestart, CodexDaemonStatus, ControllerIdentity, ControllerReleaseDiscovery, ControllerUpdateStatus, HostEnvironment, HostStatus, PairingPurpose, RelayRequestLeg, SessionIncident, SessionIncidentList, SessionIncidentReport, SessionIncidentStats, SessionIncidentSummary } from '@orchardworks/agent-remote-protocol';
 
 /** coordinator: the Host runs tasks and gives this provider's sessions the task tools, so its assistants can be coordinators. */
 export interface HostProvider { providerId: string; displayName: string; coordinator?: true; daemonControl?: true; sessionRename?: true; sessionReferences?: true; referenceNotes?: true; sessionCommands?: true }
@@ -39,6 +39,12 @@ export interface HostPairingService {
   controllerRelease?(options?: { refresh?: boolean }): Promise<ControllerReleaseDiscovery>;
   controllerUpdate?(hostId: string, input?: { version: string; operationId: string }): Promise<ControllerUpdateStatus>;
   hostStatus?(hostId: string): Promise<HostStatus>;
+  /** The fixed maintenance actions of a Host whose Controller declared \`maintenance\`. */
+  machineStatus?(hostId: string, options?: { record?: boolean }): Promise<MachineStatus>;
+  restartController?(hostId: string, operationId: string): Promise<RestartAccepted>;
+  endProcess?(hostId: string, target: EndProcessRequest): Promise<EndProcessResult>;
+  diagnosticsBundle?(hostId: string): Promise<DiagnosticsBundle>;
+  actionHistory?(hostId: string): Promise<HostActionHistory>;
   incidents?(hostId: string): Promise<SessionIncidentList>;
   incident?(hostId: string, id: string): Promise<SessionIncident>;
   incidentStats?(hostId: string): Promise<SessionIncidentStats>;

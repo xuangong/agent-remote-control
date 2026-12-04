@@ -71,7 +71,7 @@ export function useSessionBinding(scope: Pick<AppInputs & HostAndStackSlice & Vi
         : await succession.open(selection, sessionIntent, keepOriginal, primarySlot, takeOver, onRestoring);
       return result;
     } catch (error) {
-      setSessionNotice(sessionConnectionFailure(error, false, t));
+      setSessionNotice({ ...sessionConnectionFailure(error, false, t), session: { providerId: selection.providerId, nativeSessionId: selection.nativeSessionId } });
       if (error instanceof DirectoryError && error.nativeOwner) setNativeTakeover({ item: selection, owner: error.nativeOwner, message: error.message });
       if (takeOver || onRestoring) throw error;
       return false;

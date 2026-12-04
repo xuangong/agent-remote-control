@@ -3,6 +3,7 @@ import { keyedError, withMessageKey, type MessageKey } from '@orchardworks/agent
 import { isHostProviderCandidates, isHostProviderRejection, isHostProviderSettings, type HostProviderCandidates, type HostProviderChange, type HostProviderExecutableChange, type HostProviderSettings } from '@orchardworks/agent-remote-protocol';
 import { providerReasonWords } from './provider-reasons.js';
 import { isHostStatus, type HostStatus } from '@orchardworks/agent-remote-protocol';
+import { isDiagnosticsBundle, isEndProcessResult, isHostActionHistory, isMachineStatus, isRestartAccepted, type DiagnosticsBundle, type EndProcessRequest, type EndProcessResult, type HostActionHistory, type MachineStatus, type RestartAccepted } from '@orchardworks/agent-remote-protocol';
 import { SESSION_REQUEST_ID_HEADER, isRelayRequestLeg, isSessionIncident, isSessionIncidentList, isSessionIncidentStats, type RelayRequestLeg, type SessionIncident, type SessionIncidentList, type SessionIncidentReport, type SessionIncidentStats, type SessionIncidentSummary } from '@orchardworks/agent-remote-protocol';
 import { isSuccessionDescription, isSuccessionActionResult, type SuccessionDescription, type SuccessionActionResult, type NativePrefixSelection } from '@orchardworks/agent-remote-protocol';
 export type { SuccessionDescription, SuccessionActionResult } from '@orchardworks/agent-remote-protocol';
@@ -163,6 +164,32 @@ export class RemoteHostClient implements HostPairingService {
   async hostStatus(hostId: string): Promise<HostStatus> {
     const value = await this.request(`hosts/${encodeURIComponent(hostId)}/status`, 'GET', undefined, 15000);
     if (!isHostStatus(value)) throw keyedError('hosts.error.statusUnverified');
+    return value;
+  }
+  /** The machine now: load, memory, disks and the processes the Controller started. \`record\` writes the read to the Host's action history; the Relay answers 501 for an older Controller. */
+  async machineStatus(hostId: string, options: { record?: boolean } = {}): Promise<MachineStatus> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/maintenance/status${options.record ? '?record=1' : ''}`, 'GET', undefined, 20000);
+    if (!isMachineStatus(value)) throw keyedError('hosts.error.maintenanceInvalid');
+    return value;
+  }
+  async restartController(hostId: string, operationId: string): Promise<RestartAccepted> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/maintenance/restart`, 'POST', { operationId }, 20000);
+    if (!isRestartAccepted(value)) throw keyedError('hosts.error.maintenanceInvalid');
+    return value;
+  }
+  async endProcess(hostId: string, target: EndProcessRequest): Promise<EndProcessResult> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/maintenance/end-process`, 'POST', target, 30000);
+    if (!isEndProcessResult(value)) throw keyedError('hosts.error.maintenanceInvalid');
+    return value;
+  }
+  async diagnosticsBundle(hostId: string): Promise<DiagnosticsBundle> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/maintenance/diagnostics`, 'POST', {}, 60000);
+    if (!isDiagnosticsBundle(value)) throw keyedError('hosts.error.maintenanceInvalid');
+    return value;
+  }
+  async actionHistory(hostId: string): Promise<HostActionHistory> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/maintenance/history`, 'GET', undefined, 15000);
+    if (!isHostActionHistory(value)) throw keyedError('hosts.error.maintenanceInvalid');
     return value;
   }
   /** The Host's recent session problems, newest first. The Relay answers 501 for a Controller that records none. */

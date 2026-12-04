@@ -3,7 +3,7 @@ Module: `packages/agent-controller/src/host-label.ts` (the Host of an answer), `
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 12 | 12 | 12 | 0 |
+| 14 | 14 | 14 | 0 |
 
 ## Purpose
 - N1. Whoever reads a command's answer, a person or an agent, learns which computer a session is on by its name, not only by a bare id.
@@ -16,6 +16,8 @@ Module: `packages/agent-controller/src/host-label.ts` (the Host of an answer), `
 - N10. `host list` prints one row per Host: `id`, `name`, `machineName` when the owner named it, `online`, `os` (`family` macos, linux or windows; `name`; the readable `version` for macOS and Windows; `arch`; `wsl: true`), the Controller's `controller` version and its `providers`. `--os macos|linux|windows` keeps the Hosts of one system and `--full` prints the Relay's whole records. The Host of `session read`, `list` and `inspect` carries the same `os`, when the Host reported one.
 
 - N11. The bot tool `list_hosts` names every Host of the account, online first, each with its `os` and an optional `os` filter; only the first eight online Hosts also carry load, running sessions and workspaces. The agent skill tells agents to choose a Host by its system when a task or the person names one.
+- N13. With `os` and/or `provider`, `list_hosts` returns only the matching Hosts, best first: online Hosts by free memory share, then idle CPU, then fewest running sessions, Hosts that reported no load after those, overloaded Hosts after every other online Host, offline Hosts last. Each online Host with figures carries `load`: `overloaded` (free memory under 10% or CPU over 85%), `busy` (under 25% or over 60%) or `idle` (`hostLoad`, shared with the page).
+- N14. `create_bot` and `create_sub_session` accept `host: 'auto'` with optional `os` and `provider`: the Relay picks the first online match that is not overloaded, once per operation (a repeat of the operation finds the Host its first call chose), and the result says `chose` with the reason, such as "chose office-windows: Windows 11, 62% memory free, 1 session". It refuses, with the requirement named, when no online Host matches or every match is overloaded; the folder rule is unchanged (`cwd` or `new_folder` is required, and a new folder is made on the chosen Host). The coordinating text names `os` and `auto`.
 
 ## Errors and refusals
 - N6. A name lookup that fails (signed out, Relay down) leaves `host: { id }` and never fails the command; an answer that names no Host gets none.
@@ -41,3 +43,5 @@ Module: `packages/agent-controller/src/host-label.ts` (the Host of an answer), `
 | N10 | `host-command.list.test.ts`; `host-label.test.ts` > "the system of the Host a command names" |
 | N11 | `host-places.test.ts` > "list_hosts and the system of each Host", "is bounded in detail", "lists an online Host beyond the detail limit compactly"; `bot-messages.v1.json` fixture (`list_hosts` with `os`) |
 | N12 | `host-os.test.ts` (agent-remote-protocol) |
+| N13 | `host-choice.test.ts`; `host-load.test.ts` (agent-remote-protocol); `host-places.test.ts` > "list_hosts for a system or an agent" |
+| N14 | `bot-calls.test.ts` > "a Host chosen by the Relay"; `host-choice.test.ts` > "choosing a Host"; `bots.test.ts` (the coordinating text) |

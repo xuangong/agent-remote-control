@@ -6,21 +6,16 @@
  * fewest running sessions, with Hosts that reported no load after those and overloaded ones after every other online Host, offline
  * Hosts last. `chooseHost` never returns an overloaded Host: it throws, saying what was asked for and why nothing fits.
  */
-import { hostOsLabel, type HostOsFamily } from '@orchardworks/agent-remote-protocol';
+import { freeMemoryShare, hostLoad, hostOsLabel, type HostLoad, type HostOsFamily } from '@orchardworks/agent-remote-protocol';
 import type { HostPlace } from './host-places.js';
 
-export type HostLoad = 'idle' | 'busy' | 'overloaded';
+export type { HostLoad };
 export interface HostChoiceFilter { os?: HostOsFamily; provider?: string }
 
-const OVERLOADED_FREE_MEMORY = 0.1, OVERLOADED_CPU = 0.85, BUSY_FREE_MEMORY = 0.25, BUSY_CPU = 0.6;
-const freeMemory = (place: HostPlace) => place.memory && place.memory.total > 0 ? 1 - place.memory.used / place.memory.total : undefined;
+const freeMemory = (place: HostPlace) => freeMemoryShare(place);
 
 export function loadOf(place: HostPlace): HostLoad | undefined {
-  const free = freeMemory(place), cpu = place.cpu?.usage;
-  if (!place.online || (free === undefined && cpu === undefined)) return undefined;
-  if ((free !== undefined && free < OVERLOADED_FREE_MEMORY) || (cpu !== undefined && cpu > OVERLOADED_CPU)) return 'overloaded';
-  if ((free !== undefined && free < BUSY_FREE_MEMORY) || (cpu !== undefined && cpu > BUSY_CPU)) return 'busy';
-  return 'idle';
+  return place.online ? hostLoad(place) : undefined;
 }
 
 const tier = (place: HostPlace) => !place.online ? 3 : loadOf(place) === 'overloaded' ? 2 : loadOf(place) === undefined ? 1 : 0;

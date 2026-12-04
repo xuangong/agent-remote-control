@@ -258,6 +258,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       }
     },
     close() { return closePromise ??= (async () => { fence.close(); state = 'closed';
+      maintenance?.stop();
       connection.superseded = true;
       await bounded(Promise.allSettled([updater?.close(), connection.client.close(), previews?.close(), vscodeTunnel?.close(), runtime.close()]), options.shutdownTimeoutMs ?? 5000);
     })(); },

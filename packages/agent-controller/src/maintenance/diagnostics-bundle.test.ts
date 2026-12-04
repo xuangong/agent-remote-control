@@ -35,6 +35,12 @@ function sources(overrides: Partial<DiagnosticsSources> = {}): DiagnosticsSource
 const entries = async (bundle: Awaited<ReturnType<typeof buildDiagnosticsBundle>>) => new Map(readZip(bundle.zip).map(file => [file.name, file.data.toString('utf8')]));
 
 describe('diagnostics bundle', () => {
+  it('holds the program names of the status, which are the owner\'s own data, and no command line, argument or path of a program', async () => {
+    const files = await entries(await buildDiagnosticsBundle(sources()));
+    const text = files.get('host-status.json')!;
+    expect(text).toContain('Google Chrome');
+    expect(JSON.stringify(JSON.parse(text).programs)).not.toMatch(/command|argv|--|\/Applications/);
+  });
   it('holds the log tails, incidents, host status, providers, allow-listed config and versions, and is a valid public bundle', async () => {
     const bundle = await buildDiagnosticsBundle(sources());
     const files = await entries(bundle);

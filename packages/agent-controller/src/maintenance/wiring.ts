@@ -4,12 +4,13 @@ import { mkdir, open, readFile, rename, statfs, writeFile } from 'node:fs/promis
 import { cpus, freemem, homedir, loadavg, totalmem, uptime } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { readProcessRows } from '../host-processes.js';
 import { createActionHistory } from './action-history.js';
 import { buildDiagnosticsBundle } from './diagnostics-bundle.js';
 import { createEndProcess } from './end-process.js';
 import { createHostMaintenance } from './maintenance.js';
-import { readMachineStatus } from './machine-status.js';
+import { createMachineSampler } from './machine-sampler.js';
+import { readMachineMemory, readMachineStatus } from './machine-status.js';
+import { readProcessTable } from './process-table.js';
 import { createRestart } from './restart.js';
 import type { Supervisor, TrackedProcess } from './types.js';
 
@@ -84,13 +85,22 @@ export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, ho
     now: Date.now, id: () => `act-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`, log: options.log,
   });
   const tracked = async () => host.tracked(await host.hostId());
-  const status = () => readMachineStatus({
-    platform: process.platform, now: Date.now, cpuCount: () => cpus().length, loadavg, totalmem, freemem, uptime,
-    run: async (command, args) => (await run(command, [...args], { timeout: 5_000 })).stdout,
-    readFile: path => readFile(path, 'utf8'), statfs, processRows: () => readProcessRows(), tracked,
+  const runCommand = async (command: string, args: readonly string[]) => (await run(command, [...args], { timeout: 5_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
+  const sampler = createMachineSampler({
+    platform: process.platform, now: Date.now, cpuCount: () => cpus().length,
+    cpuTotals: () => cpus().reduce((sum, core) => { const all = Object.values(core.times).reduce((total, value) => total + value, 0); return { busy: sum.busy + all - core.times.idle, all: sum.all + all }; }, { busy: 0, all: 0 }),
+    memory: () => readMachineMemory({ platform: process.platform, totalmem, freemem, run: runCommand, readFile: path => readFile(path, 'utf8') }),
+    processRows: () => readProcessTable({ platform: process.platform, run: runCommand, readFile: path => readFile(path, 'utf8') }),
+    tracked, controllerPid: process.pid, controllerRss: () => process.memoryUsage().rss,
+    later: (ms, work) => { const timer = setTimeout(work, ms); timer.unref?.(); return () => clearTimeout(timer); },
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  });
+  const status = (request: { watch: boolean } = { watch: false }) => readMachineStatus({
+    platform: process.platform, cpuCount: () => cpus().length, loadavg, uptime,
+    run: runCommand, readFile: path => readFile(path, 'utf8'), statfs, sample: sampling => sampler.read(sampling),
     controller: { pid: process.pid, rss: () => process.memoryUsage().rss, ...(options.version ? { version: options.version } : {}), startedAt: options.startedAt, ...(options.supervisor ? { supervisor: options.supervisor.kind } : {}) },
     homeDir: homedir(), stateDir,
-  });
+  }, request);
   const record = async (entry: Parameters<typeof history.record>[0]) => (await history.record(entry)).id;
   const ending = createEndProcess({
     tracked,
@@ -108,11 +118,13 @@ export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, ho
   });
   return {
     settle: () => history.settleRestarts(options.version).catch(() => undefined),
+    /** Ends the sampling lease loop, if one runs. */
+    stop: () => sampler.stop(),
     ...createHostMaintenance({
       status, history: () => history.list(), record, restart: restarting, endProcess: ending,
       diagnostics: () => buildDiagnosticsBundle({
         now: Date.now, controllerLog: () => readTail(join(stateDir, 'agent-host.log')), relayLog: () => readTail(join(stateDir, 'relay-diagnostics.log')),
-        incidents: host.incidents, status, providers: host.providers, config: async () => options.config(), versions: async () => options.versions(),
+        incidents: host.incidents, status: () => status({ watch: false }), providers: host.providers, config: async () => options.config(), versions: async () => options.versions(),
       }),
     }),
   };

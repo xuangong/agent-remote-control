@@ -20,6 +20,9 @@ describe('host maintenance wire', () => {
   it('carries no field it was not written for, so a command or secret cannot ride in a record', () => {
     expect(isMachineStatus({ ...fixture.status, env: { TOKEN: 'x' } })).toBe(false);
     expect(isMachineStatus({ ...fixture.status, others: { ...fixture.status.others, names: ['ssh'] } })).toBe(false);
+    // The rows and the remainder must add up to the meters.
+    expect(isMachineStatus({ ...fixture.status, others: { ...fixture.status.others, rss: fixture.status.others.rss + 1 } })).toBe(false);
+    expect(isMachineStatus({ ...fixture.status, others: { ...fixture.status.others, cpu: 0.1 } })).toBe(false);
     expect(isMachineStatus({ ...fixture.status, processes: [{ ...fixture.status.processes[0], command: 'claude --api-key x' }] })).toBe(false);
     expect(isEndProcessRequest({ pid: 5151, signal: 'SIGKILL' })).toBe(false);
     expect(isEndProcessRequest({ command: 'rm -rf /' })).toBe(false);

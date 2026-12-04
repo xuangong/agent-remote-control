@@ -33,6 +33,10 @@ export const status: MachineStatus = {
     }
   ],
   "uptime": 864000,
+  "cpu": {
+    "usage": 0.82,
+    "basis": "current"
+  },
   "controller": {
     "version": "0.3.30",
     "pid": 4242,
@@ -48,7 +52,7 @@ export const status: MachineStatus = {
       "title": "Fix the build",
       "address": "local/claude/9f86d081-884c-4d65-9a10-3f2b6c8d1e44",
       "rss": 900000000,
-      "cpu": 1.4,
+      "cpu": 0.14,
       "ageMs": 3600000,
       "endable": true
     },
@@ -56,14 +60,21 @@ export const status: MachineStatus = {
       "pid": 4242,
       "kind": "controller",
       "rss": 310000000,
-      "cpu": 0.1,
+      "cpu": 0.01,
       "ageMs": 10000000,
       "endable": false
     }
   ],
+  "more": 0,
+  "programs": [
+    { "key": "a3f9c2d10", "name": "Google Chrome", "count": 38, "relation": "other", "rss": 4200000000, "cpu": 0.31 },
+    { "key": "a77b0e450", "name": "WindowServer", "count": 1, "relation": "other", "rss": 300000000, "cpu": 0.09 },
+    { "key": "a0c5d8e20", "name": "node", "count": 3, "relation": "helper", "rss": 200000000, "cpu": 0.01 }
+  ],
+  "morePrograms": 61,
   "others": {
-    "count": 412,
-    "rss": 9000000000
+    "rss": 10590000000,
+    "cpu": 0.26
   }
 };
 export const history: { entries: HostActionEntry[] } = {
@@ -97,4 +108,4 @@ export const restartAccepted = {
   "supervisor": "launchd",
   "startedAt": 1796290000000
 } as const;
-export const lowMemoryStatus = (): MachineStatus => ({ ...status, memory: { total: 16_000_000_000, used: 15_200_000_000, free: 800_000_000 } });
+export const lowMemoryStatus = (): MachineStatus => ({ ...status, memory: { total: 16_000_000_000, used: 15_200_000_000, free: 800_000_000 }, others: { ...status.others, rss: 9_290_000_000 } });

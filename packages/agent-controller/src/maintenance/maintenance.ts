@@ -5,7 +5,7 @@ import type { MaintenanceAnswer } from './end-process.js';
  * Host maintenance: the four fixed actions of a Host as one set of Controller routes.
  *
  * Contract. `control(request)` answers a `/remote/maintenance/<action>` request or `undefined` for any other path, so the next handler is tried.
- * - `GET status` (recorded when `?record=1`), `GET history`, `POST restart`, `POST end-process`, `POST diagnostics`. Any other action name is 404 and a wrong method 405.
+ * - `GET status` (recorded when `?record=1`; `?watch=1` renews the sampling lease and returns the history), `GET history`, `POST restart`, `POST end-process`, `POST diagnostics`. Any other action name is 404 and a wrong method 405.
  * - A body is exactly the action's fixed shape: a restart's operation id, an end-process target (a pid or an address), nothing for diagnostics; anything else is 400 and the action
  *   does not run. There is no field that takes a command, a path or a signal.
  * - A diagnostics bundle is recorded as completed or failed; its failure answers 500 without the cause, which may name a path.
@@ -13,7 +13,8 @@ import type { MaintenanceAnswer } from './end-process.js';
  * Ports: status, history, record, restart, endProcess, diagnostics. Mutable state: none.
  */
 export interface HostMaintenancePorts {
-  status(): Promise<MachineStatus>;
+  /** `watch` asks for the recent history and keeps the Controller sampling while the page keeps asking. */
+  status(request: { watch: boolean }): Promise<MachineStatus>;
   history(): Promise<HostActionHistory>;
   record(entry: { action: HostMaintenanceAction; outcome: HostActionEntry['outcome']; note: HostActionNote }): Promise<string>;
   restart: { request(body: { operationId: string }): Promise<MaintenanceAnswer> };
@@ -38,7 +39,7 @@ export function createHostMaintenance(ports: HostMaintenancePorts) {
       let body: unknown;
       if (request.method === 'POST') { try { body = JSON.parse(request.body ?? 'null'); } catch { body = undefined; } }
       if (action === 'status') {
-        const status = await ports.status();
+        const status = await ports.status({ watch: new URLSearchParams(query).get('watch') === '1' });
         if (new URLSearchParams(query).get('record') === '1') await ports.record({ action: 'status', outcome: 'completed', note: { code: 'status_read' } }).catch(() => undefined);
         return reply(200, status);
       }

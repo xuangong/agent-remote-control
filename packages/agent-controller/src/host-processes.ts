@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { promisify } from 'node:util';
 import { HOST_STATUS_PROCESS_LIMIT, type HostStatus } from '@orchardworks/agent-remote-protocol';
 
-export interface ProcessRow { pid: number; ppid: number; /** Cores' worth: 1 is one full core. */ cpu: number; /** Resident bytes. */ memory: number; command: string }
+export interface ProcessRow { pid: number; ppid: number; /** Cores' worth: 1 is one full core. */ cpu: number; /** Resident bytes. */ memory: number; command: string; /** Cumulative processor seconds, where the platform gives them; two readings give the current figure. */ seconds?: number }
 type HostProcesses = NonNullable<HostStatus['processes']>;
 
 /** `ps -axo pid=,ppid=,pcpu=,rss=,command=`: one process per line, RSS in kilobytes. */

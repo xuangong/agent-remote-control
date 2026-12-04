@@ -19,6 +19,8 @@ export const HOST_MAINTENANCE_ACTIONS = ['status', 'restart', 'end_process', 'di
 export type HostMaintenanceAction = (typeof HOST_MAINTENANCE_ACTIONS)[number];
 /** The most processes one machine status lists. */
 export const MACHINE_STATUS_PROCESS_LIMIT = 24;
+/** The most programs a status lists. */
+export const MACHINE_STATUS_PROGRAM_LIMIT = 20;
 /** The most entries the action history keeps. */
 export const HOST_ACTION_HISTORY_LIMIT = 50;
 /** The largest diagnostics bundle, as the zip file. */
@@ -33,14 +35,46 @@ export const MachineProcess = Type.Object({
   /** `<hostId>/<providerId>/<nativeSessionId>`; the Host part is `local` when the Controller does not know its Host ID. */
   address: Type.Optional(text(512)),
   rss: bytes,
-  /** Cores' worth: 1 is one full core. */
-  cpu: Type.Number({ minimum: 0, maximum: 4096 }),
+  /** The share of the whole machine's processing this process and what runs under it used, 0 to 1: the unit of the machine's `cpu.usage`, so rows add up to it. */
+  cpu: Type.Number({ minimum: 0, maximum: 1 }),
   ageMs: Type.Optional(bytes),
   /** A native process this Controller started and still tracks, so `end-process` accepts it. */
   endable: Type.Boolean(),
 }, object);
 export type MachineProcess = Static<typeof MachineProcess>;
 
+/** The most points a machine history holds: two minutes at the sampling interval. */
+export const MACHINE_HISTORY_POINTS = 60;
+/** How often a watched Controller samples the machine. */
+export const MACHINE_SAMPLE_INTERVAL_MS = 2000;
+const share = Type.Union([Type.Number({ minimum: 0, maximum: 1 }), Type.Null()]);
+/**
+ * How the machine has been changing, for a page that watches: aligned arrays over the sample times, oldest first. `null` is a sample that failed or a row that was not there, a gap and
+ * never a zero. A row's key is `controller`, `others` or `p<pid>` of a session process (see `machineRowKey`).
+ */
+export const MachineHistory = Type.Object({
+  intervalMs: Type.Integer({ minimum: 1, maximum: 60_000 }),
+  at: Type.Array(Type.Integer({ minimum: 0 }), { maxItems: MACHINE_HISTORY_POINTS }),
+  cpu: Type.Array(share, { maxItems: MACHINE_HISTORY_POINTS }),
+  /** Memory in use, in bytes. */
+  memory: Type.Array(Type.Union([bytes, Type.Null()]), { maxItems: MACHINE_HISTORY_POINTS }),
+  rows: Type.Record(Type.String({ pattern: '^(controller|others|p[0-9]{1,8}|a[0-9a-f]{8})$' }), Type.Array(share, { maxItems: MACHINE_HISTORY_POINTS }), { maxProperties: MACHINE_STATUS_PROCESS_LIMIT + MACHINE_STATUS_PROGRAM_LIMIT + 2 }),
+}, object);
+export type MachineHistory = Static<typeof MachineHistory>;
+/** The key of a process row in `MachineHistory.rows`. */
+export const machineRowKey = (process: Pick<MachineProcess, 'kind' | 'pid'>): string => process.kind === 'controller' ? 'controller' : `p${process.pid}`;
+
+/** A program the machine runs: every process of it as one row, by name only, with how many processes that is. */
+export const MachineProgram = Type.Object({
+  key: Type.String({ pattern: '^a[0-9a-f]{8}$' }),
+  name: text(120),
+  count: Type.Integer({ minimum: 1 }),
+  /** `helper` runs under this Controller; `other` is anything else on the machine. */
+  relation: Type.Union([Type.Literal('helper'), Type.Literal('other')]),
+  rss: bytes,
+  cpu: Type.Number({ minimum: 0, maximum: 1 }),
+}, object);
+export type MachineProgram = Static<typeof MachineProgram>;
 export const MachineStatus = Type.Object({
   sampledAt: Type.Integer({ minimum: 0 }),
   platform: Type.Union([Type.Literal('darwin'), Type.Literal('linux'), Type.Literal('win32')]),
@@ -56,10 +90,20 @@ export const MachineStatus = Type.Object({
     /** The service manager that restarts this Controller; absent when it runs in the foreground, which `restart` refuses. */
     supervisor: Type.Optional(Type.Union([Type.Literal('launchd'), Type.Literal('systemd'), Type.Literal('windows')])),
   }, object),
-  /** The Controller itself and the native CLIs it started, largest resident memory first. */
+  /** The whole machine's processing now, 0 to 1. `current` is measured over a short interval; `average` is the operating system's own running average, for a platform that cannot sample. */
+  cpu: Type.Object({ usage: Type.Number({ minimum: 0, maximum: 1 }), basis: Type.Union([Type.Literal('current'), Type.Literal('average')]) }, object),
+  /** The Controller (with its helpers) and each native CLI session it runs, largest resident memory first; at most `MACHINE_STATUS_PROCESS_LIMIT`. */
   processes: Type.Array(MachineProcess, { maxItems: MACHINE_STATUS_PROCESS_LIMIT }),
-  /** Every other process together, by count and resident memory only: no name or command. */
-  others: Type.Object({ count: Type.Integer({ minimum: 0 }), rss: bytes }, object),
+  /** Sessions the Controller runs beyond the listed ones; their figures are part of `others`. */
+  more: Type.Integer({ minimum: 0, maximum: 4096 }),
+  /** Programs, by name only: the helpers of this Controller and the busiest and largest of everything else. Only the Host's owner reads a status, and only owners see these names. */
+  programs: Type.Array(MachineProgram, { maxItems: MACHINE_STATUS_PROGRAM_LIMIT }),
+  /** Program groups beyond the listed ones; their figures are part of `others`. */
+  morePrograms: Type.Integer({ minimum: 0 }),
+  /** Everything else: what the machine uses beyond the listed rows and programs, with no name or command, so rows, programs and this add up to `memory.used` and `cpu.usage`. */
+  others: Type.Object({ rss: bytes, cpu: Type.Number({ minimum: 0, maximum: 1 }) }, object),
+  /** Present when the read asked to watch: the recent past of the figures above. */
+  history: Type.Optional(MachineHistory),
 }, object);
 export type MachineStatus = Static<typeof MachineStatus>;
 
@@ -132,10 +176,18 @@ export type HostActionEntry = Static<typeof HostActionEntry>;
 export const HostActionHistory = Type.Object({ entries: Type.Array(HostActionEntry, { maxItems: HOST_ACTION_HISTORY_LIMIT }) }, object);
 export type HostActionHistory = Static<typeof HostActionHistory>;
 
+/** The rows and the remainder add up to the meters: memory exactly (the remainder is zero when the rows alone exceed it, as shared pages count in each), CPU within rounding. */
+function rowsAddUp(status: MachineStatus): boolean {
+  const listed = [...status.processes, ...status.programs].reduce((sum, row) => ({ rss: sum.rss + row.rss, cpu: sum.cpu + row.cpu }), { rss: 0, cpu: 0 });
+  return status.others.rss === Math.max(0, status.memory.used - listed.rss) && Math.abs(Math.max(0, status.cpu.usage - listed.cpu) - status.others.cpu) < 0.005;
+}
+function historyAligned(history: MachineHistory | undefined): boolean {
+  return !history || [history.cpu, history.memory, ...Object.values(history.rows)].every(series => series.length === history.at.length) && history.at.every((at, index, all) => index === 0 || all[index - 1]! < at);
+}
 const withinTotal = (value: { total: number; used: number }) => value.used <= value.total;
 export function isMachineStatus(value: unknown): value is MachineStatus {
   return Value.Check(MachineStatus, value) && withinTotal(value.memory) && (!value.swap || withinTotal(value.swap))
-    && value.processes.every((process, index, all) => index === 0 || all[index - 1]!.rss >= process.rss);
+    && value.processes.every((process, index, all) => index === 0 || all[index - 1]!.rss >= process.rss) && rowsAddUp(value) && historyAligned(value.history);
 }
 export const isRestartRequest = (value: unknown): value is RestartRequest => Value.Check(RestartRequest, value);
 export const isRestartAccepted = (value: unknown): value is RestartAccepted => Value.Check(RestartAccepted, value);

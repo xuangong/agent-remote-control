@@ -29,7 +29,7 @@ export function installMaintenance(service: HostPairingService, hosts: RemoteHos
     endProcess: async (_hostId: string, target: { pid?: number; address?: string }) => {
       const found = status.processes.find(process => process.endable && (process.pid === target.pid || process.address === target.address));
       if (!found) throw new DirectoryError('Process is not one this Controller started.', 'process_not_owned', 409);
-      status = { ...status, processes: status.processes.filter(process => process !== found) };
+      status = { ...status, processes: status.processes.filter(process => process !== found), memory: { ...status.memory, used: status.memory.used - found.rss, free: status.memory.free + found.rss } };
       note('end_process', 'completed', { code: 'end_done', pid: found.pid, provider: found.providerId ?? 'claude', session: (found.address ?? '').split('/').pop()!.slice(0, 8), ended: 'killed' });
       return { pid: found.pid, address: found.address!, outcome: 'killed' as const, released: true as const };
     },

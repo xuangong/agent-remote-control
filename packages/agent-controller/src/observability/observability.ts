@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { freemem, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { installWaitObserver } from '@orchardworks/agent-provider-sdk';
-import { isSessionIncidentReport, type SessionIncident, type SessionIncidentSummary, type SessionRequestSummary } from '@orchardworks/agent-remote-protocol';
+import { isSessionIncidentReport, type SessionIncident, type SessionIncidentSummary, type SessionRequestSummary, type StaleInteraction } from '@orchardworks/agent-remote-protocol';
 import { buildIncident, type IncidentDraft } from './incident-record.js';
 import { createIncidentStore, type IncidentStore } from './incident-store.js';
 import { createRequestScope, runInRequest, type RequestScope } from './request-scope.js';
@@ -18,7 +18,8 @@ import { createWatchdog, type WatchdogTimer } from './watchdog.js';
  * - B2 A capture starts after the outcome is known and is never awaited by the request; each source of facts has its own bound (`FACT_BOUND_MS`), and any failure of a source, of the
  *   store or of the sink is swallowed: capture can never delay or change a recovery.
  * - B3 A hang (a request open past its deadline: open 20 s, takeover 45 s, send 30 s) captures once, names the waits still pending, and leaves the request alone.
- * - B4 An unexpected native exit and a manual report capture too; a manual report of a request already captured is answered with that record.
+ * - B4 An unexpected native exit and a manual report capture too; a manual report of a request already captured is answered with that record. A report of an answer
+ *   refused as stale (`interaction`) is a `stale_interaction` record that holds what the page held beside what the session holds, and is not matched to an earlier request.
  * - B5 The facts of a session come from the Controller's own state through `IncidentFactSource`; a digest names the session, its ids never reach a record.
  * - B6 Host routes `/remote/incidents`, `/remote/incidents/stats`, `/remote/incidents/<id>` answer the owner's reads, and `POST /remote/incidents` a manual report.
  *
@@ -74,7 +75,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     controllerRssBytes: process.memoryUsage().rss }));
   installWaitObserver(waits.observe);
 
-  async function capture(trigger: SessionIncident['trigger'], code: string, scope: RequestScope | undefined, extra: { stoppedAt?: string; target?: IncidentTarget; manual?: boolean } = {}): Promise<SessionIncidentSummary | undefined> {
+  async function capture(trigger: SessionIncident['trigger'], code: string, scope: RequestScope | undefined, extra: { stoppedAt?: string; target?: IncidentTarget; manual?: boolean; interaction?: StaleInteraction } = {}): Promise<SessionIncidentSummary | undefined> {
     try {
       const target: IncidentTarget = { ...(scope ? { requestId: scope.requestId, sessionRef: scope.sessionRef, providerId: scope.providerId, agentId: scope.agentId, nativeSessionId: scope.nativeSessionId } : {}), ...extra.target };
       const [session, process, extensions, provider] = await Promise.all([bounded(() => facts.session?.(target)), bounded(() => facts.nativeProcess?.(target)), bounded(() => facts.extensions?.(target)), bounded(() => facts.provider?.(target))]);
@@ -84,7 +85,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
         ...(stoppedAt ? { stoppedAt } : {}), ...(scope ? { totalMs: Math.max(0, now() - scope.startedAt), stages: scope.stages.records(), timeline: scope.timeline } : {}),
         pendingWaits: waits.snapshot({ ...(target.requestId ? { requestId: target.requestId } : {}), ...(target.sessionRef ? { sessionRef: target.sessionRef } : {}) }),
         ...(session || scope?.startBackoff ? { session: { pendingInteractionIds: [], ...session, ...(scope?.startBackoff ? { startBackoff: true } : {}) } } : {}), ...(process?.nativeProcess ? { nativeProcess: process.nativeProcess } : {}), ...(process?.otherWriters ? { otherWriters: process.otherWriters } : {}),
-        uplinkDisconnects: disconnects.slice(-10), ...(scope?.extensions ?? extensions ? { extensions: scope?.extensions ?? extensions } : {}), controller: { version: options.controllerVersion }, ...(provider ? { provider } : {}), machine: machine() };
+        uplinkDisconnects: disconnects.slice(-10), ...(scope?.extensions ?? extensions ? { extensions: scope?.extensions ?? extensions } : {}), controller: { version: options.controllerVersion }, ...(provider ? { provider } : {}), ...(extra.interaction ? { interaction: extra.interaction } : {}), machine: machine() };
       const incident = buildIncident(draft);
       const written = await store.write(incident, { manual: extra.manual });
       return written.repeated ? (await store.list()).find(row => row.id === written.id) : (await store.list()).find(row => row.id === incident.id);
@@ -148,6 +149,11 @@ export function createObservability(options: ObservabilityOptions): Observabilit
           let report: unknown;
           try { report = JSON.parse(request.body ?? ''); } catch { report = undefined; }
           if (!isSessionIncidentReport(report)) return json(400, { code: 'invalid_request', error: 'A request id is required.' });
+          if (report.interaction) {
+            const stale = await capture('stale_interaction', 'interaction_stale', undefined, { manual: true, interaction: report.interaction,
+              target: { requestId: report.requestId, ...(report.sessionRef ? { sessionRef: report.sessionRef } : {}), ...(report.agentId ? { agentId: report.agentId } : {}) } });
+            return stale ? json(200, stale) : json(503, { code: 'incident_unavailable', error: 'The report could not be recorded.' });
+          }
           const known = await store.forRequest(report.requestId);
           if (known) return json(200, (await store.list()).find(row => row.id === known.id));
           const earlier = recent.get(report.requestId);

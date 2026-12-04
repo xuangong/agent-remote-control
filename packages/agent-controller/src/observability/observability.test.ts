@@ -94,6 +94,17 @@ describe('observability', () => {
     expect(JSON.parse(again.body).id).toBe(JSON.parse(first.body).id);
     expect((await report({ requestId: 'bad id', extra: 1 })).status).toBe(400);
   });
+  it('captures a refused answer to a request that waits for the person with what the page and the session each held (B4)', async () => {
+    const f = await fixture({ session: target => ({ pendingInteractionIds: ['approval-1'], claimedInteractionIds: target.agentId === 'agent-1' ? ['approval-1'] : [] }) });
+    const report = (body: unknown) => f.obs.control({ method: 'POST', path: '/remote/incidents', body: JSON.stringify(body) })!;
+    const interaction = { interactionId: 'approval-1', refusedBy: 'controller', pageHeld: ['approval-1'], shown: true };
+    const answered = await report({ requestId: 'req-ui-2', sessionRef: 'cc33', agentId: 'agent-1', interaction });
+    expect(answered.status).toBe(200);
+    expect(JSON.parse(answered.body)).toMatchObject({ trigger: 'stale_interaction', code: 'interaction_stale', requestId: 'req-ui-2' });
+    const [row] = await f.obs.store.list();
+    expect(await f.obs.store.read(row!.id)).toMatchObject({ interaction, session: { pendingInteractionIds: ['approval-1'], claimedInteractionIds: ['approval-1'] } });
+    expect((await report({ requestId: 'req-ui-3', interaction: { ...interaction, interactionId: '' } })).status).toBe(400);
+  });
   it('answers the owner reads of the host routes (B6)', async () => {
     const f = await fixture();
     expect(f.obs.control({ method: 'GET', path: '/remote/catalog' })).toBeUndefined();

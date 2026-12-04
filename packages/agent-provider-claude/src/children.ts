@@ -3,7 +3,7 @@ import { ClaudeChildSession } from './child-session.js';
 import type { ClaudeCatalog } from './catalog.js';
 import { record } from './projector.js';
 
-interface Child { taskId: string; view: ClaudeChildSession; background: boolean; refresh?: Promise<void> }
+interface Child { taskId: string; view: ClaudeChildSession; background: boolean; refresh?: Promise<void>; toolCalls: Set<string> }
 const text = (value: unknown): string | undefined => typeof value === 'string' && value.trim() ? value : undefined;
 const terminal = (status: unknown): AgentChildSession['status'] | undefined => status === 'failed' ? 'failed'
   : ['completed', 'stopped', 'killed'].includes(String(status)) ? 'closed' : undefined;
@@ -14,7 +14,9 @@ export class ClaudeChildren {
   private readonly calls = new Map<string, Child>();
   private closed = false;
   constructor(private readonly parentId: string, private readonly cwd: string | undefined, private readonly catalog: ClaudeCatalog,
-    private readonly changed: () => void) {}
+    private readonly changed: () => void,
+    /** A child that was running has ended: what it asked of the person is not waited for any more. `agentId` and `toolCalls` name its requests. */
+    private readonly ended: (child: { agentId: string; toolCalls: ReadonlySet<string> }) => void = () => {}) {}
 
   descriptors(): AgentChildSession[] { return [...this.children.values()].map(({ view }) => ({ ...view.descriptor })); }
 
@@ -22,7 +24,7 @@ export class ClaudeChildren {
     const nativeSessionId = `claude-child:${encodeURIComponent(this.parentId)}:${encodeURIComponent(taskId)}`;
     const descriptor: AgentChildSession = { nativeSessionId, title, createdAt: new Date().toISOString(),
       status: saved ? 'closed' : 'running', observation: saved ? 'saved_history' : 'live' };
-    const child = { taskId, view: new ClaudeChildSession(descriptor, this.cwd), background: false };
+    const child = { taskId, view: new ClaudeChildSession(descriptor, this.cwd), background: false, toolCalls: new Set<string>() };
     this.children.set(taskId, child);
     return child;
   }
@@ -42,7 +44,10 @@ export class ClaudeChildren {
   consume(message: Record<string, any>, turnId?: string): void {
     if (this.closed || message.session_id && message.session_id !== this.parentId) return;
     if (message.parent_tool_use_id) {
-      this.calls.get(message.parent_tool_use_id)?.view.accept(message);
+      const child = this.calls.get(message.parent_tool_use_id);
+      child?.view.accept(message);
+      const content = record(message.message) ? message.message.content : undefined;
+      if (child && Array.isArray(content)) for (const part of content) if (record(part) && part.type === 'tool_use' && text(part.id)) child.toolCalls.add(part.id);
       return;
     }
     if (message.type !== 'system' || !text(message.task_id)) return;
@@ -73,6 +78,7 @@ export class ClaudeChildren {
     child.view.descriptor.status = status;
     child.view.descriptor.observation = 'saved_history';
     child.view.changed(); this.changed();
+    this.ended({ agentId: child.taskId, toolCalls: child.toolCalls });
     // Background tasks may produce no forwarded transcript frames. Hydrate once native persistence settles.
     void this.refresh(child).catch(() => undefined);
   }
@@ -102,6 +108,7 @@ export class ClaudeChildren {
       child.view.descriptor.status = 'closed';
       child.view.descriptor.observation = 'saved_history';
       child.view.changed();
+      this.ended({ agentId: child.taskId, toolCalls: child.toolCalls });
       void this.refresh(child).catch(() => undefined);
     }
   }

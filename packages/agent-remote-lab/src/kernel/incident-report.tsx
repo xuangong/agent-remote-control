@@ -1,4 +1,5 @@
-import { createContext, useContext, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
+import type { AgentInteractionRequest } from '@orchardworks/agent-remote-protocol';
 import { errorWords } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { Button } from '../ui/Button.js';
@@ -39,4 +40,25 @@ export function ReportProblem({ hostId, requestId }: { hostId?: string; requestI
     {capable ? null : <small className="lab-session-report-note">{t('sessions.connection.reportUnavailable')}</small>}
     {progress.state === 'failed' ? <p className="lab-session-report-note" role="alert">{progress.message}</p> : null}
   </div>;
+}
+
+/**
+ * Reports an answer that was refused as no longer pending, once for each request: which request, who refused it, and which requests the timeline and the
+ * page's own check still held, so the Controller's record can set them beside what the session holds. Ids only; a Host that cannot take reports is not asked.
+ */
+export function useStaleInteractionReport(hostId: string | undefined, agentId: string | undefined) {
+  const reporting = useContext(IncidentReportContext);
+  const reported = useRef(new Set<string>());
+  const host = hostId ? reporting?.hosts.find(candidate => candidate.id === hostId) : undefined;
+  const report = reporting?.service.reportIncident?.bind(reporting.service);
+  const capable = !!hostId && !!report && host?.incidents === true && host.access !== 'shared';
+  return useCallback((refusal: { request: AgentInteractionRequest; refusedBy: 'page' | 'controller'; clientHeld?: readonly string[]; held: readonly string[] }) => {
+    const id = refusal.request.requestId;
+    if (!capable || reported.current.has(id)) return;
+    reported.current.add(id);
+    const ids = (list: readonly string[]) => list.slice(0, 20).map(value => value.slice(0, 200));
+    void report!(hostId!, { requestId: crypto.randomUUID(), ...(agentId ? { agentId: agentId.slice(0, 200) } : {}),
+      interaction: { interactionId: id.slice(0, 200), refusedBy: refusal.refusedBy, pageHeld: ids(refusal.clientHeld ?? refusal.held), shown: refusal.held.includes(id) } })
+      .catch(() => { reported.current.delete(id); });
+  }, [capable, report, hostId, agentId]);
 }

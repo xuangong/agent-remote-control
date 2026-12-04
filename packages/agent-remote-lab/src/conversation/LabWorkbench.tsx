@@ -57,7 +57,7 @@ export function LabWorkbench({ draftBinding, displayBinding, operationBinding, s
     ],
   } : relationships;
   const workspace = useMemo(() => providerId && reportedSession && cwd ? { providerId, nativeSessionId: reportedSession, cwd } : undefined, [providerId, reportedSession, cwd]);
-  return <SessionWorkspaceContext.Provider value={workspace}><SessionWorkbench {...props} mentions={mentions} {...(source?.parentNativeSessionId ? { readOnlyHint: t('composer.readOnlySubagentHint') } : {})}
+  return <SessionWorkspaceContext.Provider value={workspace}><SessionWorkbench {...props} mentions={mentions} hostId={identity?.hostId} {...(source?.parentNativeSessionId ? { readOnlyHint: t('composer.readOnlySubagentHint') } : {})}
     nativeSession={identity ? `${identity.providerId}/${identity.nativeSessionId}` : undefined}
     sessionDescription={sessionDescription} onNavigateAttribution={props.onNavigateAttribution ?? descriptions?.navigate}
     readOnly={props.readOnly || promptEdit.recoveringDraft}

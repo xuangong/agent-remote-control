@@ -30,6 +30,7 @@ const sessionErrors: Readonly<Record<string, string>> = {
   send_hung: 'Sending to the session did not finish in time. The Controller recorded what it was still waiting for; check the recent problems of this computer.',
   send_failed: 'The message could not be sent to the session. Check the recent problems of this computer.',
   reported: 'This problem was reported from the page. The record holds the request and the state of the session at that time.',
+  interaction_stale: 'An answer to a request that waits for the person was refused as no longer pending. The record holds which requests the page and the session each held.',
   session_binding_conflict: 'The session binding conflicts with an existing binding. Refresh the session list and reopen the session.',
   parent_binding_missing: 'Open the parent session before opening this child session.',
   child_attachment_unavailable: 'This provider does not support opening native child sessions.',
@@ -57,6 +58,7 @@ const sessionErrorsZh: Readonly<Record<string, string>> = {
   send_hung: '向会话发送没有及时完成。Controller 已记录它仍在等待的内容，请查看这台电脑的近期问题。',
   send_failed: '消息无法发送到会话。请查看这台电脑的近期问题。',
   reported: '这个问题已从页面报告。记录中有当时的请求和会话状态。',
+  interaction_stale: '对等待回复的请求所作的回答被当作已失效而拒绝。记录中有页面和会话各自当时持有的请求。',
 };
 
 /** The person-readable words of a session failure code in both languages; undefined for a code this build does not know. */

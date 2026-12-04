@@ -5,8 +5,10 @@
  */
 import { createHash } from 'node:crypto';
 import { CHAIN_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TaskGoalReport, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
-import type { AgentSession, AgentSessionGoal, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import { AgentOperationRejectedError, type AgentSession, type AgentSessionGoal, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { accountUsage, type SessionUsage, type UsageParts } from '../session-usage.js';
+
+const fail = (message: string): never => { throw new Error(message); };
 
 /** An ended turn: what started it, how it ended (finished unless it failed or was canceled), what it cost, and the last text the session wrote in it. */
 export interface TurnReport { cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted';
@@ -35,7 +37,6 @@ export interface ChainApprovals {
   /** Answers the pending request with the person's recorded decision: allow once. */
   allow(requestId: string): Promise<void>;
 }
-const fail = (message: string): never => { throw new Error(message); };
 type ToolApproval = Extract<AgentInteractionRequest, { kind: 'tool_approval' }>;
 const ALLOW_ONCE: AgentInteractionResponse = { kind: 'tool_approval', decision: 'allow', scope: 'once' };
 const chainChoice = (request: ToolApproval): ToolApproval => ({ ...request, allowScopes: request.allowScopes.includes('policy') ? request.allowScopes : [...request.allowScopes, 'policy'],
@@ -146,8 +147,9 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
       const original = offered.get(requestId);
       // The person's choice for the chain: recorded, and the adapter hears the ordinary allow once.
       if (original && response.kind === 'tool_approval' && response.decision === 'allow' && response.scope === 'policy' && response.policyId === CHAIN_APPROVAL_POLICY) {
-        const cwd = await folder() ?? fail('This session\'s working directory is unknown.');
-        await approvals!.grant(cwd);
+        // Nothing has reached the adapter yet: a choice that cannot be recorded is a refusal with proof of no effect, so the request stays answerable.
+        try { await approvals!.grant(await folder() ?? fail('This session\'s working directory is unknown.')); }
+        catch (error) { throw new AgentOperationRejectedError('operation_rejected', error instanceof Error && error.message ? error.message : 'The choice for this chain could not be recorded.'); }
         response = ALLOW_ONCE;
       }
       return target.respondToInteraction(requestId, response);

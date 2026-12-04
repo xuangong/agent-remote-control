@@ -5,7 +5,7 @@ import type { CanUseTool, PermissionResult, PermissionUpdate } from '@anthropic-
 import { validateInteractionResponse, type AgentInteractionRequest, type AgentInteractionResponse, type AgentStreamEvent, type ProviderItemIdentity } from '@orchardworks/agent-provider-sdk';
 import { record, toolDetail } from './projector.js';
 
-interface Pending { grant?: PermissionUpdate[]; responding?: boolean; request: AgentInteractionRequest; input: Record<string, unknown>; resolve(result: PermissionResult): void; cleanup(): void }
+interface Pending { grant?: PermissionUpdate[]; responding?: boolean; request: AgentInteractionRequest; toolCallId: string; agentId?: string; input: Record<string, unknown>; resolve(result: PermissionResult): void; cleanup(): void }
 
 export class ClaudeInteractions {
   private readonly pending = new Map<string, Pending>();
@@ -30,7 +30,7 @@ export class ClaudeInteractions {
       ...(grant ? {context:[{label:'Session approval',value:claudeGrantDescription(grant)}]} : {}) };
     return new Promise<PermissionResult>((resolve) => {
       const abort = () => this.cancel(requestId);
-      this.pending.set(requestId, { request: normalized, input, grant, resolve, cleanup: () => options.signal.removeEventListener('abort', abort) });
+      this.pending.set(requestId, { request: normalized, toolCallId: options.toolUseID, ...(options.agentID ? { agentId: options.agentID } : {}), input, grant, resolve, cleanup: () => options.signal.removeEventListener('abort', abort) });
       options.signal.addEventListener('abort', abort, { once: true });
       this.emit({ type: 'interaction_requested', provider: 'claude', request: normalized });
       if (options.signal.aborted) abort();
@@ -72,6 +72,20 @@ export class ClaudeInteractions {
       if (this.pending.get(id) !== pending) throw new Error('Claude permission request is no longer active.');
       this.finish(id, response, { behavior: 'allow', updatedInput: pending.input });
     } finally { pending.responding = false; }
+  }
+
+  /**
+   * Withdraws the requests a subagent that has ended asked of the person, whichever of them `owns` names: the CLI no longer waits for an answer, so the
+   * card must not stay, and the root's own requests are left alone. The request ends as invalidated, not as answered.
+   */
+  withdraw(owns: (request: { agentId?: string; toolCallId: string }) => boolean, reason: string): void {
+    for (const [id, pending] of [...this.pending]) {
+      if (!owns({ toolCallId: pending.toolCallId, ...(pending.agentId ? { agentId: pending.agentId } : {}) })) continue;
+      this.pending.delete(id);
+      pending.cleanup();
+      this.emit({ type: 'interaction_invalidated', provider: 'claude', requestId: id, reason }, { key: `interaction:${id}`, completes: true, liveOnly: true });
+      pending.resolve({ behavior: 'deny', message: reason, interrupt: false });
+    }
   }
 
   cancelAll(): void { for (const id of [...this.pending.keys()]) this.cancel(id); }

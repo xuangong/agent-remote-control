@@ -38,6 +38,8 @@ export interface SessionWorkbenchProps {
   processAssistant?: ProcessAssistant;
   /** The session's Host as the Relay last said: an offline Host is said once, and the composer stays enabled. */
   host?: SessionFacts['host'];
+  /** The computer the session is on, for reports about it. */
+  hostId?: string;
   /** Said in place of Opening session while the conversation cannot load yet, for example because its Host is offline. */
   loadingNotice?: { title: string; detail: string };
   /** This is a stand-in for a session whose Window is still loading: plain messages typed into it wait for the pane that replaces it. */

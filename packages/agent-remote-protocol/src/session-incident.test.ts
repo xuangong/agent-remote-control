@@ -14,7 +14,13 @@ describe('session incident wire', () => {
     expect(isSessionIncidentStats(fixture.stats)).toBe(true);
     expect(isRelayRequestLeg(fixture.leg)).toBe(true);
     expect(isSessionIncidentReport(fixture.report)).toBe(true);
+    expect(isSessionIncidentReport(fixture.staleReport)).toBe(true);
+    expect(isSessionIncident(fixture.staleIncident)).toBe(true);
     expect(Value.Check(SessionRequestSummary, fixture.request)).toBe(true);
+  });
+  it('refuses a stale-answer report that carries more than ids and a verdict', () => {
+    expect(isSessionIncidentReport({ ...fixture.staleReport, interaction: { ...fixture.staleReport.interaction, response: { decision: 'allow' } } })).toBe(false);
+    expect(isSessionIncidentReport({ ...fixture.staleReport, interaction: { ...fixture.staleReport.interaction, refusedBy: 'relay' } })).toBe(false);
   });
   it('summarizes an incident to what the list shows', () => { expect(summarizeIncident(fixture.incident)).toEqual(fixture.summary); });
   it('refuses a field it was not written for, so content cannot ride in a record', () => {

@@ -4,6 +4,7 @@ import { TimelineSkeleton } from './TimelineSkeleton.js';
 import type { ResourceResponseState } from '@orchardworks/agent-remote-protocol';
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
+  AgentInteractionRequest,
   AgentInteractionResponse,
   ResourceBinding,
 } from '@orchardworks/agent-remote-protocol';
@@ -71,6 +72,10 @@ export interface AgentTimelineProps {
   readonly historyError?: string;
   readonly onLoadOlder?: () => void | Promise<void>;
   readonly onInteractionResponse?: (requestId: string, response: AgentInteractionResponse) => Promise<void>;
+  /** An answer was refused as no longer pending; the card became a notice. `held` are the requests the timeline still showed as waiting. */
+  readonly onInteractionStale?: (refusal: { request: AgentInteractionRequest; refusedBy: 'page' | 'controller'; clientHeld?: readonly string[]; held: readonly string[] }) => void;
+  /** Goes on with the session after a request that ended: offered on that request's notice while nothing else waits for the person. */
+  readonly onInteractionContinue?: () => Promise<void>;
   readonly interactionDisabled?: boolean;
   readonly interactionsWaitingForConnection?: boolean;
   readonly interactionsReadOnly?: boolean;
@@ -106,6 +111,8 @@ export function AgentTimeline({
   historyError,
   onOpenChildSession,
   onInteractionResponse,
+  onInteractionStale,
+  onInteractionContinue,
   interactionDisabled = false,
   interactionsWaitingForConnection = false,
   interactionsReadOnly = false,
@@ -260,6 +267,8 @@ export function AgentTimeline({
         waitingForConnection={interactionsWaitingForConnection}
         request={request}
         onResponse={onInteractionResponse}
+        onStale={onInteractionStale ? refusal => onInteractionStale({ ...refusal, held: state.pendingInteractions.map(held => held.requestId) }) : undefined}
+        onContinue={state.pendingInteractions.every(other => other.requestId === request.requestId) ? onInteractionContinue : undefined}
         assistantName={assistantName}
         questionDraft={questionDrafts?.[request.requestId]}
         onQuestionDraftChange={onQuestionDraftChange ? (draft) => onQuestionDraftChange(request.requestId, draft) : undefined}

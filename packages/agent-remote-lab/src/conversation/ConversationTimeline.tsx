@@ -9,10 +9,11 @@ import { SessionTimelineTools } from './SessionTimelineTools.js';
 import { useTimelineScroll } from './useTimelineScroll.js';
 import type { SessionWorkbenchProps } from './session-workbench-props.js';
 import { useMessageMenu } from './useMessageMenu.js';
+import { useStaleInteractionReport } from '../kernel/incident-report.js';
 
-export const ConversationTimeline = memo(function ConversationTimeline({ nativeTakeover, readOnly, state, sessionStatus, attachingAgentId, visible, readingPositions, actions, revealEntry,
+export const ConversationTimeline = memo(function ConversationTimeline({ hostId, nativeTakeover, readOnly, state, sessionStatus, attachingAgentId, visible, readingPositions, actions, revealEntry,
   notice, hasTarget, runtimeMutationDisabled, onInspectEntry, onOpenChildSession, childrenFor, resolveSessionLink,
-  questionDrafts, onQuestionDraftChange, toolsTargetRef, toolsCollapsible, toolsScope, searchTriggerTarget, entrySelection, timelineStart, timelineEnd, loadingNotice, assistant, onQuote }: Pick<SessionWorkbenchProps, 'readOnly' | 'state' | 'sessionStatus' | 'attachingAgentId' | 'visible' | 'actions' | 'revealEntry' | 'onInspectEntry' | 'onOpenChildSession' | 'childrenFor' | 'resolveSessionLink' | 'questionDrafts' | 'onQuestionDraftChange' | 'timelineStart' | 'timelineEnd' | 'entrySelection' | 'loadingNotice' | 'assistant'> & {
+  questionDrafts, onQuestionDraftChange, toolsTargetRef, toolsCollapsible, toolsScope, searchTriggerTarget, entrySelection, timelineStart, timelineEnd, loadingNotice, assistant, onQuote }: Pick<SessionWorkbenchProps, 'readOnly' | 'state' | 'sessionStatus' | 'attachingAgentId' | 'visible' | 'actions' | 'revealEntry' | 'onInspectEntry' | 'onOpenChildSession' | 'childrenFor' | 'resolveSessionLink' | 'questionDrafts' | 'onQuestionDraftChange' | 'timelineStart' | 'timelineEnd' | 'entrySelection' | 'loadingNotice' | 'assistant' | 'hostId'> & {
     readingPositions: NonNullable<Parameters<typeof useTimelineScroll>[2]>; toolsTargetRef(node: HTMLDivElement | null): void; toolsCollapsible: boolean; toolsScope?: string;
     /** The session's notice when it belongs above the timeline: refused, failed or unavailable. */
     notice?: SessionNotice;
@@ -25,6 +26,12 @@ export const ConversationTimeline = memo(function ConversationTimeline({ nativeT
     onQuote?(text: string): void;
   }) {
   const t = useTranslate();
+  const reportStale = useStaleInteractionReport(hostId, state?.agent?.id);
+  // After a request that ended, the person goes on with one action: a session that waits with nothing to answer is stopped first, then asked to continue.
+  const continueSession = actions.sendMessage && !readOnly ? async () => {
+    if (state?.agent?.status === 'waiting' && actions.cancel) await actions.cancel();
+    await actions.sendMessage!(t('timeline.interaction.continue'));
+  } : undefined;
   const searchScope = JSON.stringify([state?.agent?.id, state?.timeline.epoch]);
   const [openSearchScope, setOpenSearchScope] = useState<string>();
   const [searchSelection, setSearchSelection] = useState<{ scope: string; key: string; request: number }>();
@@ -135,6 +142,8 @@ export const ConversationTimeline = memo(function ConversationTimeline({ nativeT
               resolveSessionLink={resolveSessionLink}
               onLoadOlder={actions.loadOlder ? () => scroll.loadOlder(actions.loadOlder!) : undefined}
               onInteractionResponse={actions.respondToInteraction}
+              onInteractionStale={reportStale}
+              onInteractionContinue={continueSession}
               interactionsReadOnly={readOnly}
               interactionsWaitingForConnection={!readOnly && (sessionStatus !== 'ready' || runtimeMutationDisabled)}
               interactionDisabled={sessionStatus !== 'ready' || runtimeMutationDisabled}

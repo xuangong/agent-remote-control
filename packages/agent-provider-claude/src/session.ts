@@ -174,7 +174,8 @@ export class ClaudeAgentSession implements AgentSession {
     this.history = messages.flatMap(message => this.known(message, 'history') ? history.project(message).map(observation => message.turnId && observation.type === 'observation'
       && observation.event.type !== 'runtime_updated' && observation.event.type !== 'thread_started' ? { ...observation, event: { ...observation.event, turnId: message.turnId } } : observation) : []);
     this.children = new ClaudeChildren(config.sessionId, config.cwd,
-      options.catalog ?? createClaudeCatalog(options.env ?? {}, this.timeout), () => this.runtimeUpdated());
+      options.catalog ?? createClaudeCatalog(options.env ?? {}, this.timeout), () => this.runtimeUpdated(),
+      ended => this.interactions.withdraw(request => request.agentId === ended.agentId || ended.toolCalls.has(request.toolCallId), 'The subagent that asked has ended.'));
     this.nativeEvidence = new ClaudeNativeEvidence({ id: config.sessionId, cwd: config.cwd ?? process.cwd(), options,
       open: () => !this.disposed && !this.failure, mutable: () => this.nativeModelConfirmed && !this.changingSetting && !this.preparingMessage,
       counts: () => ({ pendingInteractions: this.interactions?.size ?? 0, activeChildren: this.children.descriptors().filter(child => child.status === 'running' || child.status === 'waiting').length, pendingInput: this.inputPending() }),

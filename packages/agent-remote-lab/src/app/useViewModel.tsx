@@ -117,9 +117,10 @@ export function useViewModel(scope: Pick<AppInputs & SessionSuccessionBindingSli
       displayBinding: view ? { scope: baseUrl, key: view.id } : undefined,
       successionContext: succession.successionContextFor(slot.id),
       sessionPresentation: context => presentSessionView(context, place.kind === 'bot' ? { bot: { groupId: place.groupId, viewId: place.viewId } } : { fallback: true }),
-      onNavigate: async (destination, _children, source) => {
-        // A native subagent is opened as the child of the conversation it was listed in, and saved under that conversation's bot.
-        if (!('providerId' in destination)) {
+      onNavigate: async (destination, childrenOf, source) => {
+        // A native subagent is opened as the child of the conversation it was listed in, and saved under that conversation's bot. The list
+        // may hand it over as a directory entry, so what makes it a child is that the conversation lists it, not the shape it arrives in.
+        if (!('providerId' in destination) || destination.parentNativeSessionId !== undefined || childrenOf(source.nativeSessionId).some(child => child.nativeSessionId === destination.nativeSessionId)) {
           const opened = openSubagent(windowWorkspace.groups, place, source, destination);
           navigation.select(opened.place);
           if (opened.save) void windowWorkspace.operateGroup(opened.save.groupId, opened.save.operation).catch(() => undefined);

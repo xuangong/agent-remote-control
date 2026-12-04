@@ -92,6 +92,11 @@ export interface ScriptedProviderOptions {
    * open, are created or change, and a flow calls one in the model's place with `useTool`.
    */
   tools?: boolean;
+  /**
+   * Native subagents a session reports in its runtime info, by the parent's native session id, as Codex threads or Claude tasks are. The Host
+   * attaches one as the parent's child (`openChild`); it is no session of the directory's catalog. A child takes messages like any session.
+   */
+  children?: Record<string, ReadonlyArray<{ id: string; title: string }>>;
   /** The working directory sessions report, as a real CLI does: Team seats, tasks and bots start where it is. */
   cwd?: string;
   /** The model sessions report in their runtime info, as a real CLI does: a bot's turn is priced by it. */
@@ -112,8 +117,12 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   const answer = options.answer ?? (text => `Echo: ${text}`);
   interface Native { title: string; history: HistoryEntry[]; createdAt: string; updatedAt: string; diverged: boolean }
   const known = new Map<string, Native>();
+  /** Subagents: opened through their parent only, and never listed. */
+  const childKnown = new Map<string, Native>();
   const startedAt = Date.parse('2026-11-18T00:00:00.000Z');
   for (const [id, session] of Object.entries(options.sessions ?? {})) known.set(id, { ...session, history: [...session.history], createdAt: new Date(startedAt).toISOString(), updatedAt: new Date(startedAt).toISOString(), diverged: false });
+  for (const children of Object.values(options.children ?? {})) for (const child of children) childKnown.set(child.id, { title: child.title, history: [{ role: 'assistant', text: `${child.title} is working.` }],
+    createdAt: new Date(startedAt).toISOString(), updatedAt: new Date(startedAt).toISOString(), diverged: false });
   const live = new Map<string, ScriptedSessionHandle & ScriptedSession>();
   /** What each session was given by the Controller: its instructions and its tools, as it opened, was created or was changed. */
   const given = new Map<string, { instructions?: string; tools: AgentSessionTool[] }>();
@@ -138,7 +147,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     'observation' in entry ? { ...entry.observation, delivery } : row(providerId, delivery, `${id}:${entry.key ?? `h${at}`}`, entry, at);
 
   const open = (nativeSessionId: string): ScriptedSession => {
-    const saved = known.get(nativeSessionId);
+    const saved = known.get(nativeSessionId) ?? childKnown.get(nativeSessionId);
     if (!saved) throw new AgentRuntimeError('native_session_unavailable', `No scripted session ${nativeSessionId}.`);
     saved.diverged = false;
     const items: ProviderStreamItem[] = [...saved.history.map((entry, at) => observation(nativeSessionId, entry, at + 1, 'history')), { type: 'history_boundary' }];
@@ -169,7 +178,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     /** A scripted turn: the rows and state events of a real provider's turn, under one turn id. */
     const pendingApprovals = new Map<string, (response: AgentInteractionResponse) => void>();
     let turnCount = 0, eventCount = 0, status: 'idle' | 'running' = 'idle';
-    const runtimeInfo = () => ({ providerId, sessionId: nativeSessionId, status, ...(goals.has(nativeSessionId) ? { goal: structuredClone(goals.get(nativeSessionId)!) } : {}), ...(options.model ? { model: options.model } : {}), ...(options.succession ? { cwd: options.succession.workspace } : options.workspaceRoot ? { cwd: startedIn.get(nativeSessionId) ?? options.workspaceRoot } : options.cwd ? { cwd: startedIn.get(nativeSessionId) ?? options.cwd } : {}),
+    const runtimeInfo = () => ({ providerId, sessionId: nativeSessionId, status, ...(options.children?.[nativeSessionId] ? { childSessions: options.children[nativeSessionId]!.map(child => ({ nativeSessionId: child.id, title: child.title, createdAt: new Date(startedAt).toISOString(), status: 'running' as const, observation: 'live' as const })) } : {}), ...(goals.has(nativeSessionId) ? { goal: structuredClone(goals.get(nativeSessionId)!) } : {}), ...(options.model ? { model: options.model } : {}), ...(options.succession ? { cwd: options.succession.workspace } : options.workspaceRoot ? { cwd: startedIn.get(nativeSessionId) ?? options.workspaceRoot } : options.cwd ? { cwd: startedIn.get(nativeSessionId) ?? options.cwd } : {}),
       persistence: { providerId, sessionId: nativeSessionId, opaque: '{}' } });
     const playTurn = async (text: string, steps: ScriptedStep[]) => {
       const turnId = `${nativeSessionId}-turn-${++turnCount}`;
@@ -335,6 +344,10 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       give(nativeSessionId, openOptions?.extensions);
       return open(nativeSessionId);
     },
+    ...(options.children ? { async openChild(parentNativeSessionId: string, nativeSessionId: string) {
+      if (!options.children![parentNativeSessionId]?.some(child => child.id === nativeSessionId)) throw new AgentRuntimeError('native_session_unavailable', `${nativeSessionId} is no child of ${parentNativeSessionId}.`);
+      return open(nativeSessionId);
+    } } : {}),
     async close() { await Promise.all([...live.values()].map(session => session.dispose())); },
   } as AgentHostDirectory;
   const registration: AgentHostProviderRegistration = { adapter, directory };

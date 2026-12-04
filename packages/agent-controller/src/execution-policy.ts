@@ -149,6 +149,7 @@ export function protectHostDirectory(directory: AgentHostDirectory, policy: Host
     divergedAt: directory.divergedAt?.bind(directory),
     checkDivergence: directory.checkDivergence?.bind(directory),
     sessionReleased: directory.sessionReleased?.bind(directory),
+    incidentFacts: directory.incidentFacts?.bind(directory),
     setSessionHandoffHandler: directory.setSessionHandoffHandler?.bind(directory),
     setSessionHandoffAdmission: directory.setSessionHandoffAdmission?.bind(directory),
     setSourceBindingReader: directory.setSourceBindingReader?.bind(directory),

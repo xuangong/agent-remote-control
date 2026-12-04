@@ -1,12 +1,12 @@
 import { readableTitle } from '../../kernel/readable-title.js';
-import { useContext, useEffect, useId, useRef, type HTMLAttributes, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { WindowGroup, WindowSessionBinding } from '@orchardworks/agent-remote-protocol';
 import { BotPicture } from '../../kernel/BotPicture.js';
-import type { BotRosterModel, BotRow } from '../../kernel/bot-roster.js';
+import type { BotRosterModel, BotRow, SubagentRow } from '../../kernel/bot-roster.js';
 import { groupSections, showsGroupHeadings, type GroupSection } from '../../kernel/assistant-groups.js';
 import type { BotPlace } from '../../kernel/workbench-mode.js';
-import { sessionKey } from '../../kernel/session-tree.js';
+import { sessionKey, type SessionEntry } from '../../kernel/session-tree.js';
 import { Icon } from '../../ui/Icon.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { Menu, type MenuEntry } from '../../ui/Menu.js';
@@ -94,6 +94,42 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
   </div>;
 }
 
+/**
+ * The subagents a bot opened, nested under its row: a lighter row each, with a branch glyph in place of an avatar, a "Subagent" tag and
+ * what it is doing. A subagent is not an assistant: it has no menu, cannot be dragged (it moves with its bot) and can be dismissed.
+ */
+function SubagentBranch({ row, current, compact, onOpen, onDismiss }: { row: BotRow; current?: SessionEntry; compact: boolean; onOpen(place: BotPlace): void; onDismiss?(child: SubagentRow): void }) {
+  const t = useTranslate();
+  const [folded, setFolded] = useState(false), body = useId();
+  const needsYou = row.subagents.some(child => child.state === 'needs_you'), working = row.subagents.some(child => child.state === 'working');
+  const place = (child: SubagentRow): BotPlace => ({ kind: 'session', session: { hostId: child.binding.hostId, providerId: child.binding.providerId, nativeSessionId: child.binding.nativeSessionId,
+    title: child.binding.title, parentNativeSessionId: child.binding.parentNativeSessionId } });
+  return <div className="lab-subagent-branch" data-subagents-of={row.viewId} data-collapsed={folded || undefined} data-compact={compact || undefined}>
+    <Button variant="plain" className="lab-subagent-toggle" aria-expanded={!folded} aria-controls={body} onClick={() => setFolded(value => !value)}
+      aria-label={t(folded ? 'assistants.subagentsShow' : 'assistants.subagentsHide', { name: row.name })}>
+      <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} /><span>{t('assistants.subagents', { name: row.name })}</span>
+      <span className="lab-subagent-count">{row.subagents.length}</span>
+      {folded && (needsYou || working) ? <span className="lab-subagent-rollup" data-state={needsYou ? 'needs_you' : 'working'} role="img" aria-label={t(`assistants.subagentState.${needsYou ? 'needs_you' : 'working'}`)} /> : null}
+    </Button>
+    <ul id={body} className="lab-subagents" hidden={folded} aria-label={t('assistants.subagents', { name: row.name })}>
+      {row.subagents.map(child => {
+        const title = readableTitle(child.title) || child.binding.nativeSessionId, state = t(`assistants.subagentState.${child.state === 'unknown' ? 'done' : child.state}`);
+        return <li key={child.viewId} className="lab-subagent" data-subagent-place={sessionKey(child.binding)} data-state={child.state}
+          data-current={current && sessionKey(current) === sessionKey(child.binding) || undefined}>
+          <Button variant="plain" className="lab-subagent-open" aria-current={current && sessionKey(current) === sessionKey(child.binding) || undefined}
+            aria-label={`${title} · ${t('assistants.subagentOf', { name: row.name })}${child.state === 'unknown' ? '' : ` · ${state}`}`} onClick={() => onOpen(place(child))}>
+            <Icon name="sessions" size={14} />
+            <span className="lab-subagent-title">{title}</span>
+            <span className="lab-subagent-tag">{t('assistants.subagent')}</span>
+            {child.state === 'unknown' ? null : <span className="lab-subagent-state" data-state={child.state}>{state}</span>}
+          </Button>
+          {onDismiss ? <IconButton className="lab-subagent-dismiss" icon="close" label={t('assistants.subagentDismiss', { title })} onClick={() => onDismiss(child)} /> : null}
+        </li>;
+      })}
+    </ul>
+  </div>;
+}
+
 /** What a sidebar that manages groups adds: each group's menu, its collapsed state on this device, Edit mode and dragging. */
 export interface RosterManagement {
   /** The group's menu (rename, delete, add, notifications, order); the default group has its own short one. */
@@ -117,7 +153,7 @@ export interface RosterManagement {
  * (pinned first, then by latest reply); no headings while the default group is all there is. Then Other sessions. With `manage`
  * each heading folds its group and has its menu, and groups and assistants can be dragged.
  */
-export function BotRoster({ model, groups, knowledge = 'confirmed', place, focusGroup, onSelect, onNew, directoryControls, hidden, hostName = id => id, compact = false, menu, manage }: {
+export function BotRoster({ model, groups, knowledge = 'confirmed', place, focusGroup, onSelect, onNew, directoryControls, hidden, hostName = id => id, compact = false, menu, manage, onDismissSubagent }: {
   model: BotRosterModel; groups: readonly WindowGroup[];
   /** What is known of the list: only a confirmed empty roster says so; one nothing has answered yet keeps a quiet shell and no words. */
   knowledge?: Knowledge; place?: BotPlace; onSelect(place: BotPlace): void; directoryControls: ReactNode;
@@ -134,6 +170,8 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, focus
   /** A Host's display name for a Host ID; rows show names, never raw IDs. */
   hostName?(hostId: string): string;
   manage?: RosterManagement;
+  /** Removes a subagent from under its bot: it was opened by the person and is theirs to dismiss. */
+  onDismissSubagent?(child: SubagentRow): void;
 }) {
   const t = useTranslate();
   const sections = groupSections(model, groups, { order: 'activity', defaultTitle: manage?.defaultTitle ?? t('navigation.groups.default'), keepEmpty: !!manage });
@@ -148,12 +186,14 @@ export function BotRoster({ model, groups, knowledge = 'confirmed', place, focus
   const open = editing ? () => undefined : onSelect;
   const member = (row: BotRow) => { const key = botPlaceKey({ kind: 'bot', groupId: row.groupId, viewId: row.viewId });
     const subject: DragSubject = { kind: 'bot', key, name: row.name, groupId: row.groupId, ...(manage?.teamNote(row) ? { note: manage.teamNote(row)! } : {}) };
-    return <BotMember key={`${row.groupId}/${row.viewId}`} row={row} compact={compact} hostName={hostName} onSelect={open}
+    const bot = <BotMember key={`${row.groupId}/${row.viewId}`} row={row} compact={compact} hostName={hostName} onSelect={open}
       {...(row.details.asleep ? { marks: <span className="lab-bot-role">{t('navigation.resting')}</span> } : {})}
       current={place?.kind === 'bot' && place.groupId === row.groupId && place.viewId === row.viewId} {...(menu ? { menu: (anchor, point) => menu(row, anchor, point) } : {})}
       {...(manage ? { memberProps: { onPointerDown: event => drag.begin(subject, event, false), ...(dragging?.kind === 'bot' && dragging.key === key ? { 'data-dragging': true as const } : {}), ...(editing ? { 'data-editing': '' } : {}) } } : {})}
       {...(editing ? { extra: <IconButton className="lab-drag-handle" icon="grip" label={t('navigation.groups.handleBot', { name: row.name })} data-drag-handle=""
-        onPointerDown={event => { event.stopPropagation(); drag.begin(subject, event, true); }} onContextMenu={event => event.preventDefault()} /> } : {})} />; };
+        onPointerDown={event => { event.stopPropagation(); drag.begin(subject, event, true); }} onContextMenu={event => event.preventDefault()} /> } : {})} />;
+    return row.subagents.length ? <div key={`${row.groupId}/${row.viewId}`} className="lab-bot-branch">{bot}
+      <SubagentBranch row={row} compact={compact} onOpen={open} {...(place?.kind === 'session' ? { current: place.session } : {})} {...(onDismissSubagent ? { onDismiss: onDismissSubagent } : {})} /></div> : bot; };
   const dropAttribute = (section: GroupSection, index: number): 'into' | 'before' | 'after' | undefined => {
     const drop = drag.state?.drop;
     if (!drop) return undefined;

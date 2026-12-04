@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createWindowView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
-import { botPlaceForTile, parseWorkbenchRoute, windowRouteForPin, writeWorkbenchRoute, windowRouteFields } from './workbench-mode.js';
+import { botPlaceForTile, decodeBotPlace, persistedBotPlace, parseWorkbenchRoute, windowRouteForPin, writeWorkbenchRoute, windowRouteFields } from './workbench-mode.js';
 it('parses explicit Bot locators and gives ordinary Window/session links precedence', () => {
   expect(parseWorkbenchRoute(new URL('https://test/?mode=bot&section=s&bot=v'))).toEqual({ mode: 'bot', place: { kind: 'bot', groupId: 's', viewId: 'v' } });
   expect(parseWorkbenchRoute(new URL('https://test/?mode=bot&section=s'))).toEqual({ mode: 'bot', place: { kind: 'section', groupId: 's' } });
@@ -55,4 +55,13 @@ const PIN_VECTORS: ReadonlyArray<readonly [string, WindowGroup, string | undefin
 ];
 it.each(PIN_VECTORS)('pinning to a window: %s', (_name, value, target, expected) => {
   expect(windowRouteForPin(value, 'a', target)).toEqual(expected);
+});
+
+it('keeps a subagent\'s parent in its address and in what the device stores, so it reopens as a child', () => {
+  const place = { kind: 'session' as const, session: { hostId: 'h', providerId: 'p', nativeSessionId: 'kid', title: 'Review', parentNativeSessionId: 'lead', agentId: 'secret' } };
+  const url = writeWorkbenchRoute(new URL('https://test/'), 'bot', place);
+  expect(url.search).toBe('?mode=bot&host=h&provider=p&session=kid&parent=lead');
+  expect(parseWorkbenchRoute(url)).toEqual({ mode: 'bot', place: { kind: 'session', session: { hostId: 'h', providerId: 'p', nativeSessionId: 'kid', title: 'kid', parentNativeSessionId: 'lead' } } });
+  expect(persistedBotPlace(place)).toEqual({ kind: 'session', session: { hostId: 'h', providerId: 'p', nativeSessionId: 'kid', title: 'Review', parentNativeSessionId: 'lead' } });
+  expect(decodeBotPlace(JSON.parse(JSON.stringify(persistedBotPlace(place))))).toEqual(persistedBotPlace(place));
 });

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { act, createElement, useContext, useState } from 'react';
 import { vi } from 'vitest';
-import { PROTOCOL_VERSION, applyGroupOperation, createWindowView, type WindowGroup, type SessionSuccessionReplay, type ProjectedTimelineEntry, type SessionTitleUpdate } from '@orchardworks/agent-remote-protocol';
+import { PROTOCOL_VERSION, applyGroupOperation, type AgentChildSession, createWindowView, type WindowGroup, type SessionSuccessionReplay, type ProjectedTimelineEntry, type SessionTitleUpdate } from '@orchardworks/agent-remote-protocol';
 import type { AgentReplicaState } from '@orchardworks/agent-client';
 import { SessionDraftStore, SessionOutboxStore, SessionReadStore, SessionStateStore, WindowWorkspaceClient, type RemoteTransportListener, type SessionDraftsFrame, type SessionOutboxFrame, type SessionReadsFrame, type SessionStatesFrame } from '@orchardworks/agent-client';
 import { App, type LabTransport } from '../App.js';
@@ -34,6 +34,8 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
   host?: { online?: boolean; outbox?: 1 };
   /** Sessions the Host reports missing when the page attaches them. */
   missing?: readonly string[];
+  /** Native subagents a session reports, by the parent's native session id; the Host attaches each as a child session. */
+  children?: Readonly<Record<string, readonly AgentChildSession[]>>;
   /** The session's changeable settings: the Provider offers them and takes a change. */
   settings?: NonNullable<AgentReplicaState['agent']>['runtimeInfo']['settings'] } = {}) {
   let workspace!: ReturnType<typeof workspaceHooks.useWindowWorkspace>;
@@ -77,7 +79,8 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
   const settingChanges: Array<{ agentId: string; settingId: string; value: string }> = [];
   const snapshot = (agentId: string) => ({ ...replicaState.agent!, id: agentId, status: 'idle' as const,
     ...(options.settings ? { capabilities: { ...replicaState.agent!.capabilities, sessionSettings: true } } : {}),
-    runtimeInfo: { ...replicaState.agent!.runtimeInfo, sessionId: agentId.slice(6), connection: { state: 'connected' as const }, ...(options.settings ? { settings: options.settings } : {}) } });
+    runtimeInfo: { ...replicaState.agent!.runtimeInfo, sessionId: agentId.slice(6), connection: { state: 'connected' as const }, ...(options.settings ? { settings: options.settings } : {}),
+      ...(options.children?.[agentId.slice(6)] ? { childSessions: [...options.children[agentId.slice(6)]!] } : {}) } });
   const timeline = (agentId: string, requestId = 'timeline'): Awaited<ReturnType<LabTransport['fetchTimeline']>> => ({ protocolVersion: PROTOCOL_VERSION, type: 'timeline_page' as const, payload: {
     requestId, agentId, epoch: `epoch-${agentId}`, direction: 'tail' as const, reset: false, staleCursor: false, gap: false,
     window: { minSeq: 1, maxSeq: options.timeline?.at(-1)?.seqEnd ?? 0, nextSeq: (options.timeline?.at(-1)?.seqEnd ?? 0) + 1 }, startCursor: null, endCursor: null, entries: options.timeline ?? [], hasOlder: false, hasNewer: false, error: null,
@@ -143,6 +146,10 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
   vi.spyOn(directory, 'attach').mockImplementation(async (_provider, nativeSessionId) => {
     attachments.push(nativeSessionId);
     if (options.missing?.includes(nativeSessionId)) throw new DirectoryError('The native runtime could not find this session.', 'native_session_unavailable', 404);
+    return { agentId: `agent-${nativeSessionId}`, nativeSessionId };
+  });
+  vi.spyOn(directory, 'attachChild').mockImplementation(async (_provider, _parent, nativeSessionId) => {
+    attachments.push(nativeSessionId);
     return { agentId: `agent-${nativeSessionId}`, nativeSessionId };
   });
   let setAccessReady!: (ready: boolean) => void, setScope!: (scope: string) => void;

@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { beforeAll, afterEach, expect, it, vi } from 'vitest';
-import { createWindowView } from '@orchardworks/agent-remote-protocol';
+import { createWindowView, isBotView } from '@orchardworks/agent-remote-protocol';
 import { botGroup, botTarget, mountBotApp, seedGroup, until, visibleButton } from './test/bot-mode-fixtures.js';
 import * as workspaceHooks from './features/windows/useWindowWorkspace.js';
 import * as trackingHooks from './features/sessions/useSessionTracking.js';
@@ -636,5 +636,31 @@ it("changes a bot's model from its details", async () => {
     await until(() => expect(model().disabled).toBe(false));
     await act(async () => { model().value = 'sonnet'; model().dispatchEvent(new Event('change', { bubbles: true })); });
     await until(() => expect(app.settingChanges).toEqual([{ agentId: 'agent-B1', settingId: 'model', value: 'sonnet' }]));
+  } finally { await app.close(); }
+});
+
+it('opens a native subagent from a bot as that bot\'s child: nested under it, never another bot', async () => {
+  const scope = 'http://localhost/bot-subagent/'; seedGroup(scope, botGroup('B')); history.replaceState(null, '', '/?mode=bot&section=B&bot=B1');
+  const child = { nativeSessionId: 'B1-worker', title: 'Review transport', role: 'Reviewer', createdAt: '2026-09-10T00:00:00Z', status: 'idle' as const, observation: 'live' as const };
+  const app = await mountBotApp(scope, { children: { B1: [child] } });
+  try {
+    await until(() => expect(app.container.querySelector('.lab-bot-conversation [data-child-session-id]')).not.toBeNull());
+    await act(async () => app.container.querySelector<HTMLButtonElement>('.lab-bot-conversation [data-child-session-id]')!.click());
+    await until(() => expect(app.attachments).toContain('B1-worker'));
+    await until(() => expect(app.container.querySelector('[data-subagents-of="B1"] [data-subagent-place]')).not.toBeNull());
+    const views = app.workspace().readGroup('B')!.window.views;
+    const saved = views.find(view => view.binding?.nativeSessionId === 'B1-worker')!;
+    expect([saved.placement, saved.attachedTo, saved.binding?.parentNativeSessionId]).toEqual(['attached', 'B1', 'B1']);
+    expect(isBotView(saved)).toBe(false);
+    // The roster still lists two bots and Other; the subagent is nested under its bot and is not a bot row.
+    expect([...app.container.querySelectorAll('nav[aria-label="Chats"] [data-bot-place]')].map(row => row.getAttribute('data-bot-place')))
+      .toEqual([JSON.stringify(['B', 'B1']), JSON.stringify(['B', 'B2']), JSON.stringify(['local', 'recorded', 'Other'])]);
+    const row = app.container.querySelector('[data-subagents-of="B1"] [data-subagent-place]')!;
+    expect(row.textContent).toContain('Review transport'); expect(row.textContent).toContain('Subagent');
+    expect(row.closest('.lab-bot-branch')?.querySelector('[data-bot-place]')?.getAttribute('data-bot-place')).toBe(JSON.stringify(['B', 'B1']));
+    // Dismissing it closes its view and leaves both bots.
+    await act(async () => row.querySelector<HTMLButtonElement>('.lab-subagent-dismiss')!.click());
+    await until(() => expect(app.workspace().readGroup('B')!.window.views.some(view => view.binding?.nativeSessionId === 'B1-worker')).toBe(false));
+    expect(app.container.querySelector('[data-subagents-of]')).toBeNull();
   } finally { await app.close(); }
 });

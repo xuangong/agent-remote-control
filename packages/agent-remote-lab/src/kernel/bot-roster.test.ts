@@ -162,3 +162,16 @@ it('flags a chief whose staff bot needs the owner, and no one else (bots design 
   expect(flagged('chief')).toEqual([]);
   expect(flagged('solo')).toEqual([]);
 });
+
+it('nests a bot\'s subagents under it with their state, and counts none of them as a bot or an Other session', () => {
+  const child = (id: string, parent: string, attachedTo?: string) => ({ ...createWindowView(id, { ...binding(id), parentNativeSessionId: parent }, attachedTo ? 'attached' : 'primary'), ...(attachedTo ? { attachedTo } : {}) });
+  const section = group('team', [createWindowView('lead', binding('lead'), 'primary'), createWindowView('other', binding('other'), 'primary'),
+    child('review', 'lead', 'lead'), child('stray', 'lead'), child('foreign', 'elsewhere', 'other')]);
+  const states: Record<string, SessionActivityStatus> = { review: 'running', stray: 'idle', foreign: 'waiting' };
+  const result = projectBotRoster([section], ['review', 'lone'].map(binding), { status: session => states[session.nativeSessionId] ?? 'idle' });
+  const rows = result.sections[0]!.rows;
+  expect(rows.map(row => row.viewId)).toEqual(['lead', 'other']);
+  expect(rows[0]!.subagents.map(item => [item.viewId, item.title, item.state])).toEqual([['review', 'review', 'working'], ['stray', 'stray', 'done']]);
+  expect(rows[1]!.subagents.map(item => [item.viewId, item.state])).toEqual([['foreign', 'needs_you']]);
+  expect(result.other.map(session => session.nativeSessionId)).toEqual(['lone']);
+});

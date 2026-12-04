@@ -1,4 +1,4 @@
-import { botViews, hasBotAppearance, windowSessionIdentity, type WindowBotDetails, type WindowGroup, type WindowSessionBinding, type WindowView } from '@orchardworks/agent-remote-protocol';
+import { botViews, hasBotAppearance, subagentViewsOf, windowSessionIdentity, type WindowBotDetails, type WindowGroup, type WindowSessionBinding, type WindowView } from '@orchardworks/agent-remote-protocol';
 import { assistantStatus, translator, type AssistantStatus, type Translate } from '@orchardworks/agent-client';
 import type { SessionActivityStatus } from './session-activity-status.js';
 import { sessionKey, type SessionEntry } from './session-tree.js';
@@ -11,6 +11,19 @@ export type BotRole = string;
 export interface BotAsk { viewId: string; title: string }
 /** A native session, wherever it runs. */
 export interface BotSessionRef { hostId: string; providerId: string; nativeSessionId: string }
+/** What a subagent is doing, in the person's terms: working, waiting for them, finished or failed; `unknown` while nothing has said. */
+export type SubagentState = 'working' | 'needs_you' | 'done' | 'failed' | 'unknown';
+/**
+ * A native subagent a bot opened: shown nested under that bot, never as a bot of its own. It has no picture, name or details,
+ * moves with its bot, and the person may dismiss it.
+ */
+export interface SubagentRow {
+  groupId: string; viewId: string; binding: WindowSessionBinding; session: BotSessionRef;
+  /** The subagent's own title, never an assistant's name. */
+  title: string; activity: SessionActivityStatus; state: SubagentState;
+}
+export const subagentState = (activity: SessionActivityStatus): SubagentState =>
+  activity === 'running' || activity === 'starting' ? 'working' : activity === 'waiting' ? 'needs_you' : activity === 'idle' || activity === 'closed' ? 'done' : activity === 'failed' ? 'failed' : 'unknown';
 export interface BotRow {
   groupId: string; viewId: string; binding: WindowSessionBinding;
   /** The name the assistant is called by: its stored name or its generated one, never its session's title. */
@@ -18,6 +31,8 @@ export interface BotRow {
   /** The session that drives the bot now: after a handoff, its successor; otherwise the view's own session. */
   session: BotSessionRef;
   details: WindowBotDetails; role?: BotRole; asks: BotAsk[];
+  /** The subagents this bot opened, oldest first; they nest under the bot and are not bots. */
+  subagents: SubagentRow[];
   /** The session's activity, and what the assistant is doing in one sentence (needs you, working, Host offline, resting…). */
   activity: SessionActivityStatus; assistant: AssistantStatus;
   /** The bot's latest reply, as its Host reported it, and whether the owner has not seen it yet. */
@@ -131,6 +146,10 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
       return { groupId: group.window.id, viewId: view.id, binding: view.binding, name: names.view(group.window.id, view.id), session, details, activity, assistant,
         ...(botRole(view, options.t) ? { role: botRole(view, options.t)! } : {}),
         asks: asks.filter(ask => ask.closeWith === view.id).map(ask => ({ viewId: ask.id, title: ask.binding?.title ?? 'Ask' })),
+        subagents: subagentViewsOf(group, view).map((child): SubagentRow => {
+          const childSession = { hostId: child.binding.hostId, providerId: child.binding.providerId, nativeSessionId: child.binding.nativeSessionId }, childActivity = options.status(childSession);
+          return { groupId: group.window.id, viewId: child.id, binding: child.binding, session: childSession, title: child.binding.title, activity: childActivity, state: subagentState(childActivity) };
+        }),
         ...(reply ? { reply } : {}), ...(latest && options.unread?.(latest.owner, latest.reply.replyAt) ? { unread: true as const } : {}),
         ...(draft?.trim() ? { draft } : {}), ...(waiting ? { waiting: true as const } : {}), ...(details.muted || group.bots?.muted ? { muted: true as const } : {}),
         ...(everyone && (details.hidden || !hasBotAppearance(group)) ? { hiddenInChats: true as const } : {}),

@@ -8,10 +8,12 @@ import type { useWorkbenchMode } from '../../kernel/useWorkbenchMode.js';
 import type { useOtherSessions } from './useOtherSessions.js';
 import { useVisualViewport } from '../../kernel/useVisualViewport.js';
 import { usePhoneLayout } from '../../kernel/usePhoneLayout.js';
-import type { BotRosterModel, BotRow } from '../../kernel/bot-roster.js';
+import type { BotRosterModel, BotRow, SubagentRow } from '../../kernel/bot-roster.js';
 import type { BotPlace } from '../../kernel/workbench-mode.js';
 import { BotRoster, botPlaceKey } from './BotRoster.js';
 import { HiddenInChats } from './HiddenInChats.js';
+import { sessionKey } from '../../kernel/session-tree.js';
+import { StraySubagents } from './StraySubagents.js';
 import { useSharedFeed, type SharedFeedsSnapshot } from '../../kernel/shared-feeds.js';
 import { projectShared, useSharedRoster } from './shared-roster.js';
 import { useBotActions, type BotInfo } from './BotActions.js';
@@ -27,7 +29,7 @@ import { Menu } from '../../ui/Menu.js';
 import { useRosterDevice } from '../../kernel/roster-device.js';
 import { useToast } from '../../kernel/Toast.js';
 import { useScrollHold } from '../../kernel/useScrollHold.js';
-import { botViews, type BotPicture } from '@orchardworks/agent-remote-protocol';
+import { botViews, type BotPicture, type WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
 import { errorWords } from '@orchardworks/agent-client';
 import { OpeningReplyContext, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
 import { AssistantTopBar } from './AssistantTopBar.js';
@@ -139,6 +141,16 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
     const shown = navigation.place;
     if (shown?.kind === 'bot' && shown.groupId === from.groupId && shown.viewId === from.viewId) navigation.select({ kind: 'bot', ...to });
   } });
+  /** The person dismisses a subagent from under its bot: its saved view closes, and the conversation falls back to the bot when it was open. */
+  function dismissSubagent(child: SubagentRow) {
+    const shown = navigation.place, owner = roster.sections.flatMap(section => section.rows).find(row => row.subagents.some(item => item.viewId === child.viewId));
+    if (shown?.kind === 'session' && shown.session.parentNativeSessionId !== undefined && sessionKey(shown.session) === sessionKey(child.binding) && owner) navigation.select({ kind: 'bot', groupId: owner.groupId, viewId: owner.viewId });
+    void workspace.operateGroup(child.groupId, { type: 'view.close', viewId: child.viewId }).catch(error => setError(error instanceof Error ? error.message : String(error)));
+  }
+  /** The cleanup's steps, one group at a time: a refused step stops it with the groups it reached already changed. */
+  async function cleanUpSubagents(steps: Array<{ groupId: string; operation: WindowGroupOperation }>) {
+    for (const step of steps) await workspace.operateGroup(step.groupId, step.operation);
+  }
   // Where a move landed is said in a toast, which never moves the list; without a toast service it is a line above the list.
   useEffect(() => { if (groupActions.notice) toast?.show('group-moved', t('navigation.chats'), groupActions.notice, 'info'); }, [groupActions.notice, !!toast]);
   // A right-click (or Shift-F10) on a chat offers the assistant's own actions: pin, mute, rename and move (kernel/context-menus.ts).
@@ -230,8 +242,10 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
         manage={{ menu: groupActions.groupMenu, collapsed: new Set(rosterDevice.device.collapsed), onToggle: rosterDevice.toggle, defaultTitle, editing: phone && editing,
           onMoveBot: (row, target) => void groupActions.move(row, target), onPlaceGroup: (id, index) => void groupActions.place(id, index), teamNote: groupActions.teamNote,
           indexOf: id => orderedGroups(workspace.groups).findIndex(group => group.window.id === id) }} hostName={hostName} compact={phone} menu={chatMenu}
-        hidden={<HiddenInChats model={roster} project={projectEveryone} groups={workspace.groups} defaultTitle={defaultTitle} open={!!rosterDevice.device.hiddenOpen} onToggle={rosterDevice.toggleHidden}
-          actions={groupActions} hostName={hostName} compact={phone} menu={chatMenu} onOpen={open} />}
+        onDismissSubagent={dismissSubagent}
+        hidden={<><HiddenInChats model={roster} project={projectEveryone} groups={workspace.groups} defaultTitle={defaultTitle} open={!!rosterDevice.device.hiddenOpen} onToggle={rosterDevice.toggleHidden}
+          actions={groupActions} hostName={hostName} compact={phone} menu={chatMenu} onOpen={open} />
+          <StraySubagents groups={workspace.groups} nameOf={(groupId, viewId) => names.view(groupId, viewId)} apply={steps => cleanUpSubagents(steps)} /></>}
         directoryControls={<div className="lab-bot-directory-controls">
           {directory.sources.map(source => <div key={source.id}><small>{hostName(source.hostId)} · {source.providerId}</small>
             {!source.online ? <p>{t('navigation.botWorkspace.hostOffline')}</p> : null}{source.loading ? <p role="status">{t('navigation.botWorkspace.loadingSessions')}</p> : null}

@@ -268,3 +268,34 @@ html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; use
   .lab-hidden-head { min-height: var(--orchard-control-height-touch); }
   .lab-hidden-title > .lab-hidden-toggle.orchard-button { min-height: var(--orchard-control-height-touch); min-width: var(--orchard-control-height-touch); }
 }
+
+/* Subagents are the second level of a bot: nested under its row, lighter than a bot, with a glyph where a bot has its picture. */
+.lab-bot-branch { display: block; }
+.lab-subagent-branch { margin: 0 0 var(--orchard-space-2xs); padding-inline-start: var(--orchard-space-xl); }
+.lab-subagent-toggle { display: flex; align-items: center; gap: var(--orchard-space-xs); width: 100%; min-height: 28px; padding-block: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-subagent-toggle > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-subagent-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.lab-subagent-rollup { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orchard-text-secondary); }
+.lab-subagent-rollup[data-state="needs_you"] { background: var(--orchard-brand); }
+.lab-subagents { margin: 0; padding: 0; list-style: none; border-inline-start: 1px solid var(--orchard-separator, var(--orchard-fill)); }
+.lab-subagent { display: flex; align-items: center; min-width: 0; }
+.lab-subagent-open { display: flex; flex: 1 1 auto; align-items: center; gap: var(--orchard-space-xs); min-width: 0; min-height: 32px; padding-block: var(--orchard-space-2xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); text-align: start; }
+.lab-subagent-open > svg { flex: none; }
+.lab-subagent-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-subagent-tag { flex: none; padding: 0 var(--orchard-space-xs); border: 1px solid var(--orchard-control-border, var(--orchard-fill)); border-radius: var(--orchard-radius-pill); font-size: var(--orchard-type-caption-size); line-height: 1.5; }
+.lab-subagent-state { flex: none; margin-inline-start: auto; font-size: var(--orchard-type-caption-size); }
+.lab-subagent-state[data-state="needs_you"] { color: var(--orchard-text-strong); font-weight: 600; }
+.lab-subagent-state[data-state="failed"] { color: var(--orchard-danger-text); }
+.lab-subagent[data-current] .lab-subagent-open { color: var(--orchard-text-strong); background: var(--orchard-fill); }
+.lab-subagent-dismiss { flex: none; opacity: .6; }
+.lab-subagent:hover .lab-subagent-dismiss, .lab-subagent-dismiss:focus-visible { opacity: 1; }
+@media (pointer: coarse) { .lab-subagent-open, .lab-subagent-toggle { min-height: 44px; } .lab-subagent-dismiss { opacity: 1; } }
+
+/* Cleanup of subagents an earlier build saved as assistants: a note, the list, and the one action. */
+.lab-stray-note { margin: 0 var(--orchard-space-l) var(--orchard-space-xs); color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+.lab-stray-list { margin: 0; padding: 0; list-style: none; }
+.lab-stray-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--orchard-space-2xs) var(--orchard-space-xs); padding: var(--orchard-space-2xs) var(--orchard-space-l); font-size: var(--orchard-type-footnote-size); }
+.lab-stray-item > svg { flex: none; align-self: center; color: var(--orchard-text-secondary); }
+.lab-stray-name { min-width: 0; overflow-wrap: anywhere; color: var(--orchard-text-strong); }
+.lab-stray-parent { color: var(--orchard-text-secondary); }
+.lab-stray-actions { padding: var(--orchard-space-xs) var(--orchard-space-l); }

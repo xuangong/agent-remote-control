@@ -17,8 +17,8 @@ export function parseWorkbenchRoute(url: URL): { mode: WorkbenchMode; place?: Bo
   if (query.get('mode') === 'bot' || isRetiredDirectoryAddress(url)) {
     const groupId = query.get('section'), viewId = query.get('bot');
     if (groupId) return { mode: 'bot', place: viewId ? { kind: 'bot', groupId, viewId } : { kind: 'section', groupId } };
-    const hostId = query.get('host'), providerId = query.get('provider'), nativeSessionId = query.get('session');
-    if (hostId && providerId && nativeSessionId) return { mode: 'bot', place: { kind: 'session', session: { hostId, providerId, nativeSessionId, title: nativeSessionId } } };
+    const hostId = query.get('host'), providerId = query.get('provider'), nativeSessionId = query.get('session'), parentNativeSessionId = query.get('parent');
+    if (hostId && providerId && nativeSessionId) return { mode: 'bot', place: { kind: 'session', session: { hostId, providerId, nativeSessionId, title: nativeSessionId, ...(parentNativeSessionId ? { parentNativeSessionId } : {}) } } };
     return { mode: 'bot' };
   }
   if (query.get('mode') === 'window' || query.has('window') || query.has('session') || query.has('agent')) return { mode: 'window' };
@@ -33,6 +33,8 @@ export function writeWorkbenchRoute(source: URL, mode: WorkbenchMode, place?: Bo
       url.searchParams.set('section', place.groupId); if (place.kind === 'bot') url.searchParams.set('bot', place.viewId);
     } else if (place?.kind === 'session') {
       url.searchParams.set('host', place.session.hostId ?? 'local'); url.searchParams.set('provider', place.session.providerId); url.searchParams.set('session', place.session.nativeSessionId);
+      // A subagent's address names its parent, so reopening it attaches it as a child and never as a session of its own.
+      if (place.session.parentNativeSessionId) url.searchParams.set('parent', place.session.parentNativeSessionId);
     }
   }
   return url;
@@ -40,8 +42,8 @@ export function writeWorkbenchRoute(source: URL, mode: WorkbenchMode, place?: Bo
 /** Persistence keeps a locator and a readable title, never connection admission. */
 export function persistedBotPlace(place: BotPlace | undefined): BotPlace | undefined {
   if (place?.kind !== 'session') return place;
-  const { hostId, providerId, nativeSessionId, title } = place.session;
-  return { kind: 'session', session: { ...(hostId ? { hostId } : {}), providerId, nativeSessionId, title } };
+  const { hostId, providerId, nativeSessionId, title, parentNativeSessionId } = place.session;
+  return { kind: 'session', session: { ...(hostId ? { hostId } : {}), providerId, nativeSessionId, title, ...(parentNativeSessionId ? { parentNativeSessionId } : {}) } };
 }
 export function decodeBotPlace(value: unknown): BotPlace | undefined {
   if (!value || typeof value !== 'object') return;
@@ -52,7 +54,7 @@ export function decodeBotPlace(value: unknown): BotPlace | undefined {
   }
   if (item.kind === 'session' && item.session && typeof item.session === 'object') {
     const s = item.session as Record<string, unknown>;
-    if (typeof s.providerId === 'string' && s.providerId && typeof s.nativeSessionId === 'string' && s.nativeSessionId && typeof s.title === 'string' && (s.hostId === undefined || typeof s.hostId === 'string')) return persistedBotPlace({ kind: 'session', session: s as unknown as SessionEntry });
+    if (typeof s.providerId === 'string' && s.providerId && typeof s.nativeSessionId === 'string' && s.nativeSessionId && typeof s.title === 'string' && (s.hostId === undefined || typeof s.hostId === 'string') && (s.parentNativeSessionId === undefined || typeof s.parentNativeSessionId === 'string')) return persistedBotPlace({ kind: 'session', session: s as unknown as SessionEntry });
   }
 }
 

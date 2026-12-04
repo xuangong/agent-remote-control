@@ -11,6 +11,7 @@ import { ExternalActionCard } from './interactions/ExternalActionCard.js';
 import { PlanApprovalCard } from './interactions/PlanApprovalCard.js';
 import { QuestionCard, type QuestionDraft } from './interactions/QuestionCard.js';
 import { ToolApprovalCard } from './interactions/ToolApprovalCard.js';
+import { Button } from '../primitives/Button.js';
 import { Card } from '../primitives/Card.js';
 import { useTranslate } from './locale.js';
 
@@ -52,7 +53,7 @@ function EndedRequest({ onContinue }: { onContinue?: () => Promise<void> }) {
   }
   return <section className="agent-interaction agent-interaction-ended" role="status">
     <p>{t('timeline.interaction.ended')}</p>
-    {onContinue ? <button type="button" disabled={continuing} onClick={() => void proceed()}>{t('timeline.interaction.continue')}</button> : null}
+    {onContinue ? <Button size="small" disabled={continuing} onClick={() => void proceed()}>{t('timeline.interaction.continue')}</Button> : null}
     {failure ? <p className="agent-form-error" role="alert">{failure}</p> : null}
   </section>;
 }

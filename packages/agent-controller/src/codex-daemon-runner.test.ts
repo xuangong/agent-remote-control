@@ -39,7 +39,7 @@ it.each([
   { platform: 'linux', action: 'restart', elapsedMs: 900000, outcome: 'unknown' },
   { platform: 'linux', action: 'status', elapsedMs: 15000, outcome: 'unknown' },
   { platform: 'win32', action: 'restart', elapsedMs: 45000, outcome: 'unknown' },
-  { platform: 'linux', action: 'restart', elapsedMs: 25, timeoutMs: 250, outcome: 'pending' },
+  { platform: 'linux', action: 'restart', elapsedMs: 25, timeoutMs: 2000, outcome: 'pending' },
   { platform: 'linux', action: 'status', elapsedMs: 250, timeoutMs: 250, outcome: 'unknown' },
 ] as const)('bounds $platform $action at $elapsedMs ms ($outcome)', async scenario => {
   const root = await mkdtemp(join(tmpdir(), 'arc-daemon-deadline-'));

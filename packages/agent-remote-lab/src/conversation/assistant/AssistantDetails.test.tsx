@@ -153,7 +153,7 @@ it('shows where a bot runs in its details, beside its card, and closes them', as
     const details = () => app.container.querySelector<HTMLElement>('.lab-assistant-details')!;
     await until(() => expect(details().querySelector('.lab-assistant-card-name')?.textContent).toBe('A1'));
     await showTab(details(), 'Setup');
-    expect(settingRows(details())).toEqual(expect.arrayContaining([['Agent', '', 'Recorded Provider'], ['Machine', '', 'Test Host']]));
+    expect(settingRows(details())).toEqual(expect.arrayContaining([['Agent', '', 'Recorded Provider'], ['Runs on', '', 'Test Host']]));
     expect(details().textContent).not.toContain('before:');
     await act(async () => visibleButton(details(), 'Close details').click());
     expect(details().hidden).toBe(true);
@@ -226,7 +226,7 @@ it("renders each section from the assistant's state, on the tab it belongs to, i
   expect(container.querySelector('[data-change] .ui-list-row-subtitle')?.textContent).toBe('edited · +3 −1');
   await showTab(container, 'Setup');
   expect(sectionTitles(container)).toEqual(['Process', 'Where it works', 'Model and settings']);
-  expect(settingRows(container).filter(row => row[0] === 'Agent' || row[0] === 'Machine')).toEqual([['Agent', 'before: Codex', 'Claude Code'], ['Machine', 'offline', 'Mac mini']]);
+  expect(settingRows(container).filter(row => row[0] === 'Agent' || row[0] === 'Runs on')).toEqual([['Agent', 'before: Codex', 'Claude Code'], ['Runs on', 'offline', 'Mac mini']]);
   expect(container.querySelector('[aria-label="This assistant"] [aria-pressed="true"]')?.textContent).toBe('Process');
   // The device's default, notifications and letters are in Settings > Assistants, not on the assistant.
   expect(container.querySelector('[aria-label="All assistants on this device"]')).toBeNull();

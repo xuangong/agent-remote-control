@@ -10,7 +10,7 @@ import type { SubagentParentRef } from './SubagentDetails.js';
 export interface AssistantUninstalled { readonly host: string; readonly at?: number; remove?(): void }
 
 /** Where an assistant runs, as its place knows it: the Host's name and whether it is online, the agent and the agents before a handoff. */
-export interface AssistantWhere { readonly host: string; readonly online?: boolean; readonly uninstalledAt?: number; readonly provider: string; readonly earlier: readonly string[] }
+export interface AssistantWhere { readonly host: string; /** The Host's id: the row then names the computer as the page does and links to its page. */ readonly hostId?: string; readonly online?: boolean; readonly uninstalledAt?: number; readonly provider: string; readonly earlier: readonly string[] }
 
 /**
  * Where an assistant's details open and what its place adds to them. Bot mode provides the details panel beside the
@@ -39,7 +39,7 @@ export interface AssistantDetailsHost {
    * The conversation is a native subagent or a bot's work session (a sub-session): its details are its own (its parent, its state and, for a
    * work session, its goal), never an assistant's.
    */
-  readonly subagent?: { readonly title: string; readonly kind?: 'subagent' | 'work'; readonly parent?: SubagentParentRef; readonly state?: SubagentState; readonly goal?: string };
+  readonly subagent?: { readonly hostId?: string; readonly title: string; readonly kind?: 'subagent' | 'work'; readonly parent?: SubagentParentRef; readonly state?: SubagentState; readonly goal?: string };
   /** A place in the host's top bar for the conversation's own tools (its search). */
   readonly tools?: HTMLElement | null;
   /** The conversation says whether it is behind the Relay, for the host's top bar; undefined once it has caught up or left. */

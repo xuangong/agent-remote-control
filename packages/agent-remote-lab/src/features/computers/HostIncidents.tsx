@@ -27,7 +27,7 @@ export function HostIncidents({ host, service, visible }: { host: RemoteHost; se
   return <SettingsSection title={t('settings.computer.incidents.title')}>
     {incidents?.length === 0 ? <SettingsNote>{t('settings.computer.incidents.none')}</SettingsNote> : null}
     {incidents?.length ? <SettingsList label={t('settings.computer.incidents.title')}>
-      {incidents.map(incident => <SettingsItem key={incident.id} title={nameOf(incident)} meta={`${formatReportTime(incident.capturedAt, locale)} · ${incidentCodeWords(incident.code, locale, t)}${incident.stoppedAt ? ` · ${t('settings.computer.incidents.stoppedAt', { stage: incidentStageWords(incident.stoppedAt, t) })}` : ''}`}
+      {incidents.map(incident => <SettingsItem key={incident.id} title={nameOf(incident)} meta={`${t('settings.computer.incidents.on', { host: host.name })} · ${formatReportTime(incident.capturedAt, locale)} · ${incidentCodeWords(incident.code, locale, t)}${incident.stoppedAt ? ` · ${t('settings.computer.incidents.stoppedAt', { stage: incidentStageWords(incident.stoppedAt, t) })}` : ''}`}
         actions={<>
           <Button size="small" onClick={() => setOpened(incident.id)}>{t('settings.computer.incidents.details')}</Button>
         </>} />)}
@@ -57,7 +57,7 @@ function IncidentDialog({ host, service, id, onClose }: { host: RemoteHost; serv
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one read per opened record
   }, [host.id, id]);
-  return <Dialog open title={t('settings.computer.incidents.dialogTitle')} onClose={onClose}>
+  return <Dialog open title={t('settings.computer.incidents.dialogTitleOn', { host: host.name })} onClose={onClose}>
     {loaded.error ? <p role="alert">{loaded.error}</p> : loaded.incident ? <IncidentDetail incident={loaded.incident} leg={loaded.leg} /> : <p role="status">{t('settings.computer.incidents.loading')}</p>}
   </Dialog>;
 }

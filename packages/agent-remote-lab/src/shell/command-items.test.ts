@@ -24,6 +24,12 @@ it('names the Host and, when known, the provider', () => {
   expect(sessionSubtitle(session('a', 'a', 'gone'), hosts, [])).toBeUndefined();
 });
 
+it('tells two computers with the same name apart in a session result', () => {
+  const twins = [{ id: 'aaaa-1111', name: 'CPC', online: true }, { id: 'bbbb-2222', name: 'CPC', online: true }] as never;
+  expect(sessionSubtitle(session('a', 'a', 'aaaa-1111'), twins, [])).toBe('CPC · 1111');
+  expect(sessionSubtitle(session('a', 'a', 'bbbb-2222'), twins, [])).toBe('CPC · 2222');
+});
+
 it('finds the view showing a session, in the current Window first', () => {
   const windows = [window('A', ['x', 'y']), window('B', ['y', 'z'])];
   const key = (id: string) => JSON.stringify(['local', 'claude', id]);

@@ -2,6 +2,7 @@
 import type { Translate } from '@orchardworks/agent-client';
 import type { SessionViewContribution, SessionViewContext } from '../../conversation/session-view-contribution.js';
 import { SessionHeadingActions } from '../../conversation/SessionHeadingActions.js';
+import { RunsOn } from '../../conversation/RunsOn.js';
 import { SessionTitle } from '../../conversation/SessionTitle.js';
 import { ChatSessionManager } from '../../features/sessions/ChatSessionManager.js';
 import { StarButton } from '../../features/sessions/SessionFavorites.js';
@@ -30,6 +31,7 @@ export const headingActionsContribution = (inputs: HeadingActionsContributionInp
         {!compactLayout ? <StarButton session={source} favorites={favorites} /> : null}
         <SessionHeadingActions sessionKey={sessionKey(source)} alwaysCollapsed={!!context.menuActions}>
           {context.menuActions}
+          <RunsOn hostId={source.hostId ?? 'local'} />
           {isPrimary && (!compactLayout || succession.localViews().length > 0) && directory ? <ChatSessionManager current={source} entries={sessionEntries} busy={false}
             localViews={succession.localViews()} activeSlot={context.viewId} onOpenView={opened => void openLocalView(opened.slotId)}
             onOpen={item => void openSession(item, undefined, undefined, false, undefined, undefined, undefined, undefined, 'primary', windowView!.id)} /> : null}

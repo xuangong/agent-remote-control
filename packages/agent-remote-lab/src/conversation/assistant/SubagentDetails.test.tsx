@@ -48,3 +48,15 @@ it('says a work session is one, with its bot, state, goal and files, and no bot 
 it('shows no goal section when the bot set none', async () => {
   expect((await show({ kind: 'work' })).querySelector('[data-work-session-goal]')).toBeNull();
 });
+
+it('says which computer a subagent or work session runs on, linking to that computer\'s page', async () => {
+  const { HostUninstallationsContext, NO_UNINSTALLATIONS } = await import('../../kernel/host-uninstallations.js');
+  const openComputer = vi.fn();
+  const container = await render(<LocaleContext.Provider value="en"><HostUninstallationsContext.Provider value={{ ...NO_UNINSTALLATIONS, openComputer,
+    hostPlace: () => ({ label: 'Mac mini', system: 'macOS 26', online: true }) }}>
+    <SubagentDetails kind="work" title="Audit" hostId="mac" surface="panel" onClose={() => {}} /></HostUninstallationsContext.Provider></LocaleContext.Provider>);
+  expect(container.querySelector('[data-runs-on]')?.textContent).toBe('Mac mini · macOS 26');
+  expect(container.textContent).toContain('Runs on');
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-runs-on] button')!.click());
+  expect(openComputer).toHaveBeenCalledWith('mac');
+});

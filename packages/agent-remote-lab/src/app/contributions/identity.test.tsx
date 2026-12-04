@@ -61,7 +61,7 @@ describe('who answers in a session view', () => {
   it('says where the session works and which agents came before a handoff', () => {
     const chain = { predecessor: { providerId: 'claude', hostId: 'local' }, ancestors: [{ providerId: 'codex', hostId: 'local' }], history: false };
     const { details } = setup({ succession: { historyNavigationFor: () => chain } });
-    expect(details.where).toEqual({ host: 'Mac', online: true, provider: 'Codex', earlier: ['Codex', 'claude'] });
+    expect(details.where).toEqual({ host: 'Mac', hostId: 'local', online: true, provider: 'Codex', earlier: ['Codex', 'claude'] });
     expect(setup().details.where.earlier).toEqual([]);
   });
 

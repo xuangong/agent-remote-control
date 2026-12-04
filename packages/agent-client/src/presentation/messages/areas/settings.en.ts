@@ -253,6 +253,8 @@ export const settings = {
   'settings.computer.incidents.none': 'No problems recorded on this computer.',
   'settings.computer.incidents.readFailed': 'The recent problems could not be read.',
   'settings.computer.incidents.details': 'Details',
+  'settings.computer.incidents.on': 'on {host}',
+  'settings.computer.incidents.dialogTitleOn': 'Problem on {host}',
   'settings.computer.incidents.dialogTitle': 'Problem details',
   'settings.computer.incidents.loading': 'Reading the record…',
   'settings.computer.incidents.stoppedAt': 'Stopped at: {stage}',

@@ -253,6 +253,8 @@ export const settings: AreaMessages<typeof english> = {
   'settings.computer.incidents.none': '这台电脑上没有记录到问题。',
   'settings.computer.incidents.readFailed': '没能读取最近的问题。',
   'settings.computer.incidents.details': '详情',
+  'settings.computer.incidents.on': '在 {host} 上',
+  'settings.computer.incidents.dialogTitleOn': '{host} 上的问题',
   'settings.computer.incidents.dialogTitle': '问题详情',
   'settings.computer.incidents.loading': '正在读取记录…',
   'settings.computer.incidents.stoppedAt': '停在：{stage}',

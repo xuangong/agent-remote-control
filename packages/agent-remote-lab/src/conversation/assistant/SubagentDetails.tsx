@@ -6,6 +6,7 @@ import { Button } from '../../ui/Button.js';
 import { useScrolled } from '../../kernel/useScrolled.js';
 import type { SubagentState } from '../../kernel/bot-roster.js';
 import { DetailRow, DetailsBody, DetailsRows, DetailsSection } from './details-kit.js';
+import { RunsOnValue } from '../RunsOn.js';
 import { FilesList } from './FilesList.js';
 import './assistant.css';
 
@@ -18,7 +19,8 @@ export interface SubagentParentRef { readonly name: string; open(): void }
  * files it changed or shared. Neither is a bot, so none of a bot's parts (role, mission, setup, routines, pause) appear. A panel beside
  * the conversation, or a sheet on a phone.
  */
-export function SubagentDetails({ kind = 'subagent', title, parent, state, goal, files, openFile, surface, onClose }: {
+export function SubagentDetails({ kind = 'subagent', title, parent, state, goal, files, openFile, surface, onClose, hostId }: {
+  /** The computer it runs on. */ hostId?: string | undefined;
   kind?: 'subagent' | 'work'; title: string; parent?: SubagentParentRef | undefined; state?: SubagentState | undefined; goal?: string | undefined; files?: readonly SessionFile[] | undefined;
   openFile?: ((file: SessionFile, trigger: HTMLElement) => void) | undefined; surface: 'panel' | 'sheet'; onClose(): void;
 }) {
@@ -38,6 +40,7 @@ export function SubagentDetails({ kind = 'subagent', title, parent, state, goal,
     <div className="lab-details-panel">
       {parent ? <DetailsSection title={t('details.subagent.parent')}><DetailsRows><DetailRow title={parent.name} attrs={{ 'data-subagent-parent': 'true' }} /></DetailsRows>
         <DetailsBody><Button size="small" onClick={parent.open}>{t('details.subagent.openParent')}</Button></DetailsBody></DetailsSection> : null}
+      {hostId ? <DetailsSection title={t('hosts.runsOn')}><DetailsBody><span data-runs-on="true"><RunsOnValue hostId={hostId} /></span></DetailsBody></DetailsSection> : null}
       {word ? <DetailsSection title={t('details.subagent.state')}><DetailsRows><DetailRow title={word} attrs={{ 'data-subagent-state': state! }} /></DetailsRows></DetailsSection> : null}
       {goal ? <DetailsSection title={t('details.workSession.goal')}><DetailsRows><DetailRow title={goal} attrs={{ 'data-work-session-goal': 'true' }} /></DetailsRows></DetailsSection> : null}
       {files ? <DetailsSection title={t('details.files')}><FilesList files={files} {...(openFile ? { onOpen: openFile } : {})} /></DetailsSection> : null}

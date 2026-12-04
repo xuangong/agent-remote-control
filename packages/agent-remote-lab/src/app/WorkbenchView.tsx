@@ -57,6 +57,8 @@ import { BotWorkbenchProvider } from './views/BotWorkbenchProvider.js';
 import { BotModeSurfaces } from './views/BotModeSurfaces.js';
 import { AssistantNamesContext } from '../kernel/names-context.js';
 import { DesktopFrame, useDetailsBeside } from '../shell/DesktopFrame.js';
+import { hostLabels, hostSystem } from '../kernel/host-display.js';
+import { hostOsLabel } from '@orchardworks/agent-remote-protocol';
 import { shownAssistantName } from '../kernel/window-title.js';
 
 /** Window mode's inspector column (app.css), which its stage keeps beside it. */
@@ -72,7 +74,9 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
   const incidentReporting = useMemo<IncidentReporting>(() => ({ hosts: remoteHosts, service: scope.hostClient }), [remoteHosts, scope.hostClient]);
   const uninstallations = useMemo<HostUninstallations>(() => ({
     uninstalledAt: hostId => { const host = remoteHosts.find(candidate => candidate.id === hostId); return host && hostCondition(host).state === 'uninstalled' ? host.uninstalledAt : undefined; },
-    openComputers: () => navigation.open({ destination: 'settings', group: 'computers' }, 'push') }), [remoteHosts, navigation.open]);
+    openComputers: () => navigation.open({ destination: 'settings', group: 'computers' }, 'push'),
+    hostPlace: hostId => { const host = remoteHosts.find(candidate => candidate.id === hostId); return host ? { label: hostLabels(remoteHosts).get(host.id) ?? host.name, ...(hostSystem(host) ? { system: hostOsLabel(hostSystem(host)!) } : {}), online: host.online } : undefined; },
+    openComputer: hostId => navigation.open({ destination: 'settings', group: 'computers', computer: hostId }, 'push') }), [remoteHosts, navigation.open]);
   const detailsBeside = useDetailsBeside(phone);
   const tasks = teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined;
   // A team page is a card that bots rewrite as they work, so the roster is followed closely while one exists.

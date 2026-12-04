@@ -30,6 +30,18 @@ it('lists the recent problems: when, the provider, the code in words and where i
   expect(rows[1]!.textContent).toContain('Stopped at: Registering');
 });
 
+it('names the computer on every row and on the details, in both languages', async () => {
+  const container = await render(<HostIncidents host={host} service={service()} visible />);
+  await act(async () => {});
+  for (const row of container.querySelectorAll('.lab-setting-item')) expect(row.textContent).toContain('on Studio Mac');
+  await click(button(container, 'Details'));
+  await act(async () => {});
+  expect(document.body.textContent).toContain('Problem on Studio Mac');
+  const zh = await render(<LocaleContext.Provider value="zh"><HostIncidents host={host} service={service()} visible /></LocaleContext.Provider>);
+  await act(async () => {});
+  expect(zh.querySelector('.lab-setting-item')!.textContent).toContain('在 Studio Mac 上');
+});
+
 it('says there are no problems when the Controller recorded none', async () => {
   const container = await render(<HostIncidents host={host} service={service({ incidents: async () => ({ incidents: [] }) })} visible />);
   await act(async () => {});

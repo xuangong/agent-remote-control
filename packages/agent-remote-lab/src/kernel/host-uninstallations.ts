@@ -10,7 +10,7 @@ export interface HostUninstallations {
   /** Opens Settings > Computers, where the computer is removed or reinstalled; absent where the page has no such place. */
   openComputers?(): void;
   /** How a computer is written where a conversation says where it runs: its label (equal names told apart), its system and whether it is online. Undefined for a Host the account does not have. */
-  hostPlace?(hostId: string): { readonly label: string; readonly system?: string; readonly online: boolean } | undefined;
+  hostPlace?(hostId: string): { readonly label: string; readonly system?: string; readonly online: boolean; /** Display names of the coding agents it runs, by provider id. */ readonly providers?: Readonly<Record<string, string>> } | undefined;
   /** Opens that computer's own page in Settings > Computers. */
   openComputer?(hostId: string): void;
 }

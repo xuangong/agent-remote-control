@@ -15,11 +15,18 @@ export interface SessionConnectionMessage {
   requestId?: string;
   /** The Host the failed request was sent to, for reporting the problem to its owner. */
   hostId?: string;
+  /** The provider the failed request named. */
+  providerId?: string;
+  /** The message again with the computer and the coding agent named, for a failure code this page has words for. */
+  words?(names: { host?: string; provider?: string }): string;
   /** The original failure text when a plain-language description replaces it. */
   detail?: string;
   /** The session succession error this notice already explains; its retry belongs here. */
   successionError?: string;
 }
+
+const FAILURE_CODES = ['native_unresponsive', 'native_session_owned', 'native_owner_changed', 'native_stop_unconfirmed', 'resume_rejected', 'session_attach_failed', 'session_extensions_mismatch', 'provider_unavailable'] as const;
+const failureKey = (code: string | undefined): MessageKey | undefined => code && (FAILURE_CODES as readonly string[]).includes(code) ? `sessions.failure.${code}` as MessageKey : undefined;
 
 export function sessionConnectionFailure(error: unknown, retrying: boolean, t: Translate = translator('en')): SessionConnectionMessage {
   const detail = error instanceof DirectoryError ? error : undefined;
@@ -40,19 +47,24 @@ export function sessionConnectionFailure(error: unknown, retrying: boolean, t: T
     native_request_timeout: 'sessions.connection.nativeRequestTimeout',
     session_binding_unavailable: 'sessions.connection.bindingUnavailable',
   };
-  const description = code && Object.hasOwn(descriptions, code) ? t(descriptions[code]!) : errorWords(error, t, 'sessions.connection.openFailed');
-  const words = errorWords(error, t);
-  const original = words.trim() && words !== description ? words : undefined;
+  const key = failureKey(code);
+  const words = key ? (names: { host?: string; provider?: string }) => t(key, { host: names.host ?? t('sessions.failure.thisComputer'), provider: names.provider ?? t('sessions.failure.theAgent') }) : undefined;
+  const description = words ? words({}) : code && Object.hasOwn(descriptions, code) ? t(descriptions[code]!) : errorWords(error, t, 'sessions.connection.openFailed');
+  const said = errorWords(error, t);
+  const original = said.trim() && said !== description ? said : undefined;
   return { tone: waiting ? 'status' : 'alert',
     message: retrying ? t('sessions.connection.retrying', { message: description }) : waiting ? t('sessions.connection.waitAndReopen', { message: description }) : description,
-    code, status: detail?.status, requestId: detail?.requestId, ...(detail?.hostId ? { hostId: detail.hostId } : {}), ...(original ? { detail: original } : {}) };
+    code, status: detail?.status, requestId: detail?.requestId, ...(detail?.hostId ? { hostId: detail.hostId } : {}), ...(detail?.providerId ? { providerId: detail.providerId } : {}), ...(words ? { words } : {}), ...(original ? { detail: original } : {}) };
 }
 
 export function SessionConnectionNotice({ notice, action }: { notice: SessionConnectionMessage; action?: ReactNode }) {
   const t = useTranslate();
   const host = useContext(HostUninstallationsContext).hostPlace?.(notice.hostId ?? '');
+  const provider = notice.providerId ? host?.providers?.[notice.providerId] : undefined;
+  // Words that name the computer and the agent say so themselves; any other failure gets the computer named after it.
+  const named = notice.words && host ? notice.words({ host: host.label, ...(provider ? { provider } : {}) }) : undefined;
   return <div className="lab-session-notice lab-control-note">
-    <p role={notice.tone}>{notice.message}{host ? <> <span className="lab-session-notice-host" data-notice-host>{t('client.notice.onHost', { host: host.label })}</span></> : null}</p>
+    <p role={notice.tone}>{named ?? notice.message}{host && !notice.words ? <> <span className="lab-session-notice-host" data-notice-host>{t('client.notice.onHost', { host: host.label })}</span></> : null}</p>
     {action}
     <ReportProblem {...(notice.hostId ? { hostId: notice.hostId } : {})} {...(notice.requestId ? { requestId: notice.requestId } : {})} />
     {notice.code === 'native_file_limit' ? <NativeDaemonRecovery /> : null}

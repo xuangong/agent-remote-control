@@ -29,6 +29,8 @@ export interface OpenedSession { hostId?: string; agentId: string; providerId: s
 export class DirectoryError extends Error {
   /** The Host the failed request was sent to, when it was a Host's. */
   hostId?: string;
+  /** The provider the failed request named, when it named one. */
+  providerId?: string;
   constructor(message: string, readonly code?: string, readonly status?: number, readonly requestId?: string, readonly nativeOwner?: NativeSessionOwner) { super(message); }
 }
 /** A failure response: the words the Relay sent when it sent any (data stays as sent), else the fallback in the reader's language. */
@@ -53,6 +55,8 @@ export class SessionDirectoryClient {
     if (!response.ok) {
       const failure = failedResponse(data.error ?? data.message, 'Session service is unavailable.', 'hosts.error.sessionService', data.code, response.status, typeof data.requestId === 'string' ? data.requestId : requestId, data.nativeOwner);
       if (this.hostId !== 'local') failure.hostId = this.hostId;
+      const named = (body as { providerId?: unknown } | undefined)?.providerId;
+      if (typeof named === 'string') failure.providerId = named;
       throw failure;
     }
     return data as T;

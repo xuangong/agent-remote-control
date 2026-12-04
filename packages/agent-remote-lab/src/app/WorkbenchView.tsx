@@ -75,7 +75,7 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
   const uninstallations = useMemo<HostUninstallations>(() => ({
     uninstalledAt: hostId => { const host = remoteHosts.find(candidate => candidate.id === hostId); return host && hostCondition(host).state === 'uninstalled' ? host.uninstalledAt : undefined; },
     openComputers: () => navigation.open({ destination: 'settings', group: 'computers' }, 'push'),
-    hostPlace: hostId => { const host = remoteHosts.find(candidate => candidate.id === hostId); return host ? { label: hostLabels(remoteHosts).get(host.id) ?? host.name, ...(hostSystem(host) ? { system: hostOsLabel(hostSystem(host)!) } : {}), online: host.online } : undefined; },
+    hostPlace: hostId => { const host = remoteHosts.find(candidate => candidate.id === hostId); return host ? { label: hostLabels(remoteHosts).get(host.id) ?? host.name, ...(hostSystem(host) ? { system: hostOsLabel(hostSystem(host)!) } : {}), online: host.online, ...(host.providers ? { providers: Object.fromEntries(host.providers.map(provider => [provider.providerId, provider.displayName])) } : {}) } : undefined; },
     openComputer: hostId => navigation.open({ destination: 'settings', group: 'computers', computer: hostId }, 'push') }), [remoteHosts, navigation.open]);
   const detailsBeside = useDetailsBeside(phone);
   const tasks = teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined;

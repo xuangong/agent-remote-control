@@ -32,7 +32,7 @@ const labels = hostLabels(hosts);
 const opened: string[] = (window as unknown as { openedComputers: string[] }).openedComputers = [];
 const places: HostUninstallations = {
   uninstalledAt: () => undefined,
-  hostPlace: id => { const host = hosts.find(item => item.id === id); const os = host && hostOsOf(host.environment); return host ? { label: labels.get(id)!, ...(os ? { system: hostOsLabel(os) } : {}), online: host.online } : undefined; },
+  hostPlace: id => { const host = hosts.find(item => item.id === id); const os = host && hostOsOf(host.environment); return host ? { label: labels.get(id)!, ...(os ? { system: hostOsLabel(os) } : {}), online: host.online, providers: { claude: 'Claude' } } : undefined; },
   openComputer: id => { opened.push(id); },
 };
 const onMac = hosts[0]!.id, onTwin = hosts[2]!.id;
@@ -48,7 +48,7 @@ function Shown() {
     case 'subagent': case 'work': return frame(<SubagentDetails kind={view === 'work' ? 'work' : 'subagent'} title="Audit the logs" hostId={onTwin} state="working" surface={surface} onClose={() => {}} />);
     case 'menu': return <div style={{ padding: 24, display: 'flex', justifyContent: 'flex-end' }}><SessionHeadingActions sessionKey="s" alwaysCollapsed><RunsOn hostId={onMac} /></SessionHeadingActions></div>;
     case 'notice': {
-      const failure = Object.assign(new DirectoryError('The native CLI stopped answering. Check the Controller log, then reopen the session.', 'native_unresponsive', 503, 'req-1'), { hostId: onMac });
+      const failure = Object.assign(new DirectoryError('The native CLI stopped answering. Check the Controller log, then reopen the session.', 'native_unresponsive', 503, 'req-1'), { hostId: onMac, providerId: 'claude' });
       return <div style={{ padding: 16, maxWidth: 420 }}><SessionConnectionNotice notice={sessionConnectionFailure(failure, false, t)} /></div>;
     }
     default: return frame(<AssistantDetails assistant={assistant} surface={surface} onClose={() => {}} defaultTab="setup" />);

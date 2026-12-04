@@ -9,8 +9,8 @@ const SHOTS = '/tmp/host-names-shots';
 mkdirSync(SHOTS, { recursive: true });
 const opened = (page: Page) => page.evaluate(() => (window as unknown as { openedComputers: string[] }).openedComputers);
 const words = {
-  en: { runsOn: 'Runs on', mac: 'Mac mini · macOS 26', twin: 'CPC-xanzh-FIB1W · e5f6 · Ubuntu (WSL)', line: 'Runs on:', notice: 'This happened on Mac mini.' },
-  zh: { runsOn: '运行在', mac: 'Mac mini · macOS 26', twin: 'CPC-xanzh-FIB1W · e5f6 · Ubuntu (WSL)', line: '运行在：', notice: '问题出在 Mac mini 上。' },
+  en: { runsOn: 'Runs on', mac: 'Mac mini · macOS 26', twin: 'CPC-xanzh-FIB1W · e5f6 · Ubuntu (WSL)', line: 'Runs on:', notice: "Claude on Mac mini stopped answering. Try again; if it keeps happening, handle it on the computer's page (restart its Controller or end the stuck process)." },
+  zh: { runsOn: '运行在', mac: 'Mac mini · macOS 26', twin: 'CPC-xanzh-FIB1W · e5f6 · Ubuntu (WSL)', line: '运行在：', notice: 'Mac mini 上的 Claude 没有响应。可以重试；如果一直这样，在电脑页面里处理（重启 Controller 或结束卡住的进程）。' },
 } as const;
 
 for (const [locale, say] of Object.entries(words) as Array<[keyof typeof words, typeof words.en]>) {
@@ -55,7 +55,8 @@ for (const [locale, say] of Object.entries(words) as Array<[keyof typeof words, 
 
     test('the notice of a session that failed to open names the computer', async ({ page }, info) => {
       await page.goto('/e2e/fixtures/host-runs-on.html?view=notice');
-      await expect(page.getByRole('alert')).toContainText(say.notice);
+      await expect(page.getByRole('alert')).toHaveText(say.notice);
+      await expect(page.getByRole('alert')).not.toContainText(/Controller log|Controller 日志|Check the/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       await shot(page, 'error-notice', info);
     });

@@ -6,7 +6,7 @@ import { WindowLayoutError, createWindowView } from './window-workspace-operatio
 import {
   WindowGroupError, applyGroupOperation, decodeWindowGroup, duplicateBot, hasBotAppearance, isBotView, isWindowGroup, isWindowGroupCreateRequest, isWindowGroupMutation,
   isWindowGroupOperation, isWindowMergeRequest, isWindowSplitRequest, isWindowTransferRequest, mergeGroups, splitGroup, toWindowGroup, transferBot, type WindowGroup,
-  rebindsBot, readBotPicture, WindowBotDetails, WindowBots, hasWindowAppearance,
+  isSubagentView, subagentViewsOf, withKnownParents, rebindsBot, readBotPicture, WindowBotDetails, WindowBots, hasWindowAppearance,
 } from './window-groups.js';
 
 const session = (nativeSessionId: string, title = nativeSessionId) => ({ hostId: 'mac', providerId: 'claude', nativeSessionId, title });
@@ -420,4 +420,26 @@ it('keeps the bot tag through layout edits and refuses to bind the managed main 
   const resized = applyGroupOperation(group, { type: 'view.resize', viewId: 'main', width: 500 });
   expect(resized.window.views[0]!.feature).toEqual({ kind: 'bot', id: 'bot_dango' });
   expect(() => applyGroupOperation(group, { type: 'view.bind', viewId: 'main', binding: { hostId: 'local', providerId: 'claude', nativeSessionId: 'other', title: 'x' } })).toThrow(/managed/);
+});
+
+it('finds the subagent views of a bot and never counts them as bots', () => {
+  const lead = createWindowView('lead', session('lead'), 'primary');
+  const attached = { ...createWindowView('review', { ...session('review'), parentNativeSessionId: 'lead' }, 'attached'), attachedTo: 'lead' };
+  const loose = createWindowView('loose', { ...session('loose'), parentNativeSessionId: 'lead' }, 'primary');
+  const other = createWindowView('other', { ...session('other'), parentNativeSessionId: 'elsewhere' }, 'attached');
+  const group = section(windowOf('g', lead, attached, loose, other));
+  expect([attached, loose, other].map(isSubagentView)).toEqual([true, true, true]);
+  expect(isSubagentView(lead)).toBe(false);
+  expect(subagentViewsOf(group, lead).map(view => view.id)).toEqual(['review', 'loose']);
+});
+
+it('carries the parent the Relay knows onto a view that lacks it, and drops that view\'s bot details', () => {
+  const group: WindowGroup = { window: windowOf('g', createWindowView('lead', session('lead'), 'primary'), createWindowView('stray', session('worker'), 'primary')),
+    bots: { rank: 'm', members: { lead: { name: 'Lead' }, stray: { name: 'Worker' } } } };
+  const known = withKnownParents(group, binding => binding.nativeSessionId === 'worker' ? 'lead' : undefined);
+  expect(known.window.views.find(view => view.id === 'stray')!.binding!.parentNativeSessionId).toBe('lead');
+  expect(known.window.views.find(view => view.id === 'lead')!.binding!.parentNativeSessionId).toBeUndefined();
+  expect(Object.keys(known.bots!.members)).toEqual(['lead']);
+  expect(withKnownParents(group, () => undefined)).toBe(group);
+  expect(withKnownParents(group, binding => binding.nativeSessionId)).toBe(group);
 });

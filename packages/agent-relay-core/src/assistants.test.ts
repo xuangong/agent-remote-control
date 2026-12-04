@@ -49,6 +49,17 @@ describe('assistants messaging one another', () => {
       await expect(f.broker.hostCall('mac', call)).rejects.toThrow('Only an assistant');
   });
 
+  it('leaves a subagent out of the directory: it is listed to no bot, cannot be messaged and cannot message', async () => {
+    const withChild = group('g1', [['v1', 'mac', 'chief'], ['v2', 'pc', 'tracker'], ['v9', 'mac', 'worker']], { rank: 'm', members: {
+      v1: { botId: ids.chief, name: 'Chief', mode: 'coordinator' }, v2: { botId: ids.tracker, name: 'Tracker', mode: 'coordinator' } } });
+    withChild.window.views.find(view => view.id === 'v9')!.binding!.parentNativeSessionId = 'chief';
+    withChild.window.views.find(view => view.id === 'v9')!.binding!.title = 'Review transport';
+    const f = fixture({ groups: [withChild] });
+    expect(await f.broker.hostCall('mac', { action: 'list_assistants', owner: f.chief })).toEqual({ assistants: [{ id: ids.tracker, name: 'Tracker' }] });
+    await expect(f.broker.hostCall('mac', { action: 'message_assistant', owner: f.chief, to: 'Review transport', text: 'Hello.', operationId: 'op' })).rejects.toThrow('No assistant');
+    await expect(f.broker.hostCall('mac', { action: 'message_assistant', owner: { providerId: 'claude', nativeSessionId: 'worker' }, to: 'Chief', text: 'Hello.', operationId: 'op' })).rejects.toThrow('Only an assistant');
+  });
+
   it('lists the account\'s other assistants by name to an assistant\'s main session, and to nothing else', async () => {
     const f = fixture();
     expect(await f.broker.hostCall('mac', { action: 'list_assistants', owner: f.chief })).toEqual({ assistants: [{ id: ids.tracker, name: 'Tracker' }, { id: ids.solo, name: 'Solo' }] });

@@ -15,10 +15,10 @@ const window = (): WorkspaceWindow => ({ schemaVersion: 3, id: 'window', title: 
 const botId = expect.stringMatching(/^b_[0-9a-f]{32}$/);
 const servers: Server[] = []; const cleanups: Array<() => void> = [];
 afterEach(async () => { cleanups.splice(0).forEach(fn => fn()); await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }))); });
-async function fixture(initial?: HostedRelayState) {
+async function fixture(initial?: HostedRelayState, parents: Readonly<Record<string, string>> = {}) {
   let saved = initial ?? emptyRelayState(auth); let clock = Date.now(); let allowed = true;
   const state = createRelayState(auth, { initial: saved, async commit(next) { saved = structuredClone(next); } }, () => {}, () => {});
-  const service = createWindowWorkspaces(state, (subject, session) => allowed && subject === 'alice' && session.hostId === 'host', () => clock);
+  const service = createWindowWorkspaces(state, (subject, session) => allowed && subject === 'alice' && session.hostId === 'host', () => clock, session => parents[session.nativeSessionId]);
   cleanups.push(() => service.close());
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -581,4 +581,28 @@ it('stores a bot workbench\'s tagged main tile and Window-only presentation and 
   const after = await read(restarted.call);
   expect(after.window.views[0]).toMatchObject({ feature: { kind: 'bot', id: 'bot_dango' }, bindingPolicy: 'managed', width: 500 });
   expect(after.presentation).toEqual({ bots: false });
+});
+
+it('never counts a session the Relay knows to be a child as a bot, whatever the client wrote', async () => {
+  const f = await fixture(undefined, { worker: 'native' });
+  const group = { window: { ...window(), id: 'team', views: [createWindowView('primary', binding, 'primary'), createWindowView('stray', { ...binding, nativeSessionId: 'worker', title: 'Worker' }, 'primary')] },
+    bots: { rank: 'm', members: { primary: { name: 'Lead' }, stray: { name: 'Worker' } } } };
+  const created = await f.call('', 'POST', { operationId: 'create-team', issuedAt: Date.now(), ...group });
+  expect(created.body).toMatchObject({ result: { status: 'committed' } });
+  const read = (await f.call('/team')).body as { window: { views: Array<{ id: string; binding: { parentNativeSessionId?: string } }> }; bots: { members: Record<string, unknown> } };
+  expect(read.window.views.find(view => view.id === 'stray')!.binding.parentNativeSessionId).toBe('native');
+  expect(read.window.views.find(view => view.id === 'primary')!.binding.parentNativeSessionId).toBeUndefined();
+  expect(Object.keys(read.bots.members)).toEqual(['primary']);
+  const listed = (await f.call('')).body as { groups: Array<{ bots?: { members: Record<string, unknown> } }> };
+  expect(Object.keys(listed.groups[0]!.bots!.members)).toEqual(['primary']);
+});
+
+it('stores a view bound later to a known child as a child of its parent', async () => {
+  const f = await fixture(undefined, { worker: 'native' });
+  await f.create();
+  const bound = await f.call('/window/operations', 'POST', f.mutation('add-worker', 0, { type: 'batch', operations: [
+    { type: 'view.create', view: { ...createWindowView('late', { ...binding, nativeSessionId: 'worker', title: 'Worker' }, 'attached'), attachedTo: 'primary' } }] }));
+  expect(bound.body).toMatchObject({ result: { status: 'committed' } });
+  const stored = (f.saved().workspaceWindows![0]!.window!.views).find(view => view.id === 'late')!;
+  expect(stored.binding?.parentNativeSessionId).toBe('native');
 });

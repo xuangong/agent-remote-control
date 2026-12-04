@@ -259,6 +259,9 @@ export function createHostBroker(options: HostBrokerOptions) {
       const binding = brokerState.nativeBindings.get(JSON.stringify([item.hostId, item.providerId, item.nativeSessionId]));
       return owner(subject) || !!binding && sessionAllowed(binding, subject);
     },
+    /** The parent session this Host recorded for a session that was attached as another session's child. */
+    parentSessionOf: (item: { hostId: string; providerId: string; nativeSessionId: string }): string | undefined =>
+      brokerState.nativeBindings.get(JSON.stringify([item.hostId, item.providerId, item.nativeSessionId]))?.parentNativeSessionId,
     sessionRelations(subject: string): SessionRelation[] {
       const result: SessionRelation[] = [];
       for (const binding of brokerState.bindings.values()) {

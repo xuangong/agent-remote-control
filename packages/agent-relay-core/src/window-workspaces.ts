@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   decodeWorkspaceWindow, hasWindowAppearance, isWindowBots, isWindowDeleteRequest, isWindowGroup, isWindowGroupCreateRequest, isWindowGroupMutation,
   isWindowMergeRequest, isWindowOperationResult, isWindowPresentation, isWindowSessionBinding, isWindowSplitRequest, isWindowTransferRequest,
-  applyGroupOperation, duplicateBot, groupBotViews, mergeGroups, pruneBotDetails, splitGroup, transferBot, WindowGroupError,
+  applyGroupOperation, duplicateBot, groupBotViews, mergeGroups, pruneBotDetails, splitGroup, transferBot, withKnownParents, WindowGroupError,
   WINDOW_OPERATION_RETENTION_MS,
   type WindowBots, type WindowDeleteRequest, type WindowGroup, type WindowGroupCreateRequest, type WindowGroupMutation,
   type WindowOperationResult, type WindowPresentation, type WindowSessionBinding, type WorkspaceWindow,
@@ -79,10 +79,17 @@ export function validWindowState(value: unknown): value is SavedWorkspaceWindow[
     });
   });
 }
-export function createWindowWorkspaces(state: RelayState, canReadSession: (subject: string, binding: WindowSessionBinding) => boolean, now = Date.now) {
+/**
+ * `parentOf` answers the parent session the Relay has recorded for a session, when it is a child. A view of such a session
+ * carries that parent in every group the service reads or writes, so a subagent is never a bot, whatever a client sent.
+ */
+export function createWindowWorkspaces(state: RelayState, canReadSession: (subject: string, binding: WindowSessionBinding) => boolean, now = Date.now,
+  parentOf: (binding: WindowSessionBinding) => string | undefined = () => undefined) {
+  const adopt = (group: WindowGroup) => withKnownParents(group, parentOf);
+  const save = (row: SavedWorkspaceWindow, group: WindowGroup) => store(row, adopt(group));
   const waiters = new Map<string, Set<() => void>>(); let closed = false;
   /** A row as pages read it, merged with the bot records of the same snapshot (bots design 2.1). */
-  const shown = (snapshot: HostedRelayState, row: SavedWorkspaceWindow) => mergeBots(row.subject, windowGroup(row), snapshot.bots ?? []);
+  const shown = (snapshot: HostedRelayState, row: SavedWorkspaceWindow) => adopt(mergeBots(row.subject, windowGroup(row), snapshot.bots ?? []));
   /** What a response says about one stored group: nothing once it is deleted. */
   const described = (snapshot: HostedRelayState, row: SavedWorkspaceWindow) => row.window ? shown(snapshot, row) : {};
   /** After a change to an account's rows: bring its bot records in line. */
@@ -116,7 +123,7 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
   }
   /** Rule 5 for the groups a change replaces (by ID; null removes one): none of their bots may be a bot elsewhere. */
   function uniqueBots(subject: string, changed: ReadonlyMap<string, WindowGroup | null>) {
-    const groups = [...changed.values()].filter((group): group is WindowGroup => group !== null);
+    const groups = [...changed.values()].filter((group): group is WindowGroup => group !== null).map(adopt);
     if (!groups.some(group => groupBotViews(group).length)) return;
     // The committed rows: the ones this change replaces are left out by ID, so the draft is not needed.
     const unchanged = (state.read().workspaceWindows ?? []).filter(row => row.subject === subject && !row.deleted && !changed.has(row.id)).map(windowGroup);
@@ -200,7 +207,7 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
         const before = botIdsByView(principal.subject, draft.workspaceWindows ?? []);
         const rows = draft.workspaceWindows ??= []; let row = rows.find(row => row.subject === principal.subject && row.id === input.window.id);
         if (!row) { time(input.issuedAt); bindings(principal.subject, input.window); if (input.window.revision !== 0) fail(400, 'invalid_revision', 'New Windows start at revision zero.'); if (rows.length >= 10000) fail(429, 'window_capacity', 'Window capacity reached.'); uniqueBots(principal.subject, new Map([[input.window.id, group]])); row = { subject: principal.subject, id: input.window.id, generation: 0, receipts: [] }; rows.push(row); }
-        return settle(draft, row, input, () => { if (row!.window || row!.deleted) fail(409, 'window_exists', 'Window identity is already used.'); store(row!, structuredClone(group)); reconcile(draft, principal.subject, [input.window.id], before); });
+        return settle(draft, row, input, () => { if (row!.window || row!.deleted) fail(409, 'window_exists', 'Window identity is already used.'); save(row!, structuredClone(group)); reconcile(draft, principal.subject, [input.window.id], before); });
       }); notify(principal.subject, input.window.id); return outcome;
     },
     async mutate(principal: WindowPrincipal, id: string, input: unknown) {
@@ -216,7 +223,7 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
           const next = applyGroupOperation(shown(draft, row), input.operation);
           bindings(principal.subject, next.window);
           uniqueBots(principal.subject, new Map([[id, next]]));
-          store(row, next);
+          save(row, next);
           reconcile(draft, principal.subject, [id], before);
         });
       }); notify(principal.subject, id); return outcome;
@@ -237,7 +244,7 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
           const merged = mergeGroups(shown(draft, target), shown(draft, source));
           bindings(principal.subject, merged.window);
           uniqueBots(principal.subject, new Map([[target.id, merged], [source.id, null]]));
-          store(target, merged); deleteRow(source);
+          save(target, merged); deleteRow(source);
           reconcile(draft, principal.subject, [target.id, source.id], before);
         });
       }); notify(principal.subject, id); notify(principal.subject, input.source); return outcome;
@@ -256,9 +263,9 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
           if (created) fail(409, 'window_exists', 'Window identity is already used.');
           if (rows.length >= 10000) fail(429, 'window_capacity', 'Window capacity reached.');
           const parts = splitGroup(shown(draft, original), input.newId);
-          store(original, parts.kept);
+          save(original, parts.kept);
           created = { subject: principal.subject, id: input.newId, generation: 0, receipts: [] };
-          store(created, parts.created); rows.push(created);
+          save(created, parts.created); rows.push(created);
           reconcile(draft, principal.subject, [id, input.newId], before);
         });
       }); notify(principal.subject, id); notify(principal.subject, input.newId); return outcome;
@@ -274,7 +281,7 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
           const moved = moveWithTeam(draft, source, target, input.viewId);
           bindings(principal.subject, moved.target.window);
           uniqueBots(principal.subject, new Map([[source.id, moved.source], [target.id, moved.target]]));
-          store(source, moved.source); store(target, moved.target);
+          save(source, moved.source); save(target, moved.target);
           reconcile(draft, principal.subject, [id, input.target], before);
         });
       }); notify(principal.subject, id); notify(principal.subject, input.target); return outcome;
@@ -299,7 +306,7 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
           const moved = moveWithTeam(draft, own, home, viewId, { member: true });
           bindings(principal.subject, moved.target.window);
           uniqueBots(principal.subject, new Map([[own.id, moved.source.window.views.length ? moved.source : null], [home.id, moved.target]]));
-          store(own, moved.source); store(home, moved.target);
+          save(own, moved.source); save(home, moved.target);
           if (!moved.source.window.views.length) deleteRow(own);
           reconcile(draft, principal.subject, [own.id, home.id], before);
           changed.add(own.id); changed.add(home.id);

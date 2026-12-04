@@ -126,6 +126,34 @@ export function isBotView(view: WindowView): view is WindowView & { binding: Win
     && view.binding.parentNativeSessionId === undefined && view.feature?.kind !== 'ask';
 }
 /**
+ * A subagent view: a view showing a session that another session spawned (a native in-turn child). It is never a bot, so it is
+ * not counted, listed or messaged as one; it belongs to the view of its parent session in the same group.
+ */
+export function isSubagentView(view: WindowView): view is WindowView & { binding: WindowSessionBinding & { parentNativeSessionId: string } } {
+  return view.binding?.parentNativeSessionId !== undefined && view.binding.sessionIntent === undefined && view.feature?.kind !== 'ask';
+}
+/** The subagent views of one bot view: those showing a child of the bot's session, attached to it or beside it in the group. */
+export function subagentViewsOf(group: Pick<WindowGroup, 'window'>, botView: Pick<WindowView, 'id' | 'binding'>): Array<WindowView & { binding: WindowSessionBinding & { parentNativeSessionId: string } }> {
+  return group.window.views.filter(isSubagentView).filter(view => view.attachedTo === botView.id
+    || (!!botView.binding && view.binding.parentNativeSessionId === botView.binding.nativeSessionId && view.binding.hostId === botView.binding.hostId && view.binding.providerId === botView.binding.providerId));
+}
+/**
+ * The group as the Relay knows it: a view whose session the Relay has recorded as a child of another session carries that parent,
+ * whatever the client that wrote it said, so it is never a bot. Returns the same group when no view changes.
+ */
+export function withKnownParents(group: WindowGroup, parentOf: (binding: WindowSessionBinding) => string | undefined): WindowGroup {
+  let changed = false;
+  const views = group.window.views.map(view => {
+    const binding = view.binding;
+    if (!binding || binding.parentNativeSessionId !== undefined || binding.sessionIntent !== undefined) return view;
+    const parent = parentOf(binding);
+    if (parent === undefined || parent === binding.nativeSessionId) return view;
+    changed = true;
+    return { ...view, binding: { ...binding, parentNativeSessionId: parent } };
+  });
+  return changed ? pruneBotDetails({ ...group, window: { ...group.window, views } }) : group;
+}
+/**
  * Whether binding the view to this session would take a bot's conversation away, which a group with bot details refuses
  * (rule 1: a bot keeps its conversation). The bot's own session may change its title or role details; another session,
  * or a history or subagent view of any session, opens beside the bot instead. Clients ask before binding, as the Relay does.

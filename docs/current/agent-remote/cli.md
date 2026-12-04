@@ -130,6 +130,10 @@ host previews [--host H]
 host previews renew|remove <preview-id> [--host H]
 host update [--host H] [--version X.Y.Z]
 host stop-sessions [--host H]
+host status [--host H]
+host restart [--host H] [--wait] [--operation-id ID]
+host end-process <session-address|pid> [--host H]
+host diagnostics [--host H] [--out FILE]
 ```
 
 One implementation, `runHostRequest` (`host-command.ts`), runs over either the Controller's own routes (`/remote/<path>`) or the Relay's (`/v1/remote/hosts/<id>/<path>`), which apply the website's checks. `host read` describes this Host from the Controller (identity, providers, environment, Controller version and update state) and another from the Relay's Host list. `providers set` and `providers path` write at the revision they just read. `host providers` lists each coding agent with its state, the reason code and data when it cannot run, and the executable in use (its source, resolved path and native version). `providers path` chooses the program a coding agent runs on that computer, or `auto` to find it again; the Controller checks that the path is absolute, a file, resolves a Windows `.cmd` shim to its npm entry and meets the minimum version before it saves, and a refusal leaves the saved choice unchanged. Only the owner can make the choice: a session's shell is refused, here and on another Host, and over the Relay the website's recent sign-in check applies. `list`, `previews` and `update` go to the Relay: it keeps the Host list, preview registrations and the Controller release.

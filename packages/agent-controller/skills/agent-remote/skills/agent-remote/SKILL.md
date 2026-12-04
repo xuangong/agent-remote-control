@@ -98,9 +98,15 @@ agent-remote-controller host tunnel [status | start --accept-license | stop] [--
 agent-remote-controller host previews [--host H] | host previews renew|remove ID [--host H]
 agent-remote-controller host update [--host H] [--version X.Y.Z]
 agent-remote-controller host stop-sessions [--host H]
+agent-remote-controller host status [--host H]
+agent-remote-controller host restart [--host H] [--wait]
+agent-remote-controller host end-process <session-address|pid> [--host H]
+agent-remote-controller host diagnostics [--host H] [--out FILE]
 ```
 
 Without `--host` they are about this computer's Host. Updating a Controller or stopping its sessions interrupts running work: do it only when the user asks.
+
+The last four are fixed maintenance actions, not a shell, and none takes a command. `status` reads load, memory, disk and the processes this Controller started (a session that is slow or hung on a loaded computer shows there first). `end-process` ends only a native process this Controller started and still tracks, by its pid or its session address, then releases the session so the next open resumes it; it refuses any other pid. `restart` restarts the Controller through its service manager and is refused when it runs in the foreground; it briefly stops running work, so do it only when the user asks or when `end-process` did not clear a hung session. `diagnostics` writes a zip of logs, recent problems, status and an allow-listed configuration (no conversations, tokens or environment) that you can attach to a report. An older Controller answers "Update this computer to use this."
 
 ## Anything else
 

@@ -33,7 +33,7 @@ for (const locale of ['en', 'zh'] as const) {
       await expect(row(page, '0000-cccc-e5f6')).toContainText('macOS 26 · arm64');
       await expect(row(page, '0000-dddd-0a0b')).toContainText('Ubuntu (WSL) · x64');
       await expect(row(page, '0000-eeee-0c0d')).toContainText('macOS · arm64');
-      await expect(page.locator('.lab-host-card')).not.toContainText('darwin');
+      expect(await page.locator('.lab-host-grid').innerText()).not.toContain('darwin');
       for (const card of await page.locator('.lab-host-card').all()) expect((await card.innerText()).match(/Controller 0\.3\.29|0\.3\.29/g)?.length ?? 0).toBeLessThanOrEqual(1);
       expect(await fits(page)).toBe(true);
       await shoot(page, 'list', info.project.name, locale);

@@ -619,7 +619,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     // An owner-confirmed update closes admission immediately. Shutdown and the launcher bound cleanup time; session state must not indefinitely defer it.
     maintenanceAccess: {
       tracked: (hostId: string | undefined) => trackedProcesses(hostId),
-      async release(process: { providerId: string; nativeSessionId: string }) { const binding = sessions.byNative(process.providerId, process.nativeSessionId); if (binding) idle.expire(binding.agentId); },
+      async release(process: { providerId: string; nativeSessionId: string }) { const binding = sessions.byNative(process.providerId, process.nativeSessionId); if (binding) await idle.releaseNow(binding.agentId); },
       beginDrain: () => admission.beginDrain(), cancelDrain: () => admission.cancelDrain(),
       async providers() { return options.registrations.map(item => ({ providerId: item.adapter.descriptor.providerId, enabled: options.providerEnabled?.(item.directory.providerId) !== false, ...(item.nativeVersion ? { version: item.nativeVersion } : {}), ...(item.nativeExecutable ? { path: item.nativeExecutable } : {}) })); },
       async incidents() { const store = observability?.store; if (!store) return []; return (await Promise.all((await store.list()).map(summary => store.read(summary.id).catch(() => undefined)))).flatMap(record => record ?? []); },

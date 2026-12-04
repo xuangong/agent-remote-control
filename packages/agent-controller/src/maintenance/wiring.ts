@@ -94,7 +94,8 @@ export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, ho
   const ending = createEndProcess({
     tracked,
     end: (pid, graceMs) => endProcess(pid, graceMs, systemProcessEndPorts(async (command, args) => { await run(command, args, { timeout: 15_000, windowsHide: true }); })),
-    release: process => host.release(process),
+    // The release runs to its own deadline in the background; the answer waits for it only a few seconds, so a dispose that hangs cannot hold the page.
+    release: async process => { const releasing = host.release(process); releasing.catch(() => undefined); await Promise.race([releasing, new Promise<void>(done => setTimeout(done, 5_000).unref?.())]); },
     record: async entry => { await history.record({ action: 'end_process', ...entry }); },
     graceMs: options.graceMs ?? 5_000,
   });

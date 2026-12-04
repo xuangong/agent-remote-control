@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
-import { AgentOperationRejectedError, type AgentSession, type AgentInputAcceptance, type AgentInputPart, type AgentMessageOptions, type AgentSessionNativeEvidence, type AgentRuntimeInfo } from '@orchardworks/agent-provider-sdk';
+import { AgentOperationRefusedError, AgentOperationRejectedError, type AgentSession, type AgentInputAcceptance, type AgentInputPart, type AgentMessageOptions, type AgentSessionNativeEvidence, type AgentRuntimeInfo } from '@orchardworks/agent-provider-sdk';
 import { nativeSessionRefKey, type NativeSessionRef, type TimelineCursor } from '@orchardworks/agent-remote-protocol';
 import type { SessionWireOperation, OperationCache, MutationEntry, NativeEffectHandle, NativeEffectReservation, SessionSettingIntentLifecycle } from '@orchardworks/agent-session-runtime';
 import { isSuccessionDeliveryUnresolved, SessionSuccessionContextStore, SessionSuccessionInputDispatcher } from './session-succession-context.js';
@@ -142,7 +142,7 @@ export class SessionSuccessionBoundary {
     return this.recordAdmission(targets, operationKey);
   }
   private recordAdmission(targets: readonly NativeSessionRef[], operationKey: string): () => void {
-    if (this.admissions.has(operationKey)) throw new AgentOperationRejectedError('operation_conflict', 'This operation is already admitted.');
+    if (this.admissions.has(operationKey)) throw new AgentOperationRefusedError('operation_conflict', 'This operation is already admitted.');
     for (const target of targets) {
       const key = nativeSessionRefKey(target);
       if (this.cache && !this.enabled.has(key)) this.enabled.set(key, this.cache.enableMutationTarget(key));
@@ -160,7 +160,7 @@ export class SessionSuccessionBoundary {
   private recheckTargets(targets: readonly NativeSessionRef[], association: boolean): void {
     const entry = this.currentEntry();
     for (const target of targets) {
-      if (entry && !entry.targets.includes(nativeSessionRefKey(target))) throw new AgentOperationRejectedError('invalid_operation_target', 'Mutation target is outside this operation admission.');
+      if (entry && !entry.targets.includes(nativeSessionRefKey(target))) throw new AgentOperationRefusedError('invalid_operation_target', 'Mutation target is outside this operation admission.');
       this.validate(target, association);
     }
   }
@@ -213,7 +213,7 @@ export class SessionSuccessionBoundary {
   async mutate<T>(target: NativeSessionRef, work: () => Promise<T>): Promise<T> {
     const admitted = this.context.getStore();
     if (admitted?.entry) {
-      if (!admitted.entry.targets.includes(nativeSessionRefKey(target))) throw new AgentOperationRejectedError('invalid_operation_target', 'Native target is outside this operation admission.');
+      if (!admitted.entry.targets.includes(nativeSessionRefKey(target))) throw new AgentOperationRefusedError('invalid_operation_target', 'Native target is outside this operation admission.');
       this.validate(target); return work();
     }
     const release = this.admit([target], randomUUID());
@@ -245,7 +245,7 @@ export class SessionSuccessionBoundary {
       try {
         await accept({
           run: work => this.context.run(captured, () => {
-            if (ended) throw new AgentOperationRejectedError('setting_intent_ended', 'The setting intent is no longer live.');
+            if (ended) throw new AgentOperationRefusedError('setting_intent_ended', 'The setting intent is no longer live.');
             return work();
           }),
           // Runtime value readback confirms UI intent, not an uncorrelated native queue.
@@ -298,7 +298,7 @@ export class SessionSuccessionBoundary {
   private async settingEffect(target: NativeSessionRef, work: () => Promise<SettingMutationResult>): Promise<SettingMutationResult> {
     this.validate(target);
     const key = nativeSessionRefKey(target), reserved = this.context.getStore()?.settingEffect;
-    if (reserved && reserved.target !== key) throw new AgentOperationRejectedError('invalid_operation_target', 'Setting target differs from its accepted intent.');
+    if (reserved && reserved.target !== key) throw new AgentOperationRefusedError('invalid_operation_target', 'Setting target differs from its accepted intent.');
     const effect = reserved ? reserved.reservation.start() : this.currentEntry()?.startNativeEffect(key);
     try {
       const result = await work();
@@ -341,7 +341,7 @@ export class SessionSuccessionBoundary {
       if (!retainsConfiguration()) return work();
       const current = (async () => {
         try { await boundary.contexts.reserveResumeHandle(address); }
-        catch { throw new AgentOperationRejectedError('succession_capacity_unavailable', 'Session recovery configuration could not be reserved before dispatch.'); }
+        catch { throw new AgentOperationRefusedError('succession_capacity_unavailable', 'Session recovery configuration could not be reserved before dispatch.'); }
         let outcome: { result: T } | { error: unknown };
         try { outcome = { result: await work() }; }
         catch (error) { outcome = { error }; }
@@ -359,10 +359,10 @@ export class SessionSuccessionBoundary {
     const protectedEvidence = evidence ? new Proxy({} as AgentSessionNativeEvidence, { get(_target, property) {
       const value = Reflect.get(evidence, property, evidence);
       if (property === 'dispatchInput') return async (witness: Parameters<AgentSessionNativeEvidence['dispatchInput']>[0]) => {
-        if (!boundary.currentEntry()) throw new AgentOperationRejectedError('succession_operation_identity_required', 'The original admitted mutation entry is required for native input.');
+        if (!boundary.currentEntry()) throw new AgentOperationRefusedError('succession_operation_identity_required', 'The original admitted mutation entry is required for native input.');
         boundary.recheck([address]);
         const attachment = boundary.contexts.forTarget(address);
-        if (attachment && attachment.state !== 'materialized') throw new AgentOperationRejectedError('succession_context_pending', 'Deliver the first handoff input through the durable message dispatcher.');
+        if (attachment && attachment.state !== 'materialized') throw new AgentOperationRefusedError('succession_context_pending', 'Deliver the first handoff input through the durable message dispatcher.');
         return boundary.nativeEffect(address, true, () => evidence.dispatchInput(witness));
       };
       return typeof value === 'function' ? value.bind(evidence) : value;
@@ -385,7 +385,7 @@ export class SessionSuccessionBoundary {
         const evidence = native.nativeEvidence, attachment = boundary.contexts.forTarget(address);
         if ((property === 'sendMessage' || property === 'sendMessageContent') && evidence?.availability().status === 'configured'
           && attachment && attachment.state !== 'materialized' && boundary.cache && !boundary.currentEntry()) {
-          return Promise.reject(new AgentOperationRejectedError('succession_operation_identity_required', 'The original admitted mutation entry is required for prepared input.'));
+          return Promise.reject(new AgentOperationRefusedError('succession_operation_identity_required', 'The original admitted mutation entry is required for prepared input.'));
         }
         return boundary.nativeMutation(address, async () => {
           if (property === 'sendMessage') return await boundary.send(address, args[0] as string, undefined, args[1] as AgentMessageOptions | undefined,
@@ -397,7 +397,7 @@ export class SessionSuccessionBoundary {
           }
           const attachment = boundary.contexts.forTarget(address);
           if ((property === 'executeCommand' || property === 'steer') && attachment && attachment.state !== 'materialized') {
-            throw new AgentOperationRejectedError('succession_context_pending', 'Send a message to deliver the pending handoff context before executing commands.');
+            throw new AgentOperationRefusedError('succession_context_pending', 'Send a message to deliver the pending handoff context before executing commands.');
           }
           boundary.validate(address);
           if (property === 'steer') return boundary.inputEffect(address, args[1] as AgentMessageOptions | undefined, actual => native.steer!(args[0] as string, actual));
@@ -416,10 +416,10 @@ export class SessionSuccessionBoundary {
     }
     if (!attachment) { this.validate(target); return send(text, parts, options); }
     const admitted = this.context.getStore();
-    if (!admitted) throw new AgentOperationRejectedError('succession_operation_identity_required', 'An admitted operation identity is required for this successor.');
+    if (!admitted) throw new AgentOperationRefusedError('succession_operation_identity_required', 'An admitted operation identity is required for this successor.');
     const role = this.resolveRole(target);
     if (!role || role.roleId !== attachment.roleId || role.roleRevision !== attachment.roleRevision) {
-      throw new AgentOperationRejectedError('succession_not_committed', 'This candidate has not been committed as the current primary session.');
+      throw new AgentOperationRefusedError('succession_not_committed', 'This candidate has not been committed as the current primary session.');
     }
     // The input id names the input, not a native selection; a prepared first input carries its own (the witness's).
     const { onAcceptance, onWithdrawn: _withdrawn, inputId: _inputId, ...selections } = options ?? {};
@@ -429,11 +429,11 @@ export class SessionSuccessionBoundary {
     if (attachment.state === 'materialized' && !prior) { this.validate(target); return send(text, parts, options); }
     const availability = evidence?.availability();
     const prepared = availability?.status === 'configured' && availability.version === 2 ? evidence : undefined;
-    if (!prior && !prepared && this.requiresNativeEvidence(target)) throw new AgentOperationRejectedError('native_evidence_unavailable', 'Native evidence for the prepared successor is unavailable.');
+    if (!prior && !prepared && this.requiresNativeEvidence(target)) throw new AgentOperationRefusedError('native_evidence_unavailable', 'Native evidence for the prepared successor is unavailable.');
     const validate = async () => {
       this.recheck([target]);
       const current = this.resolveRole(target);
-      if (!current || current.roleId !== role.roleId || current.roleRevision !== role.roleRevision) throw new AgentOperationRejectedError('succession_not_committed', 'Successor role changed before input dispatch.');
+      if (!current || current.roleId !== role.roleId || current.roleRevision !== role.roleRevision) throw new AgentOperationRefusedError('succession_not_committed', 'Successor role changed before input dispatch.');
     };
     let result: AgentInputAcceptance | void = undefined, rejected: unknown;
     const delivery = await this.dispatcher.dispatch({ ...role, operationId: admitted.operationId, target, text, contentIdentity },
@@ -450,13 +450,13 @@ export class SessionSuccessionBoundary {
         }
       }, prepared ? async input => {
         if (parts?.some(part => part.type !== 'text') || nativeOptions && (Object.keys(nativeOptions).some(key => key !== 'delivery') || nativeOptions.delivery !== undefined && nativeOptions.delivery !== 'immediate')) {
-          throw new AgentOperationRejectedError('native_evidence_unsupported', 'Prepared first input requires text and immediate delivery.');
+          throw new AgentOperationRefusedError('native_evidence_unsupported', 'Prepared first input requires text and immediate delivery.');
         }
         return prepared.prepareInput([{ type: 'text', text: input.text }], nativeOptions);
       } : undefined);
     if (rejected) throw rejected;
     if (delivery.state === 'unknown' || delivery.state === 'dispatching') throw new Error('The first handoff input has an unresolved delivery outcome. Reconcile native history before sending again.');
-    if (delivery.state === 'rejected') throw new AgentOperationRejectedError('operation_rejected', 'This first input was rejected. Use a new operation identity after correcting its cause.');
+    if (delivery.state === 'rejected') throw new AgentOperationRefusedError('operation_rejected', 'This first input was rejected. Use a new operation identity after correcting its cause.');
     return delivery.inputAcceptance;
   }
 }

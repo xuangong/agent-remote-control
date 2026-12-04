@@ -149,7 +149,8 @@ export function EveryKindWorkbench({ selected, setSelected, respond, setInspecte
 function Fixture() {
   const [selected, setSelected] = useState<ReadonlySet<string>>();
   const respond = params.get('respond') === 'none' ? undefined : () => new Promise<void>(() => {});
-  if (params.get('layout') === 'bot') return <ToastProvider><BotFixture conversation={({ subagent, ...extra }) => <EveryKindWorkbench selected={selected} setSelected={setSelected} respond={respond} setInspected={() => {}}
+  if (params.get('layout') === 'bot') return <ToastProvider><BotFixture conversation={({ subagent, workSession, ...extra }) => <EveryKindWorkbench selected={selected} setSelected={setSelected} respond={respond} setInspected={() => {}}
+    {...(workSession ? { sessionIdentity: { hostId: 'mac', providerId: 'claude', ...workSession } } : {})}
     {...(subagent ? { sessionIdentity: { hostId: 'mac', providerId: 'claude', ...subagent },
       state: { ...currentState(), agent: { ...currentState().agent!, capabilities: { ...currentState().agent!.capabilities, sendMessage: params.get('input') === 'open' } } } } : {})} {...extra} />} /></ToastProvider>;
   return <Conversation />;

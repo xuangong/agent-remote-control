@@ -15,10 +15,10 @@ const sheet = (page: Page) => page.locator('dialog[open]');
 const words = {
   'en-US': { group: 'Notes', research: 'Research', chief: 'Chief', states: ['Working', 'Waiting for you', 'Done'], titles: ['Explore the notes folder', 'Check the release checklist', 'Audit the logs'], tag: 'Subagent',
     hide: 'Hide subagents of Chief', show: 'Show subagents of Chief', dismiss: 'Dismiss Audit the logs', readOnly: 'This subagent is read-only. Send it messages from its parent conversation.',
-    cleanup: 'Subagents saved as assistants (2)', clean: 'Clean up…', confirmTitle: 'Clean up 2 subagents?', confirm: 'Clean up', details: { open: 'Open parent conversation', parent: 'Parent', state: 'State', files: 'Files', yourAssistant: 'Your assistant' }, parentOf: 'Subagent of Chief', none: 'No parent assistant: it will be removed', staffOf: /Staff of/ },
+    cleanup: 'Subagents and work sessions saved as assistants (2)', clean: 'Clean up…', confirmTitle: 'Clean up 2 sessions?', confirm: 'Clean up', details: { open: 'Open parent conversation', parent: 'Parent', state: 'State', files: 'Files', yourAssistant: 'Your assistant' }, parentOf: 'Subagent of Chief', none: 'No parent assistant: it will be removed', staffOf: /Staff of/ },
   'zh-CN': { group: '笔记', research: '研究', chief: '团团', states: ['工作中', '等你处理', '已完成'], titles: ['看看 notes 文件夹', '核对发布清单', '检查日志'], tag: '子代理',
     hide: '收起 团团 的子代理', show: '展开 团团 的子代理', dismiss: '移除 检查日志', readOnly: '这个子代理只能看，不能直接给它发消息，请在它的上级对话里发。',
-    cleanup: '被存成助手的子代理（2）', clean: '清理…', confirmTitle: '清理 2 个子代理？', confirm: '清理', details: { open: '打开上级对话', parent: '上级', state: '状态', files: '文件', yourAssistant: '你的 AI 助手' }, parentOf: '团团 的子代理', none: '没有所属助手，将被移除', staffOf: /的下属|下属/ },
+    cleanup: '被存成助手的子代理和工作会话（2）', clean: '清理…', confirmTitle: '清理 2 个会话？', confirm: '清理', details: { open: '打开上级对话', parent: '上级', state: '状态', files: '文件', yourAssistant: '你的 AI 助手' }, parentOf: '团团 的子代理', none: '没有所属助手，将被移除', staffOf: /的下属|下属/ },
 } as const;
 
 for (const locale of ['en-US', 'zh-CN'] as const) test.describe(locale, () => {

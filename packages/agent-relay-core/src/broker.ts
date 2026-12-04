@@ -6,6 +6,7 @@ import { createBrokerState } from './broker-state.js';
 import { createControllerRoutes } from './controller-routes.js';
 import { createTeamRoutes } from './team-routes.js';
 import { createHostServiceRoutes } from './host-service-routes.js';
+import { createHostMaintenanceRoutes } from './host-maintenance-routes.js';
 import { createPreviewRoutes } from './preview-routes.js';
 import { createPairingRoutes } from './pairing-routes.js';
 import { createSessionDirectoryRoutes } from './session-directory-routes.js';
@@ -186,6 +187,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     createControllerRoutes({ access, brokerState, rpc, successionAction: succession.action, options }),
     createTeamRoutes({ access, brokerState, teams }),
     createHostServiceRoutes({ access, brokerState, rpc, requestLegs: hostSession.legs }),
+    createHostMaintenanceRoutes({ access, rpc }),
     createPreviewRoutes({ access, brokerState, now, rpc, previews }),
     createPairingRoutes({ access, brokerState, now, ids, rpc, disconnected, previews, deletion, journals, journalSessions, visibleHosts, credentialExpiry, accountBacked, keyHash, sessionBindings, options }),
     createSessionDirectoryRoutes({ access, brokerState, rpc, waitForCreation, userMutation, sharedCatalog }),

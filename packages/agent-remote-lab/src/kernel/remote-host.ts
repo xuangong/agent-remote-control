@@ -14,6 +14,8 @@ export interface RemoteHost {
   hostStatus?: true;
   /** The Controller records session incidents and answers the owner's reads of them; a Host without it is an older Controller. */
   incidents?: true;
+  /** The Controller answers the fixed maintenance actions; a Host without it is an older Controller: "Update this computer to use this". */
+  maintenance?: true;
   /** The Relay owns this Host's session control; without it the Controller cannot open sessions until it is updated. */
   sessionControl?: true;
   /** The Controller delivers messages that waited for this Host while it was offline; the Relay remembers it while offline. */

@@ -54,6 +54,8 @@ export interface HostSessionGrants {
   statusRequested?: boolean; outboxRequested?: boolean;
   /** The Controller answers session incident reads and reports. */
   incidentsRequested?: boolean;
+  /** The Controller answers the fixed maintenance actions (`maintenance=1`). */
+  maintenanceRequested?: boolean;
   journalRequested?: 0 | typeof JOURNAL_VERSION;
   /** The Controller takes the sessions pages show (`journalShown=1`), with the journal grant. */
   shownRequested?: boolean;
@@ -156,7 +158,7 @@ export function createHostSession(ports: HostSessionPorts) {
     host.streams.clear();
   }
   function register(socket: RelaySocket, credential: DeviceCredential, context: BrokerRequestContext, credentialHash: string, grants: HostSessionGrants) {
-    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, incidentsRequested = false, outboxRequested = false, journalRequested = 0, shownRequested = false, controlRequested = false } = grants;
+    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, incidentsRequested = false, maintenanceRequested = false, outboxRequested = false, journalRequested = 0, shownRequested = false, controlRequested = false } = grants;
     let host: Host | undefined;
     let pendingCredential: {hash: string; value: DeviceCredential} | undefined;
     let issuing: Promise<void> | undefined;
@@ -220,6 +222,7 @@ export function createHostSession(ports: HostSessionPorts) {
       if (brokerState.journalDeletions.length > 0) deletion.drain();
       host.hostStatus = statusRequested ? true : undefined;
       host.incidents = incidentsRequested ? true : undefined;
+      host.maintenance = maintenanceRequested ? true : undefined;
       if (statesRequested) host.sessionStates ??= { states: new Map() };
       notifySessionStates();
       try { hostReady?.(host); } catch { /* What follows a registration never fails it. */ }

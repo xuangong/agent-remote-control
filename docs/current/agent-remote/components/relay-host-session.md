@@ -3,7 +3,7 @@ Module: `packages/agent-relay-core/src/host-session.ts`; tests: `core/host-sessi
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 26 | 6 | 6 | 0 |
+| 29 | 9 | 9 | 0 |
 
 The header says the module owns one Host's connection: the registration handshake, the credential rotation that follows it, the heartbeat, the requests the Relay sends the Host and their answers, and how the connection ends. It writes the connection's live fields on the Host record and the timers of each connection; it saves records only through `BrokerState.commit`.
 
@@ -46,6 +46,11 @@ The header says the module owns one Host's connection: the registration handshak
 - C24. A registered Controller may send `uninstalling` (its `requestId`). The Relay saves `uninstalledAt` (its clock) on the Host record through `BrokerState.commit`, and only then sends `uninstall_recorded` with the same `requestId` and the saved time. A failed save records nothing, and the connection ends as for any failed save (C18). The record is kept until the person removes the Host.
 - C25. An uninstalled Host is listed with `uninstalled: true` and `uninstalledAt`, and is never `online` (also in the session-states view), whatever its socket. It stays listed, with its sessions' journals, until the person revokes it. Identity: the Host is found by its installation id (C9), so a Controller that registers again with that installation (a reinstall that kept its state) clears the mark; a fresh install has a new installation id and is a new Host, and the uninstalled one stays until removed.
 - C26. `uninstalledAt` is part of the saved state: it loads back on a restart, on the Node store and on the Cloudflare SQLite store, and state saved before the field existed loads and commits unchanged. A Relay that predates `uninstalling` closes the connection (1008), which the sender reports as not recorded; an old Controller never sends it.
+
+## Host names
+- C27. A Host has two names: `name`, which the Controller reports at every registration and the Relay overwrites on reconnect, and `customName`, which only the owner sets and a registration never touches or clears (a Host that registers again keeps it, as it keeps `smartReading`). The Host list shows `name` as the owner's name when there is one, and then also `machineName` (what the machine reports) and `nameSet: true`; otherwise `name` is the machine's. Pairing history and the Gateway setup identity keep the machine's name.
+- C28. `PUT /v1/remote/hosts/<id>/name` with `{ name }` (owner only) saves the name through `BrokerState.commit` after `assertHostCurrent`: control characters are dropped and spaces collapsed, 1 to 64 characters remain, and anything else in the body, no `name`, empty or longer text answers 400 `invalid_request` and saves nothing. `{ name: null }` clears it. It answers `{ id, name, machineName, nameSet }`; an unknown Host is 404 `host_not_found`, a non-owner 403 `owner_required`, another method 405. Two Hosts may share a name; telling them apart is the reader's display (`disambiguateHostNames`).
+- C29. `customName` is part of the saved state: it loads back on a restart, on the Node store and on the Cloudflare SQLite store, and state saved before the field existed loads and commits unchanged; a saved `customName` that is empty, not text or over 64 characters is refused at load.
 
 | Clause | Test(s) that prove it |
 |---|---|
@@ -97,3 +102,6 @@ Closed on 2026-11-21. The clause table above names each test by its title; this 
 | C24 | `host-session.test.ts` > "host session uninstall" > "records the uninstall through the state commit and answers with the saved time", "records nothing and answers nothing when the save fails"; `uplink-wire.integration.test.ts` > uninstall transcript, both directions; `agent-relay-node/src/uninstall-notice.test.ts` (real HTTP server and WebSocket) |
 | C25 | `host-session.test.ts` > "host session uninstall" > "lists the Host as uninstalled, never online, and keeps it listed", "clears the mark when the same installation registers again, and a new installation is a new Host" |
 | C26 | `broker-state.test.ts` > "keeps uninstalledAt in the saved state"; `smart-reading.test.ts` > "the uninstalled mark in saved state"; `agent-relay-cloudflare/test/storage-previous-hosts-state.test.ts` (old state loads on the SQLite store, the mark commits and reloads) |
+| C27 | `host-names.test.ts` > "the Host list with a name" |
+| C28 | `pairing-routes.test.ts` > "a Host name the owner gives"; `host-names.integration.test.ts` (agent-remote-seams, S2) |
+| C29 | `host-names.test.ts` > "the name a person gave a Host in saved state"; `agent-relay-cloudflare/test/storage-host-names-state.test.ts` |

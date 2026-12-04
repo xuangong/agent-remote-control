@@ -123,7 +123,20 @@ export class WindowGroupError extends WindowLayoutError {
  */
 export function isBotView(view: WindowView): view is WindowView & { binding: WindowSessionBinding } {
   return view.binding !== undefined && view.binding.sessionIntent === undefined
-    && view.binding.parentNativeSessionId === undefined && view.feature?.kind !== 'ask';
+    && view.binding.parentNativeSessionId === undefined && view.binding.subSessionOf === undefined && view.feature?.kind !== 'ask';
+}
+type WorkSessionBinding = WindowSessionBinding & { subSessionOf: NonNullable<WindowSessionBinding['subSessionOf']> };
+/**
+ * A work session view: a view showing a sub-session, the working session a bot started with `create_sub_session`. Only its bot and
+ * the person direct it. It is never a bot, so it is not counted, listed or messaged as one, and it belongs to its bot's view.
+ */
+export function isWorkSessionView(view: WindowView): view is WindowView & { binding: WorkSessionBinding } {
+  return view.binding?.subSessionOf !== undefined && view.binding.sessionIntent === undefined && view.feature?.kind !== 'ask';
+}
+/** The work session views of one bot view: those of the bot's session, attached to it or beside it in the group. */
+export function workSessionViewsOf(group: Pick<WindowGroup, 'window'>, botView: Pick<WindowView, 'id' | 'binding'>): Array<WindowView & { binding: WorkSessionBinding }> {
+  return group.window.views.filter(isWorkSessionView).filter(view => view.attachedTo === botView.id
+    || (!!botView.binding && windowSessionIdentity(view.binding.subSessionOf) === windowSessionIdentity(botView.binding)));
 }
 /**
  * A subagent view: a view showing a session that another session spawned (a native in-turn child). It is never a bot, so it is
@@ -138,18 +151,22 @@ export function subagentViewsOf(group: Pick<WindowGroup, 'window'>, botView: Pic
     || (!!botView.binding && view.binding.parentNativeSessionId === botView.binding.nativeSessionId && view.binding.hostId === botView.binding.hostId && view.binding.providerId === botView.binding.providerId));
 }
 /**
- * The group as the Relay knows it: a view whose session the Relay has recorded as a child of another session carries that parent,
- * whatever the client that wrote it said, so it is never a bot. Returns the same group when no view changes.
+ * The group as the Relay knows it: a view whose session the Relay has recorded as a child of another session (a native subagent)
+ * carries that parent, and one it has recorded as a sub-session of a bot carries that bot's session, whatever the client that wrote
+ * it said, so it is never a bot. Returns the same group when no view changes.
  */
-export function withKnownParents(group: WindowGroup, parentOf: (binding: WindowSessionBinding) => string | undefined): WindowGroup {
+export function withKnownParents(group: WindowGroup, parentOf: (binding: WindowSessionBinding) => string | undefined,
+  workParentOf: (binding: WindowSessionBinding) => NonNullable<WindowSessionBinding['subSessionOf']> | undefined = () => undefined): WindowGroup {
   let changed = false;
   const views = group.window.views.map(view => {
     const binding = view.binding;
-    if (!binding || binding.parentNativeSessionId !== undefined || binding.sessionIntent !== undefined) return view;
+    if (!binding || binding.parentNativeSessionId !== undefined || binding.subSessionOf !== undefined || binding.sessionIntent !== undefined) return view;
     const parent = parentOf(binding);
-    if (parent === undefined || parent === binding.nativeSessionId) return view;
+    if (parent !== undefined && parent !== binding.nativeSessionId) { changed = true; return { ...view, binding: { ...binding, parentNativeSessionId: parent } }; }
+    const owner = workParentOf(binding);
+    if (owner === undefined || windowSessionIdentity(owner) === windowSessionIdentity(binding)) return view;
     changed = true;
-    return { ...view, binding: { ...binding, parentNativeSessionId: parent } };
+    return { ...view, binding: { ...binding, subSessionOf: owner } };
   });
   return changed ? pruneBotDetails({ ...group, window: { ...group.window, views } }) : group;
 }

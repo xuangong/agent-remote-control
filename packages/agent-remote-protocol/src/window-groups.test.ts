@@ -6,7 +6,7 @@ import { WindowLayoutError, createWindowView } from './window-workspace-operatio
 import {
   WindowGroupError, applyGroupOperation, decodeWindowGroup, duplicateBot, hasBotAppearance, isBotView, isWindowGroup, isWindowGroupCreateRequest, isWindowGroupMutation,
   isWindowGroupOperation, isWindowMergeRequest, isWindowSplitRequest, isWindowTransferRequest, mergeGroups, splitGroup, toWindowGroup, transferBot, type WindowGroup,
-  isSubagentView, subagentViewsOf, withKnownParents, rebindsBot, readBotPicture, WindowBotDetails, WindowBots, hasWindowAppearance,
+  isSubagentView, subagentViewsOf, isWorkSessionView, workSessionViewsOf, groupBotViews, withKnownParents, rebindsBot, readBotPicture, WindowBotDetails, WindowBots, hasWindowAppearance,
 } from './window-groups.js';
 
 const session = (nativeSessionId: string, title = nativeSessionId) => ({ hostId: 'mac', providerId: 'claude', nativeSessionId, title });
@@ -442,4 +442,35 @@ it('carries the parent the Relay knows onto a view that lacks it, and drops that
   expect(Object.keys(known.bots!.members)).toEqual(['lead']);
   expect(withKnownParents(group, () => undefined)).toBe(group);
   expect(withKnownParents(group, binding => binding.nativeSessionId)).toBe(group);
+});
+
+it('finds the work sessions of a bot and never counts them as bots', () => {
+  const owner = { hostId: 'mac', providerId: 'claude', nativeSessionId: 'lead' };
+  const lead = createWindowView('lead', session('lead'), 'primary');
+  const attached = { ...createWindowView('w1', { ...session('w1'), subSessionOf: owner }, 'attached'), attachedTo: 'lead' };
+  const loose = createWindowView('w2', { ...session('w2'), subSessionOf: owner }, 'primary');
+  const elsewhere = createWindowView('w3', { ...session('w3'), subSessionOf: { ...owner, nativeSessionId: 'other' } }, 'primary');
+  const subagent = createWindowView('sa', { ...session('sa'), parentNativeSessionId: 'lead' }, 'attached');
+  const group = section(windowOf('g', lead, attached, loose, elsewhere, subagent));
+  expect([attached, loose, elsewhere].map(isWorkSessionView)).toEqual([true, true, true]);
+  expect([lead, subagent].map(isWorkSessionView)).toEqual([false, false]);
+  expect([attached, loose, elsewhere].map(isBotView)).toEqual([false, false, false]);
+  expect(isSubagentView(attached)).toBe(false);
+  expect(workSessionViewsOf(group, lead).map(view => view.id)).toEqual(['w1', 'w2']);
+  expect(groupBotViews(group).map(view => view.id)).toEqual(['lead']);
+});
+
+it('marks a view of a session the Relay records as a work session with its bot, whatever the client wrote', () => {
+  const owner = { hostId: 'mac', providerId: 'claude', nativeSessionId: 'lead' };
+  const group: WindowGroup = { window: windowOf('g', createWindowView('lead', session('lead'), 'primary'), createWindowView('stray', session('worker'), 'primary')),
+    bots: { rank: 'm', members: { lead: { name: 'Lead' }, stray: { name: 'Worker' } } } };
+  const workParent = (binding: { nativeSessionId: string }) => binding.nativeSessionId === 'worker' ? owner : undefined;
+  const known = withKnownParents(group, () => undefined, workParent);
+  expect(known.window.views.find(view => view.id === 'stray')!.binding!.subSessionOf).toEqual(owner);
+  expect(known.window.views.find(view => view.id === 'stray')!.binding!.parentNativeSessionId).toBeUndefined();
+  expect(known.window.views.find(view => view.id === 'lead')!.binding!.subSessionOf).toBeUndefined();
+  expect(Object.keys(known.bots!.members)).toEqual(['lead']);
+  expect(withKnownParents(known, () => undefined, workParent)).toBe(known);
+  expect(withKnownParents(group, () => undefined, () => undefined)).toBe(group);
+  expect(withKnownParents(group, () => undefined, binding => binding)).toBe(group);
 });

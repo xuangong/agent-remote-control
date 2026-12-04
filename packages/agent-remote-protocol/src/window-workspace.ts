@@ -14,6 +14,8 @@ export const WINDOW_OPERATION_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const WindowSessionBinding = Type.Object({
   hostId: nativeId, providerId: nativeId, nativeSessionId: nativeId, title,
   parentNativeSessionId: Type.Optional(nativeId),
+  /** The session of the bot this session is a work session of (a sub-session): it is never a bot of its own. */
+  subSessionOf: Type.Optional(Type.Object({ hostId: nativeId, providerId: nativeId, nativeSessionId: nativeId }, strict)),
   sessionIntent: Type.Optional(Type.Literal('history')),
   role: Type.Optional(Type.Object({ controllerId: nativeId, roleId: nativeId, revision: counter }, strict)),
 }, strict);

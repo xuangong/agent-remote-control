@@ -7,6 +7,7 @@ import { PairingKeys } from '../computers/PairingKeys.js';
 import { ControllerUpdates } from '../computers/ControllerUpdates.js';
 import { HostCodexDaemon } from '../computers/HostCodexDaemon.js';
 import { HostRevoke } from '../computers/HostPairing.js';
+import { HostName } from '../computers/HostName.js';
 import { HostEnvironmentCard } from '../computers/HostEnvironmentCard.js';
 import { HostIncidents } from '../computers/HostIncidents.js';
 import { HostIncidentStats } from '../computers/HostIncidentStats.js';
@@ -19,6 +20,7 @@ import { HostVscodeTunnel } from '../computers/HostVscodeTunnel.js';
 import { useHostReport, type HostReportView } from '../computers/use-host-report.js';
 import type { ComputerTab } from '../../kernel/destinations.js';
 import type { RemoteHost } from '../../kernel/remote-host.js';
+import { hostSystemParts } from '../../kernel/host-display.js';
 import { useScrolled } from '../../kernel/useScrolled.js';
 import { VscodeTunnelScope } from '../../kernel/vscode-tunnel.js';
 import { Icon } from '../../ui/Icon.js';
@@ -35,7 +37,7 @@ interface TabProps { host: RemoteHost; services: ComputerServices; visible: bool
  * credential; Maintenance, its Controller, its recent session problems and disconnecting it. A recipient has no Maintenance. An uninstalled computer has no tabs, only
  * how to reinstall or remove it. Every fact and setting about a computer is here and nowhere else; other places say one line and link here.
  */
-export function HostPage({ host, services, visible, tab, onTab, onBack }: { host: RemoteHost; services: ComputerServices; visible: boolean; tab: ComputerTab; onTab(tab: ComputerTab): void; onBack(): void }) {
+export function HostPage({ host, label = host.name, services, visible, tab, onTab, onBack }: { host: RemoteHost; /** The name in the list: the name with the end of the id where another computer has the same name. */ label?: string; services: ComputerServices; visible: boolean; tab: ComputerTab; onTab(tab: ComputerTab): void; onBack(): void }) {
   const t = useTranslate();
   const locale = useContext(LocaleContext);
   const head = useRef<HTMLElement>(null);
@@ -47,13 +49,13 @@ export function HostPage({ host, services, visible, tab, onTab, onBack }: { host
   const condition = hostCondition(host);
   const uninstalled = condition.state === 'uninstalled';
   const date = condition.state === 'uninstalled' && condition.uninstalledAt !== undefined ? uninstalledDate(condition.uninstalledAt, locale) : undefined;
-  const subtitle = [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch, host.controller ? t('settings.computer.version', { version: host.controller.version }) : undefined].filter(Boolean).join(' · ');
+  const subtitle = [...hostSystemParts(host), host.controller ? t('settings.computer.version', { version: host.controller.version }) : undefined].filter(Boolean).join(' · ');
   const gone = () => { services.onRevoked(); onBack(); };
   return <div className="lab-host-page lab-settings-layout" data-host-id={host.id} data-tab={uninstalled ? undefined : shown.tab}>
       <header ref={head} className="lab-host-page-head" data-scrolled={scrolled || undefined}>
         <div className="lab-host-page-line">
           <Button size="small" className="lab-host-back" onClick={onBack}><Icon name="chevron-left" size={16} />{t('settings.computers.back')}</Button>
-          <div className="lab-host-page-title"><h2>{host.name}</h2><p><span className="lab-host-dot-lead" data-host-state={condition.state} aria-hidden="true" />{condition.state === 'online' ? t('settings.computer.online') : uninstalled ? (date ? t('settings.computer.uninstalledOn', { date }) : t('settings.computer.uninstalled')) : t('settings.computer.offline')}{subtitle ? ` · ${subtitle}` : ''}</p></div>
+          <div className="lab-host-page-title"><h2>{label}</h2><p><span className="lab-host-dot-lead" data-host-state={condition.state} aria-hidden="true" />{condition.state === 'online' ? t('settings.computer.online') : uninstalled ? (date ? t('settings.computer.uninstalledOn', { date }) : t('settings.computer.uninstalled')) : t('settings.computer.offline')}{subtitle ? ` · ${subtitle}` : ''}</p></div>
         </div>
         {uninstalled ? null : <SegmentedControl<ComputerTab> className="lab-host-tabs" label={t('settings.computer.tabs')} value={shown.tab} onChange={onTab}
           options={tabs.map(entry => ({ value: entry.tab, label: t(`settings.computer.tab.${entry.tab}`) }))} />}
@@ -79,7 +81,7 @@ function Uninstalled({ host, services, date, onGone }: { host: RemoteHost; servi
 
 function TabContent({ tab, ...props }: TabProps & { tab: ComputerTab }) {
   switch (tab) {
-    case 'overview': return <><HostStatusCards host={props.host} report={props.report} />{props.items.includes('openStats') ? <HostIncidentStats host={props.host} service={props.services.service} visible={props.visible} /> : null}<HostEnvironmentCard host={props.host} status={props.report.status} recorded={props.report.recorded} /></>;
+    case 'overview': return <><HostName host={props.host} setName={(id, name) => props.services.service.setHostName ? props.services.service.setHostName(id, name) : Promise.reject(new Error('Renaming is not available.'))} onSaved={() => props.services.refreshHosts?.()} /><HostStatusCards host={props.host} report={props.report} />{props.items.includes('openStats') ? <HostIncidentStats host={props.host} service={props.services.service} visible={props.visible} /> : null}<HostEnvironmentCard host={props.host} status={props.report.status} recorded={props.report.recorded} /></>;
     case 'agents': return <AgentsTab {...props} />;
     case 'connections': return <ConnectionsTab {...props} />;
     case 'maintenance': return <MaintenanceTab {...props} />;

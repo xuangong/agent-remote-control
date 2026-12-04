@@ -15,3 +15,10 @@ export function hostWithOs(label: string, host: Pick<RemoteHost, 'environment'>)
   const os = hostSystem(host);
   return os ? `${label} · ${hostOsLabel(os)}` : label;
 }
+
+/** The system as a list line says it: "macOS 26", then the architecture; an older Controller's platform and architecture when no environment came. */
+export function hostSystemParts(host: Pick<RemoteHost, 'environment' | 'controller'>): string[] {
+  const os = hostSystem(host);
+  if (os) return [hostOsLabel(os), os.arch];
+  return [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch].filter((part): part is string => !!part);
+}

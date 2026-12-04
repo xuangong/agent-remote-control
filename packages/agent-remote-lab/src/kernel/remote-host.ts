@@ -54,4 +54,6 @@ export interface HostPairingService {
   revoke?(hostId: string): Promise<void>;
   rotate?(hostId: string): Promise<{ ok: true; status: 'pending' | 'rotated' }>;
   stop?(hostId: string): Promise<{ results: HostStopResult[] }>;
+  /** Names a Host as its owner calls it; null goes back to the name the computer reports. */
+  setHostName?(hostId: string, name: string | null): Promise<{ name: string; machineName?: string; nameSet: boolean }>;
 }

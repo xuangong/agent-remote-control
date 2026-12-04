@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostLabels, hostWithOs } from './host-display.js';
+import { hostLabels, hostSystemParts, hostWithOs } from './host-display.js';
 import type { RemoteHost } from './remote-host.js';
 
 const environment = (platform: string, name: string, release: string, wsl = false) => ({ detectedAt: 1, os: { platform, name, arch: 'arm64', release }, wsl, container: false, shell: { source: 'unknown' as const }, shells: [], browsers: [], vscode: { status: 'unknown' as const } });
@@ -19,5 +19,13 @@ describe('a computer with its system', () => {
   });
   it('is the label alone when the Host reported no system', () => {
     expect(hostWithOs('Old', host('c', 'x'))).toBe('Old');
+  });
+});
+
+describe('the system line of a list row', () => {
+  it('says the readable system and the architecture, or the Controller\'s platform when no environment came', () => {
+    expect(hostSystemParts(host('a', 'x', { environment: environment('darwin', 'macOS', '25.2.0') }))).toEqual(['macOS 26', 'arm64']);
+    expect(hostSystemParts(host('b', 'x', { controller: { version: '0.1.0', revision: 'a'.repeat(40), platform: 'linux', arch: 'x64', nodeMajor: 22, remoteUpdate: true } }))).toEqual(['linux', 'x64']);
+    expect(hostSystemParts(host('c', 'x'))).toEqual([]);
   });
 });

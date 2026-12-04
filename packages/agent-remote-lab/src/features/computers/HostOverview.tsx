@@ -7,6 +7,7 @@ import { hostCondition, uninstalledDate } from '@orchardworks/agent-client';
 import { ListRow } from '../../ui/ListRow.js';
 import { SettingsBody, SettingsLayout, SettingsSection } from '../../ui/SettingsRow.js';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
+import { hostLabels, hostSystemParts } from '../../kernel/host-display.js';
 import { PairingKeys } from './PairingKeys.js';
 import { useKeptPlace } from './kept-place.js';
 import { PendingSessions, Sessions } from './host-figures.js';
@@ -14,26 +15,25 @@ import { useHostStatuses, type HostReading } from './use-host-statuses.js';
 import { FleetConfirm, FleetUpdateAction, HostUpdateLine } from './FleetUpdate.js';
 import { useFleetUpdate, type FleetUpdate } from './useFleetUpdate.js';
 
-function HostCard({ host, reading, fleet, onOpenHost }: { host: RemoteHost; reading?: HostReading; fleet: FleetUpdate; onOpenHost(id: string): void }) {
+function HostCard({ host, label, reading, fleet, onOpenHost }: { host: RemoteHost; label: string; reading?: HostReading; fleet: FleetUpdate; onOpenHost(id: string): void }) {
   const t = useTranslate();
   const status = reading?.status, shared = host.access === 'shared';
-  const subtitle = [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch,
-    host.controller ? t('settings.computer.version', { version: host.controller.version }) : undefined].filter(Boolean).join(' · ');
+  const subtitle = [...hostSystemParts(host), host.controller ? t('settings.computer.version', { version: host.controller.version }) : undefined].filter(Boolean).join(' · ');
   const locale = useContext(LocaleContext);
   const condition = hostCondition(host);
   // The Controller is gone, so its version is not said; the system it ran on is.
-  const system = [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch].filter(Boolean).join(' · ');
+  const system = hostSystemParts(host).join(' · ');
   if (condition.state === 'uninstalled') {
     const date = condition.uninstalledAt === undefined ? undefined : uninstalledDate(condition.uninstalledAt, locale);
     return <article className="lab-host-card" data-host-id={host.id} data-uninstalled="true">
-      <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={host.name} {...(system ? { subtitle: system } : {})}
+      <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={label} {...(system ? { subtitle: system } : {})}
         chevron onClick={() => onOpenHost(host.id)} />
       <Notice tone="warning" className="lab-host-uninstalled-note" title={<Badge tone="neutral" label={t('settings.computer.uninstalled')} />} action={shared ? undefined : <Button size="small" onClick={() => onOpenHost(host.id)}>{t('settings.computer.uninstalledManage')}</Button>}>
         {date ? t('settings.computer.uninstalledNote', { date }) : t('settings.computer.uninstalledNoteUndated')}</Notice>
     </article>;
   }
   return <article className="lab-host-card" data-host-id={host.id} data-online={host.online || undefined}>
-    <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={host.name} {...(subtitle ? { subtitle } : {})} chevron onClick={() => onOpenHost(host.id)} />
+    <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={label} {...(subtitle ? { subtitle } : {})} chevron onClick={() => onOpenHost(host.id)} />
     {host.online && status ? <Sessions sessions={status.sessions} /> : host.online && host.hostStatus && !reading?.error ? <PendingSessions /> : null}
     <HostUpdateLine host={host} fleet={fleet} />
     {!host.online ? <p className="lab-host-note">{t('settings.computer.offline')}</p>
@@ -62,6 +62,7 @@ export function HostOverview({ hosts, service, visible, compact = false, lead, u
   const [pairing, setPairing] = useState(false);
   const [asking, setAsking] = useState(false);
   const fleet = useFleetUpdate(service, hosts, updatePatienceMs);
+  const labels = hostLabels(hosts);
   // A confirmation for a plan that no longer has a computer to update closes by itself.
   const confirming = asking && fleet.plan.eligible.length > 0;
   const grid = useRef<HTMLDivElement>(null);
@@ -72,7 +73,7 @@ export function HostOverview({ hosts, service, visible, compact = false, lead, u
         <div className="lab-host-overview-head">{lead}<FleetUpdateAction fleet={fleet} asking={confirming} onAsk={() => setAsking(value => !value)} /><Button className="lab-host-pair" aria-expanded={pairing} onClick={() => setPairing(value => !value)}>{t('settings.computers.pair')}</Button></div>
         {confirming ? <FleetConfirm fleet={fleet} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); void fleet.start(fleet.plan.eligible.map(entry => entry.host.id)); }} /> : null}
         {hosts.length ? <div ref={grid} className="lab-host-grid" data-compact={compact || undefined}>
-          {hosts.map(host => <HostCard key={host.id} host={host} reading={readings[host.id]} fleet={fleet} onOpenHost={onOpenHost} />)}
+          {hosts.map(host => <HostCard key={host.id} host={host} label={labels.get(host.id) ?? host.name} reading={readings[host.id]} fleet={fleet} onOpenHost={onOpenHost} />)}
         </div> : <EmptyState title={t('hosts.empty')} />}
       </SettingsBody>
     </SettingsSection>

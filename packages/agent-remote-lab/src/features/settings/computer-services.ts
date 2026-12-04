@@ -14,4 +14,6 @@ export interface ComputerServices {
   readonly activePreviewHostId?: string;
   openPreviewSource(sessionId: string, itemId: string, hostId: string): void;
   onRevoked(): void;
+  /** Reads the Hosts again, for a change that shows in their list (a new name). */
+  refreshHosts?(): void;
 }

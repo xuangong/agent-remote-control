@@ -207,6 +207,12 @@ export class RemoteHostClient implements HostPairingService {
     if (value.ok !== true || !['pending', 'rotated'].includes(value.status ?? '')) throw keyedError('hosts.error.rotationResult');
     return value as { ok: true; status: 'pending' | 'rotated' };
   }
+  /** Names a Host as its owner calls it, or with null goes back to the name its computer reports. */
+  async setHostName(hostId: string, name: string | null): Promise<{ name: string; machineName?: string; nameSet: boolean }> {
+    const value = await this.request<{ name?: unknown; machineName?: unknown; nameSet?: unknown }>(`hosts/${encodeURIComponent(hostId)}/name`, 'PUT', { name });
+    if (typeof value.name !== 'string' || typeof value.nameSet !== 'boolean') throw keyedError('hosts.error.hostName');
+    return { name: value.name, ...(typeof value.machineName === 'string' ? { machineName: value.machineName } : {}), nameSet: value.nameSet };
+  }
   async stop(hostId: string, operationId = crypto.randomUUID()): Promise<{ results: HostStopResult[] }> {
     const value = await this.request<{ results?: HostStopResult[] }>(`hosts/${encodeURIComponent(hostId)}/stop`, 'POST', { operationId });
     if (!Array.isArray(value.results) || !value.results.every(result => result && typeof result.agentId === 'string' && ['cancelled', 'unsupported', 'failed'].includes(result.status) && (result.message === undefined || typeof result.message === 'string'))) throw keyedError('hosts.error.stopResults');

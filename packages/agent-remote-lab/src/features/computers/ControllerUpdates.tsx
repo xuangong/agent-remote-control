@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { hostLabels } from '../../kernel/host-display.js';
 import { compareControllerVersions, releaseCoversHost, PROTOCOL_VERSION, controllerUpdateTarget, controllerUpgradeBridgeVersion, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
 import { errorWords, watchList } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
@@ -36,6 +37,7 @@ export function ControllerUpdates({ service, hosts }: { service: HostPairingServ
   const mutationEpoch = useRef(0);
   const requests = useRef(new Map<string, { version: string; operationId: string }>());
   const { owned, covered, outdated, eligible } = controllerUpdateCoverage(release, hosts, bridge);
+  const labels = hostLabels(owned);
   const actionable = eligible.filter(host => !['downloading', 'waiting', 'restarting'].includes(statuses[host.id]?.phase ?? 'idle'));
   const available = eligible.length > 0;
   const confirmedBridges = [...new Set(eligible.flatMap(host => {
@@ -112,7 +114,7 @@ export function ControllerUpdates({ service, hosts }: { service: HostPairingServ
         const needsBridge = release && host.controller && controllerUpgradeBridgeVersion(release, host.controller);
         const continueUpdate = needs && eligible.includes(host) && status?.phase === 'succeeded' && status.version === host.controller?.version && status.version !== release?.version;
         const completed = status?.version === host.controller?.version && host.controller?.revision === release?.revision && host.online;
-        return <li key={host.id}><div className="lab-controller-host-name" title={hostDisplayLabel(host, t)} role="region" aria-label={t('hosts.updates.hostName')} tabIndex={0}><strong>{host.name}</strong></div><span>{host.controller?.version ?? t('hosts.updates.versionMissing')} · {host.online ? t('common.online') : t('common.offline')}</span>
+        return <li key={host.id}><div className="lab-controller-host-name" title={hostDisplayLabel(host, t)} role="region" aria-label={t('hosts.updates.hostName')} tabIndex={0}><strong>{labels.get(host.id) ?? host.name}</strong></div><span>{host.controller?.version ?? t('hosts.updates.versionMissing')} · {host.online ? t('common.online') : t('common.offline')}</span>
           {status && status.phase !== 'idle' ? <small role="status">{completed ? t('hosts.updates.phaseSucceeded') : continueUpdate ? t('hosts.updates.continueTo', { version: release?.version ?? '' }) : status.phase === 'succeeded' && status.version !== release?.version ? t('hosts.updates.bridgeInstalled') : t(phaseKeys[status.phase])}{!completed && status.message ? ` ${status.message}` : ''}</small> : null}
           {needsBridge ? <small>{target ? t('hosts.updates.bridgeTarget', { bridge: target.version, version: release?.version ?? '' }) : t('hosts.updates.bridgeNeeded')}</small> : null}
           {!host.controller?.remoteUpdate ? <small>{t('hosts.updates.launcher')}</small> : null}

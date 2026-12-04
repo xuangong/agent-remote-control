@@ -6,6 +6,7 @@ import type { ComputerTab } from '../../kernel/destinations.js';
 import { computerPlaceOf, computerUrl, type ComputerPlace } from '../../kernel/computer-place.js';
 import { usePhoneLayout } from '../../kernel/usePhoneLayout.js';
 import type { ComputerServices } from './computer-services.js';
+import { hostLabels } from '../../kernel/host-display.js';
 import { HostPage } from './HostPage.js';
 import { hostSummary, hostsState } from './host-summary.js';
 
@@ -67,6 +68,6 @@ export function ComputerSettings({ services, visible }: { services: ComputerServ
       <HostOverview hosts={services.hosts} service={services.service} visible={visible && !host} compact={phone} onOpenHost={open}
         lead={<p className="lab-host-lead"><span className="lab-host-dot-lead" data-host-state={state} aria-hidden="true" />{hostSummary(services.hosts, services.loaded, t)}</p>} />
     </div>
-    {host ? <HostPage host={host} services={services} visible={visible} tab={place.tab} onTab={choose} onBack={back} /> : null}
+    {host ? <HostPage host={host} label={hostLabels(services.hosts).get(host.id) ?? host.name} services={services} visible={visible} tab={place.tab} onTab={choose} onBack={back} /> : null}
   </div>;
 }

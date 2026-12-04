@@ -43,7 +43,7 @@ afterEach(() => localStorage.clear());
 it('shows an owner four tabs and a recipient three, under the computer\'s name, state and Controller version', async () => {
   const container = await render(<Page host={owned} />);
   expect(container.querySelector('.lab-host-page-head h2')?.textContent).toBe('Studio Mac');
-  expect(container.querySelector('.lab-host-page-head p')?.textContent).toContain('Online · macOS · arm64 · Controller 0.3.0');
+  expect(container.querySelector('.lab-host-page-head p')?.textContent).toContain('Online · macOS 26 · arm64 · Controller 0.3.0');
   expect(tabs(container).map(button => button.textContent)).toEqual(['Overview', 'Coding agents', 'Connections', 'Maintenance']);
   expect(tabs(container).filter(button => button.getAttribute('aria-pressed') === 'true').map(button => button.textContent)).toEqual(['Overview']);
   const recipient = await render(<Page host={shared} />);
@@ -196,4 +196,24 @@ it('says the recent problems in Chinese on the Maintenance tab', async () => {
   await settle();
   expect(container.textContent).toContain('最近的问题');
   expect(container.textContent).toContain('停在：启动会话');
+});
+
+it('puts the Name field on Overview, saves through the service and asks the page to read the Hosts again', async () => {
+  const setHostName = vi.fn(async () => ({ name: 'Main Mac', machineName: 'Studio Mac', nameSet: true }));
+  const setup = { ...services([owned], { setHostName }), refreshHosts: vi.fn() };
+  const container = await render(<Page host={owned} setup={setup} />);
+  expect(container.querySelector('.lab-host-page-head h2')?.textContent).toBe('Studio Mac');
+  const rename = [...container.querySelectorAll('button')].find(button => button.textContent === 'Rename')!;
+  await act(async () => rename.click());
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="Computer name"]')!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Main Mac'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await settle();
+  expect(setHostName).toHaveBeenCalledWith('studio', 'Main Mac');
+  expect(setup.refreshHosts).toHaveBeenCalledTimes(1);
+});
+
+it('shows a recipient the computer\'s name with no way to rename it', async () => {
+  const container = await render(<Page host={shared} setup={services([shared])} />);
+  expect([...container.querySelectorAll('button')].some(button => button.textContent === 'Rename')).toBe(false);
 });

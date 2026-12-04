@@ -173,6 +173,19 @@ it('reads and writes the smart reading choice of a Host, sending the body of a P
     { method: 'PUT', path: '/u/tenant/v1/remote/hosts/host%2Fone/smart-reading', body: '{"providerId":"codex","enabled":true}' }]);
 });
 
+it('sets a Host name with a PUT, clears it with null, and refuses an answer that names no name', async () => {
+  const requests: Array<{ method?: string; path?: string; body: string }> = [];
+  stubMemoryFetch(({ method, path, body }) => { requests.push({ method, path, body }); return { json: JSON.parse(body).name === null ? { id: 'h', name: 'homelab', nameSet: false } : { id: 'h', name: 'Main Mac', machineName: 'homelab', nameSet: true } }; });
+  const client = new RemoteHostClient('https://relay.example/u/tenant/');
+  expect(await client.setHostName('host/one', 'Main Mac')).toEqual({ name: 'Main Mac', machineName: 'homelab', nameSet: true });
+  expect(await client.setHostName('host/one', null)).toEqual({ name: 'homelab', nameSet: false });
+  expect(requests).toEqual([
+    { method: 'PUT', path: '/u/tenant/v1/remote/hosts/host%2Fone/name', body: '{"name":"Main Mac"}' },
+    { method: 'PUT', path: '/u/tenant/v1/remote/hosts/host%2Fone/name', body: '{"name":null}' }]);
+  stubMemoryFetch(() => ({ json: {} }));
+  await expect(new RemoteHostClient('https://relay.example/').setHostName('h', 'x')).rejects.toBeInstanceOf(Error);
+});
+
 it('throws the refusal of smart reading with its code and status', async () => {
   stubMemoryFetch(() => ({ status: 409, json: { code: 'journals_unavailable', error: 'This Relay does not keep session journals.' } }));
   const client = new RemoteHostClient('https://relay.example/u/tenant/');

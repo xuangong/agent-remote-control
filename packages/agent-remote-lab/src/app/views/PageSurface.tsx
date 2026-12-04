@@ -27,7 +27,7 @@ function SettingsSurface({ scope, group, phone, userScoped, directoryAvailable }
     facts: { account: !!account, notificationsAvailable: attention.notifications.available },
     ...(account ? { account } : {}), baseUrl, notifications: attention.notifications,
     computers: { hosts: remoteHosts, loaded: hostsLoaded, service: hostClient, previewClient, tunnelService: vscodeTunnelClient, ...(previewHost && previewHost.access !== 'shared' ? { activePreviewHostId: previewHost.id } : {}),
-      openPreviewSource: (sessionId, itemId, hostId) => { navigation.setMode('window'); void openPreviewSource(sessionId, itemId, hostId); }, onRevoked: retryHosts },
+      openPreviewSource: (sessionId, itemId, hostId) => { navigation.setMode('window'); void openPreviewSource(sessionId, itemId, hostId); }, onRevoked: retryHosts, refreshHosts: retryHosts },
     openTrace: () => { navigation.setMode('window'); showView('trace'); },
     openInspector: () => { navigation.setMode('window'); closeInspector(); dispatchPanels({ type: 'inspector.open' }); },
     ...(clientActions?.advanceFixture || clientActions?.rehydrateFixture || clientActions?.stopReader ? { playback: <RecordedPlaybackControls onAdvance={clientActions.advanceFixture} onRehydrate={clientActions.rehydrateFixture} onStopReader={clientActions.stopReader} /> } : {}),

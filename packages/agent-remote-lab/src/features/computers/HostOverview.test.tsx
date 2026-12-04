@@ -42,7 +42,7 @@ it('shows each Host as one line of status: its system, its Controller and its se
   const container = await render(<HostOverview hosts={[homelab]} service={service(async () => ({ ...status, processes }))} visible onOpenHost={() => {}} />);
   await act(async () => {});
   const homelabCard = card(container, 'homelab');
-  expect(homelabCard.textContent).toContain('macOS · arm64 · Controller 0.2.80');
+  expect(homelabCard.textContent).toContain('macOS 26 · arm64 · Controller 0.2.80');
   const sessions = homelabCard.querySelector('.lab-host-sessions')!;
   expect(sessions.textContent).toBe('6 sessions 2 working · 1 needs you · 3 idle');
   expect(sessions.querySelector('strong')?.textContent).toBe('6');
@@ -140,4 +140,11 @@ it('offers pairing when no Host is paired yet', async () => {
   const container = await render(<HostOverview hosts={[]} service={service(async () => status)} visible onOpenHost={() => {}} />);
   expect(container.querySelector('.orchard-empty-title')?.textContent).toBe('No Hosts paired yet. Pair a Host to see it here.');
   expect(container.querySelector('button.lab-host-pair')).not.toBeNull();
+});
+
+it('tells two computers with the same name apart by the end of their ids, and a computer with a name of its own by that name alone', async () => {
+  const twins = [{ id: 'aaaa-1111', name: 'CPC-xanzh-FIB1W', online: true }, { id: 'bbbb-2222', name: 'CPC-xanzh-FIB1W', online: true }, { id: 'cccc-3333', name: 'Main Mac', machineName: 'homelab', nameSet: true as const, online: true }] as RemoteHost[];
+  const container = await render(<HostOverview hosts={twins} service={{ hosts: async () => ({ hosts: twins }), pair: async () => { throw new Error('unused'); } }} visible onOpenHost={() => undefined} />);
+  expect([...container.querySelectorAll('.lab-host-card .lab-host-open')].map(row => row.querySelector('strong, [class*="title"]')?.textContent ?? row.textContent))
+    .toEqual(expect.arrayContaining([expect.stringContaining('CPC-xanzh-FIB1W · 1111'), expect.stringContaining('CPC-xanzh-FIB1W · 2222'), expect.stringContaining('Main Mac')]));
 });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { hostLabels } from '../../kernel/host-display.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { Button } from '../../ui/Button.js';
 import type { RemoteHost } from '../../kernel/remote-host.js';
@@ -18,15 +19,16 @@ export function FleetConfirm({ fleet, onConfirm, onCancel }: { fleet: FleetUpdat
   const t = useTranslate();
   const { eligible, skipped } = fleet.plan;
   const version = fleet.release?.version ?? '';
+  const labels = hostLabels([...eligible.map(entry => entry.host), ...skipped.map(entry => entry.host)]);
   const bridged = eligible.some(({ target }) => target.version !== version);
   return <div className="lab-host-fleet-confirm" role="group" aria-label={t('hosts.fleet.confirmLabel')}>
     <p><strong>{t('hosts.fleet.confirmTitle', { count: eligible.length, version })}</strong></p>
     <p className="lab-host-fleet-note">{t('hosts.fleet.confirmNote')}{bridged ? ` ${t('hosts.updates.confirmBridges', { versions: [...new Set(eligible.filter(({ target }) => target.version !== version).map(({ target }) => target.version))].join(', '), version })}` : ''}</p>
     <h4>{t('hosts.fleet.willUpdate')}</h4>
-    <ul data-list="update">{eligible.map(({ host, target }) => <li key={host.id}><span>{host.name}</span><small>{t('hosts.fleet.fromTo', { from: host.controller?.version ?? '', to: target.version })}</small></li>)}</ul>
+    <ul data-list="update">{eligible.map(({ host, target }) => <li key={host.id}><span>{labels.get(host.id) ?? host.name}</span><small>{t('hosts.fleet.fromTo', { from: host.controller?.version ?? '', to: target.version })}</small></li>)}</ul>
     {skipped.length ? <>
       <h4>{t('hosts.fleet.willNot')}</h4>
-      <ul data-list="skip">{skipped.map(({ host, reason }) => <li key={host.id}><span>{host.name}</span><small>{t(`hosts.fleet.reason.${reason}`)}</small></li>)}</ul>
+      <ul data-list="skip">{skipped.map(({ host, reason }) => <li key={host.id}><span>{labels.get(host.id) ?? host.name}</span><small>{t(`hosts.fleet.reason.${reason}`)}</small></li>)}</ul>
     </> : null}
     <div className="lab-host-fleet-buttons"><Button onClick={onConfirm}>{t('hosts.updates.confirmAction')}</Button><Button onClick={onCancel}>{t('common.cancel')}</Button></div>
   </div>;

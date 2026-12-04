@@ -82,6 +82,10 @@ describe('diagnostics bundle', () => {
     for (const secret of SECRETS) expect(text).not.toContain(secret);
   });
 
+  it('drops a field no list names even when its value looks harmless', () => {
+    const { text } = scrubLogLines('{"event":"connecting","apiKey":"sk-ant-SECRET123","remoteKey":"remote-key-SECRET","unlisted":"fine","connectionId":1}');
+    expect(JSON.parse(text)).toEqual({ event: 'connecting', connectionId: 1 });
+  });
   it('holds incidents only in their public shape, never a record with an extra field', async () => {
     const bundle = await buildDiagnosticsBundle(sources({ incidents: async () => [incidents.incident, { ...incidents.incident, prompt: 'conversation-SECRET' }, 'x'] }));
     const files = await entries(bundle);
@@ -90,15 +94,14 @@ describe('diagnostics bundle', () => {
   });
 
   it('stays within the size bound by shortening the log tails, and names what it shortened', async () => {
-    const noise = (name: string) => Array.from({ length: 40_000 }, (_, index) => JSON.stringify({ timestamp: '2026-12-04T10:00:00Z', event: name, message: `line ${index} ${Math.random().toString(36).repeat(4)}` })).join('\n');
-    const bundle = await buildDiagnosticsBundle(sources({ controllerLog: async () => noise('connecting'), relayLog: async () => noise('relay') }), { maxBytes: 300_000 });
-    expect(bundle.zip.length).toBeLessThanOrEqual(300_000);
+    const noise = (name: string) => Array.from({ length: 20_000 }, (_, index) => JSON.stringify({ timestamp: '2026-12-04T10:00:00Z', event: name, connectionId: index, reason: Array.from({ length: 6 }, () => Math.random().toString(16).slice(2, 12)).join('') })).join('\n');
+    const bundle = await buildDiagnosticsBundle(sources({ controllerLog: async () => noise('connecting'), relayLog: async () => noise('relay') }), { maxBytes: 60_000 });
+    expect(bundle.zip.length).toBeLessThanOrEqual(60_000);
     expect(bundle.shortened).toEqual(expect.arrayContaining(['controller.log']));
     expect(JSON.parse((await entries(bundle)).get('manifest.json')!).shortened).toEqual(bundle.shortened);
   });
   it('is never larger than the public bound, even when the logs are enormous', async () => {
-    const huge = 'x'.repeat(1024);
-    const lines = Array.from({ length: 30_000 }, (_, index) => JSON.stringify({ event: 'e', message: `${index}${huge}` })).join('\n');
+    const lines = Array.from({ length: 60_000 }, (_, index) => JSON.stringify({ event: 'e', connectionId: index, reason: Array.from({ length: 6 }, () => Math.random().toString(16).slice(2, 12)).join('') })).join('\n');
     const bundle = await buildDiagnosticsBundle(sources({ controllerLog: async () => lines, relayLog: async () => lines }));
     expect(bundle.zip.length).toBeLessThanOrEqual(DIAGNOSTICS_BUNDLE_MAX_BYTES);
   });

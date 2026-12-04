@@ -21,7 +21,7 @@ export interface HostMaintenancePorts {
   diagnostics(): Promise<{ filename: string; zip: Buffer; shortened: string[] }>;
 }
 
-interface ControlRequest { method: string; path: string; body?: string }
+export interface ControlRequest { method: string; path: string; body?: string }
 const reply = (status: number, body: unknown) => ({ status, body: JSON.stringify(body) });
 const refusal = (status: number, error: string) => reply(status, { code: 'invalid_target', error } satisfies HostMaintenanceRefusal);
 

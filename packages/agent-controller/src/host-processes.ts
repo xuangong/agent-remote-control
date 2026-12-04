@@ -69,6 +69,17 @@ export interface HostProcessSources {
   run?(command: string, args: readonly string[]): Promise<string>;
 }
 
+/** The whole process table with one bounded command; empty on a platform or failure it cannot read. */
+export async function readProcessRows(sources: HostProcessSources = {}): Promise<ProcessRow[]> {
+  const platform = sources.platform ?? process.platform;
+  const run = sources.run ?? (async (command: string, args: readonly string[]) => (await execute(command, [...args], { timeout: 5_000, maxBuffer: 16 * 1024 * 1024 })).stdout);
+  try {
+    if (platform === 'darwin' || platform === 'linux') return parsePosixProcesses(await run('ps', ['-axo', 'pid=,ppid=,pcpu=,rss=,command=']));
+    if (platform === 'win32') return parseWindowsProcesses(await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_SCRIPT]));
+  } catch { /* A process list that cannot be read is an empty one. */ }
+  return [];
+}
+
 /** Reads the process list with one bounded command; a platform or failure it cannot read yields nothing. */
 export function createHostProcessReader(sources: HostProcessSources = {}) {
   const platform = sources.platform ?? process.platform, pid = sources.pid ?? process.pid;

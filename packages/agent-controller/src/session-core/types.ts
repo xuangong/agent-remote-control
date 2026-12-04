@@ -203,6 +203,8 @@ export interface AgentHostRuntime {
   setRelayConnected(connected: boolean): void;
   /** The complete set of this Host's sessions that pages show (`journal_shown`), as journal session keys; they stay resident. */
   sessionsShown(sessionKeys: readonly string[]): void;
+  /** What the fixed maintenance actions need of the runtime: the native processes it tracks, releasing a session, admission and what a diagnostics bundle reads. */
+  maintenanceAccess: Omit<import('../maintenance/wiring.js').HostMaintenanceAccess, 'hostId'>;
   beginControllerRestart(): boolean;
   cancelControllerRestart(): void;
   resolveSession(agentId: string): ReturnType<AgentRemoteRelay['requireAgent']> | undefined;

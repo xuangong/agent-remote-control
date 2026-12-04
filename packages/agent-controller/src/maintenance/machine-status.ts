@@ -80,14 +80,14 @@ export async function readMachineStatus(ports: MachineStatusPorts): Promise<Mach
   };
   const selfRow = byPid.get(ports.controller.pid);
   covered.add(ports.controller.pid);
-  const processes: MachineStatus['processes'] = [
-    { pid: ports.controller.pid, kind: 'controller', rss: selfRow?.memory ?? ports.controller.rss(), cpu: selfRow?.cpu ?? 0, endable: false },
+  const processes: MachineStatus['processes'] = ([
+    { pid: ports.controller.pid, kind: 'controller' as const, rss: selfRow?.memory ?? ports.controller.rss(), cpu: selfRow?.cpu ?? 0, endable: false },
     ...tracked.filter(item => item.pid !== ports.controller.pid).map(item => {
       const use = tree(item.pid);
       return { pid: item.pid, kind: 'native' as const, providerId: item.providerId, ...(item.title ? { title: item.title.slice(0, 200) } : {}), address: item.address, rss: use.rss, cpu: use.cpu,
         ...(item.ageMs === undefined ? {} : { ageMs: Math.max(0, Math.round(item.ageMs)) }), endable: item.alive };
     }),
-  ].sort((a, b) => b.rss - a.rss).slice(0, 24);
+  ] satisfies MachineStatus['processes']).sort((a, b) => b.rss - a.rss).slice(0, 24);
   const others = rows.filter(row => !covered.has(row.pid));
   const load = ports.loadavg();
   return {

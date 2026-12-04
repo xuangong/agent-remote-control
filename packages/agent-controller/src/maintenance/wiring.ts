@@ -1,0 +1,110 @@
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { open, readFile, statfs } from 'node:fs/promises';
+import { cpus, freemem, homedir, loadavg, totalmem, uptime } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { atomicPrivate } from '../autostart-state.js';
+import { readProcessRows } from '../host-processes.js';
+import { createActionHistory } from './action-history.js';
+import { buildDiagnosticsBundle } from './diagnostics-bundle.js';
+import { createEndProcess } from './end-process.js';
+import { createHostMaintenance } from './maintenance.js';
+import { readMachineStatus } from './machine-status.js';
+import { endProcess, systemProcessEndPorts } from './process-end.js';
+import { createRestart } from './restart.js';
+import type { Supervisor, TrackedProcess } from './types.js';
+
+/**
+ * Host maintenance wiring: the real ports behind the fixed maintenance actions of a Controller, built once from what the command line knows (state directory, service
+ * manager, configuration) and what the host runtime knows (the native processes it tracks, how to release a session, admission).
+ *
+ * Contract. `createHostMaintenanceRuntime(options, host)` returns `{ control, settle }`: `control` is the `/remote/maintenance/*` handler, and `settle` is called once at start to
+ * confirm a restart that was accepted before this process began. Nothing here runs a command that anyone supplied: the process table is read by `ps` or PowerShell with fixed
+ * arguments, volumes by statfs, and a process is ended only through `process-end.ts` for a pid the host reports as tracked.
+ */
+export interface HostMaintenanceOptions {
+  stateDir: string;
+  version?: string;
+  /** When this Controller started, in milliseconds since the epoch. */
+  startedAt: number;
+  /** The service manager that restarts this Controller; absent in the foreground. */
+  supervisor?: Supervisor;
+  /** The host's clean shutdown, then the end of the process. */
+  exit(): void;
+  /** The Controller's configuration as the command line holds it; only an allow-list of it ever leaves. */
+  config(): unknown;
+  versions(): Record<string, string>;
+  /** Writes a line to the Controller log. */
+  log(line: string): void;
+  /** How long a process gets to answer SIGTERM before SIGKILL. */
+  graceMs?: number;
+}
+
+/** What the host runtime gives the maintenance actions. */
+export interface HostMaintenanceAccess {
+  hostId(): Promise<string | undefined>;
+  tracked(hostId: string | undefined): Promise<TrackedProcess[]>;
+  release(process: TrackedProcess): Promise<void>;
+  beginDrain(): boolean;
+  cancelDrain(): void;
+  providers(): Promise<unknown[]>;
+  incidents(): Promise<unknown[]>;
+}
+
+const run = promisify(execFile);
+const LOG_TAIL_READ = 2 * 1024 * 1024;
+
+async function readTail(path: string): Promise<string> {
+  let file;
+  try { file = await open(path, 'r'); } catch { return ''; }
+  try {
+    const { size } = await file.stat();
+    const length = Math.min(size, LOG_TAIL_READ), buffer = Buffer.alloc(length);
+    await file.read(buffer, 0, length, size - length);
+    const text = buffer.toString('utf8');
+    // A tail starts inside a line unless it is the whole file.
+    return length < size ? text.slice(text.indexOf('\n') + 1) : text;
+  } finally { await file.close(); }
+}
+
+export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, host: HostMaintenanceAccess) {
+  const { stateDir } = options;
+  const history = createActionHistory({
+    read: async () => { try { return await readFile(join(stateDir, 'host-actions.json'), 'utf8'); } catch { return undefined; } },
+    write: text => atomicPrivate(join(stateDir, 'host-actions.json'), text),
+    now: Date.now, id: () => `act-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`, log: options.log,
+  });
+  const tracked = async () => host.tracked(await host.hostId());
+  const status = () => readMachineStatus({
+    platform: process.platform, now: Date.now, cpuCount: () => cpus().length, loadavg, totalmem, freemem, uptime,
+    run: async (command, args) => (await run(command, [...args], { timeout: 5_000 })).stdout,
+    readFile: path => readFile(path, 'utf8'), statfs, processRows: () => readProcessRows(), tracked,
+    controller: { pid: process.pid, rss: () => process.memoryUsage().rss, ...(options.version ? { version: options.version } : {}), startedAt: options.startedAt, ...(options.supervisor ? { supervisor: options.supervisor.kind } : {}) },
+    homeDir: homedir(), stateDir,
+  });
+  const record = async (entry: Parameters<typeof history.record>[0]) => (await history.record(entry)).id;
+  const ending = createEndProcess({
+    tracked,
+    end: (pid, graceMs) => endProcess(pid, graceMs, systemProcessEndPorts(async (command, args) => { await run(command, args, { timeout: 15_000, windowsHide: true }); })),
+    release: process => host.release(process),
+    record: async entry => { await history.record({ action: 'end_process', ...entry }); },
+    graceMs: options.graceMs ?? 5_000,
+  });
+  const restarting = createRestart({
+    ...(options.supervisor ? { supervisor: options.supervisor } : {}),
+    beginDrain: host.beginDrain, cancelDrain: host.cancelDrain, exit: options.exit,
+    record: entry => record({ action: 'restart', ...entry }), update: (id, patch) => history.update(id, patch),
+    later: (ms, work) => { setTimeout(work, ms).unref?.(); }, startedAt: options.startedAt, delayMs: 300,
+  });
+  return {
+    settle: () => history.settleRestarts(options.version).catch(() => undefined),
+    ...createHostMaintenance({
+      status, history: () => history.list(), record, restart: restarting, endProcess: ending,
+      diagnostics: () => buildDiagnosticsBundle({
+        now: Date.now, controllerLog: () => readTail(join(stateDir, 'agent-host.log')), relayLog: () => readTail(join(stateDir, 'relay-diagnostics.log')),
+        incidents: host.incidents, status, providers: host.providers, config: async () => options.config(), versions: async () => options.versions(),
+      }),
+    }),
+  };
+}

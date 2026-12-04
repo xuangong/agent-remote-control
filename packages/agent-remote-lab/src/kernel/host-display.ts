@@ -19,9 +19,12 @@ export function hostWithOs(label: string, host: Pick<RemoteHost, 'environment'>,
 /** How much room a computer has, from its last status; undefined without figures. */
 export const hostLoadOf = (status: { memory?: HostStatus['memory'] | undefined; cpu?: { usage: number } | undefined } | undefined): HostLoad | undefined => status ? hostLoad({ memory: status.memory, cpu: status.cpu }) : undefined;
 
+/** A raw platform id as a word a person knows; an id it does not know is not shown. */
+const platformWord = (platform: string | undefined): string | undefined => ({ darwin: 'macOS', linux: 'Linux', win32: 'Windows' } as Record<string, string>)[platform ?? ''];
+
 /** The system as a list line says it: "macOS 26", then the architecture; an older Controller's platform and architecture when no environment came. */
 export function hostSystemParts(host: Pick<RemoteHost, 'environment' | 'controller'>): string[] {
   const os = hostSystem(host);
   if (os) return [hostOsLabel(os), os.arch];
-  return [host.environment?.os.name ?? host.controller?.platform, host.environment?.os.arch ?? host.controller?.arch].filter((part): part is string => !!part);
+  return [host.environment?.os.name ?? platformWord(host.controller?.platform), host.environment?.os.arch ?? host.controller?.arch].filter((part): part is string => !!part);
 }

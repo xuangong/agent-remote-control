@@ -18,7 +18,8 @@ import { useFleetUpdate, type FleetUpdate } from './useFleetUpdate.js';
 function HostCard({ host, label, reading, fleet, onOpenHost }: { host: RemoteHost; label: string; reading?: HostReading; fleet: FleetUpdate; onOpenHost(id: string): void }) {
   const t = useTranslate();
   const status = reading?.status, shared = host.access === 'shared';
-  const subtitle = [...hostSystemParts(host), host.controller ? t('settings.computer.version', { version: host.controller.version }) : undefined].filter(Boolean).join(' · ');
+  // The Controller's version is said once, in the update line below.
+  const subtitle = hostSystemParts(host).join(' · ');
   const locale = useContext(LocaleContext);
   const condition = hostCondition(host);
   // The Controller is gone, so its version is not said; the system it ran on is.

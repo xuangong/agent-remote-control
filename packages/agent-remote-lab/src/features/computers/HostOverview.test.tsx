@@ -42,7 +42,7 @@ it('shows each Host as one line of status: its system, its Controller and its se
   const container = await render(<HostOverview hosts={[homelab]} service={service(async () => ({ ...status, processes }))} visible onOpenHost={() => {}} />);
   await act(async () => {});
   const homelabCard = card(container, 'homelab');
-  expect(homelabCard.textContent).toContain('macOS 26 · arm64 · Controller 0.2.80');
+  expect(homelabCard.textContent).toContain('macOS 26 · arm64');
   const sessions = homelabCard.querySelector('.lab-host-sessions')!;
   expect(sessions.textContent).toBe('6 sessions 2 working · 1 needs you · 3 idle');
   expect(sessions.querySelector('strong')?.textContent).toBe('6');

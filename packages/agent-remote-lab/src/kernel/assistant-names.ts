@@ -1,16 +1,18 @@
 import { assistantName, assistantNames, translator, type Translate } from '@orchardworks/agent-client';
+import { readableTitle } from './readable-title.js';
 import { accountAssistants, viewAssistantKey, type WindowGroup, type WindowGroupEdit, type WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
 
 export { accountAssistants, viewAssistantKey };
 
 /** A session as the account knows it, for an assistant that is in no group (a session of Bot mode's Other sessions). */
-export interface NamedSession { readonly hostId?: string; readonly providerId: string; readonly nativeSessionId: string }
+export interface NamedSession { readonly hostId?: string; readonly providerId: string; readonly nativeSessionId: string; readonly title?: string; readonly parentNativeSessionId?: string }
 
 const sessionAssistantKey = (session: NamedSession): string => `session:${session.hostId ?? 'local'}/${session.providerId}/${session.nativeSessionId}`;
 
 /** The names the assistants of an account are called by (`assistantNames`): every bot view of every group, Bot mode's rows and Window mode's tiles alike. */
 export interface AccountNames {
   view(groupId: string, viewId: string): string;
+  /** A session in no group is named among the assistants; a subagent is no assistant and is called by its own title. */
   session(session: NamedSession): string;
 }
 
@@ -20,7 +22,7 @@ export function accountNames(groups: readonly WindowGroup[], t: Translate = tran
   const names = new Map(assistantNames(assistants, t));
   // An assistant the groups do not hold yet (a view being created, a session of Other sessions) is named among them.
   const of = (key: string) => names.get(key) ?? names.set(key, assistantName({ key }, assistants, t)).get(key)!;
-  return { view: (groupId, viewId) => of(viewAssistantKey(groupId, viewId)), session: session => of(sessionAssistantKey(session)) };
+  return { view: (groupId, viewId) => of(viewAssistantKey(groupId, viewId)), session: session => session.parentNativeSessionId !== undefined ? readableTitle(session.title ?? '') || session.nativeSessionId : of(sessionAssistantKey(session)) };
 }
 
 /**

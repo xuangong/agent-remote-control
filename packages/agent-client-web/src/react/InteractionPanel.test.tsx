@@ -219,6 +219,8 @@ describe('a request the session refused as no longer pending', () => {
     expect(container.textContent).toContain('Connection lost.');
     expect(button(container, 'Allow')).toBeTruthy();
   });
+});
+
 it('does not offer a card from the saved copy as answerable while the conversation syncs, and says why', async () => {
   const respond = vi.fn().mockResolvedValue(undefined);
   const container = await render(<InteractionPanel request={request} onResponse={respond} syncing />);

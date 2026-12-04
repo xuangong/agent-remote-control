@@ -47,7 +47,7 @@ describe.each(variants)('E29 at %s', (_name, view) => {
     const shows = async (text: string) => (await conversation.locator('[data-entry-key]', { hasText: text }).count()) > 0;
     // Open Chief from the list (a phone shows the list first).
     await page.locator('.lab-bot-row:visible').first().waitFor();
-    await expect.poll(async () => { if (!await shows('Chief is ready.')) await page.locator('.lab-bot-row:visible').first().click({ timeout: 1500 }).catch(() => undefined); return shows('Chief is ready.'); }, { timeout: 20_000, intervals: [1500] }).toBe(true);
+    await expect.poll(async () => { if (!await shows('Chief is ready.')) await page.locator('.lab-bot-row:visible').first().click({ timeout: 1500 }).catch(() => undefined); return shows('Chief is ready.'); }, { timeout: 20_000, interval: 1500 }).toBe(true);
     const sentence = conversation.locator('.lab-assistant-sentence');
     await expect.poll(() => sentence.textContent()).toBe('Syncing…');
     expect(await shows(`Echo: ${news}`)).toBe(false);

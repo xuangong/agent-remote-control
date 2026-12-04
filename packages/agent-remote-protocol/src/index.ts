@@ -79,3 +79,4 @@ export * from './model/index.js';
 export * from './write-scan.js';
 export * from './review.js';
 export * from './host-names.js';
+export * from './host-os.js';

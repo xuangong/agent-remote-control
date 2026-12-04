@@ -365,6 +365,14 @@
           "nativeSessionId": "main"
         },
         "bot": "all"
+      },
+      {
+        "action": "list_hosts",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "os": "macos"
       }
     ],
     "invalid": [
@@ -736,6 +744,14 @@
           "nativeSessionId": "main"
         },
         "bot": ""
+      },
+      {
+        "action": "list_hosts",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "os": "bsd"
       }
     ]
   },

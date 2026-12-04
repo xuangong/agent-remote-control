@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Host } from './broker-types.js';
-import { createHostPlaces, PLACES_FOLDER_LIMIT, PLACES_HOST_LIMIT, PLACES_WORKSPACE_LIMIT } from './host-places.js';
+import { createHostPlaces, PLACES_DETAIL_LIMIT, PLACES_FOLDER_LIMIT, PLACES_WORKSPACE_LIMIT } from './host-places.js';
 import { RELAY_SOCKET_OPEN } from './transport.js';
 
 // Hosts and their Controllers are stubs: each answers the paths the real Controller serves.
@@ -43,15 +43,46 @@ describe('list_hosts', () => {
       { id: 'off', name: 'OFF', online: false, providers: ['claude', 'codex'] }]);
     expect(calls.some(call => call.startsWith('off ') || call.startsWith('old '))).toBe(false);
   });
-  it('is bounded: eight Hosts (online first), five workspaces each, twenty folders each', async () => {
+  it('is bounded in detail: every Host is listed, the eight online first are read for load and workspaces, five workspaces and twenty folders each', async () => {
     const many = Array.from({ length: 12 }, (_, index) => host(`h${index}`, index < 4 ? { ready: false } : {}));
     const roots = Array.from({ length: 9 }, (_, index) => ({ id: `w${index}`, path: `/w${index}` })), folders = Array.from({ length: 40 }, (_, index) => ({ name: `f${index}`, path: `/w/f${index}` }));
-    const { places } = stack(many, { '/remote/workspaces': () => ({ status: 200, value: { workspaces: roots } }), '/remote/workspace-folders': () => ({ status: 200, value: { folders } }) });
+    const { places } = stack(many, { '/remote/workspaces': () => ({ status: 200, value: { workspaces: roots } }), '/remote/workspace-folders': () => ({ status: 200, value: { folders } }), '/remote/host-status': () => ({ status: 200, value: status }) });
     const listed = await places.list();
-    expect(listed).toHaveLength(PLACES_HOST_LIMIT);
-    expect(listed.filter(place => place.online)).toHaveLength(PLACES_HOST_LIMIT);
+    expect(listed).toHaveLength(12);
+    expect(listed.filter(place => place.online)).toHaveLength(8);
+    expect(listed.slice(0, 8).every(place => place.online && place.workspaces)).toBe(true);
     expect(listed[0]!.workspaces).toHaveLength(PLACES_WORKSPACE_LIMIT);
     expect(listed[0]!.workspaces![0]!.folders).toHaveLength(PLACES_FOLDER_LIMIT);
+    expect(PLACES_DETAIL_LIMIT).toBe(8);
+  });
+  it('lists an online Host beyond the detail limit compactly and reads nothing from it', async () => {
+    const many = Array.from({ length: 10 }, (_, index) => host(`h${index}`));
+    const { places, calls } = stack(many, workspaces);
+    const listed = await places.list();
+    expect(listed).toHaveLength(10);
+    expect(listed[9]).toEqual({ id: 'h9', name: 'H9', online: true, providers: ['claude', 'codex'] });
+    expect(calls.some(call => call.startsWith('h9 '))).toBe(false);
+  });
+});
+
+describe('list_hosts and the system of each Host', () => {
+  const mac = { os: { platform: 'darwin', name: 'macOS', arch: 'arm64', release: '25.2.0' }, wsl: false };
+  const wsl = { os: { platform: 'linux', name: 'Ubuntu', arch: 'x64', release: '6.6.0-microsoft-standard' }, wsl: true };
+  const windows = { os: { platform: 'win32', name: 'Windows', arch: 'x64', release: '10.0.26100' }, wsl: false };
+  const hosts = [host('mac', { environment: mac } as Partial<Host>), host('wsl', { environment: wsl } as Partial<Host>), host('win', { environment: windows, ready: false } as Partial<Host>), host('bare')];
+  it('carries the system family, name, readable version and architecture, and WSL', async () => {
+    const { places } = stack(hosts, workspaces);
+    const byId = new Map((await places.list()).map(place => [place.id, place.os]));
+    expect(byId.get('mac')).toEqual({ family: 'macos', name: 'macOS', version: '26', arch: 'arm64' });
+    expect(byId.get('wsl')).toEqual({ family: 'linux', name: 'Ubuntu', arch: 'x64', wsl: true });
+    expect(byId.get('win')).toEqual({ family: 'windows', name: 'Windows', version: '11', arch: 'x64' });
+    expect(byId.get('bare')).toBeUndefined();
+  });
+  it('lists only the Hosts of a system when asked, and no Host of an unknown one', async () => {
+    const { places } = stack(hosts, workspaces);
+    expect((await places.list({ os: 'linux' })).map(place => place.id)).toEqual(['wsl']);
+    expect((await places.list({ os: 'windows' })).map(place => place.id)).toEqual(['win']);
+    expect(await places.list({ os: 'macos' })).toHaveLength(1);
   });
 });
 

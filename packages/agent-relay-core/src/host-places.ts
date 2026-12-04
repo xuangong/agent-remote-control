@@ -1,4 +1,4 @@
-import { effectiveHostName } from '@orchardworks/agent-remote-protocol';
+import { effectiveHostName, hostOsOf, type HostOs, type HostOsFamily } from '@orchardworks/agent-remote-protocol';
 /**
  * Where a bot can work: the account's Hosts that run bots, what each reports now, and the folders of its workspaces. Everything is
  * read from the Controller when asked and never stored; a Host that does not answer is listed without that part.
@@ -8,20 +8,23 @@ import type { Host } from './broker-types.js';
 import type { HostSession } from './host-session.js';
 import { RELAY_SOCKET_OPEN } from './transport.js';
 
-/** The most Hosts, workspaces of a Host, and folders of a workspace a listing holds. */
-export const PLACES_HOST_LIMIT = 8;
+/** Every Host is listed; only this many online Hosts are asked for their load and workspaces, and each shows at most the other two limits. */
+export const PLACES_DETAIL_LIMIT = 8;
 export const PLACES_WORKSPACE_LIMIT = 5;
 export const PLACES_FOLDER_LIMIT = 20;
 
 /** A Host as `list_hosts` shows it. `cpu.usage` is the share of all cores busy; `sessions` those running. */
 export interface HostPlace {
   id: string; name: string; online: boolean; providers: string[];
+  /** The operating system the Host's Controller reported; absent for a Controller that has not reported one. */
+  os?: HostOs;
   cpu?: { usage: number; cores: number }; memory?: { used: number; total: number }; sessions?: number;
   /** Each workspace root with the paths of its folders, as the page's folder picker reads them. */
   workspaces?: Array<{ path: string; folders: string[] }>;
 }
 export interface HostPlaces {
-  list(): Promise<HostPlace[]>;
+  /** Every Host that runs bots, online first, the first `PLACES_DETAIL_LIMIT` online ones in detail; `os` keeps only that system's Hosts. */
+  list(filter?: { os?: HostOsFamily }): Promise<HostPlace[]>;
   /** The Host's name, or its id when no Host answers to it. */
   name(hostId: string): string;
   /** Throws, saying why, unless the Host's Controller allows this folder as a working directory. */
@@ -56,9 +59,9 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
     if (answer.status !== 200 || !Array.isArray(answer.value?.workspaces)) throw new Error('The Host did not list its workspaces.');
     return answer.value.workspaces.flatMap((workspace: { path?: unknown }) => typeof workspace.path === 'string' ? [workspace.path] : []);
   };
-  async function describe(host: Host): Promise<HostPlace> {
-    const providers = host.providers.map(provider => provider.providerId), place: HostPlace = { id: host.id, name: effectiveHostName(host), online: online(host), providers };
-    if (!place.online) return place;
+  async function describe(host: Host, detailed: boolean): Promise<HostPlace> {
+    const providers = host.providers.map(provider => provider.providerId), os = hostOsOf(host.environment), place: HostPlace = { id: host.id, name: effectiveHostName(host), online: online(host), providers, ...(os ? { os } : {}) };
+    if (!place.online || !detailed) return place;
     const [status, roots] = await Promise.all([
       host.hostStatus ? read(async () => { const answer = await ask(host, 'GET', '/remote/host-status'); return isHostStatus(answer.value) ? answer.value : undefined; }) : undefined,
       read(async () => (await Promise.all(providers.map(providerId => read(() => workspacesOf(host, providerId)).then(paths => (paths ?? []).map(path => ({ providerId, path })))))).flat()),
@@ -77,9 +80,9 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
   }
   return {
     name: hostId => { const host = ports.hosts().find(item => item.id === hostId); return host ? effectiveHostName(host) : hostId; },
-    async list() {
-      const hosts = ports.hosts().filter(runsBots).sort((a, b) => Number(online(b)) - Number(online(a))).slice(0, PLACES_HOST_LIMIT);
-      return Promise.all(hosts.map(describe));
+    async list(filter) {
+      const hosts = ports.hosts().filter(runsBots).filter(host => filter?.os === undefined || hostOsOf(host.environment)?.family === filter.os).sort((a, b) => Number(online(b)) - Number(online(a)));
+      return Promise.all(hosts.map((host, index) => describe(host, index < PLACES_DETAIL_LIMIT)));
     },
     async assertFolder(hostId, providerId, path) {
       const host = find(hostId), answer = await ask(host, 'GET', `/remote/workspace-folders?${query(providerId, path)}`);

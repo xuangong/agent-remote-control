@@ -254,7 +254,7 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('attachment_read'), owner: BotCaller, attachment: AttachmentId, offset: Type.Integer({ minimum: 0 }) }, object),
   Type.Object({ action: Type.Literal('list_bots'), owner: BotCaller }, object),
   /** The Hosts the caller's account runs, with what each reports and its workspaces' folders, for choosing where a bot works. */
-  Type.Object({ action: Type.Literal('list_hosts'), owner: BotCaller }, object),
+  Type.Object({ action: Type.Literal('list_hosts'), owner: BotCaller, /** Only the Hosts that run this system. */ os: Type.Optional(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')])) }, object),
   // A bot's turn ended: its Host counts the turn and its usage in the turn's chain.
   Type.Object({ action: Type.Literal('chain_turn'), owner: BotCaller, cause: TurnCause, tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage) }, object),
   // A bot's provider reported a usage limit (the CLI's own window), until `resetsAt` when it says: unattended work of that provider waits.

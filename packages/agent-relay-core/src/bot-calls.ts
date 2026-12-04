@@ -651,7 +651,7 @@ export class BotCalls {
   /** The Hosts of the account with what each reports, for choosing where a bot works. */
   async listHosts(hostId: string, call: Call<'list_hosts'>) {
     this.caller(hostId, call.owner);
-    return { hosts: await (this.places ?? fail('Choosing a Host is not available on this Relay.')).list() };
+    return { hosts: await (this.places ?? fail('Choosing a Host is not available on this Relay.')).list(call.os === undefined ? undefined : { os: call.os }) };
   }
   /** Where a bot's conversation is, for `read_bot`: any standing bot of the account (the person's bots are not secret from each other). A sub-session is no bot: `readSub` reads it. */
   readSession(hostId: string, call: Call<'bot_session'>): { providerId: string; nativeSessionId: string; status?: string; for?: string; queued_input?: number } {

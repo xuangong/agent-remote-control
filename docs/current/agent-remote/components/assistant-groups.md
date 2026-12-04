@@ -53,5 +53,5 @@ Module: `agent-remote-lab/src/kernel/assistant-groups.ts` (the rules: order, `pl
 | G13 | `assistant-groups.test.ts`, `sidebar-groups.spec.ts` |
 | G14 | not tested |
 | G15 | `hidden-in-chats.test.ts`, `roster-device.test.ts`, `BotRoster.test.tsx`, `useGroupActions.test.tsx`, `hidden-in-chats.spec.ts`, `App.render-budget.test.tsx` |
-| G17 | `window-workspaces.test.ts`, `gateway-relay.test.ts`, `assistants.test.ts`, `bot-roster.test.ts`, `subagent-open.test.ts`, `subagent-cleanup.test.ts`, `BotRoster.test.tsx`, `StraySubagents.test.tsx`, `App.bot-mode.test.tsx`, `subagent-rows.spec.ts`, `e28-subagents.e2e.ts` |
 | G16 | `group-appearance.test.ts`, `useGroupActions.test.tsx`, `destinations.test.ts`, `workbench-mode.test.ts`, `TabBar.test.tsx`, `hidden-in-chats.spec.ts`, `navigation.spec.ts` |
+| G17 | `window-workspaces.test.ts`, `gateway-relay.test.ts`, `assistants.test.ts`, `bot-roster.test.ts`, `subagent-open.test.ts`, `subagent-cleanup.test.ts`, `BotRoster.test.tsx`, `StraySubagents.test.tsx`, `App.bot-mode.test.tsx`, `subagent-rows.spec.ts`, `e28-subagents.e2e.ts` |

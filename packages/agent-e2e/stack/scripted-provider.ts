@@ -110,6 +110,8 @@ export interface ScriptedProviderOptions {
   nativeGoals?: boolean;
   /** The adapter declares that it keeps a session read-only (`sessionAccess.readOnly`), as Claude Code and Codex do: a bot's self-review needs it. */
   readOnly?: boolean;
+  /** The native process a session runs, as a provider that starts one reports it: its pid and whether it is running. Sessions it returns nothing for have no process. */
+  nativeProcess?(nativeSessionId: string): { pid: number; alive: boolean; ageMs?: number } | undefined;
 }
 
 export function scriptedProvider(options: ScriptedProviderOptions = {}) {
@@ -327,6 +329,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     workspaces: async () => options.workspaceRoot ? [{ id: 'root', name: 'Projects', path: options.workspaceRoot }] : [],
     create: async config => { const id = `${providerId}-new-${++created}`; startedIn.set(id, config.cwd); give(id, config); known.set(id, { title: 'New session', history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), diverged: false }); return id; },
     canReleaseSession: () => true,
+    ...(options.nativeProcess ? { incidentFacts: async (nativeSessionId: string) => { const process = options.nativeProcess!(nativeSessionId); return { ...(process ? { nativeProcess: { ...process, children: [] } } : {}), otherWriters: [] }; } } : {}),
     ...(options.workspaceRoot && !options.succession ? { sessionWorkspace: async (nativeSessionId: string) => startedIn.get(nativeSessionId) ?? options.workspaceRoot! } : {}),
     ...(options.succession ? { sessionWorkspace: async () => options.succession!.workspace, supportsSourceReferences: true, supportsBoundedSourceCreate: async () => true,
       sourceReferences: async () => [], setSourceBindingReader: () => {} } : {}),

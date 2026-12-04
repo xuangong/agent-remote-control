@@ -10,7 +10,6 @@ import { buildDiagnosticsBundle } from './diagnostics-bundle.js';
 import { createEndProcess } from './end-process.js';
 import { createHostMaintenance } from './maintenance.js';
 import { readMachineStatus } from './machine-status.js';
-import { endProcess, systemProcessEndPorts } from './process-end.js';
 import { createRestart } from './restart.js';
 import type { Supervisor, TrackedProcess } from './types.js';
 
@@ -20,7 +19,7 @@ import type { Supervisor, TrackedProcess } from './types.js';
  *
  * Contract. `createHostMaintenanceRuntime(options, host)` returns `{ control, settle }`: `control` is the `/remote/maintenance/*` handler, and `settle` is called once at start to
  * confirm a restart that was accepted before this process began. Nothing here runs a command that anyone supplied: the process table is read by `ps` or PowerShell with fixed
- * arguments, volumes by statfs, and a process is ended only through `process-end.ts` for a pid the host reports as tracked.
+ * arguments, volumes by statfs, and a process is ended only through the provider (`host.end`) for a session the host reports as tracked.
  */
 export interface HostMaintenanceOptions {
   stateDir: string;
@@ -44,6 +43,8 @@ export interface HostMaintenanceOptions {
 export interface HostMaintenanceAccess {
   hostId(): Promise<string | undefined>;
   tracked(hostId: string | undefined): Promise<TrackedProcess[]>;
+  /** Ends the process of the session's runtime through its provider and forgets the runtime, as a forced dispose does; rejects when the process cannot be confirmed gone. */
+  end(process: TrackedProcess, graceMs: number): Promise<'exited' | 'terminated' | 'killed'>;
   release(process: TrackedProcess): Promise<void>;
   beginDrain(): boolean;
   cancelDrain(): void;
@@ -93,7 +94,7 @@ export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, ho
   const record = async (entry: Parameters<typeof history.record>[0]) => (await history.record(entry)).id;
   const ending = createEndProcess({
     tracked,
-    end: (pid, graceMs) => endProcess(pid, graceMs, systemProcessEndPorts(async (command, args) => { await run(command, args, { timeout: 15_000, windowsHide: true }); })),
+    end: (process, graceMs) => host.end(process, graceMs),
     // The release runs to its own deadline in the background; the answer waits for it only a few seconds, so a dispose that hangs cannot hold the page.
     release: async process => { const releasing = host.release(process); releasing.catch(() => undefined); await Promise.race([releasing, new Promise<void>(done => setTimeout(done, 5_000).unref?.())]); },
     record: async entry => { await history.record({ action: 'end_process', ...entry }); },

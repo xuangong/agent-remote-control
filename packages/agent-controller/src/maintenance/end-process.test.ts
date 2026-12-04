@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createEndProcess, type EndProcessPorts } from './end-process.js';
-import { ProcessSurvivedError } from './process-end.js';
 
 const owned = { pid: 5151, providerId: 'claude', nativeSessionId: 'abc', address: 'local/claude/abc', alive: true };
 function setup(overrides: Partial<EndProcessPorts> = {}) {
   const calls: string[] = [], recorded: Array<{ outcome: string; summary: string }> = [];
   const ports: EndProcessPorts = {
     tracked: async () => [owned],
-    end: async pid => { calls.push(`end:${pid}`); return 'killed'; },
+    end: async found => { calls.push(`end:${found.pid}`); return 'killed'; },
     release: async process => { calls.push(`release:${process.address}`); },
     record: async entry => { recorded.push(entry); },
     graceMs: 2000,
@@ -49,7 +48,7 @@ describe('end a stuck session process', () => {
     expect(t.calls).toEqual([]);
   });
   it('reports a process that survived, records the failure and does not release the session', async () => {
-    const t = setup({ end: async () => { throw new ProcessSurvivedError(5151); } });
+    const t = setup({ end: async () => { throw new Error('process survived SIGKILL'); } });
     await expect(t.handler.request({ pid: 5151 })).resolves.toMatchObject({ status: 409, body: { code: 'process_survived' } });
     expect(t.calls).toEqual([]);
     expect(t.recorded).toEqual([expect.objectContaining({ outcome: 'failed' })]);

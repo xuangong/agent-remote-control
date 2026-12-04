@@ -152,6 +152,7 @@ export function protectHostDirectory(directory: AgentHostDirectory, policy: Host
     incidentFacts: directory.incidentFacts?.bind(directory),
     setSessionHandoffHandler: directory.setSessionHandoffHandler?.bind(directory),
     setDisposeForcedHandler: directory.setDisposeForcedHandler?.bind(directory),
+    endNativeProcess: directory.endNativeProcess?.bind(directory),
     setSessionHandoffAdmission: directory.setSessionHandoffAdmission?.bind(directory),
     setSourceBindingReader: directory.setSourceBindingReader?.bind(directory),
     setSourceReferenceAncestors: directory.setSourceReferenceAncestors?.bind(directory),

@@ -5,50 +5,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { afterEach, expect, it } from 'vitest';
-import { createEndProcess } from './maintenance/end-process.js';
-import { createHostMaintenance } from './maintenance/maintenance.js';
-import { endProcess, systemProcessEndPorts } from './maintenance/process-end.js';
-import type { TrackedProcess } from './maintenance/types.js';
 
 const cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
-
-/** A real child process the test owns: one that leaves on SIGTERM, one that ignores it, one that is no business of the Controller's. */
-async function stub(behaviour: 'terminable' | 'stubborn' | 'bystander'): Promise<ChildProcess & { pid: number }> {
-  const script = behaviour === 'terminable' ? "process.on('SIGTERM',()=>process.exit(0));setInterval(()=>{},1000);console.log('up')"
-    : behaviour === 'stubborn' ? "process.on('SIGTERM',()=>{});setInterval(()=>{},1000);console.log('up')" : "setInterval(()=>{},1000);console.log('up')";
-  const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-  cleanup.push(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
-  await once(child.stdout!, 'data');
-  return child as ChildProcess & { pid: number };
-}
-const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-
-it.skipIf(process.platform === 'win32')('ends only the processes the Controller tracks, by SIGTERM then SIGKILL, and leaves every other process alone', async () => {
-  const [polite, stubborn, bystander] = [await stub('terminable'), await stub('stubborn'), await stub('bystander')];
-  const tracked: TrackedProcess[] = [
-    { pid: polite.pid, providerId: 'claude', nativeSessionId: 'polite', address: 'local/claude/polite', alive: true },
-    { pid: stubborn.pid, providerId: 'claude', nativeSessionId: 'stubborn', address: 'local/claude/stubborn', alive: true },
-  ];
-  const released: string[] = [], recorded: string[] = [];
-  const ending = createEndProcess({ tracked: async () => tracked, end: (pid, graceMs) => endProcess(pid, graceMs, systemProcessEndPorts(async () => undefined)),
-    release: async item => { released.push(item.address); }, record: async entry => { recorded.push(entry.outcome); }, graceMs: 600 });
-  const routes = createHostMaintenance({ status: async () => { throw new Error('unused'); }, history: async () => ({ entries: [] }), record: async () => 'act-test0001',
-    restart: { request: async () => ({ status: 409, body: {} }) }, endProcess: ending, diagnostics: async () => { throw new Error('unused'); } });
-  const call = async (body: unknown) => { const answer = await routes.control({ method: 'POST', path: '/remote/maintenance/end-process', body: JSON.stringify(body) }); return { status: answer!.status, body: JSON.parse(answer!.body) }; };
-
-  expect(await call({ pid: bystander.pid })).toMatchObject({ status: 409, body: { code: 'process_not_owned' } });
-  expect(await call({ pid: process.pid })).toMatchObject({ status: 409, body: { code: 'process_not_owned' } });
-  expect(alive(bystander.pid)).toBe(true);
-
-  expect(await call({ address: 'local/claude/polite' })).toMatchObject({ status: 200, body: { pid: polite.pid, outcome: 'terminated', released: true } });
-  expect(alive(polite.pid)).toBe(false);
-  expect(await call({ pid: stubborn.pid })).toMatchObject({ status: 200, body: { pid: stubborn.pid, outcome: 'killed', released: true } });
-  expect(alive(stubborn.pid)).toBe(false);
-  expect(alive(bystander.pid)).toBe(true);
-  expect(released).toEqual(['local/claude/polite', 'local/claude/stubborn']);
-  expect(recorded).toEqual(['refused', 'refused', 'completed', 'completed']);
-}, 15_000);
 
 /** A Relay that registers whatever Controller connects, then asks it what the test says, and answers what the Controller answers. */
 async function fakeRelay() {

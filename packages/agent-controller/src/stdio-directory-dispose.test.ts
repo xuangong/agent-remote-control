@@ -25,7 +25,7 @@ async function fixture(options: { terminate?: 'ends the process' | 'fails'; resu
   const directory = createManagedStdioDirectory('claude', 'Claude', {
     listSessions: async () => [], createSession: async () => native(true),
     resumeSession: async () => { resumes++; return options.resume === 'hangs first' && resumes === 1 ? new Promise<AgentSession>(() => {}) : native(resumes === 1); },
-    async terminateSession(id: string, grace: number) { terminated.push([id, grace]); if (options.terminate === 'fails') throw new Error('process survived SIGKILL'); },
+    async terminateSession(id: string, grace: number) { terminated.push([id, grace]); if (options.terminate === 'fails') throw new Error('process survived SIGKILL'); return 'terminated' as const; },
   }, [], { root, terminateAfterMs: 5000, terminateGraceMs: 2000, onDiagnostic: event => diagnostics.push(event.event) });
   directory.setDisposeForcedHandler?.(id => forced.push(id));
   return { directory, terminated, diagnostics, forced, disposed, get resumes() { return resumes; }, cleanup: () => rm(root, {recursive: true, force: true}) };
@@ -104,5 +104,32 @@ describe('opens of one session', () => {
       await expect(later).resolves.toBeDefined();
       expect(f.resumes).toBe(2);
     } finally { vi.useRealTimers(); await f.cleanup(); }
+  });
+});
+
+describe('a runtime whose process is ended from outside', () => {
+  it('is ended through the provider, forgotten, and the next open resumes the session (E1)', async () => {
+    const f = await fixture();
+    try {
+      const first = await f.directory.open('session');
+      await expect(f.directory.endNativeProcess!('session', 1500)).resolves.toBe('terminated');
+      expect(f.terminated).toEqual([['session', 1500]]);
+      expect(f.diagnostics).not.toContain('native_stop_deadline_exceeded');
+      // What still holds the old runtime can dispose it without waiting for a process that is gone.
+      await expect(first.dispose()).resolves.toBeUndefined();
+      expect(f.disposed).toEqual([]);
+      const second = await f.directory.open('session');
+      expect(second).not.toBe(first);
+      expect(f.resumes).toBe(2);
+    } finally { await f.cleanup(); }
+  });
+  it('fails, and holds the runtime as it was, when the process cannot be confirmed gone (E2)', async () => {
+    const f = await fixture({ terminate: 'fails' });
+    try {
+      const first = await f.directory.open('session');
+      await expect(f.directory.endNativeProcess!('session', 1500)).rejects.toMatchObject({ code: 'native_stop_unconfirmed' });
+      expect(await f.directory.open('session')).toBe(first);
+      expect(f.resumes).toBe(1);
+    } finally { await f.cleanup(); }
   });
 });

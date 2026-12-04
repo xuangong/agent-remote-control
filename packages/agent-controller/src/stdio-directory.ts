@@ -46,7 +46,7 @@ export type ManagedStdioProvider = Pick<AgentProviderAdapter, 'createSession' | 
      * Ends the native process this provider started for the session, firmly: a stop request, then a kill once `graceMs` passed. It never
      * touches a process the provider did not start. Rejects when the process still cannot be confirmed gone.
      */
-    terminateSession?(id: string, graceMs: number): Promise<void>;
+    terminateSession?(id: string, graceMs: number): Promise<'exited' | 'terminated' | 'killed'>;
     /**
      * Processes outside this Controller that run the CLI on the session, which no ownership record names (a terminal started with the
      * CLI's own command). Read only when the adapter declares `concurrency.probe: 'process_arguments'`. `generation` names exactly these.
@@ -118,24 +118,30 @@ export function createManagedStdioDirectory(
   /** An open in flight, with when it began: a later open joins it only while it can still finish (see `OPEN_STALE_MS`). */
   const loading = new Map<string, { promise: Promise<AgentSession>; startedAt: number; abandoned: boolean }>();
   let onDisposeForced: ((id: string) => void) | undefined;
+  /** Runtimes whose process was ended by force: whatever still holds one disposes it without waiting for a process that is gone. */
+  const forcedOut = new WeakSet<AgentSession>();
   const afterMs = (ms: number) => new Promise<'late'>(resolve => { const timer = setTimeout(() => resolve('late'), ms); timer.unref?.(); });
   /**
    * The end of a runtime whose shutdown did not finish: its process is ended by pid (SIGTERM, then SIGKILL after the grace, by the provider), and
    * only once that is confirmed is the runtime marked gone, so nothing that waited for its dispose waits any longer and the next open starts
    * a new one. A process that cannot be confirmed gone fails and holds the runtime as it was.
    */
-  async function endByForce(id: string, session: AgentSession, owner: NativeSessionLease | undefined, via: string): Promise<void> {
-    const grace = ownership?.terminateGraceMs ?? 2000;
-    ownership?.onDiagnostic?.({event: 'native_stop_deadline_exceeded', providerId, sessionId: id, generation: '', at: new Date().toISOString(), outcome: via});
+  async function endByForce(id: string, session: AgentSession | undefined, owner: NativeSessionLease | undefined, via: string, graceMs?: number): Promise<'exited' | 'terminated' | 'killed'> {
+    const grace = graceMs ?? ownership?.terminateGraceMs ?? 2000;
+    // An owner's request to end the process is no failure; only a deadline that passed is a diagnostic and an incident.
+    const requested = via === 'maintenance';
+    if (!requested) ownership?.onDiagnostic?.({event: 'native_stop_deadline_exceeded', providerId, sessionId: id, generation: '', at: new Date().toISOString(), outcome: via});
     if (!provider.terminateSession) throw new NativeSessionOwnerError('native_stop_unconfirmed', 'The native process did not stop and this provider cannot end it.');
-    try { await observeWait('process_exit', provider.terminateSession(id, grace), { ref: sessionRefOf(id), deadlineMs: grace * 2, abandonable: true }); }
+    let outcome: 'exited' | 'terminated' | 'killed';
+    try { outcome = await observeWait('process_exit', provider.terminateSession(id, grace), { ref: sessionRefOf(id), deadlineMs: grace * 2, abandonable: true }); }
     catch (error) { throw new NativeSessionOwnerError('native_stop_unconfirmed', error instanceof Error ? error.message : 'The native process could not be ended.'); }
-    retired.add(session);
-    if (opened.get(id)?.session === session) opened.delete(id);
+    if (session) { retired.add(session); forcedOut.add(session); }
+    if (!session || opened.get(id)?.session === session) opened.delete(id);
     // The lease goes with the runtime; a release that does not finish within the grace is left behind, never waited for.
     if (owner) { await Promise.race([owner.release().catch(() => undefined), afterMs(grace)]); if (leases.get(id) === owner) leases.delete(id); }
-    ownership?.onDiagnostic?.({event: 'native_dispose_forced', providerId, sessionId: id, generation: '', at: new Date().toISOString(), outcome: via});
-    try { onDisposeForced?.(id); } catch { /* A listener cannot undo the end of the runtime. */ }
+    ownership?.onDiagnostic?.({event: requested ? 'native_process_ended' : 'native_dispose_forced', providerId, sessionId: id, generation: '', at: new Date().toISOString(), outcome: via});
+    if (!requested) try { onDisposeForced?.(id); } catch { /* A listener cannot undo the end of the runtime. */ }
+    return outcome;
   }
   async function lease(id: string, takeOver?: string) {
     if (!ownership) return undefined;
@@ -187,7 +193,7 @@ export function createManagedStdioDirectory(
       nativeReleased = true;
     };
     const dispose = async () => {
-      if (endedByForce) return;
+      if (endedByForce || forcedOut.has(managedSession)) return;
       shutdownRequested = true; retired.add(managedSession);
       const entry = opened.get(id);
       if (entry?.session === managedSession) entry.sourceAvailable = false;
@@ -513,6 +519,10 @@ export function createManagedStdioDirectory(
     setSessionHandoffHandler(handler) { onHandoff = handler; },
     setSessionHandoffAdmission(handler) { onHandoffAdmission = handler; },
     setDisposeForcedHandler(handler) { onDisposeForced = handler; },
+    async endNativeProcess(nativeSessionId, graceMs) {
+      const entry = opened.get(nativeSessionId);
+      return endByForce(nativeSessionId, entry?.session, entry?.owner ?? leases.get(nativeSessionId), 'maintenance', graceMs);
+    },
     async open(nativeSessionId, options) {
       if (closed) throw new Error(`${displayName} directory is closed.`);
       if (options?.nativePrefix && (options.nativeCreation || options.resumeHandle || options.resumeOptions)) throw new Error('Native prefix cannot use empty creation recovery options.');

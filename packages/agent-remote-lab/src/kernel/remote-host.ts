@@ -4,7 +4,10 @@ import type { HostProviderCandidates, HostProviderChange, HostProviderExecutable
 /** coordinator: the Host runs tasks and gives this provider's sessions the task tools, so its assistants can be coordinators. */
 export interface HostProvider { providerId: string; displayName: string; coordinator?: true; daemonControl?: true; sessionRename?: true; sessionReferences?: true; referenceNotes?: true; sessionCommands?: true }
 export interface RemoteHost {
-  id: string; name: string; online: boolean; managed?: boolean; providers?: HostProvider[]; providerId?: string;
+  id: string; name: string;
+  /** `name` is what the owner named the computer when `nameSet`, and then `machineName` is what the machine reports. */
+  machineName?: string; nameSet?: true;
+  online: boolean; managed?: boolean; providers?: HostProvider[]; providerId?: string;
   controller?: ControllerIdentity;
   providerManagement?: true;
   /** The Controller lists and validates the executable of a coding agent and saves the owner's choice. */

@@ -26,7 +26,7 @@ const agent = { ...replicaState.agent!, status: 'waiting' as const, pendingInter
 createRoot(document.getElementById('root')!).render(<LocaleProvider language={deviceChoices().language}><ToastProvider><div className="lab-shell" style={{ display: 'block' }}>
   <LabWorkbench state={{ ...replicaState, agent, pendingInteractions: [request], timeline: { ...replicaState.timeline, hasOlder: false, entries: [] } }} sessionStatus="ready"
     actions={{ sendMessage: async () => undefined, cancel: async () => undefined, respondToInteraction: async (_id, response) => {
-      const chain = response.kind === 'tool_approval' && response.scope === 'policy';
+      const chain = response.kind === 'tool_approval' && response.decision === 'allow' && response.scope === 'policy';
       calls.push(chain ? 'chain' : 'once');
       if (chain && !refused) { refused = true; throw Object.assign(new Error('The operation was rejected without side effects.'), { code }); }
     } }} />

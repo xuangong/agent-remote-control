@@ -101,7 +101,7 @@ export async function startRelay(options: { seed?: boolean; recorder?: FrameReco
   const closers: Array<() => void | Promise<void>> = [];
   const store = new MemoryJournalStore();
   if (options.seed) await seedJournal(store);
-  const broker = createHostBroker({ origin: 'https://relay.example', initialState: savedState(), now: () => 10_000, rpcTimeoutMs: 1000, journals: store, journalRequestTimeoutMs: 1000 });
+  const broker = createHostBroker({ origin: 'https://relay.example', initialState: savedState(), now: () => 10_000, rpcTimeoutMs: 1000, reconnectGraceMs: 0, journals: store, journalRequestTimeoutMs: 1000 });
   closers.push(() => broker.close());
 
   /** The Host's Controller, connected with the journal and session control capabilities. It answers the attach of the session and the streams the Relay opens. */

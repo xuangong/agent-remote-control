@@ -21,6 +21,7 @@ new file and a row here.
 | Relay host-session | [relay-host-session.md](components/relay-host-session.md) |
 | Controller session core | [controller-session-core.md](components/controller-session-core.md) |
 | Controller publisher | [controller-publisher.md](components/controller-publisher.md) |
+| Controller uplink patience and drop diagnosis | [controller-uplink.md](components/controller-uplink.md) |
 | Codex and Claude adapter item identity | [adapter-item-identity.md](components/adapter-item-identity.md) |
 | Client replica and send state | [client-replica.md](components/client-replica.md) |
 | Client session presentation | [client-presentation.md](components/client-presentation.md) |

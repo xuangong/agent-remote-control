@@ -186,6 +186,25 @@ it('sets a Host name with a PUT, clears it with null, and refuses an answer that
   await expect(new RemoteHostClient('https://relay.example/').setHostName('h', 'x')).rejects.toBeInstanceOf(Error);
 });
 
+it('reads, saves and restores a Host note over the Relay\'s note routes', async () => {
+  const edit = { version: 2, at: 1000, by: { kind: 'bot', id: 'b_1', name: 'Chief' }, why: 'lesson', text: 'Node is v18.' };
+  const detail = { id: 'h', note: edit, canEdit: true, limit: 2000, history: [edit] };
+  const requests: Array<{ method?: string; path?: string; body: string }> = [];
+  stubMemoryFetch(({ method, path, body }) => { requests.push({ method, path, body }); return { json: detail }; });
+  const client = new RemoteHostClient('https://relay.example/u/tenant/');
+  expect(await client.hostNote('host/one')).toEqual({ note: edit, canEdit: true, limit: 2000, history: [edit] });
+  await client.setHostNote('host/one', 'Node is v18.', 'lesson');
+  await client.restoreHostNote('host/one', 1);
+  expect(requests).toEqual([
+    { method: 'GET', path: '/u/tenant/v1/remote/hosts/host%2Fone/note', body: '' },
+    { method: 'PUT', path: '/u/tenant/v1/remote/hosts/host%2Fone/note', body: '{"text":"Node is v18.","why":"lesson"}' },
+    { method: 'POST', path: '/u/tenant/v1/remote/hosts/host%2Fone/note/restore', body: '{"version":1}' }]);
+  stubMemoryFetch(() => ({ json: { id: 'h', note: 'not a note' } }));
+  await expect(new RemoteHostClient('https://relay.example/').hostNote('h')).rejects.toBeInstanceOf(Error);
+  stubMemoryFetch(() => ({ json: { id: 'h', note: null, canEdit: false, limit: 2000 } }));
+  expect(await new RemoteHostClient('https://relay.example/').hostNote('h')).toEqual({ note: null, canEdit: false, limit: 2000 });
+});
+
 it('throws the refusal of smart reading with its code and status', async () => {
   stubMemoryFetch(() => ({ status: 409, json: { code: 'journals_unavailable', error: 'This Relay does not keep session journals.' } }));
   const client = new RemoteHostClient('https://relay.example/u/tenant/');

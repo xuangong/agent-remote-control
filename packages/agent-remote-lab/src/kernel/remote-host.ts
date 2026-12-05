@@ -1,4 +1,5 @@
 // What the Workbench knows of a Host and how it pairs one: the types every feature reads, served by the Relay's Host routes.
+import type { CurrentHostNote, HostNoteEdit } from '@orchardworks/agent-remote-protocol';
 import type { DiagnosticsBundle, EndProcessRequest, EndProcessResult, HostActionHistory, MachineStatus, RestartAccepted, HostProviderCandidates, HostProviderChange, HostProviderExecutableChange, HostProviderSettings, CodexDaemonRestart, CodexDaemonStatus, ControllerIdentity, ControllerReleaseDiscovery, ControllerUpdateStatus, HostEnvironment, HostStatus, PairingPurpose, RelayRequestLeg, SessionIncident, SessionIncidentList, SessionIncidentReport, SessionIncidentStats, SessionIncidentSummary } from '@orchardworks/agent-remote-protocol';
 
 /** coordinator: the Host runs tasks and gives this provider's sessions the task tools, so its assistants can be coordinators. */
@@ -27,7 +28,11 @@ export interface RemoteHost {
   uninstalled?: true; uninstalledAt?: number;
   credentialRotation?: boolean; environment?: HostEnvironment;
   access?: 'owner' | 'shared'; sessionQuota?: { limit: number; used: number };
+  /** The owner's environment note for this computer: the current text, who wrote it and when. */
+  note?: CurrentHostNote;
 }
+/** A Host's note as its own route answers: `history` (newest first) only for the owner, who alone can edit. */
+export interface HostNoteDetail { note: CurrentHostNote | null; canEdit: boolean; limit: number; history?: HostNoteEdit[] }
 export type { PairingPurpose } from '@orchardworks/agent-remote-protocol';
 export interface PairingInvitation { id?: string; key: string; expiresAt: string; serverUrl: string; command?: string; purpose?: PairingPurpose; createdAt?: string }
 export interface PairingRecord { id: string; purpose: PairingPurpose; createdAt: string; expiresAt: string; status: 'unused' | 'used' | 'obsolete' | 'revoked'; usedAt?: string; revokedAt?: string; hostId?: string; hostName?: string }
@@ -64,4 +69,10 @@ export interface HostPairingService {
   stop?(hostId: string): Promise<{ results: HostStopResult[] }>;
   /** Names a Host as its owner calls it; null goes back to the name the computer reports. */
   setHostName?(hostId: string, name: string | null): Promise<{ name: string; machineName?: string; nameSet: boolean }>;
+  /** The Host's environment note with, for the owner, its edit history. */
+  hostNote?(hostId: string): Promise<HostNoteDetail>;
+  /** Replaces the note as the person; empty text clears it. */
+  setHostNote?(hostId: string, text: string, why?: string): Promise<HostNoteDetail>;
+  /** Writes an earlier version of the note again as a new edit. */
+  restoreHostNote?(hostId: string, version: number): Promise<HostNoteDetail>;
 }

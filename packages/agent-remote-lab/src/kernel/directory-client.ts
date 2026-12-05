@@ -11,7 +11,7 @@ import type {NativeSessionOwner} from '@orchardworks/agent-remote-protocol';
 import { workspaceFetch } from './workspace-access.js';
 import { isCodexDaemonStatus, type CodexDaemonStatus, type CodexDaemonRestart } from '@orchardworks/agent-remote-protocol';
 import type { ControllerReleaseDiscovery, ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
-import type { HostPairingService, PairingInvitation, RemoteHost, HostStopResult, PairingPurpose, PairingHistory } from './remote-host.js';
+import type { HostNoteDetail, HostPairingService, PairingInvitation, RemoteHost, HostStopResult, PairingPurpose, PairingHistory } from './remote-host.js';
 export interface SessionSummary {
   nativeSessionId: string;
   providerId: string;
@@ -245,6 +245,14 @@ export class RemoteHostClient implements HostPairingService {
     if (typeof value.name !== 'string' || typeof value.nameSet !== 'boolean') throw keyedError('hosts.error.hostName');
     return { name: value.name, ...(typeof value.machineName === 'string' ? { machineName: value.machineName } : {}), nameSet: value.nameSet };
   }
+  /** A Host's environment note; the history comes only to the owner. */
+  async hostNote(hostId: string): Promise<HostNoteDetail> { return noteDetail(await this.request<unknown>(`hosts/${encodeURIComponent(hostId)}/note`)); }
+  async setHostNote(hostId: string, text: string, why?: string): Promise<HostNoteDetail> {
+    return noteDetail(await this.request<unknown>(`hosts/${encodeURIComponent(hostId)}/note`, 'PUT', { text, ...(why ? { why } : {}) }));
+  }
+  async restoreHostNote(hostId: string, version: number): Promise<HostNoteDetail> {
+    return noteDetail(await this.request<unknown>(`hosts/${encodeURIComponent(hostId)}/note/restore`, 'POST', { version }));
+  }
   async stop(hostId: string, operationId = crypto.randomUUID()): Promise<{ results: HostStopResult[] }> {
     const value = await this.request<{ results?: HostStopResult[] }>(`hosts/${encodeURIComponent(hostId)}/stop`, 'POST', { operationId });
     if (!Array.isArray(value.results) || !value.results.every(result => result && typeof result.agentId === 'string' && ['cancelled', 'unsupported', 'failed'].includes(result.status) && (result.message === undefined || typeof result.message === 'string'))) throw keyedError('hosts.error.stopResults');
@@ -263,4 +271,14 @@ export class RemoteHostClient implements HostPairingService {
     if (!Array.isArray(value.providers) || !value.providers.every(item => typeof item === 'string')) throw keyedError('hosts.error.smartReading');
     return { providers: value.providers };
   }
+}
+
+const isEditRecord = (value: unknown): value is { version: number; at: number; by: unknown; text: string } => typeof value === 'object' && value !== null && Number.isSafeInteger((value as { version?: unknown }).version)
+  && typeof (value as { at?: unknown }).at === 'number' && typeof (value as { text?: unknown }).text === 'string' && typeof (value as { by?: unknown }).by === 'object' && (value as { by?: unknown }).by !== null;
+/** A note answer checked before the page trusts it. */
+function noteDetail(value: unknown): HostNoteDetail {
+  const raw = value as { note?: unknown; canEdit?: unknown; limit?: unknown; history?: unknown } | null;
+  if (!raw || typeof raw !== 'object' || (raw.note !== null && !isEditRecord(raw.note)) || typeof raw.canEdit !== 'boolean' || !Number.isSafeInteger(raw.limit)
+    || (raw.history !== undefined && !(Array.isArray(raw.history) && raw.history.every(isEditRecord)))) throw keyedError('hosts.error.hostNote');
+  return { note: raw.note as HostNoteDetail['note'], canEdit: raw.canEdit, limit: raw.limit as number, ...(raw.history ? { history: raw.history as HostNoteDetail['history'] & unknown[] } : {}) };
 }

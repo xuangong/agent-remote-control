@@ -8,6 +8,7 @@ import { ControllerUpdates } from '../computers/ControllerUpdates.js';
 import { HostCodexDaemon } from '../computers/HostCodexDaemon.js';
 import { HostRevoke } from '../computers/HostPairing.js';
 import { HostName } from '../computers/HostName.js';
+import { HostNote } from '../computers/HostNote.js';
 import { HostEnvironmentCard } from '../computers/HostEnvironmentCard.js';
 import { HostActions } from '../computers/HostActions.js';
 import { HostIncidents } from '../computers/HostIncidents.js';
@@ -83,7 +84,7 @@ function Uninstalled({ host, services, date, onGone }: { host: RemoteHost; servi
 
 function TabContent({ tab, ...props }: TabProps & { tab: ComputerTab }) {
   switch (tab) {
-    case 'overview': return <><HostName host={props.host} setName={(id, name) => props.services.service.setHostName ? props.services.service.setHostName(id, name) : Promise.reject(new Error('Renaming is not available.'))} onSaved={() => props.services.refreshHosts?.()} /><HostStatusCards host={props.host} report={props.report} /><MachineStatusPanel host={props.host} service={props.services.service} visible={props.visible} />{props.items.includes('openStats') ? <HostIncidentStats host={props.host} service={props.services.service} visible={props.visible} /> : null}<HostEnvironmentCard host={props.host} status={props.report.status} recorded={props.report.recorded} /></>;
+    case 'overview': return <><HostName host={props.host} setName={(id, name) => props.services.service.setHostName ? props.services.service.setHostName(id, name) : Promise.reject(new Error('Renaming is not available.'))} onSaved={() => props.services.refreshHosts?.()} /><HostNote host={props.host} service={props.services.service} onSaved={() => props.services.refreshHosts?.()} /><HostStatusCards host={props.host} report={props.report} /><MachineStatusPanel host={props.host} service={props.services.service} visible={props.visible} />{props.items.includes('openStats') ? <HostIncidentStats host={props.host} service={props.services.service} visible={props.visible} /> : null}<HostEnvironmentCard host={props.host} status={props.report.status} recorded={props.report.recorded} /></>;
     case 'agents': return <AgentsTab {...props} />;
     case 'connections': return <ConnectionsTab {...props} />;
     case 'maintenance': return <MaintenanceTab {...props} />;

@@ -44,3 +44,22 @@
 
 .lab-host-name-read, .lab-host-name-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .lab-host-name-edit input { flex: 1 1 200px; min-width: 0; }
+
+/* A computer's environment note: its text, who last wrote it, an in-place editor with a count, and the history of edits. */
+.lab-host-note-read, .lab-host-note-edit { display: grid; gap: var(--orchard-space-s); min-width: 0; }
+.lab-host-note-text { margin: 0; color: var(--orchard-text-strong); font-size: var(--orchard-type-body-size); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lab-host-note-empty { margin: 0; color: var(--orchard-text-secondary); }
+.lab-host-note-meta { color: var(--orchard-text-secondary); overflow-wrap: anywhere; }
+.lab-host-note-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--orchard-space-s); }
+.lab-host-note-read > .lab-host-note-actions { justify-content: flex-start; }
+.lab-host-note-count { margin-right: auto; color: var(--orchard-text-secondary); font-variant-numeric: tabular-nums; }
+.lab-host-note-count[data-over] { color: var(--orchard-danger-text); }
+.lab-host-note-edit textarea { width: 100%; min-width: 0; }
+.lab-host-note-history { display: grid; gap: var(--orchard-space-m); margin: 0; padding: 0; list-style: none; }
+.lab-host-note-version { display: grid; gap: var(--orchard-space-xs); min-width: 0; padding-top: var(--orchard-space-m); border-top: 1px solid var(--orchard-separator); }
+.lab-host-note-version:first-child { padding-top: 0; border-top: 0; }
+.lab-host-note-version-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--orchard-space-xs) var(--orchard-space-s); }
+.lab-host-note-version-head small { color: var(--orchard-text-secondary); }
+.lab-host-note-version-text { margin: 0; overflow-wrap: anywhere; }
+.lab-host-note-version > button { justify-self: start; }
+.lab-host-note-badge { color: var(--orchard-text-secondary); font: var(--orchard-type-footnote-weight) var(--orchard-type-footnote-size) / 1.3 var(--orchard-font-text); }

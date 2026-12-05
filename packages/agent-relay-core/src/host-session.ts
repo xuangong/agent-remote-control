@@ -66,6 +66,8 @@ export interface HostSessionGrants {
   journalRequested?: 0 | typeof JOURNAL_VERSION;
   /** The Controller takes the sessions pages show (`journalShown=1`), with the journal grant. */
   shownRequested?: boolean;
+  /** The Controller takes the keep-warm set with the shown sessions (`journalWarm=1`, honoured only with `journalShown=1`). */
+  warmRequested?: boolean;
   controlRequested?: boolean;
 }
 
@@ -82,6 +84,8 @@ export interface HostSessionPorts {
   journalPublished: (hostId: string, sessionKey: string, result: Parameters<NonNullable<Parameters<typeof createJournalConnection>[0]['published']>>[1]) => void;
   /** A Host finished registering on a connection; what the Relay tells a new connection follows. */
   hostReady?(host: Host): void;
+  /** A Host's session states changed. */
+  statesChanged?(host: Host): void;
   deletion: JournalDeletion;
   previews: ReturnType<typeof createHostPreviews>;
   teams: Pick<TeamBroker, 'hostCall'>;
@@ -93,7 +97,7 @@ export interface HostSessionPorts {
 export type HostSession = ReturnType<typeof createHostSession>;
 
 export function createHostSession(ports: HostSessionPorts) {
-  const { brokerState, options, accountBacked, heartbeat, now, scheduler, ids, journals, journalPublished, deletion, previews, teams, views, expiry, keyHash, hostReady } = ports;
+  const { brokerState, options, accountBacked, heartbeat, now, scheduler, ids, journals, journalPublished, deletion, previews, teams, views, expiry, keyHash, hostReady, statesChanged } = ports;
   const { receiveSessionStates } = views;
   const setTimeout = scheduler.setTimeout.bind(scheduler);
   const clearTimeout = scheduler.clearTimeout.bind(scheduler);
@@ -165,7 +169,7 @@ export function createHostSession(ports: HostSessionPorts) {
     previews.disconnect(host.id); host.tunnelToken = undefined;
     host.socket = undefined; host.ready = false; host.offlineAt = now(); host.sessionStates = undefined;
     host.reconnectUntil = reason === 'access_revoked' || reason === 'credential_expired' || closeCode === 1008 ? undefined : now() + graceMs;
-    host.journal?.close(); host.journal = undefined; host.journalShown = undefined; host.control = undefined;
+    host.journal?.close(); host.journal = undefined; host.journalShown = undefined; host.journalWarm = undefined; host.control = undefined;
     notifySessionStates();
     for (const [requestId, pending] of host.pending) {
       clearTimeout(pending.timer);
@@ -184,7 +188,7 @@ export function createHostSession(ports: HostSessionPorts) {
     host.streams.clear();
   }
   function register(socket: RelaySocket, credential: DeviceCredential, context: BrokerRequestContext, credentialHash: string, grants: HostSessionGrants) {
-    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, summaryRequested = false, incidentsRequested = false, maintenanceRequested = false, endProgramRequested = false, outboxRequested = false, journalRequested = 0, shownRequested = false, controlRequested = false } = grants;
+    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, summaryRequested = false, incidentsRequested = false, maintenanceRequested = false, endProgramRequested = false, outboxRequested = false, journalRequested = 0, shownRequested = false, warmRequested = false, controlRequested = false } = grants;
     let host: Host | undefined;
     let pendingCredential: {hash: string; value: DeviceCredential} | undefined;
     let issuing: Promise<void> | undefined;
@@ -248,6 +252,7 @@ export function createHostSession(ports: HostSessionPorts) {
       for (const arrived of [...arrivals.get(host.id) ?? []]) arrived();
       host.control = controlRequested ? true : undefined;
       host.journalShown = shownRequested && host.journal ? true : undefined;
+      host.journalWarm = host.journalShown && warmRequested ? true : undefined;
       if (brokerState.journalDeletions.length > 0) deletion.drain();
       host.hostStatus = statusRequested ? true : undefined;
       host.hostSummary = statusRequested && summaryRequested ? true : undefined;
@@ -332,6 +337,7 @@ export function createHostSession(ports: HostSessionPorts) {
             outbox: outboxRequested && options.outbox ? 1 as const : undefined,
             ...(existing?.gatewayKeyRequested ? { gatewayKeyRequested: true } : {}),
             ...(existing?.smartReading ? { smartReading: existing.smartReading } : {}),
+            ...(existing?.warmLimit !== undefined ? { warmLimit: existing.warmLimit } : {}),
             ...(existing?.customName ? { customName: existing.customName } : {}),
             ...(existing?.note ? { note: existing.note } : {}),
             // A Controller that registers again is installed: it clears the uninstalled mark.
@@ -451,6 +457,7 @@ export function createHostSession(ports: HostSessionPorts) {
         if (!host.sessionStates) return closeConnection(1008, 'Session states were not acknowledged');
         receiveSessionStates(host.sessionStates, message);
         notifySessionStates();
+        statesChanged?.(host);
       } else if (isJournalHostMessage(message)) {
         if (!host.journal) return closeConnection(1008, 'Journals were not acknowledged');
         try { await host.journal.receive(message); }

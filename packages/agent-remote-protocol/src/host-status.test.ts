@@ -52,3 +52,12 @@ it('shows a shared viewer neither the uptime nor the start time', () => {
   const shared = ownerOnlyHostStatus({ ...status, uptime: 5, controllerStartedAt: 6 }, false);
   expect(shared).not.toHaveProperty('uptime'); expect(shared).not.toHaveProperty('controllerStartedAt');
 });
+
+it('carries the Controller summary, refuses any field it does not define, and shows it to the owner only', () => {
+  const summary = { sampledAt: 5, sessions: { count: 1, cpu: 0.2, memory: 100, top: [{ providerId: 'claude', nativeSessionId: 's', title: 'Fix', cpu: 0.2, memory: 100 }] },
+    stability: { drops1h: { total: 0, byReason: [] }, drops24h: { total: 1, byReason: [{ reason: 'socket_closed', count: 1 }] }, lastDropAt: 3 } };
+  expect(isHostStatus({ ...status, summary })).toBe(true);
+  expect(isHostStatus({ ...status, summary: { ...summary, programs: ['Spotify'] } })).toBe(false);
+  expect(isHostStatus({ ...status, summary: { ...summary, sessions: { ...summary.sessions, top: [{ ...summary.sessions.top[0], command: 'mysql --password=x' }] } } })).toBe(false);
+  expect(ownerOnlyHostStatus({ ...status, summary }, false)).not.toHaveProperty('summary');
+});

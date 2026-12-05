@@ -5,14 +5,14 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 // The fixed maintenance actions of a computer (docs/current/agent-remote/components/computer-page.md, C-MA1 to C-MA6): "Machine now" on Overview, the restart flow and the
 // action history on Maintenance. In English and Chinese, desktop and phone, over in-memory services (the `settings-page` fixture), with no Relay.
 const words = {
-  en: { title: 'What uses this machine', refresh: 'Refresh', low: 'Only 5% of memory is free', end: 'End process', endNow: 'End process now', keep: 'Keep running', ended: 'Ended process 5151.', others: 'Other 61 programs', endGroup: 'Confirm ending the process',
+  en: { warm: 'Sessions kept ready 5/8 · 2 starting · 1 gave up after repeated failures', warmOff: 'Keeping sessions ready is off', title: 'What uses this machine', refresh: 'Refresh', low: 'Only 5% of memory is free', end: 'End process', endNow: 'End process now', keep: 'Keep running', ended: 'Ended process 5151.', others: 'Other 61 programs', endGroup: 'Confirm ending the process',
     restart: 'Restart Controller', restartNow: 'Restart now', restarting: 'Restarting…', back: 'Back online', cancel: 'Cancel', foreground: 'runs in the foreground', history: 'Recent actions', update: 'Update this computer to use this.', processes: 'What uses this machine',
     notes: { started: 'Restarting through launchd.', back: 'Restarted; back online as 0.3.30.', notOwned: 'Process 77 is not one this Controller started.', built: 'Built a diagnostics bundle of' },
     diagnostics: 'Download diagnostics', saved: 'Saved host-diagnostics-20261204T101500Z.zip',
     program: { button: 'End program Google Chrome', group: 'Confirm ending Google Chrome', ask: 'End “Google Chrome”? Its 38 processes (CPU 31%, memory 3.9 GB)', lost: 'Unsaved work in this program may be lost', now: 'End program now', keep: 'Keep running',
       result: '“Google Chrome”: 37 of 38 processes ended, 2 of them by force; 1 already gone, 0 refused, 0 still running.', connection: 'may carry your connection to this computer', refusal: 'This program is part of the system, so it cannot be ended from here.',
       update: 'Update this computer to end programs from here.', note: '“Google Chrome”: 37 of 38 processes ended (2 by force)' } },
-  zh: { title: '谁在占用这台电脑', refresh: '刷新', low: '空闲内存只剩 5%', end: '结束进程', endNow: '立即结束进程', keep: '继续运行', ended: '已结束进程 5151。', others: '其他 61 个程序', endGroup: '确认结束进程',
+  zh: { warm: '提前准备好的会话 5/8 · 2 个正在准备 · 1 个多次失败后已放弃', warmOff: '提前准备已关闭', title: '谁在占用这台电脑', refresh: '刷新', low: '空闲内存只剩 5%', end: '结束进程', endNow: '立即结束进程', keep: '继续运行', ended: '已结束进程 5151。', others: '其他 61 个程序', endGroup: '确认结束进程',
     restart: '重启 Controller', restartNow: '立即重启', restarting: '正在重启…', back: '已重新上线', cancel: '取消', foreground: '在前台运行', history: '最近的操作', update: '请先更新这台电脑', processes: '谁在占用这台电脑',
     notes: { started: '正在通过 launchd 重启。', back: '已重启，并以 0.3.30 重新上线。', notOwned: '进程 77 不是这个 Controller 启动的。', built: '已生成' },
     diagnostics: '下载诊断包', saved: '已保存 host-diagnostics-20261204T101500Z.zip',
@@ -33,6 +33,16 @@ for (const locale of ['en', 'zh'] as const) {
   test.describe(locale, () => {
     test.use({ locale: locale === 'zh' ? 'zh-CN' : 'en-US' });
     const w = words[locale];
+
+    test('shows how many sessions the computer keeps ready ahead of the person, beside the machine figures, and that it is off when the owner turned it off', async ({ page }, info) => {
+      await open(page, 'host=mac&maintenance=1&warm=1');
+      const panel = page.locator(`section[aria-label="${w.title}"]`);
+      await expect(panel.locator('[data-warm-count]')).toHaveText(w.warm);
+      expect(await fits(page)).toBe(true);
+      await shot(page, info, locale, 'warm-count');
+      await open(page, 'host=mac&maintenance=1&warm=off');
+      await expect(page.locator(`section[aria-label="${w.title}"] [data-warm-count]`)).toHaveText(w.warmOff);
+    });
 
     test('shows the machine now on Overview: its figures, the processes the Controller started and a count of the rest, in a layout that fits', async ({ page }, info) => {
       await open(page, 'host=mac&maintenance=1');

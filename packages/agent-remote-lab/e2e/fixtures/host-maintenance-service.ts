@@ -53,7 +53,8 @@ export function installMaintenance(service: HostPairingService, hosts: RemoteHos
       (window as unknown as { machineReads?: number }).machineReads = ((window as unknown as { machineReads?: number }).machineReads ?? 0) + 1;
       if (away > 0) { away -= 1; throw new DirectoryError('The computer is away.', 'host_offline', 503); }
       if (options.record) note('status', 'completed', { code: 'status_read' });
-      return { ...(live ? liveStatus() : status), controller: { ...status.controller, startedAt } };
+      const warm = params.get('warm') === 'off' ? { enabled: false, limit: 0, warm: 0, starting: 0, capped: 0 } : params.get('warm') ? { enabled: true, limit: 8, warm: 5, starting: 2, capped: 1 } : undefined;
+      return { ...(live ? liveStatus() : status), controller: { ...status.controller, startedAt }, ...(warm ? { warm } : {}) };
     },
     restartController: async (_hostId: string, operationId: string) => {
       if (params.get('restart') === 'foreground') { note('restart', 'refused', { code: 'restart_unsupervised' }); throw new DirectoryError('This Controller runs in the foreground.', 'unsupervised', 409); }

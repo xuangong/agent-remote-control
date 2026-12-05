@@ -1,6 +1,7 @@
 // A conversation opened from this device's saved copy while the Relay's newer turns have not arrived, in Bot mode's real layout.
 // `window.syncing.arrive(n)` is the Relay's answer: it confirms the saved rows and adds n newer turns, as the connection's first `after` page does.
 // ?saved=N sets the number of saved turns (default 14). ?request=1 puts a request that the saved copy held in the conversation.
+// `window.syncing.prepare(on)` is the Controller starting (or having started) the session's runtime. ?host=offline says the computer is not connected.
 // The words follow the browser's language; the network follows the page (`context.setOffline`).
 import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -52,6 +53,8 @@ let arrived = 0;
 Object.assign(window, {
   replica,
   syncing: {
+    /** The Controller starts the session's runtime (`on`), or has finished: the conversation stays readable and sendable either way. */
+    prepare(on = true) { replica.setSessionControl({ access: 'control', available: true, ...(on ? { preparing: true as const } : {}) }); },
     /** The Relay's first page: the saved rows are confirmed and `turns` newer turns follow them. */
     arrive(turns = 3) {
       const newer = new TimelineRows('claude', Date.parse('2026-11-20T11:00:00Z'));
@@ -75,7 +78,7 @@ Object.assign(window, {
 
 function Conversation({ headingMode, ...props }: Parameters<Parameters<typeof BotFixture>[0]['conversation']>[0]) {
   const state = useSyncExternalStore(replica.subscribe.bind(replica), shown, shown);
-  return <LabWorkbench state={state} sessionStatus="ready" draftSessionKey="saved-copy" headingMode={headingMode} {...props}
+  return <LabWorkbench state={state} sessionStatus="ready" draftSessionKey="saved-copy" headingMode={headingMode} {...props} {...(params.get('host') === 'offline' ? { host: { online: false, name: 'Mac mini' } } : {})}
     assistant={{ name: props.assistant.name, avatar: <AssistantAvatar id="chief" size={26} mood="idle" /> }}
     actions={{ respondToInteraction: async () => {}, sendMessage: async () => {}, retryMessage: async () => {}, deleteMessage: () => {}, editPrompt: async () => {}, cancel: async () => {} }} />;
 }

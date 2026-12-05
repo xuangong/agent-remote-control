@@ -15,6 +15,8 @@ import { principal, type RouteGroup } from './request-input.js';
 import { createAccess } from './access.js';
 import { createExpiry } from './credential-expiry.js';
 import { createHostViews } from './host-views.js';
+import { createHostNotes } from './host-notes.js';
+import { createHostNoteRoutes } from './host-note-routes.js';
 import { createHostSession } from './host-session.js';
 import { createSessionBindings } from './session-bindings.js';
 import { createSuccession } from './succession-service.js';
@@ -85,6 +87,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     for (const client of clients) client.close(1011, 'Relay state is unavailable');
   });
   const access = createAccess({ state: brokerState, ownerSubject: options.ownerSubject });
+  const hostNotes = createHostNotes({ brokerState, now });
   const { owner, hostAllowed, sessionAllowed, requireOwner, requireAccess, requireHost } = access;
   const { teams } = createTeamService({ brokerState, options, now, requireHost,
     rpc: (...args) => rpc(...args), assertAssociationOpen: target => assertAssociationOpen(target),
@@ -189,6 +192,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     createHostServiceRoutes({ access, brokerState, rpc, requestLegs: hostSession.legs }),
     createHostMaintenanceRoutes({ access, rpc }),
     createPreviewRoutes({ access, brokerState, now, rpc, previews }),
+    createHostNoteRoutes({ access, brokerState, notes: hostNotes }),
     createPairingRoutes({ access, brokerState, now, ids, rpc, disconnected, previews, deletion, journals, journalSessions, visibleHosts, credentialExpiry, accountBacked, keyHash, sessionBindings, options }),
     createSessionDirectoryRoutes({ access, brokerState, rpc, waitForCreation, userMutation, sharedCatalog }),
     createSessionReadRoutes({ access, brokerState, sessionBindings }),

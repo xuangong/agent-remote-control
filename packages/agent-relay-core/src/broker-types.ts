@@ -15,6 +15,7 @@ import type { ControllerIdentity } from '@orchardworks/agent-remote-protocol';
 import type { SavedPairingKey } from './pairing-keys.js';
 import type { HostEnvironment, PairingPurpose } from '@orchardworks/agent-remote-protocol';
 import type { HostSessionState } from '@orchardworks/agent-remote-protocol';
+import type { HostNoteRecord } from '@orchardworks/agent-remote-protocol';
 import type { HostSharing, HostSharingState } from './host-sharing.js';
 import type { HostPreviewState } from './host-previews.js';
 import type { BrokerScheduler, RelaySocket } from './transport.js';
@@ -49,6 +50,8 @@ export type Host = {
   smartReading?: string[];
   /** The name the owner gave the computer. `name` stays what the machine reports; a registration never touches this. */
   customName?: string;
+  /** The owner's environment note for this computer, with its edit history; account-owned, never touched by a registration. */
+  note?: HostNoteRecord;
   /** The Controller publishes session journals on this connection; set when the Relay acknowledges it, never persisted. */
   journal?: JournalConnection;
   /** The Controller takes the sessions pages show (`journal_shown`) on this journal connection; set on registration, never persisted. */
@@ -103,7 +106,7 @@ export interface RemoteHostBrokerState {
   previews?: HostPreviewState[];
   sharing?: HostSharingState;
   keys: Array<[string, DeviceCredential]>;
-  hosts: Array<Pick<Host, 'id' | 'installationId' | 'name' | 'providers' | 'legacyDsh' | 'credentialRotation' | 'gatewayKeyRequested' | 'environment' | 'pairingPurpose' | 'controller' | 'providerManagement' | 'providerExecutables' | 'teamManagement' | 'outbox' | 'smartReading' | 'customName' | 'uninstalledAt'>>;
+  hosts: Array<Pick<Host, 'id' | 'installationId' | 'name' | 'providers' | 'legacyDsh' | 'credentialRotation' | 'gatewayKeyRequested' | 'environment' | 'pairingPurpose' | 'controller' | 'providerManagement' | 'providerExecutables' | 'teamManagement' | 'outbox' | 'smartReading' | 'customName' | 'note' | 'uninstalledAt'>>;
   bindings: Array<Omit<Binding, 'generation' | 'recovery'>>;
   creations: Array<[string, { fingerprint: string; agentId: string }]>;
 }

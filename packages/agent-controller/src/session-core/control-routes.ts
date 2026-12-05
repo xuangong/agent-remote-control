@@ -146,14 +146,17 @@ export function createControlRoutes(ctx: SessionCoreContext) {
     return result.status >= 400 ? { ...result, body: JSON.stringify({ ...data, requestId }) } : result;
   }
   async function controlRequest(request: RemoteHostControlRequest, context?: TrustedSuccessionContext): Promise<AgentRemoteHttpResult> {
-    const { admission, authorizeSuccessionRead, sessions, callSession, directoryOperation, enrollment, hostStatus, liveAgent, markShared, mutationFamily, nativeRef, operationCache, options, project, providers, sessionRefs, succession, successionBoundary, successionReady, successionService, team, tracked } = ctx;
+    const { admission, authorizeSuccessionRead, sessions, callSession, directoryOperation, enrollment, hostStatus, hostSummary, liveAgent, markShared, mutationFamily, nativeRef, operationCache, options, project, providers, sessionRefs, succession, successionBoundary, successionReady, successionService, team, tracked } = ctx;
     try {
       await successionReady;
       const refusal = admission.refuse(request.method);
       if (refusal) throw new HostRequestError(503, refusal.code, refusal.message);
       const url = new URL(request.path, 'http://agent-host.local');
       const payload = request.method === 'POST' ? parseBody(request.body) : undefined;
-      if (request.method === 'GET' && url.pathname === '/remote/host-status') return json(200, await hostStatus.read());
+      if (request.method === 'GET' && url.pathname === '/remote/host-status') {
+        const status = await hostStatus.read(), summary = url.searchParams.get('summary') === '1' ? hostSummary?.read() : undefined;
+        return json(200, summary ? { ...status, summary } : status);
+      }
       if (url.pathname === '/remote/succession/enrollment' || options.succession?.enrollment && url.pathname.startsWith('/remote/succession') && request.method === 'POST') return json(403, { code: 'succession_authority_required', error: 'Use the authenticated Relay association reservation.' });
       if (url.pathname.startsWith('/remote/succession')) {
         if (!successionService || !succession) return json(404, { code: 'succession_unavailable', error: 'Session succession is unavailable.' });

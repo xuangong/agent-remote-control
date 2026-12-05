@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHostProcessReader, parsePosixProcesses, parseWindowsProcesses, summarizeProcesses } from './host-processes.js';
+import { createHostProcessReader, parsePosixProcesses, parseWindowsProcesses, sessionFigures, summarizeProcesses } from './host-processes.js';
 
 const PS = `  PID  PPID  %CPU   RSS COMMAND
   100     1   1.5 20000 /usr/local/bin/node /opt/controller/host.js
@@ -59,5 +59,15 @@ describe('process reader', () => {
     expect(calls.map(call => call[0])).toEqual(['ps', 'ps', 'powershell.exe']);
     expect(await createHostProcessReader({ platform: 'freebsd', pid: 100, run }).read()).toBeUndefined();
     expect(await createHostProcessReader({ platform: 'linux', pid: 100, run: async () => { throw new Error('timeout'); } }).read()).toBeUndefined();
+  });
+});
+
+describe('session figures', () => {
+  it('sums the process tree of each recorded session pid and ignores every other row', () => {
+    const rows = parsePosixProcesses(PS);
+    const figures = sessionFigures(rows, [{ providerId: 'claude', nativeSessionId: 'abc', title: 'Fix login', pid: 200 }, { providerId: 'codex', nativeSessionId: 'gone', pid: 12345 }]);
+    expect(figures).toEqual([{ providerId: 'claude', nativeSessionId: 'abc', title: 'Fix login', cpu: 0.65, memory: 400_000 * 1024 }]);
+    const text = JSON.stringify(figures);
+    for (const foreign of ['Unrelated', 'zsh', 'mcp-server', 'opencode', '/Users/x']) expect(text).not.toContain(foreign);
   });
 });

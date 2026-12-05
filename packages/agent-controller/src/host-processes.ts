@@ -39,17 +39,41 @@ function describeTree(command: string): Pick<HostProcesses[number], 'kind' | 'la
   return { kind: 'session', label, ...(providerId ? { providerId } : {}) };
 }
 
-/** The Controller itself, then each child it runs with its whole process tree summed, largest memory first. */
-export function summarizeProcesses(rows: readonly ProcessRow[], controllerPid: number): HostProcesses {
+const childrenOf = (rows: readonly ProcessRow[]) => {
   const children = new Map<number, ProcessRow[]>();
   for (const row of rows) children.set(row.ppid, [...children.get(row.ppid) ?? [], row]);
-  const tree = (root: ProcessRow, seen = new Set<number>()): { cpu: number; memory: number } => {
-    seen.add(root.pid);
-    return (children.get(root.pid) ?? []).filter(child => !seen.has(child.pid)).reduce((sum, child) => {
-      const below = tree(child, seen);
-      return { cpu: sum.cpu + below.cpu, memory: sum.memory + below.memory };
-    }, { cpu: root.cpu, memory: root.memory });
-  };
+  return children;
+};
+const treeTotals = (children: Map<number, ProcessRow[]>, root: ProcessRow, seen = new Set<number>()): { cpu: number; memory: number } => {
+  seen.add(root.pid);
+  return (children.get(root.pid) ?? []).filter(child => !seen.has(child.pid)).reduce((sum, child) => {
+    const below = treeTotals(children, child, seen);
+    return { cpu: sum.cpu + below.cpu, memory: sum.memory + below.memory };
+  }, { cpu: root.cpu, memory: root.memory });
+};
+
+/** A session this Controller started, with the process id its provider recorded for it. */
+export interface SessionProcess { providerId: string; nativeSessionId: string; title?: string; pid: number }
+export interface SessionFigure { providerId: string; nativeSessionId: string; title?: string; cpu: number; memory: number }
+
+/**
+ * The CPU (cores' worth) and resident memory of each session's process tree, from the whole process table and the pids the providers
+ * recorded. Only those trees are read: no other row of the table is named, kept or returned. A session whose process is gone has no figure.
+ */
+export function sessionFigures(rows: readonly ProcessRow[], sessions: readonly SessionProcess[]): SessionFigure[] {
+  const children = childrenOf(rows), byPid = new Map(rows.map(row => [row.pid, row] as const));
+  return sessions.flatMap(session => {
+    const root = byPid.get(session.pid);
+    if (!root) return [];
+    const { cpu, memory } = treeTotals(children, root);
+    return [{ providerId: session.providerId, nativeSessionId: session.nativeSessionId, ...(session.title ? { title: session.title } : {}), cpu, memory }];
+  });
+}
+
+/** The Controller itself, then each child it runs with its whole process tree summed, largest memory first. */
+export function summarizeProcesses(rows: readonly ProcessRow[], controllerPid: number): HostProcesses {
+  const children = childrenOf(rows);
+  const tree = (root: ProcessRow) => treeTotals(children, root);
   const self = rows.find(row => row.pid === controllerPid);
   const entries: HostProcesses = [
     ...self ? [{ kind: 'controller' as const, label: 'controller', cpu: self.cpu, memory: self.memory }] : [],

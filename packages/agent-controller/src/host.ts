@@ -20,7 +20,8 @@ import { createAttachmentLedger } from './session-core/attachment-ledger.js';
 import { createProviderRegistry } from './session-core/provider-registry.js';
 import { createIdleSessions } from './idle-sessions.js';
 import { createShownSessions } from './session-core/shown-sessions.js';
-import { createHostProcessReader } from './host-processes.js';
+import { createHostProcessReader, readProcessRows, sessionFigures } from './host-processes.js';
+import { createHostSummary } from './host-summary.js';
 import { trackedNativeProcesses } from './maintenance/tracked-processes.js';
 import { createHostMaintenanceRuntime, type HostMaintenanceOptions } from './maintenance/wiring.js';
 import { createHostStatusReader, hostStatusPaths } from './host-status.js';
@@ -122,7 +123,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   const registeredHostId = async () => fence.closed || state !== 'registered' ? undefined : (await connection.client.ready).hostId;
   let uplinkUrl = options.uplink.url;
   const siteOrigin = () => { const url = new URL(uplinkUrl); url.protocol = url.protocol === 'ws:' ? 'http:' : 'https:'; return url.origin; };
-  const runtime = createAgentHostRuntime({ ...options, hostId: registeredHostId, siteOrigin, ...(options.team ? { team: { ...options.team, request: (call: TeamHostCall) => connection.client.teamRequest(call),
+  const runtime = createAgentHostRuntime({ ...options, uplinkDrops: () => drops.history(), hostId: registeredHostId, siteOrigin, ...(options.team ? { team: { ...options.team, request: (call: TeamHostCall) => connection.client.teamRequest(call),
     genericSuccession: () => connection.client.teamSuccession, tasks: () => connection.client.tasks === true } } : {}), controllerId: options.installationId,
     ...(options.inputImages ? {} : stateDirectory ? { inputImages: { directory: join(stateDirectory, 'input-images') } } : {}),
     ...(options.inputResources ? {} : stateDirectory ? { inputResources: { directory: join(stateDirectory, 'input-resources') } } : {}),
@@ -398,6 +399,32 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   const hostStatus = createHostStatusReader({ sessions: liveSessionStates, processes: () => hostProcesses.read(),
     paths: () => hostStatusPaths(async () => (await Promise.all(providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false)
       .map(async ({ directory }) => (await directory.workspaces()).map(workspace => workspace.path)))).flat()) });
+  // The background summary reads what the live status reads (one `ps`, one `vm_stat`); titles are re-read every five minutes, not every sample.
+  const summaryTitles = new Map<string, { at: number; titles: Map<string, string> }>();
+  const summaryTrackedProcesses = () => trackedNativeProcesses({
+    bindings: () => sessions.all(),
+    facts: async (providerId, nativeSessionId) => { const native = (await providers.get(providerId)?.directory.incidentFacts?.(nativeSessionId))?.nativeProcess; return native ? { ...(native.pid === undefined ? {} : { pid: native.pid }), alive: native.alive } : undefined; },
+    titles: async providerId => {
+      const cached = summaryTitles.get(providerId);
+      if (cached && Date.now() - cached.at < 300_000) return cached.titles;
+      const titles = new Map(((await providers.get(providerId)?.directory.list()) ?? []).map(item => [item.nativeSessionId, item.title] as const));
+      summaryTitles.set(providerId, { at: Date.now(), titles });
+      return titles;
+    },
+  }, undefined);
+  let processRows: { at: number; rows: Awaited<ReturnType<typeof readProcessRows>> } | undefined;
+  const hostSummary = createHostSummary({
+    machine: () => hostStatus.sample(),
+    // The Windows process table costs a PowerShell run, so there it is read at most every two minutes.
+    sessions: async () => {
+      const gap = process.platform === 'win32' ? 120_000 : 0;
+      if (!processRows || Date.now() - processRows.at >= gap) processRows = { at: Date.now(), rows: await readProcessRows() };
+      const tracked = await summaryTrackedProcesses();
+      return sessionFigures(processRows.rows, tracked.flatMap(item => item.alive ? [{ providerId: item.providerId, nativeSessionId: item.nativeSessionId, ...(item.title ? { title: item.title } : {}), pid: item.pid }] : []));
+    },
+    drops: () => options.uplinkDrops?.() ?? [],
+  });
+  if (options.summarySampling === true) hostSummary.start();
   const pending = new Set<Promise<unknown>>();
   const idle = createIdleSessions({ graceMs: options.idleGraceMs, reconcileMs: options.idleReconcileMs });
   const shown = createShownSessions({ bindings: () => sessions.all(), show: idle.show });
@@ -614,7 +641,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     } }) : undefined;
   Object.assign(ctx, {
     ...(observability ? { observability } : {}),
-    options, admission, relay, sessions, idle, shown, operationCache, hostStatus, cancelTimeoutMs, successionReady, successionService, succession, successionBoundary,
+    options, admission, relay, sessions, idle, shown, operationCache, hostStatus, hostSummary, cancelTimeoutMs, successionReady, successionService, succession, successionBoundary,
     team, enrollment, sessionRefs, roles, workerSupport, ledger, successionConfig, nativeSuccession,
     providers, journals, terminalRefresh, automationAccess, sessionCatalog, create, controlRequest, genericSuccessionSource,
     nativePrefixExtensions: successionWiring.nativePrefixExtensions,
@@ -642,6 +669,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     resolveSession(agentId) { idle.touch(agentId); return liveAgent(agentId); },
     sessionBinding(agentId) { const binding = sessions.byAgent(agentId); return binding ? { providerId: binding.providerId, nativeSessionId: binding.nativeSessionId } : undefined; },
     close(): Promise<void> { return closePromise ??= (async () => {
+      hostSummary.stop();
       admission.close();
       await bounded(successionReady, shutdownTimeoutMs).catch(() => undefined);
       if (workerSupportTimer) clearInterval(workerSupportTimer);

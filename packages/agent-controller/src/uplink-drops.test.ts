@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createUplinkDropWatch, eventLoopLagMeter, FLAPPING_WINDOW_MS } from './uplink-drops.js';
+import { createUplinkDropWatch, DROP_HISTORY_LIMIT, DROP_HISTORY_MS, dropReasonLabel, eventLoopLagMeter, FLAPPING_WINDOW_MS } from './uplink-drops.js';
 
 function watch(overrides: Partial<Parameters<typeof createUplinkDropWatch>[0]> = {}) {
   let time = 1_000_000;
@@ -52,5 +52,29 @@ describe('repeated drops', () => {
   it('are not lost when the incident sink throws', () => {
     const { instance } = watch({ flapping: () => { throw new Error('disk'); }, threshold: 1 });
     expect(() => instance.dropped({ reason: 'socket_closed' })).not.toThrow();
+  });
+});
+
+describe('the 24 hour drop history', () => {
+  it('keeps each drop with a short reason label for 24 hours, then forgets it', () => {
+    const { instance, advance } = watch();
+    instance.dropped({ reason: 'heartbeat_timeout' });
+    advance(DROP_HISTORY_MS - 1);
+    instance.dropped({ reason: 'socket_closed' });
+    expect(instance.history().map(drop => drop.reason)).toEqual(['heartbeat_timeout', 'socket_closed']);
+    advance(2);
+    expect(instance.history().map(drop => drop.reason)).toEqual(['socket_closed']);
+  });
+  it('is bounded', () => {
+    const { instance } = watch();
+    for (let index = 0; index < DROP_HISTORY_LIMIT + 50; index += 1) instance.dropped({ reason: 'x' });
+    expect(instance.history()).toHaveLength(DROP_HISTORY_LIMIT);
+  });
+  it('labels a reason by its leading plain words and never carries a whole message', () => {
+    expect(dropReasonLabel('Heartbeat_Timeout')).toBe('heartbeat_timeout');
+    expect(dropReasonLabel('connect ECONNRESET 10.0.0.7:443 user=alice path=/Users/alice/secret')).toBe('connect');
+    expect(dropReasonLabel('')).toBe('other');
+    expect(dropReasonLabel('\u00e9\u00e9')).toBe('other');
+    expect(dropReasonLabel('a'.repeat(200)).length).toBeLessThanOrEqual(40);
   });
 });

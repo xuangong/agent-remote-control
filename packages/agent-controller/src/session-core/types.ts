@@ -107,6 +107,10 @@ export interface AgentHostProviderRegistration {
 export interface AgentHostRuntimeOptions {
   /** Trusted process configuration; never read from a create request. */
   controllerId?: string;
+  /** Starts the 30 s background sample ring that bots read through the host status; the Controller process sets it, tests leave it off. */
+  summarySampling?: boolean;
+  /** The uplink drops of the last 24 hours, for the stability in the summary; set by the host. */
+  uplinkDrops?: () => ReadonlyArray<{ at: number; reason: string }>;
   registrations: readonly AgentHostProviderRegistration[];
   providerEnabled?: (providerId: string) => boolean;
   onRequestDiagnostic?: (diagnostic: AgentHostRequestDiagnostic) => void;

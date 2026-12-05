@@ -3,6 +3,7 @@ import type { NativeSessionRef, TrustedSuccessionContext } from '@orchardworks/a
 import type { AgentRemoteHttpResult, AgentRemoteRelay, OperationCache, RemoteHostControlRequest, RemoteHostSessionLease, SessionBindings, SessionWireAgent } from '@orchardworks/agent-session-runtime';
 
 import type { createHostStatusReader } from '../host-status.js';
+import type { createHostSummary } from '../host-summary.js';
 import type { Observability } from '../observability/index.js';
 import type { createIdleSessions } from '../idle-sessions.js';
 import type { ShownSessions } from './shown-sessions.js';
@@ -61,6 +62,8 @@ export interface SessionCoreContext {
   readonly shown: ShownSessions;
   readonly operationCache: OperationCache;
   readonly hostStatus: ReturnType<typeof createHostStatusReader>;
+  /** The background sample ring; absent where a test builds a context without one. */
+  readonly hostSummary?: ReturnType<typeof createHostSummary>;
   readonly cancelTimeoutMs: number;
   readonly successionReady: Promise<unknown>;
   readonly successionService: SessionSuccessionService | undefined;

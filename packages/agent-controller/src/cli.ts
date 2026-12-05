@@ -219,7 +219,7 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
   const registrations = providerDiscovery.registrations;
   const identity = await controllerIdentity(import.meta.url);
   const sessionCallers = await prepareSessionCallers(line => writeDiagnostic(line, diagnosticSecrets));
-  const host = createAgentHost({ ...(sessionCallers ? { sessionCallers } : {}),
+  const host = createAgentHost({ summarySampling: true, ...(sessionCallers ? { sessionCallers } : {}),
     async forwardCommand(scope, hostId, request) {
       const credentials = await readCredentials(stateDir).catch(() => undefined);
       if (!credentials) return { error: { code: 'signed_out', message: 'Other Hosts are reached through the Relay: run agent-remote-controller login on this computer first.' } };

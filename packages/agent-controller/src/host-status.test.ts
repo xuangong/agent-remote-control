@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CpuInfo } from 'node:os';
 import { isHostStatus } from '@orchardworks/agent-remote-protocol';
-import { cpuUsage, createHostStatusReader, linuxMemory, macMemory, type HostStatusSources } from './host-status.js';
+import { cpuUsage, createHostStatusReader, linuxMemory, linuxSwap, macMemory, macSwap, type HostStatusSources } from './host-status.js';
 
 const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
 Pages free:                                     5176.
@@ -113,5 +113,41 @@ describe('Host status reader', () => {
   it('reads Linux memory from /proc/meminfo and other systems from total and free memory', async () => {
     expect((await createHostStatusReader(sources({ platform: 'linux', readFile: async () => MEMINFO })).read()).memory).toEqual(linuxMemory(MEMINFO));
     expect((await createHostStatusReader(sources({ platform: 'win32', totalmem: () => 100, freemem: () => 30 })).read()).memory).toEqual({ total: 100, used: 70 });
+  });
+});
+
+describe('the background sample', () => {
+  const SWAP = 'total = 2048.00M  used = 512.50M  free = 1535.50M  (encrypted)';
+  it('reads swap on macOS and Linux and nothing it cannot', () => {
+    expect(macSwap(SWAP)).toEqual({ total: 2048 * 1024 ** 2, used: Math.round(512.5 * 1024 ** 2) });
+    expect(macSwap('total = 0.00M  used = 0.00M  free = 0.00M')).toBeUndefined();
+    expect(linuxSwap(`${MEMINFO}SwapTotal:       2097152 kB\nSwapFree:        1048576 kB\n`)).toEqual({ total: 2097152 * 1024, used: 1048576 * 1024 });
+    expect(linuxSwap(`${MEMINFO}SwapTotal:             0 kB\nSwapFree:              0 kB\n`)).toBeUndefined();
+  });
+  it('measures CPU over its own window, so page reads do not shorten it, and reports memory, swap and load', async () => {
+    const commands: string[] = [];
+    const input = sources({ run: async (command: string) => { commands.push(command); return command === 'vm_stat' ? VM_STAT : SWAP; }, loadavg: () => [1.234, 2, 3] });
+    const reader = createHostStatusReader(input);
+    await reader.read();
+    commands.length = 0;
+    const sample = await reader.sample();
+    expect(sample).toMatchObject({ at: 1_000, memory: macMemory(VM_STAT, 25_769_803_776), swap: { total: 2048 * 1024 ** 2 }, loadAverage: [1.23, 2, 3] });
+    expect(sample.cpu).toBeCloseTo(0.1);
+    expect(commands.sort()).toEqual(['sysctl', 'vm_stat']);
+  });
+  it('reads Linux memory and swap from one file and omits load on Windows', async () => {
+    let reads = 0;
+    const linux = await createHostStatusReader(sources({ platform: 'linux', readFile: async () => { reads += 1; return `${MEMINFO}SwapTotal: 1024 kB\nSwapFree: 512 kB\n`; } })).sample();
+    expect(reads).toBe(1);
+    expect(linux.swap).toEqual({ total: 1024 * 1024, used: 512 * 1024 });
+    const windows = await createHostStatusReader(sources({ platform: 'win32', freemem: () => 1_000_000_000 })).sample();
+    expect(windows.loadAverage).toBeUndefined();
+    expect(windows.memory?.used).toBe(25_769_803_776 - 1_000_000_000);
+  });
+  it('leaves out what a failing source cannot give', async () => {
+    const sample = await createHostStatusReader(sources({ run: async () => { throw new Error('no tools'); }, loadavg: () => { throw new Error('no load'); } })).sample();
+    expect(sample.memory).toBeUndefined();
+    expect(sample.swap).toBeUndefined();
+    expect(sample.loadAverage).toBeUndefined();
   });
 });

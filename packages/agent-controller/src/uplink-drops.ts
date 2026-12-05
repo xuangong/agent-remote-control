@@ -17,6 +17,14 @@ import type { HostFlapping } from '@orchardworks/agent-remote-protocol';
  */
 export const FLAPPING_WINDOW_MS = 10 * 60_000;
 export const FLAPPING_DROPS = 5;
+/** Drops are kept this long, at most this many, for the stability a bot reads. */
+export const DROP_HISTORY_MS = 24 * 3_600_000;
+export const DROP_HISTORY_LIMIT = 500;
+
+/** A drop's reason as a short label: the code the uplink names (`heartbeat_timeout`), its first word if it is a message, else `other`; a message never travels whole. */
+export function dropReasonLabel(reason: string): string {
+  return /^[a-z][a-z0-9_]{0,39}/i.exec(reason.trim())?.[0].toLowerCase() || 'other';
+}
 
 export interface UplinkDropFacts {
   eventLoopLagMs?: number;
@@ -34,7 +42,7 @@ export interface UplinkDropPorts {
   windowMs?: number;
   threshold?: number;
 }
-export interface UplinkDropWatch { dropped(drop: UplinkDrop): UplinkDropFacts; stop(): void }
+export interface UplinkDropWatch { dropped(drop: UplinkDrop): UplinkDropFacts; /** The drops of the last 24 hours, oldest first, with their reasons as labels. */ history(): Array<{ at: number; reason: string }>; stop(): void }
 
 /** A meter of this process's event loop; histogram sampling every 20 ms costs one timer. */
 export function eventLoopLagMeter(): { read(): number | undefined; stop(): void } {
@@ -54,10 +62,12 @@ export function createUplinkDropWatch(ports: UplinkDropPorts = {}): UplinkDropWa
   const lag = ports.eventLoopLag ?? meter!.read, machine = ports.machine ?? machineNow;
   let drops: Array<{ at: number; reason: string }> = [];
   let reportedAt: number | undefined;
+  let log: Array<{ at: number; reason: string }> = [];
   const safe = <T>(read: () => T): T | undefined => { try { return read(); } catch { return undefined; } };
   return {
     dropped({ reason, connectionMs }) {
       const at = now(), eventLoopLagMs = safe(lag), meterReading = safe(machine);
+      log = [...log.filter(drop => at - drop.at < DROP_HISTORY_MS), { at, reason: dropReasonLabel(reason) }].slice(-DROP_HISTORY_LIMIT);
       drops = [...drops.filter(drop => at - drop.at < windowMs), { at, reason }];
       if (drops.length >= threshold && (reportedAt === undefined || at - reportedAt >= windowMs)) {
         reportedAt = at;
@@ -70,6 +80,7 @@ export function createUplinkDropWatch(ports: UplinkDropPorts = {}): UplinkDropWa
       return { ...(eventLoopLagMs === undefined ? {} : { eventLoopLagMs }), ...(meterReading ? { loadAverage: meterReading.loadAverage, freeMemoryRatio: meterReading.freeMemoryRatio } : {}),
         ...(connectionMs === undefined ? {} : { previousConnectionMs: connectionMs }) };
     },
+    history() { const at = now(); return log.filter(drop => at - drop.at < DROP_HISTORY_MS); },
     stop() { meter?.stop(); },
   };
 }

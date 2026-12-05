@@ -44,6 +44,14 @@ describe('control routes: admission and diagnostics', () => {
     expect(parse(await run.control(request('/remote/host-status'))).status).toBe(200);
   });
 
+  it('adds the background summary to the host status only when the read asks for it', async () => {
+    const summary = { sampledAt: 5, sessions: { count: 0, cpu: 0, memory: 0, top: [] }, stability: { drops1h: { total: 0, byReason: [] }, drops24h: { total: 0, byReason: [] } } };
+    const run = routes({ hostSummary: { read: () => summary } as unknown as SessionCoreContext['hostSummary'] });
+    expect(parse(await run.control(request('/remote/host-status'))).body.summary).toBeUndefined();
+    expect(parse(await run.control(request('/remote/host-status?summary=1'))).body.summary).toEqual(summary);
+    expect(parse(await routes().control(request('/remote/host-status?summary=1'))).body).toEqual({ sessions: 0 });
+  });
+
   it('records a started and a completed diagnostic, with the status and a digest of the native session, never the session itself', async () => {
     const run = routes();
     await run.control(request('/remote/attach', { providerId: 'codex', nativeSessionId: 'thread-secret' }, { sessionId: 'agent-1' }));

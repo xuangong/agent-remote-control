@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { stat, statfs } from 'node:fs/promises';
-import { cpus, freemem, homedir, totalmem, uptime, type CpuInfo } from 'node:os';
+import { cpus, freemem, homedir, loadavg, totalmem, uptime, type CpuInfo } from 'node:os';
 import { promisify } from 'node:util';
 import { HOST_STATUS_DISK_LIMIT, type HostDiskKind, type HostStatus, type SessionActivityState } from '@orchardworks/agent-remote-protocol';
 
@@ -26,6 +26,22 @@ export function linuxMemory(meminfo: string): Usage {
   const total = field(meminfo, 'MemTotal') * 1024;
   return { total, used: Math.max(0, total - field(meminfo, 'MemAvailable') * 1024) };
 }
+
+/** Linux swap as the kernel counts it, from the text `linuxMemory` reads too. */
+export function linuxSwap(meminfo: string): Usage | undefined {
+  const total = field(meminfo, 'SwapTotal') * 1024;
+  return total > 0 ? { total, used: Math.max(0, total - field(meminfo, 'SwapFree') * 1024) } : undefined;
+}
+
+/** macOS swap from `sysctl -n vm.swapusage`: `total = 2048.00M  used = 1024.00M  free = 1024.00M  (encrypted)`. */
+export function macSwap(output: string): Usage | undefined {
+  const size = (name: string) => { const match = new RegExp(`${name} = ([\\d.]+)([KMGT])`).exec(output); return match ? Number(match[1]) * 1024 ** ('KMGT'.indexOf(match[2]!) + 1) : undefined; };
+  const total = size('total'), used = size('used');
+  return total && used !== undefined ? { total: Math.round(total), used: Math.round(Math.min(used, total)) } : undefined;
+}
+
+/** What one low-rate background reading of the machine holds. */
+export interface MachineSample { at: number; cpu?: number; memory?: Usage; swap?: Usage; loadAverage?: number[] }
 
 /** The share of time all cores were busy between two samples. */
 export function cpuUsage(previous: readonly CpuInfo[], next: readonly CpuInfo[]): number {
@@ -57,6 +73,7 @@ export interface HostStatusSources {
   statfs?(path: string): Promise<{ blocks: number | bigint; bsize: number | bigint; bavail: number | bigint }>;
   /** Seconds the machine has been up. */
   uptime?(): number;
+  loadavg?(): number[];
   /** When this Controller started, in milliseconds since the epoch. */
   startedAt?: number;
   now?(): number;
@@ -73,22 +90,34 @@ export function createHostStatusReader(sources: HostStatusSources) {
   const readCpus = sources.cpus ?? cpus, now = sources.now ?? Date.now;
   const startedAt = sources.startedAt ?? Math.round(now() - process.uptime() * 1000);
   const wait = sources.wait ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
-  let previous: { at: number; cores: CpuInfo[] } | undefined;
-
-  async function cpu(): Promise<HostStatus['cpu']> {
-    if (!previous || now() - previous.at > CPU_SAMPLE_MAX_AGE_MS) {
-      previous = { at: now(), cores: readCpus() };
-      await wait(CPU_SAMPLE_MS);
-    }
-    const cores = readCpus();
-    const usage = cpuUsage(previous.cores, cores);
-    previous = { at: now(), cores };
-    return cores.length ? { cores: cores.length, usage } : undefined;
+  /** Each reader of CPU has its own meter, so a page's 2 s reads do not shorten the window of the 30 s background sample. */
+  const cpuMeter = () => {
+    let previous: { at: number; cores: CpuInfo[] } | undefined;
+    return async (): Promise<HostStatus['cpu']> => {
+      if (!previous || now() - previous.at > CPU_SAMPLE_MAX_AGE_MS) {
+        previous = { at: now(), cores: readCpus() };
+        await wait(CPU_SAMPLE_MS);
+      }
+      const cores = readCpus();
+      const usage = cpuUsage(previous.cores, cores);
+      previous = { at: now(), cores };
+      return cores.length ? { cores: cores.length, usage } : undefined;
+    };
+  };
+  const cpu = cpuMeter(), backgroundCpu = cpuMeter();
+  const readText = sources.readFile ?? ((path: string) => readFile(path, 'utf8'));
+  const runCommand = sources.run ?? (async (command: string, args: readonly string[]) => (await run(command, [...args], { timeout: 5_000 })).stdout);
+  /** Memory and swap together: Linux reads one file for both; macOS runs the `vm_stat` the live status runs, then one `sysctl` for swap. */
+  async function memoryAndSwap(): Promise<{ memory?: Usage; swap?: Usage }> {
+    if (platform === 'linux') { const text = await readText('/proc/meminfo'), swap = optionalSync(() => linuxSwap(text)); return { memory: linuxMemory(text), ...(swap ? { swap } : {}) }; }
+    const memoryStatus = await optional(memory);
+    const swap = platform === 'darwin' ? await optional(async () => macSwap(await runCommand('sysctl', ['-n', 'vm.swapusage']))) : undefined;
+    return { ...(memoryStatus ? { memory: memoryStatus } : {}), ...(swap ? { swap } : {}) };
   }
   async function memory(): Promise<Usage> {
     const total = (sources.totalmem ?? totalmem)();
-    if (platform === 'darwin') return macMemory(await (sources.run ?? (async (command, args) => (await run(command, [...args], { timeout: 5_000 })).stdout))('vm_stat', []), total);
-    if (platform === 'linux') return linuxMemory(await (sources.readFile ?? (path => readFile(path, 'utf8')))('/proc/meminfo'));
+    if (platform === 'darwin') return macMemory(await runCommand('vm_stat', []), total);
+    if (platform === 'linux') return linuxMemory(await readText('/proc/meminfo'));
     return { total, used: Math.max(0, total - (sources.freemem ?? freemem)()) };
   }
   async function disks(): Promise<NonNullable<HostStatus['disks']>> {
@@ -106,9 +135,16 @@ export function createHostStatusReader(sources: HostStatusSources) {
     }
     return result;
   }
+  const optionalSync = <T>(read: () => T): T | undefined => { try { return read(); } catch { return undefined; } };
   const optional = async <T>(read: () => Promise<T>): Promise<T | undefined> => { try { return await read(); } catch { return undefined; } };
 
   return {
+    /** One background reading: CPU since the previous one, memory, swap and load. Runs the same commands as `read`, plus `sysctl` for swap on macOS. */
+    async sample(): Promise<MachineSample> {
+      const [cpuStatus, both] = await Promise.all([optional(backgroundCpu), optional(memoryAndSwap)]);
+      const load = platform === 'win32' ? undefined : optionalSync(() => (sources.loadavg ?? loadavg)().map(value => Math.round(value * 100) / 100).slice(0, 3));
+      return { at: now(), ...(cpuStatus ? { cpu: cpuStatus.usage } : {}), ...(both?.memory ? { memory: both.memory } : {}), ...(both?.swap ? { swap: both.swap } : {}), ...(load?.length === 3 ? { loadAverage: load } : {}) };
+    },
     async read(): Promise<HostStatus> {
       const sessions = { running: 0, waiting: 0, idle: 0, failed: 0 };
       for (const session of sources.sessions()) sessions[session.state] += 1;

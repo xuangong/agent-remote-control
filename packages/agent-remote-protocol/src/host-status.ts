@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { HostSummary } from './host-summary.js';
 
 const object = { additionalProperties: false } as const;
 const count = Type.Integer({ minimum: 0, maximum: 100_000 });
@@ -34,6 +35,8 @@ export const HostStatus = Type.Object({
   /** The volume of the home directory first, then those of workspaces on other volumes. */
   disks: Type.Optional(Type.Array(Type.Object({ kind: HostDiskKind, path: Type.String({ minLength: 1, maxLength: 1024 }), total: bytes, used: bytes }, object),
     { maxItems: HOST_STATUS_DISK_LIMIT })),
+  /** The Controller's sample ring, sessions and uplink stability; only on a read that asks for it (`?summary=1`). */
+  summary: Type.Optional(HostSummary),
   /** What the Controller runs, largest resident memory first. `cpu` is cores' worth summed over the process tree: 1 is one full core. */
   processes: Type.Optional(Type.Array(Type.Object({
     kind: HostProcessKind, label: Type.String({ minLength: 1, maxLength: 128 }), providerId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),

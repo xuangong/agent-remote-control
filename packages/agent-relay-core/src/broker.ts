@@ -130,7 +130,8 @@ export function createHostBroker(options: HostBrokerOptions) {
   const hostViews = createHostViews({ brokerState, access, accountBacked, ownerSubject: options.ownerSubject, now });
   const { sessionStates, visibleHosts } = hostViews;
   const hostWarm = createHostWarm({ state: brokerState, ...(options.assistantGroups ? { groups: options.assistantGroups } : {}), ...(options.ownerSubject === undefined ? {} : { ownerSubject: options.ownerSubject }), now, scheduler,
-    shown: hostId => journalSessions?.shown(hostId) ?? [], refresh: host => showSessions(host) });
+    shown: hostId => journalSessions?.shown(hostId) ?? [], refresh: host => showSessions(host),
+    ...(journals ? { headActivity: async (hostId: string, sessionKey: string) => { const head = (await journals.status(hostId, sessionKey))?.head; const at = head ? Date.parse(head.snapshot.updatedAt) : Number.NaN; return Number.isFinite(at) ? at : undefined; } } : {}) });
   const hostSession = createHostSession({ brokerState, options, accountBacked, heartbeat, now, scheduler, ids, journals, deletion, previews, teams, views: hostViews, expiry: credentialExpiry, keyHash,
     journalPublished: (hostId, sessionKey, result) => journalSessions?.published(hostId, sessionKey, result), hostReady: host => showSessions(host), statesChanged: host => hostWarm.schedule(host, true) });
   const { register, rpc, send, diagnostic, disconnected, notifySessionStates } = hostSession;

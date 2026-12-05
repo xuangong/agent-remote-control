@@ -37,6 +37,12 @@ describe('collectWarmCandidates', () => {
     expect(by(list, 'open')!.shown).toBe(true);
     expect(by(list, 'closed')).toMatchObject({ activeAt: NOW - 5 });
   });
+  it('counts the time of the session\'s journal head as activity when no state says more, so a session nobody reports a state for is still seen', () => {
+    const list = collectWarmCandidates(facts({ bindings: [binding('quiet'), binding('stated')], headActivity: new Map([['claude:quiet', NOW - 7], ['claude:stated', NOW - 100]]),
+      states: [{ providerId: 'claude', nativeSessionId: 'stated', state: 'idle', changedAt: NOW - 3 }] }));
+    expect(by(list, 'quiet')!.activeAt).toBe(NOW - 7);
+    expect(by(list, 'stated')!.activeAt).toBe(NOW - 3);
+  });
   it('never carries a title, a path, a prompt or anything of a session but its identity and the figures above', () => {
     const list = collectWarmCandidates(facts({ bindings: [binding('s')], states: [{ providerId: 'claude', nativeSessionId: 's', state: 'idle', changedAt: 1, preview: 'secret text' }] }));
     expect(JSON.stringify(list)).not.toContain('secret');

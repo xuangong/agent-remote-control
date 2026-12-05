@@ -3,8 +3,8 @@
  *
  * Contract.
  * - F1 A candidate is a binding of the Host that is the owner's own main session: not a native child, and not a session another user created.
- * - F2 `busy` is a running or waiting state, or the pending question on a bot's inbox. `activeAt` is the latest of the state's change, update and reply times and of the last
- *   time a page showed the session.
+ * - F2 `busy` is a running or waiting state, or the pending question on a bot's inbox. `activeAt` is the latest of the state's change, update and reply times, the last
+ *   time a page showed the session and the time of its journal head (which the Relay keeps across its own restarts, when no page is listening for states).
  * - F3 A standing bot is `bot` with its primary mark and `botSession`; its earliest routine still to run (not paused, not finished) is `routineDueAt`.
  * - F4 A live sub-session (a task whose requester seat is the bot's main session) is `botSession` and `subOf` its bot's session key; an ended one is a plain session.
  * - F5 Nothing but identity and these figures leaves this module: no title, preview, path or text.
@@ -28,6 +28,8 @@ export interface WarmFacts {
   shown: ReadonlySet<string>;
   /** When each session key was last seen shown. */
   lastShownAt: ReadonlyMap<string, number>;
+  /** The time of each session's journal head (the Relay's own store), by session key. */
+  headActivity?: ReadonlyMap<string, number>;
 }
 
 const keyOf = (providerId: string, nativeSessionId: string) => `${providerId}:${nativeSessionId}`;
@@ -55,7 +57,7 @@ export function collectWarmCandidates(facts: WarmFacts): WarmCandidate[] {
     const box = bot ? inbox(bot.key) : undefined;
     const routines = (box?.routines ?? []).filter(routine => !routine.paused && !routine.finished && routine.dueAt !== undefined);
     const due = routines.length ? Math.min(...routines.map(routine => routine.dueAt!)) : undefined;
-    const times = [state?.changedAt, state?.updatedAt, state?.replyAt, facts.lastShownAt.get(sessionKey)].filter((time): time is number => time !== undefined);
+    const times = [state?.changedAt, state?.updatedAt, state?.replyAt, facts.lastShownAt.get(sessionKey), facts.headActivity?.get(sessionKey)].filter((time): time is number => time !== undefined);
     const busy = state?.state === 'running' || state?.state === 'waiting' || box?.waiting === true;
     candidates.push({ sessionKey, agentId: binding.agentId, ...(busy ? { busy: true } : {}), ...(bot ? { bot: bot.primary ? { primary: true } : {} } : {}),
       ...(bot || parent ? { botSession: true } : {}), ...(due !== undefined ? { routineDueAt: due } : {}), ...(times.length ? { activeAt: Math.max(...times) } : {}),

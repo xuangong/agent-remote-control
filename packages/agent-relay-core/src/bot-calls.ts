@@ -26,6 +26,7 @@ import { subSessionId } from './chain-scope.js';
 import { cutReply } from './reply-text.js';
 import type { AttachmentStore } from './attachments.js';
 import { chooseHost } from './host-choice.js';
+import { sessionLines } from './host-place-summary.js';
 import type { HostPlaces } from './host-places.js';
 import type { BotHostNotes } from './host-notes.js';
 
@@ -657,10 +658,35 @@ export class BotCalls {
     this.caller(hostId, call.owner);
     return { hosts: await (this.places ?? fail('Choosing a Host is not available on this Relay.')).list(call.os === undefined && call.provider === undefined ? undefined : { ...(call.os ? { os: call.os } : {}), ...(call.provider ? { provider: call.provider } : {}) }) };
   }
-  /** One Host with its whole environment note and its last editor: information for choosing where work goes, never permission. */
-  readHost(hostId: string, call: Call<'read_host'>) {
+  /**
+   * One Host with its whole environment note and its last editor, and what a bot needs to schedule onto it: the machine's aggregate
+   * resources, its 15 minute trend, the stability of its connection, and each session of its Controller by title, by whom it is kept,
+   * provider, CPU and memory. Other programs on the computer are never listed, and a bot that wants them asks a bot running there.
+   * The note is information for choosing where work goes, never permission.
+   */
+  async readHost(hostId: string, call: Call<'read_host'>) {
     this.caller(hostId, call.owner);
-    return (this.hostNotes ?? fail('Host notes are not available on this Relay.')).read(call.host);
+    const note = (this.hostNotes ?? fail('Host notes are not available on this Relay.')).read(call.host);
+    const detail = await this.places?.detail(call.host);
+    if (!detail) return note;
+    const { place, summary } = detail;
+    const bots = new Map(accountDirectory(this.ports.groups()).flatMap(item => item.hostId && item.nativeSessionId ? [[this.key(item.hostId, item.providerId, item.nativeSessionId), item.name] as const] : []));
+    const subs = new Map(this.broker.ports.read().flatMap(team => team.task && team.task.state !== 'ended' && team.members[0]?.nativeSessionId ? [[this.key(team.members[0].hostId, team.members[0].providerId, team.members[0].nativeSessionId), team] as const] : []));
+    const own = new Set(this.staff(hostId, call.owner).map(team => team.id));
+    const ownerOf = (providerId: string, nativeSessionId: string): { by: string; id?: string } => {
+      const key = this.key(call.host, providerId, nativeSessionId);
+      if (!key) return { by: 'session of the person' };
+      const bot = bots.get(key), team = subs.get(key);
+      if (bot) return { by: bot };
+      if (team) {
+        const keeper = team.members[1]?.nativeSessionId ? bots.get(this.key(team.members[1].hostId, team.members[1].providerId, team.members[1].nativeSessionId)) : undefined;
+        return { by: keeper ? `work session of ${keeper}` : 'work session', ...(own.has(team.id) ? { id: subSessionId(team.id) } : {}) };
+      }
+      return { by: 'session of the person' };
+    };
+    return { ...note, online: place.online, ...(place.reconnecting ? { reconnecting: true as const } : {}), ...(place.os ? { os: place.os } : {}),
+      ...(place.now ? { now: place.now } : {}), ...(place.trend15m ? { trend15m: place.trend15m } : {}), ...(place.controllerSessions ? { controllerSessions: place.controllerSessions } : {}),
+      ...(place.stability ? { stability: place.stability } : {}), ...(summary ? { sessions: sessionLines(summary, ownerOf) } : {}) };
   }
   /** Replaces a Host's note as the calling bot or sub-session, which the history names with its reason. */
   async updateHostNote(hostId: string, call: Call<'update_host_note'>) {

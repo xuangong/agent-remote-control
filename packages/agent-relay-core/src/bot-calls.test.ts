@@ -8,7 +8,8 @@ import type { SavedTeam } from './team-delivery.js';
 import { subSessionId } from './chain-scope.js';
 import { memoryAttachmentStorage, PortableAttachmentStore } from './attachments.js';
 import { instructionsHash } from './inboxes.js';
-import type { HostPlace, HostPlaces } from './host-places.js';
+import { createHostPlaces, type HostPlace, type HostPlaces } from './host-places.js';
+import type { Host } from './broker-types.js';
 import { botHostNotes } from './host-notes.js';
 import { createBrokerState } from './broker-state.js';
 import { createHostNotes } from './host-notes.js';
@@ -25,6 +26,7 @@ function fixture(places?: HostPlaces, leading: WindowGroup[] = [], withNotes = f
   const seats: Array<{ hostId: string; cwd?: string }> = [];
   const noteState = createBrokerState({ initialState: undefined, now: () => 7000, keepsAssociations: false, keepsSharing: false });
   noteState.hosts.set('studio', { id: 'studio', installationId: 'i', name: 'Studio', providers: [], legacyDsh: false, generation: 1, pending: new Map(), streams: new Map() });
+  noteState.hosts.set('mac', { id: 'mac', installationId: 'm', name: 'Mac', providers: [], legacyDsh: false, generation: 1, pending: new Map(), streams: new Map() });
   const hostNotes = createHostNotes({ brokerState: noteState, now: () => 7000 });
   const broker = new TeamBroker({
     ...(places ? { places } : {}),
@@ -57,6 +59,7 @@ function hostPlaces(hosts: HostPlace[], refuse?: string) {
   const calls: string[] = [], made = new Set<string>();
   const places: HostPlaces = {
     list: async () => hosts, name: id => hosts.find(host => host.id === id)?.name ?? id,
+    detail: async id => { const place = hosts.find(host => host.id === id); return place ? { place } : undefined; },
     assertFolder: async (host, _provider, path) => { calls.push(`open ${host} ${path}`); if (!hosts.find(item => item.id === host)?.workspaces?.some(root => path === root.path || root.folders.includes(path))) throw new Error(`Host "${host}" does not open ${path}.`); },
     createFolder: async (host, _provider, name, under) => { calls.push(`create ${host} ${name}`); if (refuse) throw new Error(refuse);
       const path = `${under ?? hosts.find(item => item.id === host)!.workspaces![0]!.path}/${name}`; if (made.has(path)) throw new Error('A file or folder with this name already exists.'); made.add(path); return path; },
@@ -349,7 +352,29 @@ describe('the environment note of a Host, for bots', () => {
   it('reads a Host with no note as null, and an unknown Host as a refusal that points to list_hosts', async () => {
     const f = fixture(undefined, [], true);
     expect(await call(f, 'chief', 'read_host', { host: 'studio' })).toEqual({ id: 'studio', name: 'Studio', note: null });
+    expect(await call(fixture(hostPlaces([studio]).places, [], true), 'chief', 'read_host', { host: 'studio' })).toMatchObject({ id: 'studio', note: null, online: true });
     await expect(call(f, 'chief', 'read_host', { host: 'nowhere' })).rejects.toThrow('list_hosts');
+  });
+  it('lists the Controller sessions of a Host by their keepers, the caller\'s own sub-sessions with their ids, and never another program', async () => {
+    const summary = { sampledAt: 1, sessions: { count: 3, cpu: 1, memory: 3e8, top: [
+      { providerId: 'codex', nativeSessionId: 'chief', title: 'Chief main', cpu: 0.4, memory: 2e8 }, { providerId: 'codex', nativeSessionId: 'worker-1', title: 'Builder', cpu: 0.5, memory: 1e8 },
+      { providerId: 'codex', nativeSessionId: 'person-session', cpu: 0.1, memory: 1e7 }] }, stability: { drops1h: { total: 0, byReason: [] }, drops24h: { total: 0, byReason: [] } } };
+    const programs = ['SecretProject.exe', 'mysql --password=hunter2', '/Users/alice/.ssh', 'Spotify'];
+    const macHost = { id: 'mac', name: 'Mac', providers: [{ providerId: 'codex' }], tasks: 1, hostStatus: true, ready: true, socket: { readyState: 1 } } as unknown as Host;
+    const rpc = async () => ({ status: 200, body: JSON.stringify({ sampledAt: 1, sessions: { running: 1, waiting: 0, idle: 0, failed: 0 }, cpu: { cores: 8, usage: 0.1 }, memory: { total: 100, used: 10 },
+      processes: programs.map((label, index) => ({ kind: 'session', label, cpu: 1, memory: 100 - index })), summary }) });
+    const places = createHostPlaces({ hosts: () => [macHost], rpc: rpc as never });
+    const f = fixture(places, [], true);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'op', name: 'Builder', prompt: 'Build it.' } as never);
+    const read = await call(f, 'chief', 'read_host', { host: 'mac' }) as any;
+    expect(read.sessions).toEqual([
+      { title: 'Chief main', by: 'Chief', provider: 'codex', cpu: 0.4, memory: 2e8 },
+      { title: 'Builder', by: 'work session of Chief', provider: 'codex', cpu: 0.5, memory: 1e8, id: expect.stringMatching(/./) },
+      { by: 'session of the person', provider: 'codex', cpu: 0.1, memory: 1e7 }]);
+    expect(read).toMatchObject({ online: true, controllerSessions: { count: 3 } });
+    for (const name of [...programs, 'alice', 'hunter2']) expect(JSON.stringify(read)).not.toContain(name);
+    // Another bot sees the same Controller sessions, but not the sub-session as its own.
+    expect(((await call(f, 'tracker', 'read_host', { host: 'mac' })) as any).sessions[1]).not.toHaveProperty('id');
   });
   it('lets a standing bot replace the note, names the bot as the author with its reason, and any other bot reads it whole', async () => {
     const f = fixture(undefined, [], true);

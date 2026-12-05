@@ -54,18 +54,19 @@ export class FakeSocket implements RelaySocket {
 export const hashOf = (key: string) => createHash('sha256').update(key).digest('hex');
 
 /** The host session over a real `BrokerState`, a manual clock, and ports that do nothing: the connection alone. */
-export function hostSessionFixture(options: { initialState?: RemoteHostBrokerState; onStateChange?: (state: RemoteHostBrokerState) => void | Promise<void>; heartbeat?: { intervalMs: number; timeoutMs: number };
-  registrationDeadlineMs?: number; accountBacked?: boolean; ports?: Partial<HostSessionPorts> } = {}) {
+export function hostSessionFixture(options: { initialState?: RemoteHostBrokerState; onStateChange?: (state: RemoteHostBrokerState) => void | Promise<void>; heartbeat?: { intervalMs: number; timeoutMs: number; missedBeats?: number };
+  registrationDeadlineMs?: number; reconnectGraceMs?: number; reconnectWaitMs?: number; accountBacked?: boolean; ports?: Partial<HostSessionPorts> } = {}) {
   const clock = new ManualClock();
   const now = () => clock.time;
   const state: BrokerState = createBrokerState({ now, keepsAssociations: false, keepsSharing: false, ...(options.onStateChange ? { onStateChange: options.onStateChange } : {}),
     initialState: options.initialState ?? { keys: [[hashOf('key'), { expires: 1_000_000, installationId: 'machine', kind: 'device' }]], hosts: [], bindings: [], creations: [] } });
-  const access = createAccess({ state, ownerSubject: undefined });
+  const access = createAccess({ state, ownerSubject: undefined, now });
   const accountBacked = options.accountBacked ?? false;
   const views = createHostViews({ brokerState: state, access, accountBacked, ownerSubject: undefined, now });
   const session = createHostSession({ brokerState: state, accountBacked, now, scheduler: clock, ids: sequentialRelayIds(), journals: undefined, journalPublished: () => undefined,
-    options: { ...(options.registrationDeadlineMs === undefined ? {} : { registrationDeadlineMs: options.registrationDeadlineMs }) },
-    heartbeat: options.heartbeat ?? { intervalMs: 30, timeoutMs: 10 }, keyHash: hashOf,
+    options: { ...(options.registrationDeadlineMs === undefined ? {} : { registrationDeadlineMs: options.registrationDeadlineMs }),
+      ...(options.reconnectGraceMs === undefined ? {} : { reconnectGraceMs: options.reconnectGraceMs }), ...(options.reconnectWaitMs === undefined ? {} : { reconnectWaitMs: options.reconnectWaitMs }) },
+    heartbeat: { missedBeats: 0, ...(options.heartbeat ?? { intervalMs: 30, timeoutMs: 10 }) }, keyHash: hashOf,
     deletion: { revoked: () => undefined, drain: () => undefined, deleteOne: async () => false },
     previews: { disconnect: () => undefined, update: async () => undefined } as never, teams: { hostCall: async () => ({}) } as never,
     views, expiry: createExpiry({ scheduler: clock, now }), ...options.ports });

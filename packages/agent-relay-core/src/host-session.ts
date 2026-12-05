@@ -18,6 +18,7 @@ import { type JournalDeletion } from './journal-deletion.js';
 import { type HostJournals } from './host-journals.js';
 import { type createHostPreviews } from './host-previews.js';
 import { type BrokerScheduler } from './transport.js';
+import { isReconnecting, RECONNECT_GRACE_MS, RECONNECT_WAIT_MS } from './host-reconnect.js';
 
 /**
  * One Host's connection to the Relay: the registration handshake, the credential rotation that follows it, the heartbeat that keeps
@@ -30,8 +31,12 @@ import { type BrokerScheduler } from './transport.js';
  *   (`HostSessionGrants`) are acknowledged in `registered` only when the Relay can serve them.
  * - A Host has one live connection. A newer registration closes the older one (1012, `connection_replaced`) and bumps the Host's
  *   `generation`; every request that began on the older generation fails with `host_reconnected` instead of being answered.
- * - The heartbeat is a nonce the Relay sends every `intervalMs`; the Host must acknowledge the current nonce within `timeoutMs`,
- *   else the connection closes (1012, `heartbeat_timeout`). Acknowledgements of an old nonce do not count.
+ * - The heartbeat is a nonce the Relay sends every `intervalMs`; the Host must acknowledge the current nonce within `timeoutMs`.
+ *   A beat left unanswered is counted; the connection closes (1012, `heartbeat_timeout`) when more than `missedBeats` beats in a row
+ *   went unanswered (one missed beat is tolerated), and an acknowledgement of the current nonce clears the count. Acknowledgements of
+ *   an old nonce do not count.
+ * - A Host whose connection ended is `reconnecting` for `reconnectGraceMs` (`host-reconnect.ts`) unless its access ended or its credential
+ *   was refused. A request for it waits at most `reconnectWaitMs` for its registration, then fails 503 `host_reconnecting`, not `host_offline`.
  * - `rpc` sends one request to the Controller and resolves with its answer, rejects `host_offline` when the connection ends first, and
  *   rejects 504 at its deadline after telling the Controller to cancel. A Host holds at most 128 pending requests (429).
  *   A request id the caller offers (`adoptedRequestId`) becomes the id of the request unless it is malformed or already pending on the Host.
@@ -64,9 +69,9 @@ export interface HostSessionGrants {
 
 export interface HostSessionPorts {
   brokerState: BrokerState;
-  options: Pick<HostBrokerOptions, 'diagnostics' | 'rpcTimeoutMs' | 'creationTimeoutMs' | 'registrationDeadlineMs' | 'successionEnrollment' | 'outbox' | 'journalDeletionWaitMs' | 'journalRequestTimeoutMs' | 'onSessionStates'>;
+  options: Pick<HostBrokerOptions, 'diagnostics' | 'rpcTimeoutMs' | 'creationTimeoutMs' | 'registrationDeadlineMs' | 'reconnectGraceMs' | 'reconnectWaitMs' | 'successionEnrollment' | 'outbox' | 'journalDeletionWaitMs' | 'journalRequestTimeoutMs' | 'onSessionStates'>;
   accountBacked: boolean;
-  heartbeat: { intervalMs: number; timeoutMs: number };
+  heartbeat: { intervalMs: number; timeoutMs: number; missedBeats: number };
   now(): number;
   scheduler: BrokerScheduler;
   ids: RelayIds;
@@ -104,7 +109,25 @@ export function createHostSession(ports: HostSessionPorts) {
   function diagnostic(host: Host, details: Omit<RelayDiagnostic, 'id' | 'timestamp' | 'source' | 'hostId' | 'relayInstanceId'>) {
     options.diagnostics?.record(host.id, { ...details, connectionId: host.connectionId });
   }
+  const graceMs = options.reconnectGraceMs ?? RECONNECT_GRACE_MS;
+  const arrivals = new Map<string, Set<() => void>>();
+  /** Resolves when the Host registers again, or rejects `host_reconnecting` after the bounded wait. */
+  function awaitReconnect(host: Host): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const waiters = arrivals.get(host.id) ?? new Set<() => void>();
+      arrivals.set(host.id, waiters);
+      const arrived = () => { clearTimeout(timer); waiters.delete(arrived); resolve(); };
+      const timer = setTimeout(() => {
+        waiters.delete(arrived); if (!waiters.size) arrivals.delete(host.id);
+        reject(new BrokerError(503, 'host_reconnecting', 'The Host is reconnecting. Try again in a moment.', true));
+      }, Math.min(options.reconnectWaitMs ?? RECONNECT_WAIT_MS, Math.max(0, (host.reconnectUntil ?? 0) - now())));
+      waiters.add(arrived);
+    });
+  }
   function rpc(host: Host, method: 'GET' | 'POST', path: string, sessionId?: string, body?: string, diagnosticRequest = false, adoptedRequestId?: string): Promise<RpcResponse> {
+    if (!diagnosticRequest && host.socket?.readyState !== RELAY_SOCKET_OPEN && isReconnecting(host, now())) {
+      return awaitReconnect(host).then(() => rpc(host, method, path, sessionId, body, diagnosticRequest, adoptedRequestId));
+    }
     brokerState.assertHostCurrent(host);
     const generation = host.generation;
     if (host.pending.size >= 128) return Promise.reject(new BrokerError(429, 'host_busy', 'Too many pending Remote Host requests.', true));
@@ -139,6 +162,7 @@ export function createHostSession(ports: HostSessionPorts) {
     diagnostic(host, {event:'host_disconnected',reason,closeCode,heartbeatAgeMs,wasClean,pendingRequests:[...host.pending.values()].filter(p=>!p.diagnostic).length,streams:host.streams.size});
     previews.disconnect(host.id); host.tunnelToken = undefined;
     host.socket = undefined; host.ready = false; host.offlineAt = now(); host.sessionStates = undefined;
+    host.reconnectUntil = reason === 'access_revoked' || reason === 'credential_expired' || closeCode === 1008 ? undefined : now() + graceMs;
     host.journal?.close(); host.journal = undefined; host.journalShown = undefined; host.control = undefined;
     notifySessionStates();
     for (const [requestId, pending] of host.pending) {
@@ -165,6 +189,7 @@ export function createHostSession(ports: HostSessionPorts) {
     let retired = false, heartbeatStarted = false;
     let timer: unknown, heartbeatTimer: unknown, heartbeatDeadline: unknown;
     let pendingNonce: string | undefined;
+    let missedBeats = 0;
     let lastHeartbeatAck = now();
     let cancelExpiry = () => {};
     function cleanup() {
@@ -179,7 +204,7 @@ export function createHostSession(ports: HostSessionPorts) {
     }
     uplinkCleanups.set(socket, cleanup);
     cancelExpiry = expiry.expire(socket, () => brokerState.keys.get(credentialHash) === credential ? Math.min(credential.expires, context.connectionExpiresAt?.() ?? credential.expires) : 0, () => brokerState.keys.get(credentialHash) !== credential ? 1008 : context.connectionExpiryCode?.() ?? 1008, code => closeConnection(code, 'Credential expired'));
-    if (!retired) timer = setTimeout(() => closeConnection(1008, 'Registration deadline exceeded'), options.registrationDeadlineMs ?? 10_000);
+    if (!retired) timer = setTimeout(() => closeConnection(1008, 'Registration deadline exceeded'), options.registrationDeadlineMs ?? 20_000);
     socket.onError(() => closeConnection(1011, 'Host transport failed'));
     socket.onClose(details => { cleanup(); if (host) disconnected(host, socket, 'socket_closed', details?.code, Math.max(0, now() - lastHeartbeatAck), details?.wasClean); });
     const current = () => !retired && host?.socket === socket && host.ready === true;
@@ -187,7 +212,8 @@ export function createHostSession(ports: HostSessionPorts) {
       if (!current()) return;
       const nonce = ids.uuid(); pendingNonce = nonce;
       heartbeatDeadline = setTimeout(() => {
-        if (current() && pendingNonce === nonce) closeConnection(1012, 'Host heartbeat timed out');
+        if (!current() || pendingNonce !== nonce) return;
+        if (++missedBeats > heartbeat.missedBeats) closeConnection(1012, 'Host heartbeat timed out');
       }, heartbeat.timeoutMs);
       heartbeatTimer = setTimeout(sendHeartbeat, heartbeat.intervalMs);
       try { send(host!, { uplinkVersion: 2, type: 'heartbeat', nonce }); }
@@ -214,9 +240,10 @@ export function createHostSession(ports: HostSessionPorts) {
           send: message => send(journalHost, message), diagnostic: (event, details) => diagnostic(journalHost, { event, ...details }),
           published: (sessionKey, result) => journalPublished(journalHost.id, sessionKey, result) })
         : undefined;
-      send(host, { uplinkVersion: 2, type: 'registered', ...(statesRequested ? { sessionStates: statesRequested } : {}), ...(host.outbox === 1 ? { outbox: 1 as const } : {}), ...(controlRequested ? { control: 1 as const } : {}), ...(host.journal ? { journal: JOURNAL_VERSION } : {}), ...(host.teamSuccession === 1 ? { teamSuccession: 1 } : {}), ...(host.tasks === 1 ? { tasks: 1 as const } : {}), ...(host.teamManagement ? {teamManagement: true} : {}), hostId: host.id, ...(host.successionEnrollmentVersion && options.successionEnrollment ? { successionEnrollment: options.successionEnrollment, ...(host.successionEnrollmentVersion !== 1 ? { successionEnrollmentVersion: host.successionEnrollmentVersion } : {}) } : {}), pairingPurpose: host.pairingPurpose ?? (host.gatewayKeyRequested ? 'gateway-setup' : 'host-only'), heartbeat, tunnelToken: host.tunnelToken });
+      send(host, { uplinkVersion: 2, type: 'registered', ...(statesRequested ? { sessionStates: statesRequested } : {}), ...(host.outbox === 1 ? { outbox: 1 as const } : {}), ...(controlRequested ? { control: 1 as const } : {}), ...(host.journal ? { journal: JOURNAL_VERSION } : {}), ...(host.teamSuccession === 1 ? { teamSuccession: 1 } : {}), ...(host.tasks === 1 ? { tasks: 1 as const } : {}), ...(host.teamManagement ? {teamManagement: true} : {}), hostId: host.id, ...(host.successionEnrollmentVersion && options.successionEnrollment ? { successionEnrollment: options.successionEnrollment, ...(host.successionEnrollmentVersion !== 1 ? { successionEnrollmentVersion: host.successionEnrollmentVersion } : {}) } : {}), pairingPurpose: host.pairingPurpose ?? (host.gatewayKeyRequested ? 'gateway-setup' : 'host-only'), heartbeat: { intervalMs: heartbeat.intervalMs, timeoutMs: heartbeat.timeoutMs }, tunnelToken: host.tunnelToken });
       if (retired || host.socket !== socket) return;
-      host.ready = true; host.offlineAt = undefined;
+      host.ready = true; host.offlineAt = undefined; host.reconnectUntil = undefined;
+      for (const arrived of [...arrivals.get(host.id) ?? []]) arrived();
       host.control = controlRequested ? true : undefined;
       host.journalShown = shownRequested && host.journal ? true : undefined;
       if (brokerState.journalDeletions.length > 0) deletion.drain();
@@ -363,7 +390,7 @@ export function createHostSession(ports: HostSessionPorts) {
         });
         send(currentHost, { uplinkVersion: 2, type: 'uninstall_recorded', requestId: message.requestId, uninstalledAt });
       } else if (message.type === 'heartbeat_ack') {
-        if (pendingNonce === message.nonce) { clearTimeout(heartbeatDeadline); pendingNonce = undefined; lastHeartbeatAck=now(); }
+        if (pendingNonce === message.nonce) { clearTimeout(heartbeatDeadline); pendingNonce = undefined; missedBeats = 0; lastHeartbeatAck=now(); }
       } else if (message.type === 'outbox_request') {
         if (host.outbox !== 1 || !options.outbox) return closeConnection(1008, 'The outbox was not acknowledged');
         const current = host, generation = host.generation;

@@ -638,7 +638,7 @@ export class BotCalls {
   private peer(bot: Assistant) {
     const inbox = this.inboxes.current(this.broker.ports.read(), bot), seat = inbox?.members[0], host = this.ports.host?.(bot.hostId) ?? { online: true };
     const unpicked = (inbox?.messages ?? []).filter(message => message.to === seat?.id && (message.status === 'queued' || message.status === 'dispatching'));
-    return peerStatusOut(peerStatus({ now: this.broker.ports.now(), hostOnline: host.online, ...('uninstalledAt' in host && host.uninstalledAt !== undefined ? { hostUninstalledAt: host.uninstalledAt } : {}), ...('offlineSince' in host && host.offlineSince !== undefined ? { offlineSince: host.offlineSince } : {}),
+    return peerStatusOut(peerStatus({ now: this.broker.ports.now(), hostOnline: host.online, ...('reconnecting' in host && host.reconnecting ? { hostReconnecting: true } : {}), ...('uninstalledAt' in host && host.uninstalledAt !== undefined ? { hostUninstalledAt: host.uninstalledAt } : {}), ...('offlineSince' in host && host.offlineSince !== undefined ? { offlineSince: host.offlineSince } : {}),
       paused: inbox?.inbox?.paused === true || this.unattendedPaused(bot.key), waitingOnPerson: inbox?.inbox?.waiting === true, activity: seat?.activity ?? 'unknown', ...(seat ? { activitySince: seat.updatedAt } : {}),
       queued: unpicked.length, ...(unpicked.length ? { oldestQueuedAt: Math.min(...unpicked.map(message => message.createdAt)) } : {}) }));
   }

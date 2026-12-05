@@ -83,7 +83,7 @@ export type HostedRelayOptions = HostedAuthOptions & {
   /** Trusted composition may override the additional interactive sign-in requirement. */
   recentAuthentication?(grant: HostedGrant): boolean | undefined;
   /** The deadlines of a connected Host's registration and heartbeat; a host composition lets tests shorten them. */
-  hostLiveness?: Pick<HostBrokerOptions, 'heartbeatIntervalMs' | 'heartbeatTimeoutMs' | 'registrationDeadlineMs'>;
+  hostLiveness?: Pick<HostBrokerOptions, 'heartbeatIntervalMs' | 'heartbeatTimeoutMs' | 'heartbeatMissedBeats' | 'registrationDeadlineMs' | 'reconnectGraceMs' | 'reconnectWaitMs'>;
   /** Where the Relay reads Controller releases; a host composition without GitHub access (a local stack) supplies its own. */
   controllerReleases?: HostBrokerOptions['controllerReleases'];
   /** How long access last confirmed by an unreachable account authority stays usable, from 0 to one hour. */

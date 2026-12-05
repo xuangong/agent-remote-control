@@ -7,6 +7,7 @@
  * `resolveRole` names the session that holds a role on a Host now, across handoffs; it throws when the Host is not known. A Host that does
  * not announce Teams or tasks is refused with a 409 that says to update the Controller.
  */
+import { isReconnecting } from './host-reconnect.js';
 import { validChains } from './broker-state.js';
 import { isAccountLibrary, isUnattendedState, type AccountLibrary, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
 import { emptyUnattended } from './unattended.js';
@@ -76,7 +77,7 @@ export function createTeamService(ports: TeamServicePorts) {
   const teams = new TeamBroker({ chains, unattended, library, ...(options.alertChain ? { alertChain: options.alertChain } : {}),
     resolveSession: resolveRole,
     hostNotes: botHostNotes(ports.hostNotes, () => brokerState.hosts.values()),
-    places: createHostPlaces({ hosts: () => [...brokerState.hosts.values()], rpc: (host, method, path, sessionId, body) => ports.rpc(host, method, path, sessionId, body) }),
+    places: createHostPlaces({ hosts: () => [...brokerState.hosts.values()], now: ports.now, rpc: (host, method, path, sessionId, body) => ports.rpc(host, method, path, sessionId, body) }),
     scheduler: options.scheduler ?? defaultBrokerScheduler,
     assertRecipient: target => ports.assertAssociationOpen(target),
     assertRecipientSupport(hostId, generic) {
@@ -120,7 +121,7 @@ export function createTeamService(ports: TeamServicePorts) {
     },
     // Hosts that run tasks also bind assistants' main sessions to links.
     ...(options.assistantGroups ? { assistants: { groups: options.assistantGroups, capable: (hostId: string) => brokerState.hosts.get(hostId)?.tasks === 1,
-      host: (hostId: string) => { const host = brokerState.hosts.get(hostId); if (host?.uninstalledAt !== undefined) return { online: false, uninstalledAt: host.uninstalledAt }; return host?.ready === true && host.socket?.readyState === RELAY_SOCKET_OPEN ? { online: true } : { online: false, ...(host?.offlineAt !== undefined ? { offlineSince: host.offlineAt } : {}) }; },
+      host: (hostId: string) => { const host = brokerState.hosts.get(hostId); if (host?.uninstalledAt !== undefined) return { online: false, uninstalledAt: host.uninstalledAt }; return host?.ready === true && host.socket?.readyState === RELAY_SOCKET_OPEN ? { online: true } : { online: false, ...(host && isReconnecting(host, now()) ? { reconnecting: true as const } : {}), ...(host?.offlineAt !== undefined ? { offlineSince: host.offlineAt } : {}) }; },
       models: async (hostId: string, providerId: string, nativeSessionId: string) => {
         const result = await ports.rpc(ports.requireHost(hostId), 'POST', '/remote/team/session-models', undefined, JSON.stringify({ providerId, nativeSessionId }));
         if (result.status !== 200) return undefined;

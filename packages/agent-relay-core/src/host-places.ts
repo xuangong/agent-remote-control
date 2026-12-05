@@ -4,6 +4,7 @@ import { effectiveHostName, hostOsOf, listedHostNote, type HostOs, type HostOsFa
  * read from the Controller when asked and never stored; a Host that does not answer is listed without that part.
  */
 import { isHostStatus } from '@orchardworks/agent-remote-protocol';
+import { isReconnecting } from './host-reconnect.js';
 import type { Host } from './broker-types.js';
 import { loadOf, rankPlaces, type HostLoad } from './host-choice.js';
 import type { HostSession } from './host-session.js';
@@ -16,7 +17,10 @@ export const PLACES_FOLDER_LIMIT = 20;
 
 /** A Host as `list_hosts` shows it. `cpu.usage` is the share of all cores busy; `sessions` those running. */
 export interface HostPlace {
-  id: string; name: string; online: boolean; providers: string[];
+  id: string; name: string; online: boolean;
+  /** The Host lost its connection a moment ago and is expected back; it is not `online`, so no automatic choice picks it. */
+  reconnecting?: true;
+  providers: string[];
   /** The operating system the Host's Controller reported; absent for a Controller that has not reported one. */
   os?: HostOs;
   /** How much room an online Host has, from its reported memory and CPU: see `loadOf`. */
@@ -39,6 +43,8 @@ export interface HostPlaces {
 }
 export interface HostPlacesPorts {
   hosts(): readonly Host[];
+  /** The clock the grace of a reconnecting Host is read with; the default is `Date.now`. */
+  now?(): number;
   rpc: HostSession['rpc'];
 }
 
@@ -49,6 +55,7 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
   const find = (hostId: string): Host => {
     const host = ports.hosts().find(item => item.id === hostId && runsBots(item));
     if (!host) throw new Error('No Host of this account answers to that id. List them with list_hosts.');
+    if (isReconnecting(host, (ports.now ?? Date.now)())) throw new Error(`Host "${effectiveHostName(host)}" is reconnecting. Try again in a moment.`);
     if (!online(host)) throw new Error(`Host "${effectiveHostName(host)}" is offline.`);
     return host;
   };
@@ -65,7 +72,7 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
     return answer.value.workspaces.flatMap((workspace: { path?: unknown }) => typeof workspace.path === 'string' ? [workspace.path] : []);
   };
   async function describe(host: Host, detailed: boolean): Promise<HostPlace> {
-    const providers = host.providers.map(provider => provider.providerId), os = hostOsOf(host.environment), place: HostPlace = { id: host.id, name: effectiveHostName(host), online: online(host), providers, ...(os ? { os } : {}), ...(listedHostNote(host.note) ? { note: listedHostNote(host.note)! } : {}) };
+    const providers = host.providers.map(provider => provider.providerId), os = hostOsOf(host.environment), place: HostPlace = { id: host.id, name: effectiveHostName(host), online: online(host), ...(isReconnecting(host, (ports.now ?? Date.now)()) ? { reconnecting: true as const } : {}), providers, ...(os ? { os } : {}), ...(listedHostNote(host.note) ? { note: listedHostNote(host.note)! } : {}) };
     if (!place.online) return place;
     const [status, roots] = await Promise.all([
       host.hostStatus ? read(async () => { const answer = await ask(host, 'GET', '/remote/host-status'); return isHostStatus(answer.value) ? answer.value : undefined; }) : undefined,
@@ -89,7 +96,7 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
     name: hostId => { const host = ports.hosts().find(item => item.id === hostId); return host ? effectiveHostName(host) : hostId; },
     async list(filter) {
       const hosts = ports.hosts().filter(runsBots).filter(host => (filter?.os === undefined || hostOsOf(host.environment)?.family === filter.os)
-        && (filter?.provider === undefined || host.providers.some(provider => provider.providerId === filter.provider))).sort((a, b) => Number(online(b)) - Number(online(a)));
+        && (filter?.provider === undefined || host.providers.some(provider => provider.providerId === filter.provider))).sort((a, b) => Number(online(b)) - Number(online(a)) || Number(isReconnecting(b, (ports.now ?? Date.now)())) - Number(isReconnecting(a, (ports.now ?? Date.now)())));
       const described = await Promise.all(hosts.map((host, index) => describe(host, index < PLACES_DETAIL_LIMIT)));
       return filter?.os !== undefined || filter?.provider !== undefined ? rankPlaces(described) : described;
     },

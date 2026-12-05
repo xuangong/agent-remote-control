@@ -3,6 +3,7 @@ import { type Access } from './access.js';
 import { type BrokerState } from './broker-state.js';
 import { type HostStates, type VisibleHostStates } from './broker-types.js';
 import { RELAY_SOCKET_OPEN } from './transport.js';
+import { isReconnecting } from './host-reconnect.js';
 
 /**
  * What the Relay shows of its Hosts: the Hosts a subject may see and the session states they last reported.
@@ -11,7 +12,8 @@ import { RELAY_SOCKET_OPEN } from './transport.js';
  * Host it sees only the sessions it created, and its own `sessionQuota`. A Host is `online` only while it is registered and its
  * socket is open, and never once its Controller said it was uninstalled: such a Host carries `uninstalled` and `uninstalledAt` instead. `receiveSessionStates` merges one report into a Host's states: a full report replaces them and confirms them,
  * a partial one adds, updates and removes, at most `SESSION_STATE_LIMIT` states are kept, and `changedAt` moves only when a state's
- * value or time changed. Ports: `BrokerState`, `Access`, the clock.
+ * value or time changed. A Host that just lost its connection is also `reconnecting: true` while its grace lasts (`isReconnecting`), still not `online`.
+ * Ports: `BrokerState`, `Access`, the clock.
  */
 export type HostViews = ReturnType<typeof createHostViews>;
 
@@ -37,11 +39,12 @@ export function createHostViews({ brokerState, access, accountBacked, ownerSubje
         .map(binding => JSON.stringify([binding.providerId, binding.nativeSessionId])));
       const states = [...host.sessionStates?.states.values() ?? []].filter(state => !created || created.has(JSON.stringify([state.providerId, state.nativeSessionId])));
       return { hostId: host.id, online: host.uninstalledAt === undefined && host.ready === true && host.socket?.readyState === RELAY_SOCKET_OPEN,
+        ...(isReconnecting(host, now()) ? { reconnecting: true as const } : {}),
         ...(host.sessionStates?.confirmedAt === undefined ? {} : { confirmedAt: host.sessionStates.confirmedAt }), states };
     });
   }
   function visibleHosts(subject?: string) {
-    return [...brokerState.hosts.values()].filter(host => hostAllowed(host.id, subject)).map(({ id, name, customName, note, providers: named, legacyDsh, socket, ready, credentialRotation, environment, controller, providerManagement, providerExecutables, teamManagement, hostStatus, incidents, maintenance, outbox, control, tasks, coordinatorProviders, uninstalledAt }) => {
+    return [...brokerState.hosts.values()].filter(host => hostAllowed(host.id, subject)).map(({ id, name, customName, note, providers: named, legacyDsh, socket, ready, credentialRotation, environment, controller, providerManagement, providerExecutables, teamManagement, hostStatus, incidents, maintenance, outbox, control, tasks, coordinatorProviders, uninstalledAt, reconnectUntil }) => {
     // A provider whose assistants can be coordinators: the Host runs tasks and gives that provider's sessions the task tools.
     const providers = named.map(provider => tasks === 1 && coordinatorProviders?.includes(provider.providerId) ? { ...provider, coordinator: true as const } : provider);
     return {
@@ -57,6 +60,7 @@ export function createHostViews({ brokerState, access, accountBacked, ownerSubje
       ...(environment ? { environment } : {}),
       ...(currentHostNote(note) ? { note: currentHostNote(note) } : {}),
       ...(credentialRotation ? {credentialRotation:true} : {}), id, name: effectiveHostName({ name, customName }), ...(customName ? { machineName: name, nameSet: true as const } : {}), online: uninstalledAt === undefined && ready === true && socket?.readyState === RELAY_SOCKET_OPEN, providers,
+      ...(isReconnecting({ ready, uninstalledAt, reconnectUntil }, now()) ? { reconnecting: true as const } : {}),
       ...(uninstalledAt !== undefined ? { uninstalled: true as const, uninstalledAt } : {}),
       ...(accountBacked && owner(subject) ? { managed: true } : {}),
       ...(ownerSubject ? { access: owner(subject) ? 'owner' as const : 'shared' as const } : {}),

@@ -55,7 +55,7 @@ export function createHostBroker(options: HostBrokerOptions) {
   const scheduler = options.scheduler ?? defaultBrokerScheduler;
   const clearTimeout = scheduler.clearTimeout.bind(scheduler);
   const journals = options.journalService ?? (options.journals && createHostJournals({ store: options.journals, ids }));
-  const heartbeat = { intervalMs: options.heartbeatIntervalMs ?? 30_000, timeoutMs: options.heartbeatTimeoutMs ?? 10_000 };
+  const heartbeat = { intervalMs: options.heartbeatIntervalMs ?? 30_000, timeoutMs: options.heartbeatTimeoutMs ?? 15_000, missedBeats: options.heartbeatMissedBeats ?? 1 };
   if (!Number.isSafeInteger(heartbeat.intervalMs) || !Number.isSafeInteger(heartbeat.timeoutMs) || heartbeat.timeoutMs < 1 || heartbeat.timeoutMs >= heartbeat.intervalMs || heartbeat.intervalMs > 600_000) {
     throw new RangeError('Host heartbeat deadlines require 0 < timeout < interval <= 600000 milliseconds.');
   }
@@ -86,7 +86,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     hostSession.closeAll('relay_state_unavailable', 1011);
     for (const client of clients) client.close(1011, 'Relay state is unavailable');
   });
-  const access = createAccess({ state: brokerState, ownerSubject: options.ownerSubject });
+  const access = createAccess({ state: brokerState, ownerSubject: options.ownerSubject, now });
   const hostNotes = createHostNotes({ brokerState, now });
   const { owner, hostAllowed, sessionAllowed, requireOwner, requireAccess, requireHost } = access;
   const { teams } = createTeamService({ brokerState, options, now, requireHost, hostNotes,

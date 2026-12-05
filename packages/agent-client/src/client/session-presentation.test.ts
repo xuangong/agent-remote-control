@@ -185,14 +185,14 @@ describe('R2 and R3: the composer', () => {
     }
   });
 
-  it('sends now exactly when synchronized, the control check is over and send_message is allowed, and no usage limit holds sends until a known reset (R7)', () => {
+  it('sends now exactly when synchronized, the control check is over, send_message is allowed, the Controller is not preparing the runtime, and no usage limit holds sends until a known reset (R7)', () => {
     for (const { name, facts } of rows) {
       const composer = composerAvailability(facts);
       if (composer.input === 'disabled') continue;
       const { session } = facts;
       const notice = sessionNotice(facts);
       const held = notice?.kind === 'usage_limited' && notice.resetsAt !== undefined;
-      expect(composer.dispatch, name).toBe(session.synchronized && !session.controlChecking && session.operations.send_message.allowed && !held ? 'now' : 'when_ready');
+      expect(composer.dispatch, name).toBe(session.synchronized && !session.controlChecking && session.operations.send_message.allowed && session.control?.preparing !== true && !held ? 'now' : 'when_ready');
     }
   });
 

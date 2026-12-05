@@ -42,8 +42,14 @@ const request: AgentInteractionRequest = { kind: 'tool_approval', requestId: 'wr
   detail: { type: 'write', filePath: '/w/notes.md' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
 /** The state the conversation shows: the saved copy may still hold a request the Relay has since closed. */
 let held: { from: AgentReplicaState; to: AgentReplicaState } | undefined;
+/** While the Controller prepares the runtime the saved copy still describes the old one as failed and unavailable, as a journal head written when its process died does. */
+let stale: { from: AgentReplicaState; to: AgentReplicaState } | undefined;
 const shown = (): AgentReplicaState => {
   const from = replica.getState();
+  if (from.sessionControl?.preparing && from.agent) {
+    if (stale?.from !== from) stale = { from, to: { ...from, agent: { ...from.agent, status: 'failed', runtimeInfo: { ...from.agent.runtimeInfo, status: 'failed', connection: { state: 'unavailable' } } } } };
+    return stale.to;
+  }
   if (params.get('request') !== '1') return from;
   if (held?.from !== from) held = { from, to: { ...from, pendingInteractions: [request] } };
   return held.to;

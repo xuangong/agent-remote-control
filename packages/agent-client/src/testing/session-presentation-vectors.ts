@@ -114,9 +114,9 @@ export const SESSION_PRESENTATION_VECTORS: readonly SessionPresentationVector[] 
     notice: { kind: 'agent_unavailable', message: 'The agent is not available on Mac mini.' }, composer: enabled('when_ready'), label: 'Ready' },
   // 5b. The Controller is starting the runtime: the saved copy still speaks of the old one (it failed or is unavailable), which is not said, and a send waits for the new one.
   { name: 'ready, saved copy failed, runtime starting', facts: buildSessionFacts('ready', { snapshot: agent('failed', { failure: 'The CLI exited.' }), control: CONTROL.preparing }, { online: true, name: 'Mac mini' }),
-    notice: undefined, composer: enabled('now'), label: 'Starting' },
+    notice: undefined, composer: enabled('when_ready'), label: 'Starting' },
   { name: 'ready, runtime unavailable in the saved copy, runtime starting', facts: buildSessionFacts('ready', { snapshot: agent('idle', { connection: 'unavailable' }), control: CONTROL.preparing }, { online: true, name: 'Mac mini' }),
-    notice: undefined, composer: enabled('now'), label: 'Starting' },
+    notice: undefined, composer: enabled('when_ready'), label: 'Starting' },
   // 6. An offline Host, whatever the connection: a notice, and the composer stays enabled.
   ...(['connecting', 'catching_up', 'disconnected'] as const).map(connection => ({
     name: `${connection}, Host offline`, facts: buildSessionFacts(connection, connection === 'connecting' ? undefined : { snapshot: idle, restored: true }, { online: false, name: 'Mac mini' }),

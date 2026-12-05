@@ -149,6 +149,10 @@ interface Draft {
   feedback?: { kind: 'success' | 'error'; message: string; delivery?: boolean; commandError?: unknown };
 }
 
+/** The blocks of a session that may pass at the start of an open, and how long a waiting message rides through them. */
+const TRANSIENT_BLOCKS: ReadonlySet<string> = new Set(['failed', 'read_only']);
+export const TRANSIENT_BLOCK_GRACE_MS = 2_500;
+
 export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppliedSessionState, readOnly: forcedReadOnly = false, readOnlyHint: suppliedReadOnlyHint, draftOnly: draftOnlyRequested = false, opening = false, openFailed = false, mutationBlocked = false, readOnlyLabel, readOnlyNotice, recipient, readOnlyCollapsed = false, state, sessionControls, settings = 'inline', renderSessionSettingError, renderCommandError, sessionKey, host, pendingFirstInputContext: firstInputContext, draft: controlledDraft, onDraftChange, onPendingInputChange, onSendMessage, onCancel, onSetSessionSetting, onListCommands, onExecuteCommand, onInspectCommand, onRequestResource, onResolveResource, attachments, consoleCommands = [], onExecuteConsoleCommand, visible = true, activityVisible = visible, draftScope, imageDraftBinding, imageRecipient, onUploadImage, onUploadResource, onSendMessageContent, sendLater, quote, mentions }: AgentComposerProps) {
   const t = useTranslate();
   const draftOnly = draftOnlyRequested;
@@ -317,7 +321,15 @@ export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppli
   // A message waits for its session until the session is ready, however long it takes to open. It stops as Not sent, and is
   // never sent unasked later, only when the session cannot take it: a business reason, or a view that could not open it.
   const unsendable = availability.input === 'disabled' && !draftOnly ? availability.words : openFailed ? t('composer.openFailed') : undefined;
-  useEffect(() => { if (unsendable) waiting.hold(unsendable); }, [unsendable, agentId, waiting.items.length]);
+  // A failure or a missing grant at the start of an open may pass in moments (the Controller is about to say it is preparing the runtime, or control is about to be granted): a waiting message
+  // rides through it for `TRANSIENT_BLOCK_GRACE_MS` and stops as Not sent only if the block lasts. Every other business reason stops it at once.
+  const transient = availability.input === 'disabled' && !draftOnly && TRANSIENT_BLOCKS.has(availability.reason);
+  useEffect(() => {
+    if (!unsendable) return undefined;
+    if (!transient) { waiting.hold(unsendable); return undefined; }
+    const timer = setTimeout(() => waiting.hold(unsendable), TRANSIENT_BLOCK_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [unsendable, transient, agentId, waiting.items.length]);
   const richPreparations = useRef(new Map<AbortController, ImageDraftRecipient>());
   for (const [abort, owner] of richPreparations.current) {
     if (draftOnly || mutationBlocked || pendingFirstInputContext || imageRecipient?.identity !== owner.identity || imageRecipient?.lifetime !== owner.lifetime || !owner.isCurrent()) abort.abort();

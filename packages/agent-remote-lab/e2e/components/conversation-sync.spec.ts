@@ -41,8 +41,8 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
   test.describe(locale, () => {
     test.use({ locale });
     const words = locale === 'en-US'
-      ? { preparing: 'Preparing…', hostOffline: 'Computer offline', syncing: 'Syncing…', offline: 'Offline, showing saved history', checking: 'Checking that this is still waiting for you…' }
-      : { preparing: '正在准备…', hostOffline: '电脑未连接', syncing: '正在同步…', offline: '离线，显示已保存的记录', checking: '正在确认这是否仍在等你回复…' };
+      ? { preparing: 'Preparing…', failed: 'The agent failed', hostOffline: 'Computer offline', syncing: 'Syncing…', offline: 'Offline, showing saved history', checking: 'Checking that this is still waiting for you…' }
+      : { preparing: '正在准备…', failed: 'Agent 出错了', hostOffline: '电脑未连接', syncing: '正在同步…', offline: '离线，显示已保存的记录', checking: '正在确认这是否仍在等你回复…' };
 
     test('shows the saved turns at once with Syncing in the header, and ends it when the newer turns arrive', async ({ page }) => {
       const { scroller, sentence } = await open(page);
@@ -66,7 +66,11 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       const input = bot.locator('[data-testid="prompt-input"], [role="textbox"]').first();
       await input.click();
       await page.keyboard.type('Typed while preparing');
+      // The saved copy still says the runtime failed; no old failure is shown, the button is enabled like Enter, and it queues the message.
       await expect(bot.locator('[data-testid="prompt-submit"]')).toBeEnabled();
+      await expect(bot).not.toContainText(words.failed);
+      await bot.locator('[data-testid="prompt-submit"]').click();
+      await expect(bot.locator('[data-testid="pending-send"]')).toHaveCount(1);
       await page.evaluate(() => (window as unknown as { syncing: { prepare(on: boolean): void } }).syncing.prepare(false));
       await expect(sentence).not.toHaveText(words.preparing);
     });

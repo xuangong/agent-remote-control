@@ -1,6 +1,7 @@
 // The maintenance actions of the Studio Mac in the `settings-page` fixture, over in-memory state: `?maintenance=1` declares them; `memory=low` has the machine nearly out of
 // memory; `live=1` answers each read with the next step of a scripted series (the session stays within a few points of Chrome for four reads, then clearly passes it) and keeps the history; a
-// read counter is kept on `window.machineReads`; `restart=foreground` makes the Controller refuse to restart. A restart takes the Controller away for two reads, then it reports a later start.
+// read counter is kept on `window.machineReads`; `endProgram=1` also declares ending a program (Chrome can be ended, WindowServer cannot), with `warn=1` Chrome may carry the owner's connection, and
+// `endProgramRefused=1` has the Controller refuse it as a system program; `restart=foreground` makes the Controller refuse to restart. A restart takes the Controller away for two reads, then it reports a later start.
 import type { HostActionEntry, MachineStatus } from '@orchardworks/agent-remote-protocol';
 import { DirectoryError } from '../../src/kernel/directory-client.js';
 import type { HostPairingService, RemoteHost } from '../../src/kernel/remote-host.js';
@@ -9,8 +10,9 @@ import { bundle, history as recorded, lowMemoryStatus, status as measured } from
 export function installMaintenance(service: HostPairingService, hosts: RemoteHost[], params: URLSearchParams): void {
   // Without the parameter the Controller is an older one: the page has the methods but the Host does not declare the capability.
   const mac = hosts.find(candidate => candidate.id === 'mac')!;
-  if (params.has('maintenance')) hosts.splice(hosts.indexOf(mac), 1, { ...mac, maintenance: true });
+  if (params.has('maintenance')) hosts.splice(hosts.indexOf(mac), 1, { ...mac, maintenance: true, ...(params.has('endProgram') ? { endProgram: true as const } : {}) });
   let status: MachineStatus = params.get('memory') === 'low' ? lowMemoryStatus() : structuredClone(measured);
+  if (params.has('endProgram')) status.programs = status.programs.map(program => program.name === 'Google Chrome' ? { ...program, endable: true, ...(params.has('warn') ? { warns: 'connection' as const } : {}) } : program.name === 'WindowServer' ? { ...program, endable: false } : program);
   let history: HostActionEntry[] = structuredClone(recorded.entries);
   let away = 0, startedAt = status.controller.startedAt;
   const live = params.get('live') === '1';
@@ -66,6 +68,15 @@ export function installMaintenance(service: HostPairingService, hosts: RemoteHos
       status = { ...status, processes: status.processes.filter(process => process !== found), memory: { ...status.memory, used: status.memory.used - found.rss, free: status.memory.free + found.rss } };
       note('end_process', 'completed', { code: 'end_done', pid: found.pid, provider: found.providerId ?? 'claude', session: (found.address ?? '').split('/').pop()!.slice(0, 8), ended: 'killed' });
       return { pid: found.pid, address: found.address!, outcome: 'killed' as const, released: true as const };
+    },
+    endProgram: async (_hostId: string, group: string) => {
+      const found = status.programs.find(program => program.key === group && program.endable);
+      if (!found) throw new DirectoryError('That program is not running any more.', 'program_not_found', 409);
+      if (params.has('endProgramRefused')) { note('end_program', 'refused', { code: 'program_protected', program: found.name }); throw new DirectoryError('This program is part of the system.', 'program_protected', 409); }
+      status = { ...status, programs: status.programs.filter(program => program !== found), memory: { ...status.memory, used: status.memory.used - found.rss, free: status.memory.free + found.rss } };
+      const counts = { stopped: found.count - 3, forced: 2, gone: 1, refused: 0, survived: 0 };
+      note('end_program', 'completed', { code: 'program_ended', program: found.name, count: found.count, ...counts });
+      return { name: found.name, processes: found.count, ...counts };
     },
     diagnosticsBundle: async () => { note('diagnostics', 'completed', { code: 'diagnostics_built', bytes: bundle.bytes, shortened: bundle.shortened.length }); return bundle; },
     actionHistory: async () => ({ entries: history }),

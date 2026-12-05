@@ -8,16 +8,25 @@ const words = {
   en: { title: 'What uses this machine', refresh: 'Refresh', low: 'Only 5% of memory is free', end: 'End process', endNow: 'End process now', keep: 'Keep running', ended: 'Ended process 5151.', others: 'Other 61 programs', endGroup: 'Confirm ending the process',
     restart: 'Restart Controller', restartNow: 'Restart now', restarting: 'Restarting…', back: 'Back online', cancel: 'Cancel', foreground: 'runs in the foreground', history: 'Recent actions', update: 'Update this computer to use this.', processes: 'What uses this machine',
     notes: { started: 'Restarting through launchd.', back: 'Restarted; back online as 0.3.30.', notOwned: 'Process 77 is not one this Controller started.', built: 'Built a diagnostics bundle of' },
-    diagnostics: 'Download diagnostics', saved: 'Saved host-diagnostics-20261204T101500Z.zip' },
+    diagnostics: 'Download diagnostics', saved: 'Saved host-diagnostics-20261204T101500Z.zip',
+    program: { button: 'End program Google Chrome', group: 'Confirm ending Google Chrome', ask: 'End “Google Chrome”? Its 38 processes (CPU 31%, memory 3.9 GB)', lost: 'Unsaved work in this program may be lost', now: 'End program now', keep: 'Keep running',
+      result: '“Google Chrome”: 37 of 38 processes ended, 2 of them by force; 1 already gone, 0 refused, 0 still running.', connection: 'may carry your connection to this computer', refusal: 'This program is part of the system, so it cannot be ended from here.',
+      update: 'Update this computer to end programs from here.', note: '“Google Chrome”: 37 of 38 processes ended (2 by force)' } },
   zh: { title: '谁在占用这台电脑', refresh: '刷新', low: '空闲内存只剩 5%', end: '结束进程', endNow: '立即结束进程', keep: '继续运行', ended: '已结束进程 5151。', others: '其他 61 个程序', endGroup: '确认结束进程',
     restart: '重启 Controller', restartNow: '立即重启', restarting: '正在重启…', back: '已重新上线', cancel: '取消', foreground: '在前台运行', history: '最近的操作', update: '请先更新这台电脑', processes: '谁在占用这台电脑',
     notes: { started: '正在通过 launchd 重启。', back: '已重启，并以 0.3.30 重新上线。', notOwned: '进程 77 不是这个 Controller 启动的。', built: '已生成' },
-    diagnostics: '下载诊断包', saved: '已保存 host-diagnostics-20261204T101500Z.zip' },
+    diagnostics: '下载诊断包', saved: '已保存 host-diagnostics-20261204T101500Z.zip',
+    program: { button: '结束程序 Google Chrome', group: '确认结束 Google Chrome', ask: '结束“Google Chrome”吗？它的 38 个进程（CPU 31%，内存 3.9 GB）', lost: '没保存的内容可能会丢失', now: '立即结束程序', keep: '继续运行',
+      result: '“Google Chrome”：38 个进程中已结束 37 个（其中 2 个被强制结束），1 个已不在，0 个被拒绝，0 个仍在运行。', connection: '可能承载着你到这台电脑的连接', refusal: '这个程序属于系统，不能在这里结束。',
+      update: '请先更新这台电脑，才能在这里结束程序。', note: '“Google Chrome”：38 个进程中已结束 37 个（其中 2 个被强制结束）' } },
 } as const;
 const shots = '/tmp/host-actions-shots';
+const programShots = '/tmp/end-program-shots';
 const open = async (page: Page, query: string) => { await page.goto(`/e2e/fixtures/settings-page.html?${query}`); await expect(page.locator('.lab-host-page')).toBeVisible(); };
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 // A full-page screenshot resizes the viewport for a moment, which remounts the settings page and closes an open confirmation: take it only when no flow is in progress.
+const programShot = async (page: Page, info: TestInfo, locale: string, name: string, fullPage = true) => { mkdirSync(programShots, { recursive: true }); await page.screenshot({ path: `${programShots}/${info.project.name}-${locale}-${name}.png`, fullPage }); };
+// A full-page screenshot resizes the viewport and remounts the page, which closes an open confirmation: those two are taken as the viewport shows them.
 const shot = async (page: Page, info: TestInfo, locale: string, name: string, fullPage = true) => { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/${info.project.name}-${locale}-${name}.png`, fullPage }); };
 
 for (const locale of ['en', 'zh'] as const) {
@@ -110,6 +119,71 @@ for (const locale of ['en', 'zh'] as const) {
       await expect(panel.locator('.lab-machine-row')).toHaveCount(5);
       await expect(panel.getByRole('button', { name: w.end, exact: true })).toHaveCount(0);
       expect(await fits(page)).toBe(true);
+    });
+
+    test('ends a program of the machine: asks first with its count and figures, says unsaved work may be lost, then says how many processes ended', async ({ page }, info) => {
+      await open(page, 'host=mac&maintenance=1&endProgram=1');
+      const panel = page.locator(`section[aria-label="${w.title}"]`);
+      // Only a program the Controller would take has the action: not WindowServer, not the Controller's own helpers.
+      await expect(panel.getByRole('button', { name: w.program.button, exact: true })).toHaveCount(1);
+      await expect(panel.locator('.lab-machine-row[data-key="a77b0e450"] button')).toHaveCount(0);
+      await expect(panel.locator('.lab-machine-row[data-key="a0c5d8e20"] button')).toHaveCount(0);
+      await panel.getByRole('button', { name: w.program.button, exact: true }).click();
+      const group = panel.getByRole('group', { name: w.program.group });
+      await expect(group).toContainText(w.program.ask);
+      await expect(group).toContainText(w.program.lost);
+      await expect(group).not.toContainText(w.program.connection);
+      expect(await fits(page)).toBe(true);
+      await programShot(page, info, locale, 'confirm', false);
+      await group.getByRole('button', { name: w.program.keep }).click();
+      await expect(group).toHaveCount(0);
+      await expect(panel.locator('.lab-machine-row')).toHaveCount(6);
+      await panel.getByRole('button', { name: w.program.button, exact: true }).click();
+      await panel.getByRole('button', { name: w.program.now }).click();
+      await expect(panel.getByRole('status').filter({ hasText: w.program.result })).toBeVisible();
+      await expect(panel.locator('.lab-machine-row')).toHaveCount(5);
+      expect(await fits(page)).toBe(true);
+      await programShot(page, info, locale, 'result');
+    });
+
+    test('warns that ending a VPN or remote-access program may cut the owner\'s own connection', async ({ page }, info) => {
+      await open(page, 'host=mac&maintenance=1&endProgram=1&warn=1');
+      const panel = page.locator(`section[aria-label="${w.title}"]`);
+      await panel.getByRole('button', { name: w.program.button, exact: true }).click();
+      await expect(panel.getByRole('group', { name: w.program.group })).toContainText(w.program.connection);
+      expect(await fits(page)).toBe(true);
+      await programShot(page, info, locale, 'confirm-connection', false);
+    });
+
+    test('says why a program was refused, in words, and leaves it running', async ({ page }, info) => {
+      await open(page, 'host=mac&maintenance=1&endProgram=1&endProgramRefused=1');
+      const panel = page.locator(`section[aria-label="${w.title}"]`);
+      await panel.getByRole('button', { name: w.program.button, exact: true }).click();
+      await panel.getByRole('button', { name: w.program.now }).click();
+      await expect(panel.getByRole('alert')).toContainText(w.program.refusal);
+      await expect(panel.locator('.lab-machine-row')).toHaveCount(6);
+      expect(await fits(page)).toBe(true);
+      await programShot(page, info, locale, 'refused');
+    });
+
+    test('records ending a program in the history of the computer, in the reader\'s language', async ({ page }, info) => {
+      await open(page, 'host=mac&maintenance=1&endProgram=1');
+      await page.locator(`section[aria-label="${w.title}"]`).getByRole('button', { name: w.program.button, exact: true }).click();
+      await page.getByRole('button', { name: w.program.now }).click();
+      await expect(page.getByRole('status').filter({ hasText: w.program.result })).toBeVisible();
+      await page.getByRole('button', { name: locale === 'zh' ? '维护' : 'Maintenance', exact: true }).click();
+      const history = page.locator(`section[aria-label="${w.history}"]`);
+      await expect(history.locator('.lab-setting-item').first()).toContainText(w.program.note);
+      await expect(history.locator('.lab-setting-item').first()).toContainText(locale === 'zh' ? '结束程序' : 'End program');
+      expect(await fits(page)).toBe(true);
+      await programShot(page, info, locale, 'history');
+    });
+
+    test('says to update an older Controller that cannot end a program, and offers no button', async ({ page }) => {
+      await open(page, 'host=mac&maintenance=1');
+      const panel = page.locator(`section[aria-label="${w.title}"]`);
+      await expect(panel).toContainText(w.program.update);
+      await expect(panel.getByRole('button', { name: w.program.button, exact: true })).toHaveCount(0);
     });
 
     test('restarts the Controller in place: confirms first, shows Restarting…, then Back online, and records it in the history', async ({ page }, info) => {

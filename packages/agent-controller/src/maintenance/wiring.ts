@@ -55,6 +55,8 @@ export interface HostMaintenanceAccess {
   cancelDrain(): void;
   providers(): Promise<unknown[]>;
   incidents(): Promise<unknown[]>;
+  /** The keep-warm set's figures, when this Controller keeps one. */
+  warm?(): { enabled: boolean; limit: number; warm: number; starting: number; capped: number; members: number } | undefined;
 }
 
 const run = promisify(execFile);
@@ -105,7 +107,7 @@ export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, ho
     platform: process.platform, cpuCount: () => cpus().length, loadavg, uptime,
     run: runCommand, readFile: path => readFile(path, 'utf8'), statfs, sample: sampling => sampler.read(sampling),
     controller: { pid: process.pid, rss: () => process.memoryUsage().rss, ...(options.version ? { version: options.version } : {}), startedAt: options.startedAt, ...(options.supervisor ? { supervisor: options.supervisor.kind } : {}) },
-    homeDir: homedir(), stateDir,
+    homeDir: homedir(), stateDir, ...(host.warm ? { warm: host.warm } : {}),
   }, request);
   const record = async (entry: Parameters<typeof history.record>[0]) => (await history.record(entry)).id;
   const ending = createEndProcess({

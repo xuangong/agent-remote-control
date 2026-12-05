@@ -31,6 +31,7 @@ import type { ComputerServices } from './computer-services.js';
 import { computerTabs, type ComputerItemId } from './settings-groups.js';
 import { SettingsBody, SettingsNote, SettingsRow, SettingsSection } from '../../ui/SettingsRow.js';
 import { SmartReading, type SmartReadingService } from './SmartReading.js';
+import { WarmSessions, type WarmSessionsService } from './WarmSessions.js';
 
 interface TabProps { host: RemoteHost; services: ComputerServices; visible: boolean; report: HostReportView; items: readonly ComputerItemId[]; onGone(): void }
 
@@ -100,6 +101,7 @@ function AgentsTab({ host, services, visible, items }: TabProps) {
         {host.providers?.length ? host.providers.map(provider => <SettingsRow key={provider.providerId} label={provider.displayName} />) : <SettingsNote>{t('settings.computer.agentsNone')}</SettingsNote>}
       </SettingsSection>}
     {items.includes('smartReading') && service.smartReading && service.setSmartReading ? <SmartReading host={host} service={service as SmartReadingService} /> : null}
+    {items.includes('warmSessions') && service.warmLimit && service.setWarmLimit ? <WarmSessions host={host} service={service as WarmSessionsService} /> : null}
   </>;
 }
 

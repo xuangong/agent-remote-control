@@ -34,6 +34,16 @@ function ports(overrides: Partial<MachineStatusPorts> = {}): MachineStatusPorts 
   };
 }
 
+describe('machine status keep-warm figures', () => {
+  it('reports how many sessions the Controller keeps ready of its limit, and leaves them out for a Controller that keeps none', async () => {
+    const warm = { enabled: true, limit: 8, warm: 5, starting: 1, capped: 0, members: 7 };
+    const status = await readMachineStatus(ports({ warm: () => warm }));
+    expect(isMachineStatus(status)).toBe(true);
+    expect(status.warm).toEqual({ enabled: true, limit: 8, warm: 5, starting: 1, capped: 0 });
+    expect(await readMachineStatus(ports())).not.toHaveProperty('warm');
+  });
+});
+
 describe('machine status', () => {
   it('reports the machine now, load, cpus, swap, disks, uptime, the Controller and the rows, in the public shape that adds up', async () => {
     const status = await readMachineStatus(ports());

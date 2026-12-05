@@ -84,14 +84,16 @@ export type SessionOperationAvailability = { allowed: true } | { allowed: false;
 export function sessionOperationAvailability(
   state: AgentSnapshotPayload | null,
   operation: SessionOperationKind,
-  context: { synchronized?: boolean; closed?: boolean; control?: 'control' | 'read_only' | 'checking' | 'unsupported'; interactionId?: string } = {},
+  context: { synchronized?: boolean; closed?: boolean; control?: 'control' | 'read_only' | 'checking' | 'unsupported'; interactionId?: string;
+    /** The Controller is starting the session's runtime: a message is sent and waits for it, whatever the saved copy says of the runtime. */ preparing?: boolean } = {},
 ): SessionOperationAvailability {
   const reject = (code: string, reason: string): SessionOperationAvailability => ({ allowed: false, code, reason });
   if (!state || context.synchronized === false) return reject('session_not_ready', 'The session has not finished synchronizing.');
   if (context.closed || state.status === 'closed') return reject('session_closed', 'The session is closed.');
   if (context.control !== undefined && context.control !== 'control') return reject('session_read_only', 'This session does not currently grant control.');
   const connection = state.runtimeInfo.connection;
-  if (connection && connection.state !== 'connected') return reject(`native_runtime_${connection.state}`, connection.reason ?? `The native runtime is ${connection.state}.`);
+  const waitsForRuntime = context.preparing === true && (operation === 'send_message' || operation === 'queue_message');
+  if (connection && connection.state !== 'connected' && !waitsForRuntime) return reject(`native_runtime_${connection.state}`, connection.reason ?? `The native runtime is ${connection.state}.`);
   const capabilities = state.capabilities;
   const supported = operation === 'interaction_response' ? true
     : operation === 'send_message' ? capabilities.sendMessage

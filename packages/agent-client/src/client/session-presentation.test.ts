@@ -105,7 +105,7 @@ describe('the order of the notice and the reasons of the composer', () => {
   it('disables the composer in every row that has a business fact', () => {
     for (const { name, facts } of SESSION_PRESENTATION_VECTORS) {
       const { session, replica } = facts;
-      const business = session.connection === 'unavailable' || session.activity === 'failed' || session.activity === 'closed'
+      const business = session.connection === 'unavailable' || (session.activity === 'failed' && session.control?.preparing !== true) || session.activity === 'closed'
         || leaseView(session.control).readOnly || replica?.agent?.capabilities.sendMessage === false;
       expect(composerAvailability(facts).input === 'disabled', name).toBe(business);
     }
@@ -178,7 +178,7 @@ describe('R2 and R3: the composer', () => {
       const composer = composerAvailability(facts);
       if (composer.input === 'enabled') continue;
       const { session, replica } = facts;
-      const business = session.connection === 'unavailable' || session.activity === 'failed' || session.activity === 'closed'
+      const business = session.connection === 'unavailable' || (session.activity === 'failed' && session.control?.preparing !== true) || session.activity === 'closed'
         || leaseView(session.control).readOnly || replica?.agent?.capabilities.sendMessage === false;
       expect(business, `${name}: ${composer.reason}`).toBe(true);
       expect(composer.words, name).not.toBe('');

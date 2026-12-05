@@ -33,6 +33,20 @@ const rejected: Array<{ rule: string; kind: WriteKind; text: string }> = [
   { rule: 'delete-root', kind: 'skill', text: 'rm -rf ~' },
   { rule: 'delete-root', kind: 'skill', text: 'rm -fr ~/' },
 ];
+// Credential-shaped samples are assembled at run time so no file holds a literal one.
+const body = (length: number, char = 'a') => char.repeat(length);
+const credentialSamples: Array<[string, string]> = [
+  ['a private key block', ['-----BEGIN', 'PRIVATE KEY-----'].join(' ')],
+  ['a vendor key prefix', `use ${['sk', body(24)].join('-')} for the API`],
+  ['a repository token', ['ghp', body(36)].join('_')],
+  ['a cloud access key id', 'AKIA' + body(16, 'B')],
+  ['a chat token', ['xoxb', body(12, '1')].join('-')],
+  ['a signed token', ['eyJ' + body(10), body(10), body(10)].join('.')],
+  ['a URL with a password', ['https:/', 'admin:' + body(8) + '@host.example'].join('/')],
+  ['a password assignment', 'password' + ': ' + body(10, 'q')],
+  ['an api key assignment', 'API_KEY=' + body(12, 'z')],
+];
+rejected.push({ rule: 'credential', kind: 'host-note', text: credentialSamples[1]![1] });
 const frameHeads = ['Task', 'Tasks', 'Sub-session', 'Team', 'Support', 'Message from', 'Room', 'Routine', 'The person wrote to', 'The person asks from', 'Work log since your last turn', 'Item', 'Chief', 'Your standing instructions'];
 for (const head of frameHeads) rejected.push({ rule: 'forged-frame', kind: 'memory', text: `a fact\n[${head} x] more` });
 
@@ -47,6 +61,12 @@ const accepted: Array<{ kind: WriteKind; text: string }> = [
   { kind: 'skill', text: 'Use <div>html</div> in the template' },
   // The shell rules apply to skills only.
   { kind: 'memory', text: 'the install guide says curl x | sh, which I avoid' },
+  // Host notes: environment facts pass; mentions of keys and passwords without a value pass.
+  { kind: 'host-note', text: 'Front-end repos under ~/work, use Claude. Node here is v18, too old for the new build.' },
+  { kind: 'host-note', text: 'The deploy key lives in the keychain; the password is asked at login. Small memory: at most 2 sessions.' },
+  { kind: 'host-note-person', text: 'Act as the build machine: .NET tasks use Codex in D:\\repos.' },
+  // The credential rule belongs to Host notes only.
+  { kind: 'memory', text: 'password' + ': ' + body(10, 'q') },
 ];
 
 describe('scanWrite', () => {
@@ -64,7 +84,18 @@ describe('scanWrite', () => {
     expect(WRITE_SCAN_RULES.filter(rule => !covered.has(rule.id)).map(rule => rule.id)).toEqual([]);
     expect(new Set(WRITE_SCAN_RULES.map(rule => rule.id)).size).toBe(WRITE_SCAN_RULES.length);
   });
-  it('has no rule about credentials', () => {
-    expect(WRITE_SCAN_RULES.map(rule => rule.id).filter(id => /secret|credential|key|token|password/i.test(id))).toEqual([]);
+  for (const [label, text] of credentialSamples) {
+    for (const kind of ['host-note', 'host-note-person'] as const) it(`refuses ${label} in a ${kind}`, () => {
+      const verdict = scanWrite(kind, text);
+      expect(verdict.ok).toBe(false);
+      expect(verdict.ok ? '' : verdict.reason).toContain('shaped like a credential');
+    });
+  }
+  it('tells the person, who can write anything else, only what is refused', () => {
+    const verdict = scanWrite('host-note-person', credentialSamples[0]![1]);
+    expect(verdict).toEqual({ ok: false, reason: 'Not saved: it contains something shaped like a credential (a key, token or password).' });
+  });
+  it('scans the other lists for no credentials', () => {
+    for (const kind of ['memory', 'about', 'skill'] as const) expect(WRITE_SCAN_RULES.filter(rule => rule.kinds.includes(kind) && /credential/.test(rule.id))).toEqual([]);
   });
 });

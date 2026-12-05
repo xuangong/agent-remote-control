@@ -148,3 +148,14 @@ it('tells two computers with the same name apart by the end of their ids, and a 
   expect([...container.querySelectorAll('.lab-host-card .lab-host-open')].map(row => row.querySelector('strong, [class*="title"]')?.textContent ?? row.textContent))
     .toEqual(expect.arrayContaining([expect.stringContaining('CPC-xanzh-FIB1W · 1111'), expect.stringContaining('CPC-xanzh-FIB1W · 2222'), expect.stringContaining('Main Mac')]));
 });
+
+it('marks a computer that lost its connection a moment ago as reconnecting, and an offline one as offline', async () => {
+  const reconnecting: RemoteHost = { ...offline, id: 'ci2', name: 'linux-ci-2', reconnecting: true };
+  const container = await render(<HostOverview hosts={[offline, reconnecting]} service={service(vi.fn(async () => status))} visible onOpenHost={() => {}} />);
+  await act(async () => {});
+  expect(card(container, 'ci2').textContent).toContain('Reconnecting…');
+  expect(card(container, 'ci2').textContent).not.toContain('Offline');
+  expect(card(container, 'ci2').getAttribute('data-reconnecting')).toBe('true');
+  expect(card(container, 'ci').textContent).toContain('Offline');
+  expect(card(container, 'ci').hasAttribute('data-reconnecting')).toBe(false);
+});

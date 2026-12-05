@@ -1,6 +1,6 @@
 // A computer whose Controller was uninstalled, beside one that is offline, on builder states: its Settings card and page (?view=card), a session on it
 // (?view=session: the notice, the history and the disabled composer) and a bot whose main session is on it (?view=bot-conversation, ?view=bot-details).
-// ?host=offline|uninstalled|online picks the Host's state (default uninstalled); ?theme=light|dark; the words follow the browser's language.
+// ?host=offline|reconnecting|uninstalled|online picks the Host's state (default uninstalled); ?theme=light|dark; the words follow the browser's language.
 // `window.opened` lists what the notice's "Open Computers" action was asked to open.
 import { createRoot } from 'react-dom/client';
 import { createReplicaState, HttpPreviewClient, type AgentReplicaState } from '@orchardworks/agent-client';
@@ -28,13 +28,13 @@ document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
 localStorage.removeItem('agent-remote:process-mode');
 const opened: string[] = (window as unknown as { opened: string[] }).opened = [];
 const UNINSTALLED_AT = Date.UTC(2026, 10, 28, 9, 30);
-const condition = params.get('host') === 'offline' || params.get('host') === 'online' ? params.get('host')! : 'uninstalled';
+const condition = ['offline', 'reconnecting', 'online'].includes(params.get('host')!) ? params.get('host')! : 'uninstalled';
 const NAME = locale === 'zh' ? '旧 Mac' : 'Old Mac';
 const controller = { version: '0.3.19', platform: 'darwin', arch: 'arm64', nodeMajor: 22 } as RemoteHost['controller'];
 const providers = [{ providerId: 'codex', displayName: 'Codex' }];
 const host = (extra: Partial<RemoteHost> & Pick<RemoteHost, 'id' | 'name'>): RemoteHost => ({ online: false, managed: true, access: 'owner', controller, providers, ...extra });
 const hosts: RemoteHost[] = [host({ id: 'studio', name: locale === 'zh' ? '工作室 Mac' : 'Studio Mac', online: true, sessionControl: true }),
-  host({ id: 'old', name: NAME, ...(condition === 'uninstalled' ? { uninstalled: true, uninstalledAt: UNINSTALLED_AT } : { online: condition === 'online' }) }),
+  host({ id: 'old', name: NAME, ...(condition === 'uninstalled' ? { uninstalled: true, uninstalledAt: UNINSTALLED_AT } : { online: condition === 'online', ...(condition === 'reconnecting' ? { reconnecting: true as const } : {}) }) }),
   host({ id: 'laptop', name: locale === 'zh' ? '笔记本' : 'Laptop' })];
 const services: ComputerServices = { hosts, loaded: true, previewClient: new HttpPreviewClient('http://fixture/'),
   tunnelService: { status: async () => { throw new Error('unused'); }, start: async () => { throw new Error('unused'); }, stop: async () => { throw new Error('unused'); } } as ComputerServices['tunnelService'],
@@ -45,7 +45,7 @@ const built = buildEveryKindConversation({ locale });
 const base = createReplicaState();
 const state: AgentReplicaState = { ...base, agent: { ...built.snapshot, status: 'idle', activeTurn: null }, pendingInteractions: [],
   timeline: { ...base.timeline, epoch: 'fixture', initialized: true, entries: built.entries, nextSeq: built.entries.length + 1, hasOlder: false } };
-const hostFacts = condition === 'online' ? { online: true, name: NAME } : condition === 'offline' ? { online: false, name: NAME } : { online: false, name: NAME, uninstalled: true as const, uninstalledAt: UNINSTALLED_AT };
+const hostFacts = condition === 'online' ? { online: true, name: NAME } : condition === 'offline' ? { online: false, name: NAME } : condition === 'reconnecting' ? { online: false, reconnecting: true as const, name: NAME } : { online: false, name: NAME, uninstalled: true as const, uninstalledAt: UNINSTALLED_AT };
 const noop = async () => {};
 const actions = { sendMessage: noop, retryMessage: noop, deleteMessage: () => {}, editPrompt: noop, cancel: noop, loadOlder: noop };
 const assistant = { name: locale === 'zh' ? '阿特拉斯' : 'Atlas', avatar: <AssistantAvatar id="atlas" picture={{ shape: 'triangle', color: '#ff8a3d', gaze: 1 }} size={26} mood="idle" /> };

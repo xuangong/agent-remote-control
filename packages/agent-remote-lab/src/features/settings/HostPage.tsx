@@ -58,7 +58,7 @@ export function HostPage({ host, label = host.name, services, visible, tab, onTa
       <header ref={head} className="lab-host-page-head" data-scrolled={scrolled || undefined}>
         <div className="lab-host-page-line">
           <Button size="small" className="lab-host-back" onClick={onBack}><Icon name="chevron-left" size={16} />{t('settings.computers.back')}</Button>
-          <div className="lab-host-page-title"><h2>{label}</h2><p><span className="lab-host-dot-lead" data-host-state={condition.state} aria-hidden="true" />{condition.state === 'online' ? t('settings.computer.online') : uninstalled ? (date ? t('settings.computer.uninstalledOn', { date }) : t('settings.computer.uninstalled')) : t('settings.computer.offline')}{subtitle ? ` · ${subtitle}` : ''}</p></div>
+          <div className="lab-host-page-title"><h2>{label}</h2><p><span className="lab-host-dot-lead" data-host-state={condition.state} aria-hidden="true" />{condition.state === 'online' ? t('settings.computer.online') : uninstalled ? (date ? t('settings.computer.uninstalledOn', { date }) : t('settings.computer.uninstalled')) : condition.state === 'reconnecting' ? t('settings.computer.reconnecting') : t('settings.computer.offline')}{subtitle ? ` · ${subtitle}` : ''}</p></div>
         </div>
         {uninstalled ? null : <SegmentedControl<ComputerTab> className="lab-host-tabs" label={t('settings.computer.tabs')} value={shown.tab} onChange={onTab}
           options={tabs.map(entry => ({ value: entry.tab, label: t(`settings.computer.tab.${entry.tab}`) }))} />}

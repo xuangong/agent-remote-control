@@ -79,6 +79,18 @@ describe('what uses this machine', () => {
     await act(async () => {});
     expect(fine.textContent).not.toContain('of memory is free');
   });
+  it('says the computer is under heavy load only when the 5- and 15-minute load both exceed the cores, in English and Chinese', async () => {
+    const heavy = (load: [number, number, number]) => ({ ...maintenanceFixture.status, cpus: 10, load });
+    const view = await render(<MachineStatusPanel host={host} service={service(async () => heavy([40, 22, 15]))} visible />);
+    await act(async () => {});
+    expect(view.querySelector('[data-heavy-load]')?.textContent).toBe('This computer is under heavy load, so connections and bot replies may be slower.');
+    const brief = await render(<MachineStatusPanel host={host} service={service(async () => heavy([40, 22, 6]))} visible />);
+    await act(async () => {});
+    expect(brief.querySelector('[data-heavy-load]')).toBeNull();
+    const chinese = await zh(<MachineStatusPanel host={host} service={service(async () => heavy([240, 180, 120]))} visible />);
+    await act(async () => {});
+    expect(chinese.querySelector('[data-heavy-load]')?.textContent).toBe('这台电脑负载很高，连接和 bot 响应可能变慢');
+  });
   it('words the panel in Chinese, and labels an average CPU as an average', async () => {
     const view = await zh(<MachineStatusPanel host={host} service={service(async () => ({ ...maintenanceFixture.status, cpu: { usage: 0.5, basis: 'average' } }))} visible />);
     await act(async () => {});

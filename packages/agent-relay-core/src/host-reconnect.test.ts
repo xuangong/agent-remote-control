@@ -39,7 +39,11 @@ describe('a Host that just lost its connection', () => {
     const run = hostSessionFixture({ reconnectGraceMs: GRACE });
     const socket = await run.connect({ grants: { statesRequested: 1 } });
     socket.finishClose({ code: 1006 });
-    expect(run.views.sessionStates('owner')[0]).toMatchObject({ online: false, reconnecting: true });
+    expect(run.views.sessionStates('owner')[0]).toMatchObject({ online: false, reconnectingMs: GRACE });
+    run.clock.advance(1_000);
+    expect(run.views.sessionStates('owner')[0]).toMatchObject({ reconnectingMs: GRACE - 1_000 });
+    run.clock.advance(GRACE);
+    expect(run.views.sessionStates('owner')[0]).not.toHaveProperty('reconnectingMs');
   });
 
   it.each([['its access was revoked', 1008], ['its credential was refused', 1008]])('gets no grace when %s', async (_name, code) => {

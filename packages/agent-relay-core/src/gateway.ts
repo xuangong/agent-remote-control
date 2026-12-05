@@ -295,9 +295,9 @@ export function createHostedRelay(options: HostedRelayOptions) {
     for (const tenant of tenants.values()) for (const host of tenant.broker.sessionStates(channel.subject)) {
       if (seenHosts.has(host.hostId)) continue;
       seenHosts.add(host.hostId);
-      const hostValue = JSON.stringify([host.online, host.confirmedAt]);
+      const hostValue = JSON.stringify([host.online, host.confirmedAt, host.reconnectingMs !== undefined]);
       if (feed.snapshot || feed.hosts.get(host.hostId) !== hostValue) {
-        hosts.push({ hostId: host.hostId, online: host.online, ...(host.confirmedAt === undefined ? {} : { confirmedAgeMs: Math.max(0, at - host.confirmedAt) }) });
+        hosts.push({ hostId: host.hostId, online: host.online, ...(host.reconnectingMs === undefined ? {} : { reconnectingMs: host.reconnectingMs }), ...(host.confirmedAt === undefined ? {} : { confirmedAgeMs: Math.max(0, at - host.confirmedAt) }) });
         feed.hosts.set(host.hostId, hostValue);
       }
       for (const { changedAt, ...reported } of host.states) {

@@ -4,7 +4,7 @@ import { useTranslate } from './locale.js';
 import { SharedByKey } from './shared-by-key.js';
 
 /** Refusals that mean the session never took the message: it may be sent again. */
-const NOT_DELIVERED = new Set(['native_session_owned', 'session_read_only', 'session_control_changed', 'host_offline', 'host_unavailable', 'controller_offline']);
+const NOT_DELIVERED = new Set(['native_session_owned', 'session_read_only', 'session_control_changed', 'host_offline', 'host_reconnecting', 'host_unavailable', 'controller_offline']);
 /** The most messages a session's queue holds until they leave; a further one is refused, and stays in the composer. */
 export const PENDING_SEND_LIMIT = 20;
 /** How long a message may wait to leave, or once it left wait for an answer, before it says Not sent or Check delivery. */

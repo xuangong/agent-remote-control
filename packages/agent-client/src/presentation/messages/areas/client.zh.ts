@@ -18,6 +18,7 @@ export const client: AreaMessages<typeof english> = {
   'client.lease.turnRunning': 'CLI 正在运行这段会话的一轮，期间不接受其他客户端。这一轮结束后再重试。',
 
   'client.notice.hostOffline': '{host} 离线了，回来后消息会送达～',
+  'client.notice.hostReconnecting': '{host} 正在重新连接，连上后消息会立即送达～',
   'client.notice.theHost': '这台 Host',
   'client.notice.hostUninstalled': '{host} 上的 Controller 已于 {date} 卸载，它的会话无法运行。请在那台电脑上重新安装 Controller，或移除这台电脑。',
   'client.notice.hostUninstalledUndated': '{host} 上的 Controller 已卸载，它的会话无法运行。请在那台电脑上重新安装 Controller，或移除这台电脑。',

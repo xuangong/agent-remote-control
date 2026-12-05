@@ -262,6 +262,7 @@ export const sessions = {
   'sessions.connection.attachWaitTimeout': 'The browser stopped waiting for this session to open. The Host may still be opening it.',
   'sessions.connection.hostTimeout': 'The Host did not confirm opening this session before the deadline. It may still be opening.',
   'sessions.connection.hostOffline': 'The Host is offline or its connection was interrupted. Waiting for it to reconnect.',
+  'sessions.connection.hostReconnecting': 'The Host is reconnecting. Try again in a moment.',
   'sessions.connection.hostReconnected': 'The Host reconnected while this session was opening. Its binding needs to be checked again.',
   'sessions.connection.hostBusy': 'The Host has too many pending requests. Wait briefly before reopening this session.',
   'sessions.connection.hostBackpressure': 'The Host connection is busy. Wait briefly before reopening this session.',

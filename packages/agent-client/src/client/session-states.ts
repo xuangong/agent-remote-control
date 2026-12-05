@@ -10,7 +10,7 @@ export interface SessionStatesView {
   /** The session's latest reply, when its Host reported it; kept after the state goes away, since it describes the past. */
   reply(session: SessionStateRef): SessionReply | undefined;
   /** Whether a Host is connected, as the Relay last said; undefined before it said anything about that Host. */
-  host(hostId: string): { online: boolean } | undefined;
+  host(hostId: string): { online: boolean; reconnecting?: true } | undefined;
 }
 
 const key = (session: SessionStateRef) => JSON.stringify([session.hostId, session.providerId, session.nativeSessionId]);
@@ -20,7 +20,7 @@ const key = (session: SessionStateRef) => JSON.stringify([session.hostId, sessio
  * SESSION_STATE_STALE_MS, by changing it or by confirming all its states; after that it reads as unknown.
  */
 export class SessionStateStore {
-  private readonly hosts = new Map<string, { online: boolean; confirmedAt?: number }>();
+  private readonly hosts = new Map<string, { online: boolean; confirmedAt?: number; reconnectingUntil?: number }>();
   private readonly entries = new Map<string, { state: SessionActivityState; updatedAt?: number; changedAt: number }>();
   /** The latest reply of each session this page has heard of, the most recently reported last. */
   private readonly replies = new Map<string, SessionReply>();
@@ -33,7 +33,7 @@ export class SessionStateStore {
     const at = this.now();
     if (frame.snapshot) { this.hosts.clear(); this.entries.clear(); }
     for (const host of frame.hosts ?? []) {
-      this.hosts.set(host.hostId, { online: host.online, ...(host.confirmedAgeMs === undefined ? {} : { confirmedAt: at - host.confirmedAgeMs }) });
+      this.hosts.set(host.hostId, { online: host.online, ...(host.confirmedAgeMs === undefined ? {} : { confirmedAt: at - host.confirmedAgeMs }), ...(host.reconnectingMs === undefined ? {} : { reconnectingUntil: at + host.reconnectingMs }) });
     }
     for (const { hostId, providerId, nativeSessionId, state, updatedAt, ageMs, replyAt, preview } of frame.states ?? []) {
       const id = key({ hostId, providerId, nativeSessionId });
@@ -49,7 +49,7 @@ export class SessionStateStore {
 
   view(): SessionStatesView {
     return { state: session => this.state(session), reply: session => { const reply = this.replies.get(key(session)); return reply && { ...reply }; },
-      host: hostId => { const host = this.hosts.get(hostId); return host && { online: host.online }; } };
+      host: hostId => { const host = this.hosts.get(hostId); return host && { online: host.online, ...(!host.online && host.reconnectingUntil !== undefined && this.now() < host.reconnectingUntil ? { reconnecting: true as const } : {}) }; } };
   }
 
   subscribe(listener: (view: SessionStatesView) => void): () => void {
@@ -88,6 +88,7 @@ export class SessionStateStore {
     if (!this.listeners.size) return;
     const at = this.now();
     let next = Infinity;
+    for (const host of this.hosts.values()) if (!host.online && host.reconnectingUntil !== undefined && host.reconnectingUntil > at && host.reconnectingUntil < next) next = host.reconnectingUntil;
     for (const [id, entry] of this.entries) {
       const host = this.hosts.get((JSON.parse(id) as string[])[0]!);
       if (!host?.online) continue;

@@ -18,6 +18,7 @@ export const client = {
   'client.lease.turnRunning': 'The CLI is running a turn of this session and takes no other client meanwhile. Retry once the turn has ended.',
 
   'client.notice.hostOffline': '{host} is offline. Messages will be delivered when it is back.',
+  'client.notice.hostReconnecting': '{host} is reconnecting. Messages will be delivered as soon as it is back.',
   'client.notice.theHost': 'The Host',
   'client.notice.hostUninstalled': "{host}'s Controller was uninstalled on {date}. Its sessions can't run. Reinstall the Controller on it, or remove the computer.",
   'client.notice.hostUninstalledUndated': "{host}'s Controller was uninstalled. Its sessions can't run. Reinstall the Controller on it, or remove the computer.",

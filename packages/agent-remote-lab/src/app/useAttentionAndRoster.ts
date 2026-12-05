@@ -176,10 +176,10 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
 
   /** A Host as the Relay last said, named as the Hosts list names it. */
   const hostFacts = (shared: SharedFeedsSnapshot) => (hostId: string) => {
-    const online = shared.states?.host(hostId)?.online ?? remoteHosts.find(host => host.id === hostId)?.online;
-    const listed = remoteHosts.find(host => host.id === hostId), name = listed?.name;
+    const sharedHost = shared.states?.host(hostId), listed = remoteHosts.find(host => host.id === hostId), name = listed?.name;
+    const online = sharedHost?.online ?? listed?.online, reconnecting = !online && (sharedHost ? sharedHost.reconnecting === true : listed?.reconnecting === true);
     const gone = listed && hostCondition(listed).state === 'uninstalled' ? listed : undefined;
-    return online === undefined && !gone ? undefined : { online: gone ? false : online!, ...(name ? { name } : {}), ...(gone ? { uninstalled: true as const, ...(gone.uninstalledAt === undefined ? {} : { uninstalledAt: gone.uninstalledAt }) } : {}) };
+    return online === undefined && !gone ? undefined : { online: gone ? false : online!, ...(reconnecting && !gone ? { reconnecting: true as const } : {}), ...(name ? { name } : {}), ...(gone ? { uninstalled: true as const, ...(gone.uninstalledAt === undefined ? {} : { uninstalledAt: gone.uninstalledAt }) } : {}) };
   };
   const lastReply = useLastKnownReplies(baseUrl, canRead, windowWorkspace.groups, sharedFeeds);
   const rosterOptions = (shared: SharedFeedsSnapshot): BotRosterOptions => ({

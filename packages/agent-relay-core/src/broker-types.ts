@@ -31,7 +31,9 @@ export type DeviceCredential = { recovery?: HostRecoverySelection; pairingId?: s
 /** A Host's latest session states, kept in memory while it is connected. changedAt: when the state last changed. */
 export type HostStates = { confirmedAt?: number; states: Map<string, HostSessionState & { changedAt: number }> };
 /** What one subject may see of a Host's session states. confirmedAt: when the Host last confirmed all of them. */
-export type VisibleHostStates = { hostId: string; online: boolean; reconnecting?: true; confirmedAt?: number; states: Array<HostSessionState & { changedAt: number }> };
+export type VisibleHostStates = { hostId: string; online: boolean;
+  /** How much longer the Host that just lost its connection is expected back; absent when it is online or gone. */
+  reconnectingMs?: number; confirmedAt?: number; states: Array<HostSessionState & { changedAt: number }> };
 export type Host = {
   sessionStates?: HostStates;
   successionEnrollmentVersion?: 1 | 2 | 3;

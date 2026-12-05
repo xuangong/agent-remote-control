@@ -10,6 +10,12 @@ test('an online Host is online, an offline one offline, and an uninstalled one u
   expect(hostCondition({ online: true, uninstalled: true, uninstalledAt: DAY })).toEqual({ state: 'uninstalled', uninstalledAt: DAY });
 });
 
+test('a Host that lost its connection a moment ago is reconnecting, never when online, and uninstalled outranks it', () => {
+  expect(hostCondition({ online: false, reconnecting: true })).toEqual({ state: 'reconnecting' });
+  expect(hostCondition({ online: true, reconnecting: true })).toEqual({ state: 'online' });
+  expect(hostCondition({ online: false, reconnecting: true, uninstalled: true })).toEqual({ state: 'uninstalled' });
+});
+
 test('a Host with uninstalledAt alone is uninstalled, and a bare uninstalled flag still is, without a date', () => {
   expect(hostCondition({ online: false, uninstalledAt: DAY }).state).toBe('uninstalled');
   expect(hostCondition({ online: false, uninstalled: true })).toEqual({ state: 'uninstalled' });

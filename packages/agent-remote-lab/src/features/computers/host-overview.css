@@ -2,6 +2,7 @@
 .lab-host-card { display: grid; gap: var(--orchard-gap-field); align-content: start; min-width: 0; padding: var(--orchard-space-l) var(--orchard-inset-card); border-radius: var(--orchard-radius-card);
   background: var(--orchard-surface); box-shadow: var(--orchard-elevation-card); }
 .lab-host-card:not([data-online]) { opacity: 0.6; }
+.lab-host-card[data-reconnecting] { opacity: 0.85; }
 .lab-host-card[data-uninstalled] { opacity: 1; }
 .lab-host-card[data-uninstalled] .lab-host-dot { background: var(--orchard-warning); }
 .lab-host-card > .lab-host-open.ui-list-row { margin: calc(var(--orchard-space-m) * -1); width: calc(100% + var(--orchard-space-m) * 2); }

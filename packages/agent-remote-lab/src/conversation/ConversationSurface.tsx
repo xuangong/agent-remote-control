@@ -91,7 +91,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   const activityLabel = sessionActivityLabel(facts, false, t) ?? '';
   const timelineNotice = notice && (notice.kind === 'unavailable' || notice.kind === 'agent_unavailable' || notice.kind === 'failed' && !failureInTimeline) ? notice : undefined;
   const hasTarget = (draftSessionKey ?? attachingAgentId) !== undefined;
-  const hostNotice = notice?.kind === 'host_offline' && !(state === undefined && loadingNotice) || notice?.kind === 'usage_limited' ? sessionNoticeWords(notice, t, locale) : undefined;
+  const hostNotice = (notice?.kind === 'host_offline' || notice?.kind === 'host_reconnecting') && !(state === undefined && loadingNotice) || notice?.kind === 'usage_limited' ? sessionNoticeWords(notice, t, locale) : undefined;
   const viewOptions = <SessionViewOptions key={displayScope} process={process} />;
   const layoutClass = [selectedCommand ? 'lab-command-details-open' : '', headingMode !== 'inline' ? 'lab-workbench-toolbar-heading' : ''].filter(Boolean).join(' ');
   return <ProcessModeContext.Provider value={process.mode}><TimelineLettersVisible.Provider value={lettersVisible}>

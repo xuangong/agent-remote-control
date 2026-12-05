@@ -39,7 +39,7 @@ export function createHostViews({ brokerState, access, accountBacked, ownerSubje
         .map(binding => JSON.stringify([binding.providerId, binding.nativeSessionId])));
       const states = [...host.sessionStates?.states.values() ?? []].filter(state => !created || created.has(JSON.stringify([state.providerId, state.nativeSessionId])));
       return { hostId: host.id, online: host.uninstalledAt === undefined && host.ready === true && host.socket?.readyState === RELAY_SOCKET_OPEN,
-        ...(isReconnecting(host, now()) ? { reconnecting: true as const } : {}),
+        ...(isReconnecting(host, now()) ? { reconnectingMs: host.reconnectUntil! - now() } : {}),
         ...(host.sessionStates?.confirmedAt === undefined ? {} : { confirmedAt: host.sessionStates.confirmedAt }), states };
     });
   }

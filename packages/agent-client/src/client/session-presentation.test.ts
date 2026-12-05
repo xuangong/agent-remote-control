@@ -22,6 +22,14 @@ describe('the presentation of a session, row by row', () => {
     expect(sessionNoticeWords({ kind: 'terminal_in_control' })).toBe('Native CLI has control');
   });
 
+  it('says a Host that lost its connection a moment ago is reconnecting, quietly, and an offline one is offline', () => {
+    const facts = (host: { online: boolean; reconnecting?: true }) => buildSessionFacts('ready', { snapshot: { status: 'idle' } }, { ...host, name: 'Mac mini' });
+    expect(sessionNotice(facts({ online: false, reconnecting: true }))).toEqual({ kind: 'host_reconnecting', hostName: 'Mac mini' });
+    expect(sessionNotice(facts({ online: false }))).toEqual({ kind: 'host_offline', hostName: 'Mac mini' });
+    expect(sessionNoticeWords({ kind: 'host_reconnecting', hostName: 'Mac mini' })).toBe('Mac mini is reconnecting. Messages will be delivered as soon as it is back.');
+    expect(sessionNoticeWords({ kind: 'host_reconnecting', hostName: 'Mac mini' }, translator('zh'), 'zh')).toBe('Mac mini 正在重新连接，连上后消息会立即送达～');
+  });
+
   it('names the Host a failed or unavailable session is on, and says nothing of a Host it does not know', () => {
     expect(sessionNoticeWords({ kind: 'failed', message: 'Model quota exhausted.', hostName: 'Mac mini' })).toBe('Model quota exhausted. This happened on Mac mini.');
     expect(sessionNoticeWords({ kind: 'unavailable', message: 'This session is unavailable.', hostName: 'Mac mini' })).toBe('This session is unavailable. This happened on Mac mini.');

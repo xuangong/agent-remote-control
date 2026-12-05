@@ -57,6 +57,9 @@ export const SessionStateUpdate = Type.Object({ hostId: identity, ...HostSession
 export type SessionStateUpdate = Static<typeof SessionStateUpdate>;
 export const SessionStateRef = Type.Object({ hostId: identity, ...HostSessionRef.properties }, object);
 export type SessionStateRef = Static<typeof SessionStateRef>;
-/** confirmedAgeMs: how long before sending the Host last confirmed all its states; absent until it reports any. */
-export const SessionStateHost = Type.Object({ hostId: identity, online: Type.Boolean(), confirmedAgeMs: Type.Optional(milliseconds) }, object);
+/**
+ * confirmedAgeMs: how long before sending the Host last confirmed all its states; absent until it reports any.
+ * reconnectingMs: the Host lost its connection a moment ago and the Relay still expects it back for this long; absent otherwise.
+ */
+export const SessionStateHost = Type.Object({ hostId: identity, online: Type.Boolean(), confirmedAgeMs: Type.Optional(milliseconds), reconnectingMs: Type.Optional(milliseconds) }, object);
 export type SessionStateHost = Static<typeof SessionStateHost>;

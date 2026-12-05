@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REMOTE_HOST_UPLINK_VERSION, decodeRemoteHostUplinkMessage } from './remote-host-uplink.js';
-import { isDiagnosticsBundle, isEndProcessRequest, isEndProcessResult, isHostActionHistory, isHostMaintenanceRefusal, isMachineStatus, isRestartAccepted, isRestartRequest, lowMemory } from './host-maintenance.js';
+import { isDiagnosticsBundle, isEndProcessRequest, isEndProcessResult, isHostActionHistory, isHostMaintenanceRefusal, heavyLoad, isMachineStatus, isRestartAccepted, isRestartRequest, lowMemory } from './host-maintenance.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/host-maintenance.v1.json', import.meta.url), 'utf8'));
 
@@ -37,6 +37,10 @@ describe('host maintenance wire', () => {
     expect(isHostActionHistory({ entries: Array.from({ length: 51 }, () => fixture.history.entries[0]) })).toBe(false);
   });
   it('warns of low memory under ten per cent free', () => {
+    expect(heavyLoad({ cpus: 10, load: [30, 10.01, 10.01] })).toBe(true);
+    expect(heavyLoad({ cpus: 10, load: [30, 10.01, 10] })).toBe(false);
+    expect(heavyLoad({ cpus: 10, load: [30, 10, 12] })).toBe(false);
+    expect(heavyLoad({ cpus: 10 })).toBe(false);
     expect(lowMemory({ memory: { total: 100, used: 91, free: 9 } })).toBe(true);
     expect(lowMemory({ memory: { total: 100, used: 90, free: 10 } })).toBe(false);
   });

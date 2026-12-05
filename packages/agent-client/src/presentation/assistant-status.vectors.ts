@@ -15,7 +15,12 @@ export interface AssistantStatusVector {
 const HOST_OFFLINE = 'Mac mini is offline. Messages go when it is back';
 const HOST_UNNAMED = 'The Host is offline. Messages go when it is back';
 
+const HOST_RECONNECTING = 'Mac mini is reconnecting. Messages go as soon as it is back';
+
 export const ASSISTANT_STATUS_VECTORS: readonly AssistantStatusVector[] = [
+  { name: 'a Host that lost its connection a moment ago is reconnecting, not offline', facts: { activity: 'running', host: { online: false, reconnecting: true, name: 'Mac mini' } }, state: 'host_reconnecting', sentence: HOST_RECONNECTING, mood: 'idle' },
+  { name: 'a reconnecting notice names the Host', facts: { activity: 'idle', notice: { kind: 'host_reconnecting', hostName: 'Mac mini' } }, state: 'host_reconnecting', sentence: HOST_RECONNECTING, mood: 'idle' },
+  { name: 'needs you beats a reconnecting Host', facts: { activity: 'waiting', host: { online: false, reconnecting: true, name: 'Mac mini' } }, state: 'needs_you', sentence: 'Wants to ask you something', mood: 'needs_you' },
   { name: 'waiting asks the person', facts: { activity: 'waiting' }, state: 'needs_you', sentence: 'Wants to ask you something', mood: 'needs_you' },
   { name: 'needs you beats an offline Host', facts: { activity: 'waiting', host: { online: false, name: 'Mac mini' }, notice: { kind: 'host_offline', hostName: 'Mac mini' } }, state: 'needs_you', sentence: 'Wants to ask you something', mood: 'needs_you' },
   { name: 'needs you beats resting', facts: { activity: 'waiting', asleep: true }, state: 'needs_you', sentence: 'Wants to ask you something', mood: 'needs_you' },

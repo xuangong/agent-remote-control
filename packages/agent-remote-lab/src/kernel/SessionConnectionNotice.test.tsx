@@ -86,3 +86,9 @@ describe('what a failed open says, by its code', () => {
     expect(text).not.toContain('undefined');
   });
 });
+
+it('says a reconnecting Host is back in a moment, as waiting and not as a failure, in English and Chinese', () => {
+  const error = new DirectoryError('The Host is reconnecting.', 'host_reconnecting', 503);
+  expect(sessionConnectionFailure(error, false)).toMatchObject({ tone: 'status', message: expect.stringContaining('The Host is reconnecting. Try again in a moment.') });
+  expect(sessionConnectionFailure(error, false, translator('zh'))).toMatchObject({ tone: 'status', message: expect.stringContaining('Host 正在重新连接，请稍后再试。') });
+});

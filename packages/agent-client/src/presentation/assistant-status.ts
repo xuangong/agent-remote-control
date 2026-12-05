@@ -15,7 +15,7 @@ import { hostCondition } from './host-condition.js';
 export interface AssistantFacts {
   /** The session's activity; a superset of the shared session states. */
   readonly activity: AgentStatus | 'unknown' | 'offline';
-  readonly host?: { readonly online: boolean; readonly name?: string; readonly uninstalled?: true; readonly uninstalledAt?: number };
+  readonly host?: { readonly online: boolean; readonly reconnecting?: true; readonly name?: string; readonly uninstalled?: true; readonly uninstalledAt?: number };
   readonly asleep: boolean;
   /** An outbox entry waits for the session. */
   readonly waitingToSend: boolean;
@@ -24,14 +24,14 @@ export interface AssistantFacts {
   readonly replyPreview?: string;
 }
 
-export type AssistantState = 'needs_you' | 'working' | 'waiting_to_send' | 'failed' | 'ended' | 'host_uninstalled' | 'host_offline' | 'resting' | 'idle' | 'unknown';
+export type AssistantState = 'needs_you' | 'working' | 'waiting_to_send' | 'failed' | 'ended' | 'host_uninstalled' | 'host_reconnecting' | 'host_offline' | 'resting' | 'idle' | 'unknown';
 /** The avatar's moods; the same words the web client's avatar takes. */
 export type AssistantMood = 'idle' | 'working' | 'needs_you' | 'resting';
 export interface AssistantStatus { readonly state: AssistantState; readonly sentence: string; readonly mood: AssistantMood }
 
 const MOODS: Readonly<Record<AssistantState, AssistantMood>> = {
   needs_you: 'needs_you', working: 'working', resting: 'resting',
-  waiting_to_send: 'idle', failed: 'idle', ended: 'idle', host_uninstalled: 'idle', host_offline: 'idle', idle: 'idle', unknown: 'idle',
+  waiting_to_send: 'idle', failed: 'idle', ended: 'idle', host_uninstalled: 'idle', host_reconnecting: 'idle', host_offline: 'idle', idle: 'idle', unknown: 'idle',
 };
 
 const preview = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
@@ -40,6 +40,7 @@ function stateOf(facts: AssistantFacts): AssistantState {
   const { activity, notice } = facts;
   if (activity === 'waiting') return 'needs_you';
   if (notice?.kind === 'host_uninstalled' || facts.host && hostCondition(facts.host).state === 'uninstalled') return 'host_uninstalled';
+  if (notice?.kind === 'host_reconnecting' || facts.host?.online === false && facts.host.reconnecting === true) return 'host_reconnecting';
   if (notice?.kind === 'host_offline' || facts.host?.online === false || activity === 'offline') return 'host_offline';
   if (activity === 'failed' || notice?.kind === 'failed' || notice?.kind === 'unavailable') return 'failed';
   if (activity === 'closed' || notice?.kind === 'ended') return 'ended';
@@ -55,6 +56,10 @@ function sentenceOf(state: AssistantState, facts: AssistantFacts, t: Translate):
     case 'host_uninstalled': {
       const host = facts.notice?.kind === 'host_uninstalled' && facts.notice.hostName || facts.host?.name;
       return host ? t('assistant.hostUninstalled', { host }) : t('assistant.hostUninstalledUnnamed');
+    }
+    case 'host_reconnecting': {
+      const host = facts.notice?.kind === 'host_reconnecting' && facts.notice.hostName || facts.host?.name;
+      return host ? t('assistant.hostReconnecting', { host }) : t('assistant.hostReconnectingUnnamed');
     }
     case 'host_offline': {
       const host = facts.notice?.kind === 'host_offline' && facts.notice.hostName || facts.host?.name;
@@ -85,6 +90,7 @@ export function assistantStateWord(state: AssistantState, t: Translate = transla
     case 'working': return t('state.working');
     case 'failed': return t('state.failed');
     case 'host_uninstalled': return t('state.hostUninstalled');
+    case 'host_reconnecting': return t('state.hostReconnecting');
     case 'host_offline': return t('state.hostOffline');
     default: return undefined;
   }

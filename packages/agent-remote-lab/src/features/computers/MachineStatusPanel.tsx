@@ -28,7 +28,8 @@ export function MachineStatusPanel({ host, service, visible }: { host: RemoteHos
   if (host.access === 'shared' || !service.machineStatus) return null;
   const title = t('hosts.processes');
   if (!host.online) return null;
-  if (host.maintenance !== true) return <SettingsSection title={title}><SettingsNote>{t('hosts.maintenance.needsUpdate')}</SettingsNote></SettingsSection>;
+  // An older Controller keeps the status cards' own process list; the Maintenance tab says to update it.
+  if (host.maintenance !== true) return null;
   const { status } = reading;
   return <SettingsSection title={title}>
     {reading.error ? <SettingsNote><span role="status">{reading.error}</span></SettingsNote> : null}

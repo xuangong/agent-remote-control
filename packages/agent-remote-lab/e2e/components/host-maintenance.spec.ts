@@ -6,11 +6,11 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 // action history on Maintenance. In English and Chinese, desktop and phone, over in-memory services (the `settings-page` fixture), with no Relay.
 const words = {
   en: { title: 'What uses this machine', refresh: 'Refresh', low: 'Only 5% of memory is free', end: 'End process', endNow: 'End process now', keep: 'Keep running', ended: 'Ended process 5151.', others: 'Other 61 programs', endGroup: 'Confirm ending the process',
-    restart: 'Restart Controller', restartNow: 'Restart now', restarting: 'Restarting…', back: 'Back online', cancel: 'Cancel', foreground: 'runs in the foreground', history: 'Recent actions', update: 'Update this computer to use this.',
+    restart: 'Restart Controller', restartNow: 'Restart now', restarting: 'Restarting…', back: 'Back online', cancel: 'Cancel', foreground: 'runs in the foreground', history: 'Recent actions', update: 'Update this computer to use this.', processes: 'What uses this machine',
     notes: { started: 'Restarting through launchd.', back: 'Restarted; back online as 0.3.30.', notOwned: 'Process 77 is not one this Controller started.', built: 'Built a diagnostics bundle of' },
     diagnostics: 'Download diagnostics', saved: 'Saved host-diagnostics-20261204T101500Z.zip' },
   zh: { title: '谁在占用这台电脑', refresh: '刷新', low: '空闲内存只剩 5%', end: '结束进程', endNow: '立即结束进程', keep: '继续运行', ended: '已结束进程 5151。', others: '其他 61 个程序', endGroup: '确认结束进程',
-    restart: '重启 Controller', restartNow: '立即重启', restarting: '正在重启…', back: '已重新上线', cancel: '取消', foreground: '在前台运行', history: '最近的操作', update: '请先更新这台电脑',
+    restart: '重启 Controller', restartNow: '立即重启', restarting: '正在重启…', back: '已重新上线', cancel: '取消', foreground: '在前台运行', history: '最近的操作', update: '请先更新这台电脑', processes: '谁在占用这台电脑',
     notes: { started: '正在通过 launchd 重启。', back: '已重启，并以 0.3.30 重新上线。', notOwned: '进程 77 不是这个 Controller 启动的。', built: '已生成' },
     diagnostics: '下载诊断包', saved: '已保存 host-diagnostics-20261204T101500Z.zip' },
 } as const;
@@ -160,7 +160,8 @@ for (const locale of ['en', 'zh'] as const) {
 
     test('says to update an older Controller instead of offering the actions', async ({ page }) => {
       await open(page, 'host=mac');
-      await expect(page.locator('.lab-host-page')).toContainText(w.update);
+      await expect(page.locator('.lab-host-page')).not.toContainText(w.update);
+      await expect(page.getByRole('heading', { name: w.processes, exact: true })).toHaveCount(1);
       await expect(page.getByRole('button', { name: w.refresh })).toHaveCount(0);
       await open(page, 'host=mac&tab=maintenance');
       await expect(page.locator('.lab-host-page')).toContainText(w.update);

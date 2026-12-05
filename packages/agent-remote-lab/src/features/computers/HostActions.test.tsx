@@ -53,10 +53,10 @@ describe('machine now', () => {
     expect(cn.textContent).toContain('进程 77 不是这个 Controller 启动的。');
     expect(cn.textContent).not.toMatch(/Restarted|is not one/);
   });
-  it('says to update an older Controller, shows nothing for a recipient or an offline computer, and reads nothing from any of them', async () => {
+  it('shows nothing for an older Controller, whose status cards keep their own list, nor for a recipient or an offline computer, and reads nothing from any of them', async () => {
     const machineStatus = vi.fn(async () => maintenanceFixture.status);
     const older = await render(<MachineStatusPanel host={{ ...host, maintenance: undefined }} service={service({ machineStatus })} visible />);
-    expect(older.textContent).toContain('Update this computer to use this.');
+    expect(older.textContent).toBe('');
     for (const other of [{ ...host, access: 'shared' as const }, { ...host, online: false }]) expect((await render(<MachineStatusPanel host={other} service={service({ machineStatus })} visible />)).textContent).toBe('');
     expect(machineStatus).not.toHaveBeenCalled();
   });

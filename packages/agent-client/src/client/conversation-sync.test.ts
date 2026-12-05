@@ -34,4 +34,22 @@ describe('conversationSync', () => {
   it('does not call a caught-up conversation offline', () => {
     expect(conversationSync(replica(), { online: false })).toBeUndefined();
   });
+
+  it('names the computer being away instead of syncing while the device copy waits for a page the Relay cannot serve', () => {
+    expect(conversationSync(replica({ restoredFromDevice: true }), { online: true, hostOnline: false })).toBe('host_offline');
+    expect(conversationSync(replica({ restoredFromDevice: true }), { online: true, hostOnline: true })).toBe('syncing');
+    expect(conversationSync(replica({ restoredFromDevice: true }), { online: false, hostOnline: false })).toBe('offline_saved');
+  });
+
+  it('says the Controller is preparing once the page is read and the runtime starts, apart from syncing', () => {
+    const preparing = { ...replica(), sessionControl: { access: 'control' as const, available: true, preparing: true as const } };
+    expect(conversationSync(preparing, { online: true })).toBe('preparing');
+    expect(conversationSync({ ...preparing, timeline: { ...preparing.timeline, restoredFromDevice: true } }, { online: true })).toBe('syncing');
+    expect(conversationSync({ ...preparing, sessionControl: { access: 'control', available: true } }, { online: true })).toBeUndefined();
+  });
+
+  it('says nothing of preparing while the device is offline: the saved copy is all there is', () => {
+    const preparing = { ...replica(), sessionControl: { access: 'control' as const, available: true, preparing: true as const } };
+    expect(conversationSync(preparing, { online: false })).toBeUndefined();
+  });
 });

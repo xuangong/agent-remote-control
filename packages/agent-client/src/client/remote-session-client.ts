@@ -627,8 +627,8 @@ export class RemoteSessionClient {
 
   private publishControl(): void {
     if (!this.control) return;
-    const { access, available, revision, nativeOwner, nativeRefusal } = this.control;
-    this.replica.setSessionControl({ access, available, revision, nativeOwner, ...(nativeRefusal ? { nativeRefusal } : {}) });
+    const { access, available, revision, nativeOwner, nativeRefusal, preparing } = this.control;
+    this.replica.setSessionControl({ access, available, revision, nativeOwner, ...(nativeRefusal ? { nativeRefusal } : {}), ...(preparing ? { preparing } : {}) });
   }
 
   private receive(generation: number, message: RemoteServerMessage): void {

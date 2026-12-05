@@ -9,6 +9,8 @@ import { BotPicture } from '../../kernel/BotPicture.js';
  * assistant's name; the state describes it ("Working", "Idle", "Waiting for you") and never repeats a message, which is the roster
  * row's line. `leading` holds the phone's way back to the list, `trailing` the conversation's own actions.
  */
+const SYNC_WORDS = { syncing: 'assistant.header.syncing', offline_saved: 'assistant.header.offlineSaved', host_offline: 'assistant.header.hostOffline', preparing: 'assistant.header.preparing' } as const;
+
 export const AssistantTopBar = forwardRef<HTMLButtonElement, {
   id: string; picture?: WindowBotDetails['picture']; name: string; status?: Pick<AssistantStatus, 'state' | 'sentence' | 'mood'>;
   /** Whether its details are open, and the panel or sheet they open in. */
@@ -20,7 +22,7 @@ export const AssistantTopBar = forwardRef<HTMLButtonElement, {
   const sentenceId = useId();
   const t = useTranslate();
   // A quiet assistant's sentence is its latest reply; the bar says the state instead.
-  const sentence = sync ? t(sync === 'syncing' ? 'assistant.header.syncing' : 'assistant.header.offlineSaved') : !status ? undefined : status.state === 'idle' || status.state === 'unknown' ? t('assistant.header.idle')
+  const sentence = sync ? t(SYNC_WORDS[sync]) : !status ? undefined : status.state === 'idle' || status.state === 'unknown' ? t('assistant.header.idle')
     : status.state === 'working' ? t('assistant.header.working') : status.state === 'needs_you' ? t('assistant.header.needsYou') : status.sentence;
   const content = <>
     <BotPicture id={id} picture={picture} size={28} mood={sync ? 'idle' : status?.mood ?? 'idle'} />

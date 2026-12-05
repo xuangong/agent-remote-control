@@ -150,6 +150,8 @@ export const conversation: AreaMessages<typeof english> = {
   'assistant.header.needsYou': '等你回复',
   'assistant.header.syncing': '正在同步…',
   'assistant.header.offlineSaved': '离线，显示已保存的记录',
+  'assistant.header.preparing': '正在准备…',
+  'assistant.header.hostOffline': '电脑未连接',
   'assistants.empty': '这一组还没有助手。',
   'assistants.hiddenEmpty': '这一组的助手在 Bot 模式里藏起来了。',
   'assistants.draft': '草稿',

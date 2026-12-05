@@ -74,7 +74,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   const quoteMessage = useCallback((text: string) => setQuote(previous => ({ id: (previous?.id ?? 0) + 1, text })), []);
   // Rows kept from an earlier read stay on screen at once; while the Relay has not confirmed them the header says so and their requests wait.
   const online = useBrowserOnline();
-  const sync = conversationSync(state, { online });
+  const sync = conversationSync(state, { online, ...(host ? { hostOnline: host.online } : {}) });
   const reportSync = providedHost?.reportSync;
   useEffect(() => {
     reportSync?.(sync);
@@ -103,7 +103,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
     <OpeningReplyContext.Provider value={detailsHost?.latestReply}><ConversationTimeline hostId={hostId} toolsTargetRef={setTimelineToolsTarget} toolsCollapsible={headingMode === 'toolbar'} toolsScope={displayScope}
       searchTriggerTarget={headingMode === 'inline' || tileChrome ? headingSearchTarget : assistantChrome ? detailsHost?.tools ?? null : undefined} nativeTakeover={!!nativeTakeover} readOnly={readOnly} state={state} sessionStatus={sessionStatus} attachingAgentId={attachingAgentId}
       visible={visible} readingPositions={readingPositions} actions={actions} revealEntry={revealEntry}
-      notice={timelineNotice} hasTarget={hasTarget} runtimeMutationDisabled={runtimeMutationDisabled} syncing={sync !== undefined}
+      notice={timelineNotice} hasTarget={hasTarget} runtimeMutationDisabled={runtimeMutationDisabled} syncing={sync !== undefined && sync !== 'preparing'}
       onInspectEntry={onInspectEntry} onOpenChildSession={onOpenChildSession} childrenFor={childrenFor} resolveSessionLink={resolveSessionLink}
       questionDrafts={questionDrafts} onQuestionDraftChange={onQuestionDraftChange} entrySelection={entrySelection} timelineStart={timelineStart} timelineEnd={timelineEnd} loadingNotice={loadingNotice} assistant={assistant}
       onQuote={quotable ? quoteMessage : undefined} /></OpeningReplyContext.Provider>

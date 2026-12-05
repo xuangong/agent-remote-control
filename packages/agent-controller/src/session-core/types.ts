@@ -215,7 +215,9 @@ export interface AgentHostRuntime {
   acquireSession(agentId: string): Promise<RemoteHostSessionLease | undefined>;
   setRelayConnected(connected: boolean): void;
   /** The complete set of this Host's sessions that pages show (`journal_shown`), as journal session keys; they stay resident. */
-  sessionsShown(sessionKeys: readonly string[]): void;
+  sessionsShown(sessionKeys: readonly string[], warm?: import('@orchardworks/agent-remote-protocol').JournalWarm): void;
+  /** What the person may be told of the keep-warm set: its limit and how many sessions are resident ahead of them. */
+  warmView(): import('./warm-keeper.js').WarmView;
   /** What the fixed maintenance actions need of the runtime: the native processes it tracks, releasing a session, admission and what a diagnostics bundle reads. */
   maintenanceAccess: Omit<import('../maintenance/wiring.js').HostMaintenanceAccess, 'hostId'>;
   beginControllerRestart(): boolean;

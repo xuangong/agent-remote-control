@@ -44,3 +44,23 @@ describe('the sessions pages show', () => {
     expect(shown.get('a')).toBe(true);
   });
 });
+
+describe('the sessions the Controller keeps warm', () => {
+  it('keeps a warm session resident like a shown one, and lets it go when it is neither', () => {
+    const { sessions, shown } = harness([binding('a', 'codex', 'thread-1'), binding('b', 'codex', 'thread-2')]);
+    sessions.warm(['codex:thread-1']);
+    expect(Object.fromEntries(shown)).toEqual({ a: true, b: false });
+    sessions.update(['codex:thread-2']);
+    expect(Object.fromEntries(shown)).toEqual({ a: true, b: true });
+    sessions.warm([]);
+    expect(Object.fromEntries(shown)).toEqual({ a: false, b: true });
+  });
+  it('marks a warm session when it is attached', () => {
+    const { sessions, shown, bindings } = harness([]);
+    sessions.warm(['codex:thread-1']);
+    const late = binding('a', 'codex', 'thread-1');
+    bindings.push(late);
+    sessions.apply(late);
+    expect(shown.get('a')).toBe(true);
+  });
+});

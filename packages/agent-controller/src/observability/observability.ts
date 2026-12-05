@@ -53,6 +53,8 @@ export interface Observability {
   readonly store: IncidentStore;
   observeRequest<T>(input: RequestInput, work: () => Promise<T>, judge: (outcome: { value: T } | { error: unknown }) => Verdict): Promise<T>;
   captureNativeExit(target: IncidentTarget): void;
+  /** A session the Controller keeps warm failed to resume until its cap: one record naming the session. */
+  captureWarmFailed(target: IncidentTarget): void;
   /** A runtime's dispose did not finish and its process was ended by force: one record with the session's pending waits and the machine's load. */
   captureDisposeForced(target: IncidentTarget): void;
   /** The person's choice for a chain was refused: one record with its code and what the refusal depended on, never the request. */
@@ -113,7 +115,9 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     try { options.emit?.(summary); } catch { /* A sink that fails changes nothing. */ }
     recent.set(scope.requestId, { summary, scope, ...(stoppedAt ? { stoppedAt } : {}) });
     if (recent.size > RECENT_REQUESTS) recent.delete(recent.keys().next().value!);
-    void store.recordOpen({ t: 'done', id: scope.requestId, op: scope.operation, ok: verdict.ok, ms: summary.totalMs, at: summary.at, ...(verdict.code ? { code: verdict.code } : {}), ...(scope.hung ? { hung: true as const } : {}) }).catch(() => undefined);
+    // An open that never started the native session found it resident: a warm hit.
+    const warm = verdict.ok && scope.operation === 'session_attach' && !summary.stages.some(stage => stage.name === 'open' || stage.name === 'start');
+    void store.recordOpen({ t: 'done', id: scope.requestId, op: scope.operation, ok: verdict.ok, ms: summary.totalMs, at: summary.at, ...(verdict.code ? { code: verdict.code } : {}), ...(scope.hung ? { hung: true as const } : {}), ...(warm ? { warm: true as const } : {}) }).catch(() => undefined);
     if (!verdict.ok) void capture(scope.operation === 'send' ? 'send_failed' : 'open_failed', verdict.code ?? 'session_attach_failed', scope, { ...(stoppedAt ? { stoppedAt } : {}) });
   }
 
@@ -139,6 +143,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
       }
     },
     captureNativeExit(target) { void capture('native_exit', 'native_exited', undefined, { target }); },
+    captureWarmFailed(target) { void capture('warm_failed', 'warm_resume_failed', undefined, { target }); },
     captureDisposeForced(target) { void capture('dispose_forced', 'dispose_forced', undefined, { target }); },
     captureApprovalRefused(session, { code, ...approval }) {
       void capture('approval_refused', code, undefined, { approval, target: { providerId: session.providerId, nativeSessionId: session.nativeSessionId, sessionRef: sessionRefOf(session.nativeSessionId) } });

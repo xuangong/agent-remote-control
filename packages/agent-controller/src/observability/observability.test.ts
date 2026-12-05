@@ -67,6 +67,20 @@ describe('observability', () => {
     expect(f.summaries.at(-1)).toMatchObject({ requestId: 'req-hang', outcome: 'ok', hang: true });
     expect((await f.obs.store.stats()).hangs).toBe(1);
   });
+  it('records an open that never started the native session as a warm hit, and one that did as cold', async () => {
+    const f = await fixture();
+    await f.obs.observeRequest({ requestId: 'req-warm', operation: 'session_attach', nativeSessionId: 'n9' }, async () => 'ok', () => ({ ok: true }));
+    await f.obs.observeRequest({ requestId: 'req-cold', operation: 'session_attach', nativeSessionId: 'n9' }, async () => { await runStage('open', async () => undefined); return 'ok'; }, () => ({ ok: true }));
+    for (let index = 0; index < 50 && (await f.obs.store.stats()).opens < 2; index++) await settle();
+    expect(await f.obs.store.stats()).toMatchObject({ opens: 2, warmHits: 1, warmHitRate: 0.5 });
+  });
+  it('captures a warm resume that failed until its cap as one incident naming the session, never its content', async () => {
+    const f = await fixture();
+    f.obs.captureWarmFailed({ sessionRef: 'dd44', providerId: 'claude', nativeSessionId: 'n1' });
+    for (let index = 0; index < 50 && !(await f.obs.store.list()).length; index++) await settle();
+    const [row] = await f.obs.store.list();
+    expect(row).toMatchObject({ trigger: 'warm_failed', code: 'warm_resume_failed', providerId: 'claude', sessionRef: 'dd44' });
+  });
   it('holds no content in a captured record whatever a fact source returns (B2, R1)', async () => {
     const leaky = { session: () => ({ pendingInteractionIds: [], prompt: 'PRIVATE PROMPT', env: { TOKEN: 'abc' } }),
       nativeProcess: async () => ({ nativeProcess: { alive: false, exitCode: 1, children: [], args: ['--api-key', 'sk-9'] } }) } as unknown as IncidentFactSource;

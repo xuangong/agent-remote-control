@@ -21,7 +21,7 @@ export const SESSION_REQUEST_ID_HEADER = 'x-arc-request-id';
 
 export const SESSION_OPEN_STAGES = ['release_wait', 'close', 'owner', 'start', 'register', 'ready'] as const;
 export const SESSION_REQUEST_KINDS = ['session_attach', 'session_create', 'send', 'takeover'] as const;
-export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction', 'approval_refused', 'dispose_forced', 'host_flapping'] as const;
+export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction', 'approval_refused', 'dispose_forced', 'host_flapping', 'warm_failed'] as const;
 
 export const SessionStageRecord = Type.Object({
   name: label, startedAtMs: ms, durationMs: ms, outcome: Type.Union([Type.Literal('ok'), Type.Literal('failed'), Type.Literal('timeout'), Type.Literal('pending')]),
@@ -131,6 +131,8 @@ export function isSessionIncidentReport(value: unknown): value is SessionInciden
 /** The numbers of the last window of real use. `successRate` and `p95Ms` are absent when nothing was recorded. */
 export const SessionIncidentStats = Type.Object({
   windowMs: ms, opens: ms, succeeded: ms, successRate: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })), p95Ms: Type.Optional(ms), hangs: ms,
+  /** Opens that found the session's runtime already resident, and their share of all opens: the keep-warm goal is that after a release an active session opens warm. */
+  warmHits: Type.Optional(ms), warmHitRate: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
   topCodes: Type.Array(Type.Object({ code: label, count: ms }, object), { maxItems: 5 }),
 }, object);
 export type SessionIncidentStats = Static<typeof SessionIncidentStats>;

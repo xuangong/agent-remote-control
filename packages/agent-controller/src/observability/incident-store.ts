@@ -26,7 +26,7 @@ export const OPENS_WINDOW_MS = 24 * 3_600_000;
 export const MAX_OPEN_LINES = 2000;
 
 export type OpenLine =
-  | { t: 'done'; id: string; op: string; ok: boolean; ms: number; at: number; code?: string; hung?: true }
+  | { t: 'done'; id: string; op: string; ok: boolean; ms: number; at: number; code?: string; hung?: true; warm?: true }
   | { t: 'hang'; id: string; op: string; at: number };
 
 export interface IncidentStore {
@@ -120,7 +120,8 @@ export function createIncidentStore(options: { dir: string; now(): number }): In
       const codes = new Map<string, number>();
       for (const line of done) if (!line.ok) codes.set(line.code ?? 'session_attach_failed', (codes.get(line.code ?? 'session_attach_failed') ?? 0) + 1);
       if (neverFinished) codes.set('hang', (codes.get('hang') ?? 0) + neverFinished);
-      return { windowMs, opens, succeeded, ...(opens ? { successRate: Math.round(succeeded / opens * 1000) / 1000 } : {}),
+      const warmHits = done.filter(line => line.ok && line.warm === true).length;
+      return { windowMs, opens, succeeded, ...(opens ? { successRate: Math.round(succeeded / opens * 1000) / 1000, warmHits, warmHitRate: Math.round(warmHits / opens * 1000) / 1000 } : {}),
         ...(times.length ? { p95Ms: times[Math.min(times.length - 1, Math.ceil(times.length * 0.95) - 1)]! } : {}), hangs: hung.length,
         topCodes: [...codes].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([code, count]) => ({ code, count })) };
     },

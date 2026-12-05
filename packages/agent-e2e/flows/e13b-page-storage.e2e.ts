@@ -84,7 +84,8 @@ it('E13b: the installed app asks to keep its storage, and after the operating sy
     // The home screen opens the app at its start URL, on the list of assistants: this person's one assistant says its computer is away.
     const { page: again, lifecycle: relaunched } = await openPageIn(context, stack.origin + '/', installed);
     expect(await relaunched.persistRequests()).toBe(1);
-    await again.locator('[data-bot-place]', { hasText: 'E2E Host is offline' }).click();
+    // Within the Relay's reconnect grace the computer is reconnecting; after it, offline.
+    await again.locator('[data-bot-place]', { hasText: /E2E Host is (offline|reconnecting)/ }).click();
     await showsRow(again, 'Installed is ready');
     await again.waitForFunction(() => [...document.querySelectorAll('.agent-outgoing-message')].some(node => /Sent from the home screen/.test(node.textContent ?? '')));
     await stack.startController();

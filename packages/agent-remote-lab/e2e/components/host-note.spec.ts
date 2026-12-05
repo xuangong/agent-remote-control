@@ -2,7 +2,7 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
-// A computer's environment note (docs/current/agent-remote/components/computer-page.md, P23-P26): the card below the Name card, the in-place editor with its
+// A computer's environment note (docs/current/agent-remote/components/computer-page.md, P27-P30): the card below the Name card, the in-place editor with its
 // count and limit, the history with restore, the read-only view of a lent computer, and the refusals. The `host-notes` fixture has no Relay.
 const SHOTS = '/tmp/host-notes-shots';
 const words = {

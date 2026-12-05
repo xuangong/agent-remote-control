@@ -47,6 +47,11 @@ import { withMessageKey } from '../presentation/locale-choice.js';
 import type { MessageKey } from '../presentation/messages.js';
 
 /** unavailable: the Relay refused the session (for example a native client owns it); it is not retried until the page resumes or the session reopens. */
+/**
+ * Whether the page asks to be told that the Controller is preparing a session (`negotiate.preparing`). The release in production refuses a `negotiate` field it does not know, and pages
+ * keep running the bundle they loaded (`agent-remote-seams` S3), so the field is sent only by the release after the one that shipped its decoders: this release decodes it, the next sends it.
+ */
+export const NEGOTIATES_PREPARING = false;
 export type RemoteSessionStatus = 'idle' | 'connecting' | 'catching_up' | 'ready' | 'disconnected' | 'unavailable';
 
 export interface RemoteSessionClientOptions {
@@ -225,7 +230,7 @@ export class RemoteSessionClient {
       onOpen: () => {
         if (generation !== this.generation) return;
         this.connectionOpen = true;
-        this.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true, preparing: true });
+        this.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true, ...(NEGOTIATES_PREPARING ? { preparing: true as const } : {}) });
       },
       onMessage: (message) => this.receive(generation, message),
       onDisconnect: (closure) => {

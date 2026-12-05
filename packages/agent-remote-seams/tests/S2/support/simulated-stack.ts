@@ -34,7 +34,7 @@ export async function until(check: () => boolean, label: string, withinMs = 5000
  * behaviour, and a page reads a session the way the Workbench does, by attaching it and then opening its stream, which the Relay serves
  * from the session's journal. Nothing listens on a port and every timer is fake (`fakeTime`).
  */
-export async function simulatedStack(behaviour: AgentProviderBehaviour, closers: Array<() => void | Promise<void>>, sessions: Record<string, string[]> = { 'thread-1': ['Hello', 'Hi'] }) {
+export async function simulatedStack(behaviour: AgentProviderBehaviour, closers: Array<() => void | Promise<void>>, sessions: Record<string, string[]> = { 'thread-1': ['Hello', 'Hi'] }, options: { /** The Controller keeps the Relay's ranked sessions resident ahead of the person. Off by default: these seams measure the idle rule of a session nobody keeps. */ warm?: true } = {}) {
   const cli = simulatedCli({ behaviour, sessions, turnMs: 1000 });
   const store = new MemoryJournalStore();
   const broker = createHostBroker({ origin: ORIGIN, journals: store });
@@ -47,6 +47,7 @@ export async function simulatedStack(behaviour: AgentProviderBehaviour, closers:
   const { hostId } = await host.ready;
   const request = (path: string, init?: RequestInit) => broker.handleRequest(new Request(`${ORIGIN}${path}`, { ...init, headers: { 'content-type': 'application/json', origin: ORIGIN } }));
   if ((await request(`/v1/remote/hosts/${hostId}/smart-reading`, { method: 'PUT', body: JSON.stringify({ providerId: 'simulated', enabled: true }) }))?.status !== 200) throw new Error('Smart reading did not turn on.');
+  if (!options.warm && (await request(`/v1/remote/hosts/${hostId}/warm`, { method: 'PUT', body: JSON.stringify({ limit: 0 }) }))?.status !== 200) throw new Error('Warming did not turn off.');
   /** What a page's open asks first: the binding of the session, answered by the Relay through the Controller. */
   async function attach(nativeSessionId = 'thread-1'): Promise<{ status: number; body: Frame }> {
     const response = (await request(`/v1/remote/hosts/${hostId}/attach`, { method: 'POST', body: JSON.stringify({ providerId: 'simulated', nativeSessionId }) }))!;
@@ -76,5 +77,5 @@ export async function simulatedStack(behaviour: AgentProviderBehaviour, closers:
       close: page.close,
     };
   }
-  return { cli, broker, store, hostId, attach, journalServed, openPage };
+  return { cli, broker, store, hostId, attach, journalServed, openPage, request };
 }

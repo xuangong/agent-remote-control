@@ -1,6 +1,6 @@
 // E33, the Host side kept ready ahead of the person. Two bots are opened once, so the Relay knows them. The Controller restarts with a slow native resume: it resumes the bots
 // itself, without a page, and the page that opens one later finds it resident (no second resume, no wait). Then warming is turned off and the Controller restarts again: the page
-// that opens a bot reads its history from the Relay's journal at once, hears "Preparing…" while the native resume runs, types, and the message is delivered when the runtime is ready.
+// that opens a bot reads its history from the Relay's journal at once, types, and the message is delivered when the runtime is ready.
 // Timings are printed (`E33 timings`). Desktop viewport; `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -63,7 +63,7 @@ describe('E33 the Host side is kept ready', () => {
     await context.close();
   }, 180_000);
 
-  it('E33: with warming off a cold open shows history before the resume ends, says Preparing, and delivers a message typed meanwhile', async () => {
+  it('E33: with warming off a cold open shows history before the resume ends, and delivers a message typed meanwhile', async () => {
     const { context, page: first } = await openPage(browser, stack.sessionUrl('chief'), { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
     await team(stack, context);
     const status = await (await context.request.get(stack.origin + '/auth/status')).json() as { basePath: string };
@@ -82,8 +82,6 @@ describe('E33 the Host side is kept ready', () => {
     await showsText(page, 'Chief is ready.');
     timings.coldOpenToHistoryMs = Date.now() - began;
     const sentence = page.locator('.lab-bot-conversation .lab-assistant-sentence');
-    await expect.poll(async () => (await sentence.textContent()) ?? '', { timeout: 10_000 }).toBe('Preparing…');
-    timings.coldPreparingShownMs = Date.now() - began;
     // The native resume is still running; the page is usable now.
     expect(timings.coldOpenToHistoryMs).toBeLessThan(RESUME_MS);
     await page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first().click();
@@ -94,9 +92,8 @@ describe('E33 the Host side is kept ready', () => {
     await showsText(page, 'Echo: Typed while preparing', RESUME_MS + 25_000);
     timings.coldMessageDeliveredMs = Date.now() - began;
     expect(timings.coldMessageDeliveredMs).toBeGreaterThanOrEqual(RESUME_MS - 500);
-    await expect.poll(async () => (await sentence.textContent()) ?? '').not.toBe('Preparing…');
-    // eslint-disable-next-line no-console
-    console.log('E33 timings', JSON.stringify({ ...timings, resumeMs: RESUME_MS }));
+    await expect.poll(async () => (await sentence.textContent()) ?? '').not.toMatch(/Syncing|Preparing/);
+    process.stderr.write(`E33 timings ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', ...timings, resumeMs: RESUME_MS })}\n`);
     await context.close();
   }, 180_000);
 });

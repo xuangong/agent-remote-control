@@ -63,6 +63,8 @@ export interface JournalSessionStreamOptions {
   shown?(shown: boolean): void;
   /** The CLI's refusal of the Controller as a client of the session when the stream negotiates, if any (O48). */
   nativeRefusal?(): NativeRefusal | undefined;
+  /** Whether the Controller is starting the session's runtime when the stream negotiates. */
+  preparing?(): boolean;
   /** Asks the Relay to attach the refused session again, when the page asks for control; the outcome arrives through `nativeRefused`. */
   retryNative?(): void;
 }
@@ -74,6 +76,8 @@ export interface JournalSessionStream {
   deliver(result: JournalPublished): void;
   /** The CLI refuses the Controller as a client of the session, and why, or no longer does: the stream's control state follows. */
   nativeRefused(refusal: NativeRefusal | undefined): void;
+  /** The Controller is starting the session's runtime, or finished: the stream's control state tells the page. */
+  preparing(on: boolean): void;
   /** The browser stream ended. */
   close(): void;
 }
@@ -279,6 +283,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       sendServer(snapshotMessage('agent_snapshot', status.head));
       const refusal = options.nativeRefusal?.();
       if (refusal) control.nativeRefused(refusal);
+      if (options.preparing?.()) control.preparing(true);
       control.announce();
     }
     if (!isPhase('negotiating')) return;
@@ -496,5 +501,5 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     }
   }
 
-  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, close: () => shutdown() };
+  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, preparing: on => { if (!isPhase('closed')) control.preparing(on); }, close: () => shutdown() };
 }

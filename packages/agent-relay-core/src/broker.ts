@@ -137,8 +137,10 @@ export function createHostBroker(options: HostBrokerOptions) {
   const sessionBindings = createSessionBindings({ brokerState, access, succession, rpc, ids, now, scheduler, enrollmentEnabled: !!options.successionEnrollment, savedAssociations: options.initialState?.associations,
     ownerSubject: options.ownerSubject, rpcTimeoutMs: options.rpcTimeoutMs,
     readableWithoutController: async binding => !!journalSessions && await journalSessions.serves(binding.hostId, binding.providerId, journalSessionKey(binding.providerId, binding.nativeSessionId)).catch(() => false),
-    nativeRefusalChanged: (binding, refusal) => journalSessions?.refused(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId), refusal) });
-  const { runtimeAgentId, sessionRead, recoverBinding, waitForCreation, userMutation, sharedCatalog, nativeRefusal } = sessionBindings;
+    nativeRefusalChanged: (binding, refusal) => journalSessions?.refused(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId), refusal),
+    ...(options.preparingAfterMs === undefined ? {} : { preparingAfterMs: options.preparingAfterMs }),
+    preparingChanged: (binding, on) => journalSessions?.preparing(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId), on) });
+  const { runtimeAgentId, sessionRead, recoverBinding, waitForCreation, userMutation, sharedCatalog, nativeRefusal, isPreparing, attachFromJournal } = sessionBindings;
   /**
    * Visibility: tells a Host's Controller the complete set of its sessions that pages show (`journal_shown`), when it registers and
    * whenever the set changes, and attaches each shown session the Controller does not hold on this connection, so that every session a
@@ -191,7 +193,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     throw new BrokerError(404, 'route_not_found', 'Unknown Remote Host route.');
   }
   const socketEdge = createSocketEdge({ brokerState, options, now, ids, scheduler, origin, hostStreamLimit, sessionAllowed, requireHost, permitted, keyHash, track, credentialExpiry,
-    register, send, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, activeStreamCount,
+    register, send, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, isPreparing, activeStreamCount,
     admitClientMessages: createClientAdmission({ now, owner }) });
   const routes: RouteGroup[] = [
     createControllerRoutes({ access, brokerState, rpc, successionAction: succession.action, options }),
@@ -201,7 +203,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     createPreviewRoutes({ access, brokerState, now, rpc, previews }),
     createHostNoteRoutes({ access, brokerState, notes: hostNotes }),
     createPairingRoutes({ access, brokerState, now, ids, rpc, disconnected, previews, deletion, journals, journalSessions, visibleHosts, credentialExpiry, accountBacked, keyHash, sessionBindings, options, warmChanged: host => showSessions(host) }),
-    createSessionDirectoryRoutes({ access, brokerState, rpc, waitForCreation, userMutation, sharedCatalog }),
+    createSessionDirectoryRoutes({ access, brokerState, rpc, waitForCreation, attachFromJournal, userMutation, sharedCatalog }),
     createSessionReadRoutes({ access, brokerState, sessionBindings }),
   ];
   const handlesRequest = (url: URL) => {

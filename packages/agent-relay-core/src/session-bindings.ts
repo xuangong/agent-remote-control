@@ -11,7 +11,7 @@ import { type BrokerState } from './broker-state.js';
 import { type Access } from './access.js';
 import { type Succession } from './succession-service.js';
 import { type RelayIds } from './relay-ids.js';
-import { type BrokerScheduler } from './transport.js';
+import { RELAY_SOCKET_OPEN, type BrokerScheduler } from './transport.js';
 
 /**
  * Session bindings: which public session id stands for which native session on which Host, how a session is attached or created
@@ -55,11 +55,18 @@ export interface SessionBindingPorts {
   readableWithoutController?(binding: Binding): Promise<boolean>;
   /** Told when the CLI starts or stops refusing the Controller as a client of a bound session. */
   nativeRefusalChanged?(binding: Binding, refusal: NativeRefusal | undefined): void;
+  /** The Controller started or finished starting a bound session's runtime. */
+  preparingChanged?(binding: Binding, on: boolean): void;
+  /** How long a start takes before the page is told the Controller is preparing the session. */
+  preparingAfterMs?: number;
 }
 export type SessionBindings = ReturnType<typeof createSessionBindings>;
 
+/** A runtime start that takes longer than this is shown to the page as preparing. */
+export const PREPARING_AFTER_MS = 250;
+
 export function createSessionBindings(ports: SessionBindingPorts) {
-  const { brokerState, access, succession, rpc, ids, now, scheduler, enrollmentEnabled, savedAssociations, ownerSubject, rpcTimeoutMs, readableWithoutController, nativeRefusalChanged } = ports;
+  const { brokerState, access, succession, rpc, ids, now, scheduler, enrollmentEnabled, savedAssociations, ownerSubject, rpcTimeoutMs, readableWithoutController, nativeRefusalChanged, preparingChanged } = ports;
   const { owner, requireAccess, sessionAllowed } = access;
   const { assertCapacity: assertAssociationCapacity, assertCreationOpen: assertAssociationCreationOpen, source: associationSource, rpc: associationRpc } = succession;
   const setTimeout = scheduler.setTimeout.bind(scheduler);
@@ -73,6 +80,22 @@ export function createSessionBindings(ports: SessionBindingPorts) {
   const sharedCreates = new Map<string, { fingerprint: string; result: Promise<Binding> }>();
   /** The refusal of the CLI for each binding it refuses now, by public agent id. */
   const nativeRefusals = new Map<string, NativeRefusal>();
+  /** The bindings whose runtime the Controller is starting now, by public agent id. */
+  const preparingAgents = new Set<string>();
+  const preparingTimers = new Map<string, unknown>();
+  const tellPreparing = (binding: Binding, on: boolean) => { try { preparingChanged?.(binding, on); } catch { /* Telling the streams never changes the binding. */ } };
+  /** A start that takes longer than `PREPARING_AFTER_MS` is told to the page; a resident session attaches in less and is never flashed as preparing. */
+  function setPreparing(binding: Binding, on: boolean): void {
+    const id = binding.agentId;
+    if (on) {
+      if (preparingAgents.has(id) || preparingTimers.has(id)) return;
+      preparingTimers.set(id, setTimeout(() => { preparingTimers.delete(id); preparingAgents.add(id); tellPreparing(binding, true); }, ports.preparingAfterMs ?? PREPARING_AFTER_MS));
+      return;
+    }
+    const timer = preparingTimers.get(id);
+    if (timer !== undefined) { clearTimeout(timer); preparingTimers.delete(id); }
+    if (preparingAgents.delete(id)) tellPreparing(binding, false);
+  }
   function refused(binding: Binding, refusal: NativeRefusal | undefined): void {
     const previous = nativeRefusals.get(binding.agentId);
     if (previous?.reason === refusal?.reason && previous?.retryAfterMs === refusal?.retryAfterMs) return;
@@ -156,7 +179,8 @@ export function createSessionBindings(ports: SessionBindingPorts) {
         });
         refused(binding, undefined);
       })();
-      void binding.recovery.finally(() => { binding.recovery = undefined; }).catch(() => undefined);
+      setPreparing(binding, true);
+      void binding.recovery.finally(() => { binding.recovery = undefined; setPreparing(binding, false); }).catch(() => undefined);
     }
     await binding.recovery;
   }
@@ -560,8 +584,28 @@ export function createSessionBindings(ports: SessionBindingPorts) {
     for (const key of attachmentRequests.keys()) if (JSON.parse(JSON.parse(key)[0])[0] === hostId) attachmentRequests.delete(key);
   }
   /** The Relay shuts down: its saved records and the runtime ledgers are dropped. */
-  function clear() { runtimeBindings.clear(); attached.clear(); creations.clear(); nativeRefusals.clear(); }
-  return { runtimeAgentId, sessionRead, recoverBinding, mutate, waitForCreation, userMutation, sharedCatalog, hasCreation: (key: string) => creations.has(key), forgetHost, clear,
+  function clear() { runtimeBindings.clear(); attached.clear(); creations.clear(); nativeRefusals.clear(); preparingAgents.clear(); preparingTimers.clear(); }
+  /**
+   * The attach of a session the Relay can read without its Controller, answered at once: a known binding of a session with a journal head is the page's to open
+   * from the journal, so its agent id does not wait for the Controller. The Controller attaches in the background (the page is told it is preparing, and a refusal
+   * reaches it through the stream's notices); a Host that is away does not stop the answer. A takeover, a child, a session the Relay does not know and a
+   * session without a journal head take the ordinary attach.
+   */
+  async function attachFromJournal(hostId: string, body: Record<string, unknown>, subject: string | undefined): Promise<Binding | undefined> {
+    if (typeof body.providerId !== 'string' || typeof body.nativeSessionId !== 'string' || body.takeOver !== undefined || body.parentNativeSessionId !== undefined) return undefined;
+    const binding = brokerState.nativeBindings.get(JSON.stringify([hostId, body.providerId, body.nativeSessionId]));
+    if (!binding || binding.parentNativeSessionId !== undefined || !sessionAllowed(binding, subject) || !await readableWithoutController?.(binding)) return undefined;
+    const host = brokerState.hosts.get(hostId);
+    if (host?.ready && host.socket?.readyState === RELAY_SOCKET_OPEN) {
+      void recoverBinding(host, binding).then(() => refused(binding, undefined), error => {
+        if (error instanceof BrokerError && error.nativeRefusal) refused(binding, error.nativeRefusal);
+      }).catch(() => undefined);
+    }
+    return binding;
+  }
+  return { runtimeAgentId, sessionRead, recoverBinding, attachFromJournal, mutate, waitForCreation, userMutation, sharedCatalog, hasCreation: (key: string) => creations.has(key), forgetHost, clear,
     /** The CLI's refusal of the Controller for a bound session, while it lasts. */
-    nativeRefusal: (agentId: string): NativeRefusal | undefined => nativeRefusals.get(agentId) };
+    nativeRefusal: (agentId: string): NativeRefusal | undefined => nativeRefusals.get(agentId),
+    /** Whether the Controller is starting the session's runtime now. */
+    isPreparing: (agentId: string): boolean => preparingAgents.has(agentId) };
 }

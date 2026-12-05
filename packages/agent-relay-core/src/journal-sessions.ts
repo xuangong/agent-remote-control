@@ -45,6 +45,8 @@ export interface JournalSessionAttachment {
   readNativeOwner(): Promise<NativeSessionOwner | undefined>;
   /** The CLI's refusal of the Controller as a client of the session now, if any; see `JournalSessionStreamOptions`. */
   nativeRefusal?(): NativeRefusal | undefined;
+  /** Whether the Controller is starting the session's runtime now; see `JournalSessionStreamOptions`. */
+  preparing?(): boolean;
   /** Asks the Relay to attach the refused session again; see `JournalSessionStreamOptions`. */
   retryNative?(): void;
 }
@@ -66,6 +68,8 @@ export interface JournalSessions {
   shown(hostId: string): string[];
   /** Tells the streams of a session that the CLI refuses the Controller as its client, and why, or that it no longer does. */
   refused(hostId: string, sessionKey: string, refusal: NativeRefusal | undefined): void;
+  /** Tells the streams of a session that the Controller is starting its runtime, or that it finished. */
+  preparing(hostId: string, sessionKey: string, on: boolean): void;
 }
 
 /** What the streams of one session share. */
@@ -168,13 +172,14 @@ export function createJournalSessions(options: JournalSessionsOptions): JournalS
         }
       };
       const stream = createJournalSessionStream({ publicAgentId: attachment.publicAgentId, client: attachment.client, reads, hostStreams: attachment.hostStreams, readNativeOwner: attachment.readNativeOwner, scheduler: options.scheduler, shown,
-        ...(attachment.nativeRefusal ? { nativeRefusal: attachment.nativeRefusal } : {}), ...(attachment.retryNative ? { retryNative: attachment.retryNative } : {}) });
+        ...(attachment.nativeRefusal ? { nativeRefusal: attachment.nativeRefusal } : {}), ...(attachment.retryNative ? { retryNative: attachment.retryNative } : {}), ...(attachment.preparing ? { preparing: attachment.preparing } : {}) });
       shared.streams.add(stream);
       shared.clients.set(stream, attachment.client);
       return {
         receive: stream.receive,
         deliver: stream.deliver,
         nativeRefused: stream.nativeRefused,
+        preparing: stream.preparing,
         close() {
           stream.close();
           shared.streams.delete(stream);
@@ -188,6 +193,14 @@ export function createJournalSessions(options: JournalSessionsOptions): JournalS
       const shared = sessions.get(keyOf(hostId, sessionKey));
       for (const stream of [...shared?.streams ?? []]) {
         try { stream.nativeRefused(refusal); }
+        catch { /* One stream's failure does not stop the others. */ }
+      }
+    },
+
+    preparing(hostId, sessionKey, on) {
+      const shared = sessions.get(keyOf(hostId, sessionKey));
+      for (const stream of [...shared?.streams ?? []]) {
+        try { stream.preparing(on); }
         catch { /* One stream's failure does not stop the others. */ }
       }
     },

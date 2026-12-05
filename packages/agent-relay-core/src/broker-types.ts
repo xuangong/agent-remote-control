@@ -129,6 +129,8 @@ export interface HostBrokerOptions {
   attachments?: AttachmentStore;
   /** The account's Window groups, whose bots are the assistants that message one another. */
   assistantGroups?: () => readonly WindowGroup[];
+  /** How long the Controller may take to start a session's runtime before the page is told it is preparing; tests shorten it. */
+  preparingAfterMs?: number;
   /** Places a bot another bot created in a group of the account: its view of the session and its details (bots design 2.2). */
   placeBot?: (groupId: string, view: { id: string; binding: WindowSessionBinding }, details: WindowBotDetails) => Promise<void>;
   /** A chain passed one of the person's thresholds: a needs-you reminder for the chain's first bot, once per identity (bots design 7). */

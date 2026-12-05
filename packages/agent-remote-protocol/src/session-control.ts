@@ -23,6 +23,8 @@ export const SessionControlState = Strict({
   ownerKind: Type.Optional(SessionControlClientKind),
   nativeOwner: Type.Optional(NativeSessionOwner),
   nativeRefusal: Type.Optional(NativeRefusal),
+  /** The Controller is starting the session's runtime: the page says so, and a send waits for it. */
+  preparing: Type.Optional(Type.Literal(true)),
   token: Type.Optional(Id),
 });
 export type SessionControlState = Static<typeof SessionControlState>;

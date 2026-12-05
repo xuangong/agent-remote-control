@@ -101,6 +101,22 @@ describe('a session the CLI refuses as a client (O48)', () => {
     expect(result.reply).toEqual(row.reply);
   });
 
+  const preparing: Row[] = [
+    { name: 'a runtime that starts is recorded and told to an announced browser, keeping the token and the revision', state: holding(), event: { type: 'preparing', on: true }, next: { ...holding(), preparing: true }, reply: { kind: 'state' } },
+    { name: 'the same state again says nothing', state: { ...holding(), preparing: true }, event: { type: 'preparing', on: true }, next: { ...holding(), preparing: true }, reply: { kind: 'none' } },
+    { name: 'a runtime that is ready clears it and tells the browser', state: { ...holding(), preparing: true }, event: { type: 'preparing', on: false }, next: holding(), reply: { kind: 'state' } },
+    { name: 'before the first announcement it is recorded and told by the announcement', state: initialSessionControl('r1'), event: { type: 'preparing', on: true }, next: { revision: 'r1', preparing: true, announced: false }, reply: { kind: 'none' } },
+    { name: 'a mutation with the token still passes while the runtime starts: the send waits for it', state: { ...holding(), preparing: true }, event: { type: 'mutation', requestId: 'm1', token: 't1' }, next: { ...holding(), preparing: true }, reply: { kind: 'pass' } },
+  ];
+  it.each(preparing.map(row => [row.name, row] as const))('%s', (_name, row) => {
+    const result = transition(row.state, row.event);
+    expect(result.state).toEqual(row.next);
+    expect(result.reply).toEqual(row.reply);
+  });
+  it('tells the browser a runtime is starting without making the session read-only', () => {
+    expect(viewOf({ ...holding(), preparing: true })).toEqual({ revision: 'r1', available: true, access: 'control', preparing: true, token: 't1' });
+  });
+
   it('is told to the browser as read-only and unavailable, with the reason and no token or owner', () => {
     expect(viewOf(refused(holding()))).toEqual({ revision: 'r1', available: false, access: 'read_only', nativeRefusal: refusal });
     expect(viewOf(holding())).toEqual({ revision: 'r1', available: true, access: 'control', token: 't1' });

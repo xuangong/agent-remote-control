@@ -48,7 +48,7 @@ export async function startRelayAndController(options: { journalServed: boolean;
   await once(http, 'listening');
   const port = (http.address() as AddressInfo).port;
   const ORIGIN = `http://127.0.0.1:${port}`;
-  const broker: HostBroker = createHostBroker({ origin: ORIGIN, rpcTimeoutMs: 1000, journals: store });
+  const broker: HostBroker = createHostBroker({ origin: ORIGIN, rpcTimeoutMs: 1000, reconnectGraceMs: 0, journals: store });
   closers.push(() => broker.close());
   const pairing = await broker.handleRequest(new Request(`${ORIGIN}/v1/remote/pairings`, { method: 'POST', body: '{}' }));
   const { key } = await pairing!.json() as { key: string };

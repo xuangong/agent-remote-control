@@ -262,6 +262,7 @@ export const sessions: AreaMessages<typeof english> = {
   'sessions.connection.attachWaitTimeout': '浏览器不再等这段会话打开了，Host 可能还在打开。',
   'sessions.connection.hostTimeout': 'Host 没在时限内确认打开这段会话，可能还在打开。',
   'sessions.connection.hostOffline': 'Host 离线了，或者连接断了，正在等它重新连上。',
+  'sessions.connection.hostReconnecting': 'Host 正在重新连接，请稍后再试。',
   'sessions.connection.hostReconnected': '打开这段会话时 Host 重新连上了，需要再确认一下它的绑定。',
   'sessions.connection.hostBusy': 'Host 的待处理请求太多了，稍等一会儿再打开这段会话。',
   'sessions.connection.hostBackpressure': 'Host 的连接有点忙，稍等一会儿再打开这段会话。',

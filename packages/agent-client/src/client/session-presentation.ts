@@ -28,7 +28,7 @@ import { hostCondition, uninstalledDate } from '../presentation/host-condition.j
 export interface SessionFacts {
   readonly session: RemoteSessionState;
   /** The session's Host as the Relay last said (SessionStatesView.host); undefined before it said anything. */
-  readonly host?: { readonly online: boolean; readonly name?: string; readonly uninstalled?: true; readonly uninstalledAt?: number };
+  readonly host?: { readonly online: boolean; readonly reconnecting?: true; readonly name?: string; readonly uninstalled?: true; readonly uninstalledAt?: number };
   /** The replica, read only for the words of a failure (the runtime failure and the last non-recoverable diagnostic) and the usage limit. */
   readonly replica?: AgentReplicaState;
   /** When the facts are read, in milliseconds since the epoch; without it a usage limit counts as long as the runtime reports it. */
@@ -37,6 +37,8 @@ export interface SessionFacts {
 
 export type SessionNotice =
   | { readonly kind: 'host_offline'; readonly hostName?: string }
+  /** The Host lost its connection a moment ago and is expected back; a send waits for it like it does for an offline Host. */
+  | { readonly kind: 'host_reconnecting'; readonly hostName?: string }
   /** The Host's Controller was uninstalled, on `uninstalledAt` when the Relay said. */
   | { readonly kind: 'host_uninstalled'; readonly hostName?: string; readonly uninstalledAt?: number }
   | { readonly kind: 'ended' }
@@ -98,6 +100,7 @@ export function sessionNotice(facts: SessionFacts): SessionNotice | undefined {
     return { kind: 'failed', message: agent?.runtimeInfo.failure?.message.trim() || agent?.lastError?.trim() || FAILED, ...on };
   }
   if (session.activity === 'closed') return { kind: 'ended' };
+  if (host?.online === false && condition?.state === 'reconnecting') return host.name ? { kind: 'host_reconnecting', hostName: host.name } : { kind: 'host_reconnecting' };
   if (host?.online === false) return host.name ? { kind: 'host_offline', hostName: host.name } : { kind: 'host_offline' };
   const lease = leaseNotice(session.control);
   if (lease) return lease;
@@ -121,6 +124,7 @@ export function sessionNoticeWords(notice: SessionNotice, t: Translate = transla
       return notice.uninstalledAt === undefined ? t('client.notice.hostUninstalledUndated', { host })
         : t('client.notice.hostUninstalled', { host, date: uninstalledDate(notice.uninstalledAt, locale, timeZone) });
     }
+    case 'host_reconnecting': return t('client.notice.hostReconnecting', { host: notice.hostName ?? t('client.notice.theHost') });
     case 'host_offline': return t('client.notice.hostOffline', { host: notice.hostName ?? t('client.notice.theHost') });
     case 'ended': return t('client.notice.ended');
     case 'terminal_in_control': return leaseNoticeLabel('native_cli', t);

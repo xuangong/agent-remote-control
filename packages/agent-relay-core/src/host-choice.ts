@@ -4,7 +4,7 @@
  * Contract: pure functions over `HostPlace`s as `list_hosts` reads them. `loadOf` marks an online Host with figures idle, busy or
  * overloaded (free memory under 10% or CPU over 85%); `rankPlaces` orders online Hosts by free memory share, then idle CPU, then
  * fewest running sessions, with Hosts that reported no load after those and overloaded ones after every other online Host, offline
- * Hosts last. `chooseHost` never returns an overloaded Host: it throws, saying what was asked for and why nothing fits.
+ * Hosts last. A Host that is `reconnecting` is not online: `chooseHost` never picks it and says so when it is the only match. `chooseHost` never returns an overloaded Host: it throws, saying what was asked for and why nothing fits.
  */
 import { freeMemoryShare, hostLoad, hostOsLabel, type HostLoad, type HostOsFamily } from '@orchardworks/agent-remote-protocol';
 import type { HostPlace } from './host-places.js';
@@ -41,7 +41,11 @@ function why(place: HostPlace): string {
 
 export function chooseHost(places: readonly HostPlace[], filter: HostChoiceFilter): { place: HostPlace; reason: string } {
   const online = matchingPlaces(places, filter).filter(place => place.online);
-  if (!online.length) throw new Error(`No online Host ${wanted(filter)}. list_hosts shows each Host, its system and its agents.`);
+  if (!online.length) {
+    const returning = matchingPlaces(places, filter).filter(place => place.reconnecting);
+    if (returning.length) throw new Error(`No online Host ${wanted(filter)}: ${returning.map(place => place.name).join(', ')} ${returning.length === 1 ? 'is' : 'are'} reconnecting. Try again in a moment.`);
+    throw new Error(`No online Host ${wanted(filter)}. list_hosts shows each Host, its system and its agents.`);
+  }
   const best = online[0]!;
   if (loadOf(best) === 'overloaded') {
     throw new Error(`Every matching Host is overloaded: ${online.map(place => `${place.name} (${[freeMemory(place) === undefined ? undefined : `${Math.round(freeMemory(place)! * 100)}% memory free`, place.cpu ? `${Math.round(place.cpu.usage * 100)}% CPU` : undefined].filter(Boolean).join(', ')})`).join('; ')}. Try again later or name a Host.`);

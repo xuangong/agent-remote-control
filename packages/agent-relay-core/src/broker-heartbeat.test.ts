@@ -54,7 +54,7 @@ class Socket implements RelaySocket {
 async function fixture(options: Partial<HostBrokerOptions> = {}) {
   const clock = new Clock();
   const broker = createHostBroker({ origin: 'https://relay.example', scheduler: clock, now: () => clock.time,
-    heartbeatIntervalMs: 30, heartbeatTimeoutMs: 10,
+    heartbeatIntervalMs: 30, heartbeatTimeoutMs: 10, heartbeatMissedBeats: 0,
     initialState: { keys: [[createHash('sha256').update('key').digest('hex'), { expires: 1_000_000, installationId: 'machine', kind: 'device' }]],
       hosts: [], bindings: [], creations: [] }, ...options });
   closers.push(() => broker.close());

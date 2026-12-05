@@ -16,7 +16,7 @@ describe('session channel framing', () => {
     expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('session_migrated', { migration: { ...migration, to: { nativeSessionId: 'branch' } } }))).status).toBe('rejected');
   });
   it('round trips session state feeds and rejects unknown states', () => {
-    const update = frame('session_states', { snapshot: true, hosts: [{ hostId: 'host', online: true, confirmedAgeMs: 5 }],
+    const update = frame('session_states', { snapshot: true, hosts: [{ hostId: 'host', online: true, confirmedAgeMs: 5 }, { hostId: 'back', online: false, reconnectingMs: 28_000 }],
       states: [{ hostId: 'host', providerId: 'codex', nativeSessionId: 'thread', state: 'waiting', updatedAt: 10, ageMs: 2 }],
       removed: [{ hostId: 'host', providerId: 'claude', nativeSessionId: 'gone' }] });
     const encoded = protocol.encodeSessionChannelServerMessage(update as never);

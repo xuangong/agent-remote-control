@@ -31,7 +31,9 @@ export type DeviceCredential = { recovery?: HostRecoverySelection; pairingId?: s
 /** A Host's latest session states, kept in memory while it is connected. changedAt: when the state last changed. */
 export type HostStates = { confirmedAt?: number; states: Map<string, HostSessionState & { changedAt: number }> };
 /** What one subject may see of a Host's session states. confirmedAt: when the Host last confirmed all of them. */
-export type VisibleHostStates = { hostId: string; online: boolean; confirmedAt?: number; states: Array<HostSessionState & { changedAt: number }> };
+export type VisibleHostStates = { hostId: string; online: boolean;
+  /** How much longer the Host that just lost its connection is expected back; absent when it is online or gone. */
+  reconnectingMs?: number; confirmedAt?: number; states: Array<HostSessionState & { changedAt: number }> };
 export type Host = {
   sessionStates?: HostStates;
   successionEnrollmentVersion?: 1 | 2 | 3;
@@ -74,6 +76,8 @@ export type Host = {
   tunnelToken?: string;
   /** When the Controller's connection last ended; cleared when it registers again. */
   offlineAt?: number;
+  /** The end of the grace in which the Host that just lost its connection counts as reconnecting; see `isReconnecting`. */
+  reconnectUntil?: number;
   /** When the Controller said it was uninstalled; saved with the Host, and cleared when a Controller registers as this Host again. */
   uninstalledAt?: number;
   ready?: boolean; credentialRotation?: boolean; gatewayKeyRequested?: boolean; issueCredential?(): Promise<void>;
@@ -158,7 +162,13 @@ export interface HostBrokerOptions {
   creationTimeoutMs?: number;
   heartbeatIntervalMs?: number;
   heartbeatTimeoutMs?: number;
-  /** How long a connected Host may take to send its registration, in milliseconds. Defaults to 10 seconds. */
+  /** How many consecutive heartbeats a Host may leave unanswered before the connection closes; the default is 1, so two silent beats end it. */
+  heartbeatMissedBeats?: number;
+  /** How long a Host that lost its connection stays `reconnecting` before it is offline. Defaults to 30 seconds. */
+  reconnectGraceMs?: number;
+  /** How long a request waits for a reconnecting Host to register before it answers 503 `host_reconnecting`. Defaults to 5 seconds. */
+  reconnectWaitMs?: number;
+  /** How long a connected Host may take to send its registration, in milliseconds. Defaults to 20 seconds. */
   registrationDeadlineMs?: number;
   keyLifetimeMs?: number;
   publicUrl?: string;

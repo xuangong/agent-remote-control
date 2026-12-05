@@ -33,12 +33,13 @@ const failureKey = (code: string | undefined): MessageKey | undefined => code &&
 export function sessionConnectionFailure(error: unknown, retrying: boolean, t: Translate = translator('en')): SessionConnectionMessage {
   const detail = error instanceof DirectoryError ? error : undefined;
   const code = detail?.code;
-  const waiting = ['session_attach_timeout', 'session_attach_wait_timeout', 'host_timeout', 'host_offline', 'host_reconnected', 'host_busy', 'host_backpressure'].includes(code ?? '');
+  const waiting = ['session_attach_timeout', 'session_attach_wait_timeout', 'host_timeout', 'host_offline', 'host_reconnecting', 'host_reconnected', 'host_busy', 'host_backpressure'].includes(code ?? '');
   const descriptions: Readonly<Record<string, MessageKey>> = {
     session_attach_timeout: 'sessions.connection.attachTimeout',
     session_attach_wait_timeout: 'sessions.connection.attachWaitTimeout',
     host_timeout: 'sessions.connection.hostTimeout',
     host_offline: 'sessions.connection.hostOffline',
+    host_reconnecting: 'sessions.connection.hostReconnecting',
     host_reconnected: 'sessions.connection.hostReconnected',
     host_busy: 'sessions.connection.hostBusy',
     host_backpressure: 'sessions.connection.hostBackpressure',

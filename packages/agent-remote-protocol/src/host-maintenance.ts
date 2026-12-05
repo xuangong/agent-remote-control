@@ -216,6 +216,14 @@ export const isDiagnosticsBundle = (value: unknown): value is DiagnosticsBundle 
 export const isHostActionHistory = (value: unknown): value is HostActionHistory => Value.Check(HostActionHistory, value);
 export const isHostMaintenanceRefusal = (value: unknown): value is HostMaintenanceRefusal => Value.Check(HostMaintenanceRefusal, value);
 
+/**
+ * The machine is loaded beyond what its cores can run, and has been for a while: both the 5-minute and the 15-minute load average are
+ * above the core count. A figure the platform does not give (Windows has no load average) is never heavy load.
+ */
+export function heavyLoad(status: Pick<MachineStatus, 'cpus' | 'load'>): boolean {
+  return status.load !== undefined && status.load[1] > status.cpus && status.load[2] > status.cpus;
+}
+
 /** Machine figures and actions belong to the Host's owner. */
 export function lowMemory(status: Pick<MachineStatus, 'memory'>): boolean {
   return status.memory.total > 0 && status.memory.free / status.memory.total < 0.1;

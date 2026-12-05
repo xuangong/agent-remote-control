@@ -64,7 +64,7 @@ it('keeps the latest session states of a Host that reports them and forgets them
   const before = notifications();
   pair.native.close(1000);
   await new Promise(resolve => setTimeout(resolve, 5));
-  expect(broker.sessionStates('anyone')).toEqual([{ hostId: host.hostId, online: false, states: [] }]);
+  expect(broker.sessionStates('anyone')).toEqual([{ hostId: host.hostId, online: false, reconnectingMs: 30_000, states: [] }]);
   expect(notifications()).toBeGreaterThan(before);
 });
 

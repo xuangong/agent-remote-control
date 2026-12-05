@@ -8,7 +8,10 @@ export interface RemoteHost {
   id: string; name: string;
   /** `name` is what the owner named the computer when `nameSet`, and then `machineName` is what the machine reports. */
   machineName?: string; nameSet?: true;
-  online: boolean; managed?: boolean; providers?: HostProvider[]; providerId?: string;
+  online: boolean;
+  /** The Relay lost this Host's connection a moment ago and expects it back within seconds; `online` is false. Read through `hostCondition`. */
+  reconnecting?: true;
+  managed?: boolean; providers?: HostProvider[]; providerId?: string;
   controller?: ControllerIdentity;
   providerManagement?: true;
   /** The Controller lists and validates the executable of a coding agent and saves the owner's choice. */

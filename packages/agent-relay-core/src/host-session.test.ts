@@ -450,10 +450,10 @@ describe('host session registration with a journal deletion pending', () => {
 });
 
 describe('host session registration deadline default', () => {
-  it('closes a connection with no registration after 10 000 ms and not before', async () => {
+  it('closes a connection with no registration after 20 000 ms and not before', async () => {
     const run = hostSessionFixture({ heartbeat: { intervalMs: 600_000, timeoutMs: 10_000 } });
     const silent = await run.connect({ register: false });
-    run.clock.advance(9999);
+    run.clock.advance(19_999);
     expect(silent.closes).toEqual([]);
     run.clock.advance(1);
     expect(silent.closes).toEqual([{ code: 1008, reason: 'Registration deadline exceeded' }]);

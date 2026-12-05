@@ -98,6 +98,16 @@ describe('observability', () => {
     expect(row).toMatchObject({ trigger: 'dispose_forced', code: 'dispose_forced', providerId: 'claude' });
     expect(await f.obs.store.read(row!.id)).toMatchObject({ pendingWaits: [{ label: 'dispose' }], machine: { loadAverage: expect.any(Array) } });
   });
+  it('captures repeated uplink drops as one host_flapping record with the counts by reason and the recent drops', async () => {
+    const f = await fixture();
+    f.obs.noteUplinkDisconnect('registration_timeout'); f.obs.noteUplinkDisconnect('heartbeat_timeout');
+    f.obs.captureHostFlapping({ windowMs: 600_000, drops: 5, byReason: [{ reason: 'registration_timeout', count: 3 }, { reason: 'heartbeat_timeout', count: 2 }], eventLoopLagMs: 8400, previousConnectionMs: 61_000 });
+    for (let index = 0; index < 50 && !(await f.obs.store.list()).length; index++) await settle();
+    const [row] = await f.obs.store.list();
+    expect(row).toMatchObject({ trigger: 'host_flapping', code: 'host_flapping' });
+    expect(await f.obs.store.read(row!.id)).toMatchObject({ flapping: { drops: 5, eventLoopLagMs: 8400, byReason: [{ reason: 'registration_timeout', count: 3 }, expect.anything()] },
+      uplinkDisconnects: [{ reason: 'registration_timeout' }, { reason: 'heartbeat_timeout' }] });
+  });
   it('captures an unexpected native exit and a manual report, and answers a report of a captured request with that record (B4)', async () => {
     const f = await fixture();
     f.obs.noteUplinkDisconnect('heartbeat_timeout');

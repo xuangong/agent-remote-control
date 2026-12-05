@@ -86,7 +86,7 @@ describe('a Host note over HTTP', () => {
 describe('the Host list with a note', () => {
   it('carries the current note to the owner and to a person the Host is lent to, and nothing for a Host without one', () => {
     const run = relay();
-    const views = createHostViews({ access: run.access, brokerState: run.brokerState, ownerSubject: 'owner', accountBacked: false } as never);
+    const views = createHostViews({ access: run.access, brokerState: run.brokerState, ownerSubject: 'owner', accountBacked: false, now: () => 0 } as never);
     expect(views.visibleHosts('owner')[0]).not.toHaveProperty('note');
     run.brokerState.hosts.get('h1')!.note = { edits: [{ version: 1, at: 5, by: { kind: 'person' }, text: 'Small memory: at most 2 sessions.' }] };
     expect(views.visibleHosts('owner')[0]).toMatchObject({ note: { text: 'Small memory: at most 2 sessions.', version: 1 } });

@@ -26,3 +26,14 @@ it('tells uninstalled computers from offline ones', () => {
   expect(hostSummary([{ online: false, uninstalled: true }, { online: false }], true)).toBe('All computers offline');
   expect(hostSummary([{ online: true }, { online: false, uninstalled: true }], true)).toBe('1 of 2 online');
 });
+
+it('says reconnecting, not offline, while every computer that is not uninstalled lost its connection a moment ago', () => {
+  const zh = translator('zh');
+  expect(hostSummary([{ online: false, reconnecting: true }], true)).toBe('Reconnecting…');
+  expect(hostSummary([{ online: false, reconnecting: true }], true, zh)).toBe('正在重新连接…');
+  expect(hostSummary([{ online: false, reconnecting: true }, { online: false, uninstalled: true }], true)).toBe('Reconnecting…');
+  expect(hostSummary([{ online: false, reconnecting: true }, { online: false }], true)).toBe('All computers offline');
+  expect(hostSummary([{ online: true }, { online: false, reconnecting: true }], true)).toBe('1 of 2 online');
+  expect(hostsState([{ online: false, reconnecting: true }])).toBe('reconnecting');
+  expect(hostsState([{ online: false, reconnecting: true }, { online: false }])).toBe('offline');
+});

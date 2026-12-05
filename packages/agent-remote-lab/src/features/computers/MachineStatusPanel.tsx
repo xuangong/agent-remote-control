@@ -1,5 +1,5 @@
 import { useContext, useMemo, useRef, useState } from 'react';
-import { lowMemory, type EndProgramResult, type MachineStatus } from '@orchardworks/agent-remote-protocol';
+import { heavyLoad, lowMemory, type EndProgramResult, type MachineStatus } from '@orchardworks/agent-remote-protocol';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import type { MessageKey } from '@orchardworks/agent-client';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
@@ -71,6 +71,7 @@ function Figures({ host, service, status, onEnded, onProgramEnded }: { host: Rem
     : row.kind === 'controller' ? String(row.pid) : t(row.kind === 'helper' ? 'hosts.maintenance.helperCount' : 'hosts.maintenance.programCount', { count: row.count ?? 1 });
   const sorter = (key: SortMetric) => <Button variant="plain" size="small" className="lab-machine-sort" aria-pressed={metric === key} onClick={() => setMetric(key)}>{t(`hosts.maintenance.sort.${key}` as MessageKey)}</Button>;
   return <>
+    {heavyLoad(status) ? <SettingsNote><span role="status" data-heavy-load>{t('settings.computer.heavyLoad')}</span></SettingsNote> : null}
     {low ? <SettingsNote tone="warning">{t('hosts.maintenance.lowMemory', { percent: freePercent })}</SettingsNote> : null}
     <SettingsBody>
       <div className="lab-machine-charts" role="group" aria-label={t('hosts.maintenance.title')}>

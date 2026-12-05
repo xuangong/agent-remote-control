@@ -66,3 +66,17 @@ it('tells whether each Host is online as soon as a frame says so', () => {
   expect(store.view().host('host')).toEqual({ online: false });
   expect(store.view().host('other')).toBeUndefined();
 });
+
+it('shows a Host that just dropped as reconnecting until the grace the Relay named is over, and tells listeners when it ends', () => {
+  const store = new SessionStateStore(), seen: Array<boolean | undefined> = [];
+  store.subscribe(view => seen.push(view.host('host')?.reconnecting));
+  store.apply(frame({ snapshot: true, hosts: [{ hostId: 'host', online: false, reconnectingMs: 30_000 }] }));
+  expect(store.view().host('host')).toEqual({ online: false, reconnecting: true });
+  vi.advanceTimersByTime(29_999);
+  expect(store.view().host('host')).toEqual({ online: false, reconnecting: true });
+  vi.advanceTimersByTime(2);
+  expect(store.view().host('host')).toEqual({ online: false });
+  expect(seen.at(-1)).toBeUndefined();
+  store.apply(frame({ hosts: [{ hostId: 'host', online: true }] }));
+  expect(store.view().host('host')).toEqual({ online: true });
+});

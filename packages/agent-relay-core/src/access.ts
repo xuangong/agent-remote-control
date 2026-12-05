@@ -1,3 +1,4 @@
+import { isReconnecting } from './host-reconnect.js';
 import { SharingError } from './host-sharing.js';
 import type { BrokerState } from './broker-state.js';
 import { BrokerError, type Binding, type Host } from './broker-types.js';
@@ -11,7 +12,7 @@ import { RELAY_SOCKET_OPEN } from './transport.js';
  * Contract: every function is a pure read of `BrokerState` (Hosts, bindings, sharing grants) and throws `SharingError` (403, 404) or
  * `BrokerError`. `hostAllowed` and `sessionAllowed` are false while the state is unavailable, and a binding that is no longer the
  * registered one is never allowed. `requireHost` is the one way to reach a Host's connection: it fails with `host_not_found`,
- * `state_unavailable` or `host_offline` before any Host call is made.
+ * `state_unavailable`, `host_reconnecting` (the Host lost its connection a moment ago; see `isReconnecting`) or `host_offline` before any Host call is made.
  */
 export interface Access {
   owner(subject?: string): boolean;
@@ -23,8 +24,8 @@ export interface Access {
   requireHost(id: string): Host;
 }
 
-export function createAccess(ports: { state: Pick<BrokerState, 'hosts' | 'bindings' | 'sharing' | 'unavailable' | 'assertAvailable'>; ownerSubject: string | undefined }): Access {
-  const { state, ownerSubject } = ports;
+export function createAccess(ports: { state: Pick<BrokerState, 'hosts' | 'bindings' | 'sharing' | 'unavailable' | 'assertAvailable'>; ownerSubject: string | undefined; now?(): number }): Access {
+  const { state, ownerSubject } = ports, now = ports.now ?? Date.now;
   const owner = (subject?: string) => ownerSubject === undefined || subject === ownerSubject;
   const hostAllowed = (hostId: string, subject?: string) => !state.unavailable && state.hosts.has(hostId) && (owner(subject) || (subject !== undefined && state.sharing.allowed(hostId, subject)));
   return {
@@ -39,6 +40,7 @@ export function createAccess(ports: { state: Pick<BrokerState, 'hosts' | 'bindin
       const host = state.hosts.get(id);
       if (!host) throw new BrokerError(404, 'host_not_found', 'The Remote Host is unknown.');
       state.assertAvailable();
+      if (isReconnecting(host, now())) throw new BrokerError(503, 'host_reconnecting', 'The Host is reconnecting. Try again in a moment.', true);
       if (!host.ready || host.socket?.readyState !== RELAY_SOCKET_OPEN) throw new BrokerError(503, 'host_offline', 'The Remote Host is offline.', true);
       return host;
     },

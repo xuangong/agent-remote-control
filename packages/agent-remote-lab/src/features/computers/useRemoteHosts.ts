@@ -25,7 +25,8 @@ export function useRemoteHosts(service: HostPairingService, enabled: boolean, di
       const current = ++request;
       try {
         const result = await service.hosts();
-        offline = !!activeHostId && activeHostId !== 'local' && result.hosts.find(host => host.id === activeHostId)?.online !== true;
+        // A Host that is reconnecting turns offline or online within seconds, so the list is read again soon.
+        offline = !!activeHostId && activeHostId !== 'local' && result.hosts.find(host => host.id === activeHostId)?.online !== true || result.hosts.some(host => host.reconnecting);
         if (!retired && request === current) { setHosts(previous => JSON.stringify(previous) === JSON.stringify(result.hosts) ? previous : result.hosts); setLoaded(true); setError(undefined); }
       } catch (reason) { if (!retired && request === current) setError(errorWords(reason, words.current, 'hosts.error.loadHosts')); }
       finally {

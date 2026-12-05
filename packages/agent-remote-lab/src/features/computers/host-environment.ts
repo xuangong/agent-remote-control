@@ -13,7 +13,7 @@ export function hostEnvironmentLabels(host: RemoteHost, t: Translate = translato
     ...(value.vscode.status === 'found' ? ['VS Code'] : [])];
 }
 export function hostDisplayLabel(host: RemoteHost, t: Translate = translator('en'), label: string = host.name, load?: string): string {
-  return [label, host.online ? t('common.online') : t('common.offline'), ...(load ? [load] : []), ...(host.access === 'shared' ? [t('hosts.env.shared')] : []),
+  return [label, host.online ? t('common.online') : host.reconnecting ? t('settings.computer.reconnecting') : t('common.offline'), ...(load ? [load] : []), ...(host.access === 'shared' ? [t('hosts.env.shared')] : []),
     ...(host.environment ? hostEnvironmentLabels(host, t) : [t('hosts.env.unknown')])].join(' · ');
 }
 

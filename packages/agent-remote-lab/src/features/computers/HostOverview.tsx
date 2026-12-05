@@ -33,11 +33,11 @@ function HostCard({ host, label, reading, fleet, onOpenHost }: { host: RemoteHos
         {date ? t('settings.computer.uninstalledNote', { date }) : t('settings.computer.uninstalledNoteUndated')}</Notice>
     </article>;
   }
-  return <article className="lab-host-card" data-host-id={host.id} data-online={host.online || undefined}>
+  return <article className="lab-host-card" data-host-id={host.id} data-online={host.online || undefined} data-reconnecting={condition.state === 'reconnecting' || undefined}>
     <ListRow className="lab-host-open" leading={<span className="lab-host-dot" aria-hidden="true" />} title={label} {...(subtitle ? { subtitle } : {})} chevron onClick={() => onOpenHost(host.id)} />
     {host.online && status ? <Sessions sessions={status.sessions} /> : host.online && host.hostStatus && !reading?.error ? <PendingSessions /> : null}
     <HostUpdateLine host={host} fleet={fleet} />
-    {!host.online ? <p className="lab-host-note">{t('settings.computer.offline')}</p>
+    {!host.online ? <p className="lab-host-note" {...(condition.state === 'reconnecting' ? { role: 'status' } : {})}>{condition.state === 'reconnecting' ? t('settings.computer.reconnecting') : t('settings.computer.offline')}</p>
       : !host.sessionControl ? <p className="lab-host-note" role="status" data-update-required>
         {shared ? t('hosts.updateSharedOwner')
           : !host.controller && host.providers?.some(provider => provider.providerId === 'dsh')

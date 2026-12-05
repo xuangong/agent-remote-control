@@ -83,7 +83,7 @@ export type HostedRelayOptions = HostedAuthOptions & {
   /** Trusted composition may override the additional interactive sign-in requirement. */
   recentAuthentication?(grant: HostedGrant): boolean | undefined;
   /** The deadlines of a connected Host's registration and heartbeat; a host composition lets tests shorten them. */
-  hostLiveness?: Pick<HostBrokerOptions, 'heartbeatIntervalMs' | 'heartbeatTimeoutMs' | 'registrationDeadlineMs'>;
+  hostLiveness?: Pick<HostBrokerOptions, 'heartbeatIntervalMs' | 'heartbeatTimeoutMs' | 'heartbeatMissedBeats' | 'registrationDeadlineMs' | 'reconnectGraceMs' | 'reconnectWaitMs'>;
   /** Where the Relay reads Controller releases; a host composition without GitHub access (a local stack) supplies its own. */
   controllerReleases?: HostBrokerOptions['controllerReleases'];
   /** How long access last confirmed by an unreachable account authority stays usable, from 0 to one hour. */
@@ -295,9 +295,9 @@ export function createHostedRelay(options: HostedRelayOptions) {
     for (const tenant of tenants.values()) for (const host of tenant.broker.sessionStates(channel.subject)) {
       if (seenHosts.has(host.hostId)) continue;
       seenHosts.add(host.hostId);
-      const hostValue = JSON.stringify([host.online, host.confirmedAt]);
+      const hostValue = JSON.stringify([host.online, host.confirmedAt, host.reconnectingMs !== undefined]);
       if (feed.snapshot || feed.hosts.get(host.hostId) !== hostValue) {
-        hosts.push({ hostId: host.hostId, online: host.online, ...(host.confirmedAt === undefined ? {} : { confirmedAgeMs: Math.max(0, at - host.confirmedAt) }) });
+        hosts.push({ hostId: host.hostId, online: host.online, ...(host.reconnectingMs === undefined ? {} : { reconnectingMs: host.reconnectingMs }), ...(host.confirmedAt === undefined ? {} : { confirmedAgeMs: Math.max(0, at - host.confirmedAt) }) });
         feed.hosts.set(host.hostId, hostValue);
       }
       for (const { changedAt, ...reported } of host.states) {

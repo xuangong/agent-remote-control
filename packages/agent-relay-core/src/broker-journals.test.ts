@@ -44,7 +44,7 @@ const row = (itemKey: string, text: string) => ({
 async function connectedHost(options: { query?: string; journals?: JournalStore | false; requestTimeoutMs?: number; diagnostics?: ReturnType<typeof createDiagnosticJournal> } = {}) {
   const memory = new MemoryJournalStore();
   const store: JournalStore = options.journals === false || options.journals === undefined ? memory : options.journals;
-  const broker = createHostBroker({ origin: 'https://relay.example', rpcTimeoutMs: 1000, journalRequestTimeoutMs: options.requestTimeoutMs ?? 1000, ...(options.diagnostics ? { diagnostics: options.diagnostics } : {}),
+  const broker = createHostBroker({ origin: 'https://relay.example', rpcTimeoutMs: 1000, reconnectGraceMs: 0, journalRequestTimeoutMs: options.requestTimeoutMs ?? 1000, ...(options.diagnostics ? { diagnostics: options.diagnostics } : {}),
     ...(options.journals === false ? {} : { journals: store }) });
   close.push(() => broker.close());
   const pairing = await (await broker.handleRequest(new Request('https://relay.example/v1/remote/pairings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }), {}))!.json();

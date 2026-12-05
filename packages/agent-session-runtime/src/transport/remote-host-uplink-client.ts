@@ -12,6 +12,7 @@ import type { AgentRemoteRelay } from '../relay.js';
 import { createRemoteHostPluginHost, type RemoteHostPluginHostOptions } from './remote-host-plugin.js';
 import type { SessionWireOperationExecutor } from '../session-wire.js';
 import { createUplinkWriter } from './uplink-writer.js';
+import { heartbeatSilenceMs, lateTimer, REGISTRATION_TIMEOUT_MS, registrationTimeoutFor } from './uplink-patience.js';
 
 const JOURNAL_RELAY_MESSAGE_TYPES: ReadonlySet<string> = new Set<JournalRelayMessage['type']>([
   'journal_opened', 'journal_open_refused', 'journal_ack', 'journal_refused', 'journal_fill_request', 'journal_older_request',
@@ -31,9 +32,13 @@ export interface RemoteHostUplinkDiagnostic {
   readonly errorCode?: string;
   readonly retryAttempt?: number;
   readonly retryDelayMs?: number;
-  /** The complete local silence deadline, including the cloud interval and acknowledgement timeout. */
+  /** The complete local silence deadline: two heartbeat intervals and the acknowledgement timeout, so one missed beat is tolerated. */
   readonly heartbeatTimeoutMs?: number;
   readonly lastHeartbeatAgeMs?: number;
+  /** The registration and handshake allowance of this connection, which grows with consecutive failures; set before it registered. */
+  readonly registrationTimeoutMs?: number;
+  /** How long the connection had been registered when it ended. */
+  readonly connectionMs?: number;
 }
 type DiagnosticDetails = Omit<RemoteHostUplinkDiagnostic, 'event'>;
 type DisconnectCause = Pick<RemoteHostUplinkDiagnostic, 'reason' | 'errorCode' | 'httpStatus'>;
@@ -150,7 +155,7 @@ const taskActions = new Set<string>(['create_task', 'task_status', 'report_task'
 
 export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOptions): RemoteHostUplinkClient {
   validateConfiguration(options);
-  const registrationTimeout = positive(options.registrationTimeoutMs ?? 5000);
+  const registrationTimeoutBase = positive(options.registrationTimeoutMs ?? REGISTRATION_TIMEOUT_MS);
   const writeTimeout = positive(options.writeTimeoutMs ?? 10000);
   const maxQueuedMessages = positive(options.maxQueuedMessages ?? 256);
   const maxQueuedBytes = positive(options.maxQueuedBytes ?? 64 * 1024 * 1024);
@@ -186,6 +191,8 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
   let closed = false;
   let terminal = false;
   let attempts = 0;
+  /** Connections in a row that ended before they registered; each lengthens the next registration allowance. */
+  let unregisteredEnds = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let retireConnection: (() => void) | undefined;
   let connectionClosed: Promise<void> = Promise.resolve();
@@ -209,6 +216,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     if (closed || terminal) return;
     if (credentialWrite) { void credentialWrite.then(connect); return; }
     const connectionId = ++connectionSequence;
+    const registrationTimeout = registrationTimeoutFor(registrationTimeoutBase, unregisteredEnds);
     diagnose({ event: 'connecting', connectionId, registered: false });
     options.onStateChange?.('connecting');
     const endpoint = new URL(options.url);
@@ -235,6 +243,8 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     let heartbeatDeadline: ReturnType<typeof setTimeout> | undefined;
     let cloudHeartbeat: RemoteHostHeartbeat | undefined;
     let lastHeartbeatAt: number | undefined;
+    let registeredAt: number | undefined;
+    let stallForgiven = false;
     let retirement: DiagnosticDetails | undefined;
     let operationScope: string | undefined;
     let journalWriter: { send(json: string): void } | undefined;
@@ -244,7 +254,8 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     let unsubscribeStates: (() => void) | undefined;
     function details(): DiagnosticDetails {
       return { connectionId, registered,
-        ...(cloudHeartbeat ? { heartbeatTimeoutMs: cloudHeartbeat.intervalMs + cloudHeartbeat.timeoutMs } : {}),
+        ...(cloudHeartbeat ? { heartbeatTimeoutMs: heartbeatSilenceMs(cloudHeartbeat) } : {}),
+        ...(registeredAt === undefined ? { registrationTimeoutMs: registrationTimeout } : { connectionMs: Math.max(0, Math.floor(performance.now() - registeredAt)) }),
         ...(lastHeartbeatAt === undefined ? {} : { lastHeartbeatAgeMs: Math.max(0, Math.floor(performance.now() - lastHeartbeatAt)) }) };
     }
     describeConnection = details;
@@ -292,6 +303,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
           if (!registered) rejectReady(new Error('Remote Host uplink authorization was rejected.'));
         } else if (!closed && !terminal) options.onStateChange?.('disconnected');
         retire({ reason: 'socket_closed' });
+        if (!registered) unregisteredEnds += 1;
         const peerReason = safePeerReason(reason.toString());
         const disconnected = { ...retirement!, closeCode: code, ...(peerReason ? { peerReason } : {}) };
         if (retirement!.reason !== 'client_closed') diagnose({ ...disconnected, event: 'disconnected' });
@@ -302,7 +314,16 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     socket.on('error', error => retire({ reason: error.message === 'Opening handshake has timed out' ? 'registration_timeout' : 'socket_error', errorCode: safeErrorCode(error) }));
     function resetCloudDeadline(): void {
       clearTimeout(heartbeatDeadline);
-      heartbeatDeadline = setTimeout(() => retire({ reason: 'heartbeat_timeout' }), cloudHeartbeat!.intervalMs + cloudHeartbeat!.timeoutMs);
+      stallForgiven = false;
+      armHeartbeatDeadline(heartbeatSilenceMs(cloudHeartbeat!));
+    }
+    /** The silence of the Relay ends the connection, unless the timer itself came late: then this process was stalled and the Relay's heartbeat is still unread, so it gets one more acknowledgement timeout. */
+    function armHeartbeatDeadline(delay: number): void {
+      const dueAt = Date.now() + delay;
+      heartbeatDeadline = setTimeout(() => {
+        if (!stallForgiven && lateTimer(dueAt, Date.now())) { stallForgiven = true; armHeartbeatDeadline(cloudHeartbeat!.timeoutMs); return; }
+        retire({ reason: 'heartbeat_timeout' });
+      }, delay);
     }
     socket.on('unexpected-response', (_request, response) => {
       if (response.statusCode === 401 || response.statusCode === 403) {
@@ -373,10 +394,11 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
           successionContext = { authority: decoded.value.successionEnrollment, installationId: options.installationId, successionEnrollmentVersion: decoded.value.successionEnrollmentVersion };
         }
         cloudHeartbeat = decoded.value.heartbeat;
+        registeredAt = performance.now();
         resetCloudDeadline();
         options.onStateChange?.('registered');
         diagnose({ ...details(), event: 'registered' });
-        attempts = 0;
+        attempts = 0; unregisteredEnds = 0;
         resolveReady({ hostId: decoded.value.hostId, ...(decoded.value.pairingPurpose ? { pairingPurpose: decoded.value.pairingPurpose } : {}) });
         if (options.outbox) {
           sendOutbox = decoded.value.outbox === 1 ? json => { writer.send(json); } : undefined;

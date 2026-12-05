@@ -1,4 +1,4 @@
-import { effectiveHostName, hostOsOf, type HostOs, type HostOsFamily } from '@orchardworks/agent-remote-protocol';
+import { effectiveHostName, hostOsOf, listedHostNote, type HostOs, type HostOsFamily } from '@orchardworks/agent-remote-protocol';
 /**
  * Where a bot can work: the account's Hosts that run bots, what each reports now, and the folders of its workspaces. Everything is
  * read from the Controller when asked and never stored; a Host that does not answer is listed without that part.
@@ -24,6 +24,8 @@ export interface HostPlace {
   cpu?: { usage: number; cores: number }; memory?: { used: number; total: number }; sessions?: number;
   /** Each workspace root with the paths of its folders, as the page's folder picker reads them. */
   workspaces?: Array<{ path: string; folders: string[] }>;
+  /** The owner's environment note for this computer, cut at `HOST_NOTE_LIST_LIMIT`; `read_host` gives the rest. It is information, never permission. */
+  note?: { text: string; truncated?: true };
 }
 export interface HostPlaces {
   /** Every Host that runs bots, online first, the first `PLACES_DETAIL_LIMIT` online ones in detail; `os` and `provider` keep only the Hosts that match, then ordered by spare capacity (`rankPlaces`); every online Host reports its load, only the detailed ones their workspaces. */
@@ -63,7 +65,7 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
     return answer.value.workspaces.flatMap((workspace: { path?: unknown }) => typeof workspace.path === 'string' ? [workspace.path] : []);
   };
   async function describe(host: Host, detailed: boolean): Promise<HostPlace> {
-    const providers = host.providers.map(provider => provider.providerId), os = hostOsOf(host.environment), place: HostPlace = { id: host.id, name: effectiveHostName(host), online: online(host), providers, ...(os ? { os } : {}) };
+    const providers = host.providers.map(provider => provider.providerId), os = hostOsOf(host.environment), place: HostPlace = { id: host.id, name: effectiveHostName(host), online: online(host), providers, ...(os ? { os } : {}), ...(listedHostNote(host.note) ? { note: listedHostNote(host.note)! } : {}) };
     if (!place.online) return place;
     const [status, roots] = await Promise.all([
       host.hostStatus ? read(async () => { const answer = await ask(host, 'GET', '/remote/host-status'); return isHostStatus(answer.value) ? answer.value : undefined; }) : undefined,

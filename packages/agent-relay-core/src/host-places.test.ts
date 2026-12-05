@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HOST_NOTE_LIST_LIMIT } from '@orchardworks/agent-remote-protocol';
 import type { Host } from './broker-types.js';
 import { createHostPlaces, PLACES_DETAIL_LIMIT, PLACES_FOLDER_LIMIT, PLACES_WORKSPACE_LIMIT } from './host-places.js';
 import { RELAY_SOCKET_OPEN } from './transport.js';
@@ -31,6 +32,19 @@ describe('list_hosts', () => {
   });
 
 
+  it('includes each Host\'s note, offline Hosts too, cut at the list limit with a mark, and none for a Host without one', async () => {
+    const note = (text: string) => ({ edits: [{ version: 1, at: 1, by: { kind: 'person' as const }, text }] });
+    const long = 'z'.repeat(HOST_NOTE_LIST_LIMIT + 40);
+    const { places } = stack([host('mac', { note: note('Front-end repos under ~/work, use Claude.') }), host('big', { note: note(long) }), host('off', { ready: false, note: note('Small memory.') }), host('plain')], workspaces);
+    const listed = Object.fromEntries((await places.list()).map(place => [place.id, place.note]));
+    expect(listed).toEqual({ mac: { text: 'Front-end repos under ~/work, use Claude.' }, big: { text: 'z'.repeat(HOST_NOTE_LIST_LIMIT), truncated: true }, off: { text: 'Small memory.' }, plain: undefined });
+    expect((await places.list()).find(place => place.id === 'plain')).not.toHaveProperty('note');
+  });
+  it('keeps a note when the list is filtered and ranked', async () => {
+    const note = { edits: [{ version: 1, at: 1, by: { kind: 'person' as const }, text: 'Use Codex.' }] };
+    const { places } = stack([host('mac', { note })], workspaces);
+    expect((await places.list({ provider: 'codex' }))[0]).toMatchObject({ id: 'mac', note: { text: 'Use Codex.' } });
+  });
   it('shows each Host with its CLIs, load, running sessions and workspaces with their folders, and none of the process list', async () => {
     const { places } = stack([host('mac')], workspaces);
     expect(await places.list()).toEqual([{ id: 'mac', name: 'MAC', online: true, providers: ['claude', 'codex'], cpu: { usage: 0.4, cores: 8 }, memory: { used: 60, total: 100 }, sessions: 2, load: 'idle',

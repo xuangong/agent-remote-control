@@ -13,7 +13,7 @@ async function harness(toolNamespaces = false) { const h = await botsHarness({ t
 const owner = { providerId: 'codex', nativeSessionId: 'worker', title: 'Chief' };
 const createSub = { action: 'create_sub_session' as const, owner, operationId: 'op', name: 'Collect logs', prompt: 'Collect the build logs of the last run.' };
 /** Every bot's tools, as the Host gives them while the Relay runs tasks. */
-const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_bot', 'update_mission', 'remember', 'forget', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'read_usage', 'pause_routine', 'delete_routine', 'open_room'];
+const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_host', 'update_host_note', 'read_bot', 'update_mission', 'remember', 'forget', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'read_usage', 'pause_routine', 'delete_routine', 'open_room'];
 const tool = (tools: readonly AgentSessionTool[] | undefined, name: string) => tools?.find(item => item.name === name) ?? (() => { throw new Error(`No ${name} tool.`); })();
 
 describe('a sub-session and its bot', () => {
@@ -224,6 +224,14 @@ describe('the main session\'s task tools', () => {
     expect(calls.slice(2)).toEqual([{ action: 'list_hosts', owner: { providerId: 'codex', nativeSessionId: 'main' } },
       expect.objectContaining({ action: 'create_bot', operationId: 'op2', host: 'studio', newFolder: { name: 'shop-api', under: '/work' } }),
       expect.objectContaining({ action: 'create_bot', operationId: 'op3', host: 'studio', cwd: '/work/shop' })]);
+    // A Host's note is read whole and replaced with the reason the history keeps; neither names the caller, which the Relay knows from the owner.
+    calls.length = 2;
+    await tool(tools, 'read_host').execute({ host: 'studio' });
+    await tool(tools, 'update_host_note').execute({ host: 'studio', text: 'Node here is v18.', why: 'the build failed' });
+    expect(calls.slice(2)).toEqual([{ action: 'read_host', owner: { providerId: 'codex', nativeSessionId: 'main' }, host: 'studio' },
+      { action: 'update_host_note', owner: { providerId: 'codex', nativeSessionId: 'main' }, host: 'studio', text: 'Node here is v18.', why: 'the build failed' }]);
+    expect(tool(tools, 'update_host_note').description).toMatch(/never grants permission/i);
+    expect(tool(tools, 'list_hosts').description).toMatch(/note/);
     calls.length = 2;
     // A provider that cannot keep a session read-only is refused before anything is asked of the Relay.
     await expect(tool(tools, 'create_sub_session').execute({ name: 'T', prompt: 'B', workspace: 'read_only' })).rejects.toThrow('cannot work read-only');

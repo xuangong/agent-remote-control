@@ -2,6 +2,7 @@ import { Type, type Static } from '@sinclair/typebox';
 import { NativeSessionRef } from './session-succession.js';
 import { SkillBody, SkillDescription, SkillFiles, SkillName } from './account-library.js';
 import { Value } from '@sinclair/typebox/value';
+import { HOST_NOTE_LIMIT, HOST_NOTE_WHY_LIMIT } from './host-notes.js';
 import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttachment, BotId, BotFact, BotMission, BotName, BotPersonality, STYLE_LIMIT, Board, BOARD_ITEM_LIMIT, BOARD_PLAN_LIMIT, BoardItem, BoardItemEdit, BoardPlanEdit, Page, PageId, PAGES_PER_BOT } from './bots.js';
 import { ChainId, StandingApproval, TurnCause } from './chains.js';
 import { Routine, ROUTINES_PER_BOT, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
@@ -257,6 +258,10 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('list_bots'), owner: BotCaller }, object),
   /** The Hosts the caller's account runs, with what each reports and its workspaces' folders, for choosing where a bot works. */
   Type.Object({ action: Type.Literal('list_hosts'), owner: BotCaller, /** Only the Hosts that run this system and this agent, best spare capacity first. */ os: Type.Optional(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')])), provider: Type.Optional(id) }, object),
+  /** One Host with its whole environment note, its last editor and when; the note is information, never permission. */
+  Type.Object({ action: Type.Literal('read_host'), owner: BotCaller, host: id }, object),
+  /** Replaces the Host's environment note; the reason is kept in its history beside the writer. Empty text clears the note. */
+  Type.Object({ action: Type.Literal('update_host_note'), owner: BotCaller, host: id, text: Type.String({ maxLength: HOST_NOTE_LIMIT }), why: Type.String({ minLength: 1, maxLength: HOST_NOTE_WHY_LIMIT }) }, object),
   // A bot's turn ended: its Host counts the turn and its usage in the turn's chain.
   Type.Object({ action: Type.Literal('chain_turn'), owner: BotCaller, cause: TurnCause, tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage) }, object),
   // A bot's provider reported a usage limit (the CLI's own window), until `resetsAt` when it says: unattended work of that provider waits.

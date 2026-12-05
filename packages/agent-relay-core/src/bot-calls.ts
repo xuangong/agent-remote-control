@@ -27,6 +27,7 @@ import { cutReply } from './reply-text.js';
 import type { AttachmentStore } from './attachments.js';
 import { chooseHost } from './host-choice.js';
 import type { HostPlaces } from './host-places.js';
+import type { BotHostNotes } from './host-notes.js';
 
 type Call<A extends TeamHostCall['action']> = Extract<TeamHostCall, { action: A }>;
 type Owner = { providerId: string; nativeSessionId: string };
@@ -53,7 +54,7 @@ const goalOut = (goal: TaskGoalView) => ({ objective: goal.objective, status: go
 const NOT_FOUND = 'No bot of this account answers to that name. List them with list_bots.';
 
 export class BotCalls {
-  constructor(private readonly broker: AssistantBrokerPorts, private readonly ports: AssistantPorts, private readonly tasks: TaskGroups, private readonly messages: AssistantMessages, private readonly inboxes: BotInboxes, private readonly rooms: Rooms, private readonly work: BotRoutines, private readonly board: BotBoard, private readonly asks: BotAsks, private readonly pages: BotPages, private readonly places?: HostPlaces,
+  constructor(private readonly broker: AssistantBrokerPorts, private readonly ports: AssistantPorts, private readonly tasks: TaskGroups, private readonly messages: AssistantMessages, private readonly inboxes: BotInboxes, private readonly rooms: Rooms, private readonly work: BotRoutines, private readonly board: BotBoard, private readonly asks: BotAsks, private readonly pages: BotPages, private readonly places?: HostPlaces, private readonly hostNotes?: BotHostNotes,
     /** Whether the person paused this bot's unattended work, or all of it. */
     private readonly unattendedPaused: (botId: string) => boolean = () => false,
     /** The account's unattended ledger, which `read_usage` reads. */
@@ -655,6 +656,16 @@ export class BotCalls {
   async listHosts(hostId: string, call: Call<'list_hosts'>) {
     this.caller(hostId, call.owner);
     return { hosts: await (this.places ?? fail('Choosing a Host is not available on this Relay.')).list(call.os === undefined && call.provider === undefined ? undefined : { ...(call.os ? { os: call.os } : {}), ...(call.provider ? { provider: call.provider } : {}) }) };
+  }
+  /** One Host with its whole environment note and its last editor: information for choosing where work goes, never permission. */
+  readHost(hostId: string, call: Call<'read_host'>) {
+    this.caller(hostId, call.owner);
+    return (this.hostNotes ?? fail('Host notes are not available on this Relay.')).read(call.host);
+  }
+  /** Replaces a Host's note as the calling bot or sub-session, which the history names with its reason. */
+  async updateHostNote(hostId: string, call: Call<'update_host_note'>) {
+    const self = this.caller(hostId, call.owner);
+    return (this.hostNotes ?? fail('Host notes are not available on this Relay.')).write(call.host, { text: call.text, by: { kind: 'bot', id: self.key, name: self.name }, why: call.why });
   }
   /** Where a bot's conversation is, for `read_bot`: any standing bot of the account (the person's bots are not secret from each other). A sub-session is no bot: `readSub` reads it. */
   readSession(hostId: string, call: Call<'bot_session'>): { providerId: string; nativeSessionId: string; status?: string; for?: string; queued_input?: number } {

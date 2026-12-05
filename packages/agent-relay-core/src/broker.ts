@@ -89,7 +89,7 @@ export function createHostBroker(options: HostBrokerOptions) {
   const access = createAccess({ state: brokerState, ownerSubject: options.ownerSubject });
   const hostNotes = createHostNotes({ brokerState, now });
   const { owner, hostAllowed, sessionAllowed, requireOwner, requireAccess, requireHost } = access;
-  const { teams } = createTeamService({ brokerState, options, now, requireHost,
+  const { teams } = createTeamService({ brokerState, options, now, requireHost, hostNotes,
     rpc: (...args) => rpc(...args), assertAssociationOpen: target => assertAssociationOpen(target),
     associationSource: (...args) => associationSource(...args), prefixRecords: host => prefixRecords(host) });
   const succession = createSuccession({ brokerState, enrollment: options.successionEnrollment, projectionAllowance: options.successionProjectionAllowance, ids, rpc: (...args: Parameters<typeof rpc>) => rpc(...args),

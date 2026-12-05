@@ -1,4 +1,5 @@
 import type { HostPlaces } from './host-places.js';
+import type { BotHostNotes } from './host-notes.js';
 import { compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldAcks, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 export { teamMessageBudgetBytes } from './team-delivery.js';
@@ -48,6 +49,8 @@ export interface TeamBrokerPorts {
   attachments?: AttachmentStore;
   /** Where bots can work: the account's Hosts and their folders, read from their Controllers when asked. */
   places?: HostPlaces;
+  /** The environment notes of the account's Hosts, which bots read whole and write. */
+  hostNotes?: BotHostNotes;
   /** A chain passed one of the person's thresholds: remind the person that this session, the chain's first bot, needs them, once per identity. */
   alertChain?(session: { hostId: string; providerId: string; nativeSessionId: string }, identity: string): void;
 }
@@ -110,7 +113,7 @@ export class TeamBroker {
           }
         } });
       this.asks = new BotAsks(lent, ports.assistants, this.chains, this.inboxes);
-      if (this.tasks) this.bots = new BotCalls(lent, ports.assistants, this.tasks, this.assistants, this.inboxes, this.rooms, this.work, new BotBoard(lent, this.inboxes, this.work), this.asks, new BotPages(lent, this.inboxes), ports.places, botId => this.unattended.settings().bots?.[botId]?.paused === true || this.unattended.settings().paused === true, this.unattended);
+      if (this.tasks) this.bots = new BotCalls(lent, ports.assistants, this.tasks, this.assistants, this.inboxes, this.rooms, this.work, new BotBoard(lent, this.inboxes, this.work), this.asks, new BotPages(lent, this.inboxes), ports.places, ports.hostNotes, botId => this.unattended.settings().bots?.[botId]?.paused === true || this.unattended.settings().paused === true, this.unattended);
       this.reviews = new BotReviews(lent, ports.assistants, this.library, { reviewCaller: (hostId, owner) => this.bots?.reviewCaller(hostId, owner), noteRun: (chain, reason) => this.work!.noteRun(chain, reason), libraryChanged: () => this.libraryChanged() });
       this.rooms.arm(); this.work.arm(); this.asks.arm();
     }
@@ -403,6 +406,8 @@ export class TeamBroker {
     if (call.action === 'skill_library') return { skills: this.library.view().skills.map(({ history: _history, ...skill }) => skill) };
     if (call.action === 'set_chief') return (this.bots ?? fail(unavailableAssistants)).setChief(hostId, call);
     if (call.action === 'update_mission') return (this.bots ?? fail(unavailableAssistants)).updateMission(hostId, call);
+    if (call.action === 'read_host') return (this.bots ?? fail(unavailableAssistants)).readHost(hostId, call);
+    if (call.action === 'update_host_note') return (this.bots ?? fail(unavailableAssistants)).updateHostNote(hostId, call);
     if (call.action === 'list_hosts') return (this.bots ?? fail(unavailableAssistants)).listHosts(hostId, call);
     if (call.action === 'list_bots') return (this.bots ?? fail(unavailableAssistants)).list(hostId, call);
     if (call.action === 'bot_session') return (this.bots ?? fail(unavailableAssistants)).readSession(hostId, call);

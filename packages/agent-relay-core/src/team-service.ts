@@ -18,6 +18,7 @@ import { BrokerError, type Host, type HostBrokerOptions } from './broker-types.j
 import { committed, detached } from './drafts.js';
 import { TEAM_RECORD_BYTES, teamBytes, teamStateBytes, trimTeamDeliveryReceipts, validSavedTeam, type SavedTeam } from './team-delivery.js';
 import { createHostPlaces } from './host-places.js';
+import { botHostNotes, type HostNotes } from './host-notes.js';
 import { TeamBroker, teamMessageBudgetBytes } from './teams.js';
 import type { HostSession } from './host-session.js';
 import type { Succession } from './succession-service.js';
@@ -27,6 +28,7 @@ export interface TeamServicePorts {
   options: Pick<HostBrokerOptions, 'attachments' | 'stateRoom' | 'assistantGroups' | 'placeBot' | 'setMission' | 'setMemory' | 'setChief' | 'setPrimary' | 'scheduler' | 'alertChain'>;
   now: () => number;
   requireHost(hostId: string): Host;
+  hostNotes: HostNotes;
   /** A Host call; read when used, because the Host session is built after the Teams. */
   rpc: HostSession['rpc'];
   assertAssociationOpen: Succession['assertOpen'];
@@ -73,6 +75,7 @@ export function createTeamService(ports: TeamServicePorts) {
   };
   const teams = new TeamBroker({ chains, unattended, library, ...(options.alertChain ? { alertChain: options.alertChain } : {}),
     resolveSession: resolveRole,
+    hostNotes: botHostNotes(ports.hostNotes, () => brokerState.hosts.values()),
     places: createHostPlaces({ hosts: () => [...brokerState.hosts.values()], rpc: (host, method, path, sessionId, body) => ports.rpc(host, method, path, sessionId, body) }),
     scheduler: options.scheduler ?? defaultBrokerScheduler,
     assertRecipient: target => ports.assertAssociationOpen(target),

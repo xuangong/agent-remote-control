@@ -9,7 +9,7 @@
  *
  * Ports: brokerState (the commit of saved state), now.
  */
-import { currentHostNote, editHostNote, restoreHostNote, scanWrite, type CurrentHostNote, type HostNoteAuthor, type HostNoteEdit, type HostNoteRecord } from '@orchardworks/agent-remote-protocol';
+import { currentHostNote, editHostNote, effectiveHostName, restoreHostNote, scanWrite, type CurrentHostNote, type HostNoteAuthor, type HostNoteEdit, type HostNoteRecord } from '@orchardworks/agent-remote-protocol';
 import { BrokerError, type Host } from './broker-types.js';
 import type { BrokerState } from './broker-state.js';
 
@@ -58,3 +58,21 @@ export function createHostNotes({ brokerState, now }: HostNotesPorts): HostNotes
     },
   };
 }
+
+/** The calls bots make on notes: any Host of the account by id, the whole note and its last editor, a write that names the bot. */
+export interface BotHostNotes {
+  read(hostId: string): { id: string; name: string; note: CurrentHostNote | null };
+  write(hostId: string, change: { text: string; by: HostNoteAuthor; why: string }): Promise<{ id: string; name: string; changed: boolean; note: CurrentHostNote | null }>;
+}
+export function botHostNotes(notes: HostNotes, hosts: () => Iterable<Host>): BotHostNotes {
+  const find = (hostId: string): Host => [...hosts()].find(host => host.id === hostId) ?? fail('No Host of this account answers to that id. List them with list_hosts.');
+  const named = (host: Host) => ({ id: host.id, name: effectiveHostName(host) });
+  return {
+    read: hostId => { const host = find(hostId); return { ...named(host), note: notes.read(host) ?? null }; },
+    async write(hostId, change) {
+      const host = find(hostId), result = await notes.write(host, change);
+      return { ...named(host), changed: result.changed, note: result.note ?? null };
+    },
+  };
+}
+const fail = (message: string): never => { throw new Error(message); };

@@ -360,7 +360,7 @@ describe('the environment note of a Host, for bots', () => {
       { providerId: 'codex', nativeSessionId: 'chief', title: 'Chief main', cpu: 0.4, memory: 2e8 }, { providerId: 'codex', nativeSessionId: 'worker-1', title: 'Builder', cpu: 0.5, memory: 1e8 },
       { providerId: 'codex', nativeSessionId: 'person-session', cpu: 0.1, memory: 1e7 }] }, stability: { drops1h: { total: 0, byReason: [] }, drops24h: { total: 0, byReason: [] } } };
     const programs = ['SecretProject.exe', 'mysql --password=hunter2', '/Users/alice/.ssh', 'Spotify'];
-    const macHost = { id: 'mac', name: 'Mac', providers: [{ providerId: 'codex' }], tasks: 1, hostStatus: true, ready: true, socket: { readyState: 1 } } as unknown as Host;
+    const macHost = { id: 'mac', name: 'Mac', providers: [{ providerId: 'codex' }], tasks: 1, hostStatus: true, hostSummary: true, ready: true, socket: { readyState: 1 } } as unknown as Host;
     const rpc = async () => ({ status: 200, body: JSON.stringify({ sampledAt: 1, sessions: { running: 1, waiting: 0, idle: 0, failed: 0 }, cpu: { cores: 8, usage: 0.1 }, memory: { total: 100, used: 10 },
       processes: programs.map((label, index) => ({ kind: 'session', label, cpu: 1, memory: 100 - index })), summary }) });
     const places = createHostPlaces({ hosts: () => [macHost], rpc: rpc as never });

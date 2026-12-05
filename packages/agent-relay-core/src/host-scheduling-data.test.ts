@@ -16,11 +16,12 @@ const summary = (extra: Partial<HostSummary> = {}): HostSummary => ({
   stability: { drops1h: { total: 0, byReason: [] }, drops24h: { total: 2, byReason: [{ reason: 'socket_closed', count: 2 }] }, lastDropAt: 500 }, ...extra });
 const status = (extra: Partial<HostStatus> = {}): HostStatus => ({ sampledAt: 1_000, sessions: { running: 2, waiting: 0, idle: 0, failed: 0 }, cpu: { cores: 8, usage: 0.12 }, memory: { total: 16 * GIB, used: 6 * GIB },
   processes: FOREIGN.map(label => ({ kind: 'session' as const, label, cpu: 1, memory: 9 })).sort((a, b) => b.memory - a.memory), summary: summary(), ...extra });
-const host = (id: string, extra: Partial<Host> = {}) => ({ id, name: id, providers: [{ providerId: 'claude' }], tasks: 1, hostStatus: true, ready: true, socket: { readyState: RELAY_SOCKET_OPEN },
+const host = (id: string, extra: Partial<Host> = {}) => ({ id, name: id, providers: [{ providerId: 'claude' }], tasks: 1, hostStatus: true, hostSummary: true, ready: true, socket: { readyState: RELAY_SOCKET_OPEN },
   environment: { detectedAt: 1, os: { platform: 'win32', name: 'Windows', arch: 'x64', release: '10.0.22631', version: '11' }, wsl: false, container: false, shell: { name: 'alice-shell', source: 'account' },
     shells: [], browsers: [{ id: 'chrome-for-alice', name: 'Chrome Helper', status: 'found' }], vscode: { status: 'unknown' }, node: 'v22.0.0', cpuModel: 'Spotify CPU' }, ...extra }) as unknown as Host;
+const asked: string[] = [];
 function places(hosts: Host[], answer: (host: Host) => { status: number; value: unknown }, now = () => 1_000) {
-  const rpc = async (target: Host, _method: string, path: string) => { const result = path.startsWith('/remote/host-status') ? answer(target) : { status: 404, value: {} }; return { status: result.status, body: JSON.stringify(result.value) }; };
+  const rpc = async (target: Host, _method: string, path: string) => { asked.push(`${target.id} ${path}`); const result = path.startsWith('/remote/host-status') ? answer(target) : { status: 404, value: {} }; return { status: result.status, body: JSON.stringify(result.value) }; };
   return createHostPlaces({ hosts: () => hosts, rpc: rpc as never, now });
 }
 
@@ -56,6 +57,14 @@ describe('list_hosts with scheduling data', () => {
     const [listed] = await places([host('young')], () => ({ status: 200, value: status({ summary: young }) })).list();
     expect(listed).not.toHaveProperty('trend15m');
     expect(listed).toHaveProperty('controllerSessions');
+  });
+});
+
+describe('which Controllers are asked for the summary', () => {
+  it('asks only a Controller that said it keeps one, since an older one drops its connection on that path', async () => {
+    asked.length = 0;
+    await places([host('new'), host('old', { hostSummary: undefined } as Partial<Host>)], () => ({ status: 200, value: status() })).list();
+    expect(asked.filter(path => path.includes('host-status')).sort()).toEqual(['new /remote/host-status?summary=1', 'old /remote/host-status']);
   });
 });
 

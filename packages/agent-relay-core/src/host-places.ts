@@ -79,7 +79,7 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
     const providers = host.providers.map(provider => provider.providerId), os = hostOsOf(host.environment), place: HostPlace = { id: host.id, name: effectiveHostName(host), online: online(host), ...(isReconnecting(host, (ports.now ?? Date.now)()) ? { reconnecting: true as const } : {}), providers, ...(os ? { os } : {}), ...(listedHostNote(host.note) ? { note: listedHostNote(host.note)! } : {}) };
     if (!place.online) return place.reconnecting ? Object.assign(place, { stability: { reconnecting: true as const } }) : place;
     const [status, roots] = await Promise.all([
-      host.hostStatus ? read(async () => { const answer = await ask(host, 'GET', '/remote/host-status?summary=1'); return isHostStatus(answer.value) ? answer.value : undefined; }) : undefined,
+      host.hostStatus ? read(async () => { const answer = await ask(host, 'GET', host.hostSummary ? '/remote/host-status?summary=1' : '/remote/host-status'); return isHostStatus(answer.value) ? answer.value : undefined; }) : undefined,
       !detailed ? undefined : read(async () => (await Promise.all(providers.map(providerId => read(() => workspacesOf(host, providerId)).then(paths => (paths ?? []).map(path => ({ providerId, path })))))).flat()),
     ]);
     if (status) {

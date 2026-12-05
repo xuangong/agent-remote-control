@@ -56,7 +56,7 @@ export interface HostSessionGrants {
   successionRequested?: boolean;
   /** The Host asked for tasks, naming the providers whose sessions can be coordinators (they take the task tools). */
   tasksRequested?: false | string[];
-  statusRequested?: boolean; outboxRequested?: boolean;
+  statusRequested?: boolean; summaryRequested?: boolean; outboxRequested?: boolean;
   /** The Controller answers session incident reads and reports. */
   incidentsRequested?: boolean;
   /** The Controller answers the fixed maintenance actions (`maintenance=1`). */
@@ -184,7 +184,7 @@ export function createHostSession(ports: HostSessionPorts) {
     host.streams.clear();
   }
   function register(socket: RelaySocket, credential: DeviceCredential, context: BrokerRequestContext, credentialHash: string, grants: HostSessionGrants) {
-    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, incidentsRequested = false, maintenanceRequested = false, endProgramRequested = false, outboxRequested = false, journalRequested = 0, shownRequested = false, controlRequested = false } = grants;
+    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, summaryRequested = false, incidentsRequested = false, maintenanceRequested = false, endProgramRequested = false, outboxRequested = false, journalRequested = 0, shownRequested = false, controlRequested = false } = grants;
     let host: Host | undefined;
     let pendingCredential: {hash: string; value: DeviceCredential} | undefined;
     let issuing: Promise<void> | undefined;
@@ -250,6 +250,7 @@ export function createHostSession(ports: HostSessionPorts) {
       host.journalShown = shownRequested && host.journal ? true : undefined;
       if (brokerState.journalDeletions.length > 0) deletion.drain();
       host.hostStatus = statusRequested ? true : undefined;
+      host.hostSummary = statusRequested && summaryRequested ? true : undefined;
       host.incidents = incidentsRequested ? true : undefined;
       host.maintenance = maintenanceRequested ? true : undefined;
       host.endProgram = maintenanceRequested && endProgramRequested ? true : undefined;

@@ -75,7 +75,7 @@ describe('list_hosts', () => {
     const listed = await places.list();
     expect(listed).toHaveLength(10);
     expect(listed[9]).toEqual({ id: 'h9', name: 'H9', online: true, providers: ['claude', 'codex'], cpu: { usage: 0.4, cores: 8 }, memory: { used: 60, total: 100 }, sessions: 2, load: 'idle' });
-    expect(calls.filter(call => call.startsWith('h9 '))).toEqual(['h9 GET /remote/host-status?summary=1']);
+    expect(calls.filter(call => call.startsWith('h9 '))).toEqual(['h9 GET /remote/host-status']);
   });
 });
 

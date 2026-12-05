@@ -75,6 +75,13 @@ describe('Agent Remote uplink codecs', () => {
       .toEqual({ status: 'ok', value: request });
   });
 
+  it('accepts the host status read, with or without the summary, and nothing else after it', () => {
+    const request = { uplinkVersion: 2, type: 'rpc_request', requestId: 'status', method: 'GET', path: '/remote/host-status' } as const;
+    for (const path of ['/remote/host-status', '/remote/host-status?summary=1']) expect(protocol.decodeRemoteHostUplinkMessage(JSON.stringify({ ...request, path })).status).toBe('ok');
+    for (const invalid of [{ ...request, path: '/remote/host-status?summary=1&x=1' }, { ...request, path: '/remote/host-status?other=1' }, { ...request, path: '/remote/host-statusx' },
+      { ...request, path: '/remote/host-status?summary=1', method: 'POST', body: '{}' }]) expect(protocol.decodeRemoteHostUplinkMessage(JSON.stringify(invalid)).status).toBe('rejected');
+  });
+
   it('accepts workspace folder browsing only as a target-free read', () => {
     const request = { uplinkVersion: 2, type: 'rpc_request', requestId: 'folders', method: 'GET',
       path: '/remote/workspace-folders?providerId=codex&path=%2FUsers%2Fworkspace&hidden=1&offset=100' } as const;

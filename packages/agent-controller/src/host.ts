@@ -184,7 +184,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       ...(options.team ? { teamManagement: true, tasks: true,
         // A provider can be a coordinator's when its sessions get the task tools as the mode changes: during the session (live) or declared at creation.
         coordinatorProviders: options.registrations.filter(({ adapter }) => ['live', 'creation'].includes(adapter.descriptor.sessionExtensions?.toolNamespaces ?? '')).map(({ adapter }) => adapter.descriptor.providerId) } : {}),
-      hostStatus: true,
+      hostStatus: true, ...(options.summarySampling === true ? { hostSummary: true as const } : {}),
       ...(maintenance ? { maintenance: true as const, endProgram: true as const } : {}),
       ...(runtime.observability ? { incidents: true as const } : {}),
       ...(runtime.outbox ? { outbox: {
@@ -423,6 +423,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       return sessionFigures(processRows.rows, tracked.flatMap(item => item.alive ? [{ providerId: item.providerId, nativeSessionId: item.nativeSessionId, ...(item.title ? { title: item.title } : {}), pid: item.pid }] : []));
     },
     drops: () => options.uplinkDrops?.() ?? [],
+    ...(options.summaryIntervalMs ? { intervalMs: options.summaryIntervalMs } : {}),
   });
   if (options.summarySampling === true) hostSummary.start();
   const pending = new Set<Promise<unknown>>();

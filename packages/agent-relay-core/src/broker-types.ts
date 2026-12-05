@@ -42,6 +42,8 @@ export type Host = {
   providerExecutables?: true;
   /** The Controller answers Host status reads; it said so when it connected. */
   hostStatus?: true;
+  /** The Controller answers `/remote/host-status?summary=1` with its background summary; an older one would drop the connection on that path. Never persisted. */
+  hostSummary?: true;
   /** The Controller answers session incident reads and reports; it said so when it connected. */
   incidents?: true;
   /** The Controller answers the fixed maintenance actions (status, restart, end a process, diagnostics); it said so when it connected. */

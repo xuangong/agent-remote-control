@@ -46,7 +46,7 @@ const closeCode = Type.Union([
 
 const requestPath = Type.String({
   maxLength: 8192,
-  pattern: '^/(remote/(catalog(?:/(?:revision|session|listing))?|workspaces|workspace-folders(?:/create)?(?=\\?|$)|models|succession/enrollment(?=$)|diagnostics/relay(?=$)|controller-update(?=$)|codex-daemon(?=$)|host-status(?=$)|maintenance/(?:status|history|restart|end-process|end-program|diagnostics)(?=\\?|$)|incidents(?:/(?:stats|inc-[a-z0-9-]{8,60}))?(?=$)|team/(?:create-seat|support-bundle|support-patch|session-models)(?=$)|provider-settings(?=$)|provider-executable(?=\\?|$)|session/rename(?=$)|session/refs(?=\\?|$)|session/call(?=$)|child/attach|attach|create|stop|vscode-tunnel(?:/(?:start|stop))?(?=$)|previews(?:/unregister)?)|v1/(providers|sessions))(?:[/?][^#]*)?$',
+  pattern: '^/(remote/(catalog(?:/(?:revision|session|listing))?|workspaces|workspace-folders(?:/create)?(?=\\?|$)|models|succession/enrollment(?=$)|diagnostics/relay(?=$)|controller-update(?=$)|codex-daemon(?=$)|host-status(?=\\?summary=1$|$)|maintenance/(?:status|history|restart|end-process|end-program|diagnostics)(?=\\?|$)|incidents(?:/(?:stats|inc-[a-z0-9-]{8,60}))?(?=$)|team/(?:create-seat|support-bundle|support-patch|session-models)(?=$)|provider-settings(?=$)|provider-executable(?=\\?|$)|session/rename(?=$)|session/refs(?=\\?|$)|session/call(?=$)|child/attach|attach|create|stop|vscode-tunnel(?:/(?:start|stop))?(?=$)|previews(?:/unregister)?)|v1/(providers|sessions))(?:[/?][^#]*)?$',
 });
 
 export const RemoteHostUplinkMessage = Type.Union([

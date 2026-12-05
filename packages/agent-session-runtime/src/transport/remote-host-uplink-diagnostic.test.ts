@@ -49,8 +49,8 @@ describe('Remote Host uplink diagnostics', () => {
     await expect.poll(() => events.filter(event => event.event === 'registered').length, { timeout: 2000 }).toBe(2);
     const disconnected = events.filter(event => event.event === 'disconnected');
     expect(disconnected).toHaveLength(1);
-    expect(disconnected[0]).toMatchObject({ connectionId: 1, reason: 'heartbeat_timeout', registered: true, closeCode: 1006, heartbeatTimeoutMs: 140 });
-    expect(disconnected[0]!.lastHeartbeatAgeMs).toBeGreaterThanOrEqual(130);
+    expect(disconnected[0]).toMatchObject({ connectionId: 1, reason: 'heartbeat_timeout', registered: true, closeCode: 1006, heartbeatTimeoutMs: 240 });
+    expect(disconnected[0]!.lastHeartbeatAgeMs).toBeGreaterThanOrEqual(230);
     expect(events.find(event => event.event === 'reconnect_scheduled')).toMatchObject({ connectionId: 1, retryAttempt: 1 });
     expect(events.find(event => event.event === 'reconnect_scheduled')!.retryDelayMs).toBeGreaterThanOrEqual(5);
     expect(events.at(-1)).toMatchObject({ event: 'registered', connectionId: 2 });
@@ -104,7 +104,7 @@ describe('Remote Host uplink diagnostics', () => {
     expect(events.filter(event => event.event === 'disconnected')).toHaveLength(1);
     expect(events.find(event => event.event === 'disconnected')).toMatchObject({ connectionId: 1, reason: 'socket_closed', closeCode: 1012 });
     expect(events.filter(event => event.event === 'reconnect_stopped')).toEqual([
-      { event: 'reconnect_stopped', connectionId: 1, registered: false, reason: 'credential_persistence_failed' },
+      { event: 'reconnect_stopped', connectionId: 1, registered: false, reason: 'credential_persistence_failed', registrationTimeoutMs: 2000 },
     ]);
     await delay(50);
     expect(events.filter(event => event.event === 'connecting')).toHaveLength(1);

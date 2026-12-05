@@ -29,6 +29,8 @@ export const JOURNAL_FILL_MAX_ITEMS = 64;
 export const JOURNAL_OLDER_MAX_LIMIT = 200;
 /** The most sessions one `journal_shown` names: as many as a Relay binds. */
 export const JOURNAL_SHOWN_MAX_SESSIONS = 4096;
+/** The most sessions a Controller keeps warm, and the most one keep-warm set names. */
+export const JOURNAL_WARM_MAX_SESSIONS = 64;
 
 const object = { additionalProperties: false } as const;
 const identity = Type.String({ minLength: 1, maxLength: 512 });
@@ -123,7 +125,17 @@ export const JournalOlderRequest = Type.Object({ requestId, sessionKey, beforeIt
  * replaces the one before; the Relay sends it when the Controller registers and whenever it changes, to a Controller that asked for it
  * (`journalShown=1`). The Controller keeps a shown session attached, so its CLI's events keep reaching the page.
  */
-export const JournalShown = Type.Object({ sessionKeys: Type.Array(sessionKey, { maxItems: JOURNAL_SHOWN_MAX_SESSIONS }) }, object);
+/**
+ * The sessions of this Host the Relay ranked to keep warm, best first: the Controller keeps up to `limit` of them resident ahead of the person (`warm`
+ * rides on `journal_shown` and is sent only to a Controller that asked for it with `journalWarm=1`). Each member carries the public agent id the
+ * Relay bound the session to, so a Controller that just started can attach it without a page asking. `limit` 0 means the owner turned warming off.
+ */
+export const JournalWarm = Type.Object({
+  members: Type.Array(Type.Object({ sessionKey, agentId: identity }, object), { maxItems: JOURNAL_WARM_MAX_SESSIONS }),
+  limit: Type.Integer({ minimum: 0, maximum: JOURNAL_WARM_MAX_SESSIONS }),
+}, object);
+export type JournalWarm = Static<typeof JournalWarm>;
+export const JournalShown = Type.Object({ sessionKeys: Type.Array(sessionKey, { maxItems: JOURNAL_SHOWN_MAX_SESSIONS }), warm: Type.Optional(JournalWarm) }, object);
 
 const encoder = new (globalThis as unknown as { TextEncoder: new () => { encode(value: string): Uint8Array } }).TextEncoder();
 const distinct = (keys: readonly string[]) => new Set(keys).size === keys.length;
@@ -138,7 +150,10 @@ export function validJournalMessage(message: { type: string }): boolean {
     }
     case 'journal_fill': return distinct((message as unknown as Static<typeof JournalFill>).items.map(({ row }) => row.itemKey));
     case 'journal_fill_request': return distinct((message as unknown as Static<typeof JournalFillRequest>).itemKeys);
-    case 'journal_shown': return distinct((message as unknown as Static<typeof JournalShown>).sessionKeys);
+    case 'journal_shown': {
+      const { sessionKeys, warm } = message as unknown as Static<typeof JournalShown>;
+      return distinct(sessionKeys) && (!warm || distinct(warm.members.map(member => member.sessionKey)));
+    }
     default: return true;
   }
 }

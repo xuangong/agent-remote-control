@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { OutboxHostCall, TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import type { JournalWarm, OutboxHostCall, TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { WebSocket } from 'ws';
 
 import {
@@ -127,7 +127,9 @@ export interface RemoteHostUplinkClientOptions {
   readonly journal?: {
     available(writer: { send(json: string): void } | undefined): void;
     receive(message: JournalRelayMessage): void;
-    shown?(sessionKeys: readonly string[]): void;
+    shown?(sessionKeys: readonly string[], warm?: JournalWarm): void;
+    /** With `shown`: also asks for the keep-warm set (`journalWarm=1`), which then arrives with each shown set. */
+    warm?: true;
   };
 }
 
@@ -234,6 +236,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     endpoint.searchParams.set('control', '1');
     if (options.journal) endpoint.searchParams.set('journal', String(JOURNAL_VERSION));
     if (options.journal?.shown) endpoint.searchParams.set('journalShown', '1');
+    if (options.journal?.shown && options.journal.warm) endpoint.searchParams.set('journalWarm', '1');
     if (options.teamManagement) { endpoint.searchParams.set('team', '1'); endpoint.searchParams.set('teamSuccession', '1'); if (options.tasks) { endpoint.searchParams.set('tasks', '1'); for (const providerId of options.coordinatorProviders ?? []) endpoint.searchParams.append('coordinatorProvider', providerId); } }
     const socket: UplinkSocket = (options.connect ?? connectWebSocket)(endpoint, { authorization: `Bearer ${remoteKey}`, maxPayload: UPLINK_MAX_FRAME_BYTES, handshakeTimeout: registrationTimeout });
     let registered = false;
@@ -443,7 +446,8 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
       }
       if (decoded.value.type === 'journal_shown') {
         if (!journalWriter || !options.journal?.shown) { retire({ reason: 'protocol_error' }); return; }
-        options.journal.shown(decoded.value.sessionKeys);
+        if (decoded.value.warm && !options.journal.warm) { retire({ reason: 'protocol_error' }); return; }
+        options.journal.shown(decoded.value.sessionKeys, decoded.value.warm);
         return;
       }
       if (decoded.value.type === 'outbox_response') {

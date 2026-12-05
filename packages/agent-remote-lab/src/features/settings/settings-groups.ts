@@ -13,7 +13,7 @@ export type SettingsItemId =
   | 'layoutDiagnostics' | 'trace' | 'inspector'
   | 'account' | 'security' | 'signOut' | 'versions';
 /** What a computer's page holds, by tab: how it is doing, its coding agents, its connections, and for its owner its Controller. */
-export type ComputerItemId = 'status' | 'environment' | 'agents' | 'smartReading' | 'vscodeTunnel' | 'previews' | 'hostSecurity' | 'controllerUpdates' | 'codexDaemon' | 'openStats' | 'incidents' | 'revoke';
+export type ComputerItemId = 'status' | 'environment' | 'agents' | 'smartReading' | 'warmSessions' | 'vscodeTunnel' | 'previews' | 'hostSecurity' | 'controllerUpdates' | 'codexDaemon' | 'openStats' | 'incidents' | 'revoke';
 
 export interface SettingsFacts {
   /** Signed in through the gateway, as an account that can sign out. */
@@ -45,7 +45,7 @@ export function settingsGroups(facts: SettingsFacts): readonly SettingsGroup[] {
 export function computerTabs({ owned }: ComputerFacts): readonly { readonly tab: ComputerTab; readonly items: readonly ComputerItemId[] }[] {
   return [
     { tab: 'overview', items: ['status', ...(owned ? ['openStats' as const] : []), 'environment'] },
-    { tab: 'agents', items: ['agents', ...(owned ? ['smartReading' as const] : [])] },
+    { tab: 'agents', items: ['agents', ...(owned ? ['smartReading' as const, 'warmSessions' as const] : [])] },
     { tab: 'connections', items: ['vscodeTunnel', 'previews', ...(owned ? ['hostSecurity' as const] : [])] },
     ...(owned ? [{ tab: 'maintenance' as const, items: ['controllerUpdates', 'codexDaemon', 'incidents', 'revoke'] as const }] : []),
   ];

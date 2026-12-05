@@ -62,6 +62,10 @@ export type Host = {
   journal?: JournalConnection;
   /** The Controller takes the sessions pages show (`journal_shown`) on this journal connection; set on registration, never persisted. */
   journalShown?: true;
+  /** The Controller also takes the keep-warm set with the shown sessions (`journalWarm=1`); set on registration, never persisted. */
+  journalWarm?: true;
+  /** How many sessions the owner lets this Host's Controller keep warm; absent is the default, 0 turns warming off. Saved with the Host. */
+  warmLimit?: number;
   /** The Controller offered session control and the Relay acknowledged it: the Relay owns the leases of this Host's streams. Set on registration, never persisted. */
   control?: true;
   teamManagement?: true;
@@ -114,7 +118,7 @@ export interface RemoteHostBrokerState {
   previews?: HostPreviewState[];
   sharing?: HostSharingState;
   keys: Array<[string, DeviceCredential]>;
-  hosts: Array<Pick<Host, 'id' | 'installationId' | 'name' | 'providers' | 'legacyDsh' | 'credentialRotation' | 'gatewayKeyRequested' | 'environment' | 'pairingPurpose' | 'controller' | 'providerManagement' | 'providerExecutables' | 'teamManagement' | 'outbox' | 'smartReading' | 'customName' | 'note' | 'uninstalledAt'>>;
+  hosts: Array<Pick<Host, 'id' | 'installationId' | 'name' | 'providers' | 'legacyDsh' | 'credentialRotation' | 'gatewayKeyRequested' | 'environment' | 'pairingPurpose' | 'controller' | 'providerManagement' | 'providerExecutables' | 'teamManagement' | 'outbox' | 'smartReading' | 'warmLimit' | 'customName' | 'note' | 'uninstalledAt'>>;
   bindings: Array<Omit<Binding, 'generation' | 'recovery'>>;
   creations: Array<[string, { fingerprint: string; agentId: string }]>;
 }
@@ -125,6 +129,8 @@ export interface HostBrokerOptions {
   attachments?: AttachmentStore;
   /** The account's Window groups, whose bots are the assistants that message one another. */
   assistantGroups?: () => readonly WindowGroup[];
+  /** How long the Controller may take to start a session's runtime before the page is told it is preparing; tests shorten it. */
+  preparingAfterMs?: number;
   /** Places a bot another bot created in a group of the account: its view of the session and its details (bots design 2.2). */
   placeBot?: (groupId: string, view: { id: string; binding: WindowSessionBinding }, details: WindowBotDetails) => Promise<void>;
   /** A chain passed one of the person's thresholds: a needs-you reminder for the chain's first bot, once per identity (bots design 7). */

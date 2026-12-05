@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useRef, useState } from 'react';
-import type { AgentInteractionRequest } from '@orchardworks/agent-remote-protocol';
+import type { AgentInteractionRequest, SyncSlow } from '@orchardworks/agent-remote-protocol';
 import { errorWords } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { EndProcess } from './EndProcess.js';
@@ -61,6 +61,21 @@ export function useStaleInteractionReport(hostId: string | undefined, agentId: s
     void report!(hostId!, { requestId: crypto.randomUUID(), ...(agentId ? { agentId: agentId.slice(0, 200) } : {}),
       interaction: { interactionId: id.slice(0, 200), refusedBy: refusal.refusedBy, pageHeld: ids(refusal.clientHeld ?? refusal.held), shown: refusal.held.includes(id) } })
       .catch(() => { reported.current.delete(id); });
+  }, [capable, report, hostId, agentId]);
+}
+
+/**
+ * Reports a "Syncing…" that lasted too long, once per episode: how long it lasted and the stage it waited on (first page, attach or connection), the session's agent id and a fresh
+ * request id. No content. A Host that cannot take reports is not asked.
+ */
+export function useSyncSlowReport(hostId: string | undefined, agentId: string | undefined) {
+  const reporting = useContext(IncidentReportContext);
+  const host = hostId ? reporting?.hosts.find(candidate => candidate.id === hostId) : undefined;
+  const report = reporting?.service.reportIncident?.bind(reporting.service);
+  const capable = !!hostId && !!report && host?.incidents === true && host.access !== 'shared';
+  return useCallback((syncSlow: SyncSlow) => {
+    if (!capable) return;
+    void report!(hostId!, { requestId: crypto.randomUUID(), ...(agentId ? { agentId: agentId.slice(0, 200) } : {}), syncSlow }).catch(() => undefined);
   }, [capable, report, hostId, agentId]);
 }
 

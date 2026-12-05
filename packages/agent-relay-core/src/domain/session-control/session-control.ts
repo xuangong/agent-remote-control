@@ -28,6 +28,8 @@ export interface SessionControlState {
   readonly owner?: NativeSessionOwner;
   /** The CLI refused the Controller as a client of the session, for this reason. */
   readonly refusal?: NativeRefusal;
+  /** The Controller is starting the session's runtime; sends wait for it, so this tells and changes nothing else. */
+  readonly preparing?: true;
   /** The first state has been sent. */
   readonly announced: boolean;
 }
@@ -43,7 +45,9 @@ export type SessionControlEvent =
   | { type: 'refused'; code: string; owner?: NativeSessionOwner; fresh: string }
   | { type: 'holder'; revision: string; owner?: NativeSessionOwner }
   /** The Relay learned whether the CLI refuses the Controller: a refusal to record, or none to clear. */
-  | { type: 'native_refusal'; refusal?: NativeRefusal };
+  | { type: 'native_refusal'; refusal?: NativeRefusal }
+  /** The Controller started or finished starting the session's runtime. */
+  | { type: 'preparing'; on: boolean };
 
 export type SessionControlReply =
   | { kind: 'none' }
@@ -63,6 +67,7 @@ export interface SessionControlView {
   readonly access: 'control' | 'read_only';
   readonly nativeOwner?: NativeSessionOwner;
   readonly nativeRefusal?: NativeRefusal;
+  readonly preparing?: true;
   readonly token?: string;
 }
 
@@ -75,7 +80,7 @@ export function viewOf(state: SessionControlState): SessionControlView {
   const holding = state.token !== undefined && available;
   return {
     revision: state.revision, available, access: holding ? 'control' : 'read_only',
-    ...(state.owner ? { nativeOwner: { ...state.owner } } : {}), ...(state.refusal ? { nativeRefusal: { ...state.refusal } } : {}),
+    ...(state.owner ? { nativeOwner: { ...state.owner } } : {}), ...(state.refusal ? { nativeRefusal: { ...state.refusal } } : {}), ...(state.preparing ? { preparing: true as const } : {}),
     ...(holding ? { token: state.token } : {}),
   };
 }
@@ -106,6 +111,11 @@ export function transition(state: SessionControlState, event: SessionControlEven
       if (event.revision !== state.revision) return { state, reply: { kind: 'none' } };
       const { owner: _previous, ...rest } = state;
       return { state: event.owner ? { ...rest, owner: { ...event.owner } } : rest, reply: { kind: 'state' } };
+    }
+    case 'preparing': {
+      if ((state.preparing === true) === event.on) return { state, reply: { kind: 'none' } };
+      const { preparing: _previous, ...rest } = state;
+      return { state: event.on ? { ...rest, preparing: true } : rest, reply: state.announced ? { kind: 'state' } : { kind: 'none' } };
     }
     case 'native_refusal': {
       if (state.refusal?.reason === event.refusal?.reason && state.refusal?.retryAfterMs === event.refusal?.retryAfterMs) return { state, reply: { kind: 'none' } };

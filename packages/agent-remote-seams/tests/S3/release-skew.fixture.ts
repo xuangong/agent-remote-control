@@ -68,6 +68,8 @@ export async function runScriptedSession(relay: ReturnType<typeof scriptedRelay>
   const statuses = { a: 'idle', b: 'idle' }; first.subscribeStatus(s => { statuses.a = s; }); second.subscribeStatus(s => { statuses.b = s; });
   first.start(); second.start();
   await settled();
+  // A Relay that does not know `negotiate.preparing` ends the first channel; the clients negotiate again without it after their first backoff.
+  await vi.advanceTimersByTimeAsync(600); await settled();
   expect(statuses).toEqual({ a: 'ready', b: 'ready' });
   quiet(first.takeControl()); await settled();
   quiet(first.sendMessage('Hello')); quiet(first.sendMessageContent([{ type: 'text', text: 'Parts' }]));
@@ -82,7 +84,7 @@ export async function runScriptedSession(relay: ReturnType<typeof scriptedRelay>
   // The channel is lost while a message is unconfirmed; after the reconnect the client asks whether it arrived.
   quiet(first.sendMessage(CUT_OFF));
   await settled();
-  relay.sockets[0]!.terminate();
+  relay.sockets.at(-1)!.terminate();
   await settled();
   await vi.advanceTimersByTimeAsync(3_000);
   for (let turn = 0; turn < 4; turn += 1) await settled();

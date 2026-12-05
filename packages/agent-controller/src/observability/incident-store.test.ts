@@ -72,4 +72,12 @@ describe('incident store', () => {
     f.advance(86_400_001);
     expect((await f.store.stats()).opens).toBe(0);
   });
+  it('counts the opens that found the runtime already resident as warm hits and gives the share of all opens', async () => {
+    const f = await fixture();
+    expect(await f.store.stats()).not.toHaveProperty('warmHitRate');
+    for (let index = 1; index <= 3; index++) await f.store.recordOpen({ t: 'done', id: `warm${index}`, op: 'session_attach', ok: true, ms: 5, at: 1_796_300_000_000, warm: true });
+    await f.store.recordOpen({ t: 'done', id: 'cold1', op: 'session_attach', ok: true, ms: 2800, at: 1_796_300_000_000 });
+    await f.store.recordOpen({ t: 'done', id: 'bad1', op: 'session_attach', ok: false, ms: 9000, at: 1_796_300_000_000, code: 'resume_rejected' });
+    expect(await f.store.stats()).toMatchObject({ opens: 5, warmHits: 3, warmHitRate: 0.6 });
+  });
 });

@@ -69,6 +69,10 @@ function Figures({ host, service, status, onEnded, onProgramEnded }: { host: Rem
     : row.kind === 'session' ? row.title || host.providers?.find(provider => provider.providerId === row.providerId)?.displayName || row.providerId || String(row.pid) : row.name ?? '';
   const detail = (row: ViewRow) => row.kind === 'session' ? `${row.pid} · ${row.providerId ?? ''}${row.ageMs === undefined ? '' : ` · ${spanWords(row.ageMs, locale)}`}`
     : row.kind === 'controller' ? String(row.pid) : t(row.kind === 'helper' ? 'hosts.maintenance.helperCount' : 'hosts.maintenance.programCount', { count: row.count ?? 1 });
+  const warm = status.warm;
+  const warmWords = !warm ? '' : !warm.enabled ? t('hosts.maintenance.warmOff')
+    : [t('hosts.maintenance.warm', { warm: warm.warm, limit: warm.limit }), warm.starting > 0 ? t('hosts.maintenance.warmStarting', { count: warm.starting }) : '',
+      warm.capped > 0 ? t('hosts.maintenance.warmCapped', { count: warm.capped }) : ''].filter(Boolean).join(' · ');
   const sorter = (key: SortMetric) => <Button variant="plain" size="small" className="lab-machine-sort" aria-pressed={metric === key} onClick={() => setMetric(key)}>{t(`hosts.maintenance.sort.${key}` as MessageKey)}</Button>;
   return <>
     {heavyLoad(status) ? <SettingsNote><span role="status" data-heavy-load>{t('settings.computer.heavyLoad')}</span></SettingsNote> : null}
@@ -85,6 +89,7 @@ function Figures({ host, service, status, onEnded, onProgramEnded }: { host: Rem
         </figure>
       </div>
       <p className="lab-maintenance-note lab-machine-facts">{facts}</p>
+      {status.warm ? <p className="lab-maintenance-note lab-machine-warm" data-warm-count>{warmWords}</p> : null}
     </SettingsBody>
     <div className="lab-machine-table" role="group" aria-label={t('hosts.processes')}>
       <div className="lab-machine-head"><span>{t('hosts.maintenance.sort.name')}</span><span aria-hidden="true" />{sorter('cpu')}{sorter('memory')}</div>

@@ -33,7 +33,7 @@ describe('the Settings groups', () => {
   it('gives a computer four tabs, each setting exactly one home on them, and shows its owner what only an owner changes', () => {
     expect(computerTabs({ owned: true })).toEqual([
       { tab: 'overview', items: ['status', 'openStats', 'environment'] },
-      { tab: 'agents', items: ['agents', 'smartReading'] },
+      { tab: 'agents', items: ['agents', 'smartReading', 'warmSessions'] },
       { tab: 'connections', items: ['vscodeTunnel', 'previews', 'hostSecurity'] },
       { tab: 'maintenance', items: ['controllerUpdates', 'codexDaemon', 'incidents', 'revoke'] },
     ]);

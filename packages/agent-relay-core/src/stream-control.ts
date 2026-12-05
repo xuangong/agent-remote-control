@@ -29,6 +29,8 @@ export interface StreamControl {
   controllerRefused(code: string, nativeOwner?: NativeSessionOwner): void;
   /** Whether the CLI refuses the Controller as a client of the session now, and why; none clears it. */
   nativeRefused(refusal?: NativeRefusal): void;
+  /** The Controller started or finished starting the session's runtime. */
+  preparing(on: boolean): void;
   /** A frame of the Controller session on a stream that passes through the Relay: announces the grant after the Snapshot and reads refusals. */
   controllerFrame(raw: string, forward: (raw: string) => void): void;
 }
@@ -79,6 +81,7 @@ export function createStreamControl(options: StreamControlOptions): StreamContro
       apply({ type: 'refused', code, ...(nativeOwner ? { owner: nativeOwner } : {}), fresh: randomUUID() });
     },
     nativeRefused(refusal) { apply({ type: 'native_refusal', ...(refusal ? { refusal } : {}) }); },
+    preparing(on) { apply({ type: 'preparing', on }); },
     admitRaw(raw) {
       let frame: { type?: unknown; payload?: { requestId?: unknown } };
       try { frame = JSON.parse(raw); } catch { return false; }

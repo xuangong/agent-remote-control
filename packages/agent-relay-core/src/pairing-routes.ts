@@ -1,10 +1,11 @@
 import { JOURNAL_DELETION_LIMIT } from './state.js';
 import { type HostRecoverySelection, type RevokedHost } from './host-recovery.js';
 import { MAX_PAIRING_HISTORY, pairingStatus, visiblePairing, type SavedPairingKey } from './pairing-keys.js';
-import { effectiveHostName, HOST_NAME_LIMIT, isPairingPurpose, normalizeHostName } from '@orchardworks/agent-remote-protocol';
+import { JOURNAL_WARM_MAX_SESSIONS, effectiveHostName, HOST_NAME_LIMIT, isPairingPurpose, normalizeHostName } from '@orchardworks/agent-remote-protocol';
 import { HostSharing, SharingError } from './host-sharing.js';
 import { createHostPreviews } from './host-previews.js';
 import { createJournalSessions } from './journal-sessions.js';
+import { WARM_DEFAULT_LIMIT } from './warm-set.js';
 import { required, readBody, type RouteGroup } from './request-input.js';
 import { json, rawJson } from './http-replies.js';
 import { BrokerError, type DeviceCredential, type Host, type HostBrokerOptions } from './broker-types.js';
@@ -41,6 +42,8 @@ export interface PairingRoutesPorts {
   deletion: JournalDeletion;
   journals: HostJournals | undefined;
   journalSessions: ReturnType<typeof createJournalSessions> | undefined;
+  /** A Host's warm limit changed: its Controller is told. */
+  warmChanged?(host: Host): void;
   visibleHosts: HostViews['visibleHosts'];
   credentialExpiry: Expiry;
   accountBacked: boolean;
@@ -191,6 +194,28 @@ export function createPairingRoutes(ports: PairingRoutesPorts): RouteGroup {
         } };
       });
       return json(200, { providers });
+    }
+    const warming = /^\/v1\/remote\/hosts\/([^/]+)\/warm$/.exec(url.pathname);
+    if (warming) {
+      requireOwner(subject);
+      const host = brokerState.hosts.get(warming[1]!);
+      if (!host) throw new BrokerError(404, 'host_not_found', 'The Remote Host is unknown.');
+      if (request.method === 'GET') return json(200, { limit: host.warmLimit ?? WARM_DEFAULT_LIMIT, default: WARM_DEFAULT_LIMIT, max: JOURNAL_WARM_MAX_SESSIONS });
+      if (request.method !== 'PUT') return json(405, { error: 'Method is not allowed.' });
+      const body = await readBody(request);
+      const limit = body.limit;
+      if (Object.keys(body).some(key => key !== 'limit') || typeof limit !== 'number' || !Number.isInteger(limit) || limit < 0 || limit > JOURNAL_WARM_MAX_SESSIONS) {
+        throw new BrokerError(400, 'invalid_request', `Name how many sessions to keep ready, from 0 to ${JOURNAL_WARM_MAX_SESSIONS}.`);
+      }
+      await brokerState.commit(draft => {
+        brokerState.assertHostCurrent(host);
+        const saved = draft.hosts.find(value => value.id === host.id);
+        if (!saved) throw new BrokerError(404, 'host_not_found', 'The Remote Host is unknown.');
+        if (limit === WARM_DEFAULT_LIMIT) delete saved.warmLimit; else saved.warmLimit = limit;
+        return { value: undefined, publish() { host.warmLimit = limit === WARM_DEFAULT_LIMIT ? undefined : limit; } };
+      });
+      ports.warmChanged?.(host);
+      return json(200, { limit });
     }
     const revoking = /^\/v1\/remote\/hosts\/([^/]+)\/revoke$/.exec(url.pathname);
     if (accountBacked && revoking && request.method === 'POST') {

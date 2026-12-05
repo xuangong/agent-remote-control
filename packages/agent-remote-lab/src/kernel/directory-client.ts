@@ -270,6 +270,17 @@ export class RemoteHostClient implements HostPairingService {
     if (!Array.isArray(value.providers) || !value.providers.every(item => typeof item === 'string')) throw keyedError('hosts.error.smartReading');
     return { providers: value.providers };
   }
+  /** How many sessions a Host's Controller keeps ready ahead of the person (the owner's choice; 0 is off), with the default and the most. */
+  async warmLimit(hostId: string): Promise<{ limit: number; default: number; max: number }> {
+    const value = await this.request<{ limit?: unknown; default?: unknown; max?: unknown }>(`hosts/${encodeURIComponent(hostId)}/warm`);
+    if (!Number.isInteger(value.limit) || !Number.isInteger(value.default) || !Number.isInteger(value.max)) throw keyedError('hosts.error.warmSessions');
+    return { limit: value.limit as number, default: value.default as number, max: value.max as number };
+  }
+  async setWarmLimit(hostId: string, limit: number): Promise<{ limit: number }> {
+    const value = await this.request<{ limit?: unknown }>(`hosts/${encodeURIComponent(hostId)}/warm`, 'PUT', { limit });
+    if (!Number.isInteger(value.limit)) throw keyedError('hosts.error.warmSessions');
+    return { limit: value.limit as number };
+  }
   /** Turns smart reading on or off for one provider of a Host; a refusal (no journals, not the owner) is thrown with its status. */
   async setSmartReading(hostId: string, providerId: string, enabled: boolean): Promise<{ providers: string[] }> {
     const value = await this.request<{ providers?: unknown }>(`hosts/${encodeURIComponent(hostId)}/smart-reading`, 'PUT', { providerId, enabled });

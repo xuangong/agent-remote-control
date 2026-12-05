@@ -33,6 +33,6 @@ export function remoteSessionState(replica: AgentReplicaState | undefined, conne
     recovering: !readOnly && connection !== 'unavailable' && runtime?.state !== 'unavailable' && (!synchronized || controlChecking || runtime?.state === 'reconnecting' || runtime?.state === 'restoring'),
     runtime, control,
     operations: Object.fromEntries(operations.map(operation => [operation, sessionOperationAvailability(replica?.agent ?? null, operation,
-      { synchronized, control: control?.access })])) as Record<SessionOperationKind, SessionOperationAvailability>,
+      { synchronized, control: control?.access, preparing: control?.preparing === true })])) as Record<SessionOperationKind, SessionOperationAvailability>,
   };
 }

@@ -26,6 +26,8 @@ export interface MachineStatusPorts {
   controller: { pid: number; rss(): number; version?: string; startedAt: number; supervisor?: Supervisor['kind'] };
   homeDir: string;
   stateDir: string;
+  /** The keep-warm set's figures: how many sessions are ready ahead of the person, of how many the owner allows. */
+  warm?(): { enabled: boolean; limit: number; warm: number; starting: number; capped: number; members: number } | undefined;
 }
 
 const UNITS: Record<string, number> = { K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4 };
@@ -64,6 +66,7 @@ export async function readMachineStatus(ports: MachineStatusPorts, request: { wa
     if (volume) { const size = Number(volume.bsize); disks.push({ kind, total: Number(volume.blocks) * size, free: Number(volume.bavail) * size }); }
   }
   const load = ports.loadavg();
+  const warm = ports.warm?.();
   const { memory } = derived;
   return {
     sampledAt: derived.at, platform, cpus: Math.max(1, ports.cpuCount()),
@@ -75,5 +78,6 @@ export async function readMachineStatus(ports: MachineStatusPorts, request: { wa
       ...(ports.controller.supervisor ? { supervisor: ports.controller.supervisor } : {}) },
     processes: derived.rows.map(({ key: _key, ...row }) => row), more: derived.more, programs: derived.programs, morePrograms: derived.morePrograms, others: derived.others,
     ...(history ? { history } : {}),
+    ...(warm ? { warm: { enabled: warm.enabled, limit: warm.limit, warm: warm.warm, starting: warm.starting, capped: warm.capped } } : {}),
   };
 }

@@ -162,6 +162,18 @@ it('exposes only the Relay origin as the install target for a tenant-scoped clie
   expect(new RemoteHostClient('https://private.example:8443/u/tenant/').serverUrl).toBe('https://private.example:8443');
 });
 
+it('reads and writes how many sessions a Host keeps ready, sending the limit of a PUT', async () => {
+  const requests: Array<{ method?: string; path?: string; body: string }> = [];
+  stubMemoryFetch(({ method, path, body }) => { requests.push({ method, path, body }); return { json: method === 'PUT' ? { limit: 3 } : { limit: 8, default: 8, max: 64 } }; });
+  const client = new RemoteHostClient('https://relay.example/u/tenant/');
+  expect(await client.warmLimit('host/one')).toEqual({ limit: 8, default: 8, max: 64 });
+  expect(await client.setWarmLimit('host/one', 3)).toEqual({ limit: 3 });
+  expect(requests).toEqual([
+    { method: 'GET', path: '/u/tenant/v1/remote/hosts/host%2Fone/warm', body: '' },
+    { method: 'PUT', path: '/u/tenant/v1/remote/hosts/host%2Fone/warm', body: JSON.stringify({ limit: 3 }) },
+  ]);
+});
+
 it('reads and writes the smart reading choice of a Host, sending the body of a PUT', async () => {
   const requests: Array<{ method?: string; path?: string; body: string }> = [];
   stubMemoryFetch(({ method, path, body }) => { requests.push({ method, path, body }); return { json: { providers: method === 'PUT' ? ['codex'] : [] } }; });

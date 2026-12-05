@@ -63,6 +63,8 @@ export interface JournalSessionStreamOptions {
   shown?(shown: boolean): void;
   /** The CLI's refusal of the Controller as a client of the session when the stream negotiates, if any (O48). */
   nativeRefusal?(): NativeRefusal | undefined;
+  /** Whether the Controller is starting the session's runtime when the stream negotiates. */
+  preparing?(): boolean;
   /** Asks the Relay to attach the refused session again, when the page asks for control; the outcome arrives through `nativeRefused`. */
   retryNative?(): void;
 }
@@ -74,6 +76,8 @@ export interface JournalSessionStream {
   deliver(result: JournalPublished): void;
   /** The CLI refuses the Controller as a client of the session, and why, or no longer does: the stream's control state follows. */
   nativeRefused(refusal: NativeRefusal | undefined): void;
+  /** The Controller is starting the session's runtime, or finished: the stream's control state tells the page. */
+  preparing(on: boolean): void;
   /** The browser stream ended. */
   close(): void;
 }
@@ -122,6 +126,8 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
   let activityOnly = false;
   /** The client asked for item keys: its pages and live events carry them, and it is told so. */
   let keyed = false;
+  /** The page asked to be told that the Controller is starting the session's runtime (`negotiate.preparing`). */
+  let tellsPreparing = false;
   let subscribed = false;
   /** Something was published while the Snapshot was being read; the head and cursor are read again once it is sent. */
   let stale = false;
@@ -279,6 +285,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       sendServer(snapshotMessage('agent_snapshot', status.head));
       const refusal = options.nativeRefusal?.();
       if (refusal) control.nativeRefused(refusal);
+      if (tellsPreparing && options.preparing?.()) control.preparing(true);
       control.announce();
     }
     if (!isPhase('negotiating')) return;
@@ -435,6 +442,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       phase = 'negotiating';
       activityOnly = message.observation === 'activity';
       keyed = message.itemKeys === true && !activityOnly;
+      tellsPreparing = message.preparing === true && !activityOnly;
       if (!activityOnly) { showing = true; options.shown?.(true); }
       negotiate().catch(readFailure);
       return;
@@ -496,5 +504,5 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     }
   }
 
-  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, close: () => shutdown() };
+  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, preparing: on => { if (!isPhase('closed') && tellsPreparing) control.preparing(on); }, close: () => shutdown() };
 }

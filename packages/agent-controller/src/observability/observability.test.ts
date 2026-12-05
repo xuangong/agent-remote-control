@@ -67,6 +67,20 @@ describe('observability', () => {
     expect(f.summaries.at(-1)).toMatchObject({ requestId: 'req-hang', outcome: 'ok', hang: true });
     expect((await f.obs.store.stats()).hangs).toBe(1);
   });
+  it('records an open that never started the native session as a warm hit, and one that did as cold', async () => {
+    const f = await fixture();
+    await f.obs.observeRequest({ requestId: 'req-warm', operation: 'session_attach', nativeSessionId: 'n9' }, async () => 'ok', () => ({ ok: true }));
+    await f.obs.observeRequest({ requestId: 'req-cold', operation: 'session_attach', nativeSessionId: 'n9' }, async () => { await runStage('open', async () => undefined); return 'ok'; }, () => ({ ok: true }));
+    for (let index = 0; index < 50 && (await f.obs.store.stats()).opens < 2; index++) await settle();
+    expect(await f.obs.store.stats()).toMatchObject({ opens: 2, warmHits: 1, warmHitRate: 0.5 });
+  });
+  it('captures a warm resume that failed until its cap as one incident naming the session, never its content', async () => {
+    const f = await fixture();
+    f.obs.captureWarmFailed({ sessionRef: 'dd44', providerId: 'claude', nativeSessionId: 'n1' });
+    for (let index = 0; index < 50 && !(await f.obs.store.list()).length; index++) await settle();
+    const [row] = await f.obs.store.list();
+    expect(row).toMatchObject({ trigger: 'warm_failed', code: 'warm_resume_failed', providerId: 'claude', sessionRef: 'dd44' });
+  });
   it('holds no content in a captured record whatever a fact source returns (B2, R1)', async () => {
     const leaky = { session: () => ({ pendingInteractionIds: [], prompt: 'PRIVATE PROMPT', env: { TOKEN: 'abc' } }),
       nativeProcess: async () => ({ nativeProcess: { alive: false, exitCode: 1, children: [], args: ['--api-key', 'sk-9'] } }) } as unknown as IncidentFactSource;
@@ -133,6 +147,18 @@ describe('observability', () => {
     const [row] = await f.obs.store.list();
     expect(await f.obs.store.read(row!.id)).toMatchObject({ interaction, session: { pendingInteractionIds: ['approval-1'], claimedInteractionIds: ['approval-1'] } });
     expect((await report({ requestId: 'req-ui-3', interaction: { ...interaction, interactionId: '' } })).status).toBe(400);
+  });
+  it('records a slow "Syncing…" a page reports with its duration and the stage it waited on, and nothing else', async () => {
+    const f = await fixture();
+    const report = (body: unknown) => f.obs.control({ method: 'POST', path: '/remote/incidents', body: JSON.stringify(body) })!;
+    const answered = await report({ requestId: 'req-ui-9', sessionRef: 'cc33', agentId: 'agent-1', syncSlow: { ms: 7400, stage: 'attach' } });
+    expect(answered.status).toBe(200);
+    expect(JSON.parse(answered.body)).toMatchObject({ trigger: 'sync_slow', code: 'sync_slow', requestId: 'req-ui-9', sessionRef: 'cc33' });
+    const [row] = await f.obs.store.list();
+    const record = await f.obs.store.read(row!.id);
+    expect(record).toMatchObject({ syncSlow: { ms: 7400, stage: 'attach' } });
+    expect(JSON.stringify(record)).not.toMatch(/prompt|title|text/);
+    expect((await report({ requestId: 'req-ui-10', syncSlow: { ms: 7400, stage: 'attach', text: 'hello' } })).status).toBe(400);
   });
   it('answers the owner reads of the host routes (B6)', async () => {
     const f = await fixture();

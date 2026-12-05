@@ -21,7 +21,11 @@ export const SESSION_REQUEST_ID_HEADER = 'x-arc-request-id';
 
 export const SESSION_OPEN_STAGES = ['release_wait', 'close', 'owner', 'start', 'register', 'ready'] as const;
 export const SESSION_REQUEST_KINDS = ['session_attach', 'session_create', 'send', 'takeover'] as const;
-export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction', 'approval_refused', 'dispose_forced', 'host_flapping'] as const;
+export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction', 'approval_refused', 'dispose_forced', 'host_flapping', 'warm_failed', 'sync_slow'] as const;
+/** What a page waited on while its conversation was behind the Relay: the first journal page, the Controller's attach, or the connection itself. */
+export const SYNC_SLOW_STAGES = ['first_page', 'attach', 'connection'] as const;
+/** A page that stayed on "Syncing…" longer than this reports it (`sync_slow`). */
+export const SYNC_SLOW_MS = 5_000;
 
 export const SessionStageRecord = Type.Object({
   name: label, startedAtMs: ms, durationMs: ms, outcome: Type.Union([Type.Literal('ok'), Type.Literal('failed'), Type.Literal('timeout'), Type.Literal('pending')]),
@@ -66,6 +70,10 @@ export const HostFlapping = Type.Object({
 }, object);
 export type HostFlapping = Static<typeof HostFlapping>;
 
+/** How long a page's "Syncing…" lasted and the stage it waited on: a duration and a name, never content. */
+export const SyncSlow = Type.Object({ ms, stage: Type.Union(SYNC_SLOW_STAGES.map(stage => Type.Literal(stage))) }, object);
+export type SyncSlow = Static<typeof SyncSlow>;
+
 export const SessionIncident = Type.Object({
   version: Type.Literal(1), id: Type.String({ pattern: '^inc-[a-z0-9-]{8,60}$' }),
   trigger: Type.Union(SESSION_INCIDENT_TRIGGERS.map(trigger => Type.Literal(trigger))),
@@ -86,6 +94,7 @@ export const SessionIncident = Type.Object({
   interaction: Type.Optional(StaleInteraction),
   approval: Type.Optional(ApprovalRefusal),
   flapping: Type.Optional(HostFlapping),
+  syncSlow: Type.Optional(SyncSlow),
   nativeProcess: Type.Optional(Type.Object({
     alive: Type.Boolean(), pid: Type.Optional(Type.Integer({ minimum: 1 })), ageMs: Type.Optional(ms),
     exitCode: Type.Optional(Type.Integer()), signal: Type.Optional(short),
@@ -124,13 +133,15 @@ export function summarizeIncident(incident: SessionIncident): SessionIncidentSum
  * The manual report a page sends: the request id it was shown, and nothing typed by the person. A refused answer to a request that waits for the person adds
  * the session's stream id and what the page held (`interaction`), so the Controller can set it beside what the session holds.
  */
-export const SessionIncidentReport = Type.Object({ requestId: SessionRequestId, sessionRef: Type.Optional(digest), agentId: Type.Optional(short), interaction: Type.Optional(StaleInteraction) }, object);
+export const SessionIncidentReport = Type.Object({ requestId: SessionRequestId, sessionRef: Type.Optional(digest), agentId: Type.Optional(short), interaction: Type.Optional(StaleInteraction), syncSlow: Type.Optional(SyncSlow) }, object);
 export type SessionIncidentReport = Static<typeof SessionIncidentReport>;
 export function isSessionIncidentReport(value: unknown): value is SessionIncidentReport { return Value.Check(SessionIncidentReport, value); }
 
 /** The numbers of the last window of real use. `successRate` and `p95Ms` are absent when nothing was recorded. */
 export const SessionIncidentStats = Type.Object({
   windowMs: ms, opens: ms, succeeded: ms, successRate: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })), p95Ms: Type.Optional(ms), hangs: ms,
+  /** Opens that found the session's runtime already resident, and their share of all opens: the keep-warm goal is that after a release an active session opens warm. */
+  warmHits: Type.Optional(ms), warmHitRate: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
   topCodes: Type.Array(Type.Object({ code: label, count: ms }, object), { maxItems: 5 }),
 }, object);
 export type SessionIncidentStats = Static<typeof SessionIncidentStats>;

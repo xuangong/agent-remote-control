@@ -47,6 +47,106 @@ describe('the composer follows composerAvailability, row by row', () => {
   });
 });
 
+describe('while the Controller prepares the runtime', () => {
+  const preparing = () => buildSessionFacts('ready', { snapshot: { status: 'failed' }, control: CONTROL.preparing });
+  async function typed(text: string, send = vi.fn(async () => {})) {
+    const facts = preparing();
+    const container = await render(<AgentComposer sessionKey="agent-1" state={facts.replica} sessionState={facts.session} onSendMessage={send} />);
+    const input = container.querySelector<HTMLTextAreaElement>('[data-testid="prompt-input"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    return { container, input, send };
+  }
+  it('enables the send button, as it enables the editor', async () => {
+    const { container, input } = await typed('Typed while preparing');
+    expect(input.disabled).toBe(false);
+    expect(container.querySelector<HTMLButtonElement>('[data-testid="prompt-submit"]')!.disabled).toBe(false);
+  });
+  it.each(['the button', 'Enter'] as const)('queues the message the same way when %s sends it, and the message waits for the runtime', async way => {
+    const { container, input } = await typed(`By ${way}`);
+    await act(async () => {
+      if (way === 'Enter') input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      else container.querySelector<HTMLButtonElement>('[data-testid="prompt-submit"]')!.click();
+    });
+    const pending = container.querySelectorAll('[data-testid="pending-send"]');
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.textContent).toContain('Sending');
+    expect(input.value).toBe('');
+  });
+});
+
+it('keeps a message sent at the start of an open waiting while the first Snapshot, which describes a runtime that died, arrives before control, and sends it once control is ready', async () => {
+  const send = vi.fn(async () => {});
+  const opening = buildSessionFacts('connecting', undefined);
+  // The saved copy of the session says its runtime failed; the page has not finished synchronizing, so that is not yet the session's present state.
+  const failed = { status: 'failed', runtimeInfo: { providerId: 'test', sessionId: 's', status: 'failed' } } as never;
+  const arrived = buildSessionFacts('catching_up', { snapshot: failed });
+  const preparing = buildSessionFacts('ready', { snapshot: failed, control: CONTROL.preparing });
+  const ready = buildSessionFacts('ready', { snapshot: { status: 'idle' }, control: CONTROL.granted });
+  const view = (facts: typeof ready) => <AgentComposer sessionKey="agent-1" state={facts.replica} sessionState={facts.session} onSendMessage={send} />;
+  const container = await render(view(opening));
+  const input = container.querySelector<HTMLTextAreaElement>('[data-testid="prompt-input"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Sent at the start');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  for (const facts of [arrived, preparing]) {
+    await rerender(container, view(facts));
+    await act(async () => {});
+    const pending = container.querySelectorAll('[data-testid="pending-send"]');
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.textContent).not.toMatch(/Not sent/);
+    expect(send).not.toHaveBeenCalled();
+  }
+  await rerender(container, view(ready));
+  await act(async () => {});
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+describe('a message waits through a block that may pass', () => {
+  const failed = { status: 'failed', runtimeInfo: { providerId: 'test', sessionId: 's', status: 'failed' } } as never;
+  const flow = async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async () => {});
+    const stale = buildSessionFacts('ready', { snapshot: failed, control: CONTROL.granted });
+    const preparing = buildSessionFacts('ready', { snapshot: failed, control: CONTROL.preparing });
+    const ready = buildSessionFacts('ready', { snapshot: { status: 'idle' }, control: CONTROL.granted });
+    const view = (facts: typeof ready) => <AgentComposer sessionKey="agent-1" state={facts.replica} sessionState={facts.session} onSendMessage={send} />;
+    const container = await render(view(buildSessionFacts('connecting', undefined)));
+    const input = container.querySelector<HTMLTextAreaElement>('[data-testid="prompt-input"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Sent at the start');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    const label = () => container.querySelector('[data-testid="pending-send"]')?.textContent ?? '';
+    return { send, stale, preparing, ready, view, container, label };
+  };
+  afterEach(() => { vi.useRealTimers(); });
+  it('stays waiting through a failure the session reports while the Controller is about to say it is preparing, and is delivered when it is ready', async () => {
+    const { send, stale, preparing, ready, view, container, label } = await flow();
+    await rerender(container, view(stale));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(label()).toContain('Sending');
+    await rerender(container, view(preparing));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(label()).toContain('Sending');
+    await rerender(container, view(ready));
+    await act(async () => {});
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+  it('says Not sent once the failure has lasted past the grace, and keeps the message for Retry', async () => {
+    const { send, stale, view, container, label } = await flow();
+    await rerender(container, view(stale));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(label()).toContain('Not sent');
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
 it('takes a message typed before the first Snapshot, says Sending at once, keeps focus, and sends it once when the session is ready', async () => {
   const send = vi.fn(async () => {});
   const opening = buildSessionFacts('connecting', undefined);

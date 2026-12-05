@@ -41,6 +41,7 @@ The header says the module owns one Host's connection: the registration handshak
 - C21. Every timer of a connection (registration, heartbeat, deadlines, expiry) is cleared on close, error, shutdown and revocation.
 - C22. A connection whose credential expires or is revoked is retired before waiting for its pending heartbeat deadline.
 - C23. Visibility (O47): a Controller that asked with `journalShown=1` on a journal connection is sent `journal_shown`, the complete set of its sessions that pages show, once it registered and at every change, which happens when the first content stream of a session starts and when the last one ends (an activity observer does not count); each shown session it does not hold on that connection is attached again. A Controller that did not ask is sent nothing (`broker.ts` `showSessions`, `journal-sessions.ts` `shown`).
+- C23a. Keep-warm set: a Controller that also asked with `journalWarm=1` (honoured only with `journalShown=1`) receives `warm { members, limit }` with each `journal_shown`; the owner's per-Host limit is `GET`/`PUT /v1/remote/hosts/<id>/warm` and is saved with the Host. See `host-warm-set.md` (W6 to W8).
 
 ## Reconnecting
 - C34. A Host whose connection ended is `reconnecting` for `reconnectGraceMs` (default 30 000 ms) after it ended, unless its access was revoked, its credential expired or was refused (1008), or its Controller said it was uninstalled; `online` stays false. `reconnectUntil` on the live record holds the end of the grace and is cleared by the next registration; `isReconnecting(host, now)` (`host-reconnect.ts`) is the one rule, and it needs no timer: the grace ends when the clock passes `reconnectUntil`.
@@ -88,6 +89,7 @@ The header says the module owns one Host's connection: the registration handshak
 | C21 | `host-session.test.ts` > "clears the heartbeat timers on %s" (close, error, close all), "closes the browser streams of a Host that disconnects, and clears them and their opening deadlines"; `broker-heartbeat.test.ts` > "clears heartbeat timers on %s", "clears outstanding heartbeats when the device is revoked" |
 | C22 | `host-session.test.ts` > "retires a device whose credential expires before waiting for its pending heartbeat deadline" |
 | C23 | `broker-journal-shown.test.ts` > "tells a Controller that asked which sessions pages show: none at registration, then each change as pages open and close", "does not count a page that only observes activity", "tells a Controller that did not ask nothing, so a Controller from before visibility keeps its connection", "attaches a shown session again on the Controller that replaced the one holding it, so it stays resident"; `journal-sessions.test.ts` > "the sessions pages show" (3 tests); S2 `session-residency.integration.test.ts` |
+| C23a | `broker-warm-set.test.ts` (all four); `host-warm-set.md` W6 to W8 |
 
 Gaps: none. Closed 2026-11-21: C11, C17 with C5's routing, C14's other deadlines, C15 and C19 on the `stream_message` path, C10,
 C16, C2, and the inline gaps of C12 (the default) and C18 (the close-code mapping). C10's text was corrected: a disconnect clears the

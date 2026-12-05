@@ -41,8 +41,8 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
   test.describe(locale, () => {
     test.use({ locale });
     const words = locale === 'en-US'
-      ? { syncing: 'Syncing…', offline: 'Offline, showing saved history', checking: 'Checking that this is still waiting for you…' }
-      : { syncing: '正在同步…', offline: '离线，显示已保存的记录', checking: '正在确认这是否仍在等你回复…' };
+      ? { preparing: 'Preparing…', failed: 'The agent failed', hostOffline: 'Computer offline', syncing: 'Syncing…', offline: 'Offline, showing saved history', checking: 'Checking that this is still waiting for you…' }
+      : { preparing: '正在准备…', failed: 'Agent 出错了', hostOffline: '电脑未连接', syncing: '正在同步…', offline: '离线，显示已保存的记录', checking: '正在确认这是否仍在等你回复…' };
 
     test('shows the saved turns at once with Syncing in the header, and ends it when the newer turns arrive', async ({ page }) => {
       const { scroller, sentence } = await open(page);
@@ -54,6 +54,33 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       await expect(sentence).not.toHaveText(words.syncing);
       await expect.poll(() => scroller.locator('[data-entry-key]').count()).toBeGreaterThan(before);
       await shoot(page, 'caught-up');
+    });
+
+    test('says Preparing apart from Syncing while the Controller starts the runtime, and the composer stays usable', async ({ page }) => {
+      const { bot, sentence } = await open(page);
+      await arrive(page, 1);
+      await expect(sentence).not.toHaveText(words.syncing);
+      await page.evaluate(() => (window as unknown as { syncing: { prepare(on: boolean): void } }).syncing.prepare(true));
+      await expect(sentence).toHaveText(words.preparing);
+      await shoot(page, 'preparing');
+      const input = bot.locator('[data-testid="prompt-input"], [role="textbox"]').first();
+      await input.click();
+      await page.keyboard.type('Typed while preparing');
+      // The saved copy still says the runtime failed; no old failure is shown, the button is enabled like Enter, and it queues the message.
+      await expect(bot.locator('[data-testid="prompt-submit"]')).toBeEnabled();
+      await expect(bot).not.toContainText(words.failed);
+      await bot.locator('[data-testid="prompt-submit"]').click();
+      await expect(bot.locator('[data-testid="pending-send"]')).toHaveCount(1);
+      await page.evaluate(() => (window as unknown as { syncing: { prepare(on: boolean): void } }).syncing.prepare(false));
+      await expect(sentence).not.toHaveText(words.preparing);
+    });
+
+    test('says the computer is not connected, not Syncing, while the saved copy waits and the computer is away', async ({ page }) => {
+      const { sentence } = await open(page, '&host=offline');
+      await expect(sentence).toHaveText(words.hostOffline);
+      await shoot(page, 'host-offline');
+      await arrive(page, 1);
+      await expect(sentence).not.toHaveText(words.hostOffline);
     });
 
     test('keeps the composer usable while syncing', async ({ page }) => {

@@ -14,6 +14,8 @@
  * `turns(text)` scripts a whole turn instead of one answer: tool calls that run for a while and complete with an output, approvals that wait for the
  * page's answer (`respondToInteraction`), and replies. Every row of the turn carries one turn id; the session reports itself running with that
  * active turn until the turn ends, as a real provider does, and a denied approval ends it.
+ *
+ * `slowResume(ms)` makes every later open of a session take `ms`, as a cold native resume does, and `opens(id)` counts the opens the Controller made.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { AgentRuntimeError, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
@@ -119,6 +121,9 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   const answer = options.answer ?? (text => `Echo: ${text}`);
   interface Native { title: string; history: HistoryEntry[]; createdAt: string; updatedAt: string; diverged: boolean }
   const known = new Map<string, Native>();
+  /** How many times the Controller opened each session, and how long an open takes (`slowResume`). */
+  const opened = new Map<string, number>();
+  let resumeDelayMs = 0;
   /** Subagents: opened through their parent only, and never listed. */
   const childKnown = new Map<string, Native>();
   const startedAt = Date.parse('2026-11-18T00:00:00.000Z');
@@ -358,6 +363,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         owners.delete(nativeSessionId);
       }
       give(nativeSessionId, openOptions?.extensions);
+      opened.set(nativeSessionId, (opened.get(nativeSessionId) ?? 0) + 1);
+      if (resumeDelayMs > 0) await new Promise<void>(resolve => { const timer = setTimeout(resolve, resumeDelayMs); timer.unref?.(); });
       return open(nativeSessionId);
     },
     ...(options.children ? { async openChild(parentNativeSessionId: string, nativeSessionId: string) {
@@ -417,6 +424,10 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       if (!saved) throw new Error(`No scripted session ${nativeSessionId}.`);
       saved.history = [...history]; saved.updatedAt = new Date().toISOString();
     },
+    /** Makes every later open of a session take `ms`, as a cold native resume does; 0 makes it instant again. */
+    slowResume(ms: number) { resumeDelayMs = ms; },
+    /** How many times the Controller opened the session (a resume of its native session). */
+    opens: (nativeSessionId: string) => opened.get(nativeSessionId) ?? 0,
     /** Holds every send before the provider echoes it; the returned function lets them through. */
     hold(): () => void {
       let release!: () => void;

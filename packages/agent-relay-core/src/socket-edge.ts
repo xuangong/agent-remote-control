@@ -51,13 +51,14 @@ export interface SocketEdgePorts {
   runtimeAgentId: SessionBindings['runtimeAgentId'];
   recoverBinding: SessionBindings['recoverBinding'];
   nativeRefusal: SessionBindings['nativeRefusal'];
+  isPreparing: SessionBindings['isPreparing'];
   activeStreamCount(subject: string): number;
   admitClientMessages: ReturnType<typeof createClientAdmission>;
 }
 
 export function createSocketEdge(ports: SocketEdgePorts) {
   const { brokerState, options, now, ids, scheduler, origin, hostStreamLimit, sessionAllowed, requireHost, permitted, keyHash, track, credentialExpiry,
-    register, send, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, activeStreamCount, admitClientMessages } = ports;
+    register, send, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, isPreparing, activeStreamCount, admitClientMessages } = ports;
   const setTimeout = scheduler.setTimeout.bind(scheduler);
   const clearTimeout = scheduler.clearTimeout.bind(scheduler);
   /**
@@ -102,6 +103,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
         readNativeOwner: () => readNativeOwner(host, binding),
         // The CLI's refusal of the Controller, and a retry of the attach it refused, which tells every stream of the session the outcome.
         nativeRefusal: () => nativeRefusal(binding.agentId),
+        preparing: () => isPreparing(binding.agentId),
         retryNative: () => { void (async () => { requireHost(host.id); await recoverBinding(host, binding, true); })().catch(() => undefined); },
         hostStreams: createHostStreamOpener({
           streams: host.streams, publicAgentId: binding.agentId, runtimeAgentId: () => runtimeAgentId(host, binding), subject,
@@ -132,7 +134,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
           teamRequested: asked('team'),
           statesRequested: !asked('sessionStates') ? false : asked('sessionReplyFacts') ? 2 : 1, successionRequested: asked('teamSuccession'),
           tasksRequested: asked('tasks') && namedProviders(url.searchParams.getAll('coordinatorProvider')), statusRequested: asked('hostStatus'), summaryRequested: asked('hostSummary'), incidentsRequested: asked('incidents'), maintenanceRequested: asked('maintenance'), endProgramRequested: asked('endProgram'), outboxRequested: asked('outbox'),
-          journalRequested: url.searchParams.get('journal') === String(JOURNAL_VERSION) ? JOURNAL_VERSION : 0, shownRequested: asked('journalShown'), controlRequested: asked('control') });
+          journalRequested: url.searchParams.get('journal') === String(JOURNAL_VERSION) ? JOURNAL_VERSION : 0, shownRequested: asked('journalShown'), warmRequested: asked('journalWarm'), controlRequested: asked('control') });
       } };
     }
     const match = /^\/v1\/sessions\/([^/]+)\/events$/.exec(url.pathname);

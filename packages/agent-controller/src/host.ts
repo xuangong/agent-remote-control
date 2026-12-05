@@ -1,6 +1,6 @@
 import { readForkContext } from './fork-context.js';
 import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
-import { type JournalRelayMessage, type OutboxHostCall, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { freeMemoryShare, hostLoad, type JournalRelayMessage, type JournalWarm, type OutboxHostCall, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { directoryNativeEffect, directoryOperationId } from './directory-mutation.js';
 import { SessionSuccessionEnrollment } from './session-succession-enrollment.js';
 import { SessionSuccessionService } from './session-succession-service.js';
@@ -20,6 +20,7 @@ import { createAttachmentLedger } from './session-core/attachment-ledger.js';
 import { createProviderRegistry } from './session-core/provider-registry.js';
 import { createIdleSessions } from './idle-sessions.js';
 import { createShownSessions } from './session-core/shown-sessions.js';
+import { createWarmKeeper, parseWarmMembers } from './session-core/warm-keeper.js';
 import { createHostProcessReader, readProcessRows, sessionFigures } from './host-processes.js';
 import { createHostSummary } from './host-summary.js';
 import { trackedNativeProcesses } from './maintenance/tracked-processes.js';
@@ -41,6 +42,7 @@ import { randomUUID } from 'node:crypto';
 import { resolveAgentProviderBehaviour, type AgentSession, type AgentSessionConfig, type AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
 import { type HostEnvironment } from '@orchardworks/agent-remote-protocol';
 import { createSessionStatePublisher, liveSessionState } from './session-state-publisher.js';
+import { sessionRefOf } from './observability/index.js';
 import { createSessionReplies } from './session-replies.js';
 import { SessionOutbox } from './session-outbox.js';
 import { createTerminalRefresh } from './publisher/terminal-refresh.js';
@@ -195,7 +197,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       ...(runtime.journals.capable() ? { journal: {
         available: (writer: { send(json: string): void } | undefined) => { fence.whenCurrent(current, () => runtime.journals.available(writer)); },
         receive: (message: JournalRelayMessage) => { fence.whenCurrent(current, () => runtime.journals.receive(message)); },
-        shown: (sessionKeys: readonly string[]) => { fence.whenCurrent(current, () => runtime.sessionsShown(sessionKeys)); } } } : {}),
+        shown: (sessionKeys: readonly string[], warm?: JournalWarm) => { fence.whenCurrent(current, () => runtime.sessionsShown(sessionKeys, warm)); }, warm: true as const } } : {}),
       sessionStates: runtime.sessionStates,
       providers: describeProviders(), ...(options.providerDiscovery ? { providerChanges: { current: describeProviders, subscribe: options.providerDiscovery.subscribe, executables: true as const } } : {}), url: config.url, remoteKey: config.remoteKey,
       onCredential: config.onCredential ? credential => fence.persistCredential(current, config.onCredential!, credential) : undefined,
@@ -640,6 +642,26 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
         return registration ? { ...(registration.nativeExecutable ? { path: registration.nativeExecutable } : {}), ...(registration.nativeVersion ? { version: registration.nativeVersion } : {}) } : undefined;
       },
     } }) : undefined;
+  // The ranked keep-warm set the Relay sends keeps its members resident ahead of the person (`session-core/warm-keeper.ts`).
+  let relayConnected = false;
+  const warmBinding = (member: { providerId: string; nativeSessionId: string }) => sessions.byNative(member.providerId, member.nativeSessionId);
+  const warmKeeper = createWarmKeeper({
+    now: () => Date.now(),
+    usable: () => relayConnected && !admission.closed,
+    resident: member => { const binding = warmBinding(member); return !!binding && !!liveAgent(binding.agentId); },
+    busy: member => { const binding = warmBinding(member); const agent = binding && liveAgent(binding.agentId); const state = agent ? liveSessionState(agent.handoffAdmissionState()) : undefined; return state === 'running' || state === 'waiting'; },
+    attach: async member => {
+      if (options.providerEnabled?.(member.providerId) === false) throw new Error('The provider is disabled.');
+      await tracked(project(member.providerId, warmBinding(member)?.agentId ?? member.agentId, member.nativeSessionId));
+    },
+    exempt: keys => shown.warm(keys),
+    release: member => { const binding = warmBinding(member); if (binding) idle.expire(binding.agentId); },
+    pressure: () => {
+      const now = hostSummary.read()?.now;
+      return { overloaded: hostLoad({ memory: now?.memory, cpu: now?.cpu === undefined ? undefined : { usage: now.cpu } }) === 'overloaded', ...(freeMemoryShare({ memory: now?.memory }) === undefined ? {} : { freeShare: freeMemoryShare({ memory: now?.memory })! }) };
+    },
+    incident: event => { observability?.captureWarmFailed({ providerId: event.providerId, nativeSessionId: event.nativeSessionId, sessionRef: sessionRefOf(event.nativeSessionId) }); },
+  });
   Object.assign(ctx, {
     ...(observability ? { observability } : {}),
     options, admission, relay, sessions, idle, shown, operationCache, hostStatus, hostSummary, cancelTimeoutMs, successionReady, successionService, succession, successionBoundary,
@@ -650,8 +672,9 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     workerExtensions: successionWiring.workerExtensions, markShared: successionWiring.markShared, originalCreation, originalNativePrefix, assertHandoffState, acquireSession,
   } satisfies SessionCoreContext);
   for (const value of providers.all()) successionWiring.bindProvider(value);
-  return { ...(observability ? { observability } : {}), relay, sessionStates, journals, sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: idle.setConnected,
-    sessionsShown: sessionKeys => shown.update(sessionKeys),
+  return { ...(observability ? { observability } : {}), relay, sessionStates, journals, sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
+    sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) warmKeeper.update({ members: parseWarmMembers(warm.members), limit: warm.limit }); },
+    warmView: () => warmKeeper.view(),
     // An owner-confirmed update closes admission immediately. Shutdown and the launcher bound cleanup time; session state must not indefinitely defer it.
     maintenanceAccess: {
       tracked: (hostId: string | undefined) => trackedProcesses(hostId),
@@ -662,6 +685,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       },
       async release(process: { providerId: string; nativeSessionId: string }) { const binding = sessions.byNative(process.providerId, process.nativeSessionId); if (binding) await idle.releaseNow(binding.agentId); },
       beginDrain: () => admission.beginDrain(), cancelDrain: () => admission.cancelDrain(),
+      warm: () => warmKeeper.view(),
       async providers() { return options.registrations.map(item => ({ providerId: item.adapter.descriptor.providerId, enabled: options.providerEnabled?.(item.directory.providerId) !== false, ...(item.nativeVersion ? { version: item.nativeVersion } : {}), ...(item.nativeExecutable ? { path: item.nativeExecutable } : {}) })); },
       async incidents() { const store = observability?.store; if (!store) return []; return (await Promise.all((await store.list()).map(summary => store.read(summary.id).catch(() => undefined)))).flatMap(record => record ?? []); },
     },
@@ -671,6 +695,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     sessionBinding(agentId) { const binding = sessions.byAgent(agentId); return binding ? { providerId: binding.providerId, nativeSessionId: binding.nativeSessionId } : undefined; },
     close(): Promise<void> { return closePromise ??= (async () => {
       hostSummary.stop();
+      warmKeeper.close();
       admission.close();
       await bounded(successionReady, shutdownTimeoutMs).catch(() => undefined);
       if (workerSupportTimer) clearInterval(workerSupportTimer);

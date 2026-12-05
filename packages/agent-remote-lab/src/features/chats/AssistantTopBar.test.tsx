@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { render } from '../../test/setup.js';
+import type { ConversationSync } from '@orchardworks/agent-client';
 import { AssistantTopBar } from './AssistantTopBar.js';
 
 const bar = (status: { state: 'idle' | 'working' | 'needs_you' | 'failed' | 'unknown'; sentence: string }) =>
@@ -21,12 +22,16 @@ it('keeps the sentence of a state that is not a message, and describes the butto
 });
 
 it('says it is syncing, or that it shows saved history offline, in place of the assistant\'s state, and goes back to the state when caught up', async () => {
-  const withSync = (sync?: 'syncing' | 'offline_saved') =>
+  const withSync = (sync?: ConversationSync) =>
     <AssistantTopBar id="a" name="Chief" status={{ state: 'needs_you', sentence: 'x', mood: 'needs_you' }} sync={sync} detailsOpen={false} onToggleDetails={() => {}} />;
   const syncing = await render(withSync('syncing'));
   expect(sentence(syncing)).toBe('Syncing…');
   expect(syncing.querySelector('.lab-assistant-sentence')?.getAttribute('data-sync')).toBe('syncing');
   expect(sentence(await render(withSync('offline_saved')))).toBe('Offline, showing saved history');
+  const preparing = await render(withSync('preparing'));
+  expect(sentence(preparing)).toBe('Preparing…');
+  expect(preparing.querySelector('.lab-assistant-sentence')?.getAttribute('data-sync')).toBe('preparing');
+  expect(sentence(await render(withSync('host_offline')))).toBe('Computer offline');
   const caughtUp = await render(withSync(undefined));
   expect(sentence(caughtUp)).toBe('Waiting for you');
   expect(caughtUp.querySelector('.lab-assistant-sentence')?.hasAttribute('data-sync')).toBe(false);

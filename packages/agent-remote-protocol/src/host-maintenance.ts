@@ -108,6 +108,8 @@ export const MachineStatus = Type.Object({
   others: Type.Object({ rss: bytes, cpu: Type.Number({ minimum: 0, maximum: 1 }) }, object),
   /** Present when the read asked to watch: the recent past of the figures above. */
   history: Type.Optional(MachineHistory),
+  /** Sessions the Controller keeps ready ahead of the person: `warm` of `limit` (the owner's choice for this Host; `enabled` is false when it is turned off), those starting now, and those it gave up on after repeated failures. */
+  warm: Type.Optional(Type.Object({ enabled: Type.Boolean(), limit: Type.Integer({ minimum: 0, maximum: 64 }), warm: Type.Integer({ minimum: 0, maximum: 64 }), starting: Type.Integer({ minimum: 0, maximum: 64 }), capped: Type.Integer({ minimum: 0, maximum: 64 }) }, object)),
 }, object);
 export type MachineStatus = Static<typeof MachineStatus>;
 

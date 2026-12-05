@@ -52,6 +52,8 @@ export async function startRelayHost(options: { registrations: AgentHostProvider
   });
   const { hostId } = await state.host.ready;
   const request = async (path: string, init?: RequestInit) => broker.handleRequest(new Request(`http://relay.test/v1/remote/hosts/${hostId}/${path}`, init));
+  // These seams measure what a Controller does for a session nobody keeps ready: the owner's switch for keeping sessions ready is off.
+  if ((await request('warm', { method: 'PUT', headers: { 'content-type': 'application/json', origin: 'http://relay.test' }, body: JSON.stringify({ limit: 0 }) }))?.status !== 200) throw new Error('Keeping sessions ready did not turn off.');
   const agentIdOf = async (providerId: string, nativeSessionId: string): Promise<string> => {
     const response = await request('attach', { method: 'POST', body: JSON.stringify({ providerId, nativeSessionId }) });
     return String((await response!.json() as { agentId?: string }).agentId);

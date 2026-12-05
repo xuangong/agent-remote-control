@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { freemem, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { installWaitObserver } from '@orchardworks/agent-provider-sdk';
-import { isSessionIncidentReport, type HostFlapping, type SessionIncident, type SessionIncidentSummary, type SessionRequestSummary, type StaleInteraction, type ApprovalRefusal } from '@orchardworks/agent-remote-protocol';
+import { isSessionIncidentReport, type HostFlapping, type SessionIncident, type SessionIncidentSummary, type SessionRequestSummary, type StaleInteraction, type SyncSlow, type ApprovalRefusal } from '@orchardworks/agent-remote-protocol';
 import { buildIncident, type IncidentDraft } from './incident-record.js';
 import { createIncidentStore, type IncidentStore } from './incident-store.js';
 import { createRequestScope, runInRequest, type RequestScope } from './request-scope.js';
@@ -53,6 +53,8 @@ export interface Observability {
   readonly store: IncidentStore;
   observeRequest<T>(input: RequestInput, work: () => Promise<T>, judge: (outcome: { value: T } | { error: unknown }) => Verdict): Promise<T>;
   captureNativeExit(target: IncidentTarget): void;
+  /** A session the Controller keeps warm failed to resume until its cap: one record naming the session. */
+  captureWarmFailed(target: IncidentTarget): void;
   /** A runtime's dispose did not finish and its process was ended by force: one record with the session's pending waits and the machine's load. */
   captureDisposeForced(target: IncidentTarget): void;
   /** The person's choice for a chain was refused: one record with its code and what the refusal depended on, never the request. */
@@ -81,7 +83,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     controllerRssBytes: process.memoryUsage().rss }));
   installWaitObserver(waits.observe);
 
-  async function capture(trigger: SessionIncident['trigger'], code: string, scope: RequestScope | undefined, extra: { flapping?: HostFlapping; stoppedAt?: string; target?: IncidentTarget; manual?: boolean; interaction?: StaleInteraction; approval?: ApprovalRefusal } = {}): Promise<SessionIncidentSummary | undefined> {
+  async function capture(trigger: SessionIncident['trigger'], code: string, scope: RequestScope | undefined, extra: { syncSlow?: SyncSlow; flapping?: HostFlapping; stoppedAt?: string; target?: IncidentTarget; manual?: boolean; interaction?: StaleInteraction; approval?: ApprovalRefusal } = {}): Promise<SessionIncidentSummary | undefined> {
     try {
       const target: IncidentTarget = { ...(scope ? { requestId: scope.requestId, sessionRef: scope.sessionRef, providerId: scope.providerId, agentId: scope.agentId, nativeSessionId: scope.nativeSessionId } : {}), ...extra.target };
       const [session, process, extensions, provider] = await Promise.all([bounded(() => facts.session?.(target)), bounded(() => facts.nativeProcess?.(target)), bounded(() => facts.extensions?.(target)), bounded(() => facts.provider?.(target))]);
@@ -91,7 +93,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
         ...(stoppedAt ? { stoppedAt } : {}), ...(scope ? { totalMs: Math.max(0, now() - scope.startedAt), stages: scope.stages.records(), timeline: scope.timeline } : {}),
         pendingWaits: waits.snapshot({ ...(target.requestId ? { requestId: target.requestId } : {}), ...(target.sessionRef ? { sessionRef: target.sessionRef } : {}) }),
         ...(session || scope?.startBackoff ? { session: { pendingInteractionIds: [], ...session, ...(scope?.startBackoff ? { startBackoff: true } : {}) } } : {}), ...(process?.nativeProcess ? { nativeProcess: process.nativeProcess } : {}), ...(process?.otherWriters ? { otherWriters: process.otherWriters } : {}),
-        uplinkDisconnects: disconnects.slice(-10), ...(scope?.extensions ?? extensions ? { extensions: scope?.extensions ?? extensions } : {}), controller: { version: options.controllerVersion }, ...(provider ? { provider } : {}), ...(extra.interaction ? { interaction: extra.interaction } : {}), ...(extra.approval ? { approval: extra.approval } : {}), ...(extra.flapping ? { flapping: extra.flapping } : {}), machine: machine() };
+        uplinkDisconnects: disconnects.slice(-10), ...(scope?.extensions ?? extensions ? { extensions: scope?.extensions ?? extensions } : {}), controller: { version: options.controllerVersion }, ...(provider ? { provider } : {}), ...(extra.interaction ? { interaction: extra.interaction } : {}), ...(extra.approval ? { approval: extra.approval } : {}), ...(extra.flapping ? { flapping: extra.flapping } : {}), ...(extra.syncSlow ? { syncSlow: extra.syncSlow } : {}), machine: machine() };
       const incident = buildIncident(draft);
       const written = await store.write(incident, { manual: extra.manual });
       return written.repeated ? (await store.list()).find(row => row.id === written.id) : (await store.list()).find(row => row.id === incident.id);
@@ -113,7 +115,9 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     try { options.emit?.(summary); } catch { /* A sink that fails changes nothing. */ }
     recent.set(scope.requestId, { summary, scope, ...(stoppedAt ? { stoppedAt } : {}) });
     if (recent.size > RECENT_REQUESTS) recent.delete(recent.keys().next().value!);
-    void store.recordOpen({ t: 'done', id: scope.requestId, op: scope.operation, ok: verdict.ok, ms: summary.totalMs, at: summary.at, ...(verdict.code ? { code: verdict.code } : {}), ...(scope.hung ? { hung: true as const } : {}) }).catch(() => undefined);
+    // An open that never started the native session found it resident: a warm hit.
+    const warm = verdict.ok && scope.operation === 'session_attach' && !summary.stages.some(stage => stage.name === 'open' || stage.name === 'start');
+    void store.recordOpen({ t: 'done', id: scope.requestId, op: scope.operation, ok: verdict.ok, ms: summary.totalMs, at: summary.at, ...(verdict.code ? { code: verdict.code } : {}), ...(scope.hung ? { hung: true as const } : {}), ...(warm ? { warm: true as const } : {}) }).catch(() => undefined);
     if (!verdict.ok) void capture(scope.operation === 'send' ? 'send_failed' : 'open_failed', verdict.code ?? 'session_attach_failed', scope, { ...(stoppedAt ? { stoppedAt } : {}) });
   }
 
@@ -139,6 +143,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
       }
     },
     captureNativeExit(target) { void capture('native_exit', 'native_exited', undefined, { target }); },
+    captureWarmFailed(target) { void capture('warm_failed', 'warm_resume_failed', undefined, { target }); },
     captureDisposeForced(target) { void capture('dispose_forced', 'dispose_forced', undefined, { target }); },
     captureApprovalRefused(session, { code, ...approval }) {
       void capture('approval_refused', code, undefined, { approval, target: { providerId: session.providerId, nativeSessionId: session.nativeSessionId, sessionRef: sessionRefOf(session.nativeSessionId) } });
@@ -164,6 +169,11 @@ export function createObservability(options: ObservabilityOptions): Observabilit
             const stale = await capture('stale_interaction', 'interaction_stale', undefined, { manual: true, interaction: report.interaction,
               target: { requestId: report.requestId, ...(report.sessionRef ? { sessionRef: report.sessionRef } : {}), ...(report.agentId ? { agentId: report.agentId } : {}) } });
             return stale ? json(200, stale) : json(503, { code: 'incident_unavailable', error: 'The report could not be recorded.' });
+          }
+          if (report.syncSlow) {
+            const slow = await capture('sync_slow', 'sync_slow', undefined, { manual: true, syncSlow: report.syncSlow,
+              target: { requestId: report.requestId, ...(report.sessionRef ? { sessionRef: report.sessionRef } : {}), ...(report.agentId ? { agentId: report.agentId } : {}) } });
+            return slow ? json(200, slow) : json(503, { code: 'incident_unavailable', error: 'The report could not be recorded.' });
           }
           const known = await store.forRequest(report.requestId);
           if (known) return json(200, (await store.list()).find(row => row.id === known.id));

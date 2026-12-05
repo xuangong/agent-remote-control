@@ -38,6 +38,8 @@ export const NegotiateRequest = Strict({
   observation: Type.Optional(Type.Literal('activity')),
   /** Asks for item keys on timeline entries and live events. A Relay that serves from a journal echoes it; a Controller never sees it. */
   itemKeys: Type.Optional(Type.Literal(true)),
+  /** Asks to be told, in the session control state, that the Controller is starting the session's runtime. Only a Relay that serves from a journal answers it; a Controller never sees it. */
+  preparing: Type.Optional(Type.Literal(true)),
 });
 export type NegotiateRequest = Static<typeof NegotiateRequest>;
 

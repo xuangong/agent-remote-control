@@ -167,3 +167,16 @@ describe('native execution authority', () => {
     expect(state.status).toBe('waiting');
   });
 });
+
+describe('a session whose runtime the Controller is starting', () => {
+  const stale = (state: 'unavailable' | 'restoring' | 'reconnecting') => ({ ...snapshot(), runtimeInfo: { ...snapshot().runtimeInfo, connection: { state } } });
+  it.each(['unavailable', 'restoring', 'reconnecting'] as const)('lets a message be sent while it starts, whatever the saved copy says of its %s runtime', state => {
+    expect(sessionOperationAvailability(stale(state), 'send_message', { control: 'control', preparing: true })).toEqual({ allowed: true });
+    expect(sessionOperationAvailability(stale(state), 'queue_message', { control: 'control', preparing: true })).toEqual({ allowed: true });
+  });
+  it('still refuses the other operations, a runtime that is not starting, and a session that grants no control', () => {
+    expect(sessionOperationAvailability(stale('unavailable'), 'cancel', { control: 'control', preparing: true })).toMatchObject({ allowed: false, code: 'native_runtime_unavailable' });
+    expect(sessionOperationAvailability(stale('unavailable'), 'send_message', { control: 'control' })).toMatchObject({ allowed: false, code: 'native_runtime_unavailable' });
+    expect(sessionOperationAvailability(stale('unavailable'), 'send_message', { control: 'read_only', preparing: true })).toMatchObject({ allowed: false, code: 'session_read_only' });
+  });
+});

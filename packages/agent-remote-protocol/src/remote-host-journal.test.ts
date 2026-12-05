@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { JOURNAL_FILL_MAX_ITEMS, JOURNAL_MESSAGE_MAX_BYTES, JOURNAL_PUBLISH_MAX_ENTRIES, JOURNAL_SHOWN_MAX_SESSIONS } from './remote-host-journal.js';
+import { JOURNAL_FILL_MAX_ITEMS, JOURNAL_MESSAGE_MAX_BYTES, JOURNAL_PUBLISH_MAX_ENTRIES, JOURNAL_SHOWN_MAX_SESSIONS, JOURNAL_WARM_MAX_SESSIONS } from './remote-host-journal.js';
 import { decodeRemoteHostUplinkMessage, encodeRemoteHostUplinkMessage } from './remote-host-uplink.js';
 
 const SESSION = 'codex:thread-1';
@@ -130,5 +130,25 @@ describe('the sessions pages show', () => {
     expect(decodeRemoteHostUplinkMessage(JSON.stringify(shown(Array.from({ length: JOURNAL_SHOWN_MAX_SESSIONS + 1 }, (_, at) => `codex:${at}`)))).status).toBe('rejected');
     expect(decodeRemoteHostUplinkMessage(JSON.stringify(shown([SESSION, SESSION]))).status).toBe('rejected');
     expect(encodeRemoteHostUplinkMessage(shown(['']) as never).status).toBe('rejected');
+  });
+});
+
+describe('the keep-warm set riding on the sessions pages show', () => {
+  const shown = (warm: unknown) => message({ type: 'journal_shown', sessionKeys: [SESSION], warm });
+  const member = (at: number) => ({ sessionKey: `claude:thread-${at}`, agentId: `agent-${at}` });
+  it('carries a ranked list of members with their public agent ids and the limit', () => {
+    expect(decodeRemoteHostUplinkMessage(JSON.stringify(shown({ members: [member(1), member(2)], limit: 8 }))).status).toBe('ok');
+    expect(decodeRemoteHostUplinkMessage(JSON.stringify(shown({ members: [], limit: 0 }))).status).toBe('ok');
+    expect(decodeRemoteHostUplinkMessage(JSON.stringify(message({ type: 'journal_shown', sessionKeys: [] }))).status).toBe('ok');
+  });
+  it.each([
+    ['a repeated member', shown({ members: [member(1), member(1)], limit: 8 })],
+    ['a member without an agent id', shown({ members: [{ sessionKey: SESSION }], limit: 8 })],
+    ['a negative limit', shown({ members: [], limit: -1 })],
+    ['a limit past the most a Controller keeps', shown({ members: [], limit: JOURNAL_WARM_MAX_SESSIONS + 1 })],
+    ['more members than the most a set holds', shown({ members: Array.from({ length: JOURNAL_WARM_MAX_SESSIONS + 1 }, (_, at) => member(at)), limit: 8 })],
+    ['a field that is not part of the set', shown({ members: [], limit: 8, reason: 'x' })],
+  ])('rejects %s', (_name, value) => {
+    expect(decodeRemoteHostUplinkMessage(JSON.stringify(value)).status).toBe('rejected');
   });
 });

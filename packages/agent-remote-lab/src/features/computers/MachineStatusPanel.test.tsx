@@ -18,6 +18,34 @@ const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 const rowKeys = (view: HTMLElement) => [...view.querySelectorAll('.lab-machine-row')].map(row => row.getAttribute('data-key'));
 afterEach(() => { vi.useRealTimers(); hide(false); });
 
+describe('the sessions kept ready ahead of the person', () => {
+  const warmStatus = (warm: NonNullable<MachineStatus['warm']>): MachineStatus => ({ ...withHistory(maintenanceFixture.status), warm });
+  it('shows how many sessions are ready of the limit, in both languages', async () => {
+    const status = warmStatus({ enabled: true, limit: 8, warm: 5, starting: 0, capped: 0 });
+    const english = await render(<MachineStatusPanel host={host} service={service(async () => status)} visible />);
+    await act(async () => {});
+    expect(english.querySelector('[data-warm-count]')?.textContent).toBe('Sessions kept ready 5/8');
+    await unmount(english);
+    const chinese = await zh(<MachineStatusPanel host={host} service={service(async () => status)} visible />);
+    await act(async () => {});
+    expect(chinese.querySelector('[data-warm-count]')?.textContent).toBe('提前准备好的会话 5/8');
+  });
+  it('says how many are starting or were given up on, and that warming is off when the owner turned it off', async () => {
+    const busy = await render(<MachineStatusPanel host={host} service={service(async () => warmStatus({ enabled: true, limit: 8, warm: 2, starting: 2, capped: 1 }))} visible />);
+    await act(async () => {});
+    expect(busy.querySelector('[data-warm-count]')?.textContent).toBe('Sessions kept ready 2/8 · 2 starting · 1 gave up after repeated failures');
+    await unmount(busy);
+    const off = await render(<MachineStatusPanel host={host} service={service(async () => warmStatus({ enabled: false, limit: 0, warm: 0, starting: 0, capped: 0 }))} visible />);
+    await act(async () => {});
+    expect(off.querySelector('[data-warm-count]')?.textContent).toBe('Keeping sessions ready is off');
+  });
+  it('shows nothing for a Controller that does not keep sessions ready', async () => {
+    const view = await render(<MachineStatusPanel host={host} service={service(async () => maintenanceFixture.status)} visible />);
+    await act(async () => {});
+    expect(view.querySelector('[data-warm-count]')).toBeNull();
+  });
+});
+
 describe('what uses this machine', () => {
   it('shows the machine\'s CPU and memory as large numbers with a curve each, then the rows that add up to them', async () => {
     const view = await render(<MachineStatusPanel host={host} service={service(async () => withHistory(maintenanceFixture.status))} visible />);

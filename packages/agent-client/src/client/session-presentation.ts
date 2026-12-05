@@ -95,7 +95,10 @@ export function sessionNotice(facts: SessionFacts): SessionNotice | undefined {
   // Only a refusal for good is a notice. Diagnostics outlive reconnects, so an older one never speaks for a later attempt.
   const on = host?.name ? { hostName: host.name } : {};
   if (session.connection === 'unavailable') return { kind: 'unavailable', message: failure ?? UNAVAILABLE, ...on };
-  if (session.activity === 'failed') {
+  // The saved copy of a runtime the Controller is starting speaks of the old one: its failure or absence is not said.
+  // A page that has not finished synchronizing (no first page, control not yet decided) does not yet know the failure is the session's present state either.
+  const starting = session.control?.preparing === true || !session.synchronized;
+  if (session.activity === 'failed' && !starting) {
     const agent = replica?.agent;
     return { kind: 'failed', message: agent?.runtimeInfo.failure?.message.trim() || agent?.lastError?.trim() || FAILED, ...on };
   }
@@ -106,7 +109,7 @@ export function sessionNotice(facts: SessionFacts): SessionNotice | undefined {
   if (lease) return lease;
   const limit = usageLimit(facts);
   if (limit) return { kind: 'usage_limited', ...(limit.resetsAt === undefined ? {} : { resetsAt: limit.resetsAt }), ...(facts.now === undefined ? {} : { now: facts.now }) };
-  if (session.runtime?.state === 'unavailable') return { kind: 'agent_unavailable', message: `The agent is not available on ${host?.name ?? ITS_HOST}.` };
+  if (session.runtime?.state === 'unavailable' && !starting) return { kind: 'agent_unavailable', message: `The agent is not available on ${host?.name ?? ITS_HOST}.` };
   return undefined;
 }
 
@@ -155,7 +158,8 @@ export function composerAvailability(facts: SessionFacts, t: Translate = transla
   // A usage limit with a known reset holds sends until then (R7).
   if (usageLimit(facts)?.resetsAt !== undefined) return { input: 'enabled', dispatch: 'when_ready' };
   // `send_message` is allowed only once the session is synchronized and its control check granted control (R3).
-  const now = session.operations.send_message.allowed;
+  // While the Controller prepares the runtime a plain send takes the queue, as a send before synchronization does: the button and Enter agree, and it is delivered when the runtime is ready.
+  const now = session.operations.send_message.allowed && session.control?.preparing !== true;
   return { input: 'enabled', dispatch: now ? 'now' : 'when_ready' };
 }
 
@@ -170,6 +174,7 @@ export function sessionActivityLabel(facts: SessionFacts, commandPending = false
   const lease = leaseView(session.control).state;
   if (lease === 'native_cli') return leaseNoticeLabel('native_cli', t);
   if (lease === 'other_controller') return t('client.activity.nativeTransferred');
+  if (session.control?.preparing === true && (session.activity === 'failed' || session.activity === 'idle')) return t('client.activity.starting');
   switch (session.activity) {
     case 'failed': return t('client.activity.failed');
     case 'closed': return t('client.activity.closed');

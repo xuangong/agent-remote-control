@@ -47,6 +47,11 @@ import { withMessageKey } from '../presentation/locale-choice.js';
 import type { MessageKey } from '../presentation/messages.js';
 
 /** unavailable: the Relay refused the session (for example a native client owns it); it is not retried until the page resumes or the session reopens. */
+/**
+ * Whether the page asks to be told that the Controller is preparing a session (`negotiate.preparing`). The page and the Relay deploy together, so only the instant of a deploy puts a new page
+ * on an older Relay, which refuses the field and ends the channel with 1008; the channel pool then leaves the field out and negotiates again (`session-channel-transport.ts`).
+ */
+export const NEGOTIATES_PREPARING = true;
 export type RemoteSessionStatus = 'idle' | 'connecting' | 'catching_up' | 'ready' | 'disconnected' | 'unavailable';
 
 export interface RemoteSessionClientOptions {
@@ -225,7 +230,7 @@ export class RemoteSessionClient {
       onOpen: () => {
         if (generation !== this.generation) return;
         this.connectionOpen = true;
-        this.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true });
+        this.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true, ...(NEGOTIATES_PREPARING ? { preparing: true as const } : {}) });
       },
       onMessage: (message) => this.receive(generation, message),
       onDisconnect: (closure) => {
@@ -627,8 +632,8 @@ export class RemoteSessionClient {
 
   private publishControl(): void {
     if (!this.control) return;
-    const { access, available, revision, nativeOwner, nativeRefusal } = this.control;
-    this.replica.setSessionControl({ access, available, revision, nativeOwner, ...(nativeRefusal ? { nativeRefusal } : {}) });
+    const { access, available, revision, nativeOwner, nativeRefusal, preparing } = this.control;
+    this.replica.setSessionControl({ access, available, revision, nativeOwner, ...(nativeRefusal ? { nativeRefusal } : {}), ...(preparing ? { preparing } : {}) });
   }
 
   private receive(generation: number, message: RemoteServerMessage): void {

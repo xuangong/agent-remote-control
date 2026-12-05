@@ -316,6 +316,8 @@ it.each([
   const view = await setup();
   await view.type('Too late'); await view.click();
   await view.update({ connection: 'ready', state: { ...state, agent: { ...state.agent!, ...agent } } });
+  // An ended session stops the message at once; a failure may pass in moments (the Controller starting its runtime), so the message rides through the grace first.
+  if (agent.status === 'failed') { await advance(2_000); expect(view.notice()?.textContent).not.toContain('Not sent'); await advance(600); }
   expect(view.notice()?.textContent).toContain('Not sent');
   expect(view.container.querySelector('[aria-label="Retry pending send"]')).not.toBeNull();
   expect(view.container.querySelector('[aria-label="Cancel pending send"]')).not.toBeNull();

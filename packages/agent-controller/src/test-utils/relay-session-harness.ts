@@ -139,6 +139,9 @@ export async function startRelayAndController(options: { journalServed: boolean;
   if (options.journalServed) {
     const enabled = await broker.handleRequest(new Request(`${ORIGIN}/v1/remote/hosts/${hostId}/smart-reading`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ providerId: 'fake', enabled: true }) }));
     if (enabled?.status !== 200) throw new Error('Smart reading did not turn on.');
+    // These seams measure what a Controller does for a session nobody keeps ready: the owner's switch for keeping sessions ready is off.
+    const unwarmed = await broker.handleRequest(new Request(`${ORIGIN}/v1/remote/hosts/${hostId}/warm`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ limit: 0 }) }));
+    if (unwarmed?.status !== 200) throw new Error('Keeping sessions ready did not turn off.');
     await until(async () => (await store.load(`${hostId}:fake:${SESSION}`))?.meta !== undefined, 'the journal');
     await new Promise(resolve => setTimeout(resolve, 150));
   }

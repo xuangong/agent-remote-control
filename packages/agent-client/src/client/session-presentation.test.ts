@@ -105,7 +105,7 @@ describe('the order of the notice and the reasons of the composer', () => {
   it('disables the composer in every row that has a business fact', () => {
     for (const { name, facts } of SESSION_PRESENTATION_VECTORS) {
       const { session, replica } = facts;
-      const business = session.connection === 'unavailable' || session.activity === 'failed' || session.activity === 'closed'
+      const business = session.connection === 'unavailable' || (session.activity === 'failed' && session.control?.preparing !== true) || session.activity === 'closed'
         || leaseView(session.control).readOnly || replica?.agent?.capabilities.sendMessage === false;
       expect(composerAvailability(facts).input === 'disabled', name).toBe(business);
     }
@@ -178,21 +178,21 @@ describe('R2 and R3: the composer', () => {
       const composer = composerAvailability(facts);
       if (composer.input === 'enabled') continue;
       const { session, replica } = facts;
-      const business = session.connection === 'unavailable' || session.activity === 'failed' || session.activity === 'closed'
+      const business = session.connection === 'unavailable' || (session.activity === 'failed' && session.control?.preparing !== true) || session.activity === 'closed'
         || leaseView(session.control).readOnly || replica?.agent?.capabilities.sendMessage === false;
       expect(business, `${name}: ${composer.reason}`).toBe(true);
       expect(composer.words, name).not.toBe('');
     }
   });
 
-  it('sends now exactly when synchronized, the control check is over and send_message is allowed, and no usage limit holds sends until a known reset (R7)', () => {
+  it('sends now exactly when synchronized, the control check is over, send_message is allowed, the Controller is not preparing the runtime, and no usage limit holds sends until a known reset (R7)', () => {
     for (const { name, facts } of rows) {
       const composer = composerAvailability(facts);
       if (composer.input === 'disabled') continue;
       const { session } = facts;
       const notice = sessionNotice(facts);
       const held = notice?.kind === 'usage_limited' && notice.resetsAt !== undefined;
-      expect(composer.dispatch, name).toBe(session.synchronized && !session.controlChecking && session.operations.send_message.allowed && !held ? 'now' : 'when_ready');
+      expect(composer.dispatch, name).toBe(session.synchronized && !session.controlChecking && session.operations.send_message.allowed && session.control?.preparing !== true && !held ? 'now' : 'when_ready');
     }
   });
 

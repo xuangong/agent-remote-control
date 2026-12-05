@@ -38,15 +38,15 @@ export function memorySocketServer() {
 
     constructor(url: string) {
       const path = new URL(url).pathname + new URL(url).search;
-      const closeBoth = () => {
+      const closeBoth = (code?: number, reason?: string) => {
         if (this.readyState === CLOSED) return;
         this.readyState = CLOSED; this.server.readyState = CLOSED;
-        queueMicrotask(() => { this.onclose?.({}); for (const listener of this.listeners.close) listener(); });
+        queueMicrotask(() => { this.onclose?.({ ...(code === undefined ? {} : { code }), ...(reason === undefined ? {} : { reason }) }); for (const listener of this.listeners.close) listener(); });
       };
       this.server = {
         readyState: CONNECTING,
         send: data => { if (this.server.readyState !== OPEN) throw new Error('The socket is not open.'); queueMicrotask(() => { if (this.readyState === OPEN) this.onmessage?.({ data }); }); },
-        close: () => closeBoth(), terminate: () => closeBoth(),
+        close: (code?: number, reason?: string) => closeBoth(code, reason), terminate: () => closeBoth(),
         on: (event, listener) => { this.listeners[event].push(listener); return this.server; },
       };
       urls.push(path); sockets.push(this.server);

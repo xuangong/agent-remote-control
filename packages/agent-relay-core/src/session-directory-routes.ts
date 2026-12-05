@@ -23,12 +23,13 @@ export interface SessionDirectoryRoutesPorts {
   brokerState: BrokerState;
   rpc: HostSession['rpc'];
   waitForCreation: SessionBindings['waitForCreation'];
+  attachFromJournal?: SessionBindings['attachFromJournal'];
   userMutation: SessionBindings['userMutation'];
   sharedCatalog: SessionBindings['sharedCatalog'];
 }
 
 export function createSessionDirectoryRoutes(ports: SessionDirectoryRoutesPorts): RouteGroup {
-  const { access, brokerState, rpc, waitForCreation, userMutation, sharedCatalog } = ports;
+  const { access, brokerState, rpc, waitForCreation, attachFromJournal, userMutation, sharedCatalog } = ports;
   const { owner, sessionAllowed, requireOwner, requireAccess, requireHost } = access;
   return async (request, context, url, subject) => {
     const refs = /^\/v1\/remote\/hosts\/([^/]+)\/session\/refs$/.exec(url.pathname);
@@ -99,6 +100,13 @@ export function createSessionDirectoryRoutes(ports: SessionDirectoryRoutesPorts)
       requireAccess(directory[1]!, subject);
       const action = directory[2]!;
       if (action.startsWith('workspace-folders')) requireOwner(subject);
+      // A session the Relay reads from its journal is answered before the Host is asked for anything, so an open does not wait for the Controller or for a Host that is away.
+      let attachBody: Record<string, unknown> | undefined;
+      if (action === 'attach' && request.method === 'POST') {
+        attachBody = await readBody(request);
+        const quick = await attachFromJournal?.(directory[1]!, attachBody, subject);
+        if (quick) return json(200, { agentId: quick.agentId, nativeSessionId: quick.nativeSessionId });
+      }
       const host = requireHost(directory[1]!);
       if (action === 'models' && request.method === 'GET' && host.legacyDsh) return json(200, { models: [] });
       if (['catalog', 'catalog/revision', 'workspaces', 'workspace-folders', 'models'].includes(action) && request.method === 'GET') {
@@ -125,7 +133,7 @@ export function createSessionDirectoryRoutes(ports: SessionDirectoryRoutesPorts)
       }
       if (['attach', 'child/attach', 'create'].includes(action) && request.method === 'POST') {
         const pageRequestId = request.headers.get(SESSION_REQUEST_ID_HEADER) ?? undefined;
-        const operation = userMutation(host, action, await readBody(request), subject, pageRequestId);
+        const operation = userMutation(host, action, attachBody ?? await readBody(request), subject, pageRequestId);
         const binding = await (action === 'create' ? waitForCreation(operation) : operation);
         if (!sessionAllowed(binding, subject)) throw new SharingError(403, 'session_forbidden', 'Session access is unavailable.');
         return json(200, { agentId: binding.agentId, nativeSessionId: binding.nativeSessionId }); }

@@ -3,7 +3,7 @@ import { keyedError, withMessageKey, type MessageKey } from '@orchardworks/agent
 import { isHostProviderCandidates, isHostProviderRejection, isHostProviderSettings, type HostProviderCandidates, type HostProviderChange, type HostProviderExecutableChange, type HostProviderSettings } from '@orchardworks/agent-remote-protocol';
 import { providerReasonWords } from './provider-reasons.js';
 import { isHostStatus, type HostStatus } from '@orchardworks/agent-remote-protocol';
-import { isDiagnosticsBundle, isEndProcessResult, isHostActionHistory, isMachineStatus, isRestartAccepted, type DiagnosticsBundle, type EndProcessRequest, type EndProcessResult, type HostActionHistory, type MachineStatus, type RestartAccepted } from '@orchardworks/agent-remote-protocol';
+import { isDiagnosticsBundle, isEndProcessResult, isEndProgramResult, isHostActionHistory, isMachineStatus, isRestartAccepted, type DiagnosticsBundle, type EndProcessRequest, type EndProcessResult, type EndProgramResult, type HostActionHistory, type MachineStatus, type RestartAccepted } from '@orchardworks/agent-remote-protocol';
 import { SESSION_REQUEST_ID_HEADER, isRelayRequestLeg, isSessionIncident, isSessionIncidentList, isSessionIncidentStats, type RelayRequestLeg, type SessionIncident, type SessionIncidentList, type SessionIncidentReport, type SessionIncidentStats, type SessionIncidentSummary } from '@orchardworks/agent-remote-protocol';
 import { isSuccessionDescription, isSuccessionActionResult, type SuccessionDescription, type SuccessionActionResult, type NativePrefixSelection } from '@orchardworks/agent-remote-protocol';
 export type { SuccessionDescription, SuccessionActionResult } from '@orchardworks/agent-remote-protocol';
@@ -185,6 +185,11 @@ export class RemoteHostClient implements HostPairingService {
   async endProcess(hostId: string, target: EndProcessRequest): Promise<EndProcessResult> {
     const value = await this.request(`hosts/${encodeURIComponent(hostId)}/maintenance/end-process`, 'POST', target, 30000);
     if (!isEndProcessResult(value)) throw keyedError('hosts.error.maintenanceInvalid');
+    return value;
+  }
+  async endProgram(hostId: string, group: string): Promise<EndProgramResult> {
+    const value = await this.request(`hosts/${encodeURIComponent(hostId)}/maintenance/end-program`, 'POST', { group }, 30000);
+    if (!isEndProgramResult(value)) throw keyedError('hosts.error.maintenanceInvalid');
     return value;
   }
   async diagnosticsBundle(hostId: string): Promise<DiagnosticsBundle> {

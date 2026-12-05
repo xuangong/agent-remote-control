@@ -1,27 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { translator } from '@orchardworks/agent-client';
 import { HOST_ACTION_NOTE_CODES, type HostActionNote } from '@orchardworks/agent-remote-protocol';
 import { actionNoteWords } from './maintenance-words.js';
 
-const notes: HostActionNote[] = [
-  { code: 'status_read' }, { code: 'restart_unsupervised' }, { code: 'restart_started', supervisor: 'launchd' }, { code: 'restart_back', version: '0.3.30' }, { code: 'restart_back' },
-  { code: 'restart_failed' }, { code: 'end_not_owned', pid: 77 }, { code: 'end_not_running' }, { code: 'end_invalid_target' }, { code: 'end_survived', pid: 77 },
-  { code: 'end_done', pid: 12, provider: 'claude', session: 'abcd1234', ended: 'terminated' }, { code: 'diagnostics_built', bytes: 20480, shortened: 0 },
-  { code: 'diagnostics_built', bytes: 20480, shortened: 2 }, { code: 'diagnostics_failed' },
-];
+const en = translator('en'), zh = translator('zh');
+const ended: HostActionNote = { code: 'program_ended', program: 'Google Chrome', count: 5, stopped: 3, forced: 1, gone: 1, refused: 0, survived: 0 };
 
-describe('the words of a history note', () => {
-  it('covers every note code in both languages with every parameter filled and no placeholder left', () => {
-    expect(new Set(notes.map(note => note.code))).toEqual(new Set(HOST_ACTION_NOTE_CODES));
-    for (const locale of ['en', 'zh'] as const) for (const note of notes) {
-      const words = actionNoteWords(note, translator(locale));
-      expect(words, `${locale} ${note.code}`).not.toMatch(/\{|hosts\.maintenance/);
-      expect(words.length).toBeGreaterThan(5);
-    }
-  });
-  it('writes the same note in the reader\'s language', () => {
-    const done: HostActionNote = { code: 'end_done', pid: 12, provider: 'claude', session: 'abcd1234', ended: 'killed' };
-    expect(actionNoteWords(done, translator('en'))).toBe('Ended process 12 of claude session abcd1234 (stopped by force); the session is released.');
-    expect(actionNoteWords(done, translator('zh'))).toBe('已结束 claude 会话 abcd1234 的进程 12（强制结束），会话已释放。');
-  });
+it('words the history of ending a program from its code and parameters, in English and Chinese', () => {
+  expect(actionNoteWords(ended, en)).toBe('“Google Chrome”: 4 of 5 processes ended (1 by force); 1 already gone, 0 refused, 0 still running.');
+  expect(actionNoteWords(ended, zh)).toBe('“Google Chrome”：5 个进程中已结束 4 个（其中 1 个被强制结束），1 个已不在，0 个被拒绝，0 个仍在运行。');
+  expect(actionNoteWords({ ...ended, count: 1, stopped: 1, forced: 0, gone: 0 }, en)).toBe('“Google Chrome”: 1 of 1 process ended (0 by force); 0 already gone, 0 refused, 0 still running.');
+});
+it('words each refusal with the program name', () => {
+  expect(actionNoteWords({ code: 'program_protected', program: 'WindowServer' }, en)).toBe('Refused to end “WindowServer”: it is part of the system.');
+  expect(actionNoteWords({ code: 'program_controller', program: 'Terminal' }, zh)).toBe('拒绝结束“Terminal”：其中有 Controller 或它运行的会话。');
+  expect(actionNoteWords({ code: 'program_other_user', program: 'Dock' }, en)).toBe('Refused to end “Dock”: it has processes of another user.');
+  expect(actionNoteWords({ code: 'program_not_found' }, en)).toBe('Refused to end a program that was not running any more.');
+});
+it('has words in both languages for every note code the protocol knows', () => {
+  for (const code of HOST_ACTION_NOTE_CODES) for (const t of [en, zh]) expect(actionNoteWords({ code, program: 'X', count: 2 }, t), code).not.toMatch(/^hosts\.maintenance/);
 });

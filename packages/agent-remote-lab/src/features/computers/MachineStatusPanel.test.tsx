@@ -39,7 +39,7 @@ describe('what uses this machine', () => {
     expect(view.querySelectorAll('.lab-machine-row .lab-machine-chart-svg[data-size="small"]')).toHaveLength(6);
     const withButton = [...view.querySelectorAll('.lab-machine-row')].filter(row => row.querySelector('button')).map(row => row.getAttribute('data-key'));
     expect(withButton).toEqual(['p5151']);
-    expect(view.textContent).toContain('handle it in Activity Monitor');
+    expect(view.textContent).toContain('Update this computer to end programs from here.');
   });
   it('says nothing of a command, a path or a user for any program', async () => {
     const view = await render(<MachineStatusPanel host={host} service={service(async () => maintenanceFixture.status)} visible />);
@@ -86,7 +86,7 @@ describe('what uses this machine', () => {
     expect(text).toContain('谁在占用这台电脑');
     expect(text).toContain('CPU（平均）');
     expect(text).toContain('其他 61 个程序');
-    expect(text).toContain('活动监视器');
+    expect(text).toContain('才能在这里结束程序');
     expect(text).toContain('38 个进程');
     expect(text).not.toMatch(/What uses|Other \d|processes/);
   });

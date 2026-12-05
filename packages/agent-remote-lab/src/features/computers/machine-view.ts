@@ -17,7 +17,9 @@ import { machineRowKey, type MachineHistory, type MachineStatus } from '@orchard
  */
 export type SortMetric = 'cpu' | 'memory';
 export interface ViewRow { key: string; kind: 'controller' | 'session' | 'helper' | 'program'; cpu: number; rss: number; pid?: number; count?: number; name?: string; providerId?: string; title?: string;
-  endable?: boolean; address?: string; ageMs?: number }
+  endable?: boolean; address?: string; ageMs?: number;
+  /** A program that `end-program` would take, and whether ending it may cut the owner's own connection. */
+  warns?: 'connection' }
 
 /** A row passes the one above it only when it leads by this share of that row's value and by this much besides. */
 export const CLEAR_SHARE = 0.2;
@@ -30,7 +32,7 @@ export function viewRows(status: MachineStatus): ViewRow[] {
     ...status.processes.map((process): ViewRow => ({ key: machineRowKey(process), kind: process.kind === 'controller' ? 'controller' : 'session', cpu: process.cpu, rss: process.rss, pid: process.pid,
       ...(process.providerId ? { providerId: process.providerId } : {}), ...(process.title ? { title: process.title } : {}), ...(process.address ? { address: process.address } : {}),
       ...(process.ageMs === undefined ? {} : { ageMs: process.ageMs }), endable: process.endable })),
-    ...status.programs.map((program): ViewRow => ({ key: program.key, kind: program.relation === 'helper' ? 'helper' : 'program', cpu: program.cpu, rss: program.rss, count: program.count, name: program.name })),
+    ...status.programs.map((program): ViewRow => ({ key: program.key, kind: program.relation === 'helper' ? 'helper' : 'program', cpu: program.cpu, rss: program.rss, count: program.count, name: program.name, ...(program.endable === undefined ? {} : { endable: program.endable }), ...(program.warns ? { warns: program.warns } : {}) })),
   ];
 }
 

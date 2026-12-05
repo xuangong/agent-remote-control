@@ -73,3 +73,10 @@ describe('the curve of a series', () => {
     expect(linePath([[[0, 1], [2, 3]]])).toBe('M0 1L2 3');
   });
 });
+
+describe('the rows of a status that can end programs', () => {
+  it('carries whether a program can be ended and whether that may cut the connection, and nothing for a row that does not say', () => {
+    const rows = viewRows({ ...status, programs: [{ ...status.programs[0]!, endable: true, warns: 'connection' }, { ...status.programs[1]!, endable: false }, status.programs[2]!] });
+    expect(rows.filter(item => item.kind !== 'session' && item.kind !== 'controller').map(item => [item.key, item.endable, item.warns])).toEqual([['a3f9c2d10', true, 'connection'], ['a77b0e450', false, undefined], ['a0c5d8e20', undefined, undefined]]);
+  });
+});

@@ -1,6 +1,6 @@
 // What the Workbench knows of a Host and how it pairs one: the types every feature reads, served by the Relay's Host routes.
 import type { CurrentHostNote, HostNoteEdit } from '@orchardworks/agent-remote-protocol';
-import type { DiagnosticsBundle, EndProcessRequest, EndProcessResult, HostActionHistory, MachineStatus, RestartAccepted, HostProviderCandidates, HostProviderChange, HostProviderExecutableChange, HostProviderSettings, CodexDaemonRestart, CodexDaemonStatus, ControllerIdentity, ControllerReleaseDiscovery, ControllerUpdateStatus, HostEnvironment, HostStatus, PairingPurpose, RelayRequestLeg, SessionIncident, SessionIncidentList, SessionIncidentReport, SessionIncidentStats, SessionIncidentSummary } from '@orchardworks/agent-remote-protocol';
+import type { DiagnosticsBundle, EndProcessRequest, EndProcessResult, EndProgramResult, HostActionHistory, MachineStatus, RestartAccepted, HostProviderCandidates, HostProviderChange, HostProviderExecutableChange, HostProviderSettings, CodexDaemonRestart, CodexDaemonStatus, ControllerIdentity, ControllerReleaseDiscovery, ControllerUpdateStatus, HostEnvironment, HostStatus, PairingPurpose, RelayRequestLeg, SessionIncident, SessionIncidentList, SessionIncidentReport, SessionIncidentStats, SessionIncidentSummary } from '@orchardworks/agent-remote-protocol';
 
 /** coordinator: the Host runs tasks and gives this provider's sessions the task tools, so its assistants can be coordinators. */
 export interface HostProvider { providerId: string; displayName: string; coordinator?: true; daemonControl?: true; sessionRename?: true; sessionReferences?: true; referenceNotes?: true; sessionCommands?: true }
@@ -20,6 +20,8 @@ export interface RemoteHost {
   incidents?: true;
   /** The Controller answers the fixed maintenance actions; a Host without it is an older Controller: "Update this computer to use this". */
   maintenance?: true;
+  /** The Controller also ends a program of the machine (`end-program`); without it the page says to update. */
+  endProgram?: true;
   /** The Relay owns this Host's session control; without it the Controller cannot open sessions until it is updated. */
   sessionControl?: true;
   /** The Controller delivers messages that waited for this Host while it was offline; the Relay remembers it while offline. */
@@ -51,6 +53,7 @@ export interface HostPairingService {
   machineStatus?(hostId: string, options?: { record?: boolean; watch?: boolean }): Promise<MachineStatus>;
   restartController?(hostId: string, operationId: string): Promise<RestartAccepted>;
   endProcess?(hostId: string, target: EndProcessRequest): Promise<EndProcessResult>;
+  endProgram?(hostId: string, group: string): Promise<EndProgramResult>;
   diagnosticsBundle?(hostId: string): Promise<DiagnosticsBundle>;
   actionHistory?(hostId: string): Promise<HostActionHistory>;
   incidents?(hostId: string): Promise<SessionIncidentList>;

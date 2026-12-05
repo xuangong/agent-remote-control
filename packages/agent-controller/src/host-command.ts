@@ -32,14 +32,17 @@ Output, exit codes and --operation-id work as for session commands (session --he
   host status [--host H]
   host restart [--host H] [--wait] [--operation-id ID]
   host end-process <session-address|pid> [--host H]
+  host end-program <group-id> [--host H]
   host diagnostics [--host H] [--out FILE]
   host incidents [list] [--host H]
   host incidents read <incident-id> [--host H]
   host incidents stats [--host H]
 
-status, restart, end-process and diagnostics are fixed maintenance actions; none runs a command you give it. status reads load, memory, disk and the processes the Controller started.
+status, restart, end-process, end-program and diagnostics are fixed maintenance actions; none runs a command you give it. status reads load, memory, disk and the processes the Controller started.
 restart restarts the Controller through its service manager (refused when it runs in the foreground); --wait reports when it is back. end-process ends only a native process this
-Controller started and still tracks, by its pid or its session address, then releases the session. diagnostics writes a zip of logs, incidents, status and an allow-listed config
+Controller started and still tracks, by its pid or its session address, then releases the session. end-program ends every process of one program of the machine, named by
+the group id (the program's key in the programs of host status), first by asking it to stop and then by force; it refuses the system, the Controller's own processes and another user's, and
+unsaved work in that program may be lost. diagnostics writes a zip of logs, incidents, status and an allow-listed config
 (no conversation, token, key or environment value). An older Controller answers "Update this computer to use this".
 
 host list, rename, note, previews and update ask the Relay, so they need agent-remote-controller login. rename sets the name the owner gives a computer (shown on every
@@ -142,6 +145,12 @@ export function hostRequest(args: readonly string[]): Record<string, unknown> {
       if (!/^[^/\s]+\/[^/\s]+\/[^/\s]+$/.test(target)) usage('Name a session address (<host>/<provider>/<session>) or a pid.');
       return defined({ command, address: target });
     }
+    case 'end-program': {
+      allow(); extra(1);
+      const group = positional[0] ?? usage('Name a program group id (the key of a program in host status).');
+      if (!/^a[0-9a-f]{8}$/.test(group)) usage('A program group id is the key of a program in host status, like a3f9c2d10.');
+      return defined({ command, group });
+    }
     case 'diagnostics': allow('out'); extra(0); return defined({ command, ...(options.has('out') ? { out: options.get('out') } : {}) });
     case 'update': allow('version', 'operation-id'); extra(0);
       return defined({ command, version: options.get('version'), ...(options.has('version') ? { operationId: operationUuid(operationId(options.get('operation-id'))) } : {}) });
@@ -236,6 +245,7 @@ export async function runHostRequest(request: Record<string, unknown>, access: H
       case 'status': return answered(await access.host('GET', 'maintenance/status?record=1'));
       case 'restart': return answered(await access.host('POST', 'maintenance/restart', { operationId: request.operationId }));
       case 'end-process': return answered(await access.host('POST', 'maintenance/end-process', typeof request.pid === 'number' ? { pid: request.pid } : { address: request.address }));
+      case 'end-program': return answered(await access.host('POST', 'maintenance/end-program', { group: request.group }));
       case 'diagnostics': return answered(await access.host('POST', 'maintenance/diagnostics', {}));
       case 'stop-sessions': return answered(await access.host('POST', 'stop', { operationId: request.operationId }));
     }

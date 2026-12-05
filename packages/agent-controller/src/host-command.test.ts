@@ -235,9 +235,11 @@ describe('the maintenance commands', () => {
     expect(hostRequest(['restart', '--wait'])).toMatchObject({ command: 'restart', wait: true });
     expect(hostRequest(['end-process', '5151'])).toEqual({ command: 'end-process', pid: 5151 });
     expect(hostRequest(['end-process', 'local/claude/abc', '--host', 'h'])).toEqual({ command: 'end-process', address: 'local/claude/abc', host: 'h' });
+    expect(hostRequest(['end-program', 'a3f9c2d10'])).toEqual({ command: 'end-program', group: 'a3f9c2d10' });
+    expect(hostRequest(['end-program', 'a3f9c2d10', '--host', 'h'])).toEqual({ command: 'end-program', group: 'a3f9c2d10', host: 'h' });
     expect(hostRequest(['diagnostics'])).toEqual({ command: 'diagnostics' });
     expect(hostRequest(['diagnostics', '--out', 'bundle.zip'])).toEqual({ command: 'diagnostics', out: 'bundle.zip' });
-    for (const args of [['status', 'x'], ['restart', '--out', 'x'], ['end-process'], ['end-process', '1', '2'], ['end-process', '0'], ['end-process', 'rm -rf /'], ['end-process', '5151', '--signal', 'KILL'], ['diagnostics', '--path', '/etc'], ['diagnostics', 'x']]) {
+    for (const args of [['status', 'x'], ['restart', '--out', 'x'], ['end-process'], ['end-process', '1', '2'], ['end-process', '0'], ['end-process', 'rm -rf /'], ['end-process', '5151', '--signal', 'KILL'], ['end-program'], ['end-program', 'Google Chrome'], ['end-program', '4242'], ['end-program', 'a3f9c2d10', 'a3f9c2d11'], ['end-program', 'a3f9c2d10', '--signal', 'KILL'], ['diagnostics', '--path', '/etc'], ['diagnostics', 'x']]) {
       expect(() => hostRequest(args)).toThrow(CliError);
     }
   });
@@ -246,21 +248,26 @@ describe('the maintenance commands', () => {
       'host GET maintenance/status?record=1': () => ({ status: 200, data: status }),
       'host POST maintenance/restart': body => ({ status: 202, data: { ...(body as object), supervisor: 'launchd', startedAt: 100 } }),
       'host POST maintenance/end-process': body => ({ status: 200, data: { ...(body as object), outcome: 'killed', released: true } }),
+      'host POST maintenance/end-program': () => ({ status: 200, data: { name: 'Google Chrome', processes: 2, stopped: 2, forced: 0, gone: 0, refused: 0, survived: 0 } }),
       'host POST maintenance/diagnostics': () => ({ status: 200, data: { filename: 'b.zip', bytes: 3, zipBase64: 'AAEC', shortened: [] } }),
     });
     expect(await runHostRequest({ command: 'status' }, t.value)).toEqual({ result: status });
     expect(await runHostRequest({ command: 'restart', operationId: 'restart-op-0001' }, t.value)).toMatchObject({ result: { operationId: 'restart-op-0001', supervisor: 'launchd' } });
     expect(await runHostRequest({ command: 'end-process', pid: 5151 }, t.value)).toMatchObject({ result: { pid: 5151, released: true } });
     expect(await runHostRequest({ command: 'end-process', address: 'local/claude/abc' }, t.value)).toMatchObject({ result: { address: 'local/claude/abc' } });
+    expect(await runHostRequest({ command: 'end-program', group: 'a3f9c2d10' }, t.value)).toMatchObject({ result: { name: 'Google Chrome' } });
+    expect(t.calls.filter(call => call.includes('end-program'))).toEqual(['host POST maintenance/end-program {"group":"a3f9c2d10"}']);
     expect(await runHostRequest({ command: 'diagnostics', out: '/etc/passwd' }, t.value)).toMatchObject({ result: { filename: 'b.zip' } });
     expect(t.calls).toContain('host POST maintenance/diagnostics {}');
     expect(t.calls.filter(call => call.includes('end-process'))).toEqual(['host POST maintenance/end-process {"pid":5151}', 'host POST maintenance/end-process {"address":"local/claude/abc"}']);
   });
   it('says why a Host refused, in the Host\'s words', async () => {
     const t = access({ 'host POST maintenance/restart': () => ({ status: 409, data: { code: 'unsupervised', error: 'This Controller runs in the foreground.' } }),
-      'host POST maintenance/end-process': () => ({ status: 409, data: { code: 'process_not_owned', error: 'Process 1 is not one this Controller started.' } }) });
+      'host POST maintenance/end-process': () => ({ status: 409, data: { code: 'process_not_owned', error: 'Process 1 is not one this Controller started.' } }),
+      'host POST maintenance/end-program': () => ({ status: 409, data: { code: 'program_protected', error: 'This program is part of the system and cannot be ended from here.' } }) });
     expect(await runHostRequest({ command: 'restart', operationId: 'restart-op-0001' }, t.value)).toEqual({ error: { code: 'unsupervised', message: 'This Controller runs in the foreground.' } });
     expect(await runHostRequest({ command: 'end-process', pid: 1 }, t.value)).toEqual({ error: { code: 'process_not_owned', message: 'Process 1 is not one this Controller started.' } });
+    expect(await runHostRequest({ command: 'end-program', group: 'a3f9c2d10' }, t.value)).toEqual({ error: { code: 'program_protected', message: 'This program is part of the system and cannot be ended from here.' } });
   });
   it('waits for a restart until the Controller reports a later start, and gives up at the deadline', async () => {
     let now = 0; const reads: number[] = [];

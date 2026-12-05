@@ -39,6 +39,7 @@
 .lab-machine-name small { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lab-machine-figure { text-align: right; color: var(--orchard-text-strong); font-variant-numeric: tabular-nums; }
 .lab-machine-action { justify-self: end; }
+.lab-machine-action:has(.lab-maintenance-confirm) { grid-column: 1 / -1; justify-self: stretch; padding-block: var(--orchard-space-xs); }
 .lab-machine-row[data-kind="remainder"] .lab-machine-name strong { font-weight: 400; color: var(--orchard-text-secondary); }
 @media (prefers-reduced-motion: reduce) { .lab-machine-chart-slide[data-moving] { transition: none; } }
 @media (max-width: 640px) {

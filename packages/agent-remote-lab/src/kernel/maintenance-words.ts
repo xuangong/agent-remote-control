@@ -13,9 +13,11 @@ export function maintenanceWords(error: unknown, t: Translate, fallback: Message
 export function actionNoteWords(note: HostActionNote, t: Translate): string {
   const key = (suffix: string) => `hosts.maintenance.note.${suffix}` as MessageKey;
   const params = {
+    program: note.program ?? '', stopped: note.stopped ?? 0, forced: note.forced ?? 0, gone: note.gone ?? 0, refused: note.refused ?? 0, survived: note.survived ?? 0,
+    done: (note.stopped ?? 0) + (note.forced ?? 0),
     pid: note.pid ?? '', provider: note.provider ?? '', session: note.session ?? '', version: note.version ?? '', supervisor: note.supervisor ?? '',
     ended: note.ended ? t(`hosts.maintenance.ended.${note.ended}` as MessageKey) : '',
-    size: note.bytes === undefined ? '' : `${Math.max(1, Math.round(note.bytes / 1024))} KB`, count: note.shortened ?? 0,
+    size: note.bytes === undefined ? '' : `${Math.max(1, Math.round(note.bytes / 1024))} KB`, count: note.code === 'program_ended' ? note.count ?? 0 : note.shortened ?? 0,
   };
   if (note.code === 'restart_back' && !note.version) return t(key('restart_backUnversioned'), params);
   if (note.code === 'diagnostics_built' && note.shortened) return t(key('diagnostics_builtShortened'), params);

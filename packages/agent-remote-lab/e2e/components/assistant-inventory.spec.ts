@@ -380,13 +380,13 @@ const checks: Record<string, Check> = {
     await press(panel.locator('.lab-assistant-chain li').first().getByRole('button').first());
     await expect(panel.locator('.lab-details-more input').last()).toHaveValue(/tile-1/);
     await press(panel.locator('.lab-details-tabs').getByRole('button', { name: 'Setup' }));
-    await expect.poll(async () => Object.fromEntries(await panel.locator('.lab-setting-row').evaluateAll(nodes => nodes.map(row => [row.querySelector('.lab-setting-text strong')?.textContent, row.querySelector('.lab-setting-control')?.textContent])))).toMatchObject({ Agent: 'Recorded', Machine: 'Work Mac' });
+    await expect.poll(async () => Object.fromEntries(await panel.locator('.lab-setting-row').evaluateAll(nodes => nodes.map(row => [row.querySelector('.lab-setting-text strong')?.textContent, row.querySelector('.lab-setting-control')?.textContent])))).toMatchObject({ Agent: 'Recorded', 'Runs on': 'Work Mac' });
   },
   W3: async page => {
     await openBot(page);
     // The details load with the sheet: read their rows once they are there.
     await press(details(page).locator('.lab-details-tabs').getByRole('button', { name: 'Setup' }));
-    await expect.poll(async () => Object.fromEntries(await details(page).locator('.lab-setting-row').evaluateAll(nodes => nodes.map(row => [row.querySelector('.lab-setting-text strong')?.textContent, row.querySelector('.lab-setting-control')?.textContent])))).toMatchObject({ Agent: 'Claude Code', Machine: 'Mac mini' });
+    await expect.poll(async () => Object.fromEntries(await details(page).locator('.lab-setting-row').evaluateAll(nodes => nodes.map(row => [row.querySelector('.lab-setting-text strong')?.textContent, row.querySelector('.lab-setting-control')?.textContent])))).toMatchObject({ Agent: 'Claude Code', 'Runs on': 'Mac mini' });
     // The group is a heading of the Chats list, which `section` opens at that group.
     await page.goto('/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes');
     await expect(page.locator('.lab-chat-group[data-focus] .lab-chat-group-title')).toContainText('Notes');

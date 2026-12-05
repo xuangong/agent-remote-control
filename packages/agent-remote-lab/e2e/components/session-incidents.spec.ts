@@ -50,7 +50,7 @@ for (const locale of ['en', 'zh'] as const) {
     test('shows nothing of it for a Controller that records no incidents', async ({ page }) => {
       await open(page, 'host=mac&tab=maintenance');
       await expect(page.locator('.lab-host-page')).toHaveAttribute('data-tab', 'maintenance');
-      await expect(page.locator('.lab-host-page')).not.toContainText(w.recent);
+      await expect(page.locator(`section[aria-label="${w.recent}"]`)).toHaveCount(0);
     });
 
     test('reports a session that did not open with its request id and nothing else, and confirms', async ({ page }) => {

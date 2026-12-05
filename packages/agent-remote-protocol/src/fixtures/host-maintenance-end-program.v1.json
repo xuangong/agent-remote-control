@@ -1,0 +1,8 @@
+{
+  "request": { "group": "a3f9c2d10" },
+  "result": { "name": "Google Chrome", "processes": 5, "stopped": 3, "forced": 1, "gone": 1, "refused": 0, "survived": 0 },
+  "refusal": { "code": "program_protected", "error": "WindowServer is part of the system and cannot be ended from here." },
+  "program": { "key": "a3f9c2d10", "name": "Google Chrome", "count": 38, "relation": "other", "rss": 4200000000, "cpu": 0.31, "endable": true },
+  "programWithWarning": { "key": "a5e11b0c7", "name": "GlobalProtect", "count": 2, "relation": "other", "rss": 90000000, "cpu": 0.01, "endable": true, "warns": "connection" },
+  "historyEntry": { "id": "act-m1abc-1f2e3d", "action": "end_program", "at": 1764900000000, "outcome": "completed", "note": { "code": "program_ended", "program": "Google Chrome", "count": 5, "stopped": 3, "forced": 1, "gone": 1, "refused": 0, "survived": 0 } }
+}

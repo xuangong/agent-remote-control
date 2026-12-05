@@ -1,9 +1,42 @@
 import { readFileSync } from 'node:fs';
+import { Value } from '@sinclair/typebox/value';
 import { describe, expect, it } from 'vitest';
 import { REMOTE_HOST_UPLINK_VERSION, decodeRemoteHostUplinkMessage } from './remote-host-uplink.js';
-import { isDiagnosticsBundle, isEndProcessRequest, isEndProcessResult, isHostActionHistory, isHostMaintenanceRefusal, isMachineStatus, isRestartAccepted, isRestartRequest, lowMemory } from './host-maintenance.js';
+import { isDiagnosticsBundle, isEndProgramRequest, isEndProgramResult, HostActionEntry, MachineProgram, isEndProcessRequest, isEndProcessResult, isHostActionHistory, isHostMaintenanceRefusal, isMachineStatus, isRestartAccepted, isRestartRequest, lowMemory } from './host-maintenance.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/host-maintenance.v1.json', import.meta.url), 'utf8'));
+
+const endProgram = JSON.parse(readFileSync(new URL('./fixtures/host-maintenance-end-program.v1.json', import.meta.url), 'utf8'));
+
+describe('ending a program: the wire', () => {
+  it('accepts the frozen fixture for each record', () => {
+    expect(isEndProgramRequest(endProgram.request)).toBe(true);
+    expect(isEndProgramResult(endProgram.result)).toBe(true);
+    expect(isHostMaintenanceRefusal(endProgram.refusal)).toBe(true);
+    expect(Value.Check(MachineProgram, endProgram.program)).toBe(true);
+    expect(Value.Check(MachineProgram, endProgram.programWithWarning)).toBe(true);
+    expect(Value.Check(HostActionEntry, endProgram.historyEntry)).toBe(true);
+  });
+  it('names a group by its key and carries no pid, command, name or signal', () => {
+    expect(isEndProgramRequest({ group: 'a3f9c2d10', signal: 'SIGKILL' })).toBe(false);
+    expect(isEndProgramRequest({ pid: 4242 })).toBe(false);
+    expect(isEndProgramRequest({ group: 'Google Chrome' })).toBe(false);
+    expect(isEndProgramRequest({ group: '../etc' })).toBe(false);
+    expect(isEndProgramRequest({})).toBe(false);
+  });
+  it('has a result whose counts add up to the processes it covered', () => {
+    expect(isEndProgramResult({ ...endProgram.result, stopped: 4 })).toBe(false);
+    expect(isEndProgramResult({ ...endProgram.result, command: 'x' })).toBe(false);
+  });
+  it('keeps a history note to the program name and counts, never a command line', () => {
+    expect(Value.Check(HostActionEntry, { ...endProgram.historyEntry, note: { ...endProgram.historyEntry.note, command: 'chrome --token x' } })).toBe(false);
+  });
+  it('lets the uplink carry the route as a POST with a body and nothing else', () => {
+    const request = (method: string, path: string, body?: string) => decodeRemoteHostUplinkMessage(JSON.stringify({ uplinkVersion: REMOTE_HOST_UPLINK_VERSION, type: 'rpc_request', requestId: 'r1', method, path, ...(body === undefined ? {} : { body }) }));
+    expect(request('POST', '/remote/maintenance/end-program', '{"group":"a3f9c2d10"}').status).toBe('ok');
+    expect(request('GET', '/remote/maintenance/end-program').status).toBe('rejected');
+  });
+});
 
 describe('host maintenance wire', () => {
   it('accepts the frozen fixture for each record', () => {

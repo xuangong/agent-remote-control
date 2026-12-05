@@ -2,10 +2,10 @@ import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
 /**
- * Host maintenance: four fixed actions an owner can ask of a Host, by name. There is no command, argument or shell in any of them.
+ * Host maintenance: five fixed actions an owner can ask of a Host, by name. There is no command, argument or shell in any of them.
  *
  * Contract:
- * - Wire: `GET /remote/maintenance/status`, `GET /remote/maintenance/history`, `POST /remote/maintenance/restart|end-process|diagnostics`, each forwarded
+ * - Wire: `GET /remote/maintenance/status`, `GET /remote/maintenance/history`, `POST /remote/maintenance/restart|end-process|end-program|diagnostics`, each forwarded
  *   by the Relay as `/v1/remote/hosts/<id>/maintenance/<action>` to a Controller that declared the `maintenance` capability.
  * - Every schema is closed (`additionalProperties: false`): a record carries the listed fields and nothing else, so no content, secret or environment
  *   value can ride in a status, a history entry or a bundle manifest.
@@ -15,7 +15,7 @@ const object = { additionalProperties: false } as const;
 const bytes = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const text = (max: number) => Type.String({ minLength: 1, maxLength: max });
 
-export const HOST_MAINTENANCE_ACTIONS = ['status', 'restart', 'end_process', 'diagnostics'] as const;
+export const HOST_MAINTENANCE_ACTIONS = ['status', 'restart', 'end_process', 'end_program', 'diagnostics'] as const;
 export type HostMaintenanceAction = (typeof HOST_MAINTENANCE_ACTIONS)[number];
 /** The most processes one machine status lists. */
 export const MACHINE_STATUS_PROCESS_LIMIT = 24;
@@ -73,6 +73,10 @@ export const MachineProgram = Type.Object({
   relation: Type.Union([Type.Literal('helper'), Type.Literal('other')]),
   rss: bytes,
   cpu: Type.Number({ minimum: 0, maximum: 1 }),
+  /** `end-program` would accept this group: none of its processes is protected, the Controller's or another user's. Absent from a Controller that cannot end programs. */
+  endable: Type.Optional(Type.Boolean()),
+  /** Ending this program may cut the owner's own connection to the computer (a VPN or remote-access program). */
+  warns: Type.Optional(Type.Literal('connection')),
 }, object);
 export type MachineProgram = Static<typeof MachineProgram>;
 export const MachineStatus = Type.Object({
@@ -107,7 +111,8 @@ export const MachineStatus = Type.Object({
 }, object);
 export type MachineStatus = Static<typeof MachineStatus>;
 
-export const HOST_MAINTENANCE_REFUSALS = ['unsupervised', 'restart_pending', 'process_not_owned', 'session_not_running', 'invalid_target', 'bundle_too_large', 'process_survived'] as const;
+export const HOST_MAINTENANCE_REFUSALS = ['unsupervised', 'restart_pending', 'process_not_owned', 'session_not_running', 'invalid_target', 'bundle_too_large', 'process_survived',
+  'program_not_found', 'program_protected', 'program_controller', 'program_other_user'] as const;
 export type HostMaintenanceRefusalCode = (typeof HOST_MAINTENANCE_REFUSALS)[number];
 export const HostMaintenanceRefusal = Type.Object({
   code: Type.Union(HOST_MAINTENANCE_REFUSALS.map(code => Type.Literal(code))),
@@ -121,6 +126,14 @@ export const RestartAccepted = Type.Object({ operationId: RestartRequest.propert
   /** The Controller's start time before the restart; a later `controllerStartedAt` means it is back. */
   startedAt: Type.Integer({ minimum: 0 }) }, object);
 export type RestartAccepted = Static<typeof RestartAccepted>;
+
+/** A program group as the status lists it (`MachineProgram.key`); never a pid, a name or a path. */
+export const EndProgramRequest = Type.Object({ group: Type.String({ pattern: '^a[0-9a-f]{8}$' }) }, object);
+export type EndProgramRequest = Static<typeof EndProgramRequest>;
+const count = Type.Integer({ minimum: 0, maximum: 100_000 });
+/** What ending a program did, process by process: `stopped` ended on the polite signal, `forced` needed the forced one, `gone` was no longer that process when checked, `refused` could not be signalled (another user's, or not permitted), `survived` outlived the forced signal. */
+export const EndProgramResult = Type.Object({ name: text(120), processes: count, stopped: count, forced: count, gone: count, refused: count, survived: count }, object);
+export type EndProgramResult = Static<typeof EndProgramResult>;
 
 /** A target is a session address or a pid, never both and never a name. */
 export const EndProcessRequest = Type.Union([
@@ -147,7 +160,7 @@ export type DiagnosticsBundle = Static<typeof DiagnosticsBundle>;
 
 /** What an action did, as a code and its parameters: the page words it in the reader's language, so no prose is stored or sent. */
 export const HOST_ACTION_NOTE_CODES = ['status_read', 'restart_unsupervised', 'restart_started', 'restart_back', 'restart_failed', 'end_not_owned', 'end_not_running',
-  'end_invalid_target', 'end_survived', 'end_done', 'diagnostics_built', 'diagnostics_failed'] as const;
+  'end_invalid_target', 'end_survived', 'end_done', 'program_ended', 'program_not_found', 'program_protected', 'program_controller', 'program_other_user', 'diagnostics_built', 'diagnostics_failed'] as const;
 export type HostActionNoteCode = (typeof HOST_ACTION_NOTE_CODES)[number];
 export const HostActionNote = Type.Object({
   code: Type.Union(HOST_ACTION_NOTE_CODES.map(code => Type.Literal(code))),
@@ -159,6 +172,10 @@ export const HostActionNote = Type.Object({
   supervisor: Type.Optional(Type.Union([Type.Literal('launchd'), Type.Literal('systemd'), Type.Literal('windows')])),
   version: Type.Optional(text(64)),
   bytes: Type.Optional(bytes),
+  /** The program's name, for an action on a program: the name alone, never a command line. */
+  program: Type.Optional(text(120)),
+  /** Processes of the program: all, ended on the polite signal, ended by force, no longer there, not permitted, still running. */
+  count: Type.Optional(count), stopped: Type.Optional(count), forced: Type.Optional(count), gone: Type.Optional(count), refused: Type.Optional(count), survived: Type.Optional(count),
   /** How many files the size bound shortened. */
   shortened: Type.Optional(Type.Integer({ minimum: 0, maximum: 32 })),
 }, object);
@@ -193,6 +210,8 @@ export const isRestartRequest = (value: unknown): value is RestartRequest => Val
 export const isRestartAccepted = (value: unknown): value is RestartAccepted => Value.Check(RestartAccepted, value);
 export const isEndProcessRequest = (value: unknown): value is EndProcessRequest => Value.Check(EndProcessRequest, value);
 export const isEndProcessResult = (value: unknown): value is EndProcessResult => Value.Check(EndProcessResult, value);
+export const isEndProgramRequest = (value: unknown): value is EndProgramRequest => Value.Check(EndProgramRequest, value);
+export const isEndProgramResult = (value: unknown): value is EndProgramResult => Value.Check(EndProgramResult, value) && value.stopped + value.forced + value.gone + value.refused + value.survived === value.processes;
 export const isDiagnosticsBundle = (value: unknown): value is DiagnosticsBundle => Value.Check(DiagnosticsBundle, value);
 export const isHostActionHistory = (value: unknown): value is HostActionHistory => Value.Check(HostActionHistory, value);
 export const isHostMaintenanceRefusal = (value: unknown): value is HostMaintenanceRefusal => Value.Check(HostMaintenanceRefusal, value);

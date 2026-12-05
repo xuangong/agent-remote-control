@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostRequest, relayHostAccess, runHostRequest, saveBundle, waitForRestart, type HostAccess, type HostResponse } from './host-command.js';
+import { hostRequest, noteFromFile, relayHostAccess, runHostRequest, saveBundle, waitForRestart, type HostAccess, type HostResponse } from './host-command.js';
 import { CliError } from './command-output.js';
 
 function access(routes: Record<string, (body?: unknown) => HostResponse>, registered: string | null = 'host-1') {
@@ -155,6 +155,39 @@ it('renames a Host through the Relay and prints its names', async () => {
   expect(calls).toEqual(['relay PUT /v1/remote/hosts/host-1/name {"name":"Main Mac"}']);
   const refused = access({ 'relay PUT /v1/remote/hosts/host-1/name': () => ({ status: 403, data: { code: 'owner_required', error: 'Only the owner.' } }) });
   expect(await runHostRequest({ command: 'rename', name: 'X' }, refused.value)).toEqual({ error: { code: 'owner_required', message: 'Only the owner.' } });
+});
+
+it('parses host note: read, or set from text or from a file, for this Host or a named one', () => {
+  expect(hostRequest(['note'])).toEqual({ command: 'note' });
+  expect(hostRequest(['note', '--host', 'h'])).toEqual({ command: 'note', host: 'h' });
+  expect(hostRequest(['note', 'set', 'Front-end repos under ~/work, use Claude.', '--host', 'h'])).toEqual({ command: 'note', action: 'set', text: 'Front-end repos under ~/work, use Claude.', host: 'h' });
+  expect(hostRequest(['note', 'set', 'Small memory.', '--why', 'it ran out'])).toEqual({ command: 'note', action: 'set', text: 'Small memory.', why: 'it ran out' });
+  expect(hostRequest(['note', 'set', '--file', 'note.txt'])).toEqual({ command: 'note', action: 'set', file: 'note.txt' });
+  expect(hostRequest(['note', 'set', ''])).toEqual({ command: 'note', action: 'set', text: '' });
+  for (const args of [['note', 'set'], ['note', 'set', 'a', '--file', 'f'], ['note', 'set', 'a', 'b'], ['note', 'edit'], ['note', '--file', 'f'], ['note', '--why', 'x'], ['note', 'set', 'x'.repeat(2001)]]) expect(() => hostRequest(args)).toThrow(CliError);
+});
+
+it('reads a note file, and refuses one that is missing or over the limit before sending anything', async () => {
+  await expect(noteFromFile('n.txt', async () => 'Use Claude.\n')).resolves.toBe('Use Claude.\n');
+  await expect(noteFromFile('missing.txt', async () => { throw new Error('ENOENT'); })).rejects.toMatchObject({ message: 'Cannot read missing.txt.' });
+  await expect(noteFromFile('big.txt', async () => 'x'.repeat(2001))).rejects.toThrow('2000');
+});
+
+it('reads a Host note with its history, and says when there is none', async () => {
+  const edit = { version: 1, at: 1000, by: { kind: 'person' }, text: 'Use Claude.' };
+  const { value, calls } = access({ 'relay GET /v1/remote/hosts/host-1/note': () => ({ status: 200, data: { id: 'host-1', note: { ...edit }, canEdit: true, limit: 2000, history: [edit] } }) });
+  expect(await runHostRequest({ command: 'note' }, value)).toEqual({ result: { host: { id: 'host-1' }, note: edit, canEdit: true, limit: 2000, history: [edit] } });
+  expect(calls).toEqual(['relay GET /v1/remote/hosts/host-1/note']);
+  const none = access({ 'relay GET /v1/remote/hosts/host-1/note': () => ({ status: 200, data: { id: 'host-1', note: null, canEdit: false, limit: 2000 } }) });
+  expect(await runHostRequest({ command: 'note' }, none.value)).toEqual({ result: { host: { id: 'host-1' }, note: null, canEdit: false, limit: 2000 } });
+});
+
+it('sets a Host note as the person and prints the saved note; the Relay\'s refusals come back with their reason', async () => {
+  const { value, calls } = access({ 'relay PUT /v1/remote/hosts/host-1/note': body => ({ status: 200, data: { id: 'host-1', note: { version: 2, text: (body as { text: string }).text }, canEdit: true, limit: 2000, history: [] } }) });
+  expect(await runHostRequest({ command: 'note', action: 'set', text: 'Small memory.', why: 'ran out' }, value)).toMatchObject({ result: { host: { id: 'host-1' }, note: { version: 2, text: 'Small memory.' } } });
+  expect(calls).toEqual(['relay PUT /v1/remote/hosts/host-1/note {"text":"Small memory.","why":"ran out"}']);
+  const refused = access({ 'relay PUT /v1/remote/hosts/host-1/note': () => ({ status: 403, data: { code: 'owner_required', error: 'Only the owner.' } }) });
+  expect(await runHostRequest({ command: 'note', action: 'set', text: 'X' }, refused.value)).toEqual({ error: { code: 'owner_required', message: 'Only the owner.' } });
 });
 
 it('lists the incidents of every Host with its name, newest first, and names the Hosts it could not read', async () => {

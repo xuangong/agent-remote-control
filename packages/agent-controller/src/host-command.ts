@@ -1,6 +1,6 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
-import { HOST_NAME_LIMIT, normalizeHostName } from '@orchardworks/agent-remote-protocol';
+import { HOST_NAME_LIMIT, normalizeHostName, normalizeHostNote } from '@orchardworks/agent-remote-protocol';
 import { isAbsolute, join, resolve } from 'node:path';
 import { commandChannel, type CommandAnswer, type ManagementAccess } from './command-client.js';
 import { CliError, EXIT_OK, operationId, operationUuid, parseOptions, printError, printResult, usage } from './command-output.js';
@@ -27,6 +27,8 @@ Output, exit codes and --operation-id work as for session commands (session --he
   host stop-sessions [--host H]
   host rename <name> [--host H]
   host rename --clear [--host H]
+  host note [--host H]
+  host note set <text>|--file F [--why REASON] [--host H]
   host status [--host H]
   host restart [--host H] [--wait] [--operation-id ID]
   host end-process <session-address|pid> [--host H]
@@ -40,8 +42,10 @@ restart restarts the Controller through its service manager (refused when it run
 Controller started and still tracks, by its pid or its session address, then releases the session. diagnostics writes a zip of logs, incidents, status and an allow-listed config
 (no conversation, token, key or environment value). An older Controller answers "Update this computer to use this".
 
-host list, rename, previews and update ask the Relay, so they need agent-remote-controller login. rename sets the name the owner gives a computer (shown on every
-page and in every command; the Controller never overwrites it; --clear goes back to the name the machine reports). Without --host, host incidents list covers every Host
+host list, rename, note, previews and update ask the Relay, so they need agent-remote-controller login. rename sets the name the owner gives a computer (shown on every
+page and in every command; the Controller never overwrites it; --clear goes back to the name the machine reports). note shows the environment note of a computer (a short guide for
+choosing an agent and a folder: information only, never permission) with who last edited it and, for the owner, the last 20 edits; note set replaces it with the text or the file
+(at most 2000 characters; a key, token or password is refused; empty text clears it). The Relay keeps it; the Controller never overwrites it. Without --host, host incidents list covers every Host
 (each row carries host { id, name }; Hosts that are offline or fail are in unreachableHosts) and host incidents read finds the incident on any Host. host incidents are read-only; "read" adds the Relay's leg of the
 request when you are signed in.
 `;
@@ -61,7 +65,7 @@ export interface HostAccess {
 /** Builds the request a host command sends; the Controller or the Relay checks it again. */
 export function hostRequest(args: readonly string[]): Record<string, unknown> {
   const [command, ...rest] = args;
-  const { positional, options } = parseOptions(rest, { host: 'value', os: 'value', full: 'flag', enabled: 'value', provider: 'value', path: 'value', 'accept-license': 'flag', version: 'value', 'operation-id': 'value', clear: 'flag', wait: 'flag', out: 'value' });
+  const { positional, options } = parseOptions(rest, { host: 'value', os: 'value', full: 'flag', enabled: 'value', provider: 'value', path: 'value', 'accept-license': 'flag', version: 'value', 'operation-id': 'value', clear: 'flag', wait: 'flag', out: 'value', why: 'value', file: 'value' });
   const host = options.get('host');
   const allow = (...names: string[]) => { for (const name of options.keys()) if (name !== 'host' && !names.includes(name)) usage(`--${name} does not apply to host ${command}.`); };
   const extra = (count: number) => { if (positional.length > count) usage(`Unexpected argument: ${positional[count]}.`); };
@@ -118,6 +122,15 @@ export function hostRequest(args: readonly string[]): Record<string, unknown> {
       if (options.has('clear')) { if (positional.length) usage('Give a name, or --clear, not both.'); return defined({ command, name: null }); }
       const given = positional[0] ?? usage('Give the name, or --clear to use the name the computer reports.');
       return defined({ command, name: normalizeHostName(given) ?? usage(`A name is 1 to ${HOST_NAME_LIMIT} characters.`) });
+    }
+    case 'note': {
+      if (!positional.length) { allow(); return defined({ command }); }
+      allow('why', 'file'); extra(options.has('file') ? 1 : 2);
+      if (positional[0] !== 'set') usage('Use host note, or host note set <text>|--file F.');
+      const text = positional[1];
+      if (options.has('file') === (text !== undefined)) usage('Give the note as text or with --file, not both.');
+      if (text !== undefined) { const checked = normalizeHostNote(text); if (!checked.ok) usage(checked.message); }
+      return defined({ command, action: 'set', ...(text !== undefined ? { text } : { file: options.get('file') }), ...(options.has('why') ? { why: options.get('why') } : {}) });
     }
     case 'status': allow(); extra(0); return defined({ command });
     case 'restart': allow('operation-id', 'wait'); extra(0);
@@ -201,6 +214,13 @@ export async function runHostRequest(request: Record<string, unknown>, access: H
       case 'rename': {
         const { status, data } = await access.relay('PUT', `${await hostPath()}/name`, { name: request.name });
         return status >= 200 && status < 300 ? { result: { host: { id: data.id, name: data.name, ...(data.machineName === undefined ? {} : { machineName: data.machineName }), nameSet: data.nameSet === true } } } : answered({ status, data });
+      }
+      case 'note': {
+        const path = `${await hostPath()}/note`, { status, data } = request.action === 'set'
+          ? await access.relay('PUT', path, { text: request.text, ...(typeof request.why === 'string' ? { why: request.why } : {}) }) : await access.relay('GET', path);
+        if (status < 200 || status >= 300) return answered({ status, data });
+        const { id, ...rest } = data;
+        return { result: { host: { id }, ...rest } };
       }
       case 'incidents': {
         if (request.allHosts === true && request.action !== 'stats') {
@@ -331,12 +351,23 @@ export async function saveBundle(bundle: { filename: string; bytes: number; zipB
   return { file, bytes: data.length, shortened: bundle.shortened };
 }
 
+/** The text of a note file, checked against the limit before anything is sent. */
+export async function noteFromFile(file: string, read: (path: string) => Promise<string> = path => readFile(path, 'utf8')): Promise<string> {
+  const raw = await read(file).catch(() => usage(`Cannot read ${file}.`));
+  const checked = normalizeHostNote(raw);
+  if (!checked.ok) usage(checked.message);
+  return raw;
+}
+
 export async function runHostCommand(args: readonly string[], env: NodeJS.ProcessEnv, write: (text: string) => void,
   management: () => Promise<ManagementAccess | undefined> = async () => undefined, connect: typeof createConnection = createConnection,
   credentials: () => Promise<CliCredentials | undefined> = async () => undefined): Promise<number> {
   if (!args.length || ['help', '--help', '-h'].includes(args[0]!)) { write(help); return args.length ? EXIT_OK : 2; }
   try {
-    const { out, wait, ...request } = hostRequest(args) as Record<string, unknown> & { out?: string; wait?: true };
+    const { out, wait, file, ...request } = hostRequest(args) as Record<string, unknown> & { out?: string; wait?: true; file?: string };
+    if (request.command === 'note' && file !== undefined) {
+      request.text = await noteFromFile(file);
+    }
     const channel = await commandChannel(env, management, connect, credentials);
     const answer = await channel.call('host', request);
     if ('error' in answer) throw new CliError(answer.error.code, answer.error.message);

@@ -221,6 +221,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       const command = request as Record<string, unknown>, hostId = await registeredHostId();
       // Choosing the program a coding agent runs is the owner's decision; a session's shell must not make it, here or on another Host.
       if (caller.kind === 'session' && command.command === 'providers' && command.action === 'path') return { error: { code: 'forbidden', message: 'Only the owner can choose the executable of a coding agent, not a session.' } };
+      // A note edit made from the command line is the person's; a session records what it learned with update_host_note, under its own name.
+      if (caller.kind === 'session' && command.command === 'note' && command.action === 'set') return { error: { code: 'forbidden', message: 'Only the owner can set a Host note from the command line; a session writes it with the update_host_note tool.' } };
       const named = typeof command.host === 'string' && !['self', 'local', hostId].includes(command.host) ? command.host : undefined;
       // Only the Relay keeps the account's Hosts; another Host is reached through it.
       if (named || command.command === 'list') {

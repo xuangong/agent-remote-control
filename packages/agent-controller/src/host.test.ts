@@ -212,6 +212,17 @@ describe('Agent Host runtime', () => {
       expect(await host.command('host', { ...choice, host: 'other' }, { kind: 'session', ref: { providerId: 'codex', nativeSessionId: 's' } } as never)).toMatchObject({ error: { code: 'forbidden' } });
     } finally { await host.close(); await broker.close(); }
   });
+  it('refuses a Host note edit to a session, on this Host and on another, which writes with update_host_note under its own name', async () => {
+    const broker = await uplinkBroker('host');
+    const host = createAgentHost({ registrations: [fixture('codex')], installationId: 'installation', name: 'Host', uplink: { url: broker.url, remoteKey: 'private-key' } });
+    try {
+      await host.ready;
+      const session = { kind: 'session', ref: { providerId: 'codex', nativeSessionId: 's' } } as never;
+      const set = { command: 'note', action: 'set', text: 'Use Codex here.' };
+      expect(await host.command('host', set, session)).toMatchObject({ error: { code: 'forbidden', message: expect.stringContaining('update_host_note') } });
+      expect(await host.command('host', { ...set, host: 'other' }, session)).toMatchObject({ error: { code: 'forbidden' } });
+    } finally { await host.close(); await broker.close(); }
+  });
   it('answers host commands about itself, links its sessions on the website, and follows a replacement Host', async () => {
     const first = await uplinkBroker('first'), second = await uplinkBroker('second');
     const registration = fixture('codex');

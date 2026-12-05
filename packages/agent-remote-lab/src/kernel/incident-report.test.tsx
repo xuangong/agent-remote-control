@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LocaleContext } from '@orchardworks/agent-client-web/react';
 import { render } from '../test/setup.js';
 import { DirectoryError } from './directory-client.js';
-import { IncidentReportContext, ReportProblem, useStaleInteractionReport, type IncidentReporting } from './incident-report.js';
+import { IncidentReportContext, ReportProblem, useStaleInteractionReport, useSyncSlowReport, type IncidentReporting } from './incident-report.js';
 import type { AgentInteractionRequest } from '@orchardworks/agent-remote-protocol';
 import type { RemoteHost } from './remote-host.js';
 import { SessionConnectionNotice, sessionConnectionFailure } from './SessionConnectionNotice.js';
@@ -129,5 +129,31 @@ describe('ending the stuck process from a session notice', () => {
     expect(end(await render(notice(capable)))).toBeUndefined();
     expect(end(await render(notice({ ...maintained, access: 'shared' })))).toBeUndefined();
     expect(end(await render(notice(maintained, 'session_binding_unavailable')))).toBeUndefined();
+  });
+});
+
+describe('the report of a slow "Syncing…"', () => {
+  function SlowSync({ hostId, send }: { hostId: string; send: { current?: (value: { ms: number; stage: 'first_page' | 'attach' | 'connection' }) => void } }) {
+    send.current = useSyncSlowReport(hostId, 'agent-1');
+    return null;
+  }
+  it('sends the duration and the stage with the agent id and a fresh request id, and nothing else', async () => {
+    const reportIncident = vi.fn(async (_hostId: string, _report: unknown) => summary);
+    const send: { current?: (value: { ms: number; stage: 'first_page' | 'attach' | 'connection' }) => void } = {};
+    await render(withReporting(reporter(reportIncident), <SlowSync hostId="studio" send={send} />));
+    send.current!({ ms: 7400, stage: 'attach' });
+    expect(reportIncident).toHaveBeenCalledTimes(1);
+    const payload = reportIncident.mock.calls[0]![1] as Record<string, unknown>;
+    expect(Object.keys(payload).sort()).toEqual(['agentId', 'requestId', 'syncSlow']);
+    expect(payload.syncSlow).toEqual({ ms: 7400, stage: 'attach' });
+  });
+  it('sends nothing to a Host that cannot take reports or is lent to the reader', async () => {
+    const reportIncident = vi.fn(async () => summary);
+    const send: { current?: (value: { ms: number; stage: 'first_page' | 'attach' | 'connection' }) => void } = {};
+    await render(withReporting({ hosts: [{ ...capable, incidents: undefined }], service: { reportIncident } }, <SlowSync hostId="studio" send={send} />));
+    send.current!({ ms: 7400, stage: 'attach' });
+    await render(withReporting({ hosts: [{ ...capable, access: 'shared' }], service: { reportIncident } }, <SlowSync hostId="studio" send={send} />));
+    send.current!({ ms: 7400, stage: 'attach' });
+    expect(reportIncident).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,7 @@
 // details and the assistant's details, from the session's state and the actions its operations allow.
 import { useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { conversationSync, remoteSessionState, sessionActivityLabel, sessionNotice, sessionNoticeWords, type SessionFacts } from '@orchardworks/agent-client';
+import { conversationSync, createSyncMeter, remoteSessionState, sessionActivityLabel, sessionNotice, sessionNoticeWords, type SessionFacts } from '@orchardworks/agent-client';
 import type { AgentCommand, BotFact } from '@orchardworks/agent-remote-protocol';
 import { AgentCommandDetails, LocaleContext, OpeningReplyContext, PreviewDock, ProcessModeContext, SessionAttributions, TimelineLettersVisible, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionViewFrame } from './SessionViewFrame.js';
@@ -11,6 +11,7 @@ import { SessionHeadingActionsPresentationContext } from './SessionHeadingAction
 import { AssistantDetailsHostContext, type AssistantDetailsHost } from './assistant/details-host.js';
 import { usePhoneLayout } from '../kernel/usePhoneLayout.js';
 import { useBrowserOnline } from '../kernel/useBrowserOnline.js';
+import { useSyncSlowReport } from '../kernel/incident-report.js';
 import { useLettersVisible, useProcessMode } from './useProcessMode.js';
 import { ConversationComposer } from './ConversationComposer.js';
 import { ConversationDetails } from './ConversationDetails.js';
@@ -75,6 +76,18 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   // Rows kept from an earlier read stay on screen at once; while the Relay has not confirmed them the header says so and their requests wait.
   const online = useBrowserOnline();
   const sync = conversationSync(state, { online, ...(host ? { hostOnline: host.online } : {}) });
+  // How long "Syncing…" lasts is measured per open; one that passes 5 s is reported with the stage it waited on, so the next slow case explains itself.
+  const syncMeter = useMemo(() => createSyncMeter(), [state?.agent?.id]);
+  const reportSlowSync = useSyncSlowReport(hostId, state?.agent?.id ?? attachingAgentId);
+  const syncStage = opening || (attachingAgentId !== undefined && !state?.agent) ? 'attach' : connectionStatus === 'ready' || connectionStatus === 'catching_up' ? 'first_page' : 'connection';
+  const syncWaiting = sync === 'syncing' || sync === 'host_offline';
+  useEffect(() => {
+    const look = () => { const slow = syncMeter.observe({ syncing: syncWaiting, stage: syncStage }, Date.now()); if (slow) reportSlowSync(slow); };
+    look();
+    if (!syncWaiting) return undefined;
+    const timer = setInterval(look, 1000);
+    return () => clearInterval(timer);
+  }, [syncMeter, syncWaiting, syncStage, reportSlowSync]);
   const reportSync = providedHost?.reportSync;
   useEffect(() => {
     reportSync?.(sync);

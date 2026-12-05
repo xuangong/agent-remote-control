@@ -282,6 +282,8 @@ export const settings: AreaMessages<typeof english> = {
   'settings.computer.incidents.trigger.approval_refused': '为协作链所作的选择被拒绝',
   'settings.computer.incidents.trigger.dispose_forced': '命令行未能关闭，已被强制结束',
   'settings.computer.incidents.trigger.host_flapping': '与 Relay 的连接反复断开',
+  'settings.computer.incidents.trigger.warm_failed': '提前准备的会话多次恢复失败',
+  'settings.computer.incidents.trigger.sync_slow': '对话长时间停在“正在同步”',
   'settings.computer.incidents.operation.session_attach': '打开会话',
   'settings.computer.incidents.operation.session_create': '创建会话',
   'settings.computer.incidents.operation.send': '发送消息',

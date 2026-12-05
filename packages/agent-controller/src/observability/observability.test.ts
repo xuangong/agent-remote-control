@@ -148,6 +148,18 @@ describe('observability', () => {
     expect(await f.obs.store.read(row!.id)).toMatchObject({ interaction, session: { pendingInteractionIds: ['approval-1'], claimedInteractionIds: ['approval-1'] } });
     expect((await report({ requestId: 'req-ui-3', interaction: { ...interaction, interactionId: '' } })).status).toBe(400);
   });
+  it('records a slow "Syncing…" a page reports with its duration and the stage it waited on, and nothing else', async () => {
+    const f = await fixture();
+    const report = (body: unknown) => f.obs.control({ method: 'POST', path: '/remote/incidents', body: JSON.stringify(body) })!;
+    const answered = await report({ requestId: 'req-ui-9', sessionRef: 'cc33', agentId: 'agent-1', syncSlow: { ms: 7400, stage: 'attach' } });
+    expect(answered.status).toBe(200);
+    expect(JSON.parse(answered.body)).toMatchObject({ trigger: 'sync_slow', code: 'sync_slow', requestId: 'req-ui-9', sessionRef: 'cc33' });
+    const [row] = await f.obs.store.list();
+    const record = await f.obs.store.read(row!.id);
+    expect(record).toMatchObject({ syncSlow: { ms: 7400, stage: 'attach' } });
+    expect(JSON.stringify(record)).not.toMatch(/prompt|title|text/);
+    expect((await report({ requestId: 'req-ui-10', syncSlow: { ms: 7400, stage: 'attach', text: 'hello' } })).status).toBe(400);
+  });
   it('answers the owner reads of the host routes (B6)', async () => {
     const f = await fixture();
     expect(f.obs.control({ method: 'GET', path: '/remote/catalog' })).toBeUndefined();

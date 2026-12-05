@@ -19,11 +19,19 @@ describe('session incident wire', () => {
     expect(isSessionIncident(fixture.approvalRefusedIncident)).toBe(true);
     expect(isSessionIncident(fixture.disposeForcedIncident)).toBe(true);
     expect(isSessionIncident(fixture.hostFlappingIncident)).toBe(true);
+    expect(isSessionIncidentReport(fixture.syncSlowReport)).toBe(true);
+    expect(isSessionIncident(fixture.syncSlowIncident)).toBe(true);
     expect(Value.Check(SessionRequestSummary, fixture.request)).toBe(true);
   });
   it('refuses a stale-answer report that carries more than ids and a verdict', () => {
     expect(isSessionIncidentReport({ ...fixture.staleReport, interaction: { ...fixture.staleReport.interaction, response: { decision: 'allow' } } })).toBe(false);
     expect(isSessionIncidentReport({ ...fixture.staleReport, interaction: { ...fixture.staleReport.interaction, refusedBy: 'relay' } })).toBe(false);
+  });
+  it('refuses a slow-sync report that carries more than a duration and the stage it waited on', () => {
+    expect(isSessionIncidentReport({ ...fixture.syncSlowReport, syncSlow: { ...fixture.syncSlowReport.syncSlow, stage: 'render' } })).toBe(false);
+    expect(isSessionIncidentReport({ ...fixture.syncSlowReport, syncSlow: { ...fixture.syncSlowReport.syncSlow, text: 'hello' } })).toBe(false);
+    expect(isSessionIncidentReport({ ...fixture.syncSlowReport, syncSlow: { ms: -1, stage: 'attach' } })).toBe(false);
+    expect(isSessionIncident({ ...fixture.syncSlowIncident, syncSlow: { ...fixture.syncSlowIncident.syncSlow, title: 'x' } })).toBe(false);
   });
   it('refuses a flapping record that carries more than counts, a window and two timings', () => {
     expect(isSessionIncident({ ...fixture.hostFlappingIncident, flapping: { ...fixture.hostFlappingIncident.flapping, url: 'https://relay.example' } })).toBe(false);

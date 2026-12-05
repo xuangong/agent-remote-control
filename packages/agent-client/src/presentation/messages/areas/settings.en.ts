@@ -282,6 +282,8 @@ export const settings = {
   'settings.computer.incidents.trigger.approval_refused': 'A choice for a chain was refused',
   'settings.computer.incidents.trigger.dispose_forced': 'The native CLI did not close and was ended',
   'settings.computer.incidents.trigger.host_flapping': 'The connection to the Relay kept dropping',
+  'settings.computer.incidents.trigger.warm_failed': 'A kept-ready session could not be resumed again',
+  'settings.computer.incidents.trigger.sync_slow': 'The conversation stayed on Syncing for too long',
   'settings.computer.incidents.operation.session_attach': 'Open session',
   'settings.computer.incidents.operation.session_create': 'Create session',
   'settings.computer.incidents.operation.send': 'Send message',

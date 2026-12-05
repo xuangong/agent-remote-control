@@ -29,7 +29,7 @@ describe('the 30 second sample ring', () => {
     await vi.advanceTimersByTimeAsync(120_000);
     expect(machine).toHaveBeenCalledTimes(5);
   });
-  it('keeps 15 minutes: 31 samples at most, the oldest dropping out', async () => {
+  it('keeps 15 minutes of samples, the oldest dropping out', async () => {
     const { summary } = ring({ readings: Array.from({ length: 80 }, (_, index) => ({ cpu: index < 40 ? 0.9 : 0.1, memory: 0.5 })) });
     summary.start();
     await vi.advanceTimersByTimeAsync(30_000 * 79);

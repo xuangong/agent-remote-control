@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { freemem, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { installWaitObserver } from '@orchardworks/agent-provider-sdk';
-import { isSessionIncidentReport, type SessionIncident, type SessionIncidentSummary, type SessionRequestSummary, type StaleInteraction, type ApprovalRefusal } from '@orchardworks/agent-remote-protocol';
+import { isSessionIncidentReport, type HostFlapping, type SessionIncident, type SessionIncidentSummary, type SessionRequestSummary, type StaleInteraction, type ApprovalRefusal } from '@orchardworks/agent-remote-protocol';
 import { buildIncident, type IncidentDraft } from './incident-record.js';
 import { createIncidentStore, type IncidentStore } from './incident-store.js';
 import { createRequestScope, runInRequest, type RequestScope } from './request-scope.js';
@@ -57,6 +57,8 @@ export interface Observability {
   captureDisposeForced(target: IncidentTarget): void;
   /** The person's choice for a chain was refused: one record with its code and what the refusal depended on, never the request. */
   captureApprovalRefused(session: { providerId: string; nativeSessionId: string }, refusal: ApprovalRefusal & { code: string }): void;
+  /** The uplink dropped again and again within a short window: one record with the counts by reason and the machine's load. */
+  captureHostFlapping(flapping: HostFlapping): void;
   noteUplinkDisconnect(reason: string): void;
   control(request: { method: string; path: string; body?: string }): Promise<{ status: number; body: string }> | undefined;
   dispose(): void;
@@ -79,7 +81,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     controllerRssBytes: process.memoryUsage().rss }));
   installWaitObserver(waits.observe);
 
-  async function capture(trigger: SessionIncident['trigger'], code: string, scope: RequestScope | undefined, extra: { stoppedAt?: string; target?: IncidentTarget; manual?: boolean; interaction?: StaleInteraction; approval?: ApprovalRefusal } = {}): Promise<SessionIncidentSummary | undefined> {
+  async function capture(trigger: SessionIncident['trigger'], code: string, scope: RequestScope | undefined, extra: { flapping?: HostFlapping; stoppedAt?: string; target?: IncidentTarget; manual?: boolean; interaction?: StaleInteraction; approval?: ApprovalRefusal } = {}): Promise<SessionIncidentSummary | undefined> {
     try {
       const target: IncidentTarget = { ...(scope ? { requestId: scope.requestId, sessionRef: scope.sessionRef, providerId: scope.providerId, agentId: scope.agentId, nativeSessionId: scope.nativeSessionId } : {}), ...extra.target };
       const [session, process, extensions, provider] = await Promise.all([bounded(() => facts.session?.(target)), bounded(() => facts.nativeProcess?.(target)), bounded(() => facts.extensions?.(target)), bounded(() => facts.provider?.(target))]);
@@ -89,7 +91,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
         ...(stoppedAt ? { stoppedAt } : {}), ...(scope ? { totalMs: Math.max(0, now() - scope.startedAt), stages: scope.stages.records(), timeline: scope.timeline } : {}),
         pendingWaits: waits.snapshot({ ...(target.requestId ? { requestId: target.requestId } : {}), ...(target.sessionRef ? { sessionRef: target.sessionRef } : {}) }),
         ...(session || scope?.startBackoff ? { session: { pendingInteractionIds: [], ...session, ...(scope?.startBackoff ? { startBackoff: true } : {}) } } : {}), ...(process?.nativeProcess ? { nativeProcess: process.nativeProcess } : {}), ...(process?.otherWriters ? { otherWriters: process.otherWriters } : {}),
-        uplinkDisconnects: disconnects.slice(-10), ...(scope?.extensions ?? extensions ? { extensions: scope?.extensions ?? extensions } : {}), controller: { version: options.controllerVersion }, ...(provider ? { provider } : {}), ...(extra.interaction ? { interaction: extra.interaction } : {}), ...(extra.approval ? { approval: extra.approval } : {}), machine: machine() };
+        uplinkDisconnects: disconnects.slice(-10), ...(scope?.extensions ?? extensions ? { extensions: scope?.extensions ?? extensions } : {}), controller: { version: options.controllerVersion }, ...(provider ? { provider } : {}), ...(extra.interaction ? { interaction: extra.interaction } : {}), ...(extra.approval ? { approval: extra.approval } : {}), ...(extra.flapping ? { flapping: extra.flapping } : {}), machine: machine() };
       const incident = buildIncident(draft);
       const written = await store.write(incident, { manual: extra.manual });
       return written.repeated ? (await store.list()).find(row => row.id === written.id) : (await store.list()).find(row => row.id === incident.id);
@@ -141,6 +143,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     captureApprovalRefused(session, { code, ...approval }) {
       void capture('approval_refused', code, undefined, { approval, target: { providerId: session.providerId, nativeSessionId: session.nativeSessionId, sessionRef: sessionRefOf(session.nativeSessionId) } });
     },
+    captureHostFlapping(flapping) { void capture('host_flapping', 'host_flapping', undefined, { flapping }); },
     noteUplinkDisconnect(reason) { disconnects.push({ at: now(), reason: reason.slice(0, 200) }); if (disconnects.length > 20) disconnects.shift(); },
     control(request) {
       const url = new URL(request.path, 'http://agent-host.local');

@@ -10,6 +10,12 @@ const temporary: string[] = [];
 afterEach(async () => { await Promise.all(temporary.splice(0).map((path) => rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))); });
 
 describe('Agent Host daemon lifecycle', () => {
+  it('adds to a dropped connection\'s line the stall of the event loop, the load, the free memory and how long it had lasted', () => {
+    const record = JSON.parse(uplinkDiagnosticLine({ event: 'disconnected', uplinkGeneration: 1, connectionId: 4, registered: true, reason: 'socket_closed', connectionMs: 61_000,
+      drop: { eventLoopLagMs: 8400, loadAverage: [182.4, 163.9, 120.2], freeMemoryRatio: 0.05, previousConnectionMs: 61_000 } }));
+    expect(record).toMatchObject({ event: 'uplink_disconnected', connectionMs: 61_000, eventLoopLagMs: 8400, loadAverage: [182.4, 163.9, 120.2], freeMemoryRatio: 0.05 });
+    expect(JSON.parse(uplinkDiagnosticLine({ event: 'connecting', uplinkGeneration: 1, connectionId: 5, registered: false, registrationTimeoutMs: 30_000 }))).toMatchObject({ registrationTimeoutMs: 30_000 });
+  });
   it('formats timestamped uplink diagnostics as one JSON line using only safe fields', () => {
     const before = Date.now();
     const line = uplinkDiagnosticLine({ event: 'disconnected', uplinkGeneration: 2, connectionId: 3, registered: true,

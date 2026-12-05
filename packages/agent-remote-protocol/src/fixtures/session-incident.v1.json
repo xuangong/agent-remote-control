@@ -47,6 +47,13 @@
     "pendingWaits": [{ "label": "dispose", "sessionRef": "9f86d081884c7d65", "startedAtMs": 1796299960000, "ageMs": 40000, "deadlineMs": 30000, "overdue": true }],
     "uplinkDisconnects": [], "controller": { "version": "0.3.29" }, "machine": { "loadAverage": [17.2, 19.2, 18.2], "freeMemoryRatio": 0.043, "controllerRssBytes": 194543616 }
   },
+  "hostFlappingIncident": {
+    "version": 1, "id": "inc-m1abc2dh-7f3e", "trigger": "host_flapping", "capturedAt": 1796300000000,
+    "code": "host_flapping", "repeats": 0, "stages": [], "timeline": [], "pendingWaits": [],
+    "uplinkDisconnects": [{ "at": 1796299700000, "reason": "registration_timeout" }, { "at": 1796299760000, "reason": "heartbeat_timeout" }, { "at": 1796299820000, "reason": "registration_timeout" }, { "at": 1796299900000, "reason": "socket_closed" }, { "at": 1796299990000, "reason": "heartbeat_timeout" }],
+    "flapping": { "windowMs": 600000, "drops": 5, "byReason": [{ "reason": "registration_timeout", "count": 2 }, { "reason": "heartbeat_timeout", "count": 2 }, { "reason": "socket_closed", "count": 1 }], "eventLoopLagMs": 8400, "previousConnectionMs": 61000 },
+    "controller": { "version": "0.3.32" }, "machine": { "loadAverage": [182.4, 163.9, 120.2], "freeMemoryRatio": 0.05, "controllerRssBytes": 210000000 }
+  },
   "staleIncident": {
     "version": 1, "id": "inc-m1abc2de-7f3b", "trigger": "stale_interaction", "capturedAt": 1796300000000, "requestId": "req-3b9d1e70-5a2c-4c8e-9f41-6d0a7e2b1c55",
     "code": "interaction_stale", "sessionRef": "9f86d081884c7d65", "providerId": "claude", "repeats": 0, "stages": [], "timeline": [], "pendingWaits": [],

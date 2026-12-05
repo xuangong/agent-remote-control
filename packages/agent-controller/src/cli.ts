@@ -688,8 +688,8 @@ export function daemonDiagnosticLine(line: string, secrets: Iterable<string>, ma
 }
 export function uplinkDiagnosticLine(diagnostic: AgentHostUplinkDiagnostic): string {
   const { event, uplinkGeneration, connectionId, registered, reason, peerReason, closeCode, httpStatus, errorCode, retryAttempt,
-    retryDelayMs, heartbeatTimeoutMs, lastHeartbeatAgeMs } = diagnostic;
+    retryDelayMs, heartbeatTimeoutMs, lastHeartbeatAgeMs, registrationTimeoutMs, connectionMs, drop } = diagnostic;
   return `${JSON.stringify({ timestamp: new Date().toISOString(), pid: process.pid, event: `uplink_${event}`,
     uplinkGeneration, connectionId, registered, reason, peerReason, closeCode, httpStatus, errorCode, retryAttempt,
-    retryDelayMs, heartbeatTimeoutMs, lastHeartbeatAgeMs })}\n`;
+    retryDelayMs, heartbeatTimeoutMs, lastHeartbeatAgeMs, registrationTimeoutMs, connectionMs, ...(drop ? { eventLoopLagMs: drop.eventLoopLagMs, loadAverage: drop.loadAverage, freeMemoryRatio: drop.freeMemoryRatio } : {}) })}\n`;
 }

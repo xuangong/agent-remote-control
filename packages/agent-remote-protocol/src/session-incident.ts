@@ -21,7 +21,7 @@ export const SESSION_REQUEST_ID_HEADER = 'x-arc-request-id';
 
 export const SESSION_OPEN_STAGES = ['release_wait', 'close', 'owner', 'start', 'register', 'ready'] as const;
 export const SESSION_REQUEST_KINDS = ['session_attach', 'session_create', 'send', 'takeover'] as const;
-export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction', 'approval_refused', 'dispose_forced'] as const;
+export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction', 'approval_refused', 'dispose_forced', 'host_flapping'] as const;
 
 export const SessionStageRecord = Type.Object({
   name: label, startedAtMs: ms, durationMs: ms, outcome: Type.Union([Type.Literal('ok'), Type.Literal('failed'), Type.Literal('timeout'), Type.Literal('pending')]),
@@ -56,6 +56,16 @@ export type StaleInteraction = Static<typeof StaleInteraction>;
 export const ApprovalRefusal = Type.Object({ cause: Type.Union([Type.Literal('person'), Type.Literal('framed'), Type.Literal('none')]), chainFound: Type.Boolean() }, object);
 export type ApprovalRefusal = Static<typeof ApprovalRefusal>;
 
+/**
+ * The uplink dropped again and again: how many times in the window, by reason, and how the machine was doing at the last drop.
+ * Event-loop lag is the longest stall of the Controller's own process since the previous drop.
+ */
+export const HostFlapping = Type.Object({
+  windowMs: ms, drops: ms, byReason: Type.Array(Type.Object({ reason: short, count: ms }, object), { maxItems: 20 }),
+  eventLoopLagMs: Type.Optional(ms), previousConnectionMs: Type.Optional(ms),
+}, object);
+export type HostFlapping = Static<typeof HostFlapping>;
+
 export const SessionIncident = Type.Object({
   version: Type.Literal(1), id: Type.String({ pattern: '^inc-[a-z0-9-]{8,60}$' }),
   trigger: Type.Union(SESSION_INCIDENT_TRIGGERS.map(trigger => Type.Literal(trigger))),
@@ -75,6 +85,7 @@ export const SessionIncident = Type.Object({
   }, object)),
   interaction: Type.Optional(StaleInteraction),
   approval: Type.Optional(ApprovalRefusal),
+  flapping: Type.Optional(HostFlapping),
   nativeProcess: Type.Optional(Type.Object({
     alive: Type.Boolean(), pid: Type.Optional(Type.Integer({ minimum: 1 })), ageMs: Type.Optional(ms),
     exitCode: Type.Optional(Type.Integer()), signal: Type.Optional(short),

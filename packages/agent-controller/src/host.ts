@@ -51,6 +51,7 @@ import { bounded, json, positiveTimeout } from './session-core/requests.js';
 import type { DirectoryMutationEvidence } from './directory-mutation.js';
 import type { AgentHostDirectory, AgentHostProviderRegistration, AgentHostRuntime, AgentHostRuntimeOptions, SessionBinding as Binding } from './session-core/types.js';
 import { createUplinkFence } from './session-core/uplink-fence.js';
+import { createUplinkDropWatch, type UplinkDropFacts } from './uplink-drops.js';
 import { createAttachment } from './session-core/attachment.js';
 import { createControlRoutes } from './session-core/control-routes.js';
 import { createSessionCommands } from './session-core/session-commands.js';
@@ -94,7 +95,8 @@ export interface AgentHostOptions extends AgentHostRuntimeOptions {
   /** A request to the Relay as the signed-in command line, for what only the Relay keeps. */
   relayRequest?(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<{ status: number; data: any }>;
 }
-export interface AgentHostUplinkDiagnostic extends RemoteHostUplinkDiagnostic { uplinkGeneration: number }
+/** `drop` holds, for a drop, the facts measured as it happened: event-loop stall, load, free memory, length of the connection that ended. */
+export interface AgentHostUplinkDiagnostic extends RemoteHostUplinkDiagnostic { uplinkGeneration: number; drop?: UplinkDropFacts }
 export interface AgentHost {
   readonly ready: Promise<{ hostId: string }>;
   controllerInfo(): Promise<{ identity: ControllerIdentity | undefined; status: ControllerUpdateStatus | undefined }>;
@@ -147,6 +149,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   const sendTarget = (agentId: string) => { const binding = runtime.sessionBinding(agentId); return binding ? { providerId: binding.providerId, nativeSessionId: binding.nativeSessionId } : {}; };
   let state: AgentHost['state'] = 'connecting';
   const fence = createUplinkFence();
+  const drops = createUplinkDropWatch({ flapping: flapping => runtime.observability?.captureHostFlapping(flapping) });
   interface Connection { client: RemoteHostUplinkClient; superseded: boolean }
   let connection: Connection;
   const describeProviders = () => options.registrations.filter(item => options.providerEnabled?.(item.directory.providerId) !== false).map(({ adapter, directory }) => ({ providerId: adapter.descriptor.providerId, displayName: adapter.descriptor.displayName, ...(codexDaemon && adapter.descriptor.providerId === 'codex' ? { daemonControl: true as const } : {}), ...(directory.renameSession ? { sessionRename: true as const } : {}), ...(directory.supportsPromptEditing ? { promptEditing: true as const } : {}), ...(adapter.descriptor.sessionAccess?.readOnly ? { sessionAccess: { readOnly: true as const } } : {}), ...(adapter.descriptor.sessionGoals ? { sessionGoals: adapter.descriptor.sessionGoals } : {}),
@@ -200,8 +203,10 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       previews: previews ? { snapshot: previews.snapshot, subscribe: previews.subscribe, disconnected: previews.disconnected,
         registered: info => previews.registered({ ...info, url: config.url }) } : undefined,
       onDiagnostic: options.onDiagnostic || runtime.observability ? diagnostic => {
-        if (diagnostic.event === 'disconnected') runtime.observability?.noteUplinkDisconnect(diagnostic.reason ?? 'unknown');
-        return options.onDiagnostic?.({ ...diagnostic, uplinkGeneration: current.generation });
+        const reason = diagnostic.reason ?? 'unknown';
+        const drop = diagnostic.event === 'disconnected' ? drops.dropped({ reason, ...(diagnostic.connectionMs === undefined ? {} : { connectionMs: diagnostic.connectionMs }) }) : undefined;
+        if (diagnostic.event === 'disconnected') runtime.observability?.noteUplinkDisconnect(reason);
+        return options.onDiagnostic?.({ ...diagnostic, uplinkGeneration: current.generation, ...(drop ? { drop } : {}) });
       } : undefined,
       onStateChange(next) { fence.whenCurrent(current, () => { state = next; runtime.setRelayConnected(next === 'registered'); vscodeTunnel?.setRelayConnected(next === 'registered'); }); } }) };
   };
@@ -259,7 +264,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         throw error;
       }
     },
-    close() { return closePromise ??= (async () => { fence.close(); state = 'closed';
+    close() { return closePromise ??= (async () => { fence.close(); drops.stop(); state = 'closed';
       maintenance?.stop();
       connection.superseded = true;
       await bounded(Promise.allSettled([updater?.close(), connection.client.close(), previews?.close(), vscodeTunnel?.close(), runtime.close()]), options.shutdownTimeoutMs ?? 5000);

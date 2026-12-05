@@ -18,11 +18,16 @@ describe('session incident wire', () => {
     expect(isSessionIncident(fixture.staleIncident)).toBe(true);
     expect(isSessionIncident(fixture.approvalRefusedIncident)).toBe(true);
     expect(isSessionIncident(fixture.disposeForcedIncident)).toBe(true);
+    expect(isSessionIncident(fixture.hostFlappingIncident)).toBe(true);
     expect(Value.Check(SessionRequestSummary, fixture.request)).toBe(true);
   });
   it('refuses a stale-answer report that carries more than ids and a verdict', () => {
     expect(isSessionIncidentReport({ ...fixture.staleReport, interaction: { ...fixture.staleReport.interaction, response: { decision: 'allow' } } })).toBe(false);
     expect(isSessionIncidentReport({ ...fixture.staleReport, interaction: { ...fixture.staleReport.interaction, refusedBy: 'relay' } })).toBe(false);
+  });
+  it('refuses a flapping record that carries more than counts, a window and two timings', () => {
+    expect(isSessionIncident({ ...fixture.hostFlappingIncident, flapping: { ...fixture.hostFlappingIncident.flapping, url: 'https://relay.example' } })).toBe(false);
+    expect(isSessionIncident({ ...fixture.hostFlappingIncident, flapping: { ...fixture.hostFlappingIncident.flapping, byReason: [{ reason: 'x', count: -1 }] } })).toBe(false);
   });
   it('refuses a refused-approval record that carries more than a cause and whether a chain was found', () => {
     expect(isSessionIncident({ ...fixture.approvalRefusedIncident, approval: { ...fixture.approvalRefusedIncident.approval, command: 'ls' } })).toBe(false);

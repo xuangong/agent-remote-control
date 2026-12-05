@@ -147,8 +147,8 @@ describe('a bot\'s memory', () => {
     expect(standingInstructionsText('Coordinate.', facts)).toContain(botInstructions('Coordinate.', facts));
   });
 
-  it('teaches the coordinating habits of version 20 in a short text', () => {
-    expect(BOT_INSTRUCTIONS_VERSION).toBe(20);
+  it('teaches the coordinating habits of version 21 in a short text', () => {
+    expect(BOT_INSTRUCTIONS_VERSION).toBe(21);
     const text = botInstructions(undefined);
     for (const habit of ['read your ledger first', 'update_board', 'remember', 'remember_about_person', 'save_skill', 'update_mission', 'under 300 characters', 'git bundle', 'between turns', 'ask the bot that knows (list_bots, by mission) rather than guess', 'Copying a neighbour\'s style is a guess too: if a bot\'s mission covers it, ask that bot first.', 'Do not start work no one asked for.', 'Stay on your Host unless the work needs a CLI it lacks', 'host "auto"', 'never an overloaded one', 'list_hosts', 'new_folder', 'Say why you chose it in the item\'s brief.', 'goes to the bot whose mission fits', 'Do not ask your staff or sub-sessions for progress', 'create_sub_session', 'send_to_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'only on your own sub-sessions, for work that should keep going until a condition holds', 'tracked_task_keys', 'Eight live at most', 'read_sub_session', 'Your own in-turn subagents (the Task tool and the like) are fine for a quick lookup inside a turn', 'do not acknowledge or thank', 'status ack', 'Answer a message with message and reply_to set to its id; your final text goes to no one.']) expect(text).toContain(habit);
     // Sub-sessions are the way to hand work off; a bot's own subagents are no longer forbidden.
@@ -157,7 +157,15 @@ describe('a bot\'s memory', () => {
     expect(text).not.toMatch(/read_bot[^.]*sub-session/);
     expect(text).not.toContain('never your own subagents');
     expect(text).not.toContain('temporary bot');
-    expect(text.length).toBeLessThan(5250);
+    expect(text.length).toBeLessThan(5500);
+  });
+  it('states the Host resource rule next to the Host choice: aggregates, trend, own sessions and stability are visible, other programs never, details come from a bot running there', () => {
+    const text = botInstructions(undefined);
+    const lines = text.split('\n'), choice = lines.findIndex(line => line.startsWith('- Stay on your Host'));
+    const rule = lines[choice + 1]!;
+    expect(rule).toMatch(/^- A Host's resources, 15 min trend, Controller sessions and drops are in list_hosts and read_host; other programs on it never are: ask a bot running there\./);
+    expect(rule).toMatch(/Before long work check the trend; add none to an overloaded or flapping Host; if your own sessions fill one, stop or move some\./);
+    expect(text).toContain('the steadiest Host with room');
   });
   it('tells a bot that a Host\'s note guides the choice of agent and folder, is only information, and is kept up with what it learns', () => {
     const text = botInstructions(undefined);

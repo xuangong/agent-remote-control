@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentSessionTool } from '@orchardworks/agent-provider-sdk';
-import { BOT_INSTRUCTIONS_VERSION, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, parseTaskInputs, taskUpdateText, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { BOT_INSTRUCTIONS_VERSION, HOST_PROGRAMS_RULE, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, parseTaskInputs, taskUpdateText, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { botsHarness } from './test-utils/bots-harness.js';
 import { BotTools } from './bot-tools.js';
 
@@ -232,6 +232,11 @@ describe('the main session\'s task tools', () => {
       { action: 'update_host_note', owner: { providerId: 'codex', nativeSessionId: 'main' }, host: 'studio', text: 'Node here is v18.', why: 'the build failed' }]);
     expect(tool(tools, 'update_host_note').description).toMatch(/never grants permission/i);
     expect(tool(tools, 'list_hosts').description).toMatch(/note/);
+    for (const name of ['list_hosts', 'read_host']) {
+      expect(tool(tools, name).description).toContain(HOST_PROGRAMS_RULE);
+      expect(tool(tools, name).description).toMatch(/never the names of other programs[^.]*\. To learn more about a Host, ask a bot running on that Host/);
+    }
+    expect(tool(tools, 'list_hosts').description).toMatch(/trend15m[^.]*rising, steady or falling[\s\S]*controllerSessions[\s\S]*stability/);
     calls.length = 2;
     // A provider that cannot keep a session read-only is refused before anything is asked of the Relay.
     await expect(tool(tools, 'create_sub_session').execute({ name: 'T', prompt: 'B', workspace: 'read_only' })).rejects.toThrow('cannot work read-only');

@@ -3,7 +3,7 @@ Module: `packages/agent-remote-lab/src/features/settings/HostPage.tsx` (the page
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 26 | 26 | 26 | 0 |
+| 28 | 28 | 28 | 0 |
 
 ## Purpose
 - P1. Everything the website shows or lets the owner change about one computer is on that computer's page, in Settings > Computers. Another place keeps at most a one-line status of the computer and a link to its page. A setting that is not about one computer (pairing a new one, the pairing-key history, the price list) is not on the page.
@@ -52,6 +52,8 @@ Module: `packages/agent-remote-lab/src/features/settings/HostPage.tsx` (the page
 - P28. The owner edits the note in place: a text area with a character count (code points, out of 2000), Save and Cancel (Escape cancels, Ctrl or Cmd plus Enter saves). Over the limit the count turns to the danger colour, Save is disabled and the card says by how much. A refused save keeps the editor open and gives the Relay's reason (a credential-shaped note, for one), a forbidden save says only the owner can change it, any other failure says to try again.
 - P29. History shows the last 20 edits newest first, each with its version, author, time, an excerpt, the reason and, for a restore, the version it came from; the current one is marked and has no Restore. Restore writes an earlier version again as a new edit and the list reads the Hosts again. A note a bot wrote while the page is open replaces the card's text when the Hosts are read again, and the history then shows it.
 - P30. The card's words are in English and Chinese and it fits a 390 px phone and a desktop without horizontal overflow, in Chromium and WebKit.
+- P31. A computer the Relay lost a moment ago (`reconnecting: true`, `online: false`; relay-host-session C34) says "Reconnecting…" (zh 正在重新连接…) in a quiet style, on its card, in its page's title line, in the Computers summary when every computer that is not uninstalled is reconnecting, in its session's notice and in its bot's status; it says "Offline" only after the Relay's grace, and the list is read again every 5 s while a computer is reconnecting so the word changes by itself. `hostCondition` is the one rule (`reconnecting` is its fourth state, below `uninstalled` and above `offline`).
+- P32. When the machine's 5-minute and 15-minute load averages both exceed its core count (`heavyLoad`), the live panel says "This computer is under heavy load, so connections and bot replies may be slower." (zh 这台电脑负载很高，连接和 bot 响应可能变慢) above the meters; a computer whose load figures are missing (Windows) or only briefly high shows nothing.
 
 ## Inventory: what was about one computer outside its page (2026-12-01)
 | Where | What | Now |
@@ -100,3 +102,5 @@ Module: `packages/agent-remote-lab/src/features/settings/HostPage.tsx` (the page
 | P29 | `HostNote.test.tsx` > "shows the history newest first", "words a clearing edit"; `host-note.spec.ts` > "shows the history", "shows a note a bot wrote"; flow `e31-host-notes.e2e.ts` |
 | P30 | `host-note.spec.ts` (both languages, four projects) |
 | P26 | `HostActions.test.tsx` > "says its words in Chinese"; component spec `host-maintenance.spec.ts` (every test in `zh`, and `fits` in every project) |
+| P31 | `host-condition.test.ts` > "a Host that lost its connection a moment ago is reconnecting..."; `HostOverview.test.tsx` > "marks a computer that lost its connection a moment ago as reconnecting, and an offline one as offline"; `host-summary.test.ts` > "says reconnecting, not offline, ..."; `session-presentation.test.ts` > "says a Host that lost its connection a moment ago is reconnecting, quietly..."; `assistant-status.test.ts` (the reconnecting vectors); `SessionConnectionNotice.test.tsx` > "says a reconnecting Host is back in a moment..."; component spec `host-reconnecting.spec.ts` (both languages, Chromium, WebKit desktop and mobile) |
+| P32 | `host-maintenance.test.ts` (protocol) > `heavyLoad` cases; `MachineStatusPanel.test.tsx` > "says the computer is under heavy load only when the 5- and 15-minute load both exceed the cores, in English and Chinese" |

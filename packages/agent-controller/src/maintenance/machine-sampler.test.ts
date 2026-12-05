@@ -60,6 +60,36 @@ describe('what a sample means against the one before it (macOS)', () => {
   });
 });
 
+describe('which programs can be ended', () => {
+  const owned = (sample: typeof SECOND) => ({ ...sample, rows: [...sample.rows.map(item => ({ ...item, owner: '501', started: 1000 + item.pid })), row(600, 1, '/Applications/GlobalProtect.app/Contents/MacOS/GlobalProtect', 50e6, 1)].map(item => item.pid === 600 ? { ...item, owner: '501', started: 1600 } : item) });
+  const derived = deriveSample(owned(FIRST), owned(SECOND), context);
+  const program = (name: string) => derived.programs.find(item => item.name === name)!;
+  it('allows a program of the Controller\'s user, and refuses a system one the way end-program does', () => {
+    expect(program('Google Chrome').endable).toBe(true);
+    expect(program('python3').endable).toBe(true);
+    expect(program('WindowServer').endable).toBe(false);
+  });
+  it('warns for a program that may carry the owner\'s connection', () => {
+    expect(program('GlobalProtect')).toMatchObject({ endable: true, warns: 'connection' });
+    expect(program('Google Chrome').warns).toBeUndefined();
+  });
+  it('gives the Controller\'s own helpers no action', () => {
+    expect(derived.programs.filter(item => item.relation === 'helper').every(item => item.endable === undefined)).toBe(true);
+  });
+  it('offers no action for a program whose user it cannot tell', () => {
+    expect(deriveSample(FIRST, SECOND, context).programs.filter(item => item.relation === 'other').every(item => item.endable === false)).toBe(true);
+  });
+  it('keeps the rows of its latest sample for the action to name a group of', async () => {
+    const ports: MachineSamplerPorts = { platform: 'darwin', now: () => 20_000, cpuCount: () => 10, cpuTotals: () => FIRST.cpu, memory: async () => memory, processRows: async () => FIRST.rows, tracked: async () => [session],
+      controllerPid: 100, controllerRss: () => 1, later: () => () => undefined, sleep: async () => undefined };
+    const sampler = createMachineSampler(ports);
+    expect(sampler.rows()).toBeUndefined();
+    await sampler.read({ watch: false });
+    expect(sampler.rows()).toHaveLength(FIRST.rows.length);
+    sampler.stop();
+  });
+});
+
 describe('the same sums on Linux and Windows', () => {
   it('Linux: groups by executable name from /proc time, and the remainder closes the sum', () => {
     const linux = (at: number, shift: number) => ({ at, cpu: { busy: 100 + shift * 3, all: 1000 + shift * 4 }, memory: { total: 8 * GB, used: 5 * GB }, rows: [

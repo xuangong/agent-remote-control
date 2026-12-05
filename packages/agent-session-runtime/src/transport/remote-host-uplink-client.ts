@@ -78,6 +78,8 @@ export interface RemoteHostUplinkClientOptions {
   readonly incidents?: true;
   /** Answer the fixed maintenance actions (`/remote/maintenance/*`); advertised so a Relay forwards them only to Controllers that can. */
   readonly maintenance?: true;
+  /** The Controller also ends a program group of the machine (`end-program`); declared with `maintenance`. */
+  readonly endProgram?: true;
   readonly teamManagement?: true;
   /** Request bots (temporary bots, inboxes, links and rooms of main sessions); honored only with teamManagement. */
   readonly tasks?: true;
@@ -216,6 +218,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     if (options.hostStatus) endpoint.searchParams.set('hostStatus', '1');
     if (options.incidents) endpoint.searchParams.set('incidents', '1');
     if (options.maintenance) endpoint.searchParams.set('maintenance', '1');
+    if (options.maintenance && options.endProgram) endpoint.searchParams.set('endProgram', '1');
     if (options.outbox) endpoint.searchParams.set('outbox', '1');
     endpoint.searchParams.set('control', '1');
     if (options.journal) endpoint.searchParams.set('journal', String(JOURNAL_VERSION));

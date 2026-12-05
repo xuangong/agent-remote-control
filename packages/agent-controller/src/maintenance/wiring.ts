@@ -7,6 +7,8 @@ import { promisify } from 'node:util';
 import { createActionHistory } from './action-history.js';
 import { buildDiagnosticsBundle } from './diagnostics-bundle.js';
 import { createEndProcess } from './end-process.js';
+import { createEndProgram } from './end-program.js';
+import { createProcessSignaler } from './signal-process.js';
 import { createHostMaintenance } from './maintenance.js';
 import { createMachineSampler } from './machine-sampler.js';
 import { readMachineMemory, readMachineStatus } from './machine-status.js';
@@ -38,6 +40,8 @@ export interface HostMaintenanceOptions {
   log(line: string): void;
   /** How long a process gets to answer SIGTERM before SIGKILL. */
   graceMs?: number;
+  /** How long the programs of an `end-program` get to answer the polite signal before the forced one. */
+  programGraceMs?: number;
 }
 
 /** What the host runtime gives the maintenance actions. */
@@ -85,12 +89,14 @@ export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, ho
     now: Date.now, id: () => `act-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`, log: options.log,
   });
   const tracked = async () => host.tracked(await host.hostId());
-  const runCommand = async (command: string, args: readonly string[]) => (await run(command, [...args], { timeout: 5_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
+  // The C locale, so the dates of `ps` read the same on every machine.
+  const runCommand = async (command: string, args: readonly string[]) => (await run(command, [...args], { timeout: 5_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } })).stdout;
+  const readTable = () => readProcessTable({ platform: process.platform, run: runCommand, readFile: path => readFile(path, 'utf8') });
   const sampler = createMachineSampler({
     platform: process.platform, now: Date.now, cpuCount: () => cpus().length,
     cpuTotals: () => cpus().reduce((sum, core) => { const all = Object.values(core.times).reduce((total, value) => total + value, 0); return { busy: sum.busy + all - core.times.idle, all: sum.all + all }; }, { busy: 0, all: 0 }),
     memory: () => readMachineMemory({ platform: process.platform, totalmem, freemem, run: runCommand, readFile: path => readFile(path, 'utf8') }),
-    processRows: () => readProcessTable({ platform: process.platform, run: runCommand, readFile: path => readFile(path, 'utf8') }),
+    processRows: readTable,
     tracked, controllerPid: process.pid, controllerRss: () => process.memoryUsage().rss,
     later: (ms, work) => { const timer = setTimeout(work, ms); timer.unref?.(); return () => clearTimeout(timer); },
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
@@ -110,6 +116,14 @@ export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, ho
     record: async entry => { await history.record({ action: 'end_process', ...entry }); },
     graceMs: options.graceMs ?? 5_000,
   });
+  const endingProgram = createEndProgram({
+    platform: process.platform, controllerPid: process.pid, sample: () => sampler.rows(), trackedPids: async () => (await tracked()).map(item => item.pid), table: readTable,
+    signal: createProcessSignaler({ platform: process.platform, kill: (pid, signal) => { process.kill(pid, signal); },
+      run: async (command, args) => { try { await run(command, [...args], { timeout: 5_000 }); return 0; } catch (error) { return typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : -1; } } }),
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    record: async entry => { await history.record({ action: 'end_program', ...entry }); },
+    graceMs: options.programGraceMs ?? 3_000, pollMs: 250, forceWaitMs: 1_500,
+  });
   const restarting = createRestart({
     ...(options.supervisor ? { supervisor: options.supervisor } : {}),
     beginDrain: host.beginDrain, cancelDrain: host.cancelDrain, exit: options.exit,
@@ -121,7 +135,7 @@ export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, ho
     /** Ends the sampling lease loop, if one runs. */
     stop: () => sampler.stop(),
     ...createHostMaintenance({
-      status, history: () => history.list(), record, restart: restarting, endProcess: ending,
+      status, history: () => history.list(), record, restart: restarting, endProcess: ending, endProgram: endingProgram,
       diagnostics: () => buildDiagnosticsBundle({
         now: Date.now, controllerLog: () => readTail(join(stateDir, 'agent-host.log')), relayLog: () => readTail(join(stateDir, 'relay-diagnostics.log')),
         incidents: host.incidents, status: () => status({ watch: false }), providers: host.providers, config: async () => options.config(), versions: async () => options.versions(),

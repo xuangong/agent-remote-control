@@ -206,6 +206,16 @@ it('offers session incidents only for a Controller that advertised them, and for
   expect(paths).toEqual(['GET /remote/incidents']);
 });
 
+it('lists ending a program only for a Controller that declared it together with the maintenance actions', async () => {
+  const hostView = async (query: string) => {
+    const { broker } = await restoredFixture({ ownerSubject: 'alice' }, query);
+    return (await (await broker.handleRequest(new Request('https://relay.example/v1/remote/hosts'), { principalSubject: () => 'alice' }))!.json()).hosts[0];
+  };
+  expect((await hostView('?maintenance=1&endProgram=1')).endProgram).toBe(true);
+  expect((await hostView('?maintenance=1')).endProgram).toBeUndefined();
+  expect((await hostView('?endProgram=1')).endProgram).toBeUndefined();
+});
+
 it('offers the maintenance actions only for a Controller that declared them, and forwards the owner\'s request', async () => {
   const outdated = await restoredFixture({ ownerSubject: 'alice' });
   let rpcs = 0;

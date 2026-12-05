@@ -2,6 +2,7 @@ import { MACHINE_SAMPLE_INTERVAL_MS, MACHINE_STATUS_PROCESS_LIMIT, type MachineH
 import type { ProcessRow } from '../host-processes.js';
 import { machineShare, shareOfMachine, treeSeconds, type CpuTotals } from './cpu-delta.js';
 import { groupPrograms, isSamplingCommand, programKey } from './program-groups.js';
+import { programVerdict } from './program-protection.js';
 import { createSampleRing, type RingPoint } from './sample-ring.js';
 import type { TrackedProcess } from './types.js';
 
@@ -40,7 +41,7 @@ export interface MachineSamplerPorts {
 export interface MachineSamplerOptions { intervalMs?: number; leaseMs?: number; bootstrapMs?: number; capacity?: number; trackedEveryMs?: number }
 
 export interface DerivedRow { key: string; kind: 'controller' | 'native'; pid: number; providerId?: string; title?: string; address?: string; ageMs?: number; endable: boolean; rss: number; cpu: number }
-export interface DerivedProgram { key: string; name: string; count: number; relation: 'helper' | 'other'; rss: number; cpu: number }
+export interface DerivedProgram { key: string; name: string; count: number; relation: 'helper' | 'other'; rss: number; cpu: number; endable?: boolean; warns?: 'connection' }
 export interface DerivedSample {
   at: number; cpu: number; basis: 'current' | 'average'; memory: { total: number; used: number };
   rows: DerivedRow[]; more: number; programs: DerivedProgram[]; morePrograms: number; others: { rss: number; cpu: number };
@@ -87,14 +88,22 @@ export function deriveSample(previous: RawSample | undefined, current: RawSample
     address: item.address, ...(item.ageMs === undefined ? {} : { ageMs: Math.max(0, Math.round(item.ageMs)) }), endable: item.alive, rss: sum(list), cpu: cpuOf(list) }));
   const ranked = [controllerRow, ...sessions].sort((a, b) => b.rss - a.rss);
   const listed = ranked.slice(0, MACHINE_STATUS_PROCESS_LIMIT);
+  const groupRows = new Map<string, readonly ProcessRow[]>();
   const groupOf = (list: readonly ProcessRow[], relation: DerivedProgram['relation']): DerivedProgram[] => groupPrograms(list, context.platform)
-    .map(group => ({ key: programKey(group.name, relation), name: group.name.slice(0, 120), count: group.rows.length, relation, rss: sum(group.rows), cpu: cpuOf(group.rows) }));
+    .map(group => { const key = programKey(group.name, relation); groupRows.set(key, group.rows); return { key, name: group.name.slice(0, 120), count: group.rows.length, relation, rss: sum(group.rows), cpu: cpuOf(group.rows) }; });
+  // Whether `end-program` would take a listed program, by the same verdict it applies: a program the Controller runs has no such action.
+  const trackedPids = context.tracked.map(item => item.pid);
+  const withVerdict = (program: DerivedProgram): DerivedProgram => {
+    if (program.relation !== 'other') return program;
+    const verdict = programVerdict(groupRows.get(program.key) ?? [], { platform: context.platform, controllerPid: context.controllerPid, table: rows, trackedPids });
+    return { ...program, endable: verdict.ok, ...(verdict.ok && verdict.warns ? { warns: verdict.warns } : {}) };
+  };
   const helpers = groupOf(helperRows, 'helper').sort((a, b) => b.rss - a.rss);
   const rest = groupOf(rows.filter(row => !covered.has(row.pid)), 'other');
   const byCpu = [...rest].sort((a, b) => b.cpu - a.cpu || b.rss - a.rss), byMemory = [...rest].sort((a, b) => b.rss - a.rss);
   const chosen = new Map<string, DerivedProgram>();
   for (const program of [...byCpu.slice(0, PROGRAM_BY_CPU), ...byMemory.slice(0, PROGRAM_BY_MEMORY)]) chosen.set(program.key, program);
-  const programs = [...helpers.slice(0, HELPER_LIMIT), ...[...chosen.values()].sort((a, b) => b.rss - a.rss)];
+  const programs = [...helpers.slice(0, HELPER_LIMIT), ...[...chosen.values()].sort((a, b) => b.rss - a.rss).map(withVerdict)];
   // Without a previous sample the machine's figure is the average of the table; with one it is the machine's own counter.
   const machine = previous ? machineShare(previous.cpu, current.cpu) : undefined;
   const cpu = machine ?? Math.min(1, rows.reduce((total, row) => total + row.cpu, 0) / cpus);
@@ -154,6 +163,8 @@ export function createMachineSampler(ports: MachineSamplerPorts, options: Machin
       if (!latest) throw new Error('The machine could not be sampled.');
       return { derived: latest.derived, ...(request.watch ? { history: ring.history(intervalMs) } : {}) };
     },
+    /** The rows of the latest sample, for the actions that name a program group of it. */
+    rows(): readonly ProcessRow[] | undefined { return latest?.raw.rows; },
     /** Whether a lease is running: samples are taken without anyone asking. */
     get watching(): boolean { return looping; },
     stop(): void { stopped = true; looping = false; cancel?.(); cancel = undefined; },

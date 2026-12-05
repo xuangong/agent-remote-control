@@ -5,10 +5,11 @@ import { createHostMaintenanceRoutes } from './host-maintenance-routes.js';
 import { routeFixture } from './test-utils/route-fixture.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../../agent-remote-protocol/src/fixtures/host-maintenance.v1.json', import.meta.url), 'utf8'));
+const endProgram = JSON.parse(readFileSync(new URL('../../agent-remote-protocol/src/fixtures/host-maintenance-end-program.v1.json', import.meta.url), 'utf8'));
 const base = '/v1/remote/hosts/h1/maintenance';
 const setup = (capable = true) => {
   const run = routeFixture();
-  if (capable) run.host.maintenance = true;
+  if (capable) { run.host.maintenance = true; run.host.endProgram = true; }
   return { ...run, route: createHostMaintenanceRoutes({ access: run.access, rpc: run.rpc }) };
 };
 const routes: Array<[string, string, unknown, string, unknown, number]> = [
@@ -16,6 +17,7 @@ const routes: Array<[string, string, unknown, string, unknown, number]> = [
   ['GET', 'history', undefined, '/remote/maintenance/history', fixture.history, 200],
   ['POST', 'restart', fixture.restartRequest, '/remote/maintenance/restart', fixture.restartAccepted, 202],
   ['POST', 'end-process', fixture.endProcessByPid, '/remote/maintenance/end-process', fixture.endProcessResult, 200],
+  ['POST', 'end-program', endProgram.request, '/remote/maintenance/end-program', endProgram.result, 200],
   ['POST', 'diagnostics', {}, '/remote/maintenance/diagnostics', fixture.bundle, 200],
 ];
 
@@ -58,6 +60,29 @@ describe('the maintenance actions of a Host', () => {
   it('answers 501 unsupported_command, without asking the Controller, when it did not declare maintenance', async () => {
     const run = setup(false);
     for (const [method, action, body] of routes) await expect(run.call(run.route, method, `${base}/${action}`, body)).rejects.toMatchObject({ status: 501, code: 'unsupported_command' });
+    expect(run.calls).toEqual([]);
+  });
+
+  it('answers 501 for ending a program, and only that, when the Controller declared maintenance without it', async () => {
+    const run = setup();
+    run.host.endProgram = undefined;
+    run.answerWith(() => ({ status: 200, body: JSON.stringify(fixture.history) }));
+    await expect(run.call(run.route, 'POST', `${base}/end-program`, endProgram.request)).rejects.toMatchObject({ status: 501, code: 'unsupported_command' });
+    expect(run.calls).toEqual([]);
+    await expect(run.call(run.route, 'GET', `${base}/history`)).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('forwards the refusals of ending a program as they are, and a result that does not add up as 502', async () => {
+    const run = setup();
+    run.answerWith(() => ({ status: 409, body: JSON.stringify(endProgram.refusal) }));
+    await expect(run.call(run.route, 'POST', `${base}/end-program`, endProgram.request)).resolves.toEqual({ status: 409, body: endProgram.refusal });
+    run.answerWith(() => ({ status: 200, body: JSON.stringify({ ...endProgram.result, stopped: 9 }) }));
+    await expect(run.call(run.route, 'POST', `${base}/end-program`, endProgram.request)).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('takes only a group key to end a program: no pid, name, path or signal', async () => {
+    const run = setup();
+    for (const body of [{ pid: 4242 }, { group: 'Google Chrome' }, { group: 'a3f9c2d10', signal: 'SIGKILL' }, {}]) await expect(run.call(run.route, 'POST', `${base}/end-program`, body)).rejects.toMatchObject({ status: 400 });
     expect(run.calls).toEqual([]);
   });
 

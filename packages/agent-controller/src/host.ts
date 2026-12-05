@@ -181,7 +181,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         // A provider can be a coordinator's when its sessions get the task tools as the mode changes: during the session (live) or declared at creation.
         coordinatorProviders: options.registrations.filter(({ adapter }) => ['live', 'creation'].includes(adapter.descriptor.sessionExtensions?.toolNamespaces ?? '')).map(({ adapter }) => adapter.descriptor.providerId) } : {}),
       hostStatus: true,
-      ...(maintenance ? { maintenance: true as const } : {}),
+      ...(maintenance ? { maintenance: true as const, endProgram: true as const } : {}),
       ...(runtime.observability ? { incidents: true as const } : {}),
       ...(runtime.outbox ? { outbox: {
         onAvailable: (available: boolean) => { fence.whenCurrent(current, () => runtime.outbox!.setAvailable(available)); },

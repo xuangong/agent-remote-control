@@ -140,6 +140,7 @@ host incidents [list] | read <incident-id> | stats [--host H]
 host status [--host H]
 host restart [--host H] [--wait] [--operation-id ID]
 host end-process <session-address|pid> [--host H]
+host end-program <group-id> [--host H]
 host diagnostics [--host H] [--out FILE]
 ```
 

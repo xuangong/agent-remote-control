@@ -48,10 +48,10 @@ import type { MessageKey } from '../presentation/messages.js';
 
 /** unavailable: the Relay refused the session (for example a native client owns it); it is not retried until the page resumes or the session reopens. */
 /**
- * Whether the page asks to be told that the Controller is preparing a session (`negotiate.preparing`). The release in production refuses a `negotiate` field it does not know, and pages
- * keep running the bundle they loaded (`agent-remote-seams` S3), so the field is sent only by the release after the one that shipped its decoders: this release decodes it, the next sends it.
+ * Whether the page asks to be told that the Controller is preparing a session (`negotiate.preparing`). The page and the Relay deploy together, so only the instant of a deploy puts a new page
+ * on an older Relay, which refuses the field and ends the channel with 1008; the channel pool then leaves the field out and negotiates again (`session-channel-transport.ts`).
  */
-export const NEGOTIATES_PREPARING = false;
+export const NEGOTIATES_PREPARING = true;
 export type RemoteSessionStatus = 'idle' | 'connecting' | 'catching_up' | 'ready' | 'disconnected' | 'unavailable';
 
 export interface RemoteSessionClientOptions {

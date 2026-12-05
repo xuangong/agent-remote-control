@@ -35,13 +35,26 @@ describe('a new client against the Relay in production', () => {
     const relay = scriptedRelay(productionReady, judge); cleanups.push(relay.dispose);
     const session = await runScriptedSession(relay);
     expect(unrecorded, 'a frame shape the recording does not hold: record the verdict of production for it').toEqual([]);
-    expect(relay.refused).toEqual([]);
-    // The channel is lost once, on purpose; the client opened exactly one more.
-    expect(session.sockets).toHaveLength(2);
+    // The one frame production refuses is the page's `negotiate.preparing`: it costs one channel, and the client leaves the field out from then on.
+    expect(relay.refused.length).toBeGreaterThan(0);
+    expect(relay.refused.every(frame => frame.message?.preparing === true)).toBe(true);
+    // The channel is lost once to that refusal and once on purpose; the client opened exactly two more.
+    expect(session.sockets).toHaveLength(3);
     const sent = session.frames.flatMap(frame => [frame.type, frame.message?.type]);
     for (const type of ['subscribe', 'unsubscribe', 'intent', 'ping', 'send_message', 'steer', 'cancel', 'set_session_setting', 'set_planning', 'list_commands', 'execute_command',
       'session_control_request', 'interaction_response', 'resource_request', 'resource_resolve_request', 'timeline_subscription', 'timeline_request']) expect(sent).toContain(type);
     expect(session.frames.some(frame => frame.message?.payload?.settle === true)).toBe(true);
+  });
+
+  it('against production, a page whose negotiate with `preparing` is refused asks again without it, once, and its conversations work', async () => {
+    const relay = scriptedRelay(productionReady, judge); cleanups.push(relay.dispose);
+    const session = await runScriptedSession(relay);
+    const negotiations = session.frames.filter(frame => frame.type === 'subscribe').map(frame => frame.message);
+    expect(negotiations[0]).toMatchObject({ type: 'negotiate', preparing: true });
+    expect(negotiations.filter(message => message.preparing === true)).toHaveLength(relay.refused.length);
+    expect(negotiations.length).toBeGreaterThan(relay.refused.length);
+    expect(negotiations.slice(relay.refused.length).every(message => message.preparing === undefined && message.itemKeys === true)).toBe(true);
+    expect(session.frames.some(frame => frame.message?.type === 'send_message')).toBe(true);
   });
 
   it('plays the recorded verdict: a frame production refuses closes the channel of every conversation on it', async () => {
@@ -58,7 +71,8 @@ describe('a new client against the Relay in production', () => {
     expect(session.frames.filter(frame => frame.type === 'intent')).toEqual([]);
     expect(session.frames.filter(frame => frame.type === 'subscribe' && 'idleMs' in frame)).toEqual([]);
     expect(unrecorded).toEqual([]);
-    expect(relay.refused).toEqual([]);
+    expect(relay.refused.length).toBeGreaterThan(0);
+    expect(relay.refused.every(frame => frame.message?.preparing === true)).toBe(true);
     expect(session.frames.some(frame => frame.message?.type === 'send_message')).toBe(true);
   });
 

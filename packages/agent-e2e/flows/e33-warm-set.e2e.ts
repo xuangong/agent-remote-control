@@ -1,6 +1,6 @@
 // E33, the Host side kept ready ahead of the person. Two bots are opened once, so the Relay knows them. The Controller restarts with a slow native resume: it resumes the bots
 // itself, without a page, and the page that opens one later finds it resident (no second resume, no wait). Then warming is turned off and the Controller restarts again: the page
-// that opens a bot reads its history from the Relay's journal at once, types, and the message is delivered when the runtime is ready.
+// that opens a bot reads its history from the Relay's journal at once, hears "Preparing…" while the native resume runs, types, and the message is delivered when the runtime is ready.
 // Timings are printed (`E33 timings`). Desktop viewport; `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -48,6 +48,8 @@ describe('E33 the Host side is kept ready', () => {
     await expect.poll(() => stack.provider.opens('chief') > before.chief && stack.provider.opens('tracker') > before.tracker, { timeout: 30_000 }).toBe(true);
     timings.resumeStartedAfterRestartMs = Date.now() - restarted;
     await expect.poll(() => !!stack.provider.session('chief') && !!stack.provider.session('tracker'), { timeout: 30_000 }).toBe(true);
+    // The native resume takes RESUME_MS; the bots are resident once it ends, with nobody having asked.
+    await sleep(RESUME_MS + 500);
     timings.residentAfterRestartMs = Date.now() - restarted;
     const opens = { chief: stack.provider.opens('chief'), tracker: stack.provider.opens('tracker') };
     // The page opens Chief: history at once, the runtime already there, no second resume.
@@ -82,6 +84,8 @@ describe('E33 the Host side is kept ready', () => {
     await showsText(page, 'Chief is ready.');
     timings.coldOpenToHistoryMs = Date.now() - began;
     const sentence = page.locator('.lab-bot-conversation .lab-assistant-sentence');
+    await expect.poll(async () => (await sentence.textContent()) ?? '', { timeout: 10_000 }).toBe('Preparing…');
+    timings.coldPreparingShownMs = Date.now() - began;
     // The native resume is still running; the page is usable now.
     expect(timings.coldOpenToHistoryMs).toBeLessThan(RESUME_MS);
     await page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first().click();

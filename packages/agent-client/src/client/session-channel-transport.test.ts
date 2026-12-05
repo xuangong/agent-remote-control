@@ -13,11 +13,12 @@ class FakeSocket implements WebSocketLike {
   onmessage: WebSocketLike['onmessage'] = null;
   onclose: WebSocketLike['onclose'] = null;
   onerror: WebSocketLike['onerror'] = null;
-  send(): void {}
+  sent: string[] = [];
+  send(data?: string): void { if (data) this.sent.push(data); }
   close(): void { this.readyState = 3; }
   open(): void { this.readyState = 1; this.onopen?.({}); }
   ready(): void { this.onmessage?.({ data: JSON.stringify({ protocolVersion: PROTOCOL_VERSION, type: 'ready' }) }); }
-  drop(): void { this.readyState = 3; this.onclose?.({}); }
+  drop(code?: number): void { this.readyState = 3; this.onclose?.(code === undefined ? {} : { code }); }
 }
 
 function pool() {
@@ -112,6 +113,41 @@ describe('the link of the activity channel', () => {
     expect(sockets).toHaveLength(2);
     channels.reopenRelayLink();
     expect(sockets).toHaveLength(2);
+    channels.dispose();
+  });
+});
+
+describe('a Relay that does not know negotiate.preparing', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const negotiate = { protocolVersion: PROTOCOL_VERSION, type: 'negotiate' as const, itemKeys: true as const, preparing: true as const };
+  const subscribed = (socket: FakeSocket) => socket.sent.map(text => JSON.parse(text)).filter(frame => frame.type === 'subscribe').map(frame => frame.message);
+
+  it('negotiates again without the field once it ended a channel that carried it with 1008, and asks with it before that', () => {
+    const { channels, sockets } = pool();
+    const listener = { onOpen: () => {}, onMessage: () => {}, onDisconnect: () => {} };
+    channels.connect('a', listener).send(negotiate);
+    sockets[0]!.open(); sockets[0]!.ready();
+    expect(subscribed(sockets[0]!)).toEqual([negotiate]);
+    sockets[0]!.drop(1008);
+    vi.advanceTimersByTime(10);
+    channels.connect('a', listener).send(negotiate);
+    const next = sockets[1]!;
+    next.open(); next.ready();
+    expect(subscribed(next)).toEqual([{ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true }]);
+    channels.dispose();
+  });
+
+  it('keeps asking when a channel ends for another reason', () => {
+    const { channels, sockets } = pool();
+    const listener = { onOpen: () => {}, onMessage: () => {}, onDisconnect: () => {} };
+    channels.connect('a', listener).send(negotiate);
+    sockets[0]!.open(); sockets[0]!.ready();
+    sockets[0]!.drop(1006);
+    vi.advanceTimersByTime(10);
+    channels.connect('a', listener).send(negotiate);
+    sockets[1]!.open(); sockets[1]!.ready();
+    expect(subscribed(sockets[1]!)).toEqual([negotiate]);
     channels.dispose();
   });
 });

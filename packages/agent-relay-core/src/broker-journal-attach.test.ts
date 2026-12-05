@@ -46,7 +46,7 @@ it('tells the page the Controller is preparing while the resume is held and says
   await attach(r);
   await sleep(60);
   const page = await r.openBrowser();
-  page.send({ type: 'negotiate' });
+  page.send({ type: 'negotiate', preparing: true });
   expect((await page.take(message => message.type === 'session_control', 'the control state')).payload).toMatchObject({ preparing: true, access: 'read_only' });
   answerAttach(controller);
   const ready = await page.take(message => message.type === 'session_control' && message.payload.preparing === undefined, 'the control state once ready');
@@ -83,4 +83,45 @@ it('does not answer for a session without a journal head: it waits for the Host 
   await sleep(20);
   const answer = (await attach(r))!;
   expect(answer.status).toBeGreaterThanOrEqual(400);
+});
+
+it('tells a page that opens a session the Controller has not attached yet that it is preparing, with no attach request of the page: the shown session is attached by the Relay', async () => {
+  const r = await relay();
+  const controller = await served(r, { holdAttach: true });
+  controller.disconnect();
+  await sleep(20);
+  const again = await r.connectController({ shown: true, holdAttach: true });
+  await again.inbox.take(message => message.type === 'journal_shown', 'the set at registration');
+  const page = await r.openBrowser();
+  page.send({ type: 'negotiate', preparing: true });
+  await again.inbox.take(message => message.type === 'rpc_request' && message.path === '/remote/attach', 'the Relay attaches the shown session');
+  expect((await page.take(message => message.type === 'session_control' && message.payload.preparing === true, 'preparing')).payload).toMatchObject({ preparing: true });
+  answerAttach(again);
+  await page.take(message => message.type === 'session_control' && message.payload.preparing === undefined, 'ready');
+});
+
+it('keeps the page connected while the Controller prepares: the page can take control and send, and the send is delivered when the runtime is ready', async () => {
+  const r = await relay();
+  const controller = await served(r, { holdAttach: true });
+  await attach(r);
+  await sleep(60);
+  const page = await r.openBrowser();
+  const token = await page.controlled({ preparing: true });
+  expect(page.pair.native.readyState).toBe(1);
+  page.send({ type: 'send_message', controlToken: token, payload: { requestId: 'm1', operationId: '11111111-1111-4111-8111-111111111111', agentId: PUBLIC_ID, text: 'hello' } });
+  await sleep(100);
+  expect(page.pair.native.readyState).toBe(1);
+  answerAttach(controller);
+  await controller.inbox.take(message => message.type === 'stream_open', 'the Controller stream opens once the runtime is ready');
+});
+
+it('does not tell a page that did not ask: an older page decodes session control strictly and would drop the stream', async () => {
+  const r = await relay();
+  await served(r, { holdAttach: true });
+  await attach(r);
+  await sleep(60);
+  const page = await r.openBrowser();
+  page.send({ type: 'negotiate' });
+  const state = await page.take(message => message.type === 'session_control', 'the control state');
+  expect(state.payload).not.toHaveProperty('preparing');
 });

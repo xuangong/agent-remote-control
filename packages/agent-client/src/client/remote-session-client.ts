@@ -225,7 +225,7 @@ export class RemoteSessionClient {
       onOpen: () => {
         if (generation !== this.generation) return;
         this.connectionOpen = true;
-        this.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true });
+        this.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true, preparing: true });
       },
       onMessage: (message) => this.receive(generation, message),
       onDisconnect: (closure) => {

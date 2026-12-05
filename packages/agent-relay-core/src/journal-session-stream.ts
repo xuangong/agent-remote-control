@@ -126,6 +126,8 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
   let activityOnly = false;
   /** The client asked for item keys: its pages and live events carry them, and it is told so. */
   let keyed = false;
+  /** The page asked to be told that the Controller is starting the session's runtime (`negotiate.preparing`). */
+  let tellsPreparing = false;
   let subscribed = false;
   /** Something was published while the Snapshot was being read; the head and cursor are read again once it is sent. */
   let stale = false;
@@ -283,7 +285,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       sendServer(snapshotMessage('agent_snapshot', status.head));
       const refusal = options.nativeRefusal?.();
       if (refusal) control.nativeRefused(refusal);
-      if (options.preparing?.()) control.preparing(true);
+      if (tellsPreparing && options.preparing?.()) control.preparing(true);
       control.announce();
     }
     if (!isPhase('negotiating')) return;
@@ -440,6 +442,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       phase = 'negotiating';
       activityOnly = message.observation === 'activity';
       keyed = message.itemKeys === true && !activityOnly;
+      tellsPreparing = message.preparing === true && !activityOnly;
       if (!activityOnly) { showing = true; options.shown?.(true); }
       negotiate().catch(readFailure);
       return;
@@ -501,5 +504,5 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     }
   }
 
-  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, preparing: on => { if (!isPhase('closed')) control.preparing(on); }, close: () => shutdown() };
+  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, preparing: on => { if (!isPhase('closed') && tellsPreparing) control.preparing(on); }, close: () => shutdown() };
 }

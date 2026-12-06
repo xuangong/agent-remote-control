@@ -363,7 +363,8 @@
         "E31",
         "E32",
         "E33",
-        "E34"
+        "E34",
+        "E35"
       ],
       "invariants": [
         "lease-single-owner",
@@ -451,7 +452,8 @@
         "E31",
         "E32",
         "E33",
-        "E34"
+        "E34",
+        "E35"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -646,7 +648,8 @@
         "E22",
         "E23",
         "E29",
-        "E34"
+        "E34",
+        "E35"
       ],
       "invariants": [
         "replica-absorb-by-key",
@@ -860,7 +863,8 @@
         "E30",
         "E31",
         "E33",
-        "E34"
+        "E34",
+        "E35"
       ],
       "invariants": [
         "draft-ownership",

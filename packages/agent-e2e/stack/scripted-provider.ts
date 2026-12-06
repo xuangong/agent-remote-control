@@ -16,9 +16,10 @@
  * active turn until the turn ends, as a real provider does, and a denied approval ends it.
  *
  * `slowResume(ms)` makes every later open of a session take `ms`, as a cold native resume does, and `opens(id)` counts the opens the Controller made.
+ * `failOpens(id, code)` makes every later open of that session fail with the runtime error `code`, as a CLI that does not answer does; no code lets it open again.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { AgentRuntimeError, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import { AgentRuntimeError, type AgentRuntimeErrorCode, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import type { AgentHostDirectory, AgentHostProviderRegistration } from '@orchardworks/agent-remote-controller';
 import { NativeSessionOwnerError, type NativeOwnerIdentity } from '@orchardworks/agent-remote-controller/testing';
 import { ScriptedSession } from '@orchardworks/agent-remote-fixtures';
@@ -124,6 +125,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   /** How many times the Controller opened each session, and how long an open takes (`slowResume`). */
   const opened = new Map<string, number>();
   let resumeDelayMs = 0;
+  /** Sessions whose opens fail, with the runtime error code they fail with (`failOpens`). */
+  const failing = new Map<string, AgentRuntimeErrorCode>();
   /** Subagents: opened through their parent only, and never listed. */
   const childKnown = new Map<string, Native>();
   const startedAt = Date.parse('2026-11-18T00:00:00.000Z');
@@ -364,6 +367,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       }
       give(nativeSessionId, openOptions?.extensions);
       opened.set(nativeSessionId, (opened.get(nativeSessionId) ?? 0) + 1);
+      const failure = failing.get(nativeSessionId);
+      if (failure) throw new AgentRuntimeError(failure, `The scripted session ${nativeSessionId} does not open.`);
       if (resumeDelayMs > 0) await new Promise<void>(resolve => { const timer = setTimeout(resolve, resumeDelayMs); timer.unref?.(); });
       return open(nativeSessionId);
     },
@@ -426,6 +431,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     },
     /** Makes every later open of a session take `ms`, as a cold native resume does; 0 makes it instant again. */
     slowResume(ms: number) { resumeDelayMs = ms; },
+    /** Makes every later open of the session fail with the runtime error `code`; no code lets it open again. */
+    failOpens(nativeSessionId: string, code?: AgentRuntimeErrorCode) { if (code) failing.set(nativeSessionId, code); else failing.delete(nativeSessionId); },
     /** How many times the Controller opened the session (a resume of its native session). */
     opens: (nativeSessionId: string) => opened.get(nativeSessionId) ?? 0,
     /** Holds every send before the provider echoes it; the returned function lets them through. */

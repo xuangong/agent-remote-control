@@ -1,6 +1,6 @@
-// E35, a bot's presence across its states, through the real page, Relay and Controller (`bot-presence.md`). Tracker starts dormant (its Host is up, its runtime
-// is not resident), goes online when the page opens it, dormant when the owner lets it sleep and online again when the owner prepares it; Chief works during a
-// scripted turn and needs the person on a scripted approval. Tracker's open then fails: it is offline for that reason, the owner may retry, and the Host records a `bot_presence_abnormal` incident.
+// E35, a bot's presence across its states, through the real page, Relay and Controller (`bot-presence.md`). Both bots start dormant (their Host is up, their runtimes
+// are not resident); Tracker, never opened, goes online when the owner prepares it, and Chief when the page opens it. Chief works during a scripted turn, needs the
+// person on a scripted approval, sleeps when the owner lets it from its own details while the page shows it, and wakes to answer the next message. Tracker's open then fails: it is offline for that reason, the owner may retry, and the Host records a `bot_presence_abnormal` incident.
 // Last the Controller stops: the bots are reconnecting during the grace, then offline because the Host is, and the incident of that episode is written once
 // the Host is back. The Relay's recorded transitions are read through the owner's presence route, the dots on the page's roster at each step.
 // Desktop viewport; `E2E_BROWSER=webkit` runs it in WebKit.
@@ -16,9 +16,10 @@ import { showsText } from './page.js';
 const GRACE_AND_TICK_MS = 30_000 + 10_000;
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
-  stack = await startStack({ teams: true, incidents: true,
+  stack = await startStack({ teams: true, tools: true, incidents: true,
     turns: text => text.includes('Build it slowly.') ? [{ tool: 'Bash', input: 'npm run build', output: 'built', ms: 6000 }, { reply: 'Built slowly.' }]
-      : text.includes('Run the check.') ? [{ approval: 'Run the check', command: 'npm run check' }, { reply: 'Check passed.' }] : undefined,
+      : text.includes('Run the check.') ? [{ approval: 'Run the check', command: 'npm run check' }, { reply: 'Check passed.' }]
+      : text.includes('After the nap.') ? [{ reply: 'Awake again.' }] : undefined,
     sessions: {
       chief: { title: 'Chief', history: [{ role: 'user', text: 'Plan the release.' }, { role: 'assistant', text: 'Chief is ready.' }] },
       tracker: { title: 'Tracker', history: [{ role: 'user', text: 'Track the build.' }, { role: 'assistant', text: 'Tracker is ready.' }] },
@@ -72,37 +73,26 @@ describe('E35 bot presence', () => {
     expect(chief).toMatch(/^b_/); expect(tracker).toMatch(/^b_/);
     await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
 
-    // Nothing opened either bot: their Host is up, their runtimes are not resident.
+    // Nothing opened either bot: their Host is up, their runtimes are not resident, and the Relay has bound neither.
     await becomes(context, tracker, 'dormant');
     await becomes(context, chief, 'dormant');
     await shows(page, 'Tracker', 'dormant');
 
-    // The page opens Tracker, then Chief: each is resident after its open.
-    for (const name of ['Tracker', 'Chief']) {
-      await page.locator('.lab-bot-row:visible', { hasText: name }).first().click();
-      await showsText(page, `${name} is ready.`);
-    }
-    await becomes(context, tracker, 'online');
-    await becomes(context, chief, 'online');
-    await shows(page, 'Chief', 'online');
-
-    // A page that showed a bot keeps holding its session after it moves to another bot, and the Controller lets go only of a session no page shows or holds:
-    // a fresh page that shows only Chief leaves Tracker to the owner's command.
-    await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
-    await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
-    await showsText(page, 'Chief is ready.');
-    // The owner lets Tracker sleep, and prepares it again: the Controller closes it, then opens it and reports it resident.
-    expect((await presence(context, tracker)).actions).toEqual(['release']);
-    await act(context, tracker, 'release');
-    await becomes(context, tracker, 'dormant');
-    await shows(page, 'Tracker', 'dormant');
+    // The owner prepares Tracker, which no page ever opened: the Relay attaches it as an open does, and it is resident.
     expect((await presence(context, tracker)).actions).toEqual(['prepare']);
     const opensBefore = stack.provider.opens('tracker');
     await act(context, tracker, 'prepare');
     await becomes(context, tracker, 'online');
     expect(stack.provider.opens('tracker')).toBeGreaterThan(opensBefore);
     await shows(page, 'Tracker', 'online');
-    expect(steps(await presence(context, tracker))).toEqual(['>dormant', 'dormant>online', 'online>dormant', 'dormant>online']);
+    expect(steps(await presence(context, tracker))).toEqual(['>dormant', 'dormant>online']);
+    expect((await presence(context, tracker)).actions).toEqual(['release']);
+
+    // The page opens Chief: it is resident after the open.
+    await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await showsText(page, 'Chief is ready.');
+    await becomes(context, chief, 'online');
+    await shows(page, 'Chief', 'online');
 
     // A scripted turn runs a slow tool: working until it ends.
     await send(page, 'Build it slowly.');
@@ -123,6 +113,32 @@ describe('E35 bot presence', () => {
     const chiefSteps = steps(await presence(context, chief));
     for (const step of ['online>working', 'working>online', 'online>needs_you', 'needs_you>online']) expect(chiefSteps).toContain(step);
     expect(chiefSteps.indexOf('online>needs_you')).toBeGreaterThan(chiefSteps.indexOf('online>working'));
+
+    // The owner lets Chief sleep from its own details while the page shows it: the runtime closes anyway, the page keeps its history, and the open page does not warm it again.
+    const title = page.locator('.lab-bot-conversation:visible button.lab-assistant-title').first();
+    if (await title.getAttribute('aria-expanded') !== 'true') await title.click();
+    await expect.poll(() => title.getAttribute('aria-expanded')).toBe('true');
+    const sleep = page.locator('.lab-status-log [data-presence-action="release"]:visible').first();
+    await sleep.waitFor({ timeout: 20_000 });
+    await sleep.click();
+    await becomes(context, chief, 'dormant');
+    await shows(page, 'Chief', 'dormant');
+    await page.waitForTimeout(5_000);
+    expect(await nowOf(context, chief)).toBe('dormant');
+    await page.keyboard.press('Escape');
+    await showsText(page, 'Check passed.');
+    // The next message opens it again and is answered.
+    const opensAsleep = stack.provider.opens('chief');
+    await send(page, 'After the nap.');
+    await showsText(page, 'Awake again.', 30_000);
+    expect(stack.provider.opens('chief')).toBeGreaterThan(opensAsleep);
+    await becomes(context, chief, 'online');
+    await shows(page, 'Chief', 'online');
+    // Asleep, then awake: the turn may be too short for the Relay to see it working.
+    const woke = steps(await presence(context, chief)), slept = woke.lastIndexOf('online>dormant');
+    expect(slept).toBeGreaterThan(0);
+    expect(woke.slice(slept + 1)[0]).toMatch(/^dormant>(working|online)$/);
+    expect(woke.slice(slept + 1).every(step => !step.includes('offline'))).toBe(true);
 
     // Tracker is let sleep, then its CLI stops answering: the next open fails and it is offline for that, with retry offered and an incident on its Host.
     await act(context, tracker, 'release');

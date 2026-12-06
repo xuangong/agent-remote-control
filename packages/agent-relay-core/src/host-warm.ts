@@ -11,9 +11,12 @@
  *
  * - H5 The time of a session's journal head is read from the Relay's own store in the background, once per `WARM_HEAD_STALE_MS`, and counts as activity (`warm-facts.ts`); a read that learns something sends the set again.
  *
+ * - H6 The owner's commands for a bot's main session (`command`): `prepare` and `retry` put the session first in the Host's set for `WARM_FORCED_MS` at once, `release` takes it out of the set until a page
+ *   shows it or it becomes busy; each is also sent once, with a unique id, on the next message to a Controller that asked for commands (`presenceActions=1`), and never to one that did not.
+ *
  * Ports: the broker's state, the roster, the clock and the scheduler. It keeps no state that the Relay cannot rebuild: the times a page last showed a session, in memory.
  */
-import type { JournalWarm, WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { JOURNAL_WARM_MAX_SESSIONS, type JournalWarm, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { accountDirectory } from './assistants.js';
 import type { Binding, Host } from './broker-types.js';
 import type { SavedTeam } from './team-delivery.js';
@@ -23,6 +26,10 @@ import type { BrokerScheduler } from './transport.js';
 
 export const WARM_REFRESH_MS = 60_000;
 export const WARM_STATES_DEBOUNCE_MS = 1_000;
+/** How long a prepared session stays first in its Host's set. */
+export const WARM_FORCED_MS = 30 * 60_000;
+
+export interface WarmCommand { action: 'prepare' | 'retry' | 'release'; sessionKey: string; agentId: string }
 
 export interface HostWarmPorts {
   state: { readonly bindings: ReadonlyMap<string, Binding>; readonly teams: readonly SavedTeam[] };
@@ -50,6 +57,10 @@ export function createHostWarm(ports: HostWarmPorts) {
   /** The time of each session's journal head, read from the store in the background (the Relay keeps it across restarts; the states a Controller reports exist only while a page listens). */
   const heads = new Map<string, Map<string, { at: number | undefined; readAt: number }>>();
   const loading = new Set<string>();
+  const forced = new Map<string, Map<string, number>>();
+  const suppressed = new Map<string, Set<string>>();
+  const queued = new WeakMap<Host, Array<WarmCommand & { id: string }>>();
+  let commandCount = 0;
 
   function learnHeads(host: Host): void {
     if (!ports.headActivity) return;
@@ -75,6 +86,7 @@ export function createHostWarm(ports: HostWarmPorts) {
     const now = ports.now(), before = previousShown.get(hostId) ?? new Set<string>(), after = new Set(keys);
     const times = lastShownAt.get(hostId) ?? new Map<string, number>();
     for (const key of before) if (!after.has(key)) times.set(key, now);
+    for (const key of after) suppressed.get(hostId)?.delete(key);
     lastShownAt.set(hostId, times); previousShown.set(hostId, after);
   }
   function limitOf(host: Host): number { return host.warmLimit ?? WARM_DEFAULT_LIMIT; }
@@ -89,10 +101,35 @@ export function createHostWarm(ports: HostWarmPorts) {
       headActivity: new Map([...heads.get(host.id) ?? []].flatMap(([key, seen]) => seen.at === undefined ? [] : [[key, seen.at] as const])),
     });
     learnHeads(host);
-    return { members: rankWarmSet(candidates, { now: ports.now() }).map(({ sessionKey, agentId }) => ({ sessionKey, agentId })), limit };
+    const now = ports.now(), stopped = suppressed.get(host.id) ?? new Set<string>(), prepared = forced.get(host.id) ?? new Map<string, number>();
+    for (const candidate of candidates) if (candidate.busy || candidate.shown) stopped.delete(candidate.sessionKey);
+    for (const [key, expires] of prepared) if (expires <= now) prepared.delete(key);
+    const known = new Map(candidates.map(candidate => [candidate.sessionKey, candidate.agentId] as const));
+    const ranked = rankWarmSet(candidates, { now }).filter(member => !stopped.has(member.sessionKey)).map(({ sessionKey, agentId }) => ({ sessionKey, agentId }));
+    const first = [...prepared.keys()].filter(key => known.has(key) && !stopped.has(key)).map(key => ({ sessionKey: key, agentId: known.get(key)! }));
+    const members = [...first, ...ranked.filter(member => !prepared.has(member.sessionKey))].slice(0, JOURNAL_WARM_MAX_SESSIONS);
+    const commands = host.presenceActions ? queued.get(host) ?? [] : [];
+    return { members, limit, ...(commands.length ? { commands: commands.map(command => ({ ...command })) } : {}) };
+  }
+  /** The owner's command for one session of a Host; `refresh` sends it with the next set. */
+  function command(host: Host, request: WarmCommand): void {
+    const now = ports.now(), key = request.sessionKey;
+    if (request.action === 'release') {
+      const stopped = suppressed.get(host.id) ?? new Set<string>(); stopped.add(key); suppressed.set(host.id, stopped);
+      forced.get(host.id)?.delete(key);
+    } else {
+      suppressed.get(host.id)?.delete(key);
+      const prepared = forced.get(host.id) ?? new Map<string, number>(); prepared.set(key, now + WARM_FORCED_MS); forced.set(host.id, prepared);
+    }
+    if (host.presenceActions) queued.set(host, [...queued.get(host) ?? [], { id: `cmd-${now}-${++commandCount}`, ...request }].slice(-16));
+    ports.refresh(host);
   }
   const unchanged = (host: Host, payload: unknown): boolean => lastSent.get(host) === JSON.stringify(payload);
-  const sent = (host: Host, payload: unknown): void => { lastSent.set(host, JSON.stringify(payload)); };
+  const sent = (host: Host, payload: unknown): void => {
+    lastSent.set(host, JSON.stringify(payload));
+    const delivered = new Set(((payload as { warm?: JournalWarm }).warm?.commands ?? []).map(item => item.id));
+    if (delivered.size) queued.set(host, (queued.get(host) ?? []).filter(item => !delivered.has(item.id)));
+  };
 
   /** Starts the Host's periodic refresh once per connection, and a refresh soon after its states change. */
   function schedule(host: Host, soon = false): void {
@@ -109,6 +146,6 @@ export function createHostWarm(ports: HostWarmPorts) {
     };
     loops.set(host, ports.scheduler.setTimeout(tick, WARM_REFRESH_MS));
   }
-  return { message, unchanged, sent, noteShown, schedule, limitOf };
+  return { message, unchanged, sent, noteShown, schedule, limitOf, command };
 }
 export type HostWarm = ReturnType<typeof createHostWarm>;

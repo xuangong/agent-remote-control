@@ -1,0 +1,98 @@
+import { Type, type Static } from '@sinclair/typebox';
+
+/**
+ * Bot presence: the one state a bot shows like a contact in a chat list, and the record the Relay keeps of how it changed.
+ *
+ * - P1 `derivePresence` is the only rule for the state. The Relay (to record transitions) and the page (to draw dots and words) both call it with facts
+ *   they read from their own sources, so they agree by construction; `testing` carries the vector table both sides' tests read.
+ * - P2 Priority, first match wins: needs you; offline for a reason that is not the session's (uninstalled, reconnecting, Host offline, provider missing);
+ *   working; offline because the session cannot be opened; online (the runtime is resident); dormant (it is not). Residency not yet reported is no presence (`undefined`).
+ * - P3 Offline is not dormant: a dormant bot can be woken (opening takes a few seconds of preparing), an offline one cannot be now. `reconnecting` is offline with its own
+ *   words while the Host's grace lasts. The Resting mark and a pause are not presence: they sit beside it.
+ * - P4 A transition records from, to, the reason code and its words, the Host and provider, the time and how long the bot stayed in the previous state. An abnormal one
+ *   (`PRESENCE_ABNORMAL`) also names its cause and the incident it opened; nothing in a record is conversation content. History keeps the last
+ *   `PRESENCE_HISTORY_LIMIT` transitions of a bot and nothing older than `PRESENCE_HISTORY_MS`.
+ *
+ * Routes (owner only, `team-routes.ts`): `GET /v1/remote/bots/<botId>/presence` answers a `PresenceRecord`; `POST /v1/remote/bots/<botId>/presence/actions` takes a
+ * `PresenceActionRequest` and answers the record after it.
+ */
+export const PRESENCE_STATES = ['needs_you', 'working', 'online', 'dormant', 'offline'] as const;
+export type PresenceState = typeof PRESENCE_STATES[number];
+/** Why a bot is offline; `reconnecting` is the Host's grace, which ends by itself within seconds. */
+export const OFFLINE_REASONS = ['host_uninstalled', 'reconnecting', 'host_offline', 'provider_unavailable', 'open_failed'] as const;
+export type OfflineReason = typeof OFFLINE_REASONS[number];
+/** What makes a presence abnormal, so it is recorded with its cause and opens an incident: any offline other than the Host's grace, working with no progress for long, a request for the person that no longer exists. */
+export const PRESENCE_ABNORMAL = ['offline', 'stuck_working', 'stale_needs_you'] as const;
+export type PresenceAbnormal = typeof PRESENCE_ABNORMAL[number];
+export const PRESENCE_HISTORY_LIMIT = 50;
+export const PRESENCE_HISTORY_MS = 7 * 24 * 60 * 60_000;
+/** A turn running this long with no native update is working with no progress. */
+export const PRESENCE_STUCK_WORKING_MS = 30 * 60_000;
+
+export type PresenceHost = 'online' | 'reconnecting' | 'offline' | 'uninstalled';
+export interface PresenceFacts {
+  /** The bot's main session's activity: a running or starting turn, a pending request (`waiting`), or quiet. */
+  readonly activity: 'running' | 'starting' | 'waiting' | 'idle' | 'failed' | 'closed' | 'unknown' | 'offline';
+  /** The bot's Host as the reader last knew it; absent when it knows nothing of it. */
+  readonly host?: PresenceHost;
+  /** Whether the Host offers the bot's provider (found and switched on); absent when unknown. */
+  readonly providerAvailable?: boolean;
+  /** What the Host's Controller reports of the session's runtime; absent until it reports. */
+  readonly residency?: { readonly resident: boolean; readonly openFailure?: string };
+  /** The bot needs the person for a reason beyond its own turn: a bot it leads, a side task or a chain waits on them. */
+  readonly needsYou?: boolean;
+}
+export interface DerivedPresence { readonly state: PresenceState; readonly reason?: OfflineReason; /** The code of the failure behind `open_failed`. */ readonly failure?: string }
+
+export function derivePresence(facts: PresenceFacts): DerivedPresence | undefined {
+  const { activity, host, providerAvailable, residency } = facts;
+  if (activity === 'waiting' || facts.needsYou) return { state: 'needs_you' };
+  if (host === 'uninstalled') return { state: 'offline', reason: 'host_uninstalled' };
+  if (host === 'reconnecting') return { state: 'offline', reason: 'reconnecting' };
+  if (host === 'offline' || activity === 'offline') return { state: 'offline', reason: 'host_offline' };
+  if (providerAvailable === false) return { state: 'offline', reason: 'provider_unavailable' };
+  if (activity === 'running' || activity === 'starting') return { state: 'working' };
+  if (residency?.openFailure && !residency.resident) return { state: 'offline', reason: 'open_failed', failure: residency.openFailure };
+  if (!residency) return undefined;
+  return { state: residency.resident ? 'online' : 'dormant' };
+}
+
+const object = { additionalProperties: false } as const;
+const code = Type.String({ minLength: 1, maxLength: 64 });
+const ms = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+const words = Type.String({ minLength: 1, maxLength: 300 });
+const state = Type.Union(PRESENCE_STATES.map(value => Type.Literal(value)));
+const reason = Type.Union(OFFLINE_REASONS.map(value => Type.Literal(value)));
+const abnormal = Type.Union(PRESENCE_ABNORMAL.map(value => Type.Literal(value)));
+
+/** One change of a bot's presence. `reasonWords` is the Relay's English; a page words the codes itself and shows these only for a code it does not know. */
+export const PresenceTransition = Type.Object({
+  at: ms, from: Type.Optional(state), to: state,
+  reason: Type.Optional(reason), failure: Type.Optional(code), reasonWords: Type.Optional(words),
+  hostId: Type.Optional(code), providerId: Type.Optional(code),
+  /** How long the bot stayed in the state it left. */
+  previousMs: Type.Optional(ms),
+  abnormal: Type.Optional(abnormal), incidentId: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+  /** How many times this abnormal cause entered while its incident was open, the first included. */
+  repeats: Type.Optional(Type.Integer({ minimum: 1, maximum: 1_000_000 })),
+}, object);
+export type PresenceTransition = Static<typeof PresenceTransition>;
+
+export const PRESENCE_ACTIONS = ['prepare', 'retry', 'release'] as const;
+export type PresenceAction = typeof PRESENCE_ACTIONS[number];
+export const PresenceActionRequest = Type.Object({ action: Type.Union(PRESENCE_ACTIONS.map(value => Type.Literal(value))) }, object);
+export type PresenceActionRequest = Static<typeof PresenceActionRequest>;
+
+/** The bot's current presence with its cause and what the owner may do about it now, then its history, newest first. */
+export const PresenceRecord = Type.Object({
+  botId: Type.String({ minLength: 1, maxLength: 80 }),
+  /** Absent while the Relay does not know yet (no state reported). */
+  current: Type.Optional(Type.Object({
+    state, since: ms, reason: Type.Optional(reason), failure: Type.Optional(code), reasonWords: Type.Optional(words), hostId: Type.Optional(code), providerId: Type.Optional(code),
+    abnormal: Type.Optional(abnormal), incidentId: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+  }, object)),
+  /** `prepare` for a dormant bot, `retry` for an offline one whose open failed, `release` for an online one. */
+  actions: Type.Array(Type.Union(PRESENCE_ACTIONS.map(value => Type.Literal(value))), { maxItems: 3 }),
+  history: Type.Array(PresenceTransition, { maxItems: PRESENCE_HISTORY_LIMIT }),
+}, object);
+export type PresenceRecord = Static<typeof PresenceRecord>;

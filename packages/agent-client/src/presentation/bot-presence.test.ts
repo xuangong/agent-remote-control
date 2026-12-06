@@ -1,20 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { botPresence, presenceTitle, presenceWords, type BotPresence, type PresenceState } from './bot-presence.js';
-import { BOT_PRESENCE_VECTORS } from './bot-presence.vectors.js';
+import { BOT_PRESENCE_VECTORS } from '@orchardworks/agent-remote-protocol/testing';
+import type { PresenceFacts } from '@orchardworks/agent-remote-protocol';
+import { botPresence, presenceFactsOf, presenceTitle, presenceWords, type BotPresence, type BotPresenceFacts, type PresenceState } from './bot-presence.js';
 import { messageCatalogue, translator } from './messages.js';
+
+/** The shared table, read through the page's own facts: the same rows the Relay's recorder reads. */
+const clientFacts = (facts: PresenceFacts): BotPresenceFacts => ({ activity: facts.activity, asleep: false,
+  ...(facts.host ? { host: { online: facts.host === 'online', ...(facts.host === 'reconnecting' ? { reconnecting: true as const } : {}), ...(facts.host === 'uninstalled' ? { uninstalled: true as const } : {}), name: 'Mac mini' } } : {}),
+  ...(facts.providerAvailable === undefined ? {} : { provider: { name: 'Claude', available: facts.providerAvailable } }), ...(facts.residency ? { residency: facts.residency } : {}), ...(facts.needsYou ? { needsYou: true } : {}) });
 
 describe('botPresence', () => {
   it.each(BOT_PRESENCE_VECTORS.map(vector => [vector.name, vector] as const))('%s', (_name, { facts, presence }) => {
-    const result = botPresence({ activity: 'idle', asleep: false, ...facts });
+    const result = botPresence(clientFacts(facts));
     if (presence === undefined) expect(result).toBeUndefined();
     else expect(result).toMatchObject({ asleep: false, ...presence });
   });
 
-  it('only offline carries a reason', () => {
-    for (const { facts } of BOT_PRESENCE_VECTORS) {
-      const result = botPresence({ activity: 'idle', asleep: false, ...facts });
-      if (result && result.state !== 'offline') expect(result.reason).toBeUndefined();
-    }
+  it('reads exactly what the shared rule reads: the Relay and the page cannot disagree on the same facts', () => {
+    for (const { facts } of BOT_PRESENCE_VECTORS) expect(presenceFactsOf(clientFacts(facts))).toEqual(facts);
+  });
+
+  describe('the Resting mark', () => {
+    const idle = { activity: 'idle', host: { online: true }, asleep: true } as const;
+    it('keeps presence and sits beside it', () => {
+      expect(botPresence({ ...idle, residency: { resident: false } })).toEqual({ state: 'dormant', asleep: true });
+      expect(botPresence({ ...idle, residency: { resident: true } })).toEqual({ state: 'online', asleep: true });
+      expect(botPresence({ ...idle, activity: 'waiting' })).toEqual({ state: 'needs_you', asleep: true });
+      expect(botPresence({ ...idle, activity: 'offline', host: { online: false } })).toEqual({ state: 'offline', reason: 'host_offline', asleep: true });
+    });
   });
 });
 

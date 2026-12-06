@@ -1,28 +1,21 @@
 /**
- * Bot presence: the one state a bot shows like a contact in a chat list, from the facts the page already holds. One pure rule, read by the
- * roster's avatar dot, the conversation's second line and the details panel; nothing else decides what a bot's presence is.
+ * Bot presence on the page: the shared rule (`derivePresence`, agent-remote-protocol; the Relay records transitions with the same one) over the facts the page
+ * holds, then the words. Read by the roster's avatar dot, the conversation's second line and the details panel; nothing else decides what a bot's presence is.
  *
- * Priority, first match wins:
- *   needs you, offline for a reason that is not the session's (uninstalled, reconnecting, Host offline, provider missing),
- *   working, offline because the session cannot be opened, online (the runtime is resident), dormant (it is not).
- * `reconnecting` is offline with its own words while the Host's grace lasts. A bot whose Controller has not said whether its runtime is
- * resident has no presence yet (`undefined`): the page shows nothing rather than a guess that would flip.
- *
- * - Offline is not dormant: a dormant bot can be woken (opening it prepares for a few seconds), an offline one cannot be now.
+ * - The page maps what it knows of the Host (`hostCondition`), the provider and the Controller's residency report to `PresenceFacts`; the rule's priority is
+ *   documented there.
  * - `asleep` (the person's Resting mark) does not change presence: it is its own mark beside it, and the runtime it released is dormant by itself.
  * - The offline reason clears by itself with its cause: the Host returns, the provider is found, or an open works (the facts change).
  */
-import type { AgentStatus } from '@orchardworks/agent-remote-protocol';
+import { derivePresence, type OfflineReason, type PresenceFacts, type PresenceHost, type PresenceState } from '@orchardworks/agent-remote-protocol';
 import { hostCondition, type HostFacts } from './host-condition.js';
 import { translator, type MessageKey, type Translate } from './messages.js';
 
-export type PresenceState = 'needs_you' | 'working' | 'online' | 'dormant' | 'offline';
-/** Why a bot is offline; `reconnecting` is the Host's grace, which comes back by itself within seconds. */
-export type OfflineReason = 'host_uninstalled' | 'reconnecting' | 'host_offline' | 'provider_unavailable' | 'open_failed';
+export type { OfflineReason, PresenceState };
 
 export interface BotPresenceFacts {
   /** The bot's main session's activity, as the shared session states give it. */
-  readonly activity: AgentStatus | 'unknown' | 'offline';
+  readonly activity: PresenceFacts['activity'] | 'closed' | 'unknown' | 'offline';
   readonly host?: HostFacts & { readonly name?: string };
   /** The Host's provider for the bot: whether the Host offers it (found and switched on), and its name. */
   readonly provider?: { readonly name: string; readonly available: boolean };
@@ -43,19 +36,16 @@ export interface BotPresence {
   readonly asleep: boolean;
 }
 
+/** The facts as the shared rule reads them. */
+export function presenceFactsOf(facts: Omit<BotPresenceFacts, 'asleep'>): PresenceFacts {
+  const host: PresenceHost | undefined = facts.host ? hostCondition(facts.host).state : undefined;
+  return { activity: facts.activity, ...(host ? { host } : {}), ...(facts.provider ? { providerAvailable: facts.provider.available } : {}),
+    ...(facts.residency ? { residency: facts.residency } : {}), ...(facts.needsYou ? { needsYou: true } : {}) };
+}
+
 export function botPresence(facts: BotPresenceFacts): BotPresence | undefined {
-  const { activity, host, provider, residency, asleep } = facts;
-  const mark = (state: PresenceState, extra: Pick<BotPresence, 'reason' | 'failure'> = {}): BotPresence => ({ state, ...extra, asleep });
-  if (activity === 'waiting' || facts.needsYou) return mark('needs_you');
-  const condition = host ? hostCondition(host) : undefined;
-  if (condition?.state === 'uninstalled') return mark('offline', { reason: 'host_uninstalled' });
-  if (condition?.state === 'reconnecting') return mark('offline', { reason: 'reconnecting' });
-  if (condition?.state === 'offline' || activity === 'offline') return mark('offline', { reason: 'host_offline' });
-  if (provider && !provider.available) return mark('offline', { reason: 'provider_unavailable' });
-  if (activity === 'running' || activity === 'starting') return mark('working');
-  if (residency?.openFailure && !residency.resident) return mark('offline', { reason: 'open_failed', failure: residency.openFailure });
-  if (!residency) return undefined;
-  return mark(residency.resident ? 'online' : 'dormant');
+  const derived = derivePresence(presenceFactsOf(facts));
+  return derived && { ...derived, asleep: facts.asleep };
 }
 
 const STATE_WORDS: Readonly<Record<PresenceState, MessageKey>> = {

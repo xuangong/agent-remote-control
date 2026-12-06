@@ -80,3 +80,25 @@ it('shows a Host that just dropped as reconnecting until the grace the Relay nam
   store.apply(frame({ hosts: [{ hostId: 'host', online: true }] }));
   expect(store.view().host('host')).toEqual({ online: true });
 });
+
+it("tells which sessions are resident from the Host's reports, and says nothing while the Host is away or has not confirmed", () => {
+  const store = new SessionStateStore();
+  const other = { ...thread, nativeSessionId: 'other' }, broken = { ...thread, nativeSessionId: 'broken' };
+  expect(store.view().residency(thread)).toBeUndefined();
+  store.apply(frame({ snapshot: true, hosts: [{ hostId: 'host', online: true, confirmedAgeMs: 0 }],
+    states: [{ ...thread, state: 'idle', ageMs: 0, resident: true }, { ...other, state: 'idle', ageMs: 0 }, { ...broken, state: 'idle', ageMs: 0, openFailure: 'native_unresponsive' }] }));
+  expect(store.view().residency(thread)).toEqual({ resident: true });
+  expect(store.view().residency(other)).toEqual({ resident: false });
+  expect(store.view().residency(broken)).toEqual({ resident: false, openFailure: 'native_unresponsive' });
+  // A session the confirmed Host does not list is not open.
+  expect(store.view().residency({ ...thread, nativeSessionId: 'unlisted' })).toEqual({ resident: false });
+  // A change closes it and another clears the failure; both are heard at once.
+  store.apply(frame({ states: [{ ...thread, state: 'idle', ageMs: 0 }, { ...broken, state: 'idle', ageMs: 0, resident: true }] }));
+  expect(store.view().residency(thread)).toEqual({ resident: false });
+  expect(store.view().residency(broken)).toEqual({ resident: true });
+  // Unconfirmed for too long, or away, there is nothing to say.
+  vi.advanceTimersByTime(SESSION_STATE_STALE_MS + 1);
+  expect(store.view().residency(thread)).toBeUndefined();
+  store.apply(frame({ hosts: [{ hostId: 'host', online: false }] }));
+  expect(store.view().residency(broken)).toBeUndefined();
+});

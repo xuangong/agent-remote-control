@@ -3,7 +3,7 @@ Module: `packages/agent-relay-core/src/warm-set.ts` (the ranking), `warm-facts.t
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 20 | 20 | 20 | 0 |
+| 22 | 22 | 22 | 0 |
 
 A session opened only when the person clicks it costs a cold native resume of 1 to 11 s. The system keeps the sessions the person is likely to open resident on their Host ahead of time, and a page never waits for a resume it does not need. The Relay decides which sessions, from state it already holds; each Controller keeps them within a memory budget. Nothing here adds a source of truth: the set is derived and rebuilt from session states, the bot roster, routines, pending questions and what pages show.
 
@@ -25,6 +25,9 @@ A session opened only when the person clicks it costs a cold native resume of 1 
 - W11. Warming starts only while free memory is at or above 15% and the Host is not overloaded (the 0.3.33 summary's load: free memory under 10% or CPU over 85%); an unknown free memory is room. Under pressure nothing starts and the one lowest-priority resident member that is not busy is released, one per pass; a member with a running turn or a pending interaction is never released. After a release nothing starts for 60 s, and the member is not admitted again until the pressure is gone.
 - W12. A resident member past the limit (the owner lowered it) that is not busy is released, lowest priority first. A member the keeper released is not counted as an exit.
 - W13. A resume that fails, or a resident member that disappears by itself (a native exit), is tried again after 5 s, doubling to 10 minutes. A member resident for two minutes has no failures. After five failures the member is capped, one `warm_failed` incident (`warm_resume_failed`, the session and its provider, no content) is recorded, and it is left alone until the Relay drops it from the set.
+
+- W21. The owner's commands for a bot's main session (`bot-presence.md`, P12) ride on the warm message once each, with unique ids, only to a Controller that asked with `presenceActions=1` (`commands`: `prepare`, `retry`, `release`; at most 16). The Controller carries each out once per id: `prepare` and `retry` forget the member's failures and run a pass at once, `release` closes its runtime now and is no exit. `prepare` and `retry` put the session first in the Host's set for 30 minutes whatever the ranking says; `release` keeps it out of the set until a page shows it or it becomes busy.
+- W22. The keeper answers whether it gave up on a member (`capped`), so the page can say a session cannot be opened and the reason clears when it leaves the set.
 
 ## The page does not wait
 - W14. For a session the Relay reads from its journal (smart reading on, a journal head), the attach answers at once with the agent id: the Controller attaches in the background, also when the Host is away or its resume is held. A takeover, a child, a session the Relay does not know and a session without a journal head take the ordinary attach and wait for the Host. A refusal of the CLI reaches the page through the stream's notice, not through the attach.
@@ -57,5 +60,7 @@ A session opened only when the person clicks it costs a cold native resume of 1 
 | W16 | `conversation-sync.test.ts`; `AssistantTopBar.test.tsx`; component spec `conversation-sync.spec.ts` > "says Preparing apart from Syncing...", "says the computer is not connected..." (Chromium and WebKit, desktop and phone, English and Chinese) |
 | W17 | `broker-journal-attach.test.ts` > "tells a page that opens a session the Controller has not attached yet..." (the shown session is attached by the Relay); `host-warm-set.test.ts` > "finds the member resident when the page opens it" |
 | W18 | `machine-status.test.ts` > "machine status keep-warm figures"; `MachineStatusPanel.test.tsx` > "the sessions kept ready ahead of the person"; component spec `host-maintenance.spec.ts` > "shows how many sessions the computer keeps ready..." |
+| W21 | `host-warm.test.ts` > "the owner commands for a bot session (H6)"; `warm-keeper.test.ts` > "owner commands (K6)"; `remote-host-uplink-journal.test.ts` > "asks for the owner commands only when it says it takes them..."; protocol `remote-host-journal.test.ts` |
+| W22 | `warm-keeper.test.ts` > "says a member is given up on only while it is capped..." |
 | W19 | `incident-store.test.ts` > "counts the opens that found the runtime already resident..."; `observability.test.ts` > "records an open that never started the native session as a warm hit..." |
 | W20 | `sync-meter.test.ts`; `incident-report.test.tsx` > "the report of a slow Syncing"; `observability.test.ts` > "records a slow Syncing a page reports..."; protocol `session-incident.test.ts` > "refuses a slow-sync report..." |

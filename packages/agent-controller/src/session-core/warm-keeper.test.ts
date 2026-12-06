@@ -144,6 +144,38 @@ describe('warm keeper after a native exit', () => {
     h.keeper.update({ members: [], limit: 8 });
     expect(h.keeper.capped('claude:a')).toBe(false);
   });
+  describe('owner commands (K6)', () => {
+    it('retries a capped member at once and forgets its failures, and does a command of one id only once', async () => {
+      const h = harness();
+      h.keeper.update({ members: names('a'), limit: 8 });
+      await h.flush();
+      for (let i = 0; i < 5; i++) { await h.fail('a'); h.advance(700_000); h.keeper.tick(); await h.flush(); }
+      expect(h.keeper.capped('claude:a')).toBe(true);
+      const before = h.attached.length;
+      expect(h.keeper.command({ id: 'c1', action: 'retry', member: member('a') })).toBe(true);
+      await h.flush();
+      expect(h.keeper.capped('claude:a')).toBe(false);
+      expect(h.attached).toHaveLength(before + 1);
+      expect(h.keeper.command({ id: 'c1', action: 'retry', member: member('a') })).toBe(false);
+    });
+    it('prepares a member waiting for its backoff without waiting for it', async () => {
+      const h = harness();
+      h.keeper.update({ members: names('a'), limit: 8 });
+      await h.flush(); await h.fail('a');
+      const before = h.attached.length;
+      h.keeper.command({ id: 'p1', action: 'prepare', member: member('a') }); await h.flush();
+      expect(h.attached).toHaveLength(before + 1);
+    });
+    it('releases a resident member now, and counts it as no exit', async () => {
+      const h = harness();
+      h.keeper.update({ members: names('a'), limit: 8 });
+      await h.flush(); await h.finish('a');
+      h.keeper.command({ id: 'r1', action: 'release', member: member('a') });
+      expect(h.released).toEqual(['claude:a']);
+      h.advance(10_000); h.keeper.tick(); await h.flush();
+      expect(h.keeper.capped('claude:a')).toBe(false);
+    });
+  });
   it('resets the failure count once a member stayed resident for two minutes', async () => {
     const h = harness();
     h.keeper.update({ members: names('a'), limit: 8 });

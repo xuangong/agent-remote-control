@@ -160,6 +160,17 @@ describe('observability', () => {
     expect(JSON.stringify(record)).not.toMatch(/prompt|title|text/);
     expect((await report({ requestId: 'req-ui-10', syncSlow: { ms: 7400, stage: 'attach', text: 'hello' } })).status).toBe(400);
   });
+  it('records a bot whose presence the Relay found abnormal with its cause and codes, and nothing else', async () => {
+    const f = await fixture();
+    const report = (body: unknown) => f.obs.control({ method: 'POST', path: '/remote/incidents', body: JSON.stringify(body) })!;
+    const answered = await report({ requestId: 'presence-abc123', sessionRef: 'cc33', presence: { cause: 'offline', reason: 'open_failed', failure: 'native_unresponsive', providerId: 'claude', durationMs: 90_000 } });
+    expect(answered.status).toBe(200);
+    expect(JSON.parse(answered.body)).toMatchObject({ trigger: 'presence_abnormal', code: 'bot_presence_abnormal', requestId: 'presence-abc123' });
+    const [row] = await f.obs.store.list();
+    expect(await f.obs.store.read(row!.id)).toMatchObject({ presence: { cause: 'offline', reason: 'open_failed', failure: 'native_unresponsive', durationMs: 90_000 } });
+    expect((await report({ requestId: 'presence-abc124', presence: { cause: 'offline', text: 'hello' } })).status).toBe(400);
+    expect((await report({ requestId: 'presence-abc125', presence: { cause: 'sleepy' } })).status).toBe(400);
+  });
   it('answers the owner reads of the host routes (B6)', async () => {
     const f = await fixture();
     expect(f.obs.control({ method: 'GET', path: '/remote/catalog' })).toBeUndefined();

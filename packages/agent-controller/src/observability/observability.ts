@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { freemem, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { installWaitObserver } from '@orchardworks/agent-provider-sdk';
-import { isSessionIncidentReport, type HostFlapping, type SessionIncident, type SessionIncidentSummary, type SessionRequestSummary, type StaleInteraction, type SyncSlow, type ApprovalRefusal } from '@orchardworks/agent-remote-protocol';
+import { isSessionIncidentReport, type HostFlapping, type SessionIncident, type SessionIncidentSummary, type SessionRequestSummary, type StaleInteraction, type SyncSlow, type PresenceAbnormalReport, type ApprovalRefusal } from '@orchardworks/agent-remote-protocol';
 import { buildIncident, type IncidentDraft } from './incident-record.js';
 import { createIncidentStore, type IncidentStore } from './incident-store.js';
 import { createRequestScope, runInRequest, type RequestScope } from './request-scope.js';
@@ -83,7 +83,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     controllerRssBytes: process.memoryUsage().rss }));
   installWaitObserver(waits.observe);
 
-  async function capture(trigger: SessionIncident['trigger'], code: string, scope: RequestScope | undefined, extra: { syncSlow?: SyncSlow; flapping?: HostFlapping; stoppedAt?: string; target?: IncidentTarget; manual?: boolean; interaction?: StaleInteraction; approval?: ApprovalRefusal } = {}): Promise<SessionIncidentSummary | undefined> {
+  async function capture(trigger: SessionIncident['trigger'], code: string, scope: RequestScope | undefined, extra: { presence?: PresenceAbnormalReport; syncSlow?: SyncSlow; flapping?: HostFlapping; stoppedAt?: string; target?: IncidentTarget; manual?: boolean; interaction?: StaleInteraction; approval?: ApprovalRefusal } = {}): Promise<SessionIncidentSummary | undefined> {
     try {
       const target: IncidentTarget = { ...(scope ? { requestId: scope.requestId, sessionRef: scope.sessionRef, providerId: scope.providerId, agentId: scope.agentId, nativeSessionId: scope.nativeSessionId } : {}), ...extra.target };
       const [session, process, extensions, provider] = await Promise.all([bounded(() => facts.session?.(target)), bounded(() => facts.nativeProcess?.(target)), bounded(() => facts.extensions?.(target)), bounded(() => facts.provider?.(target))]);
@@ -93,7 +93,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
         ...(stoppedAt ? { stoppedAt } : {}), ...(scope ? { totalMs: Math.max(0, now() - scope.startedAt), stages: scope.stages.records(), timeline: scope.timeline } : {}),
         pendingWaits: waits.snapshot({ ...(target.requestId ? { requestId: target.requestId } : {}), ...(target.sessionRef ? { sessionRef: target.sessionRef } : {}) }),
         ...(session || scope?.startBackoff ? { session: { pendingInteractionIds: [], ...session, ...(scope?.startBackoff ? { startBackoff: true } : {}) } } : {}), ...(process?.nativeProcess ? { nativeProcess: process.nativeProcess } : {}), ...(process?.otherWriters ? { otherWriters: process.otherWriters } : {}),
-        uplinkDisconnects: disconnects.slice(-10), ...(scope?.extensions ?? extensions ? { extensions: scope?.extensions ?? extensions } : {}), controller: { version: options.controllerVersion }, ...(provider ? { provider } : {}), ...(extra.interaction ? { interaction: extra.interaction } : {}), ...(extra.approval ? { approval: extra.approval } : {}), ...(extra.flapping ? { flapping: extra.flapping } : {}), ...(extra.syncSlow ? { syncSlow: extra.syncSlow } : {}), machine: machine() };
+        uplinkDisconnects: disconnects.slice(-10), ...(scope?.extensions ?? extensions ? { extensions: scope?.extensions ?? extensions } : {}), controller: { version: options.controllerVersion }, ...(provider ? { provider } : {}), ...(extra.interaction ? { interaction: extra.interaction } : {}), ...(extra.approval ? { approval: extra.approval } : {}), ...(extra.flapping ? { flapping: extra.flapping } : {}), ...(extra.syncSlow ? { syncSlow: extra.syncSlow } : {}), ...(extra.presence ? { presence: extra.presence } : {}), machine: machine() };
       const incident = buildIncident(draft);
       const written = await store.write(incident, { manual: extra.manual });
       return written.repeated ? (await store.list()).find(row => row.id === written.id) : (await store.list()).find(row => row.id === incident.id);
@@ -169,6 +169,12 @@ export function createObservability(options: ObservabilityOptions): Observabilit
             const stale = await capture('stale_interaction', 'interaction_stale', undefined, { manual: true, interaction: report.interaction,
               target: { requestId: report.requestId, ...(report.sessionRef ? { sessionRef: report.sessionRef } : {}), ...(report.agentId ? { agentId: report.agentId } : {}) } });
             return stale ? json(200, stale) : json(503, { code: 'incident_unavailable', error: 'The report could not be recorded.' });
+          }
+          if (report.presence) {
+            // The Relay found a bot's presence abnormal; the record is metadata only (`PresenceAbnormalReport`).
+            const abnormal = await capture('presence_abnormal', 'bot_presence_abnormal', undefined, { manual: true, presence: report.presence,
+              target: { requestId: report.requestId, ...(report.sessionRef ? { sessionRef: report.sessionRef } : {}), ...(report.agentId ? { agentId: report.agentId } : {}) } });
+            return abnormal ? json(200, abnormal) : json(503, { code: 'incident_unavailable', error: 'The report could not be recorded.' });
           }
           if (report.syncSlow) {
             const slow = await capture('sync_slow', 'sync_slow', undefined, { manual: true, syncSlow: report.syncSlow,

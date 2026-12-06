@@ -64,6 +64,8 @@ export type Host = {
   journalShown?: true;
   /** The Controller also takes the keep-warm set with the shown sessions (`journalWarm=1`); set on registration, never persisted. */
   journalWarm?: true;
+  /** The Controller also takes the owner's commands for a session's runtime on the warm message (`presenceActions=1`); set on registration, never persisted. */
+  presenceActions?: true;
   /** How many sessions the owner lets this Host's Controller keep warm; absent is the default, 0 turns warming off. Saved with the Host. */
   warmLimit?: number;
   /** The Controller offered session control and the Relay acknowledged it: the Relay owns the leases of this Host's streams. Set on registration, never persisted. */

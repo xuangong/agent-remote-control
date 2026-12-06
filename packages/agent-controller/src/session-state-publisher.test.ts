@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { HostSessionState, HostSessionStates } from '@orchardworks/agent-remote-protocol';
-import { createSessionStatePublisher } from './session-state-publisher.js';
+import { createSessionStatePublisher, staleWaiting } from './session-state-publisher.js';
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_000_000); });
 afterEach(() => vi.useRealTimers());
@@ -106,4 +106,21 @@ it('says why a session that is not open cannot be opened, until the failure clea
   live = []; failure = undefined;
   await vi.advanceTimersByTimeAsync(2_000);
   expect(reports[2]!.states).toEqual([state('thread', 'idle', 'codex', 5)]);
+});
+
+it('says a session shows a request nobody can answer: waiting with nothing pending at the CLI', async () => {
+  const facts = { closed: false, connected: true, status: 'waiting', activeTurn: false };
+  expect(staleWaiting({ ...facts, pendingInteractions: 0 })).toBe(true);
+  expect(staleWaiting({ ...facts, pendingInteractions: 1 })).toBe(false);
+  expect(staleWaiting({ ...facts, pendingInteractions: 0, status: 'running' })).toBe(false);
+  expect(staleWaiting({ ...facts, pendingInteractions: 0, connected: false })).toBe(false);
+  let live: HostSessionState[] = [{ ...state('open', 'waiting', 'claude'), staleWaiting: true }];
+  const publisher = createSessionStatePublisher({ live: () => live, catalogs: () => [] });
+  const reports: HostSessionStates[] = [];
+  publisher.subscribe(report => reports.push(report));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reports[0]!.states[0]).toMatchObject({ staleWaiting: true });
+  live = [state('open', 'waiting', 'claude')];
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(reports[1]!.states[0]).not.toHaveProperty('staleWaiting');
 });

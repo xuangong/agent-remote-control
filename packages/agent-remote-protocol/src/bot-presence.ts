@@ -28,6 +28,8 @@ export const PRESENCE_HISTORY_LIMIT = 50;
 export const PRESENCE_HISTORY_MS = 7 * 24 * 60 * 60_000;
 /** A turn running this long with no native update is working with no progress. */
 export const PRESENCE_STUCK_WORKING_MS = 30 * 60_000;
+/** A request for the person that is no longer pending at the CLI, still shown this long, is a stale card. */
+export const PRESENCE_STALE_WAITING_MS = 2 * 60_000;
 
 export type PresenceHost = 'online' | 'reconnecting' | 'offline' | 'uninstalled';
 export interface PresenceFacts {

@@ -43,7 +43,9 @@ export const HostSessionState = Type.Object({ providerId: identity, nativeSessio
   /** The Controller holds this session's native runtime open now (warm or in use). Derived, never authored; travels with the reply facts. */
   resident: Type.Optional(Type.Literal(true)),
   /** The code of the failure that stopped the session from opening and has not been followed by an open that worked (`sessionErrorWords` knows the codes); no text. Travels with the reply facts. */
-  openFailure: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })) }, object);
+  openFailure: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+  /** The session shows a request waiting for the person that no longer exists at the CLI (`waiting` with nothing pending). The Relay records it when it lasts. Travels with the reply facts; never sent to pages. */
+  staleWaiting: Type.Optional(Type.Literal(true)) }, object);
 export type HostSessionState = Static<typeof HostSessionState>;
 export const HostSessionRef = Type.Object({ providerId: identity, nativeSessionId: nativeId }, object);
 export type HostSessionRef = Static<typeof HostSessionRef>;

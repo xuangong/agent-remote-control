@@ -42,7 +42,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { resolveAgentProviderBehaviour, type AgentSession, type AgentSessionConfig, type AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
 import { type HostEnvironment } from '@orchardworks/agent-remote-protocol';
-import { createSessionStatePublisher, liveSessionState } from './session-state-publisher.js';
+import { createSessionStatePublisher, liveSessionState, staleWaiting } from './session-state-publisher.js';
 import { sessionRefOf } from './observability/index.js';
 import { createSessionReplies } from './session-replies.js';
 import { SessionOutbox } from './session-outbox.js';
@@ -198,7 +198,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       ...(runtime.journals.capable() ? { journal: {
         available: (writer: { send(json: string): void } | undefined) => { fence.whenCurrent(current, () => runtime.journals.available(writer)); },
         receive: (message: JournalRelayMessage) => { fence.whenCurrent(current, () => runtime.journals.receive(message)); },
-        shown: (sessionKeys: readonly string[], warm?: JournalWarm) => { fence.whenCurrent(current, () => runtime.sessionsShown(sessionKeys, warm)); }, warm: true as const } } : {}),
+        shown: (sessionKeys: readonly string[], warm?: JournalWarm) => { fence.whenCurrent(current, () => runtime.sessionsShown(sessionKeys, warm)); }, warm: true as const, presenceActions: true as const } } : {}),
       sessionStates: runtime.sessionStates,
       providers: describeProviders(), ...(options.providerDiscovery ? { providerChanges: { current: describeProviders, subscribe: options.providerDiscovery.subscribe, executables: true as const } } : {}), url: config.url, remoteKey: config.remoteKey,
       onCredential: config.onCredential ? credential => fence.persistCredential(current, config.onCredential!, credential) : undefined,
@@ -378,8 +378,8 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     ...(options.inputResources ? { inputResourceStore: new InputResourceStore(options.inputResources) } : {}) });
   const sessions = createBoundSessions(liveAgent);
   const liveSessionStates = () => sessions.live().flatMap(({ binding, agent }) => {
-    const state = liveSessionState(agent.handoffAdmissionState());
-    return state ? [{ providerId: binding.providerId, nativeSessionId: binding.nativeSessionId, state }] : [];
+    const facts = agent.handoffAdmissionState(), state = liveSessionState(facts);
+    return state ? [{ providerId: binding.providerId, nativeSessionId: binding.nativeSessionId, state, ...(staleWaiting(facts) ? { staleWaiting: true as const } : {}) }] : [];
   });
   // Each open session's latest reply is read when its timeline moves, and remembered after it is released.
   const openFailures = createOpenFailures();
@@ -677,7 +677,15 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   } satisfies SessionCoreContext);
   for (const value of providers.all()) successionWiring.bindProvider(value);
   return { ...(observability ? { observability } : {}), relay, sessionStates, journals, sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
-    sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) warmKeeper.update({ members: parseWarmMembers(warm.members), limit: warm.limit }); },
+    sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) {
+      warmKeeper.update({ members: parseWarmMembers(warm.members), limit: warm.limit });
+      for (const command of warm.commands ?? []) {
+        const [member] = parseWarmMembers([{ sessionKey: command.sessionKey, agentId: command.agentId }]);
+        if (!member) continue;
+        if (command.action !== 'release') openFailures.opened(member);
+        warmKeeper.command({ id: command.id, action: command.action, member });
+      }
+    } },
     warmView: () => warmKeeper.view(),
     // An owner-confirmed update closes admission immediately. Shutdown and the launcher bound cleanup time; session state must not indefinitely defer it.
     maintenanceAccess: {

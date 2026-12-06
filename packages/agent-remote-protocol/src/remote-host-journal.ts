@@ -130,9 +130,15 @@ export const JournalOlderRequest = Type.Object({ requestId, sessionKey, beforeIt
  * rides on `journal_shown` and is sent only to a Controller that asked for it with `journalWarm=1`). Each member carries the public agent id the
  * Relay bound the session to, so a Controller that just started can attach it without a page asking. `limit` 0 means the owner turned warming off.
  */
+export const JOURNAL_WARM_COMMANDS = ['prepare', 'retry', 'release'] as const;
+/**
+ * `commands`: what the owner asked for one session's runtime, once each (`id` is unique; a Controller ignores an id it already did): `prepare` attaches it now, `retry` forgets its
+ * open failures and attaches it now, `release` closes its runtime now. Sent only to a Controller that asked with `presenceActions=1`; a Controller that did not never sees the field.
+ */
 export const JournalWarm = Type.Object({
   members: Type.Array(Type.Object({ sessionKey, agentId: identity }, object), { maxItems: JOURNAL_WARM_MAX_SESSIONS }),
   limit: Type.Integer({ minimum: 0, maximum: JOURNAL_WARM_MAX_SESSIONS }),
+  commands: Type.Optional(Type.Array(Type.Object({ id: Type.String({ minLength: 1, maxLength: 80 }), action: Type.Union(JOURNAL_WARM_COMMANDS.map(value => Type.Literal(value))), sessionKey, agentId: identity }, object), { maxItems: 16 })),
 }, object);
 export type JournalWarm = Static<typeof JournalWarm>;
 export const JournalShown = Type.Object({ sessionKeys: Type.Array(sessionKey, { maxItems: JOURNAL_SHOWN_MAX_SESSIONS }), warm: Type.Optional(JournalWarm) }, object);

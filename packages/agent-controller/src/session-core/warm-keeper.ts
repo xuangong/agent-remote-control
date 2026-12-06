@@ -13,6 +13,7 @@ import { planWarm, retryAfterMs, underPressure, WARM_CONCURRENCY, WARM_FAILURE_C
  *   waits `retryAfterMs(failures)`. After `WARM_FAILURE_CAP` failures the member is capped, one incident is recorded, and it is left alone until it
  *   leaves the set. A member resident for `WARM_STABLE_MS` has no failures. A member this keeper released is not a failure.
  * - K4 After an eviction under pressure no member starts for `WARM_COOLDOWN_MS`, and the members shed are admitted again once the pressure is gone.
+ * - K6 `command` carries out what the owner asked for one member, once per command id: `prepare` and `retry` forget its failure history and run a pass at once (the Relay put the member in the set, so the pass attaches it); `release` closes its runtime now, which is not a failure.
  * - K5 `view` says what the person may be told: the limit, how many admitted members are resident now, how many are starting and how many are capped.
  *
  * Ports: the clock, residency and busyness of a member, the attach, the exemption, the release, the pressure, the incident sink and the timer.
@@ -54,6 +55,7 @@ export function createWarmKeeper(ports: WarmKeeperPorts) {
   let limit = 0;
   const failures = new Map<string, Failures>();
   const starting = new Set<string>();
+  const handled: string[] = [];
   const wasResident = new Map<string, number>();
   let shed = new Set<string>();
   let lastShedAt = Number.NEGATIVE_INFINITY;
@@ -134,6 +136,19 @@ export function createWarmKeeper(ports: WarmKeeperPorts) {
     view(): WarmView {
       return { enabled: limit > 0, limit, warm: members.filter(member => admitted.includes(member.key) && ports.resident(member)).length, starting: starting.size,
         capped: members.filter(member => failures.get(member.key)?.capped === true).length, members: members.length };
+    },
+    command(command: { id: string; action: 'prepare' | 'retry' | 'release'; member: WarmMember }): boolean {
+      if (closed || handled.includes(command.id)) return false;
+      handled.push(command.id); if (handled.length > 64) handled.shift();
+      const { member } = command;
+      if (command.action === 'release') {
+        wasResident.delete(member.key); shed.delete(member.key);
+        try { ports.release(member); } catch { /* A release that fails leaves the member to the idle rule. */ }
+        return true;
+      }
+      failures.delete(member.key);
+      pass();
+      return true;
     },
     /** The keeper gave up on this member (the key is the journal's session key). */
     capped(key: string): boolean { return failures.get(key)?.capped === true; },

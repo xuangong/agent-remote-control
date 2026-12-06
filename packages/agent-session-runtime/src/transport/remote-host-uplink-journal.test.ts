@@ -14,13 +14,14 @@ async function until(check: () => boolean): Promise<void> {
   throw new Error('Timed out.');
 }
 
-async function connect(options: { acknowledge: boolean; journal: boolean; shown?: boolean }) {
+async function connect(options: { acknowledge: boolean; journal: boolean; shown?: boolean; warm?: boolean; actions?: boolean }) {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise<void>(resolve => server.once('listening', resolve));
   closeables.push(() => new Promise<void>(resolve => { for (const socket of server.clients) socket.terminate(); server.close(() => resolve()); }));
   let asked: string | null = null;
   let askedShown: string | null = null;
   let askedWarm: string | null = null;
+  let askedActions: string | null = null;
   let relaySocket: WebSocket | undefined;
   let connections = 0;
   const received: Array<Record<string, unknown>> = [];
@@ -29,6 +30,7 @@ async function connect(options: { acknowledge: boolean; journal: boolean; shown?
     asked = new URL(request.url!, 'http://relay').searchParams.get('journal');
     askedShown = new URL(request.url!, 'http://relay').searchParams.get('journalShown');
     askedWarm = new URL(request.url!, 'http://relay').searchParams.get('journalWarm');
+    askedActions = new URL(request.url!, 'http://relay').searchParams.get('presenceActions');
     relaySocket = socket;
     socket.on('message', data => {
       const message = JSON.parse(data.toString());
@@ -45,10 +47,10 @@ async function connect(options: { acknowledge: boolean; journal: boolean; shown?
   const client = createRemoteHostUplinkClient({ relay, installationId: 'machine', name: 'Machine', remoteKey: 'key', providers: [], reconnectBaseDelayMs: 5, reconnectMaxDelayMs: 10,
     url: `ws://127.0.0.1:${(server.address() as { port: number }).port}/ws/remote-host`, resolveSession: () => undefined, control: async () => ({ status: 404, body: '{}' }),
     ...(options.journal ? { journal: { available: writer => { available.push(writer); }, receive: message => { messages.push(message); },
-      ...(options.shown ? { shown: (sessionKeys: readonly string[], warm?: unknown) => { shown.push([...sessionKeys]); if (warm) warmSets.push(warm); }, ...(options.warm ? { warm: true as const } : {}) } : {}) } } : {}) });
+      ...(options.shown ? { shown: (sessionKeys: readonly string[], warm?: unknown) => { shown.push([...sessionKeys]); if (warm) warmSets.push(warm); }, ...(options.warm ? { warm: true as const, ...(options.actions ? { presenceActions: true as const } : {}) } : {}) } : {}) } } : {}) });
   closeables.push(() => client.close());
   await client.ready;
-  return { client, available, messages, shown, received, connections: () => connections, asked: () => asked, askedShown: () => askedShown, askedWarm: () => askedWarm, warmSets, relaySocket: () => relaySocket! };
+  return { client, available, messages, shown, received, connections: () => connections, asked: () => asked, askedShown: () => askedShown, askedWarm: () => askedWarm, askedActions: () => askedActions, warmSets, relaySocket: () => relaySocket! };
 }
 
 describe('the journal grant on the Host uplink', () => {
@@ -145,6 +147,18 @@ describe('the keep-warm set on the Host uplink', () => {
     relaySocket().send(JSON.stringify({ uplinkVersion: 2, type: 'journal_shown', sessionKeys: ['claude:thread-1'], warm }));
     await until(() => shown.length === 1);
     expect(warmSets).toEqual([warm]);
+  });
+  it('asks for the owner commands only when it says it takes them, and ends a connection whose Relay sends commands it did not ask for', async () => {
+    expect((await connect({ acknowledge: true, journal: true, shown: true, warm: true })).askedActions()).toBeNull();
+    const commands = [{ id: 'c1', action: 'retry', sessionKey: 'claude:thread-1', agentId: 'agent-1' }];
+    const taking = await connect({ acknowledge: true, journal: true, shown: true, warm: true, actions: true });
+    expect(taking.askedActions()).toBe('1');
+    taking.relaySocket().send(JSON.stringify({ uplinkVersion: 2, type: 'journal_shown', sessionKeys: [], warm: { ...warm, commands } }));
+    await until(() => taking.warmSets.length === 1);
+    expect(taking.warmSets).toEqual([{ ...warm, commands }]);
+    const plain = await connect({ acknowledge: true, journal: true, shown: true, warm: true });
+    plain.relaySocket().send(JSON.stringify({ uplinkVersion: 2, type: 'journal_shown', sessionKeys: [], warm: { ...warm, commands } }));
+    await until(() => plain.connections() === 2);
   });
   it('ends a connection whose Relay sends a set that was not asked for', async () => {
     const { connections, relaySocket } = await connect({ acknowledge: true, journal: true, shown: true });

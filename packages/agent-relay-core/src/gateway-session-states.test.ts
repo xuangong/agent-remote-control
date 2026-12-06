@@ -78,8 +78,9 @@ it('shares reply facts only with pages that ask for them', async () => {
   await new Promise(resolve => setTimeout(resolve, 100));
   expect(older.states()).toHaveLength(seen);
   // Residency and an open failure are news to the pages that asked for them, and to no other.
-  send(host, { type: 'session_states', full: false, states: [{ ...thread, replyAt: 9, preview: 'Shipped.', openFailure: 'native_unresponsive' }] });
+  send(host, { type: 'session_states', full: false, states: [{ ...thread, replyAt: 9, preview: 'Shipped.', openFailure: 'native_unresponsive', staleWaiting: true }] });
   await f.poll(() => current.states().at(-1)).toMatchObject({ openFailure: 'native_unresponsive' });
+  expect(current.states().at(-1)).not.toHaveProperty('staleWaiting');
   expect(current.states().at(-1)).not.toHaveProperty('resident');
   expect(older.states()).toHaveLength(seen);
   host.close(1000);

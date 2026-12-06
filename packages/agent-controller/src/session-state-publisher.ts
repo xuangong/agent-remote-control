@@ -38,9 +38,12 @@ export function liveSessionState(facts: LiveSessionFacts): SessionActivityState 
   return facts.status === 'idle' ? 'idle' : undefined;
 }
 
+/** A request for the person is shown (`waiting`) but nothing is pending at the CLI: the card cannot be answered. */
+export const staleWaiting = (facts: LiveSessionFacts): boolean => !facts.closed && facts.connected && facts.status === 'waiting' && facts.pendingInteractions === 0;
+
 const key = (state: Pick<HostSessionState, 'providerId' | 'nativeSessionId'>) => JSON.stringify([state.providerId, state.nativeSessionId]);
 const same = (left: HostSessionState, right: HostSessionState) => left.state === right.state && left.updatedAt === right.updatedAt
-  && left.replyAt === right.replyAt && left.preview === right.preview && left.resident === right.resident && left.openFailure === right.openFailure;
+  && left.replyAt === right.replyAt && left.preview === right.preview && left.resident === right.resident && left.openFailure === right.openFailure && left.staleWaiting === right.staleWaiting;
 
 /**
  * Reports session states for the Relay to share: open sessions are checked every couple of seconds and their changes

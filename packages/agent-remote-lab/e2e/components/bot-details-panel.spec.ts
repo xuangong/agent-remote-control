@@ -105,7 +105,7 @@ test('three tabs under a header that stays while the sections scroll, with its h
     for (const section of await sections.all()) await expect(section.locator('h3').first()).toBeVisible();
     // The routines list is phase 5's own and the session settings come from the shared client: the rest is the kit's.
     const bare = await root.locator('.lab-details-panel button').evaluateAll(nodes => nodes.filter(node => !node.closest('.lab-assistant-settings, .lab-routines')
-      && !node.matches('.orchard-button, .ui-icon-button, .ui-list-row, .orchard-toggle, .orchard-segmented button')).map(node => node.textContent || node.getAttribute('aria-label')));
+      && !node.matches('.orchard-button, .ui-icon-button, .ui-list-row, .orchard-toggle, .orchard-segmented button, .orchard-disclosure-button')).map(node => node.textContent || node.getAttribute('aria-label')));
     expect(bare, `${name} tab`).toEqual([]);
   }
 });
@@ -116,6 +116,8 @@ test('a sub-session keeps its whole name on one line and its state and time on t
     const root = scope(page, !!isMobile);
     const rows = root.locator('.lab-assistant-tasks .lab-detail-row-main');
     await expect(rows.first()).toBeVisible();
+    // Sub-sessions that ended long ago wait behind Earlier; their rows follow the same rule once it is open.
+    for (const earlier of await root.locator('.lab-assistant-tasks .orchard-disclosure-button[aria-expanded="false"]').all()) await earlier.click();
     const lines = await rows.evaluateAll(nodes => nodes.map(node => {
       const title = node.querySelector<HTMLElement>('.ui-list-row-title')!, subtitle = node.querySelector<HTMLElement>('.ui-list-row-subtitle');
       return { title: title.textContent, cut: title.scrollWidth > title.clientWidth + 1, below: !subtitle || subtitle.getBoundingClientRect().top >= title.getBoundingClientRect().bottom - 1,

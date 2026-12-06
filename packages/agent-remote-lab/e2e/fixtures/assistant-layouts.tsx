@@ -232,7 +232,7 @@ export function BotFixture({ conversation }: { conversation(props: { assistant: 
     return <>{conversation({ visible: descriptor.props.visible !== false, headingMode: 'assistant',
       details: { id: assistant.id, name: assistant.title, ...(picture ? { picture } : {}),
         ...(assistant.id === 'chief' ? { sessions: { chain: { navigation: chain(history), open: async () => true } } } : {}) },
-      childrenFor: () => assistant.id === 'chief' ? [{ nativeSessionId: 'chief-explore', title: SAMPLE.subagent }] : [],
+      childrenFor: () => assistant.id === 'chief' ? [{ nativeSessionId: 'chief-explore', title: SAMPLE.subagent, updatedAt: new Date(Date.now() - 5 * 60_000).toISOString() }] : [],
       assistant: { name: assistant.title, avatar: <AssistantAvatar id={assistant.id} {...(picture ? { picture } : {})} size={26} mood={assistant.activity === 'running' ? 'working' : 'idle'} /> } })}</>;
   };
   const page = navigation.page;

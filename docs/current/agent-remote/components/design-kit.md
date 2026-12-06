@@ -3,7 +3,7 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 18 | 0 | 18 | 0 |
+| 21 | 0 | 21 | 0 |
 
 ## Purpose
 - K1. There is one accent, the brand orange `#ff7f45`: primary buttons, the selected segment, toggles that are on, the focus ring, native checkboxes (`accent-color`) and the legacy `--ui-accent*` names all read it. Text in the accent uses the darker `--orchard-link` (AA on every surface). Ink on the orange is dark. No rendered control is system blue. (Tests: `tokens.test.ts` of both packages, `design-kit.spec.ts`.)
@@ -28,6 +28,10 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 - K18. The guides' screenshots are rendered from the Relay-free fixture pages by one command, `pnpm docs:guide-images` (desktop 1440 x 900 and phone 390 x 844, light, English and Chinese, the guide's cast of Atlas, Reviewer and Windows Worker), and every image the guides and the README link exists. (Check: `node scripts/guide-images.mjs --links`.)
 - K19. A focus ring is for the keyboard: until a key is pressed (`data-input-modality`), a control the page or a tap focused shows none. A role tag on a roster row is never cut to make room for the message, only the message ellipsises, and an ask's words start on the same edge as its bot's name. The Settings head stays on top while the page scrolls, and the Settings column starts at the left of the pane from 761 px up. (Tests: `conversation-polish.spec.ts`, `roster-rows.spec.ts`, `settings-pages.spec.ts`.)
 
+- K20. The presence dot (`PresenceDot`, agent-client-web) is a fixed-size disc on the corner of a bot's avatar (12 px on a 36 px avatar or larger, 10 px below), ringed by the surface so it reads on any picture. Online is green (`--orchard-online`), dormant a hollow ring in `--orchard-control-border`, working the brand colour, needs you the brand colour with an exclamation in the ink-on-brand colour, offline `--orchard-control-border` at 55% opacity. It adds no accent and no token. A state change changes the disc's colour only, never its size or place, so no row or header moves. (Tests: `PresenceDot.test.tsx`, `presence.spec.ts` > "draws one dot on each bot's avatar...".)
+- K21. Every dot has its words as its accessible name and its tooltip (`presenceTitle`: state, then the offline reason, then the Resting mark), so colour is never the only signal; the roster row repeats them in its description because a button's children do not speak. (Tests: `PresenceDot.test.tsx`, `BotRoster.test.tsx` > "draws the %s dot...", `presence.spec.ts`.)
+- K22. The working dot pulses a ring only while the page's motion state allows (`useMotionState`: not reduced, page visible); under reduced motion, from the system or the device's choice, nothing on the dot animates, and no other state ever does. (Tests: `PresenceDot.test.tsx` > "pulses only while working...", `presence.spec.ts` > "motion".)
+
 ## Errors and refusals
 - K14. The key surfaces are compared by pixels at desktop 1440 x 900 and phone 390 x 844, light and dark, English (and Chinese for the longest labels), threshold 0.2%, baselines per platform in `e2e/components/__screenshots__/`; a platform without baselines skips instead of failing, and only a task that says so updates them. (Tests: `visual-surfaces.spec.ts`.)
 
@@ -47,3 +51,6 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 | K17 | `AssistantSettings.test.tsx`, `settings-pages.spec.ts` |
 | K18 | `scripts/guide-images.mjs --links` |
 | K19 | `conversation-polish.spec.ts`, `roster-rows.spec.ts`, `settings-pages.spec.ts` |
+| K20 | `PresenceDot.test.tsx`, `presence.spec.ts` |
+| K21 | `PresenceDot.test.tsx`, `BotRoster.test.tsx`, `presence.spec.ts` |
+| K22 | `PresenceDot.test.tsx`, `presence.spec.ts` |

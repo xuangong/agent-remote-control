@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIVERGENCE_QUIET_MS, divergedByContent, mayReleaseDiverged } from './transcript-divergence.js';
+import { DIVERGENCE_QUIET_MS, divergedByContent, mayReleaseDiverged, mayReleaseIdleForked } from './transcript-divergence.js';
 
 /** What the resident runtime holds: two loaded rows and its own turn. */
 const held = ['base-user', 'base-reply', 'page-user', 'page-reply'];
@@ -32,5 +32,20 @@ describe('a diverged session is released (D3)', () => {
     expect(mayReleaseDiverged({ quiet: false, diverged: true, nativeUpdatedAt }, later)).toBe(false);
     expect(mayReleaseDiverged({ quiet: true, diverged: false, nativeUpdatedAt }, later)).toBe(false);
     expect(mayReleaseDiverged({ quiet: true, diverged: true, nativeUpdatedAt: undefined }, later)).toBe(false);
+  });
+});
+
+describe('idle release of a forking CLI (D4)', () => {
+  const now = 1_000_000;
+  it('releases a quiet session that did not diverge, or whose divergence is unknown, at idle', () => {
+    expect(mayReleaseIdleForked({ quiet: true, diverged: false, nativeUpdatedAt: now }, now)).toBe(true);
+    expect(mayReleaseIdleForked({ quiet: true, diverged: undefined, nativeUpdatedAt: undefined }, now)).toBe(true);
+  });
+  it('waits out the quiet window of a diverged session (D3)', () => {
+    expect(mayReleaseIdleForked({ quiet: true, diverged: true, nativeUpdatedAt: now - DIVERGENCE_QUIET_MS + 1 }, now)).toBe(false);
+    expect(mayReleaseIdleForked({ quiet: true, diverged: true, nativeUpdatedAt: now - DIVERGENCE_QUIET_MS }, now)).toBe(true);
+  });
+  it('never releases a session something runs for', () => {
+    for (const diverged of [true, false, undefined]) expect(mayReleaseIdleForked({ quiet: false, diverged, nativeUpdatedAt: 0 }, now)).toBe(false);
   });
 });

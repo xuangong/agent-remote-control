@@ -127,12 +127,12 @@ it('backs off failed checks and pauses them while disconnected or observed', asy
   await idle.close();
 });
 
-it('releases an unheld session after 5 minutes by default', async () => {
+it('releases an unheld session after 10 minutes by default', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
   const release = vi.fn(async () => {});
   const idle = createIdleSessions();
   idle.watch('a', () => true, release);
-  await vi.advanceTimersByTimeAsync(299_999);
+  await vi.advanceTimersByTimeAsync(599_999);
   expect(release).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
   expect(release).toHaveBeenCalledTimes(1);

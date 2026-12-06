@@ -17,11 +17,11 @@ describe('the release grace', () => {
     expect(releaseGraceMs(row.behaviour)).toBe(row.graceMs);
   });
 
-  it('follows what each adapter declares: Codex through its daemon 10 s, Claude Code and an undeclared adapter five minutes (R4)', () => {
+  it('follows what each adapter declares: Codex through its daemon 10 s, Claude Code and an undeclared adapter ten minutes (R4)', () => {
     expect(releaseGraceMs(codexBehaviour('shared'))).toBe(10_000);
-    expect(releaseGraceMs(codexBehaviour('private'))).toBe(300_000);
-    expect(releaseGraceMs(claudeBehaviour)).toBe(300_000);
-    expect(releaseGraceMs(UNDECLARED_PROVIDER_BEHAVIOUR)).toBe(300_000);
+    expect(releaseGraceMs(codexBehaviour('private'))).toBe(600_000);
+    expect(releaseGraceMs(claudeBehaviour)).toBe(600_000);
+    expect(releaseGraceMs(UNDECLARED_PROVIDER_BEHAVIOUR)).toBe(600_000);
   });
 
   it("lets Codex unload a session within 80 s of the last page closing: the grace and Codex's own 70 s (R4)", () => {

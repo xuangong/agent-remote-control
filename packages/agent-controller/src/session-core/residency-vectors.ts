@@ -22,5 +22,5 @@ export const RELEASE_GRACE_VECTORS: ReadonlyArray<{ name: string; behaviour: Pic
   { name: 'a CLI that keeps a session loaded, whatever its resume costs: the page-return grace', behaviour: { concurrency: concurrency(1), resume: { cost: 'process', deadlineMs: 15_000 } }, graceMs: 10_000 },
   { name: 'a subscription to a running server (OpenCode)', behaviour: { concurrency: concurrency(), resume: { cost: 'subscription', deadlineMs: 15_000 } }, graceMs: 15_000 },
   { name: 'a call into a shared process (Copilot)', behaviour: { concurrency: concurrency(), resume: { cost: 'shared_process', deadlineMs: 15_000 } }, graceMs: 60_000 },
-  { name: 'a process of its own (Claude Code, and an adapter that declares nothing): five minutes', behaviour: { concurrency: concurrency(), resume: { cost: 'process', deadlineMs: 15_000 } }, graceMs: 300_000 },
+  { name: 'a process of its own (Claude Code, and an adapter that declares nothing): ten minutes', behaviour: { concurrency: concurrency(), resume: { cost: 'process', deadlineMs: 15_000 } }, graceMs: 600_000 },
 ];

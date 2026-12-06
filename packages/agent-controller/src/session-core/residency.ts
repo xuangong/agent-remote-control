@@ -14,7 +14,7 @@ import type { AgentProviderBehaviour } from '@orchardworks/agent-provider-sdk';
  * - R4 The release grace is keyed on the provider's declared behaviour, never on its id. A CLI that keeps a session loaded after its
  *   last client (`concurrency.unloadAfterLastClientMs`) re-attaches cheaply within that time, so the grace only absorbs a page that
  *   reloads or moves: `PAGE_RETURN_GRACE_MS`. Otherwise the grace grows with what a resume costs: a subscription to a running server, a
- *   call into a shared process, a process of its own (which keeps today's five minutes, as does an adapter that declares nothing).
+ *   call into a shared process, a process of its own (`IDLE_RELEASE_GRACE_MS`, ten minutes, as does an adapter that declares nothing).
  *
  * Pure: the facts and the time are the caller's.
  */
@@ -40,11 +40,13 @@ export function decideResidency(facts: ResidencyFacts): ResidencyDecision {
 
 /** The grace that covers a page reloading or moving, for a CLI that keeps a session loaded after its last client itself. */
 export const PAGE_RETURN_GRACE_MS = 10_000;
+/** How long a runtime with a process of its own stays resident once nothing needs it: no page shows it and nothing holds it. The owner's default, 2026-12-07. */
+export const IDLE_RELEASE_GRACE_MS = 10 * 60_000;
 /** The grace for each resume cost, when the CLI does not keep a session loaded after its last client. */
 export const RESUME_COST_GRACE_MS: Readonly<Record<AgentProviderBehaviour['resume']['cost'], number>> = {
   subscription: 15_000,
   shared_process: 60_000,
-  process: 5 * 60_000,
+  process: IDLE_RELEASE_GRACE_MS,
 };
 
 export function releaseGraceMs(behaviour: Pick<AgentProviderBehaviour, 'concurrency' | 'resume'>): number {

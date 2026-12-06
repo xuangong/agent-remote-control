@@ -30,7 +30,9 @@ describe('transcript divergence of a managed stdio directory', () => {
   it('offers the rule only for a CLI that declares it forks a transcript two writers use, and reads its content', () => {
     expect(divergenceDirectory().directory.checkDivergence).toBeTypeOf('function');
     const shared = divergenceDirectory(undefined, { ...claudeBehaviour, concurrency: { model: 'single_writer', probe: 'native', othersVisible: 'never' } }).directory;
-    expect([shared.divergedAt, shared.canReleaseSession, shared.checkDivergence]).toEqual([undefined, undefined, undefined]);
+    expect([shared.divergedAt, shared.checkDivergence]).toEqual([undefined, undefined]);
+    // Idle release is offered to every CLI (D4); only the divergence rule is a forking CLI's own.
+    expect(shared.canReleaseSession).toBeTypeOf('function');
     const contentless = createManagedStdioDirectory('claude', 'Claude', { descriptor: { behaviour: claudeBehaviour }, listSessions: async () => [], sessionState: () => undefined } as unknown as ManagedStdioProvider, []);
     expect(contentless.checkDivergence).toBeUndefined();
   });
@@ -89,14 +91,14 @@ describe('transcript divergence of a managed stdio directory', () => {
     expect(input.reads).toBe(1);
   });
 
-  it('releases a diverged session only after 30 s of quiet in its transcript, and never one that did not diverge', async () => {
+  it('releases a diverged session only after 30 s of quiet in its transcript, and a quiet one that did not diverge at idle', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const { input, directory } = divergenceDirectory();
     const updatedAt = WRITTEN_AT + 500;
     input.nativeUpdatedAt = updatedAt;
     await directory.checkDivergence('session');
     vi.setSystemTime(updatedAt + DIVERGENCE_QUIET_MS);
-    expect(directory.canReleaseSession('session')).toBe(false);
+    expect(directory.canReleaseSession('session')).toBe(true);
     input.transcript = ['base', 'terminal'];
     input.nativeUpdatedAt = updatedAt + 1;
     await directory.checkDivergence('session');
@@ -106,7 +108,7 @@ describe('transcript divergence of a managed stdio directory', () => {
     expect(directory.canReleaseSession('session')).toBe(true);
   });
 
-  it('does not release a diverged session while something runs for it, nor one it holds no state for', async () => {
+  it('does not release a session while something runs for it, diverged or not, nor one it holds no state for', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const { input, directory } = divergenceDirectory();
     input.transcript = ['base', 'terminal'];

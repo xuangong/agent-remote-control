@@ -1,4 +1,4 @@
-import { decideResidency } from './session-core/residency.js';
+import { decideResidency, IDLE_RELEASE_GRACE_MS } from './session-core/residency.js';
 
 interface Entry {
   users: number;
@@ -38,7 +38,7 @@ export const withinReleaseDeadline = (release: Promise<void>, ms: number): Promi
 
 export function createIdleSessions(options: { graceMs?: number; reconcileMs?: number; releaseDeadlineMs?: number } = {}) {
   const releaseDeadlineMs = options.releaseDeadlineMs ?? RELEASE_DEADLINE_MS;
-  const graceMs = options.graceMs ?? 5 * 60_000;
+  const graceMs = options.graceMs ?? IDLE_RELEASE_GRACE_MS;
   if (!Number.isSafeInteger(graceMs) || graceMs < 1) throw new RangeError('Idle grace must be a positive integer.');
   const reconcileMs = options.reconcileMs ?? 60_000;
   if (!Number.isSafeInteger(reconcileMs) || reconcileMs < 1) throw new RangeError('Idle reconciliation interval must be a positive integer.');

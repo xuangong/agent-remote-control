@@ -4,7 +4,7 @@ import { currentRequest, runStage } from './observability/request-scope.js';
 import { sessionRefOf } from './observability/observability.js';
 import { observeWait, resolveAgentNativePrefixCapability, resolveAgentProviderBehaviour, serializeAgentEmptyCreationResult, type AgentNativePrefixTarget, type AgentProviderDescriptor } from '@orchardworks/agent-provider-sdk';
 import {acquireNativeSession, inspectNativeOwner, NativeSessionOwnerError, type NativeSessionLease, type NativeOwnerDiagnostic, type NativeOwnerIdentity, type NativeHandoffGrant, type NativeHandoffOutcome} from './native-session-owner.js';
-import { divergedByContent, mayReleaseDiverged } from './transcript-divergence.js';
+import { divergedByContent, mayReleaseIdleForked } from './transcript-divergence.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type {RemoteSessionSummary} from '@orchardworks/agent-session-runtime';
 import type { AgentHistoryQuery, AgentPersistenceHandle, AgentProviderAdapter, AgentSession, AgentSessionExtensions } from '@orchardworks/agent-provider-sdk';
@@ -401,12 +401,16 @@ export function createManagedStdioDirectory(
     requiresController: id => controllerTools.has(id),
     ...(forks ? {
       divergedAt: (id: string) => { const state = provider.sessionState!(id); return state && verdictOf(id, state)?.diverged ? state.writtenAt : undefined; },
-      canReleaseSession: (id: string) => {
-        const state = provider.sessionState!(id);
-        return !!state && mayReleaseDiverged({ quiet: state.quiet, diverged: !!verdictOf(id, state)?.diverged, nativeUpdatedAt: listedAt.get(id) }, Date.now());
-      },
       checkDivergence,
     } : {}),
+    // Every runtime may be released at idle once nothing runs for it (`transcript-divergence.ts`, D4); divergence is one more reason, never the only one.
+    canReleaseSession: (id: string) => {
+      if (!provider.sessionState) return true;
+      const state = provider.sessionState(id);
+      if (!state) return false;
+      if (!forks) return state.quiet;
+      return mayReleaseIdleForked({ quiet: state.quiet, diverged: verdictOf(id, state)?.diverged, nativeUpdatedAt: listedAt.get(id) }, Date.now());
+    },
     list() { if (closed) throw new Error(`${displayName} directory is closed.`); return discovery ??= discover().finally(() => { discovery = undefined; }); },
     workspaces: () => [...workspaces],
     ...(provider.readSessionTitle ? {async sessionTitle(id: string) { return readableTitle(await provider.readSessionTitle!(id)); }} : {}),

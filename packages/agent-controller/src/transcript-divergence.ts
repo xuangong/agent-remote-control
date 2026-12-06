@@ -11,6 +11,8 @@
  *   in time another process wrote to the file.
  * - D3 A diverged session may be released only when nothing runs for it and its transcript has been quiet for `DIVERGENCE_QUIET_MS`, so a
  *   terminal still writing between its turns is left to finish first.
+ * - D4 Divergence is a reason to release, never the only one: a quiet session that has not diverged, or whose divergence is unknown, may be
+ *   released at idle like any other runtime, and is read again on its next use. A session that is not quiet is never released.
  *
  * Pure: the records and the times are the caller's.
  */
@@ -29,4 +31,10 @@ export function divergedByContent(held: readonly string[], transcript: readonly 
 /** D3: whether a diverged session may be released now: nothing runs for it and its transcript has been quiet long enough. */
 export function mayReleaseDiverged(facts: { quiet: boolean; diverged: boolean; nativeUpdatedAt: number | undefined }, now: number): boolean {
   return facts.quiet && facts.diverged && facts.nativeUpdatedAt !== undefined && now - facts.nativeUpdatedAt >= DIVERGENCE_QUIET_MS;
+}
+
+/** D3, D4: whether an idle session of a forking CLI may give up its runtime now. `diverged` is the last content verdict, undefined when none is known. */
+export function mayReleaseIdleForked(facts: { quiet: boolean; diverged: boolean | undefined; nativeUpdatedAt: number | undefined }, now: number): boolean {
+  if (!facts.quiet) return false;
+  return facts.diverged === true ? mayReleaseDiverged({ quiet: true, diverged: true, nativeUpdatedAt: facts.nativeUpdatedAt }, now) : true;
 }

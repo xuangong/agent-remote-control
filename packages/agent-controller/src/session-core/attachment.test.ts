@@ -257,7 +257,7 @@ describe('watching an attached session', () => {
   it('gives it five minutes when its provider declares nothing, and the configured grace whatever the provider declares', async () => {
     const undeclared = attachmentHarness();
     await undeclared.project('agent-1', 'native-1');
-    expect(undeclared.watched.get('agent-1')?.graceMs).toBe(300_000);
+    expect(undeclared.watched.get('agent-1')?.graceMs).toBe(600_000);
     const configured = attachmentHarness({ behaviour: codexBehaviour('shared'), idleGraceMs: 60 });
     await configured.project('agent-1', 'native-1');
     expect(configured.watched.get('agent-1')?.graceMs).toBe(60);

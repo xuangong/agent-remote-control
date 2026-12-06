@@ -32,9 +32,15 @@ export interface TeamRuntimeAccess {
   supportedProviders(): string[];
   create(provider: string, creation: SessionCreation, extensions: AgentSessionExtensions): Promise<string>;
   acquire(provider: string, sessionId: string): Promise<RemoteHostSessionLease>;
+  /** Ends the session's runtime now, whoever holds it; its history stays readable. For a seat that is never used again. */
+  releaseNow?(provider: string, sessionId: string): Promise<void>;
   execute: SessionWireOperationExecutor;
 }
 interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unknown';
+  /** When this Host created the seat's session; a one-shot run is stopped `ONE_SHOT_DEADLINE_MS` after it. */
+  createdAt?: number;
+  /** The one-shot run passed its deadline and was stopped. */
+  overran?: true;
   /** A worktree bot's own worktree, removed once its creation failed or its task ended. */
   worktree?: { root: string; path: string; removed?: true };
   /** The last stop the person asked of this seat's session that its turn was stopped for (bots design 7). */
@@ -58,6 +64,11 @@ interface Delivery { record: LocalSeat; team: Team; message: TeamMessage }
 const taskUpdatePriority = (message: TeamMessage) => /^\[Sub-session \S+ · needs the person · /.test(message.text) || message.text.startsWith('[The person wrote to ') ? 0 : message.text.startsWith('[Message from ') || message.text.startsWith('[Room ') ? 2 : 1;
 /** A task Team missing from the poll this long was removed by the Relay. */
 const TASK_MISSING_FORGET_MS = 10 * 60_000;
+/**
+ * How long a one-shot run may take before it is stopped and its runtime ended: a work triage reads a board and calls one tool, a self-review reads one
+ * conversation. Either ends its runtime as soon as its task ends, so this bounds only a run whose turn never ends.
+ */
+export const ONE_SHOT_DEADLINE_MS = { triage: 5 * 60_000, review: 30 * 60_000 } as const;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'Team operation failed.').slice(0, 2048);
 function operationId(value: string) {
   const hex = createHash('sha256').update(value).digest('hex'); return `${hex.slice(0,8)}-${hex.slice(8,12)}-8${hex.slice(13,16)}-a${hex.slice(17,20)}-${hex.slice(20,32)}`;
@@ -241,7 +252,7 @@ export class TeamRuntime implements SessionRole {
         throw error;
       }
     }
-    const record: LocalSeat = { seat, creation: 'dispatching', receipts: Object.create(null), ...(worktree ? { worktree } : {}) };
+    const record: LocalSeat = { seat, creation: 'dispatching', createdAt: Date.now(), receipts: Object.create(null), ...(worktree ? { worktree } : {}) };
     this.records.push(record); await this.save();
     try {
       let actual: NativeSessionRef | undefined;
@@ -387,6 +398,7 @@ export class TeamRuntime implements SessionRole {
       const value = await this.request({ action: 'poll' });
       if (!Array.isArray(value) || !value.every(isTeam)) throw new Error('Invalid Team catalog.');
       await this.forgetFinishedTasks(value as Team[]);
+      await this.stopOverrunning(value as Team[]);
       const retained = new Set<string>();
       // A main session's task updates wait for it to be idle and then arrive together, as one input.
       const updates = new Map<string, { lease: RemoteHostSessionLease; target: NativeSessionRef; items: Delivery[] }>();
@@ -397,6 +409,8 @@ export class TeamRuntime implements SessionRole {
       for (const team of value as Team[]) for (const member of team.members) {
         const record = this.records.find(item => item.seat.teamId === team.id && item.seat.member.id === member.id && item.creation === 'ready');
         if (!record || member.creation !== 'ready') continue;
+        // A one-shot run stopped at its deadline is not attached again; its task ends and its seat is forgotten.
+        if (record.overran) continue;
         if (!member.nativeSessionId) continue;
         if (member.interrupt !== undefined && member.interrupt !== record.interrupted) await this.interrupt(record, member.interrupt).catch(() => undefined);
         // A runtime of a task, link, room or inbox is held while something must reach it and until it reports idle; otherwise the Host
@@ -484,6 +498,8 @@ export class TeamRuntime implements SessionRole {
           { dispatch: async () => { await held.lease.agent.cancel?.(); } }).catch(() => undefined);
         this.release(key, held);
       }
+      // A task's seat is never used again: its runtime ends now rather than idling out, so a finished run leaves no process.
+      if (record.seat.task && record.seat.member.role === 'leader') await this.endRuntime(record);
       // A worktree task's changes went to its owner as a patch with the report.
       await this.removeSeatWorktree(record);
     }
@@ -626,6 +642,28 @@ export class TeamRuntime implements SessionRole {
         { dispatch: async () => { await lease.agent.cancel?.(); } });
     } finally { if (!held) lease.release(); }
     record.interrupted = at; await this.save();
+  }
+  private async endRuntime(record: LocalSeat): Promise<void> {
+    const { providerId, nativeSessionId } = record.seat.member;
+    if (nativeSessionId) await this.access.releaseNow?.(providerId, nativeSessionId).catch(() => undefined);
+  }
+  /** One-shot runs (a work triage, a self-review) past their deadline: the turn is stopped and the runtime ended, once. */
+  private async stopOverrunning(listed: readonly Team[]): Promise<void> {
+    const now = Date.now();
+    for (const record of this.records) {
+      const task = record.seat.task, kind = task?.triage ? 'triage' : task?.review ? 'review' : undefined;
+      if (!kind || record.overran || record.creation !== 'ready' || record.seat.member.role !== 'leader' || record.createdAt === undefined || now - record.createdAt < ONE_SHOT_DEADLINE_MS[kind]) continue;
+      if (listed.find(team => team.id === record.seat.teamId)?.task?.state === 'ended') continue;
+      record.overran = true;
+      const key = `${record.seat.teamId}:${record.seat.member.id}`, held = this.leases.get(key);
+      if (held) {
+        await this.access.execute(held.lease.agent, { operationId: operationId(`one-shot-deadline:${record.seat.teamId}`), kind: 'cancel', parameters: null, maximumResultBytes: 4096 },
+          { dispatch: async () => { await held.lease.agent.cancel?.(); } }).catch(() => undefined);
+        this.release(key, held);
+      }
+      await this.endRuntime(record);
+      await this.save();
+    }
   }
   private release(key: string, held: { lease: RemoteHostSessionLease; unsubscribe?: () => void }) { held.unsubscribe?.(); held.lease.release(); this.leases.delete(key); }
   /** What the person writes to a task's worker directly reaches its owner too; the Relay's own framed inputs do not. */

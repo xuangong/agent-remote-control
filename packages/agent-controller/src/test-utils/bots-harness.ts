@@ -32,7 +32,7 @@ export async function botsHarness(options: { /** The timeline entries the main s
   session('worker');
   for (const id of options.sessions ?? []) session(id);
   const goalRequests: Array<{ id: string; request: AgentGoalRequest }> = [], overlays: Array<{ id: string; goal: AgentSessionGoal | undefined }> = [];
-  const acquired: string[] = [], released: string[] = [], cancelled: string[] = [];
+  const acquired: string[] = [], released: string[] = [], cancelled: string[] = [], ended: string[] = [];
   const listeners = new Map<string, Set<(event: AgentManagerEvent) => void>>();
   const agent = (id: string): SessionWireAgent => ({
     agentId: id, snapshot: () => ({ protocolVersion: '1.8.0', type: 'agent_snapshot', payload: structuredClone(sessions.get(id)!.payload) }),
@@ -70,13 +70,14 @@ export async function botsHarness(options: { /** The timeline entries the main s
     sessionRouting: { resolve: anchor => ({ anchor, target: anchor, operationIds: [] }), assertCurrent: (anchor, target) => { if (anchor.nativeSessionId !== target.nativeSessionId) throw new Error('Wrong recipient'); } },
     async create(provider, creation, extensions) { if (options.failCreate?.(creation)) throw new Error('The native session could not start.'); const id = `native-${created.length}`; created.push({ id, provider, creation, extensions }); session(id, provider); return id; },
     async acquire(_provider, id) { if (!sessions.has(id)) throw new Error('Session is unavailable.'); acquired.push(id); return { agent: agent(id), release() { released.push(id); } }; },
+    async releaseNow(_provider, id) { ended.push(id); },
     execute: createOperationExecutor(cache, 'bots-test'),
   };
   const state = await realpath(await mkdtemp(join(tmpdir(), 'bots-state-')));
   const forward = (call: TeamHostCall) => broker.hostCall('host', call);
   runtime = new TeamRuntime(join(state, 'team'), access, call => options.intercept ? options.intercept(call, forward) : forward(call), 1_000_000);
   return {
-    directory, commit, git, broker, runtime, sessions, created, acquired, released, cancelled, ref, goalRequests, overlays,
+    directory, commit, git, broker, runtime, sessions, created, acquired, released, cancelled, ended, ref, goalRequests, overlays,
     team: (id: string): Team => structuredClone(teams.find(team => team.id === id)!) as Team,
     teams: (): Team[] => structuredClone(teams) as Team[],
     host: (call: TeamHostCall) => broker.hostCall('host', call) as Promise<any>,

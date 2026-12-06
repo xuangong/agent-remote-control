@@ -33,6 +33,9 @@ Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pu
 ## State
 - W16. State written before this change (a work routine without `beat`, `usage` or run outcomes, an inbox `recent` entry without `at`) loads and works unchanged on the in-memory store and on the Cloudflare SQLite store: the routine behaves as if the board had just changed, and old exchanges are not signals. (Tests: `storage-library-state.test.ts`, `work-routine.test.ts`.)
 
+## Host
+- W18. A triage, and any task whose seat ends (a self-review, a finished or stopped sub-session), leaves no process: once the Relay ends its task, the Host forgets the seat and ends its runtime at once (`team.ts` `releaseNow`), rather than leaving it to idle out. A triage still running `ONE_SHOT_DEADLINE_MS.triage` (5 minutes) after its session was created, or a self-review after 30 minutes, has its turn stopped and its runtime ended, once, and is not attached again. (Tests: `task-worker.test.ts` > "ends its runtime as soon as its answer is in, so no process stays behind", "stops a triage that runs past its deadline and ends its runtime", "stops an ended sub-session's running turn and lets its runtime go".)
+
 ## Page
 - W17. The Routines tab shows the work routine with its next check and interval, its runs (outcome `skipped`, `triage` or `woke`, reason, ≈ cost) and the cost today and this month, in English and Chinese at 280, 360, 440 px and on a phone. (Tests: `bot-details-panel.spec.ts`, `RoutinesList.test.tsx`.)
 
@@ -57,3 +60,4 @@ Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never
 | W15 | `work-routine.test.ts` |
 | W16 | `storage-library-state.test.ts`, `work-routine.test.ts` |
 | W17 | `bot-details-panel.spec.ts`, `RoutinesList.test.tsx` |
+| W18 | `task-worker.test.ts` |

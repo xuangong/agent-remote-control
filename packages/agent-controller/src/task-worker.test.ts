@@ -1,11 +1,12 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentSessionTool } from '@orchardworks/agent-provider-sdk';
 import { BOT_INSTRUCTIONS_VERSION, HOST_PROGRAMS_RULE, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, parseTaskInputs, taskUpdateText, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { botsHarness } from './test-utils/bots-harness.js';
 import { BotTools } from './bot-tools.js';
+import { ONE_SHOT_DEADLINE_MS } from './team.js';
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
@@ -151,6 +152,8 @@ describe('a sub-session and its bot', () => {
     await h.runtime.tick();
     expect(h.cancelled).toEqual([worker.id]);
     expect(h.released).toContain(worker.id);
+    // Its seat is never used again, so its runtime ends at once rather than idling out.
+    expect(h.ended).toEqual([worker.id]);
   });
 
   it('starts a read-only session that may not write, and a worktree session of its own', async () => {
@@ -453,6 +456,35 @@ describe('a work triage session', () => {
     expect(plain.created[0]!.extensions.tools!.map(item => item.name)).toEqual(['wake_main']);
     const spaced = await triage(true);
     expect(spaced.created[0]!.extensions.toolNamespaces![0]!.tools.map(item => item.name)).toEqual(['wake_main']);
+  });
+  it('ends its runtime as soon as its answer is in, so no process stays behind', async () => {
+    const h = await triage();
+    const seat = h.created[0]!;
+    await h.runtime.tick();
+    expect(h.ended).toEqual([]);
+    const team = h.teams().find(item => item.task?.triage)!;
+    await h.host({ action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id, outcome: 'finished', text: 'Waiting is right.' });
+    await h.runtime.tick();
+    expect(h.ended).toEqual([seat.id]);
+    await h.runtime.tick();
+    expect(h.ended).toEqual([seat.id]);
+  });
+  it('stops a triage that runs past its deadline and ends its runtime', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const h = await triage();
+      const seat = h.created[0]!;
+      await h.runtime.tick();
+      h.busy(seat.id, true);
+      vi.setSystemTime(Date.now() + ONE_SHOT_DEADLINE_MS.triage - 1);
+      await h.runtime.tick();
+      expect([h.cancelled, h.ended]).toEqual([[], []]);
+      vi.setSystemTime(Date.now() + 1);
+      await h.runtime.tick();
+      expect([h.cancelled, h.ended]).toEqual([[seat.id], [seat.id]]);
+      await h.runtime.tick();
+      expect(h.ended).toEqual([seat.id]);
+    } finally { vi.useRealTimers(); }
   });
   it('asks the Relay to wake the main session with its reason, as itself and never as another session', async () => {
     const calls: TeamHostCall[] = [];

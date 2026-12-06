@@ -108,7 +108,9 @@ function ChildBranch({ kind, row, rows, current, compact, onOpen, onDismiss }: {
   const needsYou = rows.some(child => child.state === 'needs_you'), working = rows.some(child => child.state === 'working');
   const isCurrent = (child: SubagentRow) => !!current && sessionKey(current) === sessionKey(child.binding);
   const { shown, earlier } = splitChildList(rows, child => ({ title: readableTitle(child.title) || child.binding.nativeSessionId, ...(child.activityAt === undefined ? {} : { activityAt: child.activityAt }),
-    state: child.state === 'needs_you' || child.state === 'working' ? child.state : 'ended' }), Date.now(), isCurrent);
+    state: child.state === 'needs_you' || child.state === 'working' ? child.state : 'ended' }), Date.now(),
+    // The row on screen stays, and so does one nothing has said anything of yet: only a child known to have ended moves behind Earlier.
+    child => isCurrent(child) || child.state === 'unknown');
   const place = (child: SubagentRow): BotPlace => ({ kind: 'session', session: { hostId: child.binding.hostId, providerId: child.binding.providerId, nativeSessionId: child.binding.nativeSessionId,
     title: child.binding.title, ...(kind === 'subagent' ? { parentNativeSessionId: child.binding.parentNativeSessionId } : {}) } });
   return <div className="lab-subagent-branch" data-kind={kind} {...(kind === 'work' ? { 'data-work-sessions-of': row.viewId } : { 'data-subagents-of': row.viewId })} data-collapsed={folded || undefined} data-compact={compact || undefined}>

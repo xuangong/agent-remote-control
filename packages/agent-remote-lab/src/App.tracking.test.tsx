@@ -119,10 +119,10 @@ async function fixture(target: SessionStar, activityReady = true, other?: Sessio
   const openActivity = new Set<object>();
   const snapshot = { protocolVersion: '1.8.0' as const, type: 'agent_snapshot' as const,
     payload: { ...replicaState.agent!, id: 'live-agent', providerId: target.providerId,
-      runtimeInfo: { ...replicaState.agent!.runtimeInfo, providerId: target.providerId, sessionId: target.nativeSessionId, ...(navigation ? { childSessions: [{ nativeSessionId: 'child', title: 'Tracked child', status: 'idle' as const, observation: 'live' as const, createdAt: '2026-09-20T00:00:00Z' }] } : {}) } } };
+      runtimeInfo: { ...replicaState.agent!.runtimeInfo, providerId: target.providerId, sessionId: target.nativeSessionId, ...(navigation ? { childSessions: [{ nativeSessionId: 'child', title: 'Tracked child', status: 'idle' as const, observation: 'live' as const, updatedAt: new Date().toISOString(), createdAt: '2026-09-20T00:00:00Z' }] } : {}) } } };
   const snapshotFor = (agentId: string) => {
     const sessionId = agentId === 'other-agent' ? other!.nativeSessionId : agentId === 'child-agent' ? 'child' : agentId === 'grandchild-agent' ? 'grandchild' : agentId === 'side-agent' ? 'side' : target.nativeSessionId;
-    const childSessions = agentId === 'live-agent' ? snapshot.payload.runtimeInfo.childSessions : agentId === 'child-agent' ? [{ nativeSessionId: 'grandchild', title: 'Nested child', status: 'idle' as const, observation: 'live' as const, createdAt: '2026-09-20T00:00:00Z' }] : [];
+    const childSessions = agentId === 'live-agent' ? snapshot.payload.runtimeInfo.childSessions : agentId === 'child-agent' ? [{ nativeSessionId: 'grandchild', title: 'Nested child', status: 'idle' as const, observation: 'live' as const, updatedAt: new Date().toISOString(), createdAt: '2026-09-20T00:00:00Z' }] : [];
     return { ...snapshot, payload: { ...snapshot.payload, id: agentId, runtimeInfo: { ...snapshot.payload.runtimeInfo, sessionId, childSessions } } };
   };
   const fetchTimeline = vi.fn<LabTransport['fetchTimeline']>(async agentId => ({

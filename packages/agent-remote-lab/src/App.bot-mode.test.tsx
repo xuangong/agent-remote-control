@@ -643,7 +643,7 @@ it("changes a bot's model from its details", async () => {
 
 it('opens a native subagent from a bot as that bot\'s child: nested under it, never another bot', async () => {
   const scope = 'http://localhost/bot-subagent/'; seedGroup(scope, botGroup('B')); history.replaceState(null, '', '/?mode=bot&section=B&bot=B1');
-  const child = { nativeSessionId: 'B1-worker', title: 'Review transport', role: 'Reviewer', createdAt: '2026-09-10T00:00:00Z', status: 'idle' as const, observation: 'live' as const };
+  const child = { nativeSessionId: 'B1-worker', title: 'Review transport', role: 'Reviewer', createdAt: '2026-09-10T00:00:00Z', status: 'idle' as const, observation: 'live' as const, updatedAt: new Date().toISOString() };
   const app = await mountBotApp(scope, { children: { B1: [child] } });
   try {
     await until(() => expect(app.container.querySelector('.lab-bot-conversation [data-child-session-id]')).not.toBeNull());
@@ -667,7 +667,7 @@ it('opens a native subagent from a bot as that bot\'s child: nested under it, ne
   } finally { await app.close(); }
 });
 
-const worker = { nativeSessionId: 'B1-worker', title: 'Review transport', role: 'Reviewer', createdAt: '2026-09-10T00:00:00Z', status: 'idle' as const, observation: 'live' as const };
+const worker = { nativeSessionId: 'B1-worker', title: 'Review transport', role: 'Reviewer', createdAt: '2026-09-10T00:00:00Z', status: 'idle' as const, observation: 'live' as const, updatedAt: new Date().toISOString() };
 async function openWorker(scope: string, options: Parameters<typeof mountBotApp>[1]) {
   seedGroup(scope, botGroup('B')); history.replaceState(null, '', '/?mode=bot&section=B&bot=B1');
   const app = await mountBotApp(scope, { children: { B1: [worker] }, ...options });

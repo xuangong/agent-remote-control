@@ -11,7 +11,7 @@ import * as workbenchComponents from './conversation/LabWorkbench.js';
 
 const realWorkbench = workbenchComponents.LabWorkbench;
 
-const child: AgentChildSession = { nativeSessionId: 'native-child', title: 'Review transport', role: 'Reviewer', createdAt: '2026-09-10T00:00:00Z', status: 'idle', observation: 'live' };
+const child: AgentChildSession = { nativeSessionId: 'native-child', title: 'Review transport', role: 'Reviewer', createdAt: '2026-09-10T00:00:00Z', status: 'idle', observation: 'live', updatedAt: new Date().toISOString() };
 const parent = { ...replicaState.agent!, id: 'parent', providerId: 'codex', persistence: { providerId: 'codex', sessionId: 'native-parent', opaque: 'native-parent' }, capabilities: { ...replicaState.agent!.capabilities, commands: true }, runtimeInfo: { providerId: 'codex', sessionId: 'native-parent', status: 'idle' as const, childSessions: [child] } };
 const snapshots = {
   parent,

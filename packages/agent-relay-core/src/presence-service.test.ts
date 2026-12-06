@@ -95,6 +95,13 @@ describe('incidents for abnormal episodes (S4)', () => {
     expect(records(f).current).toMatchObject({ state: 'needs_you', abnormal: 'stale_needs_you' });
     expect(f.calls.map(call => (call.body as { presence: { cause: string } }).presence.cause)).toEqual(['stuck_working', 'stale_needs_you']);
   });
+  it('counts a stale request from when it came back, not from the first time one was seen', () => {
+    const f = fixture();
+    f.report({ state: 'waiting', resident: true, staleWaiting: true }); f.service.refresh();
+    f.report({ state: 'waiting', resident: true }); f.service.refresh();
+    f.advance(5 * 60_000); f.report({ state: 'waiting', resident: true, staleWaiting: true }); f.service.refresh();
+    expect(records(f).current).not.toHaveProperty('abnormal');
+  });
 });
 
 describe('the owner\'s actions (S2, S3)', () => {

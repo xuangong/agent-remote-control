@@ -15,7 +15,7 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1'
 function fixture() {
   let state: SavedTeam[] = [], now = 1_000_000;
   const offline = new Map<string, number>(), uninstalled = new Map<string, number>();
-  const residency = new Map<string, { resident: boolean; openFailure?: string }>(), providers = new Map<string, boolean>();
+  const recorded = new Map<string, { state: string; reason?: string }>(), residency = new Map<string, { resident: boolean; openFailure?: string }>(), providers = new Map<string, boolean>();
   const groups = [group()];
   const broker = new TeamBroker({
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
@@ -23,7 +23,7 @@ function fixture() {
     change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
     createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo' }),
     tasks: { capable: () => true, assertHost: () => {} },
-    assistants: { groups: () => groups, capable: () => true, residency: (hostId, _provider, nativeSessionId) => residency.get(`${hostId}:${nativeSessionId}`), providerAvailable: (hostId, providerId) => providers.get(`${hostId}:${providerId}`), host: hostId => uninstalled.has(hostId) ? { online: false, uninstalledAt: uninstalled.get(hostId)! } : offline.has(hostId) ? { online: false, offlineSince: offline.get(hostId)! } : { online: true } },
+    assistants: { groups: () => groups, capable: () => true, presence: botKey => recorded.get(botKey), residency: (hostId, _provider, nativeSessionId) => residency.get(`${hostId}:${nativeSessionId}`), providerAvailable: (hostId, providerId) => providers.get(`${hostId}:${providerId}`), host: hostId => uninstalled.has(hostId) ? { online: false, uninstalledAt: uninstalled.get(hostId)! } : offline.has(hostId) ? { online: false, offlineSince: offline.get(hostId)! } : { online: true } },
   });
   const as = (nativeSessionId: string) => ({ providerId: 'claude', nativeSessionId });
   const call = (who: string, action: Record<string, unknown>) => broker.hostCall('mac', { ...action, owner: as(who) } as never) as Promise<any>;
@@ -33,10 +33,30 @@ function fixture() {
     return broker.hostCall('mac', { action: 'presence', teamId: team.id, memberId: team.members[0]!.id, activity, ...(interaction ? { interaction } : {}) } as never); };
   let sent = 0;
   const say = (to: string) => call('chief', { action: 'bot_message', operationId: `op-${++sent}`, to, text: 'Hello.' });
-  return { residency, providers, broker, call, peer, inbox, presence, say, advance: (ms: number) => { now += ms; }, goOffline: (host: string) => { offline.set(host, now); }, uninstall: (host: string) => { uninstalled.set(host, now); }, state: () => state };
+  return { recorded, residency, providers, broker, call, peer, inbox, presence, say, advance: (ms: number) => { now += ms; }, goOffline: (host: string) => { offline.set(host, now); }, uninstall: (host: string) => { uninstalled.set(host, now); }, state: () => state };
 }
 
-describe('presence in list_bots', () => {
+describe('presence in list_bots and read_bot', () => {
+  it('lists the bot\'s current presence with its reason beside its status, and leaves it out while nothing is known', async () => {
+    const f = fixture();
+    expect(await f.peer(ids.tracker)).not.toHaveProperty('presence');
+    f.recorded.set(ids.tracker, { state: 'offline', reason: 'provider_unavailable' });
+    expect(await f.peer(ids.tracker)).toMatchObject({ presence: { state: 'offline', reason: 'provider_unavailable' } });
+    f.recorded.set(ids.tracker, { state: 'dormant' });
+    expect((await f.peer(ids.tracker)).presence).toEqual({ state: 'dormant' });
+  });
+  it('gives read_bot the same presence and status as list_bots', async () => {
+    const f = fixture();
+    f.recorded.set(ids.tracker, { state: 'dormant' }); f.residency.set('mac:tracker', { resident: false });
+    const read = await f.call('chief', { action: 'bot_session', bot: ids.tracker });
+    const listed = await f.peer(ids.tracker);
+    expect(read).toMatchObject({ status: 'dormant', presence: { state: 'dormant' } });
+    expect({ status: read.status, presence: read.presence }).toEqual({ status: listed.status, presence: listed.presence });
+  });
+  it('never carries history', async () => {
+    const f = fixture(); f.recorded.set(ids.tracker, { state: 'online' });
+    expect(Object.keys(await f.peer(ids.tracker))).not.toContain('history');
+  });
   it('lists a bot whose runtime is not open on its Host as dormant, and as available once it is open (and when the Host says nothing)', async () => {
     const f = fixture();
     expect(await f.peer(ids.tracker)).toMatchObject({ status: 'available' });

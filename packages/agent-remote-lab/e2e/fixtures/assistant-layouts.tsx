@@ -68,9 +68,10 @@ const SUBAGENTS = browserLocale() === 'zh'
   ? [{ id: 'explore', parent: 'chief', title: '看看 notes 文件夹', activity: 'running' }, { id: 'checklist', parent: 'chief', title: '核对发布清单', activity: 'waiting' }, { id: 'audit', parent: 'chief', title: '检查日志', activity: 'idle' }, { id: 'lint', parent: 'builder', title: '跑一遍 lint', activity: 'running' }] as const
   : [{ id: 'explore', parent: 'chief', title: 'Explore the notes folder', activity: 'running' }, { id: 'checklist', parent: 'chief', title: 'Check the release checklist', activity: 'waiting' }, { id: 'audit', parent: 'chief', title: 'Audit the logs', activity: 'idle' }, { id: 'lint', parent: 'builder', title: 'Run the linter', activity: 'running' }] as const;
 // ?oldsubagents=1 adds subagents of Chief that ended hours ago, which wait behind Earlier.
-const OLD_SUBAGENTS = new URLSearchParams(location.search).has('oldsubagents') ? (browserLocale() === 'zh'
-  ? [{ id: 'old-docs', parent: 'chief', title: '整理文档索引', activity: 'idle', ago: 180 }, { id: 'old-deps', parent: 'chief', title: '升级依赖', activity: 'idle', ago: 600 }]
-  : [{ id: 'old-docs', parent: 'chief', title: 'Index the docs', activity: 'idle', ago: 180 }, { id: 'old-deps', parent: 'chief', title: 'Upgrade the dependencies', activity: 'idle', ago: 600 }]) as const : [];
+const OLD_SUBAGENT_WORDS = browserLocale() === 'zh'
+  ? [{ id: 'old-docs', parent: 'chief', title: '整理文档索引', activity: 'idle', ago: 180 }, { id: 'old-deps', parent: 'chief', title: '升级依赖', activity: 'idle', ago: 600 }] as const
+  : [{ id: 'old-docs', parent: 'chief', title: 'Index the docs', activity: 'idle', ago: 180 }, { id: 'old-deps', parent: 'chief', title: 'Upgrade the dependencies', activity: 'idle', ago: 600 }] as const;
+const OLD_SUBAGENTS = new URLSearchParams(location.search).has('oldsubagents') ? OLD_SUBAGENT_WORDS : [];
 /** When each subagent last did something, in minutes before now: the done one of Chief ended a few minutes ago. */
 const subagentAgo: Record<string, number> = { explore: 0, checklist: 2, audit: 4, lint: 1, 'stray-checklist': 10, ...Object.fromEntries(OLD_SUBAGENTS.map(item => [item.id, item.ago])) };
 const subagentActivityAt = (session: { nativeSessionId: string }) => { const ago = subagentAgo[session.nativeSessionId.replace(/-session$/, '')]; return ago === undefined ? undefined : Date.now() - ago * 60_000; };

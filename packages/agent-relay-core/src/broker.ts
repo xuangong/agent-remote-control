@@ -136,7 +136,8 @@ export function createHostBroker(options: HostBrokerOptions) {
   const hostSession = createHostSession({ brokerState, options, accountBacked, heartbeat, now, scheduler, ids, journals, deletion, previews, teams, views: hostViews, expiry: credentialExpiry, keyHash,
     journalPublished: (hostId, sessionKey, result) => journalSessions?.published(hostId, sessionKey, result), hostReady: host => showSessions(host), statesChanged: host => hostWarm.schedule(host, true), presenceChanged: () => presence?.changed() });
   const presence: PresenceService | undefined = options.assistantGroups ? createPresenceService({ groups: options.assistantGroups, hosts: () => brokerState.hosts.values(), bindings: () => brokerState.bindings.values(), now, scheduler, ids,
-    rpc: (...args) => rpc(...args), warm: hostWarm }) : undefined;
+    rpc: (...args) => rpc(...args), warm: hostWarm, attach: (host, session) => sessionBindings.mutate(host, 'attach', { providerId: session.providerId, nativeSessionId: session.nativeSessionId }),
+    released: binding => journalSessions?.released(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId)) }) : undefined;
   const { register, rpc, send, diagnostic, disconnected, notifySessionStates } = hostSession;
   const sessionBindings = createSessionBindings({ brokerState, access, succession, rpc, ids, now, scheduler, enrollmentEnabled: !!options.successionEnrollment, savedAssociations: options.initialState?.associations,
     ownerSubject: options.ownerSubject, rpcTimeoutMs: options.rpcTimeoutMs,

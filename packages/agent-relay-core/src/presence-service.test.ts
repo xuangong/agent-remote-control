@@ -9,22 +9,30 @@ const BOT = 'b_' + '1'.repeat(32);
 const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', title: 'main' } }] },
   bots: { rank: 'm', members: { v1: { botId: BOT, name: 'Atlas' } } } }) as unknown as WindowGroup;
 
-function fixture(options: { actions?: boolean; incidents?: boolean } = {}) {
+function fixture(options: { actions?: boolean; incidents?: boolean; bound?: boolean } = {}) {
   let time = 1_000_000;
   const timers = new Map<number, { at: number; run(): void }>(); let nextTimer = 1;
   const states = new Map<string, { providerId: string; nativeSessionId: string; state: string; changedAt: number; resident?: true; openFailure?: string; staleWaiting?: true }>();
   const host = { id: 'mac', ready: true, socket: { readyState: 1 }, providers: [{ providerId: 'claude', displayName: 'Claude' }], sessionStates: { states }, ...(options.incidents === false ? {} : { incidents: true }),
     ...(options.actions === false ? {} : { presenceActions: true }) } as unknown as Host;
   const hosts = [host];
-  const commands: unknown[] = [], calls: Array<{ path: string; body: unknown }> = [];
-  const service = createPresenceService({ groups: () => [group()], hosts: () => hosts, bindings: () => [{ hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', agentId: 'agent-main' } as Binding], now: () => time,
+  const commands: unknown[] = [], calls: Array<{ path: string; body: unknown }> = [], attached: unknown[] = [], released: string[] = [];
+  const bindings: Binding[] = options.bound === false ? [] : [{ hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', agentId: 'agent-main' } as Binding];
+  let attachFailure: Error | undefined;
+  const service = createPresenceService({ groups: () => [group()], hosts: () => hosts, bindings: () => bindings, now: () => time,
     scheduler: { setTimeout: (run: () => void, ms: number) => { const id = nextTimer++; timers.set(id, { at: time + ms, run }); return id; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } },
     ids: { uuid: () => `uuid-${calls.length + 1}-aaaa-bbbb`, token: () => 'token' },
     rpc: async (_host, _method, path, _session, body) => { calls.push({ path, body: JSON.parse(body ?? '{}') }); return { status: 200, body: JSON.stringify({ id: `inc-${calls.length}0000000` }) }; },
-    warm: { command: (_host, command) => { commands.push(command); } } });
+    warm: { command: (_host, command) => { commands.push(command); } },
+    released: binding => { released.push(binding.agentId); },
+    attach: async (target, session) => {
+      attached.push({ hostId: target.id, ...session });
+      if (attachFailure) throw attachFailure;
+      const binding = { hostId: target.id, ...session, agentId: 'agent-attached' } as Binding; bindings.push(binding); return binding;
+    } });
   const report = (value: Partial<{ state: string; resident: true; openFailure: string; staleWaiting: true; changedAt: number }>) => states.set(JSON.stringify(['claude', 'main']), { providerId: 'claude', nativeSessionId: 'main', state: 'idle', changedAt: time, ...value });
   const run = (ms: number) => { time += ms; for (const [id, timer] of [...timers]) if (timer.at <= time) { timers.delete(id); timer.run(); } };
-  return { service, host, states, report, commands, calls, advance: (ms: number) => { time += ms; }, run, settle: async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); } };
+  return { service, host, states, report, commands, calls, attached, released, failAttach: (error: Error) => { attachFailure = error; }, advance: (ms: number) => { time += ms; }, run, settle: async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); } };
 }
 const records = (f: ReturnType<typeof fixture>) => f.service.record(BOT)!;
 
@@ -113,21 +121,58 @@ describe('the owner\'s actions (S2, S3)', () => {
     f.report({ state: 'running', resident: true }); expect(records(f).actions).toEqual([]);
     f.host.providers = []; f.report({}); expect(records(f).actions).toEqual([]);
   });
-  it('offers none to a Controller that does not take commands, and answers 501 if one is tried', () => {
+  it('offers none to a Controller that does not take commands, and answers 501 if one is tried', async () => {
     const f = fixture({ actions: false });
     f.report({}); expect(records(f).actions).toEqual([]);
-    expect(() => f.service.act(BOT, 'prepare')).toThrowError(expect.objectContaining({ status: 501, code: 'unsupported_command' }));
+    await expect(f.service.act(BOT, 'prepare')).rejects.toMatchObject({ status: 501, code: 'unsupported_command' });
   });
-  it('hands a command to the warm set with the bot\'s session and agent, and refuses one that does not apply or a bot that is not there', () => {
+  it('hands a command to the warm set with the bot\'s session and agent, and refuses one that does not apply or a bot that is not there', async () => {
     const f = fixture();
-    f.report({}); 
-    expect(f.service.act(BOT, 'prepare').actions).toEqual(['prepare']);
+    f.report({});
+    expect((await f.service.act(BOT, 'prepare')).actions).toEqual(['prepare']);
     expect(f.commands).toEqual([{ action: 'prepare', sessionKey: 'claude:main', agentId: 'agent-main' }]);
-    expect(() => f.service.act(BOT, 'release')).toThrowError(expect.objectContaining({ status: 409, code: 'presence_action_unavailable' }));
-    expect(() => f.service.act('b_' + '9'.repeat(32), 'prepare')).toThrowError(expect.objectContaining({ status: 404 }));
+    expect(f.attached).toEqual([]);
+    await expect(f.service.act(BOT, 'release')).rejects.toMatchObject({ status: 409, code: 'presence_action_unavailable' });
+    await expect(f.service.act('b_' + '9'.repeat(32), 'prepare')).rejects.toMatchObject({ status: 404 });
     f.host.socket = undefined; f.host.ready = false;
-    expect(() => f.service.act(BOT, 'prepare')).toThrowError(expect.objectContaining({ status: 409, code: 'host_offline' }));
+    await expect(f.service.act(BOT, 'prepare')).rejects.toMatchObject({ status: 409, code: 'host_offline' });
     expect(f.commands).toHaveLength(1);
+  });
+  it('refuses to let a working bot or one waiting for the person sleep, and says why', async () => {
+    const f = fixture();
+    f.report({ state: 'running', resident: true });
+    await expect(f.service.act(BOT, 'release')).rejects.toMatchObject({ status: 409, code: 'presence_busy', message: expect.stringContaining('turn') });
+    f.report({ state: 'waiting', resident: true });
+    await expect(f.service.act(BOT, 'release')).rejects.toMatchObject({ status: 409, code: 'presence_busy', message: expect.stringContaining('waiting for you') });
+    expect(f.commands).toEqual([]);
+    expect(f.released).toEqual([]);
+    f.report({ resident: true });
+    await f.service.act(BOT, 'release');
+    // The pages that show it stop holding the runtime before the Controller is told.
+    expect(f.released).toEqual(['agent-main']);
+    expect(f.commands).toEqual([{ action: 'release', sessionKey: 'claude:main', agentId: 'agent-main' }]);
+  });
+  it('prepares and retries a bot the Relay has not bound yet by attaching it as an open does, then hands the command over', async () => {
+    const f = fixture({ bound: false });
+    f.report({});
+    expect(records(f).actions).toEqual(['prepare']);
+    await f.service.act(BOT, 'prepare');
+    expect(f.attached).toEqual([{ hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' }]);
+    expect(f.commands).toEqual([{ action: 'prepare', sessionKey: 'claude:main', agentId: 'agent-attached' }]);
+    // Bound now: a second prepare does not attach again.
+    await f.service.act(BOT, 'prepare');
+    expect(f.attached).toHaveLength(1);
+    const unbound = fixture({ bound: false });
+    unbound.report({ openFailure: 'native_exited' });
+    expect(records(unbound).actions).toEqual(['retry']);
+    unbound.failAttach(Object.assign(new Error('The session could not be opened.'), { status: 503, code: 'native_exited' }));
+    await expect(unbound.service.act(BOT, 'retry')).rejects.toMatchObject({ status: 503, code: 'native_exited' });
+    expect(unbound.commands).toEqual([]);
+  });
+  it('offers no release to an online bot the Relay has not bound', () => {
+    const f = fixture({ bound: false });
+    f.report({ resident: true });
+    expect(records(f).actions).toEqual([]);
   });
 });
 

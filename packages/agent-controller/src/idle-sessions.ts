@@ -127,7 +127,7 @@ export function createIdleSessions(options: { graceMs?: number; reconcileMs?: nu
     /** A session nobody holds and no page shows ends its idle grace now: the next sweep releases it when it is safe to. */
     expire(id: string) { const entry = entries.get(id); if (entry && !entry.users && !entry.shown) entry.idleSince = Number.NEGATIVE_INFINITY; },
     /**
-     * Releases the session's runtime now, whoever holds or shows it: for a runtime whose native process was ended from outside, which can serve nobody. The release
+     * Releases the session's runtime now, whoever holds or shows it: for a runtime whose native process was ended from outside, which can serve nobody, and for the owner's release of a bot (`warm-keeper.ts`, K6). The release
      * is the one the sweep runs, under the same deadline, and a release already under way is joined. A session that is not watched, or already released, has nothing to release.
      */
     async releaseNow(id: string): Promise<void> {

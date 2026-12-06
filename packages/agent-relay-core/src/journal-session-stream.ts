@@ -78,6 +78,8 @@ export interface JournalSessionStream {
   nativeRefused(refusal: NativeRefusal | undefined): void;
   /** The Controller is starting the session's runtime, or finished: the stream's control state tells the page. */
   preparing(on: boolean): void;
+  /** The owner let the runtime sleep: the Controller stream ends unless a message waits for it; the browser's stream stays and its next message opens a new one. */
+  releaseHost(): void;
   /** The browser stream ended. */
   close(): void;
 }
@@ -504,5 +506,11 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     }
   }
 
-  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, preparing: on => { if (!isPhase('closed') && tellsPreparing) control.preparing(on); }, close: () => shutdown() };
+  /** The owner let the session's runtime sleep: the Controller stream ends so it holds nothing, unless a message waits for it; the browser's stream stays and its next message opens a new one. */
+  function releaseHost(): void {
+    if (isPhase('closed') || held.length) return;
+    dropHostStream();
+  }
+
+  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, preparing: on => { if (!isPhase('closed') && tellsPreparing) control.preparing(on); }, releaseHost, close: () => shutdown() };
 }

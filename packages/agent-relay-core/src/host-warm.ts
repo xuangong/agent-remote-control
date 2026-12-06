@@ -11,8 +11,9 @@
  *
  * - H5 The time of a session's journal head is read from the Relay's own store in the background, once per `WARM_HEAD_STALE_MS`, and counts as activity (`warm-facts.ts`); a read that learns something sends the set again.
  *
- * - H6 The owner's commands for a bot's main session (`command`): `prepare` and `retry` put the session first in the Host's set for `WARM_FORCED_MS` at once, `release` takes it out of the set until a page
- *   shows it or it becomes busy; each is also sent once, with a unique id, on the next message to a Controller that asked for commands (`presenceActions=1`), and never to one that did not.
+ * - H6 The owner's commands for a bot's main session (`command`): `prepare` and `retry` put the session first in the Host's set for `WARM_FORCED_MS` at once, `release` takes it out of the set until it is
+ *   used again: it becomes busy (a send starts a turn), or a page starts showing it (a page that already showed it when it was released does not count, so the open page does not
+ *   warm it again at once; leaving it and opening it again does); each is also sent once, with a unique id, on the next message to a Controller that asked for commands (`presenceActions=1`), and never to one that did not.
  *
  * Ports: the broker's state, the roster, the clock and the scheduler. It keeps no state that the Relay cannot rebuild: the times a page last showed a session, in memory.
  */
@@ -86,7 +87,8 @@ export function createHostWarm(ports: HostWarmPorts) {
     const now = ports.now(), before = previousShown.get(hostId) ?? new Set<string>(), after = new Set(keys);
     const times = lastShownAt.get(hostId) ?? new Map<string, number>();
     for (const key of before) if (!after.has(key)) times.set(key, now);
-    for (const key of after) suppressed.get(hostId)?.delete(key);
+    // A released session comes back to the set when a page starts showing it, not because the page that showed it when it was released is still open.
+    for (const key of after) if (!before.has(key)) suppressed.get(hostId)?.delete(key);
     lastShownAt.set(hostId, times); previousShown.set(hostId, after);
   }
   function limitOf(host: Host): number { return host.warmLimit ?? WARM_DEFAULT_LIMIT; }
@@ -102,7 +104,7 @@ export function createHostWarm(ports: HostWarmPorts) {
     });
     learnHeads(host);
     const now = ports.now(), stopped = suppressed.get(host.id) ?? new Set<string>(), prepared = forced.get(host.id) ?? new Map<string, number>();
-    for (const candidate of candidates) if (candidate.busy || candidate.shown) stopped.delete(candidate.sessionKey);
+    for (const candidate of candidates) if (candidate.busy) stopped.delete(candidate.sessionKey);
     for (const [key, expires] of prepared) if (expires <= now) prepared.delete(key);
     const known = new Map(candidates.map(candidate => [candidate.sessionKey, candidate.agentId] as const));
     const ranked = rankWarmSet(candidates, { now }).filter(member => !stopped.has(member.sessionKey)).map(({ sessionKey, agentId }) => ({ sessionKey, agentId }));

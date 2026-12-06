@@ -660,6 +660,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     },
     exempt: keys => shown.warm(keys),
     release: member => { const binding = warmBinding(member); if (binding) idle.expire(binding.agentId); },
+    releaseNow: member => { const binding = warmBinding(member); if (binding) void idle.releaseNow(binding.agentId).catch(() => undefined); },
     pressure: () => {
       const now = hostSummary.read()?.now;
       return { overloaded: hostLoad({ memory: now?.memory, cpu: now?.cpu === undefined ? undefined : { usage: now.cpu } }) === 'overloaded', ...(freeMemoryShare({ memory: now?.memory }) === undefined ? {} : { freeShare: freeMemoryShare({ memory: now?.memory })! }) };

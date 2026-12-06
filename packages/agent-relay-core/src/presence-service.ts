@@ -17,12 +17,14 @@ import { RELAY_SOCKET_OPEN, type BrokerScheduler } from './transport.js';
  *   reported; it feeds the ledger through the shared rule (`presence-facts.ts`). It runs after a state report, a Host connecting or going away, and every `PRESENCE_TICK_MS` once started, which also ends a grace
  *   and finds a turn without progress; calls within `PRESENCE_DEBOUNCE_MS` run once. A bot that left the roster loses its record.
  * - S2 `record` is what the owner reads: the current presence with its cause, the actions that make sense now (prepare for a dormant bot, retry for one that cannot open, release for an online one, each only for a
- *   Controller that takes commands and while it is connected), and the history, newest first.
- * - S3 `act` refuses an action that is not offered now (409), a Host whose Controller does not take commands (501) and a bot that is not on the account (404); otherwise it hands the command to the Host's warm set
- *   (`host-warm.ts`, H6) and answers the record. The state changes when the Controller reports it, never before.
+ *   Controller that takes commands and while it is connected; release also needs the session bound on the Relay, which a resident one always is), and the history, newest first.
+ * - S3 `act` refuses an action that is not offered now (409), a Host whose Controller does not take commands (501) and a bot that is not on the account (404). Release of a bot that is working or waiting for the
+ *   person is refused with its own words (409 `presence_busy`). A prepare or retry of a session the Relay has not bound yet first attaches it as a page's open does (`attach`), which binds it and starts its
+ *   runtime, and answers that open's failure. A release first lets go of the Controller streams of the pages that show the bot (`released`), which keep reading its journal and open a
+ *   new stream with their next message; then it hands the command to the Host's warm set (`host-warm.ts`, H6) and answers the record. The state changes when the Controller reports it, never before.
  * - S4 An incident for an abnormal episode is written on the bot's Host through the incident route (`/remote/incidents`, `presence`): codes and a duration only; a Host that does not offer incidents gets none.
  *
- * Ports: the account's groups, the Hosts and their bindings, the clock, the scheduler, ids, the Host call and the warm set. State is in memory: records are rebuilt after a Relay restart.
+ * Ports: the account's groups, the Hosts and their bindings, the clock, the scheduler, ids, the Host call, the attach of a session and the warm set. State is in memory: records are rebuilt after a Relay restart.
  */
 export const PRESENCE_TICK_MS = 10_000;
 export const PRESENCE_DEBOUNCE_MS = 250;
@@ -36,6 +38,10 @@ export interface PresenceServicePorts {
   ids: RelayIds;
   rpc(host: Host, method: 'GET' | 'POST', path: string, sessionId: string | undefined, body?: string): Promise<{ status: number; body: string }>;
   warm: Pick<HostWarm, 'command'>;
+  /** Attaches a session on its Host as a page's open does: binds it on the Relay and starts its runtime. */
+  attach(host: Host, session: { providerId: string; nativeSessionId: string }): Promise<Binding>;
+  /** The owner let the session's runtime sleep: the pages that show it stop holding it and keep reading its journal. */
+  released?(binding: Binding): void;
 }
 
 export function createPresenceService(ports: PresenceServicePorts) {
@@ -85,13 +91,13 @@ export function createPresenceService(ports: PresenceServicePorts) {
   }
   function stop(): void { if (timer !== undefined) ports.scheduler.clearTimeout(timer); if (debounce !== undefined) ports.scheduler.clearTimeout(debounce); timer = debounce = undefined; }
 
+  const bindingOf = (bot: Assistant) => [...ports.bindings()].find(item => item.hostId === bot.hostId && item.providerId === bot.providerId && item.nativeSessionId === bot.nativeSessionId);
   function actionsOf(bot: Assistant): PresenceAction[] {
     const host = hostById(bot.hostId), current = ledger.current(bot.key);
     if (!host || !host.presenceActions || !connected(host) || !current) return [];
-    if (![...ports.bindings()].some(binding => binding.hostId === bot.hostId && binding.providerId === bot.providerId && binding.nativeSessionId === bot.nativeSessionId)) return [];
     if (current.state === 'dormant') return ['prepare'];
     if (current.state === 'offline' && current.reason === 'open_failed') return ['retry'];
-    if (current.state === 'online') return ['release'];
+    if (current.state === 'online' && bindingOf(bot)) return ['release'];
     return [];
   }
   function recordOf(bot: Assistant): PresenceRecord {
@@ -107,7 +113,7 @@ export function createPresenceService(ports: PresenceServicePorts) {
     /** The bot's current presence for a bot reading its peer (`list_bots`, `read_bot`); undefined while nothing is known. */
     current(botId: string) { return ledger.current(botId); },
     record(botId: string): PresenceRecord | undefined { const bot = botOf(botId); if (!bot) return undefined; refresh(); return recordOf(bot); },
-    act(botId: string, action: PresenceAction): PresenceRecord {
+    async act(botId: string, action: PresenceAction): Promise<PresenceRecord> {
       const bot = botOf(botId);
       if (!bot) throw new BrokerError(404, 'bot_unknown', 'No such assistant on this account.');
       if (!PRESENCE_ACTIONS.includes(action)) throw new BrokerError(400, 'invalid_request', 'Unknown presence action.');
@@ -115,8 +121,12 @@ export function createPresenceService(ports: PresenceServicePorts) {
       const host = hostById(bot.hostId);
       if (!host || !connected(host)) throw new BrokerError(409, 'host_offline', 'The computer is not connected.');
       if (!host.presenceActions) throw new BrokerError(501, 'unsupported_command', 'Update the Controller on this computer to prepare, retry or release an assistant.');
+      const state = ledger.current(bot.key)?.state;
+      if (action === 'release' && state === 'working') throw new BrokerError(409, 'presence_busy', 'The assistant is in the middle of a turn. It can sleep once the turn ends.');
+      if (action === 'release' && state === 'needs_you') throw new BrokerError(409, 'presence_busy', 'The assistant is waiting for you. Answer or dismiss its request first.');
       if (!actionsOf(bot).includes(action)) throw new BrokerError(409, 'presence_action_unavailable', 'That does not apply to the assistant as it is now.');
-      const binding = [...ports.bindings()].find(item => item.hostId === bot.hostId && item.providerId === bot.providerId && item.nativeSessionId === bot.nativeSessionId)!;
+      const binding = bindingOf(bot) ?? await ports.attach(host, { providerId: bot.providerId, nativeSessionId: bot.nativeSessionId });
+      if (action === 'release') ports.released?.(binding);
       ports.warm.command(host, { action, sessionKey: `${bot.providerId}:${bot.nativeSessionId}`, agentId: binding.agentId });
       return recordOf(bot);
     },

@@ -70,6 +70,8 @@ export interface JournalSessions {
   refused(hostId: string, sessionKey: string, refusal: NativeRefusal | undefined): void;
   /** Tells the streams of a session that the Controller is starting its runtime, or that it finished. */
   preparing(hostId: string, sessionKey: string, on: boolean): void;
+  /** The owner let the session's runtime sleep: each stream ends its Controller stream, so no page holds the runtime, and keeps reading the journal. */
+  released(hostId: string, sessionKey: string): void;
 }
 
 /** What the streams of one session share. */
@@ -180,6 +182,7 @@ export function createJournalSessions(options: JournalSessionsOptions): JournalS
         deliver: stream.deliver,
         nativeRefused: stream.nativeRefused,
         preparing: stream.preparing,
+        releaseHost: stream.releaseHost,
         close() {
           stream.close();
           shared.streams.delete(stream);
@@ -201,6 +204,14 @@ export function createJournalSessions(options: JournalSessionsOptions): JournalS
       const shared = sessions.get(keyOf(hostId, sessionKey));
       for (const stream of [...shared?.streams ?? []]) {
         try { stream.preparing(on); }
+        catch { /* One stream's failure does not stop the others. */ }
+      }
+    },
+
+    released(hostId, sessionKey) {
+      const shared = sessions.get(keyOf(hostId, sessionKey));
+      for (const stream of [...shared?.streams ?? []]) {
+        try { stream.releaseHost(); }
         catch { /* One stream's failure does not stop the others. */ }
       }
     },

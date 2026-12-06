@@ -14,7 +14,7 @@ import type { PresenceService } from './presence-service.js';
  * Contract: `createTeamRoutes` returns one function that is given each request after the Relay's common checks (available, permitted,
  * mutation allowed) and the caller's subject. It answers a `Response` when the path is one of its routes and `undefined` when it is not,
  * so the next group is tried. A failure is thrown as `BrokerError` or `SharingError` and the Relay turns it into the HTTP answer.
- * - Bot presence (owner only): `GET /v1/remote/bots/<botId>/presence` answers the bot's `PresenceRecord`; `POST .../presence/actions` takes `{ action: prepare | retry | release }` and answers the record after it (404 for a bot not on the account, 409 for an action that does not apply now or a computer that is not connected, 501 for a Controller that does not take commands).
+ * - Bot presence (owner only): `GET /v1/remote/bots/<botId>/presence` answers the bot's `PresenceRecord`; `POST .../presence/actions` takes `{ action: prepare | retry | release }` and answers the record after it (404 for a bot not on the account, 409 for an action that does not apply now, a release of a bot that is working or waiting for the person (`presence_busy`) or a computer that is not connected, 501 for a Controller that does not take commands).
  * - Every read and change goes through the Team broker; a route only authorizes (owner or a subject with access to the Host) and translates the broker's errors to HTTP statuses.
  *
  * Ports: access, brokerState, teams. It keeps no state of its own beyond what is said above.
@@ -77,7 +77,7 @@ export function createTeamRoutes(ports: TeamRoutesPorts): RouteGroup {
       if (request.method !== 'POST') return json(405, { error: 'Method is not allowed.' });
       const input = await readBody(request); requireOwner(principal(context));
       if (!isPresenceActionRequest(input)) throw new BrokerError(400, 'invalid_request', 'An action is prepare, retry or release.');
-      return json(200, presence.act(botId, input.action));
+      return json(200, await presence.act(botId, input.action));
     }
     // The account's chains, newest first, with the names of the bots they reached (bots design 7).
     if (url.pathname === '/v1/remote/chains') {

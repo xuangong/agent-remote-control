@@ -7,7 +7,7 @@ const names = (...list: string[]) => list.map(member);
 /** A Controller stand-in: attaching a member makes it resident after its own gate resolves. */
 function harness(over: Partial<WarmKeeperPorts> = {}) {
   let time = 1_000_000;
-  const resident = new Set<string>(), busy = new Set<string>(), exempt: string[][] = [], released: string[] = [], incidents: unknown[] = [];
+  const resident = new Set<string>(), busy = new Set<string>(), exempt: string[][] = [], released: string[] = [], releasedNow: string[] = [], incidents: unknown[] = [];
   const gates = new Map<string, { resolve(): void; reject(error: Error): void }>();
   const attached: string[] = [];
   let pressure: { freeShare?: number; overloaded: boolean } = { freeShare: 0.6, overloaded: false };
@@ -16,11 +16,12 @@ function harness(over: Partial<WarmKeeperPorts> = {}) {
     resident: m => resident.has(m.key), busy: m => busy.has(m.key),
     attach: m => { attached.push(m.key); return new Promise<void>((resolve, reject) => { gates.set(m.key, { resolve: () => { resident.add(m.key); resolve(); }, reject }); }); },
     exempt: keys => { exempt.push([...keys]); }, release: m => { released.push(m.key); resident.delete(m.key); },
+    releaseNow: m => { releasedNow.push(m.key); resident.delete(m.key); },
     pressure: () => pressure, incident: event => { incidents.push(event); }, schedule: () => () => {}, ...over,
   };
   const keeper = createWarmKeeper(ports);
   const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
-  return { keeper, resident, busy, exempt, released, incidents, attached, gates, flush,
+  return { keeper, resident, busy, exempt, released, releasedNow, incidents, attached, gates, flush,
     advance: (ms: number) => { time += ms; }, setPressure: (value: typeof pressure) => { pressure = value; },
     finish: async (name: string) => { gates.get(`claude:${name}`)!.resolve(); await flush(); },
     fail: async (name: string) => { gates.get(`claude:${name}`)!.reject(new Error('resume failed')); await flush(); } };
@@ -170,10 +171,21 @@ describe('warm keeper after a native exit', () => {
       const h = harness();
       h.keeper.update({ members: names('a'), limit: 8 });
       await h.flush(); await h.finish('a');
-      h.keeper.command({ id: 'r1', action: 'release', member: member('a') });
-      expect(h.released).toEqual(['claude:a']);
+      expect(h.keeper.command({ id: 'r1', action: 'release', member: member('a') })).toBe(true);
+      // The owner's release closes the runtime now, not after the idle grace, so a page that shows the bot does not keep it.
+      expect(h.releasedNow).toEqual(['claude:a']);
+      expect(h.released).toEqual([]);
       h.advance(10_000); h.keeper.tick(); await h.flush();
       expect(h.keeper.capped('claude:a')).toBe(false);
+    });
+    it('does not release a member with a running turn or a pending interaction', async () => {
+      const h = harness();
+      h.keeper.update({ members: names('a'), limit: 8 });
+      await h.flush(); await h.finish('a');
+      h.busy.add('claude:a');
+      expect(h.keeper.command({ id: 'r1', action: 'release', member: member('a') })).toBe(false);
+      expect(h.releasedNow).toEqual([]);
+      expect(h.resident.has('claude:a')).toBe(true);
     });
   });
   it('resets the failure count once a member stayed resident for two minutes', async () => {

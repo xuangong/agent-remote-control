@@ -396,6 +396,35 @@ describe('a journal-served session stream', () => {
     expect(left.sent).toHaveLength(sentBefore);
   });
 
+  it('lets the Controller stream go when the owner lets the runtime sleep, keeps the browser stream, and opens a new one for the next message', async () => {
+    const f = fixture();
+    const token = await f.controlled();
+    f.stream.receive(sendMessage(token));
+    await f.accepted();
+    await settle(() => expect(f.hostWrites).toHaveLength(2));
+    f.stream.releaseHost();
+    expect(f.hostClosed()).toBe(true);
+    expect(f.closed).toEqual([]);
+    // The page keeps reading the journal.
+    f.stream.deliver(f.appendLive('m3', 'Still read'));
+    f.stream.receive(pageRequest('tail'));
+    await settle(() => expect(f.sent.some(frame => frame.type === 'timeline_page')).toBe(true));
+    // The next message opens a new Controller stream, and waits for it.
+    f.stream.receive(sendMessage(token));
+    await settle(() => expect(f.calls.hostOpens).toBe(2));
+    await f.accepted();
+    await settle(() => expect(f.hostWrites.map(frame => frame.type)).toEqual(['negotiate', 'send_message', 'negotiate', 'send_message']));
+  });
+  it('keeps a Controller stream that a message waits for when the runtime is let sleep', async () => {
+    const f = fixture();
+    const token = await f.controlled();
+    f.stream.receive(sendMessage(token));
+    await settle(() => expect(f.calls.hostOpens).toBe(1));
+    f.stream.releaseHost();
+    expect(f.hostClosed()).toBe(false);
+    await f.accepted();
+    await settle(() => expect(f.hostWrites.map(frame => frame.type)).toEqual(['negotiate', 'send_message']));
+  });
   it('serves an activity observer from the head and the journal cursor, without a Controller stream', async () => {
     const f = fixture();
     f.stream.receive(message({ type: 'negotiate', observation: 'activity' }));

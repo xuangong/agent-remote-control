@@ -63,6 +63,26 @@ describe('the owner commands for a bot session (H6)', () => {
     warm.noteShown('h', ['claude:a']);
     expect(warm.message(host, ['claude:a']).members.map(member => member.sessionKey)).toContain('claude:a');
   });
+  it('keeps a session released while a page shows it out of the set while that page stays, and takes it back when a page shows it again or a turn starts', async () => {
+    const { warm, host } = harness(recent);
+    await settle(warm, host);
+    const keys = (shown: string[]) => warm.message(host, shown).members.map(member => member.sessionKey);
+    warm.noteShown('h', ['claude:a']);
+    warm.command(host, { action: 'release', sessionKey: 'claude:a', agentId: 'agent-a' });
+    // The page that showed the bot when the owner let it sleep is still open: the bot stays out.
+    warm.noteShown('h', ['claude:a']);
+    expect(keys(['claude:a'])).not.toContain('claude:a');
+    // The person leaves it and opens it again: it is used again.
+    warm.noteShown('h', []);
+    expect(keys([])).not.toContain('claude:a');
+    warm.noteShown('h', ['claude:a']);
+    expect(keys(['claude:a'])).toContain('claude:a');
+    // Released again while shown, then a send starts a turn: it is used again.
+    warm.command(host, { action: 'release', sessionKey: 'claude:a', agentId: 'agent-a' });
+    expect(keys(['claude:a'])).not.toContain('claude:a');
+    (host.sessionStates!.states as Map<string, unknown>).set(JSON.stringify(['claude', 'a']), { providerId: 'claude', nativeSessionId: 'a', state: 'running', changedAt: NOW });
+    expect(keys(['claude:a'])).toContain('claude:a');
+  });
   it('sends a command once, with its own id, to a Controller that takes commands, and never to one that does not', async () => {
     const taking = harness(recent, { presenceActions: true });
     taking.warm.command(taking.host, { action: 'retry', sessionKey: 'claude:a', agentId: 'agent-a' });

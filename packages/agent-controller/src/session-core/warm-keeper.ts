@@ -13,10 +13,12 @@ import { planWarm, retryAfterMs, underPressure, WARM_CONCURRENCY, WARM_FAILURE_C
  *   waits `retryAfterMs(failures)`. After `WARM_FAILURE_CAP` failures the member is capped, one incident is recorded, and it is left alone until it
  *   leaves the set. A member resident for `WARM_STABLE_MS` has no failures. A member this keeper released is not a failure.
  * - K4 After an eviction under pressure no member starts for `WARM_COOLDOWN_MS`, and the members shed are admitted again once the pressure is gone.
- * - K6 `command` carries out what the owner asked for one member, once per command id: `prepare` and `retry` forget its failure history and run a pass at once (the Relay put the member in the set, so the pass attaches it); `release` closes its runtime now, which is not a failure.
+ * - K6 `command` carries out what the owner asked for one member, once per command id: `prepare` and `retry` forget its failure history and run a pass at once (the Relay put the member in the set, so the pass attaches it);
+ *   `release` closes its runtime now through `releaseNow`, even while a page shows or holds it (the owner asks from the bot's own page), which is not a failure. A member with a running turn or a pending
+ *   interaction is not released: the command answers false.
  * - K5 `view` says what the person may be told: the limit, how many admitted members are resident now, how many are starting and how many are capped.
  *
- * Ports: the clock, residency and busyness of a member, the attach, the exemption, the release, the pressure, the incident sink and the timer.
+ * Ports: the clock, residency and busyness of a member, the attach, the exemption, the idle release and the release now, the pressure, the incident sink and the timer.
  */
 export const WARM_STABLE_MS = 120_000;
 export const WARM_COOLDOWN_MS = 60_000;
@@ -33,6 +35,8 @@ export interface WarmKeeperPorts {
   attach(member: WarmMember): Promise<void>;
   exempt(keys: ReadonlySet<string>): void;
   release(member: WarmMember): void;
+  /** Closes the member's runtime now, whoever shows or holds it; its history stays readable and the next use opens it again. */
+  releaseNow(member: WarmMember): void;
   pressure(): WarmPressure;
   incident(event: { code: 'warm_resume_failed'; providerId: string; nativeSessionId: string; failures: number }): void;
   schedule?(pass: () => void, ms: number): () => void;
@@ -142,8 +146,9 @@ export function createWarmKeeper(ports: WarmKeeperPorts) {
       handled.push(command.id); if (handled.length > 64) handled.shift();
       const { member } = command;
       if (command.action === 'release') {
+        if (ports.busy(member)) return false;
         wasResident.delete(member.key); shed.delete(member.key);
-        try { ports.release(member); } catch { /* A release that fails leaves the member to the idle rule. */ }
+        try { ports.releaseNow(member); } catch { /* A release that fails leaves the member to the idle rule. */ }
         return true;
       }
       failures.delete(member.key);

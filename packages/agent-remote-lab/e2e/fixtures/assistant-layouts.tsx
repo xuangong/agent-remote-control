@@ -75,6 +75,9 @@ const OLD_SUBAGENTS = new URLSearchParams(location.search).has('oldsubagents') ?
 /** When each subagent last did something, in minutes before now: the done one of Chief ended a few minutes ago. */
 const subagentAgo: Record<string, number> = { explore: 0, checklist: 2, audit: 4, lint: 1, 'stray-checklist': 10, ...Object.fromEntries(OLD_SUBAGENTS.map(item => [item.id, item.ago])) };
 const subagentActivityAt = (session: { nativeSessionId: string }) => { const ago = subagentAgo[session.nativeSessionId.replace(/-session$/, '')]; return ago === undefined ? undefined : Date.now() - ago * 60_000; };
+// Chief's subagent in its details ended five minutes ago, so the default list shows it; with ?children=many (a long-running bot's
+// many subagents) it carries no time and waits behind Earlier with the old ones.
+const exploreEndedRecently = new URLSearchParams(location.search).get('children') !== 'many';
 const subagentBinding = (item: { id: string; parent: string; title: string }) => ({ ...binding(item.id, item.title), parentNativeSessionId: `${item.parent}-session` });
 // An attached view follows the view it is attached to, as a Window keeps its views.
 if (withSubagents) for (const item of [...SUBAGENTS, ...OLD_SUBAGENTS]) {
@@ -232,7 +235,7 @@ export function BotFixture({ conversation }: { conversation(props: { assistant: 
     return <>{conversation({ visible: descriptor.props.visible !== false, headingMode: 'assistant',
       details: { id: assistant.id, name: assistant.title, ...(picture ? { picture } : {}),
         ...(assistant.id === 'chief' ? { sessions: { chain: { navigation: chain(history), open: async () => true } } } : {}) },
-      childrenFor: () => assistant.id === 'chief' ? [{ nativeSessionId: 'chief-explore', title: SAMPLE.subagent, updatedAt: new Date(Date.now() - 5 * 60_000).toISOString() }] : [],
+      childrenFor: () => assistant.id === 'chief' ? [{ nativeSessionId: 'chief-explore', title: SAMPLE.subagent, ...(exploreEndedRecently ? { updatedAt: new Date(Date.now() - 5 * 60_000).toISOString() } : {}) }] : [],
       assistant: { name: assistant.title, avatar: <AssistantAvatar id={assistant.id} {...(picture ? { picture } : {})} size={26} mood={assistant.activity === 'running' ? 'working' : 'idle'} /> } })}</>;
   };
   const page = navigation.page;

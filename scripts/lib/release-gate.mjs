@@ -60,8 +60,8 @@ export function planGate({ changed, files, modules, packages, flowFiles, force =
   const tiers = [{ id: 'verify', why: 'always: the base gate', steps: [pnpm('verify')], deadlineMs: 40 * 60_000 }];
   const cause = force ? '--full' : [touched.client && 'client', touched.protocol && 'protocol', touched.manifests && 'root manifests'].filter(Boolean).join(', ');
   if (wide) {
-    // The suite outgrew one 25-minute run at the two workers it may have, so it runs as two shards, each under that run's own deadline.
-    tiers.push({ id: 'components', why: `${cause} changed: every tier runs`, steps: [pnpm('test:components', '--shard=1/2'), pnpm('test:components', '--shard=2/2')], deadlineMs: 55 * 60_000 });
+    // The suite outgrew one 25-minute run at the two workers it may have, so it runs as three shards, each under that run's own deadline.
+    tiers.push({ id: 'components', why: `${cause} changed: every tier runs`, steps: [pnpm('test:components', '--shard=1/3'), pnpm('test:components', '--shard=2/3'), pnpm('test:components', '--shard=3/3')], deadlineMs: 70 * 60_000 });
     tiers.push({ id: 'preview-browser', why: `${cause} changed: every tier runs`, steps: [pnpm('test:preview-browser')], deadlineMs: 15 * 60_000 });
   }
   const e2eChanged = changed.filter(file => file.startsWith('packages/agent-e2e/'));

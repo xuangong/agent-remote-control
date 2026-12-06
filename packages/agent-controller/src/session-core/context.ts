@@ -7,6 +7,7 @@ import type { createHostSummary } from '../host-summary.js';
 import type { Observability } from '../observability/index.js';
 import type { createIdleSessions } from '../idle-sessions.js';
 import type { ShownSessions } from './shown-sessions.js';
+import type { OpenFailures } from './open-failures.js';
 import type { SessionSuccessionBoundary } from '../session-succession-boundary.js';
 import type { SessionSuccessionContextStore } from '../session-succession-context.js';
 import type { SessionSuccessionEnrollment } from '../session-succession-enrollment.js';
@@ -60,6 +61,8 @@ export interface SessionCoreContext {
   readonly idle: IdleLeases;
   /** The sessions pages show (`shown-sessions.ts`). */
   readonly shown: ShownSessions;
+  /** Why sessions cannot be opened, while it lasts (`open-failures.ts`). */
+  readonly openFailures: OpenFailures;
   readonly operationCache: OperationCache;
   readonly hostStatus: ReturnType<typeof createHostStatusReader>;
   /** The background sample ring; absent where a test builds a context without one. */

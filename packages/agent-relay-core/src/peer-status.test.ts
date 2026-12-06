@@ -11,14 +11,45 @@ describe('peer status', () => {
     expect(peerStatus(facts({ activity: 'busy', activitySince: 1_000_000 - 90_000 }))).toEqual({ state: 'working', forMs: 90_000, queued: 0 });
   });
   it('says since when the Host is offline, whatever the bot was doing', () => {
-    expect(peerStatus(facts({ hostOnline: false, offlineSince: 400_000, activity: 'busy', waitingOnPerson: true, paused: true }))).toEqual({ state: 'offline', forMs: 600_000, queued: 0 });
+    expect(peerStatus(facts({ hostOnline: false, offlineSince: 400_000, activity: 'busy', waitingOnPerson: true, paused: true }))).toEqual({ state: 'offline', reason: 'host_offline', forMs: 600_000, queued: 0 });
     expect(peerStatus(facts({ hostOnline: false })).forMs).toBeUndefined();
   });
   describe('an uninstalled Host', () => {
     it('is uninstalled, not offline, counted from the uninstall, whatever the bot was doing', () => {
       expect(peerStatus(facts({ hostOnline: false, offlineSince: 400_000, hostUninstalledAt: 700_000, activity: 'busy', waitingOnPerson: true, paused: true, queued: 1 })))
-        .toEqual({ state: 'uninstalled', forMs: 300_000, queued: 1 });
-      expect(peerStatusOut(peerStatus(facts({ hostOnline: false, hostUninstalledAt: 1_000_000 - 3 * 3_600_000 })))).toEqual({ status: 'uninstalled', for: '3 h', queued_input: 0 });
+        .toEqual({ state: 'uninstalled', reason: 'host_uninstalled', forMs: 300_000, queued: 1 });
+      expect(peerStatusOut(peerStatus(facts({ hostOnline: false, hostUninstalledAt: 1_000_000 - 3 * 3_600_000 })))).toEqual({ status: 'uninstalled', reason: 'host_uninstalled', for: '3 h', queued_input: 0 });
+    });
+  });
+  describe('a bot that can be woken and one that cannot', () => {
+    it('is dormant when its Host reports the runtime is not open, and available when it is open or the Host does not say', () => {
+      expect(peerStatus(facts({ resident: false }))).toEqual({ state: 'dormant', queued: 0 });
+      expect(peerStatus(facts({ resident: true }))).toEqual({ state: 'available', queued: 0 });
+      expect(peerStatus(facts())).toEqual({ state: 'available', queued: 0 });
+      expect(peerStatusOut(peerStatus(facts({ resident: false })))).toEqual({ status: 'dormant', queued_input: 0 });
+    });
+    it('is working, waiting on the person or paused before it is dormant: residency only splits an otherwise available bot', () => {
+      expect(peerStatus(facts({ resident: false, activity: 'busy' })).state).toBe('working');
+      expect(peerStatus(facts({ resident: false, waitingOnPerson: true })).state).toBe('waiting on the person');
+      expect(peerStatus(facts({ resident: false, paused: true })).state).toBe('paused');
+    });
+    it('is offline with the reason when its provider is not available on the Host', () => {
+      expect(peerStatus(facts({ providerUnavailable: true, resident: false }))).toEqual({ state: 'offline', reason: 'provider_unavailable', queued: 0 });
+      expect(peerStatusOut(peerStatus(facts({ providerUnavailable: true })))).toEqual({ status: 'offline', reason: 'provider_unavailable', queued_input: 0 });
+    });
+    it('is offline with the code of the failure that stopped its session opening, and available again once an open works (the failure clears)', () => {
+      expect(peerStatus(facts({ openFailure: 'native_unresponsive', resident: false }))).toEqual({ state: 'offline', reason: 'native_unresponsive', queued: 0 });
+      expect(peerStatus(facts({ resident: false })).state).toBe('dormant');
+      expect(peerStatus(facts({ openFailure: 'native_unresponsive', resident: true })).state).toBe('available');
+    });
+    it('puts the Host before the provider before the open failure before paused, and a Host that is back clears the Host reason', () => {
+      expect(peerStatus(facts({ hostOnline: false, providerUnavailable: true, openFailure: 'x', paused: true })).reason).toBe('host_offline');
+      expect(peerStatus(facts({ providerUnavailable: true, openFailure: 'x', paused: true })).reason).toBe('provider_unavailable');
+      expect(peerStatus(facts({ openFailure: 'x', paused: true })).reason).toBe('x');
+      expect(peerStatus(facts({ paused: true })).state).toBe('paused');
+    });
+    it('is reconnecting, not offline, during the grace, and carries no reason', () => {
+      expect(peerStatus(facts({ hostOnline: false, hostReconnecting: true }))).toEqual({ state: 'reconnecting', queued: 0 });
     });
   });
   it('is paused when the person paused it, even in a turn', () => {

@@ -302,9 +302,9 @@ export function createHostedRelay(options: HostedRelayOptions) {
       }
       for (const { changedAt, ...reported } of host.states) {
         // Reply facts reach only the channels that asked for them, and only their changes are news to those channels.
-        const { replyAt, preview, ...plain } = reported, state = feed.facts ? reported : plain;
+        const { replyAt, preview, resident, openFailure, ...plain } = reported, state = feed.facts ? reported : plain;
         const id = JSON.stringify([host.hostId, state.providerId, state.nativeSessionId]);
-        const value = JSON.stringify([state.state, state.updatedAt, changedAt, ...feed.facts ? [replyAt, preview] : []]);
+        const value = JSON.stringify([state.state, state.updatedAt, changedAt, ...feed.facts ? [replyAt, preview, resident, openFailure] : []]);
         seenStates.add(id);
         if (!feed.snapshot && feed.entries.get(id) === value) continue;
         states.push({ hostId: host.hostId, ...state, ageMs: Math.max(0, at - changedAt) });

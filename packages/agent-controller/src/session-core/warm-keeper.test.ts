@@ -133,6 +133,17 @@ describe('warm keeper after a native exit', () => {
     await h.flush();
     expect(h.keeper.view().capped).toBe(0);
   });
+  it('says a member is given up on only while it is capped, so the page can say it cannot be opened and stop when it can', async () => {
+    const h = harness();
+    h.keeper.update({ members: names('a'), limit: 8 });
+    await h.flush();
+    expect(h.keeper.capped('claude:a')).toBe(false);
+    for (let i = 0; i < 5; i++) { await h.fail('a'); h.advance(700_000); h.keeper.tick(); await h.flush(); }
+    expect(h.keeper.capped('claude:a')).toBe(true);
+    expect(h.keeper.capped('claude:other')).toBe(false);
+    h.keeper.update({ members: [], limit: 8 });
+    expect(h.keeper.capped('claude:a')).toBe(false);
+  });
   it('resets the failure count once a member stayed resident for two minutes', async () => {
     const h = harness();
     h.keeper.update({ members: names('a'), limit: 8 });

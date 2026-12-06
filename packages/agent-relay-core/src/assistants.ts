@@ -25,6 +25,10 @@ export interface AssistantPorts {
   capable(hostId: string): boolean;
   /** Whether the Host's Controller is connected, and since when it is not; or since when its Controller is uninstalled. */
   host?(hostId: string): { online: boolean; reconnecting?: true; offlineSince?: number; uninstalledAt?: number };
+  /** What the Host's Controller reports of a session's runtime: whether it is open now, and why it cannot be opened; undefined until the Host reports. */
+  residency?(hostId: string, providerId: string, nativeSessionId: string): { resident: boolean; openFailure?: string } | undefined;
+  /** Whether the Host offers a provider (found and switched on); undefined when the Host is unknown. */
+  providerAvailable?(hostId: string, providerId: string): boolean | undefined;
   /** The models a session's provider offers (its model setting), or undefined when the Host cannot say; the person's routine takes one of them. */
   models?(hostId: string, providerId: string, nativeSessionId: string): Promise<string[] | undefined>;
   /** Places a bot another bot created in a group of the account. */

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AgentRuntimeError } from '@orchardworks/agent-provider-sdk';
+import { createOpenFailures } from './open-failures.js';
 import type { AgentProviderBehaviour, AgentSession } from '@orchardworks/agent-provider-sdk';
 import { codexBehaviour } from '@orchardworks/agent-provider-codex';
 
@@ -23,6 +25,7 @@ function attachmentHarness(options: { sink?: (diagnostic: { event: string; agent
   const released = new Map<string, number>();
   const watched = new Map<string, { release: Release; reconcile?: Reconcile; graceMs?: number }>();
   const shownApplied: string[] = [];
+  const openFailures = createOpenFailures();
   const nativeSession = () => ({ dispose: vi.fn(async () => { log.push('session.dispose'); }) }) as unknown as AgentSession & { dispose: ReturnType<typeof vi.fn> };
   const hooks = {
     open: async (_id: string): Promise<AgentSession> => nativeSession(),
@@ -60,7 +63,7 @@ function attachmentHarness(options: { sink?: (diagnostic: { event: string; agent
       wait: async (id: string) => { log.push(`idle.wait:${id}`); },
       watch: (id: string, _safe: () => boolean, release: Release, reconcile?: Reconcile, graceMs?: number) => { watched.set(id, { release, reconcile, graceMs }); },
     },
-    shown: { apply: (binding: { agentId: string }) => { shownApplied.push(binding.agentId); } },
+    shown: { apply: (binding: { agentId: string }) => { shownApplied.push(binding.agentId); } }, openFailures,
     providers: { require: () => ({ adapter: { descriptor: { providerId: 'claude', displayName: 'Claude', ...(options.behaviour ? { behaviour: options.behaviour } : {}) } }, directory }) },
     terminalRefresh: { releaseJournal: vi.fn(async (binding: { agentId: string }) => { log.push(`journal.release:${binding.agentId}`); }) },
     journals: { attach: vi.fn(() => true) },
@@ -79,7 +82,7 @@ function attachmentHarness(options: { sink?: (diagnostic: { event: string; agent
     nativeIdOf.set(agentId, nativeSessionId);
     return attachment.project('claude', agentId, nativeSessionId, parentNativeSessionId, undefined, false, 'host:takeover', qualifiedResult);
   };
-  return { attachment, project, admission, sessions, relay, directory, hooks, log, live, retained, released, watched, shownApplied, ctx, nativeSession };
+  return { attachment, openFailures, project, admission, sessions, relay, directory, hooks, log, live, retained, released, watched, shownApplied, ctx, nativeSession };
 }
 
 describe('acquiring a session', () => {
@@ -227,6 +230,19 @@ describe('releasing an idle session', () => {
     const { entry } = await idleRelease(sink);
     await expect(entry.reconcile!(() => true)).resolves.toBe(true);
     expect(sink).toHaveBeenCalledWith({ event: 'session_idle_reconciled', agentId: 'agent-1', providerId: 'claude' });
+  });
+});
+
+describe('remembering why an open failed', () => {
+  it('records the code of a failed open and clears it when a later open of the same session works, whoever asked for it', async () => {
+    const h = attachmentHarness();
+    h.hooks.open = async () => { throw new AgentRuntimeError('native_unresponsive', 'x'); };
+    await expect(h.project('agent-1', 'native-1')).rejects.toThrow();
+    expect(h.openFailures.codeOf({ providerId: 'claude', nativeSessionId: 'native-1' })).toBe('native_unresponsive');
+    expect(h.openFailures.codeOf({ providerId: 'claude', nativeSessionId: 'native-2' })).toBeUndefined();
+    h.hooks.open = async () => ({ dispose: vi.fn() }) as unknown as AgentSession;
+    await h.project('agent-1', 'native-1');
+    expect(h.openFailures.codeOf({ providerId: 'claude', nativeSessionId: 'native-1' })).toBeUndefined();
   });
 });
 

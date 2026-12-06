@@ -120,7 +120,7 @@ export function createAttachment(ctx: SessionCoreContext) {
       return { agent, release() { if (released) return; released = true; release(); parent?.release(); } };
     } catch (error) { release(); parent?.release(); throw error; }
   }
-  async function project(providerId: string, proposedAgentId: string, nativeSessionId: string, parentNativeSessionId?: string, takeOver?: string, takeoverAdmitted = false, takeoverScope = 'host:takeover', qualifiedResult = false): Promise<Binding> {
+  async function projectSession(providerId: string, proposedAgentId: string, nativeSessionId: string, parentNativeSessionId?: string, takeOver?: string, takeoverAdmitted = false, takeoverScope = 'host:takeover', qualifiedResult = false): Promise<Binding> {
     const { admission, sessions, directoryOperation, genericSuccessionSource, nativePrefixExtensions, workerExtensions, idle, journals, liveAgent, ledger, nativeRef, originalCreation, originalNativePrefix, providers, relay, roles, sessionRefs, succession, successionBoundary, successionReady } = ctx;
     await successionReady;
     const nativeCreation = originalCreation(nativeRef({ providerId, nativeSessionId }));
@@ -224,5 +224,11 @@ export function createAttachment(ctx: SessionCoreContext) {
     assertAttachment(liveAgent(bound.agentId));
     return bound;
   }
+  /** `projectSession`, remembering why an open failed until one works (`open-failures.ts`). */
+  const project: typeof projectSession = async (providerId, ...rest) => {
+    const session = { providerId, nativeSessionId: rest[1] };
+    try { const bound = await projectSession(providerId, ...rest); ctx.openFailures.opened(session); return bound; }
+    catch (error) { ctx.openFailures.failed(session, error); throw error; }
+  };
   return { project, acquireSession };
 }

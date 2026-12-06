@@ -7,6 +7,8 @@ afterEach(() => vi.useRealTimers());
 
 const state = (nativeSessionId: string, value: HostSessionState['state'], providerId = 'codex', updatedAt?: number): HostSessionState =>
   ({ providerId, nativeSessionId, state: value, ...(updatedAt === undefined ? {} : { updatedAt }) });
+/** What an open session reports: its state and that its runtime is resident. */
+const open = (...args: Parameters<typeof state>): HostSessionState => ({ ...state(...args), resident: true });
 
 it('confirms every known state once a minute and sends open session changes within seconds', async () => {
   let live = [state('open', 'running', 'claude')];
@@ -19,10 +21,10 @@ it('confirms every known state once a minute and sends open session changes with
   const stop = publisher.subscribe(report => reports.push(report));
   await vi.advanceTimersByTimeAsync(0);
   // The open session overrides its catalog state and keeps the catalog's update time.
-  expect(reports).toEqual([{ full: true, states: [state('thread', 'idle', 'codex', 5), state('open', 'running', 'claude', 7)] }]);
+  expect(reports).toEqual([{ full: true, states: [state('thread', 'idle', 'codex', 5), open('open', 'running', 'claude', 7)] }]);
   live = [state('open', 'waiting', 'claude')];
   await vi.advanceTimersByTimeAsync(2_000);
-  expect(reports[1]).toEqual({ full: false, states: [state('open', 'waiting', 'claude', 7)] });
+  expect(reports[1]).toEqual({ full: false, states: [open('open', 'waiting', 'claude', 7)] });
   live = [];
   codex = [state('thread', 'running', 'codex', 9)];
   await vi.advanceTimersByTimeAsync(2_000);
@@ -66,9 +68,42 @@ it("adds each session's latest reply to its state and sends a new reply as a cha
   publisher.subscribe(report => reports.push(report));
   await vi.advanceTimersByTimeAsync(0);
   // A released session keeps its reply; one without a reply has none.
-  expect(reports[0]).toEqual({ full: true, states: [{ ...state('thread', 'idle', 'codex', 5), replyAt: 3, preview: 'Shipped.' }, state('open', 'running', 'claude')] });
+  expect(reports[0]).toEqual({ full: true, states: [{ ...state('thread', 'idle', 'codex', 5), replyAt: 3, preview: 'Shipped.' }, open('open', 'running', 'claude')] });
   replies.set('open', { replyAt: 4, preview: 'Working on it.' });
   await vi.advanceTimersByTimeAsync(2_000);
-  expect(reports[1]).toEqual({ full: false, states: [{ ...state('open', 'running', 'claude'), replyAt: 4, preview: 'Working on it.' }] });
-  expect(publisher.snapshot()).toContainEqual({ ...state('open', 'running', 'claude'), replyAt: 4, preview: 'Working on it.' });
+  expect(reports[1]).toEqual({ full: false, states: [{ ...open('open', 'running', 'claude'), replyAt: 4, preview: 'Working on it.' }] });
+  expect(publisher.snapshot()).toContainEqual({ ...open('open', 'running', 'claude'), replyAt: 4, preview: 'Working on it.' });
+});
+
+it('reports a session as resident while its runtime is open and sends the change when it opens or closes, and nothing in between', async () => {
+  let live: HostSessionState[] = [];
+  const publisher = createSessionStatePublisher({ live: () => live, catalogs: () => [{ providerId: 'codex', read: async () => [state('thread', 'idle', 'codex', 5)] }] });
+  const reports: HostSessionStates[] = [];
+  publisher.subscribe(report => reports.push(report));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reports[0]!.states).toEqual([state('thread', 'idle', 'codex', 5)]);
+  live = [state('thread', 'idle', 'codex')];
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(reports[1]).toEqual({ full: false, states: [open('thread', 'idle', 'codex', 5)] });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(reports).toHaveLength(2);
+  live = [];
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(reports[2]).toEqual({ full: false, states: [state('thread', 'idle', 'codex', 5)] });
+});
+
+it('says why a session that is not open cannot be opened, until the failure clears, and never on an open session', async () => {
+  let failure: string | undefined = 'process_spawn_failed', live: HostSessionState[] = [];
+  const publisher = createSessionStatePublisher({ live: () => live, catalogs: () => [{ providerId: 'codex', read: async () => [state('thread', 'idle', 'codex', 5)] }],
+    openFailures: session => session.nativeSessionId === 'thread' ? failure : undefined });
+  const reports: HostSessionStates[] = [];
+  publisher.subscribe(report => reports.push(report));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reports[0]!.states).toEqual([{ ...state('thread', 'idle', 'codex', 5), openFailure: 'process_spawn_failed' }]);
+  live = [state('thread', 'idle', 'codex')];
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(reports[1]!.states).toEqual([open('thread', 'idle', 'codex', 5)]);
+  live = []; failure = undefined;
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(reports[2]!.states).toEqual([state('thread', 'idle', 'codex', 5)]);
 });

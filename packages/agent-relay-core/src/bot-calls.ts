@@ -638,8 +638,11 @@ export class BotCalls {
   /** Whether a standing bot can answer now: the Relay's facts about its Host, its inbox and the person's pause, as the status a bot reads. */
   private peer(bot: Assistant) {
     const inbox = this.inboxes.current(this.broker.ports.read(), bot), seat = inbox?.members[0], host = this.ports.host?.(bot.hostId) ?? { online: true };
+    const residency = bot.providerId && bot.nativeSessionId ? this.ports.residency?.(bot.hostId, bot.providerId, bot.nativeSessionId) : undefined;
     const unpicked = (inbox?.messages ?? []).filter(message => message.to === seat?.id && (message.status === 'queued' || message.status === 'dispatching'));
     return peerStatusOut(peerStatus({ now: this.broker.ports.now(), hostOnline: host.online, ...('reconnecting' in host && host.reconnecting ? { hostReconnecting: true } : {}), ...('uninstalledAt' in host && host.uninstalledAt !== undefined ? { hostUninstalledAt: host.uninstalledAt } : {}), ...('offlineSince' in host && host.offlineSince !== undefined ? { offlineSince: host.offlineSince } : {}),
+      ...(bot.providerId && bot.nativeSessionId && this.ports.providerAvailable?.(bot.hostId, bot.providerId) === false ? { providerUnavailable: true } : {}),
+      ...(residency ? { resident: residency.resident, ...(residency.openFailure ? { openFailure: residency.openFailure } : {}) } : {}),
       paused: inbox?.inbox?.paused === true || this.unattendedPaused(bot.key), waitingOnPerson: inbox?.inbox?.waiting === true, activity: seat?.activity ?? 'unknown', ...(seat ? { activitySince: seat.updatedAt } : {}),
       queued: unpicked.length, ...(unpicked.length ? { oldestQueuedAt: Math.min(...unpicked.map(message => message.createdAt)) } : {}) }));
   }

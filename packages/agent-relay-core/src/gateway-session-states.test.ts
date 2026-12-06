@@ -65,16 +65,22 @@ it('shares reply facts only with pages that ask for them', async () => {
   };
   const current = await listen('observation=activity&states=2'), older = await listen('observation=activity&states=1');
   const thread = { providerId: 'codex', nativeSessionId: 'thread', state: 'idle', updatedAt: 5 };
-  send(host, { type: 'session_states', full: true, states: [{ ...thread, replyAt: 7, preview: 'Release notes are ready.' }] });
-  await f.poll(() => current.states().at(-1)).toMatchObject({ ...thread, replyAt: 7, preview: 'Release notes are ready.' });
+  send(host, { type: 'session_states', full: true, states: [{ ...thread, replyAt: 7, preview: 'Release notes are ready.', resident: true }] });
+  await f.poll(() => current.states().at(-1)).toMatchObject({ ...thread, replyAt: 7, preview: 'Release notes are ready.', resident: true });
   await f.poll(() => older.states().at(-1)).toMatchObject(thread);
   expect(older.states().at(-1)).not.toHaveProperty('preview');
   expect(older.states().at(-1)).not.toHaveProperty('replyAt');
+  expect(older.states().at(-1)).not.toHaveProperty('resident');
   // A change of facts alone reaches the pages that asked for them, and nothing reaches the others.
   const seen = older.states().length;
   send(host, { type: 'session_states', full: false, states: [{ ...thread, replyAt: 9, preview: 'Shipped.' }] });
   await f.poll(() => current.states().at(-1)?.preview).toBe('Shipped.');
   await new Promise(resolve => setTimeout(resolve, 100));
+  expect(older.states()).toHaveLength(seen);
+  // Residency and an open failure are news to the pages that asked for them, and to no other.
+  send(host, { type: 'session_states', full: false, states: [{ ...thread, replyAt: 9, preview: 'Shipped.', openFailure: 'native_unresponsive' }] });
+  await f.poll(() => current.states().at(-1)).toMatchObject({ openFailure: 'native_unresponsive' });
+  expect(current.states().at(-1)).not.toHaveProperty('resident');
   expect(older.states()).toHaveLength(seen);
   host.close(1000);
 });

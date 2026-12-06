@@ -363,7 +363,7 @@ it.each([2, 1] as const)('sends reply facts only to a Relay that acknowledged th
   const listeners = new Set<(report: { full: boolean; states: never[] }) => void>();
   const relay = createAgentRemoteRelay({ providers: [] }); closeables.push(() => relay.close());
   const idle = { providerId: 'codex', nativeSessionId: 'thread', state: 'idle' as const, updatedAt: 5 };
-  const facts = { replyAt: 7, preview: 'Release notes are ready.' };
+  const facts = { replyAt: 7, preview: 'Release notes are ready.', resident: true as const, openFailure: 'native_unresponsive' };
   const client = createRemoteHostUplinkClient({ relay, installationId: 'machine', name: 'Machine', remoteKey: 'key', providers: [],
     url: `ws://127.0.0.1:${(server.address() as { port: number }).port}/ws/remote-host`, resolveSession: () => undefined, control: async () => ({ status: 404, body: '{}' }),
     sessionStates: { snapshot: () => [{ ...idle, ...facts }] as never[], subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } } });
@@ -371,9 +371,9 @@ it.each([2, 1] as const)('sends reply facts only to a Relay that acknowledged th
   expect(asked).toBe('1');
   await until(() => reports.length === 1);
   expect(reports[0]!.states).toEqual([acknowledged === 2 ? { ...idle, ...facts } : idle]);
-  for (const listener of listeners) listener({ full: false, states: [{ ...idle, replyAt: 9, preview: 'Shipped.' }] } as never);
+  for (const listener of listeners) listener({ full: false, states: [{ ...idle, replyAt: 9, preview: 'Shipped.', resident: true }] } as never);
   await until(() => reports.length === 2);
-  expect(reports[1]!.states).toEqual([acknowledged === 2 ? { ...idle, replyAt: 9, preview: 'Shipped.' } : idle]);
+  expect(reports[1]!.states).toEqual([acknowledged === 2 ? { ...idle, replyAt: 9, preview: 'Shipped.', resident: true } : idle]);
 });
 
 it.each([[true, true], [true, false], [false, true]])('requests bots only when asked and tracks the acknowledgement (requested=%s, acknowledged=%s)', async (requested, acknowledged) => {

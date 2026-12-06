@@ -5,8 +5,13 @@ export type SessionStatesFrame = Extract<SessionChannelServerMessage, { type: 's
 export type SharedSessionState = SessionActivityState | 'unknown' | 'offline';
 export interface SessionStateRef { hostId: string; providerId: string; nativeSessionId: string }
 export interface SessionReply { replyAt: number; preview: string }
+/**
+ * What the page knows of one session: its state, and the facts of its Host's Controller that decide its presence. `resident`: the runtime is open now;
+ * `openFailure`: the code of the failure that keeps it from opening. Both are absent while the state is unknown or the Host is away.
+ */
+export interface SharedSessionReading { state: SharedSessionState; updatedAt?: number; resident?: true; openFailure?: string }
 export interface SessionStatesView {
-  state(session: SessionStateRef): { state: SharedSessionState; updatedAt?: number };
+  state(session: SessionStateRef): SharedSessionReading;
   /** The session's latest reply, when its Host reported it; kept after the state goes away, since it describes the past. */
   reply(session: SessionStateRef): SessionReply | undefined;
   /** Whether a Host is connected, as the Relay last said; undefined before it said anything about that Host. */
@@ -21,7 +26,7 @@ const key = (session: SessionStateRef) => JSON.stringify([session.hostId, sessio
  */
 export class SessionStateStore {
   private readonly hosts = new Map<string, { online: boolean; confirmedAt?: number; reconnectingUntil?: number }>();
-  private readonly entries = new Map<string, { state: SessionActivityState; updatedAt?: number; changedAt: number }>();
+  private readonly entries = new Map<string, { state: SessionActivityState; updatedAt?: number; changedAt: number; resident?: true; openFailure?: string }>();
   /** The latest reply of each session this page has heard of, the most recently reported last. */
   private readonly replies = new Map<string, SessionReply>();
   private readonly listeners = new Set<(view: SessionStatesView) => void>();
@@ -35,9 +40,9 @@ export class SessionStateStore {
     for (const host of frame.hosts ?? []) {
       this.hosts.set(host.hostId, { online: host.online, ...(host.confirmedAgeMs === undefined ? {} : { confirmedAt: at - host.confirmedAgeMs }), ...(host.reconnectingMs === undefined ? {} : { reconnectingUntil: at + host.reconnectingMs }) });
     }
-    for (const { hostId, providerId, nativeSessionId, state, updatedAt, ageMs, replyAt, preview } of frame.states ?? []) {
+    for (const { hostId, providerId, nativeSessionId, state, updatedAt, ageMs, replyAt, preview, resident, openFailure } of frame.states ?? []) {
       const id = key({ hostId, providerId, nativeSessionId });
-      this.entries.set(id, { state, ...(updatedAt === undefined ? {} : { updatedAt }), changedAt: at - ageMs });
+      this.entries.set(id, { state, ...(updatedAt === undefined ? {} : { updatedAt }), changedAt: at - ageMs, ...(resident ? { resident } : {}), ...(openFailure ? { openFailure } : {}) });
       const known = this.replies.get(id);
       if (replyAt === undefined || preview === undefined || known && (known.replyAt > replyAt || known.replyAt === replyAt && known.preview === preview)) continue;
       this.replies.delete(id); this.replies.set(id, { replyAt, preview });
@@ -63,13 +68,13 @@ export class SessionStateStore {
     this.listeners.clear(); this.hosts.clear(); this.entries.clear(); this.replies.clear();
   }
 
-  private state(session: SessionStateRef): { state: SharedSessionState; updatedAt?: number } {
+  private state(session: SessionStateRef): SharedSessionReading {
     const host = this.hosts.get(session.hostId);
     if (!host) return { state: 'unknown' };
     if (!host.online) return { state: 'offline' };
     const entry = this.entries.get(key(session));
     if (!entry || this.now() - this.confirmedAt(entry, host) > SESSION_STATE_STALE_MS) return { state: 'unknown' };
-    return { state: entry.state, ...(entry.updatedAt === undefined ? {} : { updatedAt: entry.updatedAt }) };
+    return { state: entry.state, ...(entry.updatedAt === undefined ? {} : { updatedAt: entry.updatedAt }), ...(entry.resident ? { resident: entry.resident } : {}), ...(entry.openFailure ? { openFailure: entry.openFailure } : {}) };
   }
 
   private confirmedAt(entry: { changedAt: number }, host: { confirmedAt?: number }): number {

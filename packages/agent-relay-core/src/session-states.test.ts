@@ -94,3 +94,19 @@ it('acknowledges reply facts to a Host that asks for them and keeps them with it
   await report({ states: [thread('running')] });
   expect(broker.sessionStates('anyone')[0]!.states[0]).not.toHaveProperty('preview');
 });
+
+it('keeps which sessions are resident per Host from its reports, replaces them with the next, and clears them when the Host goes offline', async () => {
+  const { broker, pair, host, report } = await connectedHost(true, { replyFacts: true });
+  const other = { providerId: 'codex', nativeSessionId: 'other', state: 'idle' };
+  await report({ full: true, states: [{ ...thread('idle'), resident: true }, other] });
+  const resident = () => broker.sessionStates('anyone')[0]!.states.filter(state => (state as { resident?: true }).resident).map(state => state.nativeSessionId);
+  expect(resident()).toEqual(['thread']);
+  // A change names only the session that changed: the other keeps its mark, and the one that closed loses it.
+  await report({ states: [{ ...other, resident: true }, thread('idle')] });
+  expect(resident()).toEqual(['other']);
+  await report({ states: [{ ...thread('idle'), openFailure: 'native_unresponsive' }] });
+  expect(broker.sessionStates('anyone')[0]!.states.find(state => state.nativeSessionId === 'thread')).toMatchObject({ openFailure: 'native_unresponsive' });
+  pair.native.close(1000);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  expect(broker.sessionStates('anyone')).toEqual([{ hostId: host.hostId, online: false, reconnectingMs: 30_000, states: [] }]);
+});

@@ -424,7 +424,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
           const facts = decoded.value.sessionStates === 2;
           const publish = (report: HostSessionStates) => {
             if (retired) return;
-            const states = facts ? report.states : report.states.map(({ replyAt: _replyAt, preview: _preview, ...state }) => state);
+            const states = facts ? report.states : report.states.map(({ replyAt: _replyAt, preview: _preview, resident: _resident, openFailure: _openFailure, ...state }) => state);
             writer.send(JSON.stringify({ uplinkVersion: 2, type: 'session_states', ...report, states }));
           };
           unsubscribeStates = options.sessionStates.subscribe(publish);

@@ -135,6 +135,8 @@ export function createWarmKeeper(ports: WarmKeeperPorts) {
       return { enabled: limit > 0, limit, warm: members.filter(member => admitted.includes(member.key) && ports.resident(member)).length, starting: starting.size,
         capped: members.filter(member => failures.get(member.key)?.capped === true).length, members: members.length };
     },
+    /** The keeper gave up on this member (the key is the journal's session key). */
+    capped(key: string): boolean { return failures.get(key)?.capped === true; },
     close(): void { closed = true; cancel(); },
   };
 }

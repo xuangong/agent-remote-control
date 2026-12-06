@@ -35,11 +35,15 @@ const milliseconds = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER
 
 /**
  * Reply facts are derived from the session and never authored: `replyAt` is when its latest reply was produced and
- * `preview` a short plain-text excerpt of that reply. A Controller sends them only after the Relay acknowledged
+ * `preview` a short plain-text excerpt of that reply; `resident` and `openFailure` are presence facts of the same kind. A Controller sends them only after the Relay acknowledged
  * `sessionStates: 2`; a page receives them only on a channel opened with `states=2`.
  */
 export const HostSessionState = Type.Object({ providerId: identity, nativeSessionId: nativeId, state: SessionActivityState, updatedAt: Type.Optional(milliseconds),
-  replyAt: Type.Optional(milliseconds), preview: Type.Optional(Type.String({ minLength: 1, maxLength: SESSION_PREVIEW_MAX_LENGTH })) }, object);
+  replyAt: Type.Optional(milliseconds), preview: Type.Optional(Type.String({ minLength: 1, maxLength: SESSION_PREVIEW_MAX_LENGTH })),
+  /** The Controller holds this session's native runtime open now (warm or in use). Derived, never authored; travels with the reply facts. */
+  resident: Type.Optional(Type.Literal(true)),
+  /** The code of the failure that stopped the session from opening and has not been followed by an open that worked (`sessionErrorWords` knows the codes); no text. Travels with the reply facts. */
+  openFailure: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })) }, object);
 export type HostSessionState = Static<typeof HostSessionState>;
 export const HostSessionRef = Type.Object({ providerId: identity, nativeSessionId: nativeId }, object);
 export type HostSessionRef = Static<typeof HostSessionRef>;

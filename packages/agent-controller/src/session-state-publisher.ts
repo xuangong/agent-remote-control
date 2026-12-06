@@ -12,6 +12,8 @@ export interface SessionStateSources {
   catalogs(): readonly SessionStateCatalog[];
   /** A session's latest reply, when known; it travels with the session's state. */
   replies?(session: Pick<HostSessionState, 'providerId' | 'nativeSessionId'>): { replyAt: number; preview: string } | undefined;
+  /** The code of the failure that keeps a session from opening, while it lasts; it travels with the session's state and clears with it. */
+  openFailures?(session: Pick<HostSessionState, 'providerId' | 'nativeSessionId'>): string | undefined;
 }
 export interface SessionStatePublisherOptions {
   liveIntervalMs?: number;
@@ -38,7 +40,7 @@ export function liveSessionState(facts: LiveSessionFacts): SessionActivityState 
 
 const key = (state: Pick<HostSessionState, 'providerId' | 'nativeSessionId'>) => JSON.stringify([state.providerId, state.nativeSessionId]);
 const same = (left: HostSessionState, right: HostSessionState) => left.state === right.state && left.updatedAt === right.updatedAt
-  && left.replyAt === right.replyAt && left.preview === right.preview;
+  && left.replyAt === right.replyAt && left.preview === right.preview && left.resident === right.resident && left.openFailure === right.openFailure;
 
 /**
  * Reports session states for the Relay to share: open sessions are checked every couple of seconds and their changes
@@ -65,7 +67,7 @@ export function createSessionStatePublisher(sources: SessionStateSources, option
     // An open session knows its state better than its catalog does; the catalog may still know when it last changed.
     for (const state of live()) {
       const updatedAt = state.updatedAt ?? merged.get(key(state))?.updatedAt;
-      merged.set(key(state), { ...state, ...(updatedAt === undefined ? {} : { updatedAt }) });
+      merged.set(key(state), { ...state, ...(updatedAt === undefined ? {} : { updatedAt }), resident: true });
     }
     const kept = merged.size <= SESSION_STATE_LIMIT ? merged
       : new Map([...merged].sort(([, a], [, b]) => (b.updatedAt ?? Infinity) - (a.updatedAt ?? Infinity)).slice(0, SESSION_STATE_LIMIT));
@@ -73,6 +75,13 @@ export function createSessionStatePublisher(sources: SessionStateSources, option
       let reply: ReturnType<NonNullable<SessionStateSources['replies']>>;
       try { reply = sources.replies(state); } catch { reply = undefined; }
       if (reply) kept.set(id, { ...state, replyAt: reply.replyAt, preview: reply.preview });
+    }
+    // A session that is not open and cannot be opened says why; an open session needs no reason.
+    if (sources.openFailures) for (const [id, state] of kept) {
+      if (state.resident) continue;
+      let code: string | undefined;
+      try { code = sources.openFailures(state); } catch { code = undefined; }
+      if (code) kept.set(id, { ...kept.get(id)!, openFailure: code });
     }
     return kept;
   }

@@ -20,6 +20,7 @@ import { createAttachmentLedger } from './session-core/attachment-ledger.js';
 import { createProviderRegistry } from './session-core/provider-registry.js';
 import { createIdleSessions } from './idle-sessions.js';
 import { createShownSessions } from './session-core/shown-sessions.js';
+import { createOpenFailures } from './session-core/open-failures.js';
 import { createWarmKeeper, parseWarmMembers } from './session-core/warm-keeper.js';
 import { createHostProcessReader, readProcessRows, sessionFigures } from './host-processes.js';
 import { createHostSummary } from './host-summary.js';
@@ -381,6 +382,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     return state ? [{ providerId: binding.providerId, nativeSessionId: binding.nativeSessionId, state }] : [];
   });
   // Each open session's latest reply is read when its timeline moves, and remembered after it is released.
+  const openFailures = createOpenFailures();
   const sessionReplies = createSessionReplies(options.sessionRepliesFile ? { file: options.sessionRepliesFile } : {});
   const sessionStates = createSessionStatePublisher({
     live: () => {
@@ -388,6 +390,8 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       return liveSessionStates();
     },
     replies: session => sessionReplies.facts(session),
+    // A member the keeper gave up on cannot be opened either, even when no open said why.
+    openFailures: session => openFailures.codeOf(session) ?? (warmKeeper.capped(`${session.providerId}:${session.nativeSessionId}`) ? 'session_attach_failed' : undefined),
     catalogs: () => providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false)
       .map(({ directory }) => ({ providerId: directory.providerId, read: async () => catalogSessionStates(await directory.list()) })),
   });
@@ -664,7 +668,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   });
   Object.assign(ctx, {
     ...(observability ? { observability } : {}),
-    options, admission, relay, sessions, idle, shown, operationCache, hostStatus, hostSummary, cancelTimeoutMs, successionReady, successionService, succession, successionBoundary,
+    options, admission, relay, sessions, idle, shown, openFailures, operationCache, hostStatus, hostSummary, cancelTimeoutMs, successionReady, successionService, succession, successionBoundary,
     team, enrollment, sessionRefs, roles, workerSupport, ledger, successionConfig, nativeSuccession,
     providers, journals, terminalRefresh, automationAccess, sessionCatalog, create, controlRequest, genericSuccessionSource,
     nativePrefixExtensions: successionWiring.nativePrefixExtensions,

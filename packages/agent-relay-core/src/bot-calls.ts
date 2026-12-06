@@ -640,11 +640,13 @@ export class BotCalls {
     const inbox = this.inboxes.current(this.broker.ports.read(), bot), seat = inbox?.members[0], host = this.ports.host?.(bot.hostId) ?? { online: true };
     const residency = bot.providerId && bot.nativeSessionId ? this.ports.residency?.(bot.hostId, bot.providerId, bot.nativeSessionId) : undefined;
     const unpicked = (inbox?.messages ?? []).filter(message => message.to === seat?.id && (message.status === 'queued' || message.status === 'dispatching'));
-    return peerStatusOut(peerStatus({ now: this.broker.ports.now(), hostOnline: host.online, ...('reconnecting' in host && host.reconnecting ? { hostReconnecting: true } : {}), ...('uninstalledAt' in host && host.uninstalledAt !== undefined ? { hostUninstalledAt: host.uninstalledAt } : {}), ...('offlineSince' in host && host.offlineSince !== undefined ? { offlineSince: host.offlineSince } : {}),
+    const presence = this.ports.presence?.(bot.key);
+    return { ...peerStatusOut(peerStatus({ now: this.broker.ports.now(), hostOnline: host.online, ...('reconnecting' in host && host.reconnecting ? { hostReconnecting: true } : {}), ...('uninstalledAt' in host && host.uninstalledAt !== undefined ? { hostUninstalledAt: host.uninstalledAt } : {}), ...('offlineSince' in host && host.offlineSince !== undefined ? { offlineSince: host.offlineSince } : {}),
       ...(bot.providerId && bot.nativeSessionId && this.ports.providerAvailable?.(bot.hostId, bot.providerId) === false ? { providerUnavailable: true } : {}),
       ...(residency ? { resident: residency.resident, ...(residency.openFailure ? { openFailure: residency.openFailure } : {}) } : {}),
       paused: inbox?.inbox?.paused === true || this.unattendedPaused(bot.key), waitingOnPerson: inbox?.inbox?.waiting === true, activity: seat?.activity ?? 'unknown', ...(seat ? { activitySince: seat.updatedAt } : {}),
-      queued: unpicked.length, ...(unpicked.length ? { oldestQueuedAt: Math.min(...unpicked.map(message => message.createdAt)) } : {}) }));
+      queued: unpicked.length, ...(unpicked.length ? { oldestQueuedAt: Math.min(...unpicked.map(message => message.createdAt)) } : {}) })),
+      ...(presence ? { presence: { state: presence.state, ...(presence.reason ? { reason: presence.reason } : {}), ...(presence.failure ? { failure: presence.failure } : {}) } } : {}) };
   }
   /** The standing bots of the account the caller may message, each with its name, label and mission; a sub-session is never among them. */
   list(hostId: string, call: Call<'list_bots'>) {

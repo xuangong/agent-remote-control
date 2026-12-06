@@ -30,6 +30,8 @@ export interface TeamServicePorts {
   now: () => number;
   requireHost(hostId: string): Host;
   hostNotes: HostNotes;
+  /** A bot's current presence (`presence-service.ts`); read when used, because the service is built after the Teams. */
+  presence?(botKey: string): { state: string; reason?: string; failure?: string } | undefined;
   /** A Host call; read when used, because the Host session is built after the Teams. */
   rpc: HostSession['rpc'];
   assertAssociationOpen: Succession['assertOpen'];
@@ -122,6 +124,7 @@ export function createTeamService(ports: TeamServicePorts) {
     // Hosts that run tasks also bind assistants' main sessions to links.
     ...(options.assistantGroups ? { assistants: { groups: options.assistantGroups, capable: (hostId: string) => brokerState.hosts.get(hostId)?.tasks === 1,
       host: (hostId: string) => { const host = brokerState.hosts.get(hostId); if (host?.uninstalledAt !== undefined) return { online: false, uninstalledAt: host.uninstalledAt }; return host?.ready === true && host.socket?.readyState === RELAY_SOCKET_OPEN ? { online: true } : { online: false, ...(host && isReconnecting(host, now()) ? { reconnecting: true as const } : {}), ...(host?.offlineAt !== undefined ? { offlineSince: host.offlineAt } : {}) }; },
+      ...(ports.presence ? { presence: ports.presence } : {}),
       residency: (hostId: string, providerId: string, nativeSessionId: string) => {
         const states = brokerState.hosts.get(hostId)?.sessionStates?.states;
         if (!states) return undefined;

@@ -27,6 +27,8 @@ export interface AssistantPorts {
   host?(hostId: string): { online: boolean; reconnecting?: true; offlineSince?: number; uninstalledAt?: number };
   /** What the Host's Controller reports of a session's runtime: whether it is open now, and why it cannot be opened; undefined until the Host reports. */
   residency?(hostId: string, providerId: string, nativeSessionId: string): { resident: boolean; openFailure?: string } | undefined;
+  /** A standing bot's current presence as the Relay records it (`presence-service.ts`); undefined while nothing is known. */
+  presence?(botKey: string): { state: string; reason?: string; failure?: string } | undefined;
   /** Whether the Host offers a provider (found and switched on); undefined when the Host is unknown. */
   providerAvailable?(hostId: string, providerId: string): boolean | undefined;
   /** The models a session's provider offers (its model setting), or undefined when the Host cannot say; the person's routine takes one of them. */

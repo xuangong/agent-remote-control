@@ -1,4 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
+import { Value } from '@sinclair/typebox/value';
 
 /**
  * Bot presence: the one state a bot shows like a contact in a chat list, and the record the Relay keeps of how it changed.
@@ -84,6 +85,7 @@ export const PRESENCE_ACTIONS = ['prepare', 'retry', 'release'] as const;
 export type PresenceAction = typeof PRESENCE_ACTIONS[number];
 export const PresenceActionRequest = Type.Object({ action: Type.Union(PRESENCE_ACTIONS.map(value => Type.Literal(value))) }, object);
 export type PresenceActionRequest = Static<typeof PresenceActionRequest>;
+export const isPresenceActionRequest = (value: unknown): value is PresenceActionRequest => Value.Check(PresenceActionRequest, value);
 
 /** The bot's current presence with its cause and what the owner may do about it now, then its history, newest first. */
 export const PresenceRecord = Type.Object({

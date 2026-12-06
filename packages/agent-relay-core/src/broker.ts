@@ -37,6 +37,7 @@ import { defaultBrokerScheduler, RELAY_SOCKET_OPEN, type BrokerRequestContext, t
 import { createHostJournals, type JournalReadRequest } from './host-journals.js';
 import { createJournalSessions, journalSessionKey } from './journal-sessions.js';
 import { createHostWarm } from './host-warm.js';
+import { createPresenceService, type PresenceService } from './presence-service.js';
 import { json, rejectUpgrade, HOST_STREAM_LIMIT } from './http-replies.js';
 import { BrokerError, type Binding, type Host, type HostBrokerOptions } from './broker-types.js';
 
@@ -90,7 +91,7 @@ export function createHostBroker(options: HostBrokerOptions) {
   const access = createAccess({ state: brokerState, ownerSubject: options.ownerSubject, now });
   const hostNotes = createHostNotes({ brokerState, now });
   const { owner, hostAllowed, sessionAllowed, requireOwner, requireAccess, requireHost } = access;
-  const { teams } = createTeamService({ brokerState, options, now, requireHost, hostNotes,
+  const { teams } = createTeamService({ brokerState, options, now, requireHost, hostNotes, presence: botKey => presence?.current(botKey),
     rpc: (...args) => rpc(...args), assertAssociationOpen: target => assertAssociationOpen(target),
     associationSource: (...args) => associationSource(...args), prefixRecords: host => prefixRecords(host) });
   const succession = createSuccession({ brokerState, enrollment: options.successionEnrollment, projectionAllowance: options.successionProjectionAllowance, ids, rpc: (...args: Parameters<typeof rpc>) => rpc(...args),
@@ -133,7 +134,9 @@ export function createHostBroker(options: HostBrokerOptions) {
     shown: hostId => journalSessions?.shown(hostId) ?? [], refresh: host => showSessions(host),
     ...(journals ? { headActivity: async (hostId: string, sessionKey: string) => { const head = (await journals.status(hostId, sessionKey))?.head; const at = head ? Date.parse(head.snapshot.updatedAt) : Number.NaN; return Number.isFinite(at) ? at : undefined; } } : {}) });
   const hostSession = createHostSession({ brokerState, options, accountBacked, heartbeat, now, scheduler, ids, journals, deletion, previews, teams, views: hostViews, expiry: credentialExpiry, keyHash,
-    journalPublished: (hostId, sessionKey, result) => journalSessions?.published(hostId, sessionKey, result), hostReady: host => showSessions(host), statesChanged: host => hostWarm.schedule(host, true) });
+    journalPublished: (hostId, sessionKey, result) => journalSessions?.published(hostId, sessionKey, result), hostReady: host => showSessions(host), statesChanged: host => hostWarm.schedule(host, true), presenceChanged: () => presence?.changed() });
+  const presence: PresenceService | undefined = options.assistantGroups ? createPresenceService({ groups: options.assistantGroups, hosts: () => brokerState.hosts.values(), bindings: () => brokerState.bindings.values(), now, scheduler, ids,
+    rpc: (...args) => rpc(...args), warm: hostWarm }) : undefined;
   const { register, rpc, send, diagnostic, disconnected, notifySessionStates } = hostSession;
   const sessionBindings = createSessionBindings({ brokerState, access, succession, rpc, ids, now, scheduler, enrollmentEnabled: !!options.successionEnrollment, savedAssociations: options.initialState?.associations,
     ownerSubject: options.ownerSubject, rpcTimeoutMs: options.rpcTimeoutMs,
@@ -198,7 +201,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     admitClientMessages: createClientAdmission({ now, owner }) });
   const routes: RouteGroup[] = [
     createControllerRoutes({ access, brokerState, rpc, successionAction: succession.action, options }),
-    createTeamRoutes({ access, brokerState, teams }),
+    createTeamRoutes({ access, brokerState, teams, ...(presence ? { presence } : {}) }),
     createHostServiceRoutes({ access, brokerState, rpc, requestLegs: hostSession.legs }),
     createHostMaintenanceRoutes({ access, rpc }),
     createPreviewRoutes({ access, brokerState, now, rpc, previews }),
@@ -209,7 +212,7 @@ export function createHostBroker(options: HostBrokerOptions) {
   ];
   const handlesRequest = (url: URL) => {
     const session = /^\/v1\/sessions\/([^/]+)\//.exec(url.pathname);
-    return url.pathname === '/v1/remote/controller-release' || /^\/v1\/remote\/(hosts|pairings|teams|chains)(\/|$)/.test(url.pathname) || !!(session && brokerState.bindings.has(session[1]!));
+    return url.pathname === '/v1/remote/controller-release' || /^\/v1\/remote\/(hosts|pairings|teams|chains|bots)(\/|$)/.test(url.pathname) || !!(session && brokerState.bindings.has(session[1]!));
   };
   const handlesUpgrade = (url: URL) => {
     const session = /^\/v1\/sessions\/([^/]+)\//.exec(url.pathname);
@@ -269,7 +272,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     visibleHosts,
     hasHost: (hostId: string) => brokerState.hosts.has(hostId),
     canAccessHost: hostAllowed,
-    sessionStates,
+    sessionStates, presence,
     canStarSession: (item: { hostId: string; providerId: string; nativeSessionId: string }, subject: string) => {
       const host = brokerState.hosts.get(item.hostId);
       if (!hostAllowed(item.hostId, subject) || !host?.providers.some(provider => provider.providerId === item.providerId)) return false;
@@ -463,6 +466,7 @@ export function createHostBroker(options: HostBrokerOptions) {
       brokerState.close();
       previews.close();
       hostSession.stopTimers();
+      presence?.stop();
       for (const host of brokerState.hosts.values()) if (host.socket) disconnected(host, host.socket, 'relay_closed', 1001);
       for (const client of clients) client.close(1001, 'Broker closed');
       clients.clear();

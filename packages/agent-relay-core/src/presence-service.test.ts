@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import type { WindowGroup } from '@orchardworks/agent-remote-protocol';
+import type { Binding, Host } from './broker-types.js';
+import { createPresenceService, PRESENCE_DEBOUNCE_MS, PRESENCE_TICK_MS } from './presence-service.js';
+import { createTeamRoutes } from './team-routes.js';
+import { routeFixture } from './test-utils/route-fixture.js';
+
+const BOT = 'b_' + '1'.repeat(32);
+const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', title: 'main' } }] },
+  bots: { rank: 'm', members: { v1: { botId: BOT, name: 'Atlas' } } } }) as unknown as WindowGroup;
+
+function fixture(options: { actions?: boolean; incidents?: boolean } = {}) {
+  let time = 1_000_000;
+  const timers = new Map<number, { at: number; run(): void }>(); let nextTimer = 1;
+  const states = new Map<string, { providerId: string; nativeSessionId: string; state: string; changedAt: number; resident?: true; openFailure?: string; staleWaiting?: true }>();
+  const host = { id: 'mac', ready: true, socket: { readyState: 1 }, providers: [{ providerId: 'claude', displayName: 'Claude' }], sessionStates: { states }, ...(options.incidents === false ? {} : { incidents: true }),
+    ...(options.actions === false ? {} : { presenceActions: true }) } as unknown as Host;
+  const hosts = [host];
+  const commands: unknown[] = [], calls: Array<{ path: string; body: unknown }> = [];
+  const service = createPresenceService({ groups: () => [group()], hosts: () => hosts, bindings: () => [{ hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', agentId: 'agent-main' } as Binding], now: () => time,
+    scheduler: { setTimeout: (run: () => void, ms: number) => { const id = nextTimer++; timers.set(id, { at: time + ms, run }); return id; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } },
+    ids: { uuid: () => `uuid-${calls.length + 1}-aaaa-bbbb`, token: () => 'token' },
+    rpc: async (_host, _method, path, _session, body) => { calls.push({ path, body: JSON.parse(body ?? '{}') }); return { status: 200, body: JSON.stringify({ id: `inc-${calls.length}0000000` }) }; },
+    warm: { command: (_host, command) => { commands.push(command); } } });
+  const report = (value: Partial<{ state: string; resident: true; openFailure: string; staleWaiting: true; changedAt: number }>) => states.set(JSON.stringify(['claude', 'main']), { providerId: 'claude', nativeSessionId: 'main', state: 'idle', changedAt: time, ...value });
+  const run = (ms: number) => { time += ms; for (const [id, timer] of [...timers]) if (timer.at <= time) { timers.delete(id); timer.run(); } };
+  return { service, host, states, report, commands, calls, advance: (ms: number) => { time += ms; }, run, settle: async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); } };
+}
+const records = (f: ReturnType<typeof fixture>) => f.service.record(BOT)!;
+
+describe('a bot walks dormant, online, working, needs you and offline (S1)', () => {
+  it('records each change from what the Controller reports and the Host does', async () => {
+    const f = fixture();
+    f.report({}); f.service.refresh();
+    expect(records(f).current).toMatchObject({ state: 'dormant', hostId: 'mac' });
+    f.advance(1_000); f.report({ resident: true });
+    expect(records(f).current).toMatchObject({ state: 'online' });
+    f.advance(1_000); f.report({ state: 'running', resident: true });
+    expect(records(f).current?.state).toBe('working');
+    f.advance(1_000); f.report({ state: 'waiting', resident: true });
+    expect(records(f).current?.state).toBe('needs_you');
+    f.advance(1_000); f.host.sessionStates = undefined; f.host.ready = false; f.host.socket = undefined;
+    expect(records(f).current).toMatchObject({ state: 'offline', reason: 'host_offline', abnormal: 'offline' });
+    expect(records(f).history.map(item => item.to)).toEqual(['offline', 'needs_you', 'working', 'online', 'dormant']);
+    expect(records(f).history[0]).toMatchObject({ from: 'needs_you', previousMs: 1_000 });
+  });
+  it('says nothing until the Controller has reported, and nothing for a bot that is not on the account', () => {
+    const f = fixture();
+    f.host.sessionStates = undefined;
+    expect(f.service.record(BOT)).toEqual({ botId: BOT, actions: [], history: [] });
+    expect(f.service.record('b_' + '9'.repeat(32))).toBeUndefined();
+  });
+  it('refreshes soon after a change, once for many, and again on every tick', () => {
+    const f = fixture();
+    f.report({ resident: true });
+    f.service.changed(); f.service.changed();
+    f.run(PRESENCE_DEBOUNCE_MS);
+    expect(f.service.current(BOT)).toMatchObject({ state: 'online' });
+    f.report({}); f.run(PRESENCE_TICK_MS - PRESENCE_DEBOUNCE_MS);
+    expect(f.service.current(BOT)).toMatchObject({ state: 'dormant' });
+    f.service.stop();
+  });
+});
+
+describe('incidents for abnormal episodes (S4)', () => {
+  it('writes one incident on the bot\'s Host when a session cannot be opened, with codes only, and links it', async () => {
+    const f = fixture();
+    f.report({ resident: true }); f.service.refresh();
+    f.report({ openFailure: 'native_unresponsive' }); f.service.refresh(); await f.settle();
+    expect(f.calls).toEqual([{ path: '/remote/incidents', body: { requestId: expect.stringMatching(/^presence-[a-zA-Z0-9]{1,24}$/), presence: { cause: 'offline', reason: 'open_failed', failure: 'native_unresponsive', providerId: 'claude' } } }]);
+    expect(records(f).current).toMatchObject({ abnormal: 'offline', incidentId: 'inc-10000000', failure: 'native_unresponsive' });
+    f.report({ openFailure: 'native_exited' }); f.service.refresh(); await f.settle();
+    expect(f.calls).toHaveLength(1);
+    f.report({ resident: true }); f.service.refresh();
+    expect(records(f).current).not.toHaveProperty('abnormal');
+  });
+  it('writes a provider that went missing the same way, and none to a Host that offers no incidents', async () => {
+    const f = fixture();
+    f.report({}); f.host.providers = []; f.service.refresh(); await f.settle();
+    expect(f.calls[0]!.body).toMatchObject({ presence: { cause: 'offline', reason: 'provider_unavailable' } });
+    const g = fixture({ incidents: false });
+    g.report({}); g.host.providers = []; g.service.refresh(); await g.settle();
+    expect(g.calls).toEqual([]);
+    expect(g.service.record(BOT)!.current).toMatchObject({ reason: 'provider_unavailable' });
+    expect(g.service.record(BOT)!.current).not.toHaveProperty('incidentId');
+  });
+  it('finds a turn that made no progress for long, and a stale request that stayed', async () => {
+    const f = fixture();
+    f.report({ state: 'running', resident: true, changedAt: 1_000_000 }); f.service.refresh();
+    f.advance(30 * 60_000); f.service.refresh(); await f.settle();
+    expect(records(f).current).toMatchObject({ state: 'working', abnormal: 'stuck_working', incidentId: expect.any(String) });
+    f.report({ state: 'waiting', resident: true, staleWaiting: true }); f.service.refresh();
+    expect(records(f).current).not.toHaveProperty('abnormal');
+    f.advance(2 * 60_000); f.service.refresh(); await f.settle();
+    expect(records(f).current).toMatchObject({ state: 'needs_you', abnormal: 'stale_needs_you' });
+    expect(f.calls.map(call => (call.body as { presence: { cause: string } }).presence.cause)).toEqual(['stuck_working', 'stale_needs_you']);
+  });
+});
+
+describe('the owner\'s actions (S2, S3)', () => {
+  it('offers prepare to a dormant bot, retry to one that cannot open, release to an online one, and nothing otherwise', () => {
+    const f = fixture();
+    f.report({}); expect(records(f).actions).toEqual(['prepare']);
+    f.report({ openFailure: 'native_exited' }); expect(records(f).actions).toEqual(['retry']);
+    f.report({ resident: true }); expect(records(f).actions).toEqual(['release']);
+    f.report({ state: 'running', resident: true }); expect(records(f).actions).toEqual([]);
+    f.host.providers = []; f.report({}); expect(records(f).actions).toEqual([]);
+  });
+  it('offers none to a Controller that does not take commands, and answers 501 if one is tried', () => {
+    const f = fixture({ actions: false });
+    f.report({}); expect(records(f).actions).toEqual([]);
+    expect(() => f.service.act(BOT, 'prepare')).toThrowError(expect.objectContaining({ status: 501, code: 'unsupported_command' }));
+  });
+  it('hands a command to the warm set with the bot\'s session and agent, and refuses one that does not apply or a bot that is not there', () => {
+    const f = fixture();
+    f.report({}); 
+    expect(f.service.act(BOT, 'prepare').actions).toEqual(['prepare']);
+    expect(f.commands).toEqual([{ action: 'prepare', sessionKey: 'claude:main', agentId: 'agent-main' }]);
+    expect(() => f.service.act(BOT, 'release')).toThrowError(expect.objectContaining({ status: 409, code: 'presence_action_unavailable' }));
+    expect(() => f.service.act('b_' + '9'.repeat(32), 'prepare')).toThrowError(expect.objectContaining({ status: 404 }));
+    f.host.socket = undefined; f.host.ready = false;
+    expect(() => f.service.act(BOT, 'prepare')).toThrowError(expect.objectContaining({ status: 409, code: 'host_offline' }));
+    expect(f.commands).toHaveLength(1);
+  });
+});
+
+describe('the routes (owner only)', () => {
+  function routes() {
+    const f = fixture(), run = routeFixture();
+    const route = createTeamRoutes({ access: run.access, brokerState: { teams: [] } as never, teams: {} as never, presence: f.service });
+    return { f, run, route };
+  }
+  it('answers the record to the owner and nothing to a guest', async () => {
+    const { f, run, route } = routes();
+    f.report({});
+    await expect(run.call(route, 'GET', `/v1/remote/bots/${BOT}/presence`)).resolves.toMatchObject({ status: 200, body: { botId: BOT, current: { state: 'dormant' }, actions: ['prepare'] } });
+    await expect(run.call(route, 'GET', `/v1/remote/bots/${BOT}/presence`, undefined, 'guest')).rejects.toMatchObject({ status: 403, code: 'owner_required' });
+    await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/presence/actions`, { action: 'prepare' }, 'guest')).rejects.toMatchObject({ status: 403 });
+    expect(f.commands).toEqual([]);
+  });
+  it('takes an action, refuses a wrong one, and says 404, 405 and 501 plainly', async () => {
+    const { f, run, route } = routes();
+    f.report({});
+    await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/presence/actions`, { action: 'prepare' })).resolves.toMatchObject({ status: 200, body: { botId: BOT } });
+    expect(f.commands).toHaveLength(1);
+    await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/presence/actions`, { action: 'dance' })).rejects.toMatchObject({ status: 400 });
+    await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/presence/actions`, { action: 'release' })).rejects.toMatchObject({ status: 409, code: 'presence_action_unavailable' });
+    await expect(run.call(route, 'GET', `/v1/remote/bots/b_${'9'.repeat(32)}/presence`)).rejects.toMatchObject({ status: 404 });
+    await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/presence`, {})).resolves.toMatchObject({ status: 405 });
+    f.host.presenceActions = undefined;
+    await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/presence/actions`, { action: 'prepare' })).rejects.toMatchObject({ status: 501, code: 'unsupported_command' });
+  });
+});

@@ -1,11 +1,12 @@
 import { TeamBroker } from './teams.js';
-import { isChainAction, isTeamAskRequest, isTeamCreate, isTeamAction } from '@orchardworks/agent-remote-protocol';
+import { isChainAction, isPresenceActionRequest, isTeamAskRequest, isTeamCreate, isTeamAction } from '@orchardworks/agent-remote-protocol';
 import { SharingError } from './host-sharing.js';
 import { readBody, principal, type RouteGroup } from './request-input.js';
 import { json } from './http-replies.js';
 import { BrokerError, type Host } from './broker-types.js';
 import { type Access } from './access.js';
 import { type BrokerState } from './broker-state.js';
+import type { PresenceService } from './presence-service.js';
 
 /**
  * Team, chain and audit routes of the account.
@@ -13,6 +14,7 @@ import { type BrokerState } from './broker-state.js';
  * Contract: `createTeamRoutes` returns one function that is given each request after the Relay's common checks (available, permitted,
  * mutation allowed) and the caller's subject. It answers a `Response` when the path is one of its routes and `undefined` when it is not,
  * so the next group is tried. A failure is thrown as `BrokerError` or `SharingError` and the Relay turns it into the HTTP answer.
+ * - Bot presence (owner only): `GET /v1/remote/bots/<botId>/presence` answers the bot's `PresenceRecord`; `POST .../presence/actions` takes `{ action: prepare | retry | release }` and answers the record after it (404 for a bot not on the account, 409 for an action that does not apply now or a computer that is not connected, 501 for a Controller that does not take commands).
  * - Every read and change goes through the Team broker; a route only authorizes (owner or a subject with access to the Host) and translates the broker's errors to HTTP statuses.
  *
  * Ports: access, brokerState, teams. It keeps no state of its own beyond what is said above.
@@ -21,10 +23,12 @@ export interface TeamRoutesPorts {
   access: Access;
   brokerState: BrokerState;
   teams: TeamBroker;
+  /** A bot's presence record and the owner's actions on its runtime; absent where the account has no bots. */
+  presence?: PresenceService;
 }
 
 export function createTeamRoutes(ports: TeamRoutesPorts): RouteGroup {
-  const { access, brokerState, teams } = ports;
+  const { access, brokerState, teams, presence } = ports;
   const { hostAllowed, requireOwner, requireAccess } = access;
   return async (request, context, url, subject) => {
     if (url.pathname === '/v1/remote/teams' || url.pathname === '/v1/remote/teams/create' || url.pathname === '/v1/remote/teams/ask' || url.pathname === '/v1/remote/teams/action') {
@@ -58,6 +62,22 @@ export function createTeamRoutes(ports: TeamRoutesPorts): RouteGroup {
         }
         return json(400, { error: 'Invalid Team request.' });
       } catch (error) { return json(409, { error: error instanceof Error ? error.message : 'Team request failed.' }); }
+    }
+    const botPresence = /^\/v1\/remote\/bots\/(b_[a-zA-Z0-9]{1,64})\/presence(\/actions)?$/.exec(url.pathname);
+    if (botPresence) {
+      requireOwner(subject);
+      if (!presence) throw new BrokerError(404, 'bot_unknown', 'No such assistant on this account.');
+      const botId = botPresence[1]!;
+      if (!botPresence[2]) {
+        if (request.method !== 'GET') return json(405, { error: 'Method is not allowed.' });
+        const record = presence.record(botId);
+        if (!record) throw new BrokerError(404, 'bot_unknown', 'No such assistant on this account.');
+        return json(200, record);
+      }
+      if (request.method !== 'POST') return json(405, { error: 'Method is not allowed.' });
+      const input = await readBody(request); requireOwner(principal(context));
+      if (!isPresenceActionRequest(input)) throw new BrokerError(400, 'invalid_request', 'An action is prepare, retry or release.');
+      return json(200, presence.act(botId, input.action));
     }
     // The account's chains, newest first, with the names of the bots they reached (bots design 7).
     if (url.pathname === '/v1/remote/chains') {

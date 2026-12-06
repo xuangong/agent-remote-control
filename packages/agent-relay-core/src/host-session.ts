@@ -88,6 +88,8 @@ export interface HostSessionPorts {
   hostReady?(host: Host): void;
   /** A Host's session states changed. */
   statesChanged?(host: Host): void;
+  /** Something a bot's presence reads changed on a Host: it registered, went away, reported states or changed its providers. */
+  presenceChanged?(host: Host): void;
   deletion: JournalDeletion;
   previews: ReturnType<typeof createHostPreviews>;
   teams: Pick<TeamBroker, 'hostCall'>;
@@ -99,7 +101,7 @@ export interface HostSessionPorts {
 export type HostSession = ReturnType<typeof createHostSession>;
 
 export function createHostSession(ports: HostSessionPorts) {
-  const { brokerState, options, accountBacked, heartbeat, now, scheduler, ids, journals, journalPublished, deletion, previews, teams, views, expiry, keyHash, hostReady, statesChanged } = ports;
+  const { brokerState, options, accountBacked, heartbeat, now, scheduler, ids, journals, journalPublished, deletion, previews, teams, views, expiry, keyHash, hostReady, statesChanged, presenceChanged } = ports;
   const { receiveSessionStates } = views;
   const setTimeout = scheduler.setTimeout.bind(scheduler);
   const clearTimeout = scheduler.clearTimeout.bind(scheduler);
@@ -173,6 +175,7 @@ export function createHostSession(ports: HostSessionPorts) {
     host.reconnectUntil = reason === 'access_revoked' || reason === 'credential_expired' || closeCode === 1008 ? undefined : now() + graceMs;
     host.journal?.close(); host.journal = undefined; host.journalShown = undefined; host.journalWarm = undefined; host.presenceActions = undefined; host.control = undefined;
     notifySessionStates();
+    presenceChanged?.(host);
     for (const [requestId, pending] of host.pending) {
       clearTimeout(pending.timer);
       if (!pending.diagnostic) legs.ended(host.id, requestId, 'host_disconnected');
@@ -265,6 +268,7 @@ export function createHostSession(ports: HostSessionPorts) {
       if (statesRequested) host.sessionStates ??= { states: new Map() };
       notifySessionStates();
       try { hostReady?.(host); } catch { /* What follows a registration never fails it. */ }
+      try { presenceChanged?.(host); } catch { /* Presence never fails a registration. */ }
       if (!heartbeatStarted) {
         heartbeatStarted = true; lastHeartbeatAck = now(); heartbeatTimer = setTimeout(sendHeartbeat, heartbeat.intervalMs);
         diagnostic(host, {event:'host_registered'});
@@ -454,6 +458,7 @@ export function createHostSession(ports: HostSessionPorts) {
           saved.providers = [...message.providers];
           return { value: undefined, publish() { if (currentHost.socket === socket) currentHost.providers = [...message.providers]; } };
         });
+        presenceChanged?.(host);
       } else if (message.type === 'preview_snapshot') {
         await previews.update(host.id, message.snapshot);
       } else if (message.type === 'session_states') {
@@ -461,6 +466,7 @@ export function createHostSession(ports: HostSessionPorts) {
         receiveSessionStates(host.sessionStates, message);
         notifySessionStates();
         statesChanged?.(host);
+        presenceChanged?.(host);
       } else if (isJournalHostMessage(message)) {
         if (!host.journal) return closeConnection(1008, 'Journals were not acknowledged');
         try { await host.journal.receive(message); }

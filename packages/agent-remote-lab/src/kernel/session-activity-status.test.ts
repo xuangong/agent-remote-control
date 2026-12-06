@@ -4,7 +4,7 @@ import { activityGroups, sessionActivity, windowActivity } from './session-activ
 import { sessionKey } from './session-tree.js';
 
 const session = { hostId: 'host', providerId: 'claude', nativeSessionId: 'one' };
-const shared = (state: SharedSessionState): SessionStatesView => ({ state: () => ({ state }), reply: () => undefined, host: () => undefined });
+const shared = (state: SharedSessionState): SessionStatesView => ({ state: () => ({ state }), reply: () => undefined, host: () => undefined, residency: () => undefined });
 
 describe('sessionActivity', () => {
   it('prefers Track’s live observation to the shared state', () => {

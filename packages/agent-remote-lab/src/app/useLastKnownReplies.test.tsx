@@ -13,7 +13,7 @@ const scope = 'https://relay.test/u/' + 'a'.repeat(64) + '/';
 const view = buildView('bot1');
 const group = buildGroup(buildWindow([view]));
 const key = sessionKey(view.binding!);
-const states = (reply?: { replyAt: number; preview: string }): SessionStatesView => ({ state: () => ({ state: 'idle' }), reply: () => reply, host: () => ({ online: true }) });
+const states = (reply?: { replyAt: number; preview: string }): SessionStatesView => ({ state: () => ({ state: 'idle' }), reply: () => reply, host: () => ({ online: true }), residency: () => undefined });
 
 it('answers with the reply the device last saw before any live state arrives, and nothing without a lease to read', async () => {
   writeStoredReplies(scope, new Map([[key, { replyAt: 7, preview: 'Done earlier.' }]]));

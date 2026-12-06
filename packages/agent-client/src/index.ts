@@ -28,6 +28,7 @@ export * from './client/timeline-search.js';
 
 export * from './client/remote-team-client.js';
 export * from './client/remote-chain-client.js';
+export * from './client/presence-client.js';
 
 export * from './client/window-client.js';
 export type { SessionDescriptionIdentity, SessionAttributionTarget, SessionAttribution, SessionDescription } from './session-description.js';

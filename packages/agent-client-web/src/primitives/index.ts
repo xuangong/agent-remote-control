@@ -1,5 +1,6 @@
 /** The Orchard primitives: React components styled by primitives.css on --orchard-* tokens only. */
 export { AssistantAvatar } from './AssistantAvatar.js';
+export { PresenceDot, type PresenceDotState } from './PresenceDot.js';
 export { OrchardMark } from './OrchardMark.js';
 export { Wordmark } from './Wordmark.js';
 export { MotionProvider, MotionStill, browserMotionPort, useMotionState, type MotionPort, type MotionState } from './MotionProvider.js';

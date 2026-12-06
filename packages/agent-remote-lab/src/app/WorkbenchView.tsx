@@ -19,7 +19,7 @@ import { IncidentReportContext, type IncidentReporting } from '../kernel/inciden
 import { hookUrlOf } from './hook-url.js';
 import { bringBackText, taskDirectory } from '../features/tasks/task-directory.js';
 import { sendPersonInput } from '../conversation/fork-actions.js';
-import { hostCondition, RemoteChainClient, RemoteTeamClient } from '@orchardworks/agent-client';
+import { hostCondition, PresenceClient, RemoteChainClient, RemoteTeamClient } from '@orchardworks/agent-client';
 import { workspaceFetch } from '../kernel/workspace-access.js';
 import { HttpPreviewClient } from '@orchardworks/agent-client';
 import { RecoveryScope } from '../kernel/conversation-recovery.js';
@@ -82,6 +82,7 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
   // A team page is a card that bots rewrite as they work, so the roster is followed closely while one exists.
   useWatchTeamRoster(!!tasks?.some(team => team.inbox?.pages?.some(page => page.team)));
   const taskClient = useMemo(() => new RemoteTeamClient(baseUrl, workspaceFetch), [baseUrl]);
+  const presenceClient = useMemo(() => new PresenceClient(baseUrl, workspaceFetch), [baseUrl]);
   const chainClient = useMemo(() => new RemoteChainClient(baseUrl, workspaceFetch), [baseUrl]);
   const tasksDirectory = useMemo(() => taskDirectory(tasks, worker => {
       // In Chats a sub-session opens as a work session of its bot, nested under it, and is never saved as a bot of its own.
@@ -114,6 +115,7 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
       updateTaskRoster(baseUrl, (await taskClient.list()).filter(team => !!team.task || !!team.inbox || !!team.ask));
       return result.undone === true;
     },
+    presenceLog: { read: (botId: string) => presenceClient.read(botId), act: (botId: string, action: Parameters<PresenceClient['act']>[1]) => presenceClient.act(botId, action) },
     unattendedOf: () => chainClient.list().then(view => view.unattended),
     setUnattended: async (patch: Parameters<NonNullable<TaskDirectory['setUnattended']>>[0]) => { await chainClient.act({ action: 'set_unattended', patch }); },
     routineAct: async (action: Parameters<NonNullable<TaskDirectory['routineAct']>>[0]) => {
@@ -121,7 +123,7 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
       updateTaskRoster(baseUrl, (await taskClient.list()).filter(team => !!team.task || !!team.inbox || !!team.ask));
       return result;
     },
-    hookUrl: (token: string) => hookUrlOf(baseUrl, token) }), [tasksDirectory, tasks, chainClient, taskClient, updateTaskRoster, baseUrl]);
+    hookUrl: (token: string) => hookUrlOf(baseUrl, token) }), [tasksDirectory, tasks, chainClient, presenceClient, taskClient, updateTaskRoster, baseUrl]);
   return <IncidentReportContext.Provider value={incidentReporting}><HostUninstallationsContext.Provider value={uninstallations}><TaskDirectoryContext.Provider value={routineDirectory}><AssistantNamesContext.Provider value={assistantNames}><BotWorkbenchProvider scope={scope}><SharedFeedsContext.Provider value={sharedFeeds}><SharedDraftsContext.Provider value={sharedDrafts}><LiveConnectionsContext.Provider value={liveConnections.stable}><SessionDescriptionsContext.Provider value={sessionDescriptions}><SessionExcerptNavigation.Provider value={openExcerptSource}><SessionViewOperationsContext.Provider value={sessionViewOperations}><AskViewScope.Provider value={askView.execute}><WindowSessionBridgeContext.Provider value={windowWorkspace.sessionBridge}><WindowLayoutContext.Provider value={windowWorkspace.authority}><SessionDockProvider key={baseUrl} storageScope={baseUrl} enabled={windowMode && !compactLayout && activeView === 'workbench'}><TrackViewScope.Provider value={userScoped ? attention.executeTrack : undefined}><ConversationConnectionScope.Provider value={connections}><VscodeTunnelScope service={vscodeTunnelClient} host={previewHost} polling={windowMode && (compactLayout ? contextOpen : desktopContextVisible || pageOpen)}><PreviewScope client={previewClient} host={previewHost} polling={windowMode && (compactLayout ? contextOpen : desktopContextVisible || pageOpen)}><RecoveryScope.Provider value={readingPositions}><SessionConversationSurfaces scope={baseUrl} transport={transport} mode={navigation.mode}>{/* The frame sizes the rail and Bot mode's panels, leaving Window mode's own sidebar and inspector the room they take; the window's
      title names the assistant on screen, or Window mode's own title. */}
   <DesktopFrame surface={pageShown ? 'page' : windowMode ? 'window' : 'bot'} phone={phone}

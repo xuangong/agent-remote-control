@@ -198,3 +198,18 @@
   .lab-assistant-copy, .lab-assistant-session-toggle { min-width: 44px; }
 }
 .lab-notice-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); }
+
+/* The card's reason line: why a bot is offline, under its state word. */
+.lab-assistant-card-reason { margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); overflow-wrap: anywhere; }
+
+/* Status log: the current presence with its cause and actions, then the recent changes; an abnormal change is tinted and says so in words. */
+.lab-status-now-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--orchard-space-xs) var(--orchard-space-s); margin: 0; }
+.lab-status-chip { display: inline-flex; align-items: center; gap: var(--orchard-space-xs); }
+.lab-status-chip[data-presence="needs_you"] strong, .lab-status-chip[data-presence="working"] strong { color: var(--orchard-link); }
+.lab-status-chip[data-presence="online"] strong { color: var(--orchard-success); }
+.lab-status-reason, .lab-status-since, .lab-status-after, .lab-status-time { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-status-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); margin-top: var(--orchard-space-s); }
+.lab-status-step { display: flex; flex-direction: column; align-items: flex-start; gap: var(--orchard-space-xs); padding: var(--orchard-space-s) var(--orchard-inset-card); }
+.lab-status-step-line { display: flex; justify-content: space-between; gap: var(--orchard-space-s); width: 100%; }
+.lab-status-step[data-abnormal] { background: var(--orchard-warning-fill); }
+.lab-status-abnormal { color: var(--orchard-warning); font-size: var(--orchard-type-caption-size); font-weight: 600; }

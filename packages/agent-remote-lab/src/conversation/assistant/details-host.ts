@@ -10,7 +10,7 @@ import type { SubagentParentRef } from './SubagentDetails.js';
 export interface AssistantUninstalled { readonly host: string; readonly at?: number; remove?(): void }
 
 /** Where an assistant runs, as its place knows it: the Host's name and whether it is online, the agent and the agents before a handoff. */
-export interface AssistantWhere { readonly host: string; /** The Host's id: the row then names the computer as the page does and links to its page. */ readonly hostId?: string; readonly online?: boolean; readonly uninstalledAt?: number; readonly provider: string; readonly earlier: readonly string[] }
+export interface AssistantWhere { readonly host: string; /** The Host's id: the row then names the computer as the page does and links to its page. */ readonly hostId?: string; readonly online?: boolean; readonly uninstalledAt?: number; readonly provider: string; /** Whether the Host offers the provider (found and switched on); absent while its providers are not known. */ readonly providerAvailable?: boolean; readonly earlier: readonly string[] }
 
 /**
  * Where an assistant's details open and what its place adds to them. Bot mode provides the details panel beside the

@@ -1,5 +1,5 @@
 import { botViews, hasBotAppearance, subagentViewsOf, workSessionViewsOf, windowSessionIdentity, type WindowBotDetails, type WindowGroup, type WindowSessionBinding, type WindowView } from '@orchardworks/agent-remote-protocol';
-import { assistantStatus, translator, type AssistantStatus, type Translate } from '@orchardworks/agent-client';
+import { assistantStatus, botPresence, translator, type AssistantStatus, type BotPresence, type BotPresenceFacts, type Translate } from '@orchardworks/agent-client';
 import type { SessionActivityStatus } from './session-activity-status.js';
 import { sessionKey, type SessionEntry } from './session-tree.js';
 import { accountNames, type AccountNames } from './assistant-names.js';
@@ -42,6 +42,10 @@ export interface BotRow {
   workSessions: WorkSessionRow[];
   /** The session's activity, and what the assistant is doing in one sentence (needs you, working, Host offline, resting…). */
   activity: SessionActivityStatus; assistant: AssistantStatus;
+  /** The bot's presence (online, dormant, working, needs you, offline), from the one rule; absent until its Host has said enough. */
+  presence?: BotPresence;
+  /** The facts that rule read, for a place that adds a need of its own (`needsYou`) and asks again. */
+  presenceFacts: BotPresenceFacts;
   /** The bot's latest reply, as its Host reported it, and whether the owner has not seen it yet. */
   reply?: { replyAt: number; preview: string }; unread?: true;
   /** What the owner typed for the bot and has not sent, on any device. */
@@ -76,6 +80,10 @@ export interface BotRosterOptions {
   waiting?(session: BotSessionRef): boolean;
   /** Whether a Host is online and its name, as far as this page knows. */
   host?(hostId: string): { online: boolean; name?: string; uninstalled?: true; uninstalledAt?: number } | undefined;
+  /** What the session's Host's Controller reports of its runtime (resident now, why it cannot open); undefined until it reports. */
+  residency?(session: BotSessionRef): { resident: boolean; openFailure?: string } | undefined;
+  /** Whether a Host offers a provider (found and switched on), and its name; undefined when the Host's providers are not known. */
+  provider?(hostId: string, providerId: string): { name: string; available: boolean } | undefined;
   /** The words of the reader's locale for the assistants' sentences; English by default. */
   t?: Translate;
   /** The names the account's assistants are called by; by default those of `groups`. */
@@ -154,7 +162,12 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
       const latest = candidates[0], reply = latest?.reply, draft = options.draft?.(session), waiting = options.waiting?.(session) ?? false;
       const host = options.host?.(session.hostId), activity = activities[index]!;
       const assistant = assistantStatus({ activity, ...(host ? { host } : {}), asleep: !!details.asleep, waitingToSend: waiting, ...(reply ? { replyPreview: reply.preview } : {}) }, options.t);
+      const presenceFacts: BotPresenceFacts = { activity, ...(host ? { host } : {}), asleep: !!details.asleep,
+        ...(options.provider?.(session.hostId, session.providerId) ? { provider: options.provider(session.hostId, session.providerId)! } : {}),
+        ...(options.residency?.(session) ? { residency: options.residency(session)! } : {}) };
+      const presence = botPresence(presenceFacts);
       return { groupId: group.window.id, viewId: view.id, binding: view.binding, name: names.view(group.window.id, view.id), session, details, activity, assistant,
+        presenceFacts, ...(presence ? { presence } : {}),
         ...(botRole(view, options.t) ? { role: botRole(view, options.t)! } : {}),
         asks: asks.filter(ask => ask.closeWith === view.id).map(ask => ({ viewId: ask.id, title: ask.binding?.title ?? 'Ask' })),
         subagents: subagentViewsOf(group, view).map(child => childRow(group.window.id, child)),

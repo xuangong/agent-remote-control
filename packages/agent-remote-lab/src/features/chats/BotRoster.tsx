@@ -3,6 +3,7 @@ import { useContext, useEffect, useId, useRef, useState, type HTMLAttributes, ty
 import { createPortal } from 'react-dom';
 import type { WindowGroup, WindowSessionBinding } from '@orchardworks/agent-remote-protocol';
 import { BotPicture } from '../../kernel/BotPicture.js';
+import { presenceView } from '../../kernel/bot-presence-view.js';
 import type { BotRosterModel, BotRow, SubagentRow } from '../../kernel/bot-roster.js';
 import { groupSections, showsGroupHeadings, type GroupSection } from '../../kernel/assistant-groups.js';
 import type { BotPlace } from '../../kernel/workbench-mode.js';
@@ -45,10 +46,12 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
   const needsYou = row.assistant.state === 'needs_you' || !!row.staffNeedsYou || sideNeedsYou || (!!row.details.botId && chainAlerts.some(alert => alert.bot === row.details.botId));
   // A quiet bot that keeps a board shows where its work stands (bots design 10): its latest open item and status.
   const work = quiet ? directory?.board?.(row.session).find(item => item.status !== 'done' && item.status !== 'cancelled') : undefined;
+  // Presence is drawn on the avatar; a hand raised (needs you) takes the place of the old ringed dot, so a row never carries two marks for one need.
+  const presence = presenceView(row.presenceFacts, t, needsYou);
   const sentence = draft && quiet ? undefined : (work ? `${work.title} · ${t(`details.boardStatus.${work.status}`)}` : row.assistant.sentence) || undefined;
   // The role and label are tags beside the name, like a job title; screen readers hear them after the name.
   const staffOf = row.chief ? t('assistants.staffOf', { name: row.chief }) : undefined;
-  const description = [row.role, row.details.primary ? t('assistants.primary') : undefined, row.details.label, staffOf, sentence, draft ? `${t('assistants.draft')}: ${draft}` : undefined, row.unread ? t('assistants.unread') : undefined,
+  const description = [presence?.title, row.role, row.details.primary ? t('assistants.primary') : undefined, row.details.label, staffOf, sentence, draft ? `${t('assistants.draft')}: ${draft}` : undefined, row.unread ? t('assistants.unread') : undefined,
     row.details.pinned ? t('assistants.pinned') : undefined, row.muted ? t('assistants.muted') : undefined, time].filter(Boolean).join(' · ');
   const menuEvents = menu ? contextMenuEvents(({ target, point }) => {
     const anchor = target.closest<HTMLElement>('.lab-bot-row');
@@ -66,7 +69,7 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
       tooltip={`${hostName(row.binding.hostId)} · ${row.binding.providerId}`} data-state={row.assistant.state}
       data-bot-place={botPlaceKey(destination)} data-asleep={row.details.asleep || undefined} data-unread={row.unread || undefined} data-needs-you={needsYou || undefined} data-muted={row.muted || undefined}
       selected={current} onClick={() => onSelect(destination)}
-      leading={<BotPicture id={row.viewId} picture={row.details.picture} size={compact ? 44 : 40} mood={row.assistant.mood} />}
+      leading={<BotPicture id={row.viewId} picture={row.details.picture} size={compact ? 44 : 40} mood={row.assistant.mood} {...(presence ? { presence: presence.picture } : {})} />}
       title={<span className="lab-bot-title">
         <strong className="lab-bot-name">{name}</strong>
         {row.details.primary ? <span className="lab-bot-primary" data-primary="" role="img" aria-label={t('assistants.primary')}><Icon name="star" size={12} /></span> : null}
@@ -82,8 +85,8 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
         {sentence ? <span className="lab-bot-sentence" data-state={row.assistant.state}>{sentence}</span> : null}
         {draft ? <span className="lab-bot-draft"><span className="lab-bot-draft-label">{t('assistants.draft')}</span>{draft}</span> : null}
         {!sentence && !draft ? <span className="lab-bot-sentence" data-empty="">{t('assistants.noMessages')}</span> : null}
-        {/* An unread reply is a dot, never a number, and needs you a ringed dot in its place. */}
-        {needsYou ? <span className="lab-bot-needs-you" /> : row.unread ? <span className="lab-bot-unread" /> : null}
+        {/* An unread reply is a dot, never a number; needs you is the hand on the avatar. */}
+        {row.unread && !needsYou ? <span className="lab-bot-unread" /> : null}
       </span>} />
     {extra}
     {row.asks.length ? <ul className="lab-bot-asks" data-bot-asks={row.viewId} aria-label={t('assistants.asks', { name })}>

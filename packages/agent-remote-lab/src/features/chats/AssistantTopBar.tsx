@@ -3,6 +3,7 @@ import type { WindowBotDetails } from '@orchardworks/agent-remote-protocol';
 import type { AssistantStatus, ConversationSync } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { BotPicture } from '../../kernel/BotPicture.js';
+import type { PresenceView } from '../../kernel/bot-presence-view.js';
 
 /**
  * The top of an assistant's conversation: its avatar, name and its state in a title button that opens its details. The heading is the
@@ -13,22 +14,24 @@ const SYNC_WORDS = { syncing: 'assistant.header.syncing', offline_saved: 'assist
 
 export const AssistantTopBar = forwardRef<HTMLButtonElement, {
   id: string; picture?: WindowBotDetails['picture']; name: string; status?: Pick<AssistantStatus, 'state' | 'sentence' | 'mood'>;
+  /** Its presence: when known, its word is the second line (after the sync words, which take over while they apply) and its dot sits on the avatar. */
+  presence?: PresenceView;
   /** Whether its details are open, and the panel or sheet they open in. */
   detailsOpen: boolean; detailsId?: string; onToggleDetails?(): void;
   leading?: ReactNode; trailing?: ReactNode;
   /** The conversation is behind the Relay: its words replace the state, which is the saved copy's and may be old. */
   sync?: ConversationSync;
-}>(function AssistantTopBar({ id, picture, name, status, sync, detailsOpen, detailsId, onToggleDetails, leading, trailing }, ref) {
+}>(function AssistantTopBar({ id, picture, name, status, presence, sync, detailsOpen, detailsId, onToggleDetails, leading, trailing }, ref) {
   const sentenceId = useId();
   const t = useTranslate();
   // A quiet assistant's sentence is its latest reply; the bar says the state instead.
-  const sentence = sync ? t(SYNC_WORDS[sync]) : !status ? undefined : status.state === 'idle' || status.state === 'unknown' ? t('assistant.header.idle')
+  const sentence = sync ? t(SYNC_WORDS[sync]) : presence ? [presence.label, presence.presence.asleep ? t('navigation.resting') : undefined].filter(Boolean).join(' · ') : !status ? undefined : status.state === 'idle' || status.state === 'unknown' ? t('assistant.header.idle')
     : status.state === 'working' ? t('assistant.header.working') : status.state === 'needs_you' ? t('assistant.header.needsYou') : status.sentence;
   const content = <>
-    <BotPicture id={id} picture={picture} size={28} mood={sync ? 'idle' : status?.mood ?? 'idle'} />
+    <BotPicture id={id} picture={picture} size={28} mood={sync ? 'idle' : status?.mood ?? 'idle'} {...(presence ? { presence: presence.picture } : {})} />
     <span className="lab-assistant-title-text">
       <span className="lab-assistant-name">{name}</span>
-      {sentence ? <span id={sentenceId} className="lab-assistant-sentence" data-state={status?.state ?? 'unknown'} {...(sync ? { 'data-sync': sync } : {})}>{sentence}</span> : null}
+      {sentence ? <span id={sentenceId} className="lab-assistant-sentence" data-state={status?.state ?? 'unknown'} {...(presence && !sync ? { 'data-presence': presence.presence.state, title: presence.title } : {})} {...(sync ? { 'data-sync': sync } : {})}>{sentence}</span> : null}
     </span>
   </>;
   return <header className="lab-assistant-top-bar">

@@ -57,7 +57,7 @@ export const identityContribution = (inputs: IdentityContributionInputs) => (vie
     id: botViewId ?? windowView?.id ?? source.viewId, ...(botDetails?.picture ? { picture: botDetails.picture } : {}), name: assistant.name,
     ...(botDetails?.label ? { label: botDetails.label } : {}), ...(windowView && botRole(windowView, t) ? { role: botRole(windowView, t)! } : {}),
     mood: botWorking(context.state) ? 'working' as const : 'idle' as const,
-    where: { host: host?.name ?? source.hostId, hostId: source.hostId, ...(host ? { online: host.online } : {}), provider: providerName(source.providerId) ?? source.providerId,
+    where: { host: host?.name ?? source.hostId, hostId: source.hostId, ...(host ? { online: host.online } : {}), provider: providerName(source.providerId) ?? source.providerId, ...(host?.providers?.length ? { providerAvailable: host.providers.some(provider => provider.providerId === source.providerId) } : {}),
       earlier: earlier.map(session => providerName(session.providerId, session.hostId ?? source.hostId) ?? session.providerId) },
     sessions: {
       session: source,

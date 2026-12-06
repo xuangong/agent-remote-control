@@ -1,8 +1,13 @@
 // The assistant's details for a conversation: what its place and its presentation know, with this conversation's process
 // mode, settings and files. They open in the host's panel, as a sheet on a phone, or in a tile's own panel.
-import { lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { UnattendedView } from '@orchardworks/agent-remote-protocol';
 import { createPortal } from 'react-dom';
+import { presenceView } from '../kernel/bot-presence-view.js';
+import { sessionActivity } from '../kernel/session-activity-status.js';
+import { useSharedStates } from '../kernel/shared-feeds.js';
+import { HostUninstallationsContext } from '../kernel/host-uninstallations.js';
+import type { StatusLogChoice } from './assistant/StatusLog.js';
 import { sessionFiles, timelineEntryKey, type AgentReplicaState, type RemoteSessionState, type RemoteSessionStatus } from '@orchardworks/agent-client';
 import { FilePreviewContext, useTaskDirectory, useTranslate, type AgentChildSessionView } from '@orchardworks/agent-client-web/react';
 import type { AssistantRef } from './assistant/AssistantDetails.js';
@@ -71,8 +76,21 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   const files = useMemo(() => detailsShown && state?.timeline.initialized ? sessionFiles(state.timeline.entries) : undefined, [detailsShown, state?.timeline.initialized, state?.timeline.entries]);
   const reportedSession = state?.agent?.runtimeInfo.sessionId;
   const lastTurn = detailsShown ? Date.parse(state?.timeline.entries.at(-1)?.timestamp ?? '') || undefined : undefined;
+  // The bot's presence, from the same rule and the same shared states as its row; its status log is read from the Relay while the details are open.
+  const states = useSharedStates(), where = details?.where, { openComputers } = useContext(HostUninstallationsContext);
+  const sessionRef = where?.hostId && providerId && rest.length ? { hostId: where.hostId, providerId, nativeSessionId: rest.join('/') } : undefined;
+  const sharedHost = sessionRef ? states?.host(sessionRef.hostId) : undefined, hostOnline = sharedHost?.online ?? where?.online;
+  const presence = detailsShown && sessionRef && where && hostOnline !== undefined ? presenceView({ activity: sessionActivity(sessionRef, undefined, states), asleep: false,
+    host: { online: hostOnline, name: where.host, ...(sharedHost?.reconnecting ? { reconnecting: true as const } : {}), ...(where.uninstalledAt === undefined ? {} : { uninstalled: true as const, uninstalledAt: where.uninstalledAt }) },
+    ...(states?.residency(sessionRef) ? { residency: states.residency(sessionRef)! } : {}), ...(where.providerAvailable === undefined ? {} : { provider: { name: where.provider, available: where.providerAvailable } }) }, t) : undefined;
+  const presenceLog = useRef(directory?.presenceLog); presenceLog.current = directory?.presenceLog;
+  const hostWords = where?.host, providerWords = where?.provider, hasLog = !!directory?.presenceLog;
+  const statusLog = useMemo<StatusLogChoice | undefined>(() => hasLog && botId ? { read: () => presenceLog.current!.read(botId), act: action => presenceLog.current!.act(botId, action),
+    names: { ...(hostWords ? { host: hostWords } : {}), ...(providerWords ? { provider: providerWords } : {}) },
+    ...(openComputers ? { openIncident: () => openComputers() } : {}) } : undefined, [hasLog, botId, hostWords, providerWords, openComputers]);
   const assistantRef: AssistantRef | undefined = detailsShown ? {
     id: details?.id ?? displayScope ?? 'assistant', name: details?.name ?? assistant?.name ?? t('conversation.assistant'), ...details,
+    ...(presence ? { presence } : {}), ...(statusLog ? { statusLog } : {}),
     ...(host?.action ? { action: host.action } : {}), ...(host?.actions ? { actions: host.actions } : {}),
     ...(host?.where ? { where: host.where } : {}), ...(host?.uninstalled ? { uninstalled: host.uninstalled } : {}), ...(host?.setPicture ? { setPicture: host.setPicture } : {}),
     ...(host?.rename ? { rename: host.rename } : {}),

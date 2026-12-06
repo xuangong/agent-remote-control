@@ -30,12 +30,18 @@ import { MissionEditor, type MissionChoice, type PersonalityChoice } from './Mis
 import { MemoryList, type MemoryChoice } from './MemoryList.js';
 import { ChiefPicker, type ChiefChoice } from './ChiefPicker.js';
 import { PagesList } from './PagesList.js';
+import { StatusLog, type StatusLogChoice } from './StatusLog.js';
+import type { PresenceView } from '../../kernel/bot-presence-view.js';
 import { PrimaryControl, type PrimaryChoice } from './PrimaryControl.js';
 import './assistant.css';
 
 /** Everything the details show of one assistant; each section shows only when its part is known. */
 export interface AssistantRef {
   readonly id: string; readonly picture?: BotPicture; readonly name: string; readonly label?: string; readonly role?: string; readonly mood?: AvatarMood;
+  /** Its presence, as the roster and the header say it; the card shows its word and reason. */
+  readonly presence?: PresenceView;
+  /** Its status log: the presence record and the owner's actions on it. */
+  readonly statusLog?: StatusLogChoice;
   /** The card's one visible action, and the others in its ⋯ menu. */
   readonly action?: CardAction; readonly actions?: readonly MenuEntry[]; readonly setPicture?: (picture: BotPicture) => void;
   /** Stores the assistant's own name; absent where the name cannot be stored. */
@@ -97,6 +103,7 @@ export function AssistantDetails({ assistant, surface, onClose, defaultTab = 'no
     gone ? <Notice key="uninstalled" tone="warning" className="lab-uninstalled-notice" title={t('details.uninstalled')}
       action={gone.remove || openComputers ? <span className="lab-notice-actions">{gone.remove ? <Button size="small" onClick={gone.remove}>{t('card.remove')}</Button> : null}{openComputers ? <Button size="small" onClick={openComputers}>{t('client.notice.openComputers')}</Button> : null}</span> : undefined}>
       {gone.at === undefined ? t('details.uninstalled.bodyUndated', { host: gone.host }) : t('details.uninstalled.body', { host: gone.host, date: uninstalledDate(gone.at, locale) })}</Notice> : null,
+    assistant.statusLog ? section(t('presence.log.title'), <StatusLog log={assistant.statusLog} {...(assistant.presence ? { presence: assistant.presence } : {})} />) : null,
     assistant.board ? section(t('details.work'), <BoardList choice={assistant.board} />) : null,
     assistant.tasks?.length ? section(t('details.subSessions'), <SubSessionsList subSessions={assistant.tasks} />) : null,
     assistant.answering?.length ? section(t('details.answering'), <AnsweringList sessions={assistant.answering} />, t('details.answeringHint')) : null,
@@ -130,7 +137,7 @@ export function AssistantDetails({ assistant, surface, onClose, defaultTab = 'no
   const body = <div className="lab-assistant-details-body" data-surface={surface}>
     <div ref={top} className="lab-details-top" data-scrolled={scrolled || undefined}>
       <AssistantCard id={assistant.id} {...(assistant.picture ? { picture: assistant.picture } : {})} name={assistant.name} {...(assistant.label ? { label: assistant.label } : {})}
-        {...(assistant.role ? { role: assistant.role } : {})} {...(assistant.mood ? { mood: assistant.mood } : {})} {...(assistant.action ? { action: assistant.action } : {})}
+        {...(assistant.role ? { role: assistant.role } : {})} {...(assistant.mood ? { mood: assistant.mood } : {})} {...(assistant.presence ? { presence: assistant.presence } : {})} {...(assistant.action ? { action: assistant.action } : {})}
         {...(assistant.actions ? { actions: assistant.actions } : {})} {...(assistant.setPicture ? { setPicture: assistant.setPicture } : {})} {...(assistant.rename ? { rename: assistant.rename } : {})} />
       {tabs.length > 1 ? <SegmentedControl<DetailsTab> label={t('details.tabs')} className="lab-details-tabs" value={tab ?? 'now'} onChange={setChosen}
         options={tabs.map(([name]) => ({ value: name, label: t(`details.tab.${name}` as const) }))} /> : null}

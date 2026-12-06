@@ -181,9 +181,17 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     const gone = listed && hostCondition(listed).state === 'uninstalled' ? listed : undefined;
     return online === undefined && !gone ? undefined : { online: gone ? false : online!, ...(reconnecting && !gone ? { reconnecting: true as const } : {}), ...(name ? { name } : {}), ...(gone ? { uninstalled: true as const, ...(gone.uninstalledAt === undefined ? {} : { uninstalledAt: gone.uninstalledAt }) } : {}) };
   };
+  /** Whether a Host offers a provider, from the providers it listed; unknown while it listed none. */
+  const providerFacts = (hostId: string, providerId: string) => {
+    const listed = remoteHosts.find(host => host.id === hostId)?.providers;
+    if (!listed?.length) return undefined;
+    const found = listed.find(provider => provider.providerId === providerId);
+    return { name: found?.displayName ?? providerId, available: !!found };
+  };
   const lastReply = useLastKnownReplies(baseUrl, canRead, windowWorkspace.groups, sharedFeeds);
   const rosterOptions = (shared: SharedFeedsSnapshot): BotRosterOptions => ({
     status: session => sessionActivity(session, tracking.liveObservations, shared.states), host: hostFacts(shared), t,
+    residency: session => shared.states?.residency(session), provider: providerFacts,
     current: currentBotSession, earlier: earlierBotSessions, reply: session => shared.states?.reply(session) ?? lastReply(session), unread: (session, replyAt) => !!shared.reads?.unread(session, replyAt),
     draft: session => shared.drafts?.draft(session)?.text, waiting: session => (shared.outbox?.entries(session).length ?? 0) > 0 });
   const projectSharedRoster = (shared: SharedFeedsSnapshot) => projectBotRoster(windowWorkspace.groups, otherSessions.sessions, rosterOptions(shared));

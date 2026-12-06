@@ -33,6 +33,8 @@
 .lab-details-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .lab-details-rows > li + li, .lab-details-rows + .lab-details-subtitle, .lab-details-body + .lab-details-rows { border-top: 1px solid var(--orchard-separator); }
 .lab-details-list { display: flex; flex-direction: column; min-width: 0; }
+.lab-details-earlier { padding: var(--orchard-space-xs) var(--orchard-space-m) 0; border-top: 1px solid var(--orchard-separator); }
+.lab-details-earlier .orchard-earlier-search { display: flex; margin: var(--orchard-space-xs) 0; }
 .lab-details-subtitle { margin: 0; padding: var(--orchard-space-m) var(--orchard-inset-card) var(--orchard-space-xs); color: var(--orchard-text-secondary); font: var(--orchard-type-footnote-weight) var(--orchard-type-caption-size) / 1.4 var(--orchard-font-text); }
 .lab-details-list > section + section, .lab-details-list > .lab-details-rows + .lab-details-subtitle { border-top: 1px solid var(--orchard-separator); }
 .lab-details-empty { margin: 0; padding: var(--orchard-inset-card); color: var(--orchard-text-secondary); }

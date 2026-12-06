@@ -51,7 +51,7 @@ describe('the conversation detail in Chinese', () => {
     expect(approval.textContent).toContain('好的');
     expect(approval.textContent).toContain('这段会话都可以');
     const children = await chinese(<AgentChildSessionList children={[{ nativeSessionId: 'a', title: 'a', status: 'running', observation: 'live' }]} />);
-    expect(children.textContent).toContain('1 个在忙');
+    expect(children.textContent).toContain('1 个在工作');
     expect(children.textContent).toContain('在忙');
   });
 });

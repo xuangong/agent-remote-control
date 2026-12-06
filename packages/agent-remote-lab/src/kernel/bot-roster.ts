@@ -21,6 +21,8 @@ export interface SubagentRow {
   groupId: string; viewId: string; binding: WindowSessionBinding; session: BotSessionRef;
   /** The subagent's own title, never an assistant's name. */
   title: string; activity: SessionActivityStatus; state: SubagentState;
+  /** Its last activity, in milliseconds since the epoch, when known. */
+  activityAt?: number;
 }
 /**
  * A sub-session its bot started (a work session): shown nested under that bot beside its subagents, never as a bot of its own. The
@@ -68,6 +70,8 @@ export interface BotRosterOptions {
   earlier?(groupId: string, viewId: string, binding: WindowSessionBinding): BotSessionRef[];
   /** A session's latest reply, when known. */
   reply?(session: BotSessionRef): { replyAt: number; preview: string } | undefined;
+  /** When a session last did something, in milliseconds since the epoch, when known. */
+  activityAt?(session: BotSessionRef): number | undefined;
   /** Whether a reply a session produced at replyAt is one the owner has not seen. */
   unread?(session: BotSessionRef, replyAt: number): boolean;
   /** A session's unsent draft, shared across devices. */
@@ -133,7 +137,8 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
   // Groups keep catalog (creation) order, as Windows do: giving a bot a label or hiding one never moves its group.
   const childRow = (groupId: string, child: WindowView & { binding: WindowSessionBinding }): SubagentRow => {
     const session = { hostId: child.binding.hostId, providerId: child.binding.providerId, nativeSessionId: child.binding.nativeSessionId }, activity = options.status(session);
-    return { groupId, viewId: child.id, binding: child.binding, session, title: child.binding.title, activity, state: subagentState(activity) };
+    const activityAt = options.activityAt?.(session);
+    return { groupId, viewId: child.id, binding: child.binding, session, title: child.binding.title, activity, state: subagentState(activity), ...(activityAt === undefined ? {} : { activityAt }) };
   };
   const sections = shownGroups.flatMap((group): BotSection[] => {
     const members = group.bots?.members ?? {};

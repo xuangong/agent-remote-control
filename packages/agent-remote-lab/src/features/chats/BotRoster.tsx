@@ -13,7 +13,8 @@ import { Menu, type MenuEntry } from '../../ui/Menu.js';
 import { useRosterDrag, type DragSubject } from './roster-drag.js';
 import { ListRow } from '../../ui/ListRow.js';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
-import { LocaleContext, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
+import { EarlierChildren, LocaleContext, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
+import { splitChildList } from '@orchardworks/agent-client';
 import { Button, EmptyState } from '@orchardworks/agent-client-web/primitives';
 import { useChainAlerts } from '../../kernel/chain-alerts.js';
 import { contextMenuEvents } from '../../ui/ContextMenu.js';
@@ -105,34 +106,40 @@ function ChildBranch({ kind, row, rows, current, compact, onOpen, onDismiss }: {
   const [folded, setFolded] = useState(false), body = useId();
   const words = kind === 'work' ? 'assistants.workSession' : 'assistants.subagent';
   const needsYou = rows.some(child => child.state === 'needs_you'), working = rows.some(child => child.state === 'working');
+  const isCurrent = (child: SubagentRow) => !!current && sessionKey(current) === sessionKey(child.binding);
+  const { shown, earlier } = splitChildList(rows, child => ({ title: readableTitle(child.title) || child.binding.nativeSessionId, ...(child.activityAt === undefined ? {} : { activityAt: child.activityAt }),
+    state: child.state === 'needs_you' || child.state === 'working' ? child.state : 'ended' }), Date.now(), isCurrent);
   const place = (child: SubagentRow): BotPlace => ({ kind: 'session', session: { hostId: child.binding.hostId, providerId: child.binding.providerId, nativeSessionId: child.binding.nativeSessionId,
     title: child.binding.title, ...(kind === 'subagent' ? { parentNativeSessionId: child.binding.parentNativeSessionId } : {}) } });
   return <div className="lab-subagent-branch" data-kind={kind} {...(kind === 'work' ? { 'data-work-sessions-of': row.viewId } : { 'data-subagents-of': row.viewId })} data-collapsed={folded || undefined} data-compact={compact || undefined}>
     <Button variant="plain" className="lab-subagent-toggle" aria-expanded={!folded} aria-controls={body} onClick={() => setFolded(value => !value)}
       aria-label={t(folded ? `${words}sShow` : `${words}sHide`, { name: row.name })}>
       <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} /><span>{t(`${words}s`, { name: row.name })}</span>
-      <span className="lab-subagent-count">{rows.length}</span>
+      <span className="lab-subagent-count">{shown.length}</span>
       {folded && (needsYou || working) ? <span className="lab-subagent-rollup" data-state={needsYou ? 'needs_you' : 'working'} role="img" aria-label={t(`assistants.subagentState.${needsYou ? 'needs_you' : 'working'}`)} /> : null}
     </Button>
-    <ul id={body} className="lab-subagents" hidden={folded} aria-label={t(`${words}s`, { name: row.name })}>
-      {rows.map(child => {
-        const title = readableTitle(child.title) || child.binding.nativeSessionId, state = t(`assistants.subagentState.${child.state === 'unknown' ? 'done' : child.state}`);
-        return <li key={child.viewId} className="lab-subagent" data-kind={kind} {...(kind === 'work' ? { 'data-work-session-place': sessionKey(child.binding) } : { 'data-subagent-place': sessionKey(child.binding) })} data-state={child.state}
-          data-current={current && sessionKey(current) === sessionKey(child.binding) || undefined}>
-          <Button variant="plain" className="lab-subagent-open" aria-current={current && sessionKey(current) === sessionKey(child.binding) || undefined}
-            aria-label={`${title} · ${t(`${words}Of`, { name: row.name })}${child.state === 'unknown' ? '' : ` · ${state}`}`} onClick={() => onOpen(place(child))}>
-            <Icon name={kind === 'work' ? 'wrench' : 'sessions'} size={14} />
-            <span className="lab-subagent-text">
-              <span className="lab-subagent-title">{title}</span>
-              <span className="lab-subagent-meta"><span className="lab-subagent-tag">{t(words)}</span>
-                {child.state === 'unknown' ? null : <span className="lab-subagent-state" data-state={child.state}>{state}</span>}</span>
-            </span>
-          </Button>
-          {onDismiss ? <IconButton className="lab-subagent-dismiss" icon="close" label={t(`${words}Dismiss`, { title })} onClick={() => onDismiss(child)} /> : null}
-        </li>;
-      })}
-    </ul>
+    <div id={body} className="lab-subagents-body" hidden={folded}>
+      {shown.length ? <ul className="lab-subagents" aria-label={t(`${words}s`, { name: row.name })}>{shown.map(renderRow)}</ul> : null}
+      <EarlierChildren className="lab-subagents-earlier" items={earlier} title={child => readableTitle(child.title) || child.binding.nativeSessionId}
+        render={items => <ul className="lab-subagents">{items.map(renderRow)}</ul>} />
+    </div>
   </div>;
+  function renderRow(child: SubagentRow) {
+    const title = readableTitle(child.title) || child.binding.nativeSessionId, state = t(`assistants.subagentState.${child.state === 'unknown' ? 'done' : child.state}`);
+    return <li key={child.viewId} className="lab-subagent" data-kind={kind} {...(kind === 'work' ? { 'data-work-session-place': sessionKey(child.binding) } : { 'data-subagent-place': sessionKey(child.binding) })} data-state={child.state}
+      data-current={isCurrent(child) || undefined}>
+      <Button variant="plain" className="lab-subagent-open" aria-current={isCurrent(child) || undefined}
+        aria-label={`${title} · ${t(`${words}Of`, { name: row.name })}${child.state === 'unknown' ? '' : ` · ${state}`}`} onClick={() => onOpen(place(child))}>
+        <Icon name={kind === 'work' ? 'wrench' : 'sessions'} size={14} />
+        <span className="lab-subagent-text">
+          <span className="lab-subagent-title">{title}</span>
+          <span className="lab-subagent-meta"><span className="lab-subagent-tag">{t(words)}</span>
+            {child.state === 'unknown' ? null : <span className="lab-subagent-state" data-state={child.state}>{state}</span>}</span>
+        </span>
+      </Button>
+      {onDismiss ? <IconButton className="lab-subagent-dismiss" icon="close" label={t(`${words}Dismiss`, { title })} onClick={() => onDismiss(child)} /> : null}
+    </li>;
+  }
 }
 
 /** What a sidebar that manages groups adds: each group's menu, its collapsed state on this device, Edit mode and dragging. */

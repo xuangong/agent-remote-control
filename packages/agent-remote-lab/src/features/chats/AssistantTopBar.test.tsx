@@ -41,3 +41,31 @@ it('speaks the sync state when the assistant has no state yet', async () => {
   const container = await render(<AssistantTopBar id="a" name="Chief" sync="syncing" detailsOpen={false} onToggleDetails={() => {}} />);
   expect(sentence(container)).toBe('Syncing…');
 });
+
+// Presence words on the second line.
+import { presenceView } from '../../kernel/bot-presence-view.js';
+import { translator } from '@orchardworks/agent-client';
+import { LocaleContext } from '@orchardworks/agent-client-web/react';
+
+const viewOf = (facts: Partial<Parameters<typeof presenceView>[0]>, locale: 'en' | 'zh' = 'en') =>
+  presenceView({ activity: 'idle', asleep: false, host: { online: true, name: 'Mac mini' }, residency: { resident: true }, ...facts }, translator(locale))!;
+const presentBar = (presence: ReturnType<typeof viewOf>, sync?: ConversationSync) =>
+  <AssistantTopBar id="a" name="Chief" status={{ state: 'idle', sentence: 'x', mood: 'idle' }} presence={presence} sync={sync} detailsOpen={false} onToggleDetails={() => {}} />;
+
+it('says the presence word under the name, with the reason in the tooltip, and the dot on the avatar', async () => {
+  const online = await render(presentBar(viewOf({})));
+  expect(sentence(online)).toBe('Online');
+  expect(online.querySelector('.orchard-presence-dot')?.getAttribute('data-presence')).toBe('online');
+  expect(sentence(await render(presentBar(viewOf({ residency: { resident: false } }))))).toBe('Dormant');
+  expect(sentence(await render(presentBar(viewOf({ activity: 'running' }))))).toBe('Working');
+  expect(sentence(await render(presentBar(viewOf({ activity: 'waiting' }))))).toBe('Needs you');
+  const offline = await render(presentBar(viewOf({ host: { online: false, name: 'Mac mini' }, activity: 'offline' })));
+  expect(sentence(offline)).toBe('Offline');
+  expect(offline.querySelector('.lab-assistant-sentence')?.getAttribute('title')).toBe('Offline · Mac mini is offline');
+});
+
+it('says it in Chinese, adds the Resting mark, and lets the sync words take over while they apply', async () => {
+  expect(sentence(await render(<LocaleContext.Provider value="zh">{presentBar(viewOf({ residency: { resident: false } }, 'zh'))}</LocaleContext.Provider>))).toBe('休眠');
+  expect(sentence(await render(presentBar(viewOf({ residency: { resident: false }, asleep: true }))))).toBe('Dormant · Resting');
+  expect(sentence(await render(presentBar(viewOf({}), 'preparing')))).toBe('Preparing…');
+});

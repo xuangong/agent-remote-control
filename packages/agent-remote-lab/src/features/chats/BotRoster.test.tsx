@@ -41,7 +41,7 @@ it('shows a bot like a teammate: name, role and label as tags, its sentence, Ask
   expect(row.querySelector('.lab-bot-sentence')?.getAttribute('data-state')).toBe('needs_you');
   expect(row.textContent).not.toContain('recorded');
   expect(row.title).toBe('Lab server · recorded');
-  expect(row.getAttribute('aria-description')).toBe('Release · Wants to ask you something');
+  expect(row.getAttribute('aria-description')).toBe('Needs you · Release · Wants to ask you something');
   const asks = container.querySelector('[data-bot-asks="A1"]')!;
   expect(asks.textContent).toBe('Why the delay?');
   await act(async () => asks.querySelector('button')!.click());
@@ -164,12 +164,12 @@ it('sections the chats by group, each pinned first and then by latest reply, and
   expect([...plain.querySelectorAll('h2')].map(heading => heading.textContent)).toEqual(['Other sessions']);
 });
 
-it('marks needs you with its own ringed dot in place of the unread one, and a muted chat with a quiet unread dot', async () => {
+it('marks needs you with the hand on its avatar in place of the unread dot, and a muted chat with a quiet unread dot', async () => {
   const group = botGroup('A'); group.bots!.members.A2 = { name: 'A2', muted: true };
   const model = projectBotRoster([group], [], { status: binding => binding.nativeSessionId === 'A1' ? 'waiting' : 'idle', reply: () => ({ replyAt: 5, preview: 'ok' }), unread: () => true });
   const container = await render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />);
   const needing = visibleButton(container, 'A1'), muted = visibleButton(container, 'A2');
-  expect([needing.querySelector('.lab-bot-needs-you') !== null, needing.querySelector('.lab-bot-unread')]).toEqual([true, null]);
+  expect([needing.querySelector('.orchard-presence-dot[data-presence="needs_you"]') !== null, needing.querySelector('.lab-bot-unread')]).toEqual([true, null]);
   expect(muted.dataset.muted).toBe('true');
   expect(muted.querySelector('.lab-bot-unread')).not.toBeNull();
   expect(muted.getAttribute('aria-description')).toContain('Muted');
@@ -189,14 +189,14 @@ it('marks a bot with its chief, and a quiet bot shows where its open work stands
   expect(visibleButton(container, 'Chief').querySelector('[data-chief]')).toBeNull();
 });
 
-it('marks a chief\'s row with the needs-you dot while one of its staff needs the owner', async () => {
+it('marks a chief\'s row with the raised hand while one of its staff needs the owner', async () => {
   const group = botGroup('A');
   group.window.views.push(createWindowView('A2', botTarget('A2'), 'primary'));
   group.bots!.members = { A1: { name: 'Chief', botId: 'b_' + '1'.repeat(32) }, A2: { name: 'Scribe', botId: 'b_' + '2'.repeat(32), chief: 'b_' + '1'.repeat(32) } };
   const model = projectBotRoster([group], [], { status: binding => binding.nativeSessionId === 'A2' ? 'waiting' : 'idle' });
   const container = await render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />);
   const chief = visibleButton(container, 'Chief');
-  expect([chief.dataset.needsYou, chief.querySelector('.lab-bot-needs-you') !== null]).toEqual(['true', true]);
+  expect([chief.dataset.needsYou, chief.querySelector('.orchard-presence-dot[data-presence="needs_you"]') !== null]).toEqual(['true', true]);
   expect(visibleButton(container, 'Scribe').dataset.needsYou).toBe('true');
 });
 
@@ -208,7 +208,7 @@ it('marks the row of a bot whose chain passed a threshold the owner has not seen
   expect(visibleButton(container, 'Chief').dataset.needsYou).toBeUndefined();
   const passed = [{ id: 'c_0000000000000001', cause: 'person' as const, bot, bots: [bot], messages: 1, turns: 1, created: 0, depth: 3, usage: { tokens: 1 }, startedAt: 1, updatedAt: 2, passed: ['depth' as const] }];
   act(() => observeChains('/', passed));
-  expect([visibleButton(container, 'Chief').dataset.needsYou, visibleButton(container, 'Chief').querySelector('.lab-bot-needs-you') !== null]).toEqual(['true', true]);
+  expect([visibleButton(container, 'Chief').dataset.needsYou, visibleButton(container, 'Chief').querySelector('.orchard-presence-dot[data-presence="needs_you"]') !== null]).toEqual(['true', true]);
   act(() => markChainsSeen('/'));
   expect(visibleButton(container, 'Chief').dataset.needsYou).toBeUndefined();
   resetChainAlerts();
@@ -463,4 +463,53 @@ it('words the work sessions list in Chinese', async () => {
   const container = await render(<LocaleContext.Provider value="zh"><BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} /></LocaleContext.Provider>);
   expect(container.querySelector('[data-work-sessions-of="A1"] .lab-subagent-toggle')?.textContent).toContain('Chief 的工作会话');
   expect(container.querySelector('[data-work-session-place] .lab-subagent-tag')?.textContent).toBe('工作会话');
+});
+
+// Presence: one dot on the avatar says online, dormant, working, needs you or offline, with its words as the dot's accessible name and in the row's description.
+const presenceRoster = async (options: Partial<Parameters<typeof projectBotRoster>[2]>, zh = false) => {
+  const group = botGroup('A');
+  const model = projectBotRoster([group], [], { status: () => 'idle', host: () => ({ online: true, name: 'Mac mini' }), ...options });
+  const tree = <BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />;
+  const container = await render(zh ? <LocaleContext.Provider value="zh">{tree}</LocaleContext.Provider> : tree);
+  return container;
+};
+const dotOf = (container: HTMLElement, name: string) => visibleButton(container, name).querySelector<HTMLElement>('.orchard-presence-dot');
+
+it.each([
+  ['online', { residency: () => ({ resident: true }) }, 'Online', '在线'],
+  ['dormant', { residency: () => ({ resident: false }) }, 'Dormant', '休眠'],
+  ['working', { status: () => 'running' as const, residency: () => ({ resident: true }) }, 'Working', '忙碌'],
+  ['needs_you', { status: () => 'waiting' as const, residency: () => ({ resident: true }) }, 'Needs you', '举手'],
+  ['offline', { host: () => ({ online: false, name: 'Mac mini' }), status: () => 'offline' as const }, 'Offline', '离线'],
+] as const)('draws the %s dot on the avatar with its words in English and Chinese', async (state, options, english, chinese) => {
+  const en = await presenceRoster(options as never);
+  expect(dotOf(en, 'A1')?.dataset.presence).toBe(state);
+  expect(dotOf(en, 'A1')?.getAttribute('aria-label')).toContain(english);
+  expect(visibleButton(en, 'A1').getAttribute('aria-description')).toContain(english);
+  const cn = await presenceRoster(options as never, true);
+  expect(dotOf(cn, 'A1')?.getAttribute('aria-label')).toContain(chinese);
+});
+
+it('draws no dot until the Host\'s Controller has said whether the runtime is resident, and never a second mark beside the hand', async () => {
+  expect(dotOf(await presenceRoster({}), 'A1')).toBeNull();
+  const needing = await presenceRoster({ status: () => 'waiting', residency: () => ({ resident: false }) });
+  expect(needing.querySelectorAll('.orchard-presence-dot')).toHaveLength(2);
+  expect(needing.querySelector('.lab-bot-needs-you')).toBeNull();
+});
+
+it('says why a bot is offline in the dot\'s words, and reconnecting during the Host\'s grace', async () => {
+  const failed = await presenceRoster({ residency: () => ({ resident: false, openFailure: 'native_unresponsive' }), host: () => ({ online: true, name: 'Mac mini' }) });
+  expect(dotOf(failed, 'A1')?.getAttribute('aria-label')).toBe('Offline · Could not open: the command line did not answer');
+  const missing = await presenceRoster({ provider: () => ({ name: 'Claude', available: false }), residency: () => ({ resident: false }) });
+  expect(dotOf(missing, 'A1')?.getAttribute('aria-label')).toBe('Offline · Claude was not found on Mac mini, or is switched off');
+  const grace = await presenceRoster({ status: () => 'offline', host: () => ({ online: false, reconnecting: true, name: 'Mac mini' }) }, true);
+  expect(dotOf(grace, 'A1')?.getAttribute('aria-label')).toBe('重新连接中 · Mac mini正在重新连接');
+});
+
+it('keeps the Resting tag beside the presence: a resting bot is dormant and marked resting', async () => {
+  const group = botGroup('A'); group.bots!.members.A1 = { name: 'A1', asleep: true };
+  const model = projectBotRoster([group], [], { status: () => 'idle', host: () => ({ online: true }), residency: () => ({ resident: false }) });
+  const container = await render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />);
+  expect(dotOf(container, 'A1')?.getAttribute('aria-label')).toBe('Dormant · Resting');
+  expect(visibleButton(container, 'A1').textContent).toContain('Resting');
 });

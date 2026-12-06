@@ -126,8 +126,8 @@ it('ratchets the legacy variables down: no stylesheet uses more than its budget,
 
 const theme = fileURLToPath(new URL('../../../agent-client-web/src/theme/theme.css', import.meta.url));
 const primitives = fileURLToPath(new URL('../../../agent-client-web/src/primitives/primitives.css', import.meta.url));
-/** Set by primitives' inline styles (AssistantAvatar, Wordmark), not by a stylesheet. */
-const scriptedOrchard = ['--orchard-avatar-size', '--orchard-wordmark-size'];
+/** Set by primitives' inline styles (AssistantAvatar, PresenceDot, Wordmark), not by a stylesheet. */
+const scriptedOrchard = ['--orchard-avatar-size', '--orchard-wordmark-size', '--orchard-presence-size'];
 
 it('keeps the Orchard primitives on Orchard tokens only: no literal colour and no legacy variable', () => {
   expect(offenders(primitives)).toEqual([]);

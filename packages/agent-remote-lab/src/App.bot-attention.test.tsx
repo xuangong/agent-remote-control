@@ -98,7 +98,7 @@ it('shows the live line while a bot works, in its conversation, and says it in i
     expect(row('A2')!.querySelector<HTMLElement>('.orchard-avatar')?.dataset.mood).toBe('working');
     expect(row('A2')!.getAttribute('aria-description')).toContain('Working on it');
     // The row says what it wants in a sentence; the top bar says the state, from the same shared feeds.
-    await until(() => expect(app.container.querySelector('.lab-assistant-top-bar .lab-assistant-sentence')?.textContent).toBe('Waiting for you'));
+    await until(() => expect(app.container.querySelector('.lab-assistant-top-bar .lab-assistant-sentence')?.textContent).toBe('Needs you'));
     expect(row('A1')!.querySelector('.lab-bot-sentence')!.textContent).toBe('Wants to ask you something');
   } finally { await app.close(); }
 });

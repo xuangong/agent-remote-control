@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { expect, it } from 'vitest';
 import { BotRoster } from './BotRoster.js';
-import { projectBotRoster } from '../../kernel/bot-roster.js';
+import { projectBotRoster, type BotRosterOptions } from '../../kernel/bot-roster.js';
 import { botGroup, botTarget, visibleButton } from '../../test/bot-mode-fixtures.js';
 import { createWindowView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { render } from '../../test/setup.js';
@@ -466,7 +466,7 @@ it('words the work sessions list in Chinese', async () => {
 });
 
 // Presence: one dot on the avatar says online, dormant, working, needs you or offline, with its words as the dot's accessible name and in the row's description.
-const presenceRoster = async (options: Partial<Parameters<typeof projectBotRoster>[2]>, zh = false) => {
+const presenceRoster = async (options: Partial<BotRosterOptions>, zh = false) => {
   const group = botGroup('A');
   const model = projectBotRoster([group], [], { status: () => 'idle', host: () => ({ online: true, name: 'Mac mini' }), ...options });
   const tree = <BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />;
@@ -475,18 +475,18 @@ const presenceRoster = async (options: Partial<Parameters<typeof projectBotRoste
 };
 const dotOf = (container: HTMLElement, name: string) => visibleButton(container, name).querySelector<HTMLElement>('.orchard-presence-dot');
 
-it.each([
+it.each<[string, Partial<BotRosterOptions>, string, string]>([
   ['online', { residency: () => ({ resident: true }) }, 'Online', '在线'],
   ['dormant', { residency: () => ({ resident: false }) }, 'Dormant', '休眠'],
-  ['working', { status: () => 'running' as const, residency: () => ({ resident: true }) }, 'Working', '忙碌'],
-  ['needs_you', { status: () => 'waiting' as const, residency: () => ({ resident: true }) }, 'Needs you', '举手'],
-  ['offline', { host: () => ({ online: false, name: 'Mac mini' }), status: () => 'offline' as const }, 'Offline', '离线'],
-] as const)('draws the %s dot on the avatar with its words in English and Chinese', async (state, options, english, chinese) => {
-  const en = await presenceRoster(options as never);
+  ['working', { status: () => 'running', residency: () => ({ resident: true }) }, 'Working', '忙碌'],
+  ['needs_you', { status: () => 'waiting', residency: () => ({ resident: true }) }, 'Needs you', '举手'],
+  ['offline', { host: () => ({ online: false, name: 'Mac mini' }), status: () => 'offline' }, 'Offline', '离线'],
+])('draws the %s dot on the avatar with its words in English and Chinese', async (state, options, english, chinese) => {
+  const en = await presenceRoster(options);
   expect(dotOf(en, 'A1')?.dataset.presence).toBe(state);
   expect(dotOf(en, 'A1')?.getAttribute('aria-label')).toContain(english);
   expect(visibleButton(en, 'A1').getAttribute('aria-description')).toContain(english);
-  const cn = await presenceRoster(options as never, true);
+  const cn = await presenceRoster(options, true);
   expect(dotOf(cn, 'A1')?.getAttribute('aria-label')).toContain(chinese);
 });
 

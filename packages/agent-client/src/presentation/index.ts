@@ -12,3 +12,4 @@ export * from './assistant-name.js';
 export * from './session-files.js';
 export * from './routine-words.js';
 export * from './host-condition.js';
+export * from './child-list.js';

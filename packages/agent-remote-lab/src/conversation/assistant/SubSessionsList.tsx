@@ -1,20 +1,21 @@
 import { useContext, useState } from 'react';
 import { errorWords } from '@orchardworks/agent-client';
 import type { TaskView } from '@orchardworks/agent-remote-protocol';
-import { LocaleContext, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
+import { EarlierChildren, LocaleContext, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
+import { splitChildList } from '@orchardworks/agent-client';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
 import { Button, Notice } from '@orchardworks/agent-client-web/primitives';
 import { readableTitle } from '../../kernel/readable-title.js';
 import { CopyRow, DetailRow, DetailsBody, DetailsRows } from './details-kit.js';
 
 type Translate = ReturnType<typeof useTranslate>;
-const ENDED_SHOWN = 10;
 
 /**
- * The sub-sessions a bot started: those needing the person, those working, those idle (still holding their context) and the latest
- * ended ones. A row opens its session; Stop ends it. There is no Keep: a sub-session is never a bot.
+ * The sub-sessions a bot started: those needing the person, those working, and those idle (still holding their context) or ended
+ * within the last half hour, each group the most recent first; the older ones wait behind "Earlier N", searchable by title. A row
+ * opens its session; Stop ends it. There is no Keep: a sub-session is never a bot.
  */
-export function SubSessionsList({ subSessions }: { subSessions: readonly TaskView[] }) {
+export function SubSessionsList({ subSessions, now = Date.now() }: { subSessions: readonly TaskView[]; now?: number }) {
   const t = useTranslate();
   const locale = useContext(LocaleContext);
   const directory = useTaskDirectory();
@@ -24,15 +25,15 @@ export function SubSessionsList({ subSessions }: { subSessions: readonly TaskVie
     setPending(true); setError(undefined);
     try { await directory.act(taskId, 'stop_sub_session'); } catch (reason) { setError(errorWords(reason, t, 'details.subSessionActionFailed')); } finally { setPending(false); }
   }
+  const { shown, earlier } = splitChildList(subSessions, item => ({ title: readableTitle(item.title, t('details.untitledSession')), activityAt: item.updatedAt,
+    state: item.state === 'needs_input' ? 'needs_you' : item.state === 'working' || item.state === 'queued' ? 'working' : item.state === 'idle' ? 'idle' : 'ended' }), now);
   const groups: Array<[string, TaskView[]]> = [
-    [t('state.needsYou'), subSessions.filter(item => item.state === 'needs_input')],
-    [t('state.working'), subSessions.filter(item => item.state === 'working' || item.state === 'queued')],
-    [t('details.subSessionsIdle'), subSessions.filter(item => item.state === 'idle')],
-    [t('details.subSessionsEnded'), subSessions.filter(item => item.state === 'ended').slice(0, ENDED_SHOWN)],
+    [t('state.needsYou'), shown.filter(item => item.state === 'needs_input')],
+    [t('state.working'), shown.filter(item => item.state === 'working' || item.state === 'queued')],
+    [t('details.subSessionsIdle'), shown.filter(item => item.state === 'idle')],
+    [t('details.subSessionsEnded'), shown.filter(item => item.state === 'ended')],
   ];
-  return <div className="lab-details-list lab-assistant-tasks">{groups.filter(([, items]) => items.length).map(([title, items]) => <section key={title} aria-label={title}>
-    <h4 className="lab-details-subtitle">{title}</h4>
-    <DetailsRows>{items.map(item => {
+  const rows = (items: readonly TaskView[]) => <DetailsRows>{items.map(item => {
       const name = readableTitle(item.title, t('details.untitledSession'));
       return <DetailRow key={item.taskId} title={name} moreLabel={t('details.subSessionMore', { title: name })}
         subtitle={[stateWords(item, t), replyTime(item.updatedAt, undefined, dateLocale(locale), t)].filter(Boolean).join(' · ')}
@@ -45,8 +46,13 @@ export function SubSessionsList({ subSessions }: { subSessions: readonly TaskVie
           {directory && item.state !== 'ended' ? <div className="lab-details-actions"><Button size="small" disabled={pending} onClick={() => void stop(item.taskId)}>{t('details.subSessionStop')}</Button></div> : null}
           {item.worker.nativeSessionId ? <CopyRow label={t('details.sessionId')} value={item.worker.nativeSessionId} /> : null}
         </div>} />;
-    })}</DetailsRows>
-  </section>)}{error ? <DetailsBody><Notice tone="danger">{error}</Notice></DetailsBody> : null}</div>;
+    })}</DetailsRows>;
+  return <div className="lab-details-list lab-assistant-tasks">{groups.filter(([, items]) => items.length).map(([title, items]) => <section key={title} aria-label={title}>
+    <h4 className="lab-details-subtitle">{title}</h4>
+    {rows(items)}
+  </section>)}
+    <EarlierChildren className="lab-details-earlier" items={earlier} title={item => readableTitle(item.title, t('details.untitledSession'))} render={rows} />
+    {error ? <DetailsBody><Notice tone="danger">{error}</Notice></DetailsBody> : null}</div>;
 }
 
 function stateWords(item: TaskView, t: Translate): string | undefined {

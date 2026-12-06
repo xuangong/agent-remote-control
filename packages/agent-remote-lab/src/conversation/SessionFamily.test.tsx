@@ -217,7 +217,7 @@ it('gives every attached view a width separator that edits only its own width in
 it('opens a subagent beside the views its source already shows and reuses the pane on its route', async () => {
   const session = { hostId: 'local', providerId: 'recorded', nativeSessionId: 'native', agentId: 'agent', title: 'Root' };
   const { agentId: _, ...binding } = session;
-  const reviewer = { nativeSessionId: 'reviewer', title: '/root/reviewer', createdAt: 'now', status: 'idle' as const, observation: 'live' as const };
+  const reviewer = { nativeSessionId: 'reviewer', title: '/root/reviewer', createdAt: 'now', status: 'idle' as const, observation: 'live' as const, updatedAt: new Date().toISOString() };
   const evidence = { ...reviewer, nativeSessionId: 'evidence', title: '/root/reviewer/evidence' };
   const replica = new AgentReplica();
   replica.applySnapshot({ protocolVersion: '1.8.0', type: 'agent_snapshot', payload: { ...replicaState.agent!, id: 'agent',
@@ -263,7 +263,7 @@ it('opens a subagent with a Window binding of the session identity only', async 
   const session = { hostId: 'local', providerId: 'recorded', nativeSessionId: 'native', agentId: 'agent', title: 'Leader' };
   const { agentId: _, ...binding } = session;
   const target = binding;
-  const reviewer = { nativeSessionId: 'reviewer', title: 'Reviewer', createdAt: 'now', status: 'idle' as const, observation: 'live' as const };
+  const reviewer = { nativeSessionId: 'reviewer', title: 'Reviewer', createdAt: 'now', status: 'idle' as const, observation: 'live' as const, updatedAt: new Date().toISOString() };
   const replica = new AgentReplica();
   replica.applySnapshot({ protocolVersion: '1.8.0', type: 'agent_snapshot', payload: { ...replicaState.agent!, id: 'agent',
     runtimeInfo: { ...replicaState.agent!.runtimeInfo, sessionId: 'native', childSessions: [reviewer] } } });

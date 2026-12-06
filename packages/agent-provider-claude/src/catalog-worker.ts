@@ -1,6 +1,7 @@
-import { renameSession, getSessionInfo, getSessionMessages, listSessions, listSubagents, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
+import { renameSession, getSessionInfo, getSessionMessages, listSessions, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
 import { ClaudeHistoryError, readClaudeHistoryPage } from './reference-history.js';
 import { withTranscriptExtras } from './transcript-extras.js';
+import { readChildTranscripts } from './child-transcript-reader.js';
 import { forkPromptEdit, inspectPromptEdit, promptTurns, readSubagentTranscript, readTranscript, verifyPromptEditBranch } from './prompt-edit.js';
 
 const [operation, sessionId, argument] = process.argv.slice(2);
@@ -12,7 +13,7 @@ try {
     : operation === 'transcript-records' && sessionId ? (await timelineMessages(sessionId)).map(message => message.uuid)
     : operation?.startsWith('prompt-edit-') && sessionId && argument ? await promptEdit(operation, sessionId, argument)
     : operation === 'child-messages' && sessionId && argument ? await childMessages(sessionId, argument)
-    : operation === 'children' && sessionId ? await readChildren(sessionId)
+    : operation === 'child-states' && sessionId ? await readChildTranscripts(sessionId, process.env, argument ? JSON.parse(argument) : undefined)
     : (() => { throw new Error('Unknown catalog operation.'); })();
   process.stdout.write(JSON.stringify(result ?? null));
 } catch {
@@ -50,10 +51,4 @@ async function promptEdit(operation: string, id: string, argument: string) {
     if (operation === 'prompt-edit-verify') { await verifyPromptEditBranch(id, target, candidate); return { result: true }; }
   } catch (error) { return { error: error instanceof Error ? error.message : 'Claude prompt editing is unavailable.' }; }
   throw new Error('Unknown catalog operation.');
-}
-
-async function readChildren(parentId: string) {
-  const children = [];
-  for (const id of await listSubagents(parentId)) children.push({ id, messages: await childMessages(parentId, id) });
-  return children;
 }

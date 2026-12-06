@@ -44,17 +44,37 @@ describe('the sub-session directory', () => {
     const teams = [taskTeam('w', {}), taskTeam('n', { state: 'needs_input', waiting: { reason: 'interaction', text: 'Run npm test?', since: 2 } }),
       taskTeam('i', { state: 'idle', result: { outcome: 'finished', text: 'Logs attached.', at: 3 } }), taskTeam('e', { state: 'ended', result: { outcome: 'finished', text: 'Done.', at: 3 } })];
     const directory = taskDirectory(teams, open);
-    const container = await render(<TaskDirectoryContext.Provider value={directory}><SubSessionsList subSessions={directory.owned({ providerId: 'claude', nativeSessionId: 'main' })} /></TaskDirectoryContext.Provider>);
+    const container = await render(<TaskDirectoryContext.Provider value={directory}><SubSessionsList now={60_000} subSessions={directory.owned({ providerId: 'claude', nativeSessionId: 'main' })} /></TaskDirectoryContext.Provider>);
     expect([...container.querySelectorAll('section')].map(section => [section.getAttribute('aria-label'), [...section.querySelectorAll('li')].length]))
       .toEqual([['Needs you', 1], ['Working', 1], ['Idle', 1], ['Ended', 1]]);
     await act(async () => [...container.querySelectorAll<HTMLButtonElement>('.lab-detail-row-main')].find(button => button.querySelector('.ui-list-row-title')?.textContent === 'Task n')!.click());
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ nativeSessionId: 'n-session' }));
   });
 
+  it('lists working sub-sessions and those idle or ended within half an hour, newest first, and the older ones behind Earlier, searchable', async () => {
+    const minute = 60_000, now = 1_000 * minute;
+    const teams = [taskTeam('old', { state: 'ended', updatedAt: now - 90 * minute, result: { outcome: 'finished', text: 'Done.', at: 3 } }),
+      taskTeam('busy', { updatedAt: now - 50 * minute }), taskTeam('fresh', { state: 'ended', updatedAt: now - 2 * minute, result: { outcome: 'finished', text: 'Done.', at: 3 } }),
+      taskTeam('later', { state: 'ended', updatedAt: now - 1 * minute, result: { outcome: 'finished', text: 'Done.', at: 3 } }),
+      taskTeam('resting', { state: 'idle', updatedAt: now - 40 * minute })];
+    const directory = taskDirectory(teams, () => {});
+    const container = await render(<TaskDirectoryContext.Provider value={directory}><SubSessionsList now={now} subSessions={directory.owned({ providerId: 'claude', nativeSessionId: 'main' })} /></TaskDirectoryContext.Provider>);
+    const titles = (root: ParentNode) => [...root.querySelectorAll('.ui-list-row-title')].map(title => title.textContent);
+    expect([...container.querySelectorAll('section')].map(section => [section.getAttribute('aria-label'), titles(section)]))
+      .toEqual([['Working', ['Task busy']], ['Ended', ['Task later', 'Task fresh']]]);
+    const earlier = container.querySelector<HTMLButtonElement>('.lab-details-earlier .orchard-disclosure-button')!;
+    expect(earlier.textContent).toBe('Earlier 2');
+    await act_(() => earlier.click());
+    expect(titles(container.querySelector('.lab-details-earlier')!)).toEqual(['Task resting', 'Task old']);
+    const search = container.querySelector<HTMLInputElement>('.lab-details-earlier input[type="search"]')!;
+    await act_(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'old'); search.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect(titles(container.querySelector('.lab-details-earlier')!)).toEqual(['Task old']);
+  });
+
   it('stops a live sub-session from its row, offers nothing on an ended one, and never offers Keep or Mark done', async () => {
     const act = vi.fn(async () => {});
     const directory = taskDirectory([taskTeam('w', {}), taskTeam('i', { state: 'idle' }), taskTeam('e', { state: 'ended', result: { outcome: 'finished', text: 'Done.', at: 3 } })], () => {}, act);
-    const container = await render(<TaskDirectoryContext.Provider value={directory}><SubSessionsList subSessions={directory.owned({ providerId: 'claude', nativeSessionId: 'main' })} /></TaskDirectoryContext.Provider>);
+    const container = await render(<TaskDirectoryContext.Provider value={directory}><SubSessionsList now={60_000} subSessions={directory.owned({ providerId: 'claude', nativeSessionId: 'main' })} /></TaskDirectoryContext.Provider>);
     const rows = [...container.querySelectorAll('li')];
     for (const row of rows) await act_(() => row.querySelector<HTMLButtonElement>('.lab-detail-row-toggle')!.click());
     expect(rows.map(row => [...row.querySelectorAll('.lab-details-actions button')].map(button => button.textContent))).toEqual([['Stop'], ['Stop'], []]);

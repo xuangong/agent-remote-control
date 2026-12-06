@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { SDKSessionInfo, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentHistoryPage, AgentHistoryQuery, AgentNativePrefixTarget } from '@orchardworks/agent-provider-sdk';
 import type { ClaudePromptEditBoundary } from './prompt-edit.js';
+import type { ClaudeChildTranscriptFacts } from './child-transcript.js';
 
 /** A conversation row annotated with the turn it belongs to; rows before the first prompt after compaction have none. */
 export type ClaudeTimelineMessage = SessionMessage & { turnId?: string };
@@ -24,8 +25,9 @@ export interface ClaudeCatalog {
     verify(target: AgentNativePrefixTarget, candidate: string): Promise<void>;
   };
   history?(sessionId: string, query: AgentHistoryQuery): Promise<AgentHistoryPage>;
-  children?(sessionId: string): Promise<Array<{ id: string; messages: SessionMessage[] }>>;
   childMessages?(sessionId: string, childId: string): Promise<SessionMessage[]>;
+  /** What the files of the session's subagents say of their state, without their conversations; `ids` limits the read. */
+  childStates?(sessionId: string, ids?: readonly string[]): Promise<ClaudeChildTranscriptFacts[]>;
 }
 
 /** SDK catalog APIs read process.env; a helper isolates each configured native home. */
@@ -57,5 +59,6 @@ export function createClaudeCatalog(env: NodeJS.ProcessEnv, timeout: number): Cl
       fork: target => promptEdit('fork', target),
       verify: async (target, candidate) => { await promptEdit('verify', target, candidate); },
     },
-    messages: (id) => execute('messages', id), timelineMessages: (id) => execute('timeline-messages', id), records: (id) => execute('transcript-records', id), children: (id) => execute('children', id), childMessages: (id, child) => execute('child-messages', id, child) };
+    messages: (id) => execute('messages', id), timelineMessages: (id) => execute('timeline-messages', id), records: (id) => execute('transcript-records', id), childMessages: (id, child) => execute('child-messages', id, child),
+    childStates: (id, ids) => execute('child-states', id, ids ? JSON.stringify(ids) : undefined) };
 }

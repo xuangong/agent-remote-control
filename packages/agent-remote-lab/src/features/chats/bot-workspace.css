@@ -288,6 +288,11 @@ html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; use
 .lab-subagent-dismiss { flex: none; opacity: .6; }
 .lab-subagent:hover .lab-subagent-dismiss, .lab-subagent-dismiss:focus-visible { opacity: 1; }
 @media (pointer: coarse) { .lab-subagent-open, .lab-subagent-toggle { min-height: 44px; } .lab-subagent-dismiss { opacity: 1; } }
+/* Older ended children wait behind a quiet "Earlier N" line at the end of the nest, with a search box when open. */
+.lab-subagents-earlier { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-subagents-earlier .orchard-disclosure-button { min-height: 28px; font-size: var(--orchard-type-caption-size); color: var(--orchard-text-secondary); }
+.lab-subagents-earlier .orchard-earlier-search { display: flex; margin: var(--orchard-space-2xs) 0 var(--orchard-space-xs); }
+@media (pointer: coarse) { .lab-subagents-earlier .orchard-disclosure-button { min-height: 44px; } }
 /* A bot's work sessions (its sub-sessions) sit apart from its subagents and from staff assistants: a brand-tinted rail, a filled tag, their own glyph. */
 .lab-subagent-branch[data-kind="work"] .lab-subagents { border-inline-start-color: var(--orchard-brand); }
 .lab-subagent[data-kind="work"] .lab-subagent-tag { border-color: transparent; background: var(--orchard-fill); color: var(--orchard-text-strong); font-weight: 600; }

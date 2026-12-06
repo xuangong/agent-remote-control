@@ -79,7 +79,7 @@ describe('AgentTimeline child sessions', () => {
     const details = container.querySelector<HTMLDetailsElement>('details[aria-label="Session subagents"]');
     expect(details).not.toBeNull();
     expect(details!.open).toBe(false);
-    expect(details!.querySelector('summary')?.textContent).toBe('Session subagents 1 1 working');
+    expect(details!.querySelector('summary')?.textContent).toBe('Session subagents 1 working');
     await act(async () => details!.querySelector('summary')!.click());
     expect(details!.open).toBe(true);
     await act(async () => details!.querySelector<HTMLButtonElement>('[data-child-session-id]')!.click());
@@ -90,14 +90,14 @@ describe('AgentTimeline child sessions', () => {
     expect(container.querySelector<HTMLDetailsElement>('details')!.open).toBe(false);
   });
 
-  it('preserves creation order as statuses change regardless of origin availability', async () => {
+  it('orders children by their latest activity, keeping it as statuses change regardless of origin availability', async () => {
     const first = child('first', 'unloaded');
     const second = { ...child('second'), createdAt: '2026-09-10T00:00:01Z' };
     const container = await render(<AgentTimeline state={state([second, first], [entry(1, 'other', 'Unrelated reply')])} />);
     expect(container.querySelector('[data-entry-key] [data-child-session-id]')).toBeNull();
-    expect([...container.querySelectorAll('[data-child-session-id]')].map((row) => row.getAttribute('data-child-session-id'))).toEqual(['first', 'second']);
+    expect([...container.querySelectorAll('[data-child-session-id]')].map((row) => row.getAttribute('data-child-session-id'))).toEqual(['second', 'first']);
     await rerender(container, <AgentTimeline state={state([{ ...second, status: 'waiting' }, first], [entry(1, 'other', 'Unrelated reply')])} />);
-    expect([...container.querySelectorAll('[data-child-session-id]')].map((row) => row.getAttribute('data-child-session-id'))).toEqual(['first', 'second']);
+    expect([...container.querySelectorAll('[data-child-session-id]')].map((row) => row.getAttribute('data-child-session-id'))).toEqual(['second', 'first']);
     expect(container.querySelector('[aria-label="Session subagents"]')?.textContent).toContain('Waiting for response');
   });
   it('keeps children with a recorded creation call at the tail as their status changes', async () => {
@@ -128,7 +128,7 @@ describe('AgentTimeline child sessions', () => {
 
   it('opens a closed child with saved history and labels the observation honestly', async () => {
     const opened: string[] = [];
-    const saved = { ...child('saved'), status: 'closed' as const, observation: 'saved_history' as const };
+    const saved = { ...child('saved'), status: 'closed' as const, observation: 'saved_history' as const, updatedAt: new Date().toISOString() };
     const container = await render(<AgentTimeline state={state([saved], [])} onOpenChildSession={(item) => { opened.push(item.nativeSessionId); }} />);
     const button = container.querySelector<HTMLButtonElement>('[data-child-session-id]')!;
     expect(button.disabled).toBe(false);
@@ -149,7 +149,8 @@ it('reports working children while collapsed and clears the indicator when they 
   await act(async () => details.querySelector('summary')!.click());
   expect(details.querySelector('[data-child-session-id="working"]')?.textContent).toContain('Working');
   await rerender(container, <AgentTimeline state={state(children.map(item => ({ ...item, status: 'idle' })), [])} />);
-  expect(details.querySelector('summary')?.textContent).not.toContain('working');
+  expect(details.querySelector('.agent-child-working-count')).toBeNull();
+  expect(details.querySelector('summary')?.textContent).toContain('None working now');
   expect(details.open).toBe(true);
 });
 

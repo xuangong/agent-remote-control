@@ -407,10 +407,10 @@ it('opens a subagent as a session carrying its parent, folds and unfolds its lis
   const toggle = visibleButton(container, 'Hide subagents of Chief');
   await act(async () => toggle.click());
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(container.querySelector<HTMLElement>('.lab-subagents')!.hidden).toBe(true);
+  expect(container.querySelector<HTMLElement>('.lab-subagents-body')!.hidden).toBe(true);
   expect(container.querySelector('.lab-subagent-rollup')?.getAttribute('data-state')).toBe('needs_you');
   await act(async () => visibleButton(container, 'Show subagents of Chief').click());
-  expect(container.querySelector<HTMLElement>('.lab-subagents')!.hidden).toBe(false);
+  expect(container.querySelector<HTMLElement>('.lab-subagents-body')!.hidden).toBe(false);
 });
 
 it('marks the open subagent as current', async () => {
@@ -420,11 +420,35 @@ it('marks the open subagent as current', async () => {
   expect(visibleButton(container, 'Chief').getAttribute('aria-current')).toBeNull();
 });
 
+it('nests only the subagents that need you, work or ended within half an hour, newest activity first; the others wait behind Earlier, searchable', async () => {
+  const group = botGroup('A'), now = Date.now(), minute = 60_000;
+  group.window.views.push(subagentView('old', 'A1', 'A1', 'Old review'), subagentView('busy', 'A1', 'A1', 'Busy build'), subagentView('fresh', 'A1', 'A1', 'Fresh fix'),
+    subagentView('stale', 'A1', 'A1', 'Stale audit'), subagentView('open', 'A1', 'A1', 'Open but old'));
+  group.bots!.members = { A1: { name: 'Chief', botId: 'b_' + '1'.repeat(32) } };
+  const states: Record<string, 'running' | 'idle'> = { busy: 'running' };
+  const activity: Record<string, number> = { old: now - 120 * minute, busy: now - 40 * minute, fresh: now - 3 * minute, stale: now - 31 * minute, open: now - 500 * minute };
+  const model = projectBotRoster([group], [], { status: session => states[session.nativeSessionId] ?? 'idle', activityAt: session => activity[session.nativeSessionId] });
+  const container = await render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null}
+    place={{ kind: 'session', session: { hostId: 'local', providerId: 'recorded', nativeSessionId: 'open', title: 'Open but old', parentNativeSessionId: 'A1' } }} />);
+  const branch = container.querySelector('[data-subagents-of="A1"]')!;
+  const shown = () => [...branch.querySelectorAll('.lab-subagents-body > .lab-subagents [data-subagent-place] .lab-subagent-title')].map(title => title.textContent);
+  expect(shown()).toEqual(['Fresh fix', 'Busy build', 'Open but old']);
+  expect(branch.querySelector('.lab-subagent-count')?.textContent).toBe('3');
+  const earlier = branch.querySelector<HTMLButtonElement>('.lab-subagents-earlier .orchard-disclosure-button')!;
+  expect(earlier.textContent).toBe('Earlier 2');
+  await act(async () => earlier.click());
+  const older = () => [...branch.querySelectorAll('.lab-subagents-earlier [data-subagent-place] .lab-subagent-title')].map(title => title.textContent);
+  expect(older()).toEqual(['Stale audit', 'Old review']);
+  const search = branch.querySelector<HTMLInputElement>('.lab-subagents-earlier input[type="search"]')!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'audit'); search.dispatchEvent(new Event('input', { bubbles: true })); });
+  expect(older()).toEqual(['Stale audit']);
+});
+
 const workView = (id: string, to: string, title = id) => ({ ...createWindowView(id, { ...botTarget(id), title, subSessionOf: botTarget('A1') }, 'attached'), attachedTo: to });
 function teamWithWorkSessions() {
   const { group } = teamWithSubagents();
   group.window.views.push(workView('build', 'A1', 'Build the board'), workView('docs', 'A1', 'Write the docs'));
-  const states: Record<string, 'running' | 'waiting' | 'idle'> = { review: 'running', build: 'running', docs: 'waiting' };
+  const states: Record<string, 'running' | 'waiting' | 'idle'> = { review: 'running', audit: 'waiting', build: 'running', docs: 'waiting' };
   return { group, model: projectBotRoster([group], [], { status: session => states[session.nativeSessionId] ?? 'idle' }) };
 }
 
@@ -453,8 +477,8 @@ it('opens a work session as a plain session, folds its list apart from the subag
   await act(async () => visibleButton(container, 'Dismiss Write the docs').click());
   expect(dismissed).toEqual(['docs']);
   await act(async () => visibleButton(container, 'Hide work sessions of Chief').click());
-  expect(container.querySelector<HTMLElement>('[data-work-sessions-of] .lab-subagents')!.hidden).toBe(true);
-  expect(container.querySelector<HTMLElement>('[data-subagents-of] .lab-subagents')!.hidden).toBe(false);
+  expect(container.querySelector<HTMLElement>('[data-work-sessions-of] .lab-subagents-body')!.hidden).toBe(true);
+  expect(container.querySelector<HTMLElement>('[data-subagents-of] .lab-subagents-body')!.hidden).toBe(false);
   expect(container.querySelector('[data-work-sessions-of] .lab-subagent-rollup')?.getAttribute('data-state')).toBe('needs_you');
 });
 

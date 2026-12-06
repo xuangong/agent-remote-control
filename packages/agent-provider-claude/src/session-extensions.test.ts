@@ -7,7 +7,7 @@ import { Channel } from './channel.js';
 
 function fixture() {
   const captured: Options[] = [];
-  const catalog = { list: async () => [], info: async () => ({ cwd: process.cwd() }) as any, messages: async () => [], children: async () => [] };
+  const catalog = { list: async () => [], info: async () => ({ cwd: process.cwd() }) as any, messages: async () => [], childStates: async () => [] };
   const provider = () => new ClaudeAgentProvider({ catalog, query: ({ options }) => {
     captured.push(options);
     const stream = new Channel<any>();

@@ -75,7 +75,7 @@ it('restores a message folded into a running turn when the session is reopened',
   // Public session reads resolve the native profile from the process environment.
   process.env.CLAUDE_CONFIG_DIR = env.CLAUDE_CONFIG_DIR;
   const catalog = { list: () => listSessions(), info: (id: string) => getSessionInfo(id), messages: (id: string) => getSessionMessages(id),
-    timelineMessages: async (id: string) => withTranscriptExtras(id, await getSessionMessages(id), await readTranscript(id, env)), children: async () => [] };
+    timelineMessages: async (id: string) => withTranscriptExtras(id, await getSessionMessages(id), await readTranscript(id, env)), childStates: async () => [] };
   const provider = new ClaudeAgentProvider({ ...fixture.options, catalog });
   try {
     const session = await provider.createSession({ cwd: fixture.cwd, model: 'claude-sonnet-4-5-20250929' });

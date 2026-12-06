@@ -67,9 +67,17 @@ const withStray = new URLSearchParams(location.search).has('stray');
 const SUBAGENTS = browserLocale() === 'zh'
   ? [{ id: 'explore', parent: 'chief', title: '看看 notes 文件夹', activity: 'running' }, { id: 'checklist', parent: 'chief', title: '核对发布清单', activity: 'waiting' }, { id: 'audit', parent: 'chief', title: '检查日志', activity: 'idle' }, { id: 'lint', parent: 'builder', title: '跑一遍 lint', activity: 'running' }] as const
   : [{ id: 'explore', parent: 'chief', title: 'Explore the notes folder', activity: 'running' }, { id: 'checklist', parent: 'chief', title: 'Check the release checklist', activity: 'waiting' }, { id: 'audit', parent: 'chief', title: 'Audit the logs', activity: 'idle' }, { id: 'lint', parent: 'builder', title: 'Run the linter', activity: 'running' }] as const;
+// ?oldsubagents=1 adds subagents of Chief that ended hours ago, which wait behind Earlier.
+const OLD_SUBAGENT_WORDS = browserLocale() === 'zh'
+  ? [{ id: 'old-docs', parent: 'chief', title: '整理文档索引', activity: 'idle', ago: 180 }, { id: 'old-deps', parent: 'chief', title: '升级依赖', activity: 'idle', ago: 600 }] as const
+  : [{ id: 'old-docs', parent: 'chief', title: 'Index the docs', activity: 'idle', ago: 180 }, { id: 'old-deps', parent: 'chief', title: 'Upgrade the dependencies', activity: 'idle', ago: 600 }] as const;
+const OLD_SUBAGENTS = new URLSearchParams(location.search).has('oldsubagents') ? OLD_SUBAGENT_WORDS : [];
+/** When each subagent last did something, in minutes before now: the done one of Chief ended a few minutes ago. */
+const subagentAgo: Record<string, number> = { explore: 0, checklist: 2, audit: 4, lint: 1, 'stray-checklist': 10, ...Object.fromEntries(OLD_SUBAGENTS.map(item => [item.id, item.ago])) };
+const subagentActivityAt = (session: { nativeSessionId: string }) => { const ago = subagentAgo[session.nativeSessionId.replace(/-session$/, '')]; return ago === undefined ? undefined : Date.now() - ago * 60_000; };
 const subagentBinding = (item: { id: string; parent: string; title: string }) => ({ ...binding(item.id, item.title), parentNativeSessionId: `${item.parent}-session` });
 // An attached view follows the view it is attached to, as a Window keeps its views.
-if (withSubagents) for (const item of SUBAGENTS) {
+if (withSubagents) for (const item of [...SUBAGENTS, ...OLD_SUBAGENTS]) {
   const last = views.reduce((found, view, index) => view.id === item.parent || view.attachedTo === item.parent || (found >= 0 && view.attachedTo?.startsWith('sub-') && views[found]?.attachedTo === item.parent) ? index : found, -1);
   views.splice(last + 1, 0, { ...createWindowView(`sub-${item.id}`, subagentBinding(item), 'attached'), attachedTo: item.parent });
 }
@@ -93,7 +101,7 @@ if (withWorkStray) views.push(createWindowView('stray-work', workBinding({ id: '
   createWindowView('stray-work-lost', workBinding({ id: 'stray-work-lost', title: browserLocale() === 'zh' ? '整理旧笔记' : 'Sort the old notes' }, 'gone'), 'primary'));
 const GUIDE_BOTS = { atlas: 'b_' + '1'.repeat(32), reviewer: 'b_' + '2'.repeat(32), worker: 'b_' + '3'.repeat(32) };
 const activityOf = (session: { nativeSessionId: string }) => (ASSISTANTS.find(item => `${item.id}-session` === session.nativeSessionId)?.activity
-  ?? SUBAGENTS.find(item => `${item.id}-session` === session.nativeSessionId)?.activity ?? WORKSESSIONS.find(item => `${item.id}-session` === session.nativeSessionId)?.activity ?? 'unknown') as SessionActivityStatus;
+  ?? [...SUBAGENTS, ...OLD_SUBAGENTS].find(item => `${item.id}-session` === session.nativeSessionId)?.activity ?? WORKSESSIONS.find(item => `${item.id}-session` === session.nativeSessionId)?.activity ?? 'unknown') as SessionActivityStatus;
 const initialGroup: WindowGroup = {
   window: { schemaVersion: 3, id: 'notes', revision: 0, title: SAMPLE.group, selectedPrimaryViewId: 'chief', selectedViewId: 'chief', views },
   // Each assistant has its own name, stored with its details as a bot's first edit stores it.
@@ -186,10 +194,10 @@ export function BotFixture({ conversation }: { conversation(props: { assistant: 
   const roster = projectBotRoster(groups, [], {
     status: activityOf,
     reply: session => { const reply = ASSISTANTS.find(item => `${item.id}-session` === session.nativeSessionId && 'reply' in item); return reply && 'reply' in reply ? { replyAt: Date.now() - 120_000, preview: reply.reply } : undefined; },
-    unread: () => true, host: () => ({ online: true, name: 'Mac mini' }), t,
+    unread: () => true, host: () => ({ online: true, name: 'Mac mini' }), t, activityAt: subagentActivityAt,
   });
   const phone = usePhoneLayout();
-  const everyone = projectBotRoster(groups, [], { status: activityOf, host: () => ({ online: true, name: 'Mac mini' }), t, everyone: true });
+  const everyone = projectBotRoster(groups, [], { status: activityOf, host: () => ({ online: true, name: 'Mac mini' }), t, everyone: true, activityAt: subagentActivityAt });
   const go = (target: Parameters<typeof navigation.open>[0]) => navigation.open(target, navigation.page ? 'replace' : 'push');
   const place = navigation.place;
   const group = place?.kind === 'bot' || place?.kind === 'section' ? readGroup(place.groupId) : undefined;

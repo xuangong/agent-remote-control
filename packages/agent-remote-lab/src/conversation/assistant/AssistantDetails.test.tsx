@@ -410,9 +410,9 @@ it('shows a sub-session by a readable name on one line and its state and time on
   const { taskDirectory } = await import('../../features/tasks/task-directory.js');
   const { TaskDirectoryContext } = await import('@orchardworks/agent-client-web/react');
   const member = { hostId: 'mac', providerId: 'claude', responsibility: '', activity: 'idle' as const, summary: '', updatedAt: 1 };
-  const team = (id: string, title: string) => ({ id, operationId: id, revision: 1, title, status: 'active', createdAt: 1, updatedAt: Date.now() - 42 * 60_000, source: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', title: 'Main' }, messages: [],
+  const team = (id: string, title: string) => ({ id, operationId: id, revision: 1, title, status: 'active', createdAt: 1, updatedAt: Date.now() - 12 * 60_000, source: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', title: 'Main' }, messages: [],
     members: [{ ...member, id: `${id}-w`, role: 'leader', name: title, creation: 'ready', nativeSessionId: `${id}-s` }, { ...member, id: `${id}-o`, role: 'requester', name: 'Main', creation: 'ready', nativeSessionId: 'main' }],
-    task: { title, brief: 'x', state: 'idle', createdAt: 1, updatedAt: Date.now() - 42 * 60_000 } }) as never;
+    task: { title, brief: 'x', state: 'idle', createdAt: 1, updatedAt: Date.now() - 12 * 60_000 } }) as never;
   const directory = taskDirectory([team('a', 'csv-totals-exporter-for-the-quarterly-finance-review'), team('b', '[Message from Reviewer · m2fbe591d179b] Reviewer ready on shop-web')], () => {});
   const tasks = directory.owned({ providerId: 'claude', nativeSessionId: 'main' });
   const container = await render(<TaskDirectoryContext.Provider value={directory}><AssistantDetails assistant={{ id: 'x', name: 'X', tasks }} surface="panel" onClose={() => {}} /></TaskDirectoryContext.Provider>);
@@ -420,5 +420,5 @@ it('shows a sub-session by a readable name on one line and its state and time on
   expect(titles).toEqual(expect.arrayContaining(['csv-totals-exporter-for-the-quarterly-finance-review', 'Untitled session']));
   expect(container.textContent).not.toContain('[Message from');
   const subtitles = [...container.querySelectorAll('.lab-assistant-tasks .ui-list-row-subtitle')].map(line => line.textContent);
-  expect(subtitles.every(line => line?.startsWith('Idle for 42 min · '))).toBe(true);
+  expect(subtitles.every(line => line?.startsWith('Idle for 12 min · '))).toBe(true);
 });

@@ -756,6 +756,11 @@ summary.agent-child-heading:focus-visible { outline: 2px solid var(--agent-signa
 .agent-child-heading[data-working] { color: var(--agent-action-text); }
 .agent-child-working-count { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: var(--orchard-radius-card); background: var(--agent-surface-selected); }
 .agent-child-working-count::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.agent-child-summary { color: var(--orchard-text-secondary); }
+.agent-child-earlier { margin-top: 6px; }
+.orchard-earlier-children .orchard-earlier-search { display: flex; margin: 6px 0 8px; max-width: 360px; }
+.orchard-earlier-empty { margin: 4px 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+.agent-child-earlier ul { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--orchard-separator); }
 .agent-child-session[data-working] { background: var(--agent-surface-selected); box-shadow: inset 3px 0 var(--agent-signal); }
 .agent-child-session[data-working] .agent-child-title, .agent-child-status-running { color: var(--agent-action-text); font-weight: 600; }
 .agent-child-status-waiting { color: var(--agent-running); font-weight: 600; }

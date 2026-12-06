@@ -20,7 +20,7 @@ it.each([undefined, 'Custom base', ''])('restores the Claude source tool through
   const source = randomUUID(), nextSource = randomUUID();
   const reads: string[] = [], captures: Options[] = [], clients: Client[] = [], startupResults: unknown[] = [];
   const catalog = { list: async () => [], info: async (sessionId: string) => ({ sessionId, cwd: root }) as SDKSessionInfo,
-    messages: async () => [], children: async () => [], history: async (id: string) => {
+    messages: async () => [], childStates: async () => [], history: async (id: string) => {
       reads.push(id); return { entries: [{ id: 'native-message', turnId: '', role: 'user' as const, text: `History ${id}`, textOffset: 0, totalChars: 44 }] };
     } };
   const provider = () => new ClaudeAgentProvider({ catalog, query: ({ options }) => {

@@ -20,7 +20,7 @@ function fixture() {
       applyFlagSettings: async (settings: any) => { effort = appliedOverride === undefined ? settings.effortLevel : appliedOverride; }, getSettings: async () => ({ applied: { effort, model: nativeModel } }) } as any;
   });
   const provider = new ClaudeAgentProvider({ query, env: { CLAUDE_CONFIG_DIR: '/isolated/claude-evidence' },
-    catalog: { list: async () => [], info: async () => info, messages: async () => records, children: async () => [] } });
+    catalog: { list: async () => [], info: async () => info, messages: async () => records, childStates: async () => [] } });
   return { provider, query, records, launches, inputs, events, setInfo(value: any) { info = value; }, setNativeModel(value: string) { nativeModel = value; },
     setNativeEffort(value: string | null) { effort = value; }, forceAppliedEffort(value: string | null) { appliedOverride = value; } };
 }

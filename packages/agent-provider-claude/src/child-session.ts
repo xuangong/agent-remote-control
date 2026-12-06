@@ -30,6 +30,8 @@ export class ClaudeChildSession implements AgentSession {
     this.historyProjector = new ClaudeEventProjector(descriptor.nativeSessionId, 'history', this.images);
   }
   get hasHistory(): boolean { return this.history.length > 0; }
+  /** Someone is reading the view now. */
+  get observed(): boolean { return this.output !== undefined; }
 
   accept(message: Record<string, unknown>): void {
     if (message.type === 'stream_event' && record(message.event) && message.event.type === 'message_start' && record(message.event.message)) {

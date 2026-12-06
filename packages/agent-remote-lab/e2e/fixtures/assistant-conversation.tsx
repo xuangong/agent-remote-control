@@ -8,7 +8,7 @@
 // whose actions run as the adapter's commands would (`window.goalCommands` lists them); `window.setGoal(patch | null)` rewrites it as its CLI would.
 import { useEffect, useState, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PROTOCOL_VERSION, type AgentInteractionRequest, type AgentSessionGoal } from '@orchardworks/agent-remote-protocol';
+import { PROTOCOL_VERSION, type AgentChildSession, type AgentInteractionRequest, type AgentSessionGoal } from '@orchardworks/agent-remote-protocol';
 import { createReplicaState, translator, type AgentReplicaState, type RemoteSessionStatus } from '@orchardworks/agent-client';
 import { buildEveryKindConversation, buildTailPage, TimelineRows } from '@orchardworks/agent-client/testing';
 import { assistantMessageText, itemChangedText, routineText, standingInstructionsText } from '@orchardworks/agent-remote-protocol';
@@ -57,9 +57,21 @@ const conversation = { ...built, entries: [...eventRows.entries, ...built.entrie
   sourceSeqRanges: entry.sourceSeqRanges.map(range => ({ startSeq: range.startSeq + shift, endSeq: range.endSeq + shift })) }))] };
 const invalid: AgentInteractionRequest = { kind: 'tool_approval', requestId: 'pending-invalid', toolCallId: 'call-invalid', toolName: 'Bash', summary: 'Allow Bash?',
   detail: { type: 'shell', command: 'rm -rf build' }, allowedDecisions: ['allow'], allowScopes: [] };
+// ?children=many gives the session the subagents of a long-running bot: two at work, one waiting for the person, two that ended
+// minutes ago and forty that ended hours or days ago, which wait behind Earlier.
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const manyChildren: AgentChildSession[] = params.get('children') !== 'many' ? [] : [
+  ...[[zh ? '后台跑完整测试' : 'Run the full test suite in the background', 'running', 1], [zh ? '审查侧栏改动' : 'Review the sidebar change', 'running', 3],
+    [zh ? '要不要删掉旧分支' : 'Ask before deleting the old branch', 'waiting', 6], [zh ? '核对发布清单' : 'Check the release checklist', 'closed', 8],
+    [zh ? '整理截图' : 'Collect the screenshots', 'closed', 20]].map(([title, status, ago], index) => ({ nativeSessionId: `child-${index}`, title: title as string,
+    status: status as AgentChildSession['status'], observation: status === 'closed' ? 'saved_history' as const : 'live' as const, createdAt: minutesAgo((ago as number) + 30), updatedAt: minutesAgo(ago as number) })),
+  ...Array.from({ length: 40 }, (_, index) => ({ nativeSessionId: `old-${index}`, title: index === 7 ? (zh ? '修复发布脚本' : 'Fix the release script') : `${zh ? '旧任务' : 'Old task'} ${index + 1}`,
+    status: 'closed' as const, observation: 'saved_history' as const, createdAt: minutesAgo(120 + index * 60), updatedAt: minutesAgo(60 + index * 60) })),
+];
 const base = createReplicaState();
 const answered = params.get('pending') === 'none';
-const state: AgentReplicaState = { ...base, agent: { ...conversation.snapshot, status: answered ? 'running' : 'waiting', runtimeInfo: { ...conversation.snapshot.runtimeInfo, sessionId: conversation.snapshot.runtimeInfo?.sessionId ?? 'chief-session' } },
+const state: AgentReplicaState = { ...base, agent: { ...conversation.snapshot, status: answered ? 'running' : 'waiting', runtimeInfo: { ...conversation.snapshot.runtimeInfo, sessionId: conversation.snapshot.runtimeInfo?.sessionId ?? 'chief-session',
+  ...(manyChildren.length ? { childSessions: manyChildren } : {}) } },
   pendingInteractions: answered ? [] : [...conversation.pendingInteractions, invalid],
   timeline: { ...base.timeline, epoch: 'fixture', initialized: true, entries: conversation.entries, nextSeq: conversation.entries.length + 1, hasOlder: params.get('older') === '1' },
   outgoingMessages: [

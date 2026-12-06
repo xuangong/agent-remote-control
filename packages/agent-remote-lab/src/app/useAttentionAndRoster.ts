@@ -193,7 +193,8 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     status: session => sessionActivity(session, tracking.liveObservations, shared.states), host: hostFacts(shared), t,
     residency: session => shared.states?.residency(session), provider: providerFacts,
     current: currentBotSession, earlier: earlierBotSessions, reply: session => shared.states?.reply(session) ?? lastReply(session), unread: (session, replyAt) => !!shared.reads?.unread(session, replyAt),
-    draft: session => shared.drafts?.draft(session)?.text, waiting: session => (shared.outbox?.entries(session).length ?? 0) > 0 });
+    draft: session => shared.drafts?.draft(session)?.text, waiting: session => (shared.outbox?.entries(session).length ?? 0) > 0,
+    activityAt: session => latestOf(shared.states?.state(session).updatedAt, (shared.states?.reply(session) ?? lastReply(session))?.replyAt) });
   const projectSharedRoster = (shared: SharedFeedsSnapshot) => projectBotRoster(windowWorkspace.groups, otherSessions.sessions, rosterOptions(shared));
   // The app badge's dot follows the shared state (unread replies and needs you) while the page runs; the service worker sets it with each push.
   const projectedRoster = useRef(projectSharedRoster); projectedRoster.current = projectSharedRoster;
@@ -250,3 +251,8 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
 }
 
 export type AttentionAndRosterSlice = ReturnType<typeof useAttentionAndRoster>;
+
+/** The later of two times, either of which may be unknown. */
+function latestOf(a: number | undefined, b: number | undefined): number | undefined {
+  return a === undefined ? b : b === undefined ? a : Math.max(a, b);
+}

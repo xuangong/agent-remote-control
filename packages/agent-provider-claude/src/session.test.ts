@@ -133,7 +133,7 @@ describe('Claude persistent session', () => {
   it('emits saved history before the boundary and preserves resume identity', async () => {
     const native = runtime();
     const session = await ClaudeAgentSession.open({ sessionId: 'native', cwd: '/workspace' }, { query: native.factory,
-      catalog: { list: async () => [], info: async () => undefined, messages: async () => [], children: async () => [] } }, [
+      catalog: { list: async () => [], info: async () => undefined, messages: async () => [], childStates: async () => [] } }, [
       { type: 'assistant', uuid: 'old', session_id: 'native', parent_tool_use_id: null, parent_agent_id: null,
         message: { id: 'old-msg', content: [{ type: 'text', text: 'Saved text' }] } },
     ], true);
@@ -152,7 +152,7 @@ describe('Claude persistent session', () => {
       let asked = 0;
       const factory = (args: any) => Object.assign(native.factory(args), { getContextUsage: async () => { asked++; return { totalTokens: 824_541, rawMaxTokens: 1_000_000 }; } });
       const session = await ClaudeAgentSession.open({ sessionId: 'native', cwd: '/workspace' }, { query: factory,
-        catalog: { list: async () => [], info: async () => undefined, messages: async () => [], children: async () => [] } }, [], resume);
+        catalog: { list: async () => [], info: async () => undefined, messages: async () => [], childStates: async () => [] } }, [], resume);
       const output = session.observe()[Symbol.asyncIterator]();
       if (resume) expect(await nextEvent(output, 'usage_updated')).toMatchObject({ usage: { contextScope: 'current', contextWindowUsedTokens: 824_541, contextWindowMaxTokens: 1_000_000 } });
       else { await new Promise(resolve => setTimeout(resolve, 20)); expect(asked).toBe(0); }
@@ -165,7 +165,7 @@ describe('Claude persistent session', () => {
     const row = (uuid: string, type: 'user' | 'assistant', content: unknown, turnId?: string) => ({ type, uuid, session_id: 'native', parent_tool_use_id: null,
       parent_agent_id: null, message: { role: type, id: `${uuid}-msg`, content }, ...(turnId ? { turnId } : {}) });
     const session = await ClaudeAgentSession.open({ sessionId: 'native', cwd: '/workspace' }, { query: native.factory,
-      catalog: { list: async () => [], info: async () => undefined, messages: async () => [], children: async () => [] } }, [
+      catalog: { list: async () => [], info: async () => undefined, messages: async () => [], childStates: async () => [] } }, [
       row('summary', 'user', 'Compaction summary'),
       row('prompt', 'user', 'Saved prompt', 'prompt'),
       row('reply', 'assistant', [{ type: 'text', text: 'Saved reply' }], 'prompt'),
@@ -492,7 +492,7 @@ describe('the transcript records a Claude session holds', () => {
   it('are the rows it read at load and those it wrote since, newest last, so a reread can tell what something else wrote', async () => {
     const native = runtime();
     const session = await ClaudeAgentSession.open({ sessionId: 'native', cwd: '/workspace' }, { query: native.factory,
-      catalog: { list: async () => [], info: async () => undefined, messages: async () => [], children: async () => [] } }, [
+      catalog: { list: async () => [], info: async () => undefined, messages: async () => [], childStates: async () => [] } }, [
       { type: 'user', uuid: 'loaded-user', session_id: 'native', parent_tool_use_id: null, parent_agent_id: null, message: { role: 'user', content: 'Saved' } },
       { type: 'assistant', uuid: 'loaded-reply', session_id: 'native', parent_tool_use_id: null, parent_agent_id: null, message: { id: 'old-msg', content: [{ type: 'text', text: 'Saved reply' }] } },
     ] as never, true);

@@ -11,7 +11,7 @@ function fixture(transcripts = true) {
   const captured: Options[] = [];
   const setPermissionMode = vi.fn(async () => {});
   const permissionModes = { read: vi.fn(async () => 'bypassPermissions' as const), write: vi.fn(async () => {}) };
-  const catalog = { list: async () => [], info: async () => transcripts ? ({ cwd }) as any : undefined, messages: async () => [], children: async () => [] };
+  const catalog = { list: async () => [], info: async () => transcripts ? ({ cwd }) as any : undefined, messages: async () => [], childStates: async () => [] };
   const provider = () => new ClaudeAgentProvider({ catalog, permissionModes, query: ({ options }) => {
     captured.push(options);
     const stream = new Channel<any>();

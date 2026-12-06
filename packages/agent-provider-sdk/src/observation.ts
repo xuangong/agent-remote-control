@@ -78,6 +78,8 @@ export interface AgentChildSession {
   role?: string;
   description?: string;
   createdAt: string;
+  /** When the child last did something, as far as the provider knows: its last transcript write or forwarded frame, or when it ended. */
+  updatedAt?: string;
   parentTurnId?: string;
   parentCallId?: string;
   status: 'starting' | 'idle' | 'running' | 'waiting' | 'failed' | 'closed';

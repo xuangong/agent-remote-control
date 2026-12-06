@@ -11,8 +11,9 @@ async function harness(parent = 'root', saved: any[] = []) {
   const session = await ClaudeAgentSession.open({ sessionId: parent, cwd: '/work' }, { query: (input: any) => (options = input.options, {
     [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](), initializationResult: async () => ({}),
     close() { closed = true; events.close(); }, interrupt: async () => {}, setPermissionMode: async () => {},
-  }) as any, catalog: { list: async () => [], info: async () => undefined, messages: async () => [], children: async () => saved,
-    childMessages: async () => [] } }, [], saved.length > 0);
+  }) as any, catalog: { list: async () => [], info: async () => undefined, messages: async () => [],
+    childStates: async () => saved.map(({ messages: _messages, ...facts }) => ({ nested: false, finished: true, modifiedAt: 0, ...facts })),
+    childMessages: async (_parent: string, id: string) => saved.find(child => child.id === id)?.messages ?? [] } }, [], saved.length > 0);
   const push = (frame: any) => events.push({ ...frame, session_id: parent });
   const start = (id = 'task', extras = {}) => push({ type: 'system', subtype: 'task_started', task_type: 'local_agent', task_id: id,
     tool_use_id: `tool-${id}`, description: 'Review implementation', subagent_type: 'Explore', spawn_depth: 1, ...extras });
@@ -119,10 +120,10 @@ describe('Claude native child projections', () => {
     } finally { await h.session.dispose(); }
   });
 
-  it('restores direct saved children without native child queries and scopes identities by parent', async () => {
-    const saved = [{ id: 'same', messages: [{ type: 'user', uuid: 'u', message: { content: 'Saved task' }, parent_agent_id: null },
+  it('restores direct saved children, reads their conversation when opened and scopes identities by parent', async () => {
+    const saved = [{ id: 'same', title: 'Saved task', messages: [{ type: 'user', uuid: 'u', message: { content: 'Saved task' }, parent_agent_id: null },
       { type: 'assistant', uuid: 'a', message: { id: 'saved-answer', content: [{ type: 'text', text: 'Saved answer' }] }, parent_agent_id: null }] },
-      { id: 'nested', messages: [{ type: 'user', parent_agent_id: 'same', message: { content: 'Nested task' } }] }];
+      { id: 'nested', nested: true, messages: [{ type: 'user', parent_agent_id: 'same', message: { content: 'Nested task' } }] }];
     const a = await harness('parent-a', saved); const b = await harness('parent-b', saved);
     try {
       const first = await a.child(); const second = await b.child();
@@ -143,7 +144,7 @@ it('replays completed children in native transcript order, including prompts and
     { type: 'user', uuid: 'result', message: { content: [{ type: 'tool_result', tool_use_id: 'call', content: 'contents' }] }, parent_agent_id: null }, answer,
   ];
   const catalog = { list: async () => [], info: async () => undefined, messages: async () => [],
-    children: async () => [{ id: 'task', messages: transcript }], childMessages: async () => transcript } as any;
+    childStates: async () => [{ id: 'task', nested: false, finished: true, modifiedAt: 0 }], childMessages: async () => transcript } as any;
   const live = new ClaudeChildren('root', process.cwd(), catalog, () => {});
   const cold = new ClaudeChildren('root', process.cwd(), catalog, () => {});
   try {
@@ -312,3 +313,66 @@ it.each(['dispose', 'failure'] as const)('revokes child image resources after pa
     expect(await reopened.readResource!(locator)).toMatchObject({ status: 'unavailable' });
   } finally { await h.session.dispose(); }
 }, 10000);
+
+describe('Claude child state follows the child\'s own transcript', () => {
+  const minute = 60_000, start = Date.parse('2026-12-06T08:00:00.000Z');
+  function manual() {
+    let now = start, tick: (() => void) | undefined;
+    return { now: () => now, every: (_ms: number, run: () => void) => { tick = run; return () => { tick = undefined; }; },
+      advance(ms: number) { now += ms; }, get ticking() { return tick !== undefined; }, tick: () => tick?.() };
+  }
+  const catalogOf = (states: () => any[]) => ({ list: async () => [], info: async () => undefined, messages: async () => [],
+    childStates: async (_parent: string, ids?: readonly string[]) => states().filter(state => !ids || ids.includes(state.id)), childMessages: async () => [] }) as any;
+
+  it('restores a background child still writing as working, and finished, answered or long-silent ones as ended', async () => {
+    const clock = manual();
+    const states = [
+      { id: 'writing', title: 'Still writing', nested: false, modifiedAt: start - 10_000, last: 'in_flight' },
+      { id: 'long-call', title: 'In a long tool call', nested: false, modifiedAt: start - 20 * minute, last: 'in_flight' },
+      { id: 'finished', title: 'Finished', nested: false, finished: true, modifiedAt: start - 5_000, last: 'in_flight' },
+      { id: 'answered', title: 'Answered', nested: false, modifiedAt: start - 5 * minute, last: 'answer' },
+      { id: 'abandoned', title: 'Process ended mid-call', nested: false, modifiedAt: start - 3 * 60 * minute, last: 'in_flight' },
+      { id: 'nested', title: 'Nested', nested: true, modifiedAt: start, last: 'in_flight' },
+    ];
+    const children = new ClaudeChildren('root', '/work', catalogOf(() => states), () => {}, () => {}, clock);
+    await children.restore();
+    expect(Object.fromEntries(children.descriptors().map(child => [child.title, child.status]))).toEqual({
+      'Still writing': 'running', 'In a long tool call': 'running', Finished: 'closed', Answered: 'closed', 'Process ended mid-call': 'closed' });
+    expect(children.descriptors().find(child => child.title === 'Still writing')!.updatedAt).toBe(new Date(start - 10_000).toISOString());
+    expect(clock.ticking).toBe(true);
+    await children.close();
+    expect(clock.ticking).toBe(false);
+  });
+
+  it('keeps reading a running child\'s transcript, moves its activity time and ends it when the transcript says it finished', async () => {
+    const clock = manual(), ended: string[] = [];
+    let changes = 0;
+    const state = { id: 'bg', title: 'Background', nested: false, modifiedAt: start - 1_000, last: 'in_flight' as string, finished: false };
+    const children = new ClaudeChildren('root', '/work', catalogOf(() => [state]), () => { changes++; }, child => ended.push(child.agentId), clock);
+    await children.restore();
+    clock.advance(minute); state.modifiedAt = start + minute - 500;
+    await children.check();
+    expect(children.descriptors()[0]).toMatchObject({ status: 'running', updatedAt: new Date(state.modifiedAt).toISOString() });
+    expect(changes).toBe(1);
+    clock.advance(minute); state.finished = true; state.modifiedAt = start + 2 * minute;
+    await children.check();
+    expect(children.descriptors()[0]).toMatchObject({ status: 'closed', observation: 'saved_history' });
+    expect(ended).toEqual(['bg']);
+    expect(clock.ticking).toBe(false);
+  });
+
+  it('keeps a background child working after the Agent call returns and the parent turn ends, until its task notification', async () => {
+    const clock = manual();
+    const children = new ClaudeChildren('root', '/work', catalogOf(() => [{ id: 'bg', nested: false, modifiedAt: start, last: 'in_flight' }]), () => {}, () => {}, clock);
+    children.consume({ type: 'system', subtype: 'task_started', task_type: 'local_agent', task_id: 'bg', tool_use_id: 'agent-call', spawn_depth: 1,
+      is_backgrounded: true, description: 'Background review' });
+    children.consume({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'agent-call', content: 'Async agent launched successfully.' }] } });
+    children.finishTurn();
+    clock.advance(minute);
+    await children.check();
+    expect(children.descriptors()[0]).toMatchObject({ status: 'running', observation: 'live' });
+    children.consume({ type: 'system', subtype: 'task_notification', task_id: 'bg', status: 'completed' });
+    expect(children.descriptors()[0]).toMatchObject({ status: 'closed', updatedAt: new Date(start + minute).toISOString() });
+    expect(clock.ticking).toBe(false);
+  });
+});

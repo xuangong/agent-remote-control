@@ -76,6 +76,7 @@ export const AgentChildSession = Strict({
   role: Type.Optional(Type.String()),
   description: Type.Optional(Type.String()),
   createdAt: NonEmptyString,
+  updatedAt: Type.Optional(NonEmptyString),
   parentTurnId: Type.Optional(NonEmptyString),
   parentCallId: Type.Optional(NonEmptyString),
   status: AgentStatus,

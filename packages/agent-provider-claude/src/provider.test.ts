@@ -27,7 +27,7 @@ it('reserves a native parent during resume, releases failed loads, and keeps the
   let queries = 0;
   let fail = true;
   const provider = new ClaudeAgentProvider({ catalog: { list: async () => [], info: async () => ({ cwd: process.cwd() }) as any,
-    messages: async () => [], children: async () => [] }, query: () => {
+    messages: async () => [], childStates: async () => [] }, query: () => {
     queries++;
     const events = new Channel<any>();
     return { [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](), initializationResult: async () => {
@@ -55,7 +55,7 @@ it.each(['acceptEdits', 'bypassPermissions'] as const)('resumes %s and retains i
   const launched: any[] = [];
   const modes: string[] = [];
   const provider = new ClaudeAgentProvider({ catalog: { list: async () => [], info: async () => ({ cwd: process.cwd() }) as any,
-    messages: async () => [], children: async () => [] }, query: ({ options }) => {
+    messages: async () => [], childStates: async () => [] }, query: ({ options }) => {
     launched.push(options);
     const events = new Channel<any>();
     return { [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](), initializationResult: async () => ({ models: [] }),
@@ -79,7 +79,7 @@ it('reopens a session cold in the mode the Host remembered, while a handle that 
   const saved = new Map<string, string>();
   const permissionModes = { read: async (id: string) => saved.get(id) as any, write: async (id: string, mode: string) => { saved.set(id, mode); } };
   const provider = new ClaudeAgentProvider({ restrictedNative: true, permissionModes, catalog: { list: async () => [], info: async () => ({ cwd: process.cwd() }) as any,
-    messages: async () => [], children: async () => [] }, query: ({ options }) => {
+    messages: async () => [], childStates: async () => [] }, query: ({ options }) => {
     launched.push(options);
     const events = new Channel<any>();
     return { [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](), initializationResult: async () => ({ models: [] }),
@@ -104,7 +104,7 @@ it('resumes with the default mode after the native runtime reported an unrecogni
   const launched: any[] = [];
   const natives: Channel<any>[] = [];
   const provider = new ClaudeAgentProvider({ catalog: { list: async () => [], info: async () => ({ cwd: process.cwd() }) as any,
-    messages: async () => [], children: async () => [] }, query: ({ options }) => {
+    messages: async () => [], childStates: async () => [] }, query: ({ options }) => {
     launched.push(options);
     const events = new Channel<any>();
     natives.push(events);
@@ -124,7 +124,7 @@ it('resumes with the default mode after the native runtime reported an unrecogni
 it('ignores an unrecognized stored permission mode and resumes with the default', async () => {
   const launched: any[] = [];
   const provider = new ClaudeAgentProvider({ catalog: { list: async () => [], info: async () => ({ cwd: process.cwd() }) as any,
-    messages: async () => [], children: async () => [] }, query: ({ options }) => {
+    messages: async () => [], childStates: async () => [] }, query: ({ options }) => {
     launched.push(options);
     const events = new Channel<any>();
     return { [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](), initializationResult: async () => ({ models: [] }),
@@ -190,7 +190,7 @@ describe('Claude prompt editing', () => {
     const calls: string[] = [];
     const launched: any[] = [];
     const provider = new ClaudeAgentProvider({ catalog: { list: async () => [], info: async (id) => id === branch || id === source ? { cwd } as any : undefined,
-      messages: async () => [], children: async () => [],
+      messages: async () => [], childStates: async () => [],
       promptEdit: {
         inspect: async () => { calls.push('inspect'); return { cwd, forkPoint: forked ? 'previous-entry' : null }; },
         fork: async () => { calls.push('fork'); return { cwd, sessionId: forked }; },

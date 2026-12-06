@@ -168,7 +168,8 @@ it('puts a bot to sleep: quiet and dimmed in the roster, with Undo, and opening 
     await until(() => expect(app.workspace().readGroup('A')?.bots?.members.A1).toEqual({ name: 'A1', asleep: true }));
     const asleep = () => row(app, 'A', 'A1')!;
     expect(asleep().getAttribute('data-asleep')).toBe('true');
-    expect(asleep().querySelector('.lab-bot-sentence')?.textContent).toBe('Resting. Wakes when you need it');
+    // The Resting tag is the one paused mark; the sentence does not repeat it (V14): with no message and no presence known it keeps the empty-row words.
+    expect(asleep().querySelector('.lab-bot-sentence')?.textContent).toBe('No messages yet');
     expect(new URL(location.href).searchParams.get('bot')).toBeNull();
     expect(app.container.querySelector('.lab-bot-notice')?.textContent).toContain('asleep');
     await act(async () => visibleButton(app.container, 'Undo').click());

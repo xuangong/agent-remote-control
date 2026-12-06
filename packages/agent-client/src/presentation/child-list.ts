@@ -20,6 +20,13 @@ export interface ChildListSplit<T> {
   counts: { needsYou: number; working: number; recent: number };
 }
 
+/** A native child session as the rule reads it: its status, and its last activity (`updatedAt`, else when it was created). */
+export function nativeChildFacts(child: { title: string; status?: 'starting' | 'idle' | 'running' | 'waiting' | 'failed' | 'closed'; updatedAt?: string; createdAt?: string }): ChildListFacts {
+  const at = Date.parse(child.updatedAt ?? child.createdAt ?? '');
+  return { title: child.title, state: child.status === 'waiting' ? 'needs_you' : child.status === 'running' || child.status === 'starting' ? 'working' : child.status === 'idle' ? 'idle' : 'ended',
+    ...(Number.isFinite(at) ? { activityAt: at } : {}) };
+}
+
 /** Splits children into the default list and the earlier ones. `keep` names a child that stays shown, such as the one on screen. */
 export function splitChildList<T>(items: readonly T[], facts: (item: T) => ChildListFacts, now: number, keep?: (item: T) => boolean): ChildListSplit<T> {
   const read = items.map((item, index) => ({ item, index, facts: facts(item) }));

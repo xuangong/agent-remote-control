@@ -1,4 +1,4 @@
-import { errorWords, splitChildList, type ChildListFacts } from '@orchardworks/agent-client';
+import { errorWords, nativeChildFacts, splitChildList, type ChildListFacts } from '@orchardworks/agent-client';
 import { useRef, useState, type ReactNode } from 'react';
 import type { AgentChildSession } from '@orchardworks/agent-remote-protocol';
 import { useTranslate } from './locale.js';
@@ -88,19 +88,14 @@ export function AgentChildSessionList({ children, childrenFor, label: labelProp,
 }
 
 interface ChildNode { child: AgentChildSessionView; children: ChildNode[]; total: number; working: number; facts: ChildListFacts }
-const childState = (status: AgentChildSessionView['status']): ChildListFacts['state'] => status === 'waiting' ? 'needs_you'
-  : status === 'running' || status === 'starting' ? 'working' : status === 'idle' ? 'idle' : 'ended';
-const activityOf = (child: AgentChildSessionView): number | undefined => {
-  const at = Date.parse(child.updatedAt ?? child.createdAt ?? '');
-  return Number.isFinite(at) ? at : undefined;
-};
 /** A branch reads as its busiest member: it needs you or works when any child in it does, and its activity is its latest. */
 function childTree(children: readonly AgentChildSessionView[], childrenFor: AgentChildSessionListProps['childrenFor'], ancestors = new Set<string>()): ChildNode[] {
   const rank = { needs_you: 3, working: 2, idle: 1, ended: 0 } as const;
   return children.filter(child => !ancestors.has(child.nativeSessionId)).map(child => {
     const nested = childTree(childrenFor?.(child.nativeSessionId) ?? [], childrenFor, new Set([...ancestors, child.nativeSessionId]));
-    const states = [childState(child.status), ...nested.map(node => node.facts.state)];
-    const times = [activityOf(child), ...nested.map(node => node.facts.activityAt)].filter((at): at is number => at !== undefined);
+    const own = nativeChildFacts(child);
+    const states = [own.state, ...nested.map(node => node.facts.state)];
+    const times = [own.activityAt, ...nested.map(node => node.facts.activityAt)].filter((at): at is number => at !== undefined);
     return { child, children: nested, total: 1 + nested.reduce((sum, node) => sum + node.total, 0),
       working: (child.status === 'running' ? 1 : 0) + nested.reduce((sum, node) => sum + node.working, 0),
       facts: { title: child.title, state: states.reduce((best, state) => rank[state] > rank[best] ? state : best),

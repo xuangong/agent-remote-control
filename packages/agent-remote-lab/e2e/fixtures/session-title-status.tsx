@@ -18,7 +18,7 @@ directory.cachedPages.set('recorded', { revision: '1', hasMore: false, items: [{
 }] });
 const activeTurn = { turnId: 'turn', startedAt: '2026-09-18T00:00:00Z' };
 const childSessions = ['running', 'waiting', 'idle', 'closed'].map(status => ({
-  nativeSessionId: status, title: `${status} child`, status: status as 'running' | 'waiting' | 'idle' | 'closed',
+  nativeSessionId: status, title: `${status} child`, status: status as 'running' | 'waiting' | 'idle' | 'closed', updatedAt: new Date().toISOString(),
 }));
 
 function Fixture() {

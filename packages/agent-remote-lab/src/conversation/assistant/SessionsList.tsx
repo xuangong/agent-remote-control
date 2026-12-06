@@ -1,8 +1,8 @@
-import { errorWords } from '@orchardworks/agent-client';
+import { errorWords, nativeChildFacts, splitChildList } from '@orchardworks/agent-client';
 import { useContext, useRef, useState, type ReactNode } from 'react';
 import type { SessionSuccessionHistoryNavigation } from '@orchardworks/agent-client';
 import type { AgentChildSessionView } from '@orchardworks/agent-client-web/react';
-import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
+import { EarlierChildren, LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { controllerPath } from '@orchardworks/agent-remote-protocol/model';
 import { knownTitle, sessionKey, type SessionEntry } from '../../kernel/session-tree.js';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
@@ -45,6 +45,14 @@ export function SessionsList({ sessions }: { sessions: AssistantSessions }) {
   const [pending, setPending] = useState(false), [error, setError] = useState<string>();
   const opening = useRef(false);
   const shown = navigation?.session ?? sessions.session;
+  // Subagents: those that need the person, work or ended within half an hour, newest first; the older ones behind Earlier.
+  const subagents = sessions.subagents?.length ? splitChildList(sessions.subagents, nativeChildFacts, Date.now()) : undefined;
+  const subagentRows = (children: readonly AgentChildSessionView[]) => <DetailsRows>
+    {children.map(child => { const at = Date.parse(child.updatedAt ?? child.createdAt ?? ''); return <DetailRow key={child.nativeSessionId} title={readableTitle(child.title, t('details.untitledSession'))}
+      subtitle={[childState(child.status, t), Number.isFinite(at) ? replyTime(at, undefined, dateLocale(locale), t) : undefined].filter(Boolean).join(' · ')}
+      onOpen={() => void sessions.openSubagent?.(child)} moreLabel={t('details.sessionMore', { title: child.title || child.nativeSessionId })}
+      more={<div className="lab-details-more"><CopyRow label={t('details.sessionId')} value={child.nativeSessionId} /></div>} />; })}
+  </DetailsRows>;
   const earlier = (session: SessionEntry): Row => ({ session, current: false, intent: 'history' });
   const rows: Row[] = navigation
     ? navigation.history
@@ -77,12 +85,9 @@ export function SessionsList({ sessions }: { sessions: AssistantSessions }) {
     {navigation?.history ? <DetailsBody><p className="lab-assistant-return">
       <a className="orchard-button" data-variant="secondary" data-size="small" href={sessionHref(navigation.current)} aria-disabled={pending || undefined}
         onClick={event => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); void open(navigation.current); }}>{t('details.returnToCurrent')}</a></p></DetailsBody> : null}
-    {sessions.subagents?.length ? <><h4 className="lab-details-subtitle">{t('details.subagents')}</h4><DetailsRows>
-      {sessions.subagents.map(child => <DetailRow key={child.nativeSessionId} title={readableTitle(child.title, t('details.untitledSession'))}
-        subtitle={[childState(child.status, t), child.createdAt ? replyTime(Date.parse(child.createdAt), undefined, dateLocale(locale), t) : undefined].filter(Boolean).join(' · ')}
-        onOpen={() => void sessions.openSubagent?.(child)} moreLabel={t('details.sessionMore', { title: child.title || child.nativeSessionId })}
-        more={<div className="lab-details-more"><CopyRow label={t('details.sessionId')} value={child.nativeSessionId} /></div>} />)}
-    </DetailsRows></> : null}
+    {subagents ? <><h4 className="lab-details-subtitle">{t('details.subagents')}</h4>
+      {subagents.shown.length ? subagentRows(subagents.shown) : null}
+      <EarlierChildren className="lab-details-earlier" items={subagents.earlier} title={child => readableTitle(child.title, t('details.untitledSession'))} render={subagentRows} /></> : null}
     {error ? <DetailsBody><Notice tone="danger">{error}</Notice></DetailsBody> : null}
   </div>;
 }

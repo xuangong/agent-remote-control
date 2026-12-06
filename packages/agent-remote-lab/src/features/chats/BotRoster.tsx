@@ -48,7 +48,9 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
   const work = quiet ? directory?.board?.(row.session).find(item => item.status !== 'done' && item.status !== 'cancelled') : undefined;
   // Presence is drawn on the avatar; a hand raised (needs you) takes the place of the old ringed dot, so a row never carries two marks for one need.
   const presence = presenceView(row.presenceFacts, t, needsYou);
-  const sentence = draft && quiet ? undefined : (work ? `${work.title} · ${t(`details.boardStatus.${work.status}`)}` : row.assistant.sentence) || undefined;
+  // The Resting tag is the one paused mark: the sentence does not say it again, it falls back to the last message or the presence word.
+  const restingSentence = row.assistant.state === 'resting' ? (row.reply?.preview.replace(/\s+/g, ' ').trim() || presence?.label || '') : undefined;
+  const sentence = draft && quiet ? undefined : (work ? `${work.title} · ${t(`details.boardStatus.${work.status}`)}` : restingSentence ?? row.assistant.sentence) || undefined;
   // The role and label are tags beside the name, like a job title; screen readers hear them after the name.
   const staffOf = row.chief ? t('assistants.staffOf', { name: row.chief }) : undefined;
   const description = [presence?.title, row.role, row.details.primary ? t('assistants.primary') : undefined, row.details.label, staffOf, sentence, draft ? `${t('assistants.draft')}: ${draft}` : undefined, row.unread ? t('assistants.unread') : undefined,

@@ -134,7 +134,7 @@ it("says each assistant's state in one sentence with its avatar's mood, the unre
   const container = await render(<BotRoster model={model()} groups={[group]} onSelect={() => {}} directoryControls={null} />);
   const row = (name: string) => visibleButton(container, name);
   expect([row('A1'), row('A2'), row('A3')].map(item => [item.querySelector('.lab-bot-sentence')?.textContent, item.querySelector<HTMLElement>('.orchard-avatar')?.dataset.mood]))
-    .toEqual([['Working on it', 'working'], ['Done reading, I have 3 thoughts', 'idle'], ['Resting. Wakes when you need it', 'resting']]);
+    .toEqual([['Working on it', 'working'], ['Done reading, I have 3 thoughts', 'idle'], ['No messages yet', 'resting']]);
   expect(row('A2').querySelector('.lab-bot-unread')).not.toBeNull();
   expect(row('A2').getAttribute('data-unread')).toBe('true');
   expect(row('A2').querySelector('.lab-bot-time')?.textContent).toBeTruthy();
@@ -143,7 +143,7 @@ it("says each assistant's state in one sentence with its avatar's mood, the unre
   const { translator } = await import('@orchardworks/agent-client');
   const chinese = await render(<BotRoster model={model(translator('zh'))} groups={[group]} onSelect={() => {}} directoryControls={null} />);
   expect(visibleButton(chinese, 'A1').querySelector('.lab-bot-sentence')?.textContent).toBe('在忙，稍等～');
-  expect(visibleButton(chinese, 'A3').querySelector('.lab-bot-sentence')?.textContent).toBe('在休息，需要时自动醒来');
+  expect(visibleButton(chinese, 'A3').querySelector('.lab-bot-sentence')?.textContent).toBe('No messages yet');
 });
 
 it('sections the chats by group, each pinned first and then by latest reply, and keeps the default group to one plain list', async () => {
@@ -512,4 +512,14 @@ it('keeps the Resting tag beside the presence: a resting bot is dormant and mark
   const container = await render(<BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} />);
   expect(dotOf(container, 'A1')?.getAttribute('aria-label')).toBe('Dormant · Resting');
   expect(visibleButton(container, 'A1').textContent).toContain('Resting');
+});
+
+it('does not repeat the Resting mark in a resting bot\'s sentence: its last message, else the presence word', async () => {
+  const group = botGroup('A'); group.bots!.members.A1 = { name: 'A1', asleep: true };
+  const withReply = projectBotRoster([group], [], { status: () => 'idle', host: () => ({ online: true }), residency: () => ({ resident: false }), reply: () => ({ replyAt: 5, preview: 'Shipped it.' }) });
+  const container = await render(<BotRoster model={withReply} groups={[group]} onSelect={() => {}} directoryControls={null} />);
+  expect(visibleButton(container, 'A1').querySelector('.lab-bot-sentence')?.textContent).toBe('Shipped it.');
+  const bare = projectBotRoster([group], [], { status: () => 'idle', host: () => ({ online: true }), residency: () => ({ resident: false }) });
+  const quiet = await render(<BotRoster model={bare} groups={[group]} onSelect={() => {}} directoryControls={null} />);
+  expect(visibleButton(quiet, 'A1').querySelector('.lab-bot-sentence')?.textContent).toBe('Dormant');
 });

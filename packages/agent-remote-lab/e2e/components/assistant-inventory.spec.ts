@@ -406,7 +406,7 @@ const checks: Record<string, Check> = {
   },
   W5: async page => {
     await openBot(page);
-    await expect(page.locator('.lab-assistant-top-bar .lab-assistant-sentence')).toHaveText('Waiting for you');
+    await expect(page.locator('.lab-assistant-top-bar .lab-assistant-sentence')).toHaveText('Needs you');
   },
   W6: async page => {
     await openBot(page);

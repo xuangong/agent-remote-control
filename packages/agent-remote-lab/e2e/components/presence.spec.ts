@@ -44,6 +44,18 @@ for (const locale of ['en-US', 'zh-CN'] as const) for (const scheme of ['light',
         await expect(dot).toHaveAttribute('title', label!);
       }
       await expect(page.locator('.lab-bot-needs-you')).toHaveCount(0);
+      // Every offline row carries its reason in the dot's name and in the row's description, whatever its second line keeps.
+      for (const id of ['missing', 'failed', 'away', 'grace'] as const) {
+        const row = rows.filter({ hasText: BOT[id] });
+        expect(await row.getAttribute('aria-description'), id).toContain(words[id]);
+      }
+      // The Resting tag is the one paused mark: the sleeping bot's sentence does not say it again.
+      const sleepy = rows.filter({ hasText: BOT.resting });
+      expect(await sleepy.locator('.lab-bot-sentence').innerText()).not.toMatch(/Resting|在休息，需要时/);
+      // Working is a ring with a core and needs you a filled disc, so they differ by shape in both themes.
+      const look = (id: 'working' | 'needs_you') => rows.filter({ hasText: BOT[id] }).locator('.orchard-presence-dot').evaluate(node => { const style = getComputedStyle(node); return { image: style.backgroundImage !== 'none', border: style.borderTopWidth }; });
+      expect(await look('working')).toEqual({ image: true, border: '2px' });
+      expect((await look('needs_you')).image).toBe(false);
       // A dot sits inside its avatar's box and every row has the same height: a state change cannot move a row.
       const geometry = await rows.evaluateAll(nodes => nodes.map(row => {
         const avatar = row.querySelector('.orchard-presence-host')!.getBoundingClientRect(), dot = row.querySelector('.orchard-presence-dot')!.getBoundingClientRect();

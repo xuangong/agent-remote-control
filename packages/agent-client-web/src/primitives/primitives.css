@@ -212,7 +212,8 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
   background: var(--orchard-online); box-shadow: 0 0 0 2px var(--orchard-surface); transition: background-color var(--orchard-duration-fast) ease, border-color var(--orchard-duration-fast) ease; }
 .orchard-presence-dot[data-presence="dormant"] { background: transparent; border: 2px solid var(--orchard-control-border); }
 .orchard-presence-dot[data-presence="offline"] { background: var(--orchard-control-border); opacity: 0.55; }
-.orchard-presence-dot[data-presence="working"] { background: var(--orchard-brand); }
+/* Working is a ring with a core, so it differs from the filled needs-you disc by shape as well as by motion. */
+.orchard-presence-dot[data-presence="working"] { background: radial-gradient(circle, var(--orchard-brand) 0 30%, transparent 34%); border: 2px solid var(--orchard-brand); }
 .orchard-presence-dot[data-presence="needs_you"] { background: var(--orchard-brand); }
 .orchard-presence-dot[data-presence="needs_you"] > svg { display: block; fill: var(--orchard-on-brand); stroke: var(--orchard-on-brand); stroke-width: 1.6; stroke-linecap: round; }
 .orchard-presence-dot[data-pulse] { animation: orchard-presence-pulse var(--orchard-duration-bob) ease-out infinite; }

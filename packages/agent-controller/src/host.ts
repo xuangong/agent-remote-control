@@ -696,7 +696,8 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     // A child projection shares its parent's runtime, so only sessions of their own count.
     runtimes: () => sessions.live().filter(({ binding }) => !binding.parentNativeSessionId).map(({ binding, agent }) => {
       const state = liveSessionState(agent.handoffAdmissionState()), key = `${binding.providerId}:${binding.nativeSessionId}`, rank = warmKeeper.rank(key);
-      return { key: binding.agentId, busy: state === 'running' || state === 'waiting', ...(idle.isReleasing(binding.agentId) ? { kept: true } : {}),
+      // A runtime a page shows or something holds is the one the person or a bot is using: the budget never takes it.
+      return { key: binding.agentId, busy: state === 'running' || state === 'waiting', ...(idle.isReleasing(binding.agentId) ? { kept: true } : {}), ...(idle.hasDemand(binding.agentId) ? { inUse: true } : {}),
         ...(rank === undefined ? {} : { warmRank: rank }), lastUsedAt: idle.lastUsed(binding.agentId) ?? performance.now() };
     }),
     async release(agentId, reason, warm) {

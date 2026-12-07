@@ -10,6 +10,8 @@
  *   `PRESSURE.compressorShare` (25%) of the installed memory. A figure the platform does not give is no pressure.
  * - B3 Release order: idle runtimes that are not warm members, least recently used first; then idle warm members, lowest rank first. A busy runtime
  *   (a running turn or a pending interaction) is never released, and nor is one the caller marks `kept` (an attach or release in progress).
+ * - B3a A runtime in use (a page shows it, or something holds it) is counted but never chosen, under pressure too: releasing it took the
+ *   session from the person mid-conversation (2026-12-07).
  * - B4 Each pass releases what exceeds the cap (`budget`), and, under pressure, one more (`pressure`), so a Host under pressure gives back
  *   memory one runtime a pass and is not emptied at once.
  * - B5 `hold` says whether to start nothing new ahead of the person (the warm keeper's starts): under pressure, or at the cap with no idle runtime
@@ -40,6 +42,8 @@ export interface ResidentRuntime {
   busy: boolean;
   /** An attach or a release of it is under way; it is counted but never chosen. */
   kept?: boolean;
+  /** A page shows it or something holds it: the person or a bot is using it, so it is counted but never chosen (B3a). */
+  inUse?: boolean;
   /** Its rank in the keep-warm set, 0 best; undefined when it is no warm member. */
   warmRank?: number;
   /** When a page, a holder or a turn last used it (ms). */
@@ -74,7 +78,7 @@ export function memoryPressure(memory: MemoryFacts | undefined): PressureReason[
 
 /** B3: the runtimes that may give way, in the order they do. */
 export function releaseOrder(runtimes: readonly ResidentRuntime[]): ResidentRuntime[] {
-  const idle = runtimes.filter(runtime => !runtime.busy && !runtime.kept);
+  const idle = runtimes.filter(runtime => !runtime.busy && !runtime.kept && !runtime.inUse);
   const cold = idle.filter(runtime => runtime.warmRank === undefined).sort((a, b) => a.lastUsedAt - b.lastUsedAt || a.key.localeCompare(b.key));
   const warm = idle.filter(runtime => runtime.warmRank !== undefined).sort((a, b) => b.warmRank! - a.warmRank! || a.key.localeCompare(b.key));
   return [...cold, ...warm];

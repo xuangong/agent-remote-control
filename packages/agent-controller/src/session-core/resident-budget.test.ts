@@ -52,6 +52,16 @@ describe('which runtimes give way (B3)', () => {
   });
 });
 
+describe('a runtime in use (B3a, 2026-12-07 regression)', () => {
+  it('never takes a runtime a page shows or something holds, even under pressure: the person was using it', () => {
+    const shown = runtime('shown', 1, { inUse: true }), idle = runtime('idle', 2);
+    const pressed = { ...calm, compressed: 6 * GIB };
+    expect(releaseOrder([shown, idle]).map(item => item.key)).toEqual(['idle']);
+    expect(planResidentRelease({ runtimes: [shown], cap: 1, memory: pressed }).release).toEqual([]);
+    expect(planResidentRelease({ runtimes: [shown, idle], cap: 1, memory: pressed }).release.map(item => item.key)).toEqual(['idle']);
+  });
+});
+
 describe('a pass of the budget (B4, B5)', () => {
   it('releases what exceeds the cap, least recently used first, and keeps a working runtime', () => {
     const runtimes = Array.from({ length: 8 }, (_, index) => runtime(`s${index}`, index * 10, index === 0 ? { busy: true } : {}));

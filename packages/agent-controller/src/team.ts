@@ -503,8 +503,10 @@ export class TeamRuntime implements SessionRole {
           { dispatch: async () => { await held.lease.agent.cancel?.(); } }).catch(() => undefined);
         this.release(key, held);
       }
-      // A task's seat is never used again: its runtime ends now rather than idling out, so a finished run leaves no process.
-      if (record.seat.task && record.seat.member.role === 'leader') await this.endRuntime(record);
+      // A task's seat this Host created for it (a sub-session, a work triage, a self-review) is never used again: its runtime ends now rather than
+      // idling out, so a finished run leaves no process. A seat bound to a session that existed before (a bot's main session, `bindWorker`)
+      // has no creation time here and is left to the residency rules: the bot and the person still use it.
+      if (record.seat.task && record.seat.member.role === 'leader' && record.createdAt !== undefined) await this.endRuntime(record);
       // A worktree task's changes went to its owner as a patch with the report.
       await this.removeSeatWorktree(record);
     }

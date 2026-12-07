@@ -43,7 +43,7 @@ it('offers the other computers, their agents and the folder, lists the checks, a
   await settle();
   expect(started).toEqual([{ hostId: 'linux', providerId: 'codex', cwd: '/work/parser' }]);
   expect(dialog.querySelector('.lab-move-phase')?.textContent).toMatch(/^Waiting for Atlas to reach a checkpoint/);
-  expect(button(dialog, 'Close')).toBeDefined();
+  expect(button(dialog, 'Done')).toBeDefined();
 });
 
 it('keeps the move closed while a check fails, and says why', async () => {

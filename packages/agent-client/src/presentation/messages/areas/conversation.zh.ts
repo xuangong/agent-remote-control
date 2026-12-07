@@ -498,7 +498,7 @@ export const conversation: AreaMessages<typeof english> = {
   'move.check.checkpoint': '{name} 会先到达检查点：子代理已完成、代码已推送、交接说明已写好、看板是最新的',
   'move.confirm': '迁移',
   'move.cancel': '取消',
-  'move.close': '关闭',
+  'move.close': '完成',
   'move.starting': '正在询问 {name}…',
   'move.phase.checkpoint': '正在等待 {name} 到达检查点（最晚到 {time}）…',
   'move.phase.moving': '{name} 已就绪，这一回合结束后开始迁移…',

@@ -512,7 +512,7 @@ export const conversation = {
   'move.check.checkpoint': '{name} reaches a checkpoint first: subagents done, code pushed, a handoff note written, board current',
   'move.confirm': 'Move',
   'move.cancel': 'Cancel',
-  'move.close': 'Close',
+  'move.close': 'Done',
   'move.starting': 'Asking {name}…',
   'move.phase.checkpoint': 'Waiting for {name} to reach a checkpoint (until {time})…',
   'move.phase.moving': '{name} is ready; moving when its turn ends…',

@@ -78,6 +78,34 @@ for (const locale of ['en-US', 'zh-CN'] as const) for (const scheme of ['light',
       await shoot(page, 'roster');
     });
 
+    test('lists a bot\'s sub-sessions and subagents in one fold that agrees with its header, and opens each kind', async ({ page }) => {
+      const fold = locale === 'en-US'
+        ? { title: "This session's sub-sessions and subagents", count: '1 sub-session working · 2 subagents ended recently', header: 'Online · 1 sub-session working', groups: ['Sub-sessions', 'Subagents'], earlier: 'Earlier 1' }
+        : { title: '这段会话的子会话和子代理', count: '1 个子会话在工作 · 2 个子代理刚结束', header: '在线 · 1 个子会话在工作', groups: ['子会话', '子代理'], earlier: '更早的 1 个' };
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(`${FIXTURE}?view=fold`);
+      // The header's words and halo and the fold's count come from the same lists.
+      await expect(page.locator('[data-case="fold"] .lab-assistant-sentence')).toHaveText(fold.header);
+      await expect(page.locator('[data-case="fold"] .orchard-presence-dot')).toHaveAttribute('data-halo', '');
+      const details = page.locator(`details[aria-label="${fold.title}"]`);
+      await expect(details.locator('summary')).toContainText(fold.title);
+      await expect(details.locator('[data-delegated-count]')).toHaveText(fold.count);
+      await details.locator('summary').click();
+      await expect(details.locator('.agent-child-group')).toHaveCount(2);
+      expect(await details.locator('.agent-child-group').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))).toEqual(fold.groups);
+      const [sessions, agents] = [details.locator('.agent-child-group').first(), details.locator('.agent-child-group').nth(1)];
+      await expect(sessions.locator(':scope > ul [data-sub-session-id]')).toHaveCount(1);
+      await expect(sessions.locator('.agent-child-earlier .orchard-disclosure-button')).toHaveText(fold.earlier);
+      await expect(agents.locator(':scope > ul [data-child-session-id]')).toHaveCount(2);
+      // Rows stay inside the fold's width, on a phone too.
+      const overflow = await details.evaluate(node => node.scrollWidth - node.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(1);
+      await shoot(page, 'fold');
+      await sessions.locator('[data-sub-session-id="docs"]').click();
+      await agents.locator('[data-child-session-id="review"]').click();
+      expect(await page.evaluate(() => (window as unknown as { presenceActions: unknown[] }).presenceActions)).toEqual([{ subSession: 'docs' }, { subagent: 'review' }]);
+    });
+
     test('says the presence word on the header\'s second line, with the reason in the tooltip', async ({ page }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto(`${FIXTURE}?view=header`);

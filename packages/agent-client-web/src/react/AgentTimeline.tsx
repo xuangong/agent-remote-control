@@ -288,6 +288,8 @@ export function AgentTimeline({
   for (const child of children) {
     if (!discovered.current.order.has(child.nativeSessionId)) discovered.current.order.set(child.nativeSessionId, discovered.current.order.size);
   }
+  // The sub-sessions the session started, from the Relay's Teams: the same list the presence halo counts, so the fold, the dot and the header agree.
+  const subSessions = directory && nativeSessionId && state.agent?.providerId ? directory.owned({ providerId: state.agent.providerId, nativeSessionId }) : undefined;
   children.sort((a, b) => (Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? ''))
     || discovered.current.order.get(a.nativeSessionId)! - discovered.current.order.get(b.nativeSessionId)!);
   return <ResourceDownloadContext.Provider value={onDownloadResource}><section className="agent-remote-surface" aria-label={t('timeline.label')}>
@@ -341,7 +343,8 @@ export function AgentTimeline({
       {timelineEnd ?? null}
     </div></BubbleAvatarContext.Provider></ProcessModeContext.Provider>
 
-    <AgentChildSessionList childrenFor={childrenFor} key={identity} children={children} label={t('timeline.subagents')} collapsible onOpenChildSession={onOpenChildSession} />
+    <AgentChildSessionList childrenFor={childrenFor} key={identity} children={children} collapsible onOpenChildSession={onOpenChildSession}
+      {...(subSessions ? { subSessions, label: t('timeline.delegated.label'), onOpenSubSession: (taskId: string) => directory!.open(taskId), canOpenSubSession: (taskId: string) => directory!.canOpen(taskId) } : { label: t('timeline.subagents') })} />
 
   </section></ResourceDownloadContext.Provider>;
 }

@@ -9,7 +9,7 @@ import { useSharedStates } from '../kernel/shared-feeds.js';
 import { HostUninstallationsContext } from '../kernel/host-uninstallations.js';
 import type { StatusLogChoice } from './assistant/StatusLog.js';
 import type { MoveChoice } from './assistant/MoveDialog.js';
-import { sessionFiles, timelineEntryKey, type AgentReplicaState, type RemoteSessionState, type RemoteSessionStatus } from '@orchardworks/agent-client';
+import { delegatedWork, sessionFiles, timelineEntryKey, type AgentReplicaState, type RemoteSessionState, type RemoteSessionStatus } from '@orchardworks/agent-client';
 import { FilePreviewContext, useTaskDirectory, useTranslate, type AgentChildSessionView } from '@orchardworks/agent-client-web/react';
 import type { AssistantRef } from './assistant/AssistantDetails.js';
 import { SubagentDetails } from './assistant/SubagentDetails.js';
@@ -84,7 +84,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   const presence = detailsShown && sessionRef && where && hostOnline !== undefined ? presenceView({ activity: sessionActivity(sessionRef, undefined, states), asleep: false,
     host: { online: hostOnline, name: where.host, ...(sharedHost?.reconnecting ? { reconnecting: true as const } : {}), ...(where.uninstalledAt === undefined ? {} : { uninstalled: true as const, uninstalledAt: where.uninstalledAt }) },
     ...(states?.residency(sessionRef) ? { residency: states.residency(sessionRef)! } : {}), ...(where.providerAvailable === undefined ? {} : { provider: { name: where.provider, available: where.providerAvailable } }),
-    delegated: { subSessions: tasks.filter(task => task.state === 'working' || task.state === 'queued').length, subagents: (reportedSession ? childrenFor?.(reportedSession) ?? [] : []).filter(child => child.status === 'running').length } }, t) : undefined;
+    delegated: delegatedWork(tasks, reportedSession ? childrenFor?.(reportedSession) ?? [] : []) }, t) : undefined;
   const presenceLog = useRef(directory?.presenceLog); presenceLog.current = directory?.presenceLog;
   const hostWords = where?.host, providerWords = where?.provider, hasLog = !!directory?.presenceLog;
   const mover = useRef(directory?.moveBot); mover.current = directory?.moveBot;

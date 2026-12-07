@@ -1,6 +1,6 @@
 import { routineRunChain, taskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
 import type { PageView, SideCard, TaskDirectory } from '@orchardworks/agent-client-web/react';
-import type { Translate } from '@orchardworks/agent-client';
+import { delegatedWork, type Translate } from '@orchardworks/agent-client';
 
 /** A worker session the page can open: a task's Leader once its session exists. */
 export interface TaskWorker {
@@ -32,7 +32,7 @@ const subSessionsOf = (tasks: readonly Team[] | undefined, owner: { hostId?: str
 
 /** How many sub-sessions a bot session started are working now (queued included), from the Relay's Teams: the delegated work its presence shows. */
 export const workingSubSessions = (tasks: readonly Team[] | undefined, owner: { hostId: string; providerId: string; nativeSessionId: string }): number =>
-  subSessionsOf(tasks, owner).filter(team => team.task!.state === 'working').length;
+  delegatedWork(subSessionsOf(tasks, owner).map(taskView), []).subSessions;
 
 /** What a side's answer says when the person brings it back into the conversation: their own words, quoting the answer. */
 export const bringBackText = (card: SideCard, t: Translate): string => `${t('timeline.side.quote', { title: card.title })}\n\n${card.summary.split('\n').map(line => `> ${line}`).join('\n')}`;

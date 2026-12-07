@@ -1,11 +1,12 @@
 // Bot presence on builder states, with no Relay: the Chats roster with one bot in each presence (online, dormant, working, needs you, offline for a missing
 // provider, a failed open, a Host away and a Host in its reconnect grace, a resting bot, and two online bots with work going on for them: sub-sessions, a subagent), the conversation header's second line for each, and a
-// bot's details with its status log. `?view=roster|header|details` picks one (default roster), `?state=dormant|offline|online|abnormal` the record the details read,
+// bot's details with its status log, and a bot's conversation fold of its sub-sessions and subagents beside its header, both from one source (`?view=fold`).
+// `?view=roster|header|details|fold` picks one (default roster), `?state=dormant|offline|online|abnormal` the record the details read,
 // `?width=<px>` the details' column. What the person asks of the status log is recorded on `window.presenceActions`.
 import { createRoot } from 'react-dom/client';
-import { createWindowView, type PresenceRecord, type WindowGroup } from '@orchardworks/agent-remote-protocol';
-import { translator } from '@orchardworks/agent-client';
-import { LocaleProvider } from '@orchardworks/agent-client-web/react';
+import { createWindowView, type AgentChildSession, type PresenceRecord, type TaskView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { delegatedWork, translator } from '@orchardworks/agent-client';
+import { AgentChildSessionList, LocaleProvider } from '@orchardworks/agent-client-web/react';
 import { MotionProvider } from '@orchardworks/agent-client-web/primitives';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
 import { projectBotRoster, type BotRosterOptions } from '../../src/kernel/bot-roster.js';
@@ -87,8 +88,29 @@ function Details() {
   </aside>;
 }
 
+/** One bot session's delegated work: what the header's halo counts and what the fold lists are the same lists. */
+const minutesAgo = (minutes: number) => NOW - minutes * 60_000;
+const subSessions: TaskView[] = [
+  { taskId: 'docs', title: zh ? '写使用指南' : 'Write the guide', state: 'working', lastWork: { title: zh ? '正在写第二节' : 'Writing section two', at: minutesAgo(1) }, worker: { hostId: 'mac', providerId: 'claude' }, owner: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'delegated' }, createdAt: minutesAgo(20), updatedAt: minutesAgo(1) },
+  { taskId: 'audit', title: zh ? '旧的审计' : 'Old audit', state: 'ended', worker: { hostId: 'mac', providerId: 'claude' }, owner: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'delegated' }, createdAt: minutesAgo(200), updatedAt: minutesAgo(120) },
+];
+const subagents: AgentChildSession[] = [
+  { nativeSessionId: 'review', title: zh ? '审查改动' : 'Review the change', status: 'closed', observation: 'live', createdAt: new Date(minutesAgo(12)).toISOString(), updatedAt: new Date(minutesAgo(4)).toISOString() },
+  { nativeSessionId: 'lint', title: zh ? '检查格式' : 'Check formatting', status: 'closed', observation: 'live', createdAt: new Date(minutesAgo(12)).toISOString(), updatedAt: new Date(minutesAgo(6)).toISOString() },
+];
+function Fold() {
+  const presence = presenceView({ activity: 'idle', asleep: false, host: hosts.mac!, residency: { resident: true }, delegated: delegatedWork(subSessions, subagents) }, t);
+  const record = (entry: unknown) => { (window as unknown as { presenceActions: unknown[] }).presenceActions.push(entry); };
+  return <div className="fixture-page" style={{ maxWidth: 720 }}>
+    <div className="fixture-header" data-case="fold"><AssistantTopBar id="delegated" name="Mentor" presence={presence} detailsOpen={false} onToggleDetails={() => {}} /></div>
+    <AgentChildSessionList children={subagents} subSessions={subSessions} collapsible now={NOW} label={t('timeline.delegated.label')}
+      onOpenSubSession={taskId => record({ subSession: taskId })} onOpenChildSession={child => record({ subagent: child.nativeSessionId })} />
+  </div>;
+}
+
 function Fixture() {
   if (view === 'details') return <Details />;
+  if (view === 'fold') return <Fold />;
   if (view === 'header') return <div className="fixture-page">{cases.map(item => <Header key={item.id} item={item} />)}</div>;
   return <div className="fixture-page"><div className="fixture-roster" style={{ width: Number(params.get('width') ?? 360) }}>
     <BotRoster model={model} groups={[group]} onSelect={() => {}} directoryControls={null} hostName={id => hosts[id]?.name ?? id} compact={params.has('compact')} /></div></div>;

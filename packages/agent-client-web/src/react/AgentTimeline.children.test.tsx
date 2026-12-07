@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { describe, expect, it } from 'vitest';
-import type { AgentChildSession, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
+import type { AgentChildSession, ProjectedTimelineEntry, TaskView } from '@orchardworks/agent-remote-protocol';
+import { TaskDirectoryContext, type TaskDirectory } from './TaskDirectory.js';
+import { LocaleContext } from './locale.js';
 import { render, rerender } from '../test/setup.js';
 import { AgentTimeline } from './AgentTimeline.js';
 import { createReplicaState, type AgentReplicaState } from '@orchardworks/agent-client';
@@ -170,4 +172,31 @@ it('merges directory and runtime children once while retaining the live status',
   expect(details.querySelectorAll('[data-child-session-id="shared"]')).toHaveLength(1);
   expect(details.querySelector('[data-child-session-id="shared"]')?.textContent).toContain('Working');
   expect(details.querySelector('summary')?.textContent).toContain('2 working');
+});
+
+describe('the fold of a bot session: its sub-sessions and its subagents', () => {
+  const task = (taskId: string, ownerSession: string): TaskView => ({ taskId, title: `Task ${taskId}`, state: 'working', worker: { hostId: 'mac', providerId: 'codex' },
+    owner: { hostId: 'mac', providerId: 'codex', nativeSessionId: ownerSession }, createdAt: Date.now(), updatedAt: Date.now() });
+  const directory = (opened: string[]) => ({ canOpen: () => true, open: (taskId: string) => { opened.push(taskId); }, act: async () => {},
+    owned: (owner: { providerId: string; nativeSessionId: string }) => [task('mine', 'native-parent'), task('theirs', 'other')].filter(item => item.owner.nativeSessionId === owner.nativeSessionId && item.owner.providerId === owner.providerId) }) as TaskDirectory;
+
+  it('lists the session\'s own sub-sessions from the directory beside its subagents, under one title, and opens a sub-session\'s conversation', async () => {
+    const opened: string[] = [];
+    const container = await render(<TaskDirectoryContext.Provider value={directory(opened)}>
+      <AgentTimeline state={state([child('review')], [entry(1, 'turn', 'Delegated')])} onOpenChildSession={() => {}} /></TaskDirectoryContext.Provider>);
+    const details = container.querySelector<HTMLDetailsElement>('details[aria-label="This session\'s sub-sessions and subagents"]')!;
+    expect(details.querySelector('[data-delegated-count]')!.textContent).toBe('1 sub-session working · 1 subagent working');
+    await act(async () => details.querySelector('summary')!.click());
+    expect([...details.querySelectorAll('[data-sub-session-id]')].map(row => row.getAttribute('data-sub-session-id'))).toEqual(['mine']);
+    await act(async () => details.querySelector<HTMLButtonElement>('[data-sub-session-id="mine"]')!.click());
+    expect(opened).toEqual(['mine']);
+  });
+
+  it('shows a sub-session at work even when the session has no subagent, in Chinese', async () => {
+    const container = await render(<LocaleContext.Provider value="zh"><TaskDirectoryContext.Provider value={directory([])}>
+      <AgentTimeline state={state([], [entry(1, 'turn', 'Delegated')])} /></TaskDirectoryContext.Provider></LocaleContext.Provider>);
+    const details = container.querySelector<HTMLDetailsElement>('details[aria-label="这段会话的子会话和子代理"]')!;
+    expect(details.querySelector('summary')!.textContent).toContain('1 个子会话在工作');
+    expect(details.querySelector('summary')!.textContent).not.toContain('现在没有在工作的');
+  });
 });

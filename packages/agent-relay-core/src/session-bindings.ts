@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { sessionAttachFailure } from '@orchardworks/agent-remote-protocol/model';
 import { HostSharing, SharingError } from './host-sharing.js';
 import { required, requiredHostIdentity, creationFingerprintSettings, optionalSettings, sameBinding } from './request-input.js';
+import { endedWorkSession } from './sub-session-registry.js';
 import { BrokerError, type Binding, type Host, type RemoteHostBrokerState, type RpcResponse, type SharedCreation } from './broker-types.js';
 import { type BrokerState } from './broker-state.js';
 import { type Access } from './access.js';
@@ -590,11 +591,18 @@ export function createSessionBindings(ports: SessionBindingPorts) {
    * from the journal, so its agent id does not wait for a slow Controller. The Controller attaches in the background (the page is told it is preparing, and a refusal
    * reaches it through the stream's notices); an attach it settles within the preparing threshold answers as the ordinary attach does, and a Host that is away does not stop the answer. A takeover, a child, a session the Relay does not know and a
    * session without a journal head take the ordinary attach.
+   * A read-only attach (`readOnly: true`, an ended sub-session) is answered from the journal alone and never asks the Controller to
+   * resume the session; a session the Relay cannot read that way is refused with `session_history_unavailable`.
    */
   async function attachFromJournal(hostId: string, body: Record<string, unknown>, subject: string | undefined): Promise<Binding | undefined> {
-    if (typeof body.providerId !== 'string' || typeof body.nativeSessionId !== 'string' || body.takeOver !== undefined || body.parentNativeSessionId !== undefined) return undefined;
+    const readOnly = body.readOnly === true;
+    const unavailable = () => { throw new BrokerError(404, 'session_history_unavailable', 'This session has ended and the Relay keeps no history of it, so it cannot be opened.'); };
+    if (readOnly && Object.keys(body).some(key => !['providerId', 'nativeSessionId', 'readOnly'].includes(key))) throw new BrokerError(400, 'invalid_request', 'A read-only attach takes only providerId and nativeSessionId.');
+    if (typeof body.providerId !== 'string' || typeof body.nativeSessionId !== 'string' || body.takeOver !== undefined || body.parentNativeSessionId !== undefined) return readOnly ? unavailable() : undefined;
     const binding = brokerState.nativeBindings.get(JSON.stringify([hostId, body.providerId, body.nativeSessionId]));
-    if (!binding || binding.parentNativeSessionId !== undefined || !sessionAllowed(binding, subject) || !await readableWithoutController?.(binding)) return undefined;
+    if (!binding || binding.parentNativeSessionId !== undefined || !sessionAllowed(binding, subject) || !await readableWithoutController?.(binding)) return readOnly ? unavailable() : undefined;
+    // An ended sub-session is read from the journal alone, whoever opens it.
+    if (readOnly || endedWorkSession(brokerState.teams, binding)) return binding;
     const host = brokerState.hosts.get(hostId);
     if (!host?.ready || host.socket?.readyState !== RELAY_SOCKET_OPEN) return binding;
     const recovering = recoverBinding(host, binding, true);

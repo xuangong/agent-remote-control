@@ -106,6 +106,8 @@ export function createSessionDirectoryRoutes(ports: SessionDirectoryRoutesPorts)
         attachBody = await readBody(request);
         const quick = await attachFromJournal?.(directory[1]!, attachBody, subject);
         if (quick) return json(200, { agentId: quick.agentId, nativeSessionId: quick.nativeSessionId });
+        // A read-only attach is the journal's alone: a Relay that keeps no journals never passes it to a Controller.
+        if (attachBody.readOnly !== undefined) throw new BrokerError(404, 'session_history_unavailable', 'This session has ended and the Relay keeps no history of it, so it cannot be opened.');
       }
       const host = requireHost(directory[1]!);
       if (action === 'models' && request.method === 'GET' && host.legacyDsh) return json(200, { models: [] });

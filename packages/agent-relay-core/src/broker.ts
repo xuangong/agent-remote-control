@@ -1,4 +1,4 @@
-import { workParentOf } from './sub-session-registry.js';
+import { endedWorkSession, workParentOf } from './sub-session-registry.js';
 import { createTeamService } from './team-service.js';
 import { createSocketEdge } from './socket-edge.js';
 import { createClientAdmission } from './client-admission.js';
@@ -163,6 +163,8 @@ export function createHostBroker(options: HostBrokerOptions) {
     const shown = new Set(sessionKeys);
     for (const binding of brokerState.bindings.values()) {
       if (binding.hostId !== host.id || binding.generation === host.generation || !shown.has(journalSessionKey(binding.providerId, binding.nativeSessionId))) continue;
+      // An ended sub-session is only read from its journal.
+      if (endedWorkSession(brokerState.teams, binding)) continue;
       // A session the Controller refuses stays read from its journal; the page's own open says why.
       void recoverBinding(host, binding).catch(() => undefined);
     }

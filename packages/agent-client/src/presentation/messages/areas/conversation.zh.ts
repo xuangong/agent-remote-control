@@ -166,6 +166,7 @@ export const conversation: AreaMessages<typeof english> = {
   'presence.failure.relay_register_failed': '无法向中继注册',
   'presence.failure.open_hung': '打开没有及时完成',
   'presence.failure.workspace_unavailable': '它的工作目录不可用',
+  'presence.failure.workspace_missing': '它的工作目录已不存在',
   'presence.failure.local_execution_policy': '这台电脑的工作目录策略不允许',
   'presence.failure.invalid_provider': '{host} 上没有可用的 {provider}',
   'presence.failure.provider_unavailable': '{host} 上没有可用的 {provider}',

@@ -19,6 +19,7 @@ const sessionErrors: Readonly<Record<string, string>> = {
   native_handoff_unknown: 'Native release was not confirmed. No new writer was started. Check the Controller log before retrying.',
   session_in_use: 'This session is in use by another native client. Close that client, then reopen the session.',
   local_execution_policy: 'The Controller workspace policy does not allow this session. Check its local workspace settings.',
+  workspace_missing: 'The working directory of this session no longer exists on its computer, so it cannot be resumed there.',
   session_unavailable: 'The native session is unavailable. Refresh the session list and check whether it is still available in the native client.',
   session_attach_failed: 'The Host could not open the native session. Check the Controller log and reopen it from the session list.',
   process_spawn_failed: 'The native CLI process could not be started on the Host computer. Check that it is installed and signed in, then reopen the session.',

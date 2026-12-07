@@ -2,7 +2,7 @@ import { AgentOperationRejectedError, AgentRuntimeError, AgentSessionInUseError 
 import { OperationCacheError, SessionBindingError, RemoteHostCatalogError } from '@orchardworks/agent-session-runtime';
 import { describe, expect, it } from 'vitest';
 
-import { HostExecutionPolicyError } from '../execution-policy.js';
+import { HostExecutionPolicyError, HostWorkspaceMissingError } from '../execution-policy.js';
 import { NativeSessionOwnerError } from '../native-session-owner.js';
 import { WorkspaceFolderError } from '../workspace-folders.js';
 import {
@@ -158,6 +158,7 @@ describe('answering a failure', () => {
     ['another runtime failure', new AgentRuntimeError('native_runtime_failed', 'down'), 503, 'native_runtime_failed'],
     ['a session in use', new AgentSessionInUseError('in use'), 409, 'session_in_use'],
     ['the execution policy', new HostExecutionPolicyError('outside'), 403, 'local_execution_policy'],
+    ['a working directory that no longer exists', new HostWorkspaceMissingError(), 410, 'workspace_missing'],
     ['a folder failure', new WorkspaceFolderError(404, 'folder_not_found', 'none'), 404, 'folder_not_found'],
     ['an operation cache failure', new OperationCacheError('operation_capacity_exceeded', 'full'), 429, 'operation_capacity_exceeded'],
     ['a binding failure', new SessionBindingError('session_binding_conflict', 'taken'), 409, 'session_binding_conflict'],

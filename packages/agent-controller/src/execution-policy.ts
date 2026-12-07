@@ -30,13 +30,21 @@ export async function createHostExecutionPolicy(env: NodeJS.ProcessEnv): Promise
   return policy;
 }
 export class HostExecutionPolicyError extends Error {}
+/** The session's working directory no longer exists, such as the worktree of a sub-session that ended: it cannot be resumed there. */
+export class HostWorkspaceMissingError extends HostExecutionPolicyError {
+  readonly code = 'workspace_missing';
+  constructor() { super('The working directory of this session no longer exists on this computer.'); }
+}
 export async function allowedWorkspace(policy: HostExecutionPolicy, cwd: string | undefined): Promise<string> {
   if (!cwd) throw new HostExecutionPolicyError('Native session workspace is unavailable under the local Host policy.');
   let canonical: string;
   try {
     canonical = await realpath(resolve(cwd));
     if (!(await stat(canonical)).isDirectory()) throw new Error();
-  } catch { throw new HostExecutionPolicyError('Workspace must be an existing directory allowed by the local Host policy.'); }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') throw new HostWorkspaceMissingError();
+    throw new HostExecutionPolicyError('Workspace must be an existing directory allowed by the local Host policy.');
+  }
   if (!policy.allowedWorkspaceRoots.some(root => {
     const child = relative(root, canonical);
     return child === '' || child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child);

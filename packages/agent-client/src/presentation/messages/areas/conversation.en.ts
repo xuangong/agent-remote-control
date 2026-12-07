@@ -174,6 +174,7 @@ export const conversation = {
   'presence.failure.relay_register_failed': 'it could not register with the Relay',
   'presence.failure.open_hung': 'opening did not finish in time',
   'presence.failure.workspace_unavailable': 'its workspace is not available',
+  'presence.failure.workspace_missing': 'its working directory no longer exists',
   'presence.failure.local_execution_policy': "the computer's workspace policy does not allow it",
   'presence.failure.invalid_provider': '{provider} is not available on {host}',
   'presence.failure.provider_unavailable': '{provider} is not available on {host}',

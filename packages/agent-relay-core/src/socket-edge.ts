@@ -28,6 +28,7 @@ import type { SessionBindings } from './session-bindings.js';
 import { createStreamControl } from './stream-control.js';
 import { RELAY_SOCKET_OPEN, type BrokerRequestContext, type BrokerScheduler, type RelaySocket } from './transport.js';
 import { sessionIdentityMessage, withoutItemKeysFlag } from './session-identity.js';
+import { endedWorkSession } from './sub-session-registry.js';
 
 export interface SocketEdgePorts {
   brokerState: BrokerState;
@@ -66,6 +67,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
    * flight rejects the attach as offline although it is connected again; that is retryable, not a wait for the Host.
    */
   async function recoverForJournalStream(host: Host, binding: Binding): Promise<void> {
+    if (endedWorkSession(brokerState.teams, binding)) throw new BrokerError(409, 'session_ended', 'This sub-session has ended; its conversation can only be read.');
     requireHost(host.id);
     try { await recoverBinding(host, binding); }
     catch (error) {
@@ -77,6 +79,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
   }
   /** Asks the Controller to attach the session again, which refuses with the native owner when a terminal holds it; any other refusal is thrown. */
   async function readNativeOwner(host: Host, binding: Binding): Promise<NativeSessionOwner | undefined> {
+    if (endedWorkSession(brokerState.teams, binding)) return undefined;
     try { await recoverBinding(host, binding, true); return undefined; }
     catch (error) { if (error instanceof BrokerError && error.nativeOwner) return error.nativeOwner; throw error; }
   }
@@ -104,7 +107,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
         // The CLI's refusal of the Controller, and a retry of the attach it refused, which tells every stream of the session the outcome.
         nativeRefusal: () => nativeRefusal(binding.agentId),
         preparing: () => isPreparing(binding.agentId),
-        retryNative: () => { void (async () => { requireHost(host.id); await recoverBinding(host, binding, true); })().catch(() => undefined); },
+        retryNative: () => { if (endedWorkSession(brokerState.teams, binding)) return; void (async () => { requireHost(host.id); await recoverBinding(host, binding, true); })().catch(() => undefined); },
         hostStreams: createHostStreamOpener({
           streams: host.streams, publicAgentId: binding.agentId, runtimeAgentId: () => runtimeAgentId(host, binding), subject,
           authorized: () => { const end = expiry(); return end === undefined || end > now(); },

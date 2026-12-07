@@ -9,6 +9,12 @@ it('forwards only public verified native owner identity for takeover failures',(
   expect(sessionAttachFailure(JSON.stringify({code:'native_session_owned',nativeOwner:{kind:'native_cli',generation:'terminal-1'}}))).not.toHaveProperty('nativeOwner');
 });
 
+it('keeps a missing working directory apart from a workspace policy refusal', () => {
+  expect(sessionAttachFailure(JSON.stringify({ code: 'workspace_missing', error: '/Users/me/secret/worktree' }))).toEqual({ code: 'workspace_missing',
+    error: 'The working directory of this session no longer exists on its computer, so it cannot be resumed there.' });
+  expect(sessionAttachFailure(JSON.stringify({ code: 'local_execution_policy' })).code).toBe('local_execution_policy');
+});
+
 describe('session subscription refusal', () => {
   it.each([
     [409, { code: 'native_session_owned', error: 'This session is controlled by another native client. Take control to interrupt it and resume here.' }, 1008],

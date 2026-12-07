@@ -56,7 +56,7 @@ const REASON_WORDS: Readonly<Record<Exclude<OfflineReason, 'open_failed'>, Messa
 };
 /** The failure codes with their own short words; any other code says the session could not be opened. */
 const FAILURE_CODES: ReadonlySet<string> = new Set(['native_unresponsive', 'native_exited', 'native_resume_timeout', 'native_session_unavailable', 'native_auth_missing', 'native_runtime_unavailable', 'process_spawn_failed', 'resume_rejected',
-  'session_attach_failed', 'release_timeout', 'close_timeout', 'relay_register_failed', 'open_hung', 'workspace_unavailable', 'local_execution_policy', 'invalid_provider', 'provider_unavailable']);
+  'session_attach_failed', 'release_timeout', 'close_timeout', 'relay_register_failed', 'open_hung', 'workspace_unavailable', 'workspace_missing', 'local_execution_policy', 'invalid_provider', 'provider_unavailable']);
 
 export interface PresenceNames { readonly host?: string; readonly provider?: string }
 export interface PresenceWords {

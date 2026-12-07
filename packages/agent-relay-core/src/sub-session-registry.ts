@@ -20,3 +20,19 @@ export function workParentOf(teams: readonly SavedTeam[], session: SessionLocato
   }
   return undefined;
 }
+
+/**
+ * Whether a session is the worker of a sub-session that ended. Its conversation is only read from the Relay's journal: the Relay never
+ * asks its Controller to resume it, for a page's open, a page showing it or a stream of it, since its folder (a worktree) may be gone.
+ * A sub-session whose session works again under another live task is not ended.
+ */
+export function endedWorkSession(teams: readonly SavedTeam[], session: SessionLocator): boolean {
+  let ended = false;
+  for (const team of teams) {
+    const worker = team.members[0];
+    if (!team.task || !worker || worker.hostId !== session.hostId || worker.providerId !== session.providerId || worker.nativeSessionId !== session.nativeSessionId) continue;
+    if (team.task.state !== 'ended') return false;
+    ended = true;
+  }
+  return ended;
+}

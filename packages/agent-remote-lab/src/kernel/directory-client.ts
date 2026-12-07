@@ -37,8 +37,13 @@ export class DirectoryError extends Error {
 /** A failure response: the words the Relay sent when it sent any (data stays as sent), else the fallback in the reader's language. */
 function failedResponse(sent: unknown, fallback: string, key: MessageKey, code?: string, status?: number, requestId?: string, nativeOwner?: NativeSessionOwner): DirectoryError {
   const error = new DirectoryError(sent as string ?? fallback, code, status, requestId, nativeOwner);
-  return sent === undefined || sent === null ? withMessageKey(error, key) : error;
+  const own = code ? CODE_WORDS[code] : undefined;
+  return own ? withMessageKey(error, own) : sent === undefined || sent === null ? withMessageKey(error, key) : error;
 }
+/** Open failures the page words itself, in the reader's language, whatever the Relay sent. */
+const CODE_WORDS: Readonly<Record<string, MessageKey>> = { workspace_missing: 'sessions.conversation.workspaceMissing', session_history_unavailable: 'sessions.conversation.historyUnavailable' };
+/** The Relay keeps no history of an ended session that was asked for read-only, so it cannot be opened. */
+export const sessionHistoryUnavailable = (error: unknown): boolean => error instanceof DirectoryError && error.code === 'session_history_unavailable';
 /** The Host's native agent looked the session up by its identity and has no such session, so opening it again cannot succeed. */
 export const nativeSessionMissing = (error: unknown): boolean => error instanceof DirectoryError && error.code === 'native_session_unavailable';
 export interface SuccessionPrepareInput { operationId: string; providerId: string; nativeSessionId: string; expectedRevision: number; targetProviderId?: string; preparation?: NativePrefixSelection }
@@ -116,6 +121,8 @@ export class SessionDirectoryClient {
     return this.request(`workspace-folders?${query}`, undefined, signal);
   }
   attach(providerId: string, nativeSessionId: string, signal?: AbortSignal, takeOver?: string): Promise<{ agentId: string; nativeSessionId?: string }> { return this.request('attach', { providerId, nativeSessionId, ...(takeOver ? {takeOver} : {}) }, signal, true); }
+  /** An ended session, read from the Relay's journal only: the Relay never asks its Controller to resume it. */
+  attachEnded(providerId: string, nativeSessionId: string, signal?: AbortSignal): Promise<{ agentId: string; nativeSessionId?: string }> { return this.request('attach', { providerId, nativeSessionId, readOnly: true }, signal, true); }
   attachHistorical(providerId: string, nativeSessionId: string, roleId: string, signal?: AbortSignal): Promise<{ agentId: string; nativeSessionId: string }> { return this.request('history/attach', { providerId, nativeSessionId, roleId }, signal, true); }
   createFolder(providerId: string, parentPath: string, name: string, signal?: AbortSignal): Promise<{ path: string }> {
     return this.request('workspace-folders/create', { providerId, parentPath, name }, signal);

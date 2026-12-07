@@ -87,6 +87,20 @@ it('rejects missing or disallowed authoritative workspaces even when discovery s
   expect(f.calls).toEqual([]);
 });
 
+it('says a session whose working directory no longer exists cannot be resumed there, apart from a policy refusal', async () => {
+  const f = await fixture(), gone = join(f.allowed, 'worktree-removed');
+  const directory = protectHostDirectory({ ...f.source, async sessionWorkspace() { return gone; } }, f.policy!);
+  await expect(directory.open('session')).rejects.toMatchObject({ name: 'Error', code: 'workspace_missing', message: 'The working directory of this session no longer exists on this computer.' });
+  expect(f.calls).toEqual([]);
+  const host = createAgentHostRuntime({ executionPolicy: f.policy, registrations: [{ directory: { ...f.source, async sessionWorkspace() { return gone; } }, adapter: {
+    descriptor: { providerId: 'recorded', displayName: 'Recorded' }, async createSession() { throw new Error('Unexpected create'); }, async resumeSession() { throw new Error('Unexpected resume'); },
+  } }] });
+  try {
+    const response = await host.control({ method: 'POST', path: '/remote/attach', sessionId: 'relay', body: JSON.stringify({ providerId: 'recorded', nativeSessionId: 'session' }) });
+    expect(response.status).toBe(410); expect(JSON.parse(response.body).code).toBe('workspace_missing');
+  } finally { await host.close(); }
+});
+
 it('rechecks the resumed workspace after an allowed metadata lookup', async () => {
   const f = await fixture();
   const directory = protectHostDirectory({ ...f.source, async sessionWorkspace() { return f.allowed; } }, f.policy!);

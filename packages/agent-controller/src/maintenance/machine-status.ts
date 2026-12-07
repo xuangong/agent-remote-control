@@ -1,4 +1,4 @@
-import type { MachineHistory, MachineStatus } from '@orchardworks/agent-remote-protocol';
+import type { MachineHistory, MachineResident, MachineStatus } from '@orchardworks/agent-remote-protocol';
 import { linuxMemory, macMemory } from '../host-status.js';
 import type { DerivedSample } from './machine-sampler.js';
 import type { Supervisor } from './types.js';
@@ -28,6 +28,8 @@ export interface MachineStatusPorts {
   stateDir: string;
   /** The keep-warm set's figures: how many sessions are ready ahead of the person, of how many the owner allows. */
   warm?(): { enabled: boolean; limit: number; warm: number; starting: number; capped: number; members: number } | undefined;
+  /** The native processes the Controller keeps (`MachineResident`). */
+  resident?(): Promise<MachineResident | undefined>;
 }
 
 const UNITS: Record<string, number> = { K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4 };
@@ -67,6 +69,7 @@ export async function readMachineStatus(ports: MachineStatusPorts, request: { wa
   }
   const load = ports.loadavg();
   const warm = ports.warm?.();
+  const resident = ports.resident ? await optional(async () => await ports.resident!()) : undefined;
   const { memory } = derived;
   return {
     sampledAt: derived.at, platform, cpus: Math.max(1, ports.cpuCount()),
@@ -79,5 +82,6 @@ export async function readMachineStatus(ports: MachineStatusPorts, request: { wa
     processes: derived.rows.map(({ key: _key, ...row }) => row), more: derived.more, programs: derived.programs, morePrograms: derived.morePrograms, others: derived.others,
     ...(history ? { history } : {}),
     ...(warm ? { warm: { enabled: warm.enabled, limit: warm.limit, warm: warm.warm, starting: warm.starting, capped: warm.capped } } : {}),
+    ...(resident ? { resident } : {}),
   };
 }

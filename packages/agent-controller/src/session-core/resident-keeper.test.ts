@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { GIB, type MemoryFacts, type ResidentRuntime } from './resident-budget.js';
 import { createResidentKeeper } from './resident-keeper.js';
 
-function harness(runtimes: ResidentRuntime[], memory: MemoryFacts | undefined = { total: 16 * GIB, available: 8 * GIB }, configured?: number) {
+/** `memory` null: the platform gives no figures. */
+function harness(runtimes: ResidentRuntime[], memory: MemoryFacts | null = { total: 16 * GIB, available: 8 * GIB }, configured?: number) {
   const released: Array<[string, string, boolean]> = [];
   let usable = true;
   const keeper = createResidentKeeper({
-    usable: () => usable, memory: async () => memory, runtimes: () => runtimes, configuredCap: () => configured,
+    usable: () => usable, memory: async () => memory ?? undefined, runtimes: () => runtimes, configuredCap: () => configured,
     release: async (key, reason, warm) => { released.push([key, reason, warm]); runtimes = runtimes.filter(item => item.key !== key); },
     schedule: () => () => {},
   });
@@ -23,7 +24,7 @@ describe('the resident keeper (K1 to K3)', () => {
     expect(h.keeper.view()).toEqual({ cap: 5, resident: 8, pressure: [], hold: false });
   });
   it('takes the cap the owner configured for the Host', async () => {
-    const h = harness([idle('a', 0), idle('b', 1), idle('c', 2)], undefined, 1);
+    const h = harness([idle('a', 0), idle('b', 1), idle('c', 2)], null, 1);
     await h.keeper.pass();
     expect(h.released.map(([key]) => key)).toEqual(['a', 'b']);
     expect(h.keeper.cap()).toBe(1);
@@ -38,6 +39,13 @@ describe('the resident keeper (K1 to K3)', () => {
     h.setMemory({ total: 16 * GIB, available: 8 * GIB });
     await h.keeper.pass();
     expect(h.keeper.view()).toMatchObject({ pressure: [], hold: false });
+  });
+  it('has no budget without memory figures or a cap the owner set (K4)', async () => {
+    const h = harness([idle('a', 0), idle('b', 0)], null);
+    await h.keeper.pass();
+    expect(h.released).toEqual([]);
+    expect(h.keeper.view()).toEqual({ resident: 2, pressure: [], hold: false });
+    expect(h.keeper.cap()).toBeUndefined();
   });
   it('does nothing while the Controller is not usable', async () => {
     const h = harness([idle('a', 0), idle('b', 0)], undefined, 1);

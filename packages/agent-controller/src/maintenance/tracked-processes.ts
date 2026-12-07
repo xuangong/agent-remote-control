@@ -3,7 +3,7 @@ import type { TrackedProcess } from './types.js';
 /**
  * Tracked native processes: the processes this Controller started for its sessions and still records, found from the sessions it has bound.
  *
- * Contract. `trackedNativeProcesses(ports, hostId, { limit })` lists, for at most `limit` bound sessions (default 64), each one whose provider reports a native process with a pid, as
+ * Contract. `trackedNativeProcesses(ports, hostId, { limit })` lists, for at most `limit` sessions (default 256; the Host gives the resident ones, so a released session never pushes a live process out of the list), each one whose provider reports a native process with a pid, as
  * `{ pid, providerId, nativeSessionId, address, title?, ageMs?, alive }`. The address is `<hostId>/<providerId>/<session>`, with `local` while the Host is unregistered.
  * - A pid appears once. A session whose facts cannot be read is left out, and so is a title that cannot be read.
  * - Only what the provider's own record says. A process this Controller did not start is never listed, so nothing here can name a foreign pid.
@@ -20,7 +20,7 @@ export interface TrackedProcessPorts {
 const CONCURRENCY = 8;
 
 export async function trackedNativeProcesses(ports: TrackedProcessPorts, hostId: string | undefined, options: { limit?: number } = {}): Promise<TrackedProcess[]> {
-  const bindings = ports.bindings().slice(0, options.limit ?? 64);
+  const bindings = ports.bindings().slice(0, options.limit ?? 256);
   const found: Array<TrackedProcess | undefined> = new Array(bindings.length).fill(undefined);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, bindings.length) }, async () => {

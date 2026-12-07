@@ -124,6 +124,24 @@ export interface AgentHostRuntimeOptions {
   onApprovalRefused?: (note: { code: string; cause: 'person' | 'framed' | 'none'; chainFound: boolean }) => void;
   idleGraceMs?: number;
   idleReconcileMs?: number;
+  /** The figures of the resident budget (`resident-budget.ts`): installed memory and pressure. Absent, and with no cap the owner set, nothing is released for the budget. */
+  residentMemory?: () => Promise<import('./resident-budget.js').MemoryFacts | undefined>;
+  /** The resident keeper's timer; a test drives passes itself. */
+  residentSchedule?: (pass: () => void, ms: number) => () => void;
+  /**
+   * Native process lifecycle (`native-processes/`): the launch marker this run gives its session CLIs, and the ports that read the process table and
+   * the markers and end a process group. Absent (tests), nothing is reconciled and a stop ends no process beyond what the providers dispose.
+   */
+  nativeProcesses?: {
+    marker: import('../native-processes/launch-marker.js').LaunchMarker;
+    controllerPid: number;
+    rows(): Promise<import('../native-processes/reconcile.js').ReconcileRow[]>;
+    markers(pids: readonly number[]): Promise<Map<number, string>>;
+    end(pid: number): Promise<import('../native-processes/end-group.js').EndOutcome>;
+    graceMs?: number;
+    schedule?(pass: () => void, ms: number): () => void;
+    diagnostic?(line: string): void;
+  };
   onSessionLifecycleDiagnostic?: (diagnostic: { event: 'session_idle_released' | 'session_idle_restored' | 'session_idle_reconciled'; agentId: string; providerId: string }) => void;
   /** Told what the journal publisher could not publish. The entries carry no conversation content. */
   onJournalDiagnostic?: (diagnostic: JournalPublisherDiagnostic) => void;

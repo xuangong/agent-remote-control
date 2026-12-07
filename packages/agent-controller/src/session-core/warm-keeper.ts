@@ -159,6 +159,8 @@ export function createWarmKeeper(ports: WarmKeeperPorts) {
       pass();
       return true;
     },
+    /** The member's place among those admitted now, 0 best; undefined when it is not admitted. */
+    rank(key: string): number | undefined { const index = admitted.indexOf(key); return index < 0 ? undefined : index; },
     /** K7: the budget releases this member; it is no failure and stays shed while the budget holds. */
     yield(key: string): boolean {
       const member = members.find(item => item.key === key);

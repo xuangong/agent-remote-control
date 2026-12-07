@@ -643,6 +643,11 @@ export class TeamRuntime implements SessionRole {
     } finally { if (!held) lease.release(); }
     record.interrupted = at; await this.save();
   }
+  /** Whether a session is a one-shot run's (a work triage or a self-review), for the Host's process registry. */
+  oneShot(providerId: string, nativeSessionId: string): 'triage' | 'review' | undefined {
+    const task = this.records.find(record => record.seat.member.providerId === providerId && record.seat.member.nativeSessionId === nativeSessionId && record.seat.member.role === 'leader')?.seat.task;
+    return task?.triage ? 'triage' : task?.review ? 'review' : undefined;
+  }
   private async endRuntime(record: LocalSeat): Promise<void> {
     const { providerId, nativeSessionId } = record.seat.member;
     if (nativeSessionId) await this.access.releaseNow?.(providerId, nativeSessionId).catch(() => undefined);

@@ -123,6 +123,8 @@ export function createIdleSessions(options: { graceMs?: number; reconcileMs?: nu
     },
     /** Something holds the session, or a page shows it. */
     hasDemand(id: string) { const entry = entries.get(id); return !!entry && (entry.users > 0 || entry.shown); },
+    /** When the session was last used, on the monotonic clock: now while a page shows it or something holds it, else when that last stopped. */
+    lastUsed(id: string): number | undefined { const entry = entries.get(id); return !entry ? undefined : entry.shown || entry.users > 0 ? performance.now() : entry.idleSince; },
     touch(id: string) { const entry = entries.get(id); if (entry) reset(entry); },
     /** A session nobody holds and no page shows ends its idle grace now: the next sweep releases it when it is safe to. */
     expire(id: string) { const entry = entries.get(id); if (entry && !entry.users && !entry.shown) entry.idleSince = Number.NEGATIVE_INFINITY; },

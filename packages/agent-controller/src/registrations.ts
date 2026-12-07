@@ -1,5 +1,6 @@
 import type { OpenCodeHostRegistrationOptions } from './opencode.js';
 import { sanitizeNativeEnvironment } from './execution-policy.js';
+import { NATIVE_LAUNCH_SETTING, NATIVE_LAUNCH_VARIABLE } from './native-processes/launch-marker.js';
 import type { PiHostRegistrationOptions } from './pi.js';
 import type { CopilotHostRegistrationOptions } from './copilot.js';
 import type { ClaudeHostRegistrationOptions } from './claude.js';
@@ -47,6 +48,8 @@ export async function createHostRegistrations(env: NodeJS.ProcessEnv, onDiagnost
   try {
     for (const provider of providers) {
       const nativeEnv = { ...common.env };
+      // Every session CLI carries this run's launch marker, so reconciliation knows it by parent pid and marker (`native-processes/`).
+      if (env[NATIVE_LAUNCH_SETTING]) nativeEnv[NATIVE_LAUNCH_VARIABLE] = env[NATIVE_LAUNCH_SETTING];
       if (env.AGENT_HOST_GATEWAY_SETUP === '1') {
         if (provider !== 'codex') nativeEnv.CODEX_GATEWAY_API_KEY = undefined;
         if (provider !== 'claude') nativeEnv.ANTHROPIC_API_KEY = undefined;

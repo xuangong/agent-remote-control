@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { createAgentHost, type AgentHost, type AgentHostUplinkDiagnostic } from './host.js';
 import { detectHostEnvironment } from './environment.js';
 import { createHostProviderDiscovery } from './provider-discovery.js';
+import { formatLaunchMarker, launchMarkerFor, NATIVE_LAUNCH_SETTING } from './native-processes/launch-marker.js';
+import { machineMemoryFacts, machineNativeProcesses } from './native-processes/platform.js';
 import { createHostExecutionPolicy } from './execution-policy.js';
 import { createRelayDiagnosticSink } from './relay-diagnostics.js';
 import { runDiagnosticsCommand } from './diagnostics-command.js';
@@ -198,6 +200,9 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
   const health = createControllerHealth({ natives: () => healthRegistrations().map(item => ({ providerId: item.directory.providerId, version: item.nativeVersion,
     verified: resolveAgentProviderBehaviour(item.adapter.descriptor).verifiedVersion })),
     launcher: { managed: !!process.env.AGENT_HOST_LAUNCHER, ...(process.env.AGENT_HOST_LAUNCHER_VERSION ? { version: process.env.AGENT_HOST_LAUNCHER_VERSION } : {}) } });
+  // This run's launch marker: every session CLI carries it, so reconciliation and a stop find this Controller's children by parent pid and marker.
+  const nativeLaunch = launchMarkerFor(stateDir, process.pid, Date.now());
+  environment[NATIVE_LAUNCH_SETTING] = formatLaunchMarker(nativeLaunch);
   const providerDiscovery = await createHostProviderDiscovery({ stateDir, env: environment,
     onDiagnostic: (line) => {
       writeDiagnostic(line, diagnosticSecrets);
@@ -220,6 +225,7 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
   const identity = await controllerIdentity(import.meta.url);
   const sessionCallers = await prepareSessionCallers(line => writeDiagnostic(line, diagnosticSecrets));
   const host = createAgentHost({ summarySampling: true, ...(sessionCallers ? { sessionCallers } : {}),
+    nativeProcesses: machineNativeProcesses(nativeLaunch, line => writeDiagnostic(line, diagnosticSecrets)), residentMemory: machineMemoryFacts,
     async forwardCommand(scope, hostId, request) {
       const credentials = await readCredentials(stateDir).catch(() => undefined);
       if (!credentials) return { error: { code: 'signed_out', message: 'Other Hosts are reached through the Relay: run agent-remote-controller login on this computer first.' } };

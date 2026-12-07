@@ -57,8 +57,11 @@ export interface HostMaintenanceAccess {
   incidents(): Promise<unknown[]>;
   /** The keep-warm set's figures, when this Controller keeps one. */
   warm?(): { enabled: boolean; limit: number; warm: number; starting: number; capped: number; members: number } | undefined;
+  /** The native processes the Controller keeps: resident of cap, by kind, releases by reason. */
+  resident?(): Promise<MachineResident | undefined>;
 }
 
+type MachineResident = import('@orchardworks/agent-remote-protocol').MachineResident;
 const run = promisify(execFile);
 
 /** Writes a file only the owner can read, replacing it whole: a reader sees the old file or the new one. */
@@ -107,7 +110,7 @@ export function createHostMaintenanceRuntime(options: HostMaintenanceOptions, ho
     platform: process.platform, cpuCount: () => cpus().length, loadavg, uptime,
     run: runCommand, readFile: path => readFile(path, 'utf8'), statfs, sample: sampling => sampler.read(sampling),
     controller: { pid: process.pid, rss: () => process.memoryUsage().rss, ...(options.version ? { version: options.version } : {}), startedAt: options.startedAt, ...(options.supervisor ? { supervisor: options.supervisor.kind } : {}) },
-    homeDir: homedir(), stateDir, ...(host.warm ? { warm: host.warm } : {}),
+    homeDir: homedir(), stateDir, ...(host.warm ? { warm: host.warm } : {}), ...(host.resident ? { resident: host.resident } : {}),
   }, request);
   const record = async (entry: Parameters<typeof history.record>[0]) => (await history.record(entry)).id;
   const ending = createEndProcess({

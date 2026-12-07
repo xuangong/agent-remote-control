@@ -22,6 +22,10 @@ import { createIdleSessions } from './idle-sessions.js';
 import { createShownSessions } from './session-core/shown-sessions.js';
 import { createOpenFailures } from './session-core/open-failures.js';
 import { createWarmKeeper, parseWarmMembers } from './session-core/warm-keeper.js';
+import { createResidentKeeper } from './session-core/resident-keeper.js';
+import { createNativeProcessRegistry } from './native-processes/registry.js';
+import { createNativeReconciler } from './native-processes/reconciler.js';
+import { formatLaunchMarker } from './native-processes/launch-marker.js';
 import { createHostProcessReader, readProcessRows, sessionFigures } from './host-processes.js';
 import { createHostSummary } from './host-summary.js';
 import { trackedNativeProcesses } from './maintenance/tracked-processes.js';
@@ -198,7 +202,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       ...(runtime.journals.capable() ? { journal: {
         available: (writer: { send(json: string): void } | undefined) => { fence.whenCurrent(current, () => runtime.journals.available(writer)); },
         receive: (message: JournalRelayMessage) => { fence.whenCurrent(current, () => runtime.journals.receive(message)); },
-        shown: (sessionKeys: readonly string[], warm?: JournalWarm) => { fence.whenCurrent(current, () => runtime.sessionsShown(sessionKeys, warm)); }, warm: true as const, presenceActions: true as const } } : {}),
+        shown: (sessionKeys: readonly string[], warm?: JournalWarm) => { fence.whenCurrent(current, () => runtime.sessionsShown(sessionKeys, warm)); }, warm: true as const, presenceActions: true as const, residentBudget: true as const } } : {}),
       sessionStates: runtime.sessionStates,
       providers: describeProviders(), ...(options.providerDiscovery ? { providerChanges: { current: describeProviders, subscribe: options.providerDiscovery.subscribe, executables: true as const } } : {}), url: config.url, remoteKey: config.remoteKey,
       onCredential: config.onCredential ? credential => fence.persistCredential(current, config.onCredential!, credential) : undefined,
@@ -396,9 +400,10 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       .map(({ directory }) => ({ providerId: directory.providerId, read: async () => catalogSessionStates(await directory.list()) })),
   });
   const hostProcesses = createHostProcessReader();
-  /** The native processes this Controller started for its sessions, read from the providers' own records. */
+  /** The native processes this Controller started for its sessions, read from the providers' own records: every runtime that is resident, never only the first bindings. */
+  const residentBindings = () => sessions.live().map(({ binding }) => binding);
   const trackedProcesses = (hostId: string | undefined) => trackedNativeProcesses({
-    bindings: () => sessions.all(),
+    bindings: residentBindings,
     facts: async (providerId, nativeSessionId) => { const facts = await providers.get(providerId)?.directory.incidentFacts?.(nativeSessionId); const native = facts?.nativeProcess; return native ? { ...(native.pid === undefined ? {} : { pid: native.pid }), alive: native.alive, ...(native.ageMs === undefined ? {} : { ageMs: native.ageMs }) } : undefined; },
     titles: async providerId => new Map(((await providers.get(providerId)?.directory.list()) ?? []).map(item => [item.nativeSessionId, item.title] as const)),
   }, hostId);
@@ -408,7 +413,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   // The background summary reads what the live status reads (one `ps`, one `vm_stat`); titles are re-read every five minutes, not every sample.
   const summaryTitles = new Map<string, { at: number; titles: Map<string, string> }>();
   const summaryTrackedProcesses = () => trackedNativeProcesses({
-    bindings: () => sessions.all(),
+    bindings: residentBindings,
     facts: async (providerId, nativeSessionId) => { const native = (await providers.get(providerId)?.directory.incidentFacts?.(nativeSessionId))?.nativeProcess; return native ? { ...(native.pid === undefined ? {} : { pid: native.pid }), alive: native.alive } : undefined; },
     titles: async providerId => {
       const cached = summaryTitles.get(providerId);
@@ -434,6 +439,12 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   if (options.summarySampling === true) hostSummary.start();
   const pending = new Set<Promise<unknown>>();
   const idle = createIdleSessions({ graceMs: options.idleGraceMs, reconcileMs: options.idleReconcileMs });
+  // Every native process this Controller started, and the releases by reason (`native-processes/registry.ts`).
+  const nativeRegistry = createNativeProcessRegistry();
+  const runtimeOptions: typeof options = { ...options, onSessionLifecycleDiagnostic: diagnostic => {
+    if (diagnostic.event === 'session_idle_released') nativeRegistry.countRelease('idle');
+    options.onSessionLifecycleDiagnostic?.(diagnostic);
+  } };
   const shown = createShownSessions({ bindings: () => sessions.all(), show: idle.show });
   const cancelTimeoutMs = positiveTimeout(options.cancelTimeoutMs ?? 5000);
   const shutdownTimeoutMs = positiveTimeout(options.shutdownTimeoutMs ?? 5000);
@@ -547,7 +558,12 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       return directoryNativeEffect(successionBoundary?.currentEntry(), successionBoundary?.currentEntry()?.targets ?? [], evidence => providers.require(providerId).directory.create(config, evidence));
     },
     // A seat never used again (an ended task, a one-shot run) ends its runtime now (`team.ts`).
-    async releaseNow(providerId, nativeSessionId) { const binding = sessions.byNative(providerId, nativeSessionId); if (binding) await idle.releaseNow(binding.agentId); },
+    async releaseNow(providerId, nativeSessionId) {
+      const binding = sessions.byNative(providerId, nativeSessionId);
+      if (!binding || !liveAgent(binding.agentId)) return;
+      await idle.releaseNow(binding.agentId);
+      nativeRegistry.countRelease('one_shot');
+    },
     execute: executeOperation('host:team'),
   };
   const team: TeamRuntime | undefined = options.team?.request ? new TeamRuntime(options.team.stateDirectory, {...automationAccess, sessionRouting: successionService?.roleRouting ?? automationAccess.sessionRouting!,
@@ -665,13 +681,67 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     releaseNow: member => { const binding = warmBinding(member); if (binding) void idle.releaseNow(binding.agentId).catch(() => undefined); },
     pressure: () => {
       const now = hostSummary.read()?.now;
-      return { overloaded: hostLoad({ memory: now?.memory, cpu: now?.cpu === undefined ? undefined : { usage: now.cpu } }) === 'overloaded', ...(freeMemoryShare({ memory: now?.memory }) === undefined ? {} : { freeShare: freeMemoryShare({ memory: now?.memory })! }) };
+      return { overloaded: hostLoad({ memory: now?.memory, cpu: now?.cpu === undefined ? undefined : { usage: now.cpu } }) === 'overloaded', ...(freeMemoryShare({ memory: now?.memory }) === undefined ? {} : { freeShare: freeMemoryShare({ memory: now?.memory })! }),
+        ...(residentKeeper.hold() ? { hold: true } : {}) };
     },
+    cap: () => residentKeeper.cap() ?? Number.MAX_SAFE_INTEGER,
     incident: event => { observability?.captureWarmFailed({ providerId: event.providerId, nativeSessionId: event.nativeSessionId, sessionRef: sessionRefOf(event.nativeSessionId) }); },
   });
+  // The Host's resident budget (`session-core/resident-keeper.ts`): a cap from its memory or the owner's choice, pressure from swap and the compressor.
+  let configuredResidentCap: number | undefined;
+  const residentKeeper = createResidentKeeper({
+    usable: () => relayConnected && !admission.closed,
+    memory: () => options.residentMemory?.() ?? Promise.resolve(undefined),
+    configuredCap: () => configuredResidentCap,
+    // A child projection shares its parent's runtime, so only sessions of their own count.
+    runtimes: () => sessions.live().filter(({ binding }) => !binding.parentNativeSessionId).map(({ binding, agent }) => {
+      const state = liveSessionState(agent.handoffAdmissionState()), key = `${binding.providerId}:${binding.nativeSessionId}`, rank = warmKeeper.rank(key);
+      return { key: binding.agentId, busy: state === 'running' || state === 'waiting', ...(idle.isReleasing(binding.agentId) ? { kept: true } : {}),
+        ...(rank === undefined ? {} : { warmRank: rank }), lastUsedAt: idle.lastUsed(binding.agentId) ?? performance.now() };
+    }),
+    async release(agentId, reason, warm) {
+      const binding = sessions.byAgent(agentId);
+      if (!binding) return;
+      if (warm) { if (!warmKeeper.yield(`${binding.providerId}:${binding.nativeSessionId}`)) return; }
+      else await idle.releaseNow(agentId);
+      nativeRegistry.countRelease(reason);
+    },
+    ...(options.residentSchedule ? { schedule: options.residentSchedule } : {}),
+  });
+  /** The registry's session entries follow what the providers record of the resident runtimes. */
+  async function syncNativeRegistry(): Promise<void> {
+    const entries = await Promise.all(residentBindings().filter(binding => !binding.parentNativeSessionId).map(async binding => {
+      const facts = (await providers.get(binding.providerId)?.directory.incidentFacts?.(binding.nativeSessionId).catch(() => undefined))?.nativeProcess;
+      if (!facts?.alive || facts.pid === undefined) return undefined;
+      const oneShot = team?.oneShot(binding.providerId, binding.nativeSessionId);
+      return { pid: facts.pid, kind: oneShot ? 'one_shot' as const : 'session' as const, purpose: oneShot === 'triage' ? 'work triage' : oneShot === 'review' ? 'self-review' : `${binding.providerId} session`,
+        providerId: binding.providerId, nativeSessionId: binding.nativeSessionId, startedAt: Date.now() - (facts.ageMs ?? 0),
+        ...(options.nativeProcesses ? { marker: formatLaunchMarker(options.nativeProcesses.marker) } : {}) };
+    }));
+    nativeRegistry.syncSessions(entries.filter(entry => entry !== undefined));
+  }
+  // Reconciliation by parent pid and launch marker, and a stop that leaves no child (`native-processes/reconciler.ts`).
+  const nativeProcesses = options.nativeProcesses;
+  const reconciler = nativeProcesses ? createNativeReconciler({
+    controllerPid: nativeProcesses.controllerPid, marker: nativeProcesses.marker, registry: nativeRegistry, now: () => Date.now(),
+    rows: async () => { await syncNativeRegistry(); return nativeProcesses.rows(); },
+    markers: pids => nativeProcesses.markers(pids), end: pid => nativeProcesses.end(pid),
+    ...(nativeProcesses.graceMs === undefined ? {} : { graceMs: nativeProcesses.graceMs }),
+    ...(nativeProcesses.schedule ? { schedule: nativeProcesses.schedule } : {}),
+    diagnostic: event => { try { nativeProcesses.diagnostic?.(JSON.stringify({ ...event, at: new Date().toISOString() })); } catch { /* Logging never changes what is ended. */ } },
+  }) : undefined;
+  reconciler?.start();
+  /** What the computer's page shows of the native processes: resident runtimes against the cap, processes by kind, releases by reason. */
+  async function residentStatus() {
+    await syncNativeRegistry().catch(() => undefined);
+    const view = residentKeeper.view();
+    return { ...(view.cap === undefined ? {} : { cap: view.cap }), resident: view.resident, pressure: view.pressure, hold: view.hold,
+      kinds: nativeRegistry.counts(), releases: nativeRegistry.releases(),
+      processes: nativeRegistry.list().slice(0, 64).map(entry => ({ pid: entry.pid, kind: entry.kind, purpose: entry.purpose, ...(entry.providerId ? { providerId: entry.providerId } : {}), ageMs: Math.max(0, Date.now() - entry.startedAt) })) };
+  }
   Object.assign(ctx, {
     ...(observability ? { observability } : {}),
-    options, admission, relay, sessions, idle, shown, openFailures, operationCache, hostStatus, hostSummary, cancelTimeoutMs, successionReady, successionService, succession, successionBoundary,
+    options: runtimeOptions, admission, relay, sessions, idle, shown, openFailures, operationCache, hostStatus, hostSummary, cancelTimeoutMs, successionReady, successionService, succession, successionBoundary,
     team, enrollment, sessionRefs, roles, workerSupport, ledger, successionConfig, nativeSuccession,
     providers, journals, terminalRefresh, automationAccess, sessionCatalog, create, controlRequest, genericSuccessionSource,
     nativePrefixExtensions: successionWiring.nativePrefixExtensions,
@@ -681,6 +751,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   for (const value of providers.all()) successionWiring.bindProvider(value);
   return { ...(observability ? { observability } : {}), relay, sessionStates, journals, sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
     sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) {
+      configuredResidentCap = warm.residentCap;
       warmKeeper.update({ members: parseWarmMembers(warm.members), limit: warm.limit });
       for (const command of warm.commands ?? []) {
         const [member] = parseWarmMembers([{ sessionKey: command.sessionKey, agentId: command.agentId }]);
@@ -701,6 +772,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       async release(process: { providerId: string; nativeSessionId: string }) { const binding = sessions.byNative(process.providerId, process.nativeSessionId); if (binding) await idle.releaseNow(binding.agentId); },
       beginDrain: () => admission.beginDrain(), cancelDrain: () => admission.cancelDrain(),
       warm: () => warmKeeper.view(),
+      resident: residentStatus,
       async providers() { return options.registrations.map(item => ({ providerId: item.adapter.descriptor.providerId, enabled: options.providerEnabled?.(item.directory.providerId) !== false, ...(item.nativeVersion ? { version: item.nativeVersion } : {}), ...(item.nativeExecutable ? { path: item.nativeExecutable } : {}) })); },
       async incidents() { const store = observability?.store; if (!store) return []; return (await Promise.all((await store.list()).map(summary => store.read(summary.id).catch(() => undefined)))).flatMap(record => record ?? []); },
     },
@@ -711,6 +783,8 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     close(): Promise<void> { return closePromise ??= (async () => {
       hostSummary.stop();
       warmKeeper.close();
+      residentKeeper.close();
+      reconciler?.close();
       admission.close();
       await bounded(successionReady, shutdownTimeoutMs).catch(() => undefined);
       if (workerSupportTimer) clearInterval(workerSupportTimer);
@@ -727,7 +801,11 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
         const releasing = idle.close();
         providers.dispose();
         const cleanup = Promise.allSettled([releasing, relay.close(), ...providers.all().map(({ directory }) => Promise.resolve(directory.close())), ...pending]);
-        await bounded(cleanup, shutdownTimeoutMs);
+        try { await bounded(cleanup, shutdownTimeoutMs); }
+        finally {
+          // Whatever the providers' disposal left of this run's session CLIs ends now, by group, so no child outlives the Controller.
+          if (reconciler) await bounded(reconciler.endChildren(), shutdownTimeoutMs).catch(() => undefined);
+        }
         resourceIdIndex?.flush();
       }
     })(); } };

@@ -79,6 +79,26 @@ export const MachineProgram = Type.Object({
   warns: Type.Optional(Type.Literal('connection')),
 }, object);
 export type MachineProgram = Static<typeof MachineProgram>;
+export const NATIVE_PROCESS_KINDS = ['session', 'one_shot', 'server', 'helper'] as const;
+export const NATIVE_RELEASE_REASONS = ['idle', 'budget', 'pressure', 'one_shot', 'reconciled', 'restart'] as const;
+export const MEMORY_PRESSURE_REASONS = ['available', 'swap', 'compressor'] as const;
+const tally = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+/**
+ * The native processes a Controller keeps (`resident`): `resident` session runtimes of `cap` (from the Host's memory or the owner's choice; absent while there is no budget), the
+ * memory pressure it reads, whether it holds new starts, the processes it registered by kind, how many runtimes it released by reason since it started, and the first 64 processes
+ * themselves (pid, kind, purpose in a few words, provider, age). No command line, path or environment.
+ */
+export const MachineResident = Type.Object({
+  cap: Type.Optional(Type.Integer({ minimum: 1, maximum: 4096 })),
+  resident: tally,
+  pressure: Type.Array(Type.Union(MEMORY_PRESSURE_REASONS.map(value => Type.Literal(value))), { maxItems: MEMORY_PRESSURE_REASONS.length }),
+  hold: Type.Boolean(),
+  kinds: Type.Object(Object.fromEntries(NATIVE_PROCESS_KINDS.map(kind => [kind, tally])) as Record<(typeof NATIVE_PROCESS_KINDS)[number], typeof tally>, object),
+  releases: Type.Object(Object.fromEntries(NATIVE_RELEASE_REASONS.map(reason => [reason, tally])) as Record<(typeof NATIVE_RELEASE_REASONS)[number], typeof tally>, object),
+  processes: Type.Array(Type.Object({ pid: Type.Integer({ minimum: 1 }), kind: Type.Union(NATIVE_PROCESS_KINDS.map(value => Type.Literal(value))), purpose: Type.String({ maxLength: 80 }),
+    providerId: Type.Optional(Type.String({ maxLength: 40 })), ageMs: tally }, object), { maxItems: 64 }),
+}, object);
+export type MachineResident = Static<typeof MachineResident>;
 export const MachineStatus = Type.Object({
   sampledAt: Type.Integer({ minimum: 0 }),
   platform: Type.Union([Type.Literal('darwin'), Type.Literal('linux'), Type.Literal('win32')]),
@@ -110,6 +130,8 @@ export const MachineStatus = Type.Object({
   history: Type.Optional(MachineHistory),
   /** Sessions the Controller keeps ready ahead of the person: `warm` of `limit` (the owner's choice for this Host; `enabled` is false when it is turned off), those starting now, and those it gave up on after repeated failures. */
   warm: Type.Optional(Type.Object({ enabled: Type.Boolean(), limit: Type.Integer({ minimum: 0, maximum: 64 }), warm: Type.Integer({ minimum: 0, maximum: 64 }), starting: Type.Integer({ minimum: 0, maximum: 64 }), capped: Type.Integer({ minimum: 0, maximum: 64 }) }, object)),
+  /** The native processes the Controller keeps: resident runtimes of `cap` (absent while there is no budget), memory pressure, processes by kind, releases by reason since it started, and the processes themselves. */
+  resident: Type.Optional(MachineResident),
 }, object);
 export type MachineStatus = Static<typeof MachineStatus>;
 

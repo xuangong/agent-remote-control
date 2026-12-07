@@ -10,6 +10,7 @@ import { planResidentRelease, residentCap, type MemoryFacts, type ResidentPlan, 
  *   not `usable`.
  * - K2 `view` gives the last plan's figures: cap, resident runtimes, the pressure reasons, and whether new starts are held.
  * - K3 `hold` says whether the warm keeper may start nothing (B5); `cap` is the last cap, which also bounds the warm limit.
+ * - K4 With neither memory figures nor a cap the owner set there is no budget: a pass releases nothing, holds nothing, and the view has no cap.
  *
  * Ports: the memory, the runtimes, the configured cap, the release, the timer.
  */
@@ -23,17 +24,21 @@ export interface ResidentKeeperPorts {
   release(key: string, reason: ResidentReleaseReason, warm: boolean): Promise<void>;
   schedule?(pass: () => void, ms: number): () => void;
 }
-export interface ResidentView { cap: number; resident: number; pressure: ResidentPlan['pressure']; hold: boolean }
+/** `cap` is absent while there is no budget (no memory figures and no cap the owner set). */
+export interface ResidentView { cap?: number; resident: number; pressure: ResidentPlan['pressure']; hold: boolean }
 
 export function createResidentKeeper(ports: ResidentKeeperPorts) {
-  let last: ResidentView = { cap: residentCap(0, ports.configuredCap()), resident: 0, pressure: [], hold: false };
+  let last: ResidentView = { resident: 0, pressure: [], hold: false };
   let running: Promise<void> | undefined;
   let closed = false;
   async function once(): Promise<void> {
     if (closed || !ports.usable()) return;
     const memory = await ports.memory().catch(() => undefined);
     const runtimes = ports.runtimes();
-    const cap = residentCap(memory?.total ?? 0, ports.configuredCap());
+    const configured = ports.configuredCap();
+    // With neither the memory nor the owner's cap known there is no budget: nothing is released and nothing held.
+    if (!memory?.total && configured === undefined) { last = { resident: runtimes.length, pressure: [], hold: false }; return; }
+    const cap = residentCap(memory?.total ?? 0, configured);
     const plan = planResidentRelease({ runtimes, cap, ...(memory ? { memory } : {}) });
     last = { cap: plan.cap, resident: plan.resident, pressure: plan.pressure, hold: plan.hold };
     const warm = new Set(runtimes.filter(runtime => runtime.warmRank !== undefined).map(runtime => runtime.key));

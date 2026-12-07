@@ -36,6 +36,7 @@ import type { TunnelSocket } from '@orchardworks/agent-remote-tunnel';
 import { defaultBrokerScheduler, RELAY_SOCKET_OPEN, type BrokerRequestContext, type RelaySocket } from './transport.js';
 import { createHostJournals, type JournalReadRequest } from './host-journals.js';
 import { createBotReading } from './bot-reading.js';
+import type { MigrationPorts } from './bot-migration.js';
 import { createJournalSessions, journalSessionKey } from './journal-sessions.js';
 import { createHostWarm } from './host-warm.js';
 import { createPresenceService, type PresenceService } from './presence-service.js';
@@ -92,7 +93,7 @@ export function createHostBroker(options: HostBrokerOptions) {
   const access = createAccess({ state: brokerState, ownerSubject: options.ownerSubject, now });
   const hostNotes = createHostNotes({ brokerState, now });
   const { owner, hostAllowed, sessionAllowed, requireOwner, requireAccess, requireHost } = access;
-  const { teams } = createTeamService({ brokerState, options, now, requireHost, hostNotes, presence: botKey => presence?.current(botKey),
+  const { teams } = createTeamService({ brokerState, options, now, requireHost, hostNotes, presence: botKey => presence?.current(botKey), migration: botMigration(),
     rpc: (...args) => rpc(...args), assertAssociationOpen: target => assertAssociationOpen(target),
     associationSource: (...args) => associationSource(...args), prefixRecords: host => prefixRecords(host) });
   const succession = createSuccession({ brokerState, enrollment: options.successionEnrollment, projectionAllowance: options.successionProjectionAllowance, ids, rpc: (...args: Parameters<typeof rpc>) => rpc(...args),
@@ -107,6 +108,35 @@ export function createHostBroker(options: HostBrokerOptions) {
       const value = change(draft); state.sharing = draft.snapshot();
       return { value, publish() { brokerState.sharing = draft; } };
     });
+  }
+  /**
+   * What moving a bot needs of this broker (`bot-migration.ts`): whether a session has a journal head, a page of its conversation from the
+   * journal (bodies the journal let go are read again from a connected Controller), a new session on a Host, and the release of a runtime.
+   */
+  function botMigration(): Pick<MigrationPorts, 'hasJournal' | 'createSession' | 'release' | 'readPage'> | undefined {
+    if (!journals || !options.assistantGroups) return undefined;
+    return {
+      hasJournal: async (hostId, providerId, nativeSessionId) => (await journals.status(hostId, journalSessionKey(providerId, nativeSessionId)))?.head !== undefined,
+      readPage: async (hostId, providerId, nativeSessionId, read) => {
+        const sessionKey = journalSessionKey(providerId, nativeSessionId);
+        const request = { requestId: ids.uuid(), agentId: 'predecessor', direction: read.before ? 'before' as const : 'tail' as const, ...(read.before ? { cursor: read.before } : {}), limit: read.limit };
+        let result = await journals.page(hostId, sessionKey, request, false);
+        if (result?.kind === 'missing') result = await requireJournal(hostId).requestFill(sessionKey, result.itemKeys, { request, olderBeyondJournal: () => false }).then(filled => filled.page).catch(() => undefined);
+        if (result?.kind !== 'page') return undefined;
+        const { epoch, hasOlder, startCursor, entries } = result.page.payload;
+        return { epoch, hasOlder, startCursor, entries };
+      },
+      createSession: async (hostId, request) => {
+        const binding = await sessionBindings.mutate(requireHost(hostId), 'create', { providerId: request.providerId, operationId: request.operationId, cwd: request.cwd });
+        return { nativeSessionId: binding.nativeSessionId };
+      },
+      release: (hostId, providerId, nativeSessionId) => {
+        const host = brokerState.hosts.get(hostId), binding = [...brokerState.bindings.values()].find(item => item.hostId === hostId && item.providerId === providerId && item.nativeSessionId === nativeSessionId);
+        if (!host || !binding) return;
+        journalSessions?.released(hostId, journalSessionKey(providerId, nativeSessionId));
+        if (host.presenceActions) hostWarm.command(host, { action: 'release', sessionKey: journalSessionKey(providerId, nativeSessionId), agentId: binding.agentId });
+      },
+    };
   }
   const permitted = async (context: BrokerRequestContext) => !context.authorize || await context.authorize() === true;
   const keyHash = (key: string) => createHash('sha256').update(key).digest('hex');
@@ -149,7 +179,8 @@ export function createHostBroker(options: HostBrokerOptions) {
     journalPublished: (hostId, sessionKey, result) => journalSessions?.published(hostId, sessionKey, result), hostReady: host => { showSessions(host); void askBotHeads(host).catch(() => undefined); }, statesChanged: host => hostWarm.schedule(host, true), presenceChanged: () => presence?.changed() });
   const presence: PresenceService | undefined = options.assistantGroups ? createPresenceService({ groups: options.assistantGroups, hosts: () => brokerState.hosts.values(), bindings: () => brokerState.bindings.values(), now, scheduler, ids,
     rpc: (...args) => rpc(...args), warm: hostWarm, attach: (host, session) => sessionBindings.mutate(host, 'attach', { providerId: session.providerId, nativeSessionId: session.nativeSessionId }),
-    released: binding => journalSessions?.released(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId)) }) : undefined;
+    released: binding => journalSessions?.released(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId)),
+    moves: botId => { try { return teams.migrations?.status(botId).moves; } catch { return undefined; } } }) : undefined;
   const { register, rpc, send, diagnostic, disconnected, notifySessionStates } = hostSession;
   const sessionBindings = createSessionBindings({ brokerState, access, succession, rpc, ids, now, scheduler, enrollmentEnabled: !!options.successionEnrollment, savedAssociations: options.initialState?.associations,
     ownerSubject: options.ownerSubject, rpcTimeoutMs: options.rpcTimeoutMs,

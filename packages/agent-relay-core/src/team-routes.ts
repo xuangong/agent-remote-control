@@ -1,5 +1,5 @@
 import { TeamBroker } from './teams.js';
-import { isChainAction, isPresenceActionRequest, isTeamAskRequest, isTeamCreate, isTeamAction } from '@orchardworks/agent-remote-protocol';
+import { isChainAction, isMoveTarget, isPresenceActionRequest, isTeamAskRequest, isTeamCreate, isTeamAction } from '@orchardworks/agent-remote-protocol';
 import { SharingError } from './host-sharing.js';
 import { readBody, principal, type RouteGroup } from './request-input.js';
 import { json } from './http-replies.js';
@@ -14,6 +14,8 @@ import type { PresenceService } from './presence-service.js';
  * Contract: `createTeamRoutes` returns one function that is given each request after the Relay's common checks (available, permitted,
  * mutation allowed) and the caller's subject. It answers a `Response` when the path is one of its routes and `undefined` when it is not,
  * so the next group is tried. A failure is thrown as `BrokerError` or `SharingError` and the Relay turns it into the HTTP answer.
+ * - Bot moves (owner only, `bot-migration.md`): `GET /v1/remote/bots/<botId>/move` answers the bot's `MoveStatus`; `POST` with a `MoveTarget` starts a move (or confirms the
+ *   bot's proposal to that Host) and answers the status after it; a refusal is 409 with its `MoveRefusal` code, an unknown bot 404.
  * - Bot presence (owner only): `GET /v1/remote/bots/<botId>/presence` answers the bot's `PresenceRecord`; `POST .../presence/actions` takes `{ action: prepare | retry | release }` and answers the record after it (404 for a bot not on the account, 409 for an action that does not apply now, a release of a bot that is working or waiting for the person (`presence_busy`) or a computer that is not connected, 501 for a Controller that does not take commands).
  * - Every read and change goes through the Team broker; a route only authorizes (owner or a subject with access to the Host) and translates the broker's errors to HTTP statuses.
  *
@@ -78,6 +80,17 @@ export function createTeamRoutes(ports: TeamRoutesPorts): RouteGroup {
       const input = await readBody(request); requireOwner(principal(context));
       if (!isPresenceActionRequest(input)) throw new BrokerError(400, 'invalid_request', 'An action is prepare, retry or release.');
       return json(200, await presence.act(botId, input.action));
+    }
+    // Moving a bot to another Host (owner only, `bot-migration.md`): GET reads the move, POST starts one or confirms the bot's proposal.
+    const botMove = /^\/v1\/remote\/bots\/(b_[a-zA-Z0-9]{1,64})\/move$/.exec(url.pathname);
+    if (botMove) {
+      requireOwner(subject);
+      if (!teams.migrations) throw new BrokerError(404, 'bot_unknown', 'Moving bots is unavailable on this Relay.');
+      if (request.method === 'GET') return json(200, teams.migrations.status(botMove[1]!));
+      if (request.method !== 'POST') return json(405, { error: 'Method is not allowed.' });
+      const input = await readBody(request); requireOwner(principal(context));
+      if (!isMoveTarget(input)) throw new BrokerError(400, 'invalid_request', 'Name the computer, the agent and the folder the bot moves to.');
+      return json(200, await teams.migrations.start(botMove[1]!, input, 'person'));
     }
     // The account's chains, newest first, with the names of the bots they reached (bots design 7).
     if (url.pathname === '/v1/remote/chains') {

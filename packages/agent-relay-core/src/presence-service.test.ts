@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { WindowGroup } from '@orchardworks/agent-remote-protocol';
+import type { BotMove, WindowGroup } from '@orchardworks/agent-remote-protocol';
 import type { Binding, Host } from './broker-types.js';
 import { createPresenceService, PRESENCE_DEBOUNCE_MS, PRESENCE_TICK_MS } from './presence-service.js';
 import { createTeamRoutes } from './team-routes.js';
@@ -9,7 +9,7 @@ const BOT = 'b_' + '1'.repeat(32);
 const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', title: 'main' } }] },
   bots: { rank: 'm', members: { v1: { botId: BOT, name: 'Atlas' } } } }) as unknown as WindowGroup;
 
-function fixture(options: { actions?: boolean; incidents?: boolean; bound?: boolean } = {}) {
+function fixture(options: { actions?: boolean; incidents?: boolean; bound?: boolean; moves?: BotMove[] } = {}) {
   let time = 1_000_000;
   const timers = new Map<number, { at: number; run(): void }>(); let nextTimer = 1;
   const states = new Map<string, { providerId: string; nativeSessionId: string; state: string; changedAt: number; resident?: true; openFailure?: string; staleWaiting?: true }>();
@@ -25,6 +25,7 @@ function fixture(options: { actions?: boolean; incidents?: boolean; bound?: bool
     rpc: async (_host, _method, path, _session, body) => { calls.push({ path, body: JSON.parse(body ?? '{}') }); return { status: 200, body: JSON.stringify({ id: `inc-${calls.length}0000000` }) }; },
     warm: { command: (_host, command) => { commands.push(command); } },
     released: binding => { released.push(binding.agentId); },
+    ...(options.moves ? { moves: (botId: string) => botId === BOT ? options.moves : undefined } : {}),
     attach: async (target, session) => {
       attached.push({ hostId: target.id, ...session });
       if (attachFailure) throw attachFailure;
@@ -201,5 +202,35 @@ describe('the routes (owner only)', () => {
     await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/presence`, {})).resolves.toMatchObject({ status: 405 });
     f.host.presenceActions = undefined;
     await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/presence/actions`, { action: 'prepare' })).rejects.toMatchObject({ status: 501, code: 'unsupported_command' });
+  });
+});
+
+describe('the moves in the status log (bot-migration.md, M16)', () => {
+  it('gives the bot\'s moves with its record, newest first as kept, and none for a bot that never moved', () => {
+    const move: BotMove = { at: 5, from: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main-0' }, to: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' }, by: 'person' };
+    expect(fixture({ moves: [move] }).service.record(BOT)!.moves).toEqual([move]);
+    expect(fixture().service.record(BOT)).not.toHaveProperty('moves');
+  });
+});
+
+describe('the move routes (bot-migration.md, M5)', () => {
+  const routes = () => {
+    const started: unknown[] = [], run = routeFixture();
+    const status = { botId: BOT, current: { hostId: 'mac', providerId: 'claude' }, moves: [] };
+    const migrations = { status: (botId: string) => ({ ...status, botId }), start: async (botId: string, target: unknown, by: string) => { started.push({ botId, target, by }); return { ...status, move: { phase: 'checkpoint' } }; } };
+    return { started, run, route: createTeamRoutes({ access: run.access, brokerState: { teams: [] } as never, teams: { migrations } as never }) };
+  };
+  it('reads the move and starts one for the owner, with a computer, an agent and a folder', async () => {
+    const { started, run, route } = routes();
+    await expect(run.call(route, 'GET', `/v1/remote/bots/${BOT}/move`)).resolves.toMatchObject({ status: 200, body: { botId: BOT, moves: [] } });
+    await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/move`, { hostId: 'linux', providerId: 'codex', cwd: '/work' })).resolves.toMatchObject({ status: 200, body: { move: { phase: 'checkpoint' } } });
+    expect(started).toEqual([{ botId: BOT, target: { hostId: 'linux', providerId: 'codex', cwd: '/work' }, by: 'person' }]);
+  });
+  it('refuses a guest, a malformed target and another method', async () => {
+    const { started, run, route } = routes();
+    await expect(run.call(route, 'GET', `/v1/remote/bots/${BOT}/move`, undefined, 'guest')).rejects.toMatchObject({ status: 403 });
+    await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/move`, { hostId: 'linux' })).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
+    await expect(run.call(route, 'DELETE', `/v1/remote/bots/${BOT}/move`)).resolves.toMatchObject({ status: 405 });
+    expect(started).toEqual([]);
   });
 });

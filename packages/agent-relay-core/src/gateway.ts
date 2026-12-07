@@ -487,6 +487,12 @@ export function createHostedRelay(options: HostedRelayOptions) {
             operation: { type: 'bot.update', viewId, details: { ...details, ...(memory.length ? { memory } : {}) } } });
           if (outcome.result.status !== 'committed') throw new Error(outcome.result.message ?? 'The memory could not be recorded.');
         },
+        // A bot that moved to another Host: its view shows its new main session.
+        rebindBot: async (groupId, viewId, binding) => {
+          const principal = { subject: grant.subject }, current = windows.inspect(principal, groupId);
+          const outcome = await windows.mutate(principal, groupId, { operationId: randomUUID(), issuedAt: Date.now(), baseRevision: current.window.revision, operation: { type: 'view.bind', viewId, binding } });
+          if (outcome.result.status !== 'committed') throw new Error(outcome.result.message ?? 'The bot could not be bound to its new session.');
+        },
         setChief: (botId, chief) => windows.setBotChief({ subject: grant.subject }, botId, chief),
         setPrimary: (botId, primary) => windows.setBotPrimary({ subject: grant.subject }, botId, primary),
         outbox: { hostCall: (hostId, call) => sessionOutbox.hostCall(hostId, call) },

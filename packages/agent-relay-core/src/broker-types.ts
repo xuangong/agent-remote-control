@@ -145,6 +145,8 @@ export interface HostBrokerOptions {
   setMission?: (groupId: string, viewId: string, mission: string) => Promise<void>;
   /** Records a standing bot's memory as it stands (bots step 8c). */
   setMemory?: (groupId: string, viewId: string, memory: BotFact[]) => Promise<void>;
+  /** Binds a bot's view to another session: its main session after a move to another Host (`bot-migration.md`). */
+  rebindBot?: (groupId: string, viewId: string, binding: WindowSessionBinding) => Promise<void>;
   /** Moves a standing bot to another chief, a bot's id, or to the person (null). */
   setChief?: (botId: string, chief: string | null) => Promise<void>;
   setPrimary?: (botId: string, primary: boolean) => Promise<void>;

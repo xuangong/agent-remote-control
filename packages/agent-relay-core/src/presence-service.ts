@@ -1,4 +1,4 @@
-import { PRESENCE_ACTIONS, type PresenceAction, type PresenceRecord, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { PRESENCE_ACTIONS, type BotMove, type PresenceAction, type PresenceRecord, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { accountDirectory, type Assistant } from './assistants.js';
 import { BrokerError, type Binding, type Host } from './broker-types.js';
 import { isReconnecting } from './host-reconnect.js';
@@ -17,7 +17,7 @@ import { RELAY_SOCKET_OPEN, type BrokerScheduler } from './transport.js';
  *   reported; it feeds the ledger through the shared rule (`presence-facts.ts`). It runs after a state report, a Host connecting or going away, and every `PRESENCE_TICK_MS` once started, which also ends a grace
  *   and finds a turn without progress; calls within `PRESENCE_DEBOUNCE_MS` run once. A bot that left the roster loses its record.
  * - S2 `record` is what the owner reads: the current presence with its cause, the actions that make sense now (prepare for a dormant bot, retry for one that cannot open, release for an online one, each only for a
- *   Controller that takes commands and while it is connected; release also needs the session bound on the Relay, which a resident one always is), and the history, newest first.
+ *   Controller that takes commands and while it is connected; release also needs the session bound on the Relay, which a resident one always is), and the history, newest first, with the bot's moves between Hosts (`moves`, newest first) when it has any.
  * - S3 `act` refuses an action that is not offered now (409), a Host whose Controller does not take commands (501) and a bot that is not on the account (404). Release of a bot that is working or waiting for the
  *   person is refused with its own words (409 `presence_busy`). A prepare or retry of a session the Relay has not bound yet first attaches it as a page's open does (`attach`), which binds it and starts its
  *   runtime, and answers that open's failure. A release first lets go of the Controller streams of the pages that show the bot (`released`), which keep reading its journal and open a
@@ -42,6 +42,8 @@ export interface PresenceServicePorts {
   attach(host: Host, session: { providerId: string; nativeSessionId: string }): Promise<Binding>;
   /** The owner let the session's runtime sleep: the pages that show it stop holding it and keep reading its journal. */
   released?(binding: Binding): void;
+  /** The bot's moves between Hosts, newest first, kept with its board (`bot-migration.md`). */
+  moves?(botId: string): BotMove[] | undefined;
 }
 
 export function createPresenceService(ports: PresenceServicePorts) {
@@ -104,7 +106,8 @@ export function createPresenceService(ports: PresenceServicePorts) {
     const current = ledger.current(bot.key);
     return { botId: bot.key, ...(current ? { current: { state: current.state, since: current.since, ...(current.reason ? { reason: current.reason } : {}), ...(current.failure ? { failure: current.failure } : {}),
       ...(current.reasonWords ? { reasonWords: current.reasonWords } : {}), ...(current.hostId ? { hostId: current.hostId } : {}), ...(current.providerId ? { providerId: current.providerId } : {}),
-      ...(current.abnormal ? { abnormal: current.abnormal } : {}), ...(current.incidentId ? { incidentId: current.incidentId } : {}) } } : {}), actions: actionsOf(bot), history: ledger.history(bot.key) };
+      ...(current.abnormal ? { abnormal: current.abnormal } : {}), ...(current.incidentId ? { incidentId: current.incidentId } : {}) } } : {}), actions: actionsOf(bot), history: ledger.history(bot.key),
+      ...((moves => moves?.length ? { moves } : {})(ports.moves?.(bot.key))) };
   }
   const botOf = (botId: string) => bots().find(bot => bot.key === botId);
 

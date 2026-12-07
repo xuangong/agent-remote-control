@@ -21,12 +21,15 @@ import { TEAM_RECORD_BYTES, teamBytes, teamStateBytes, trimTeamDeliveryReceipts,
 import { createHostPlaces } from './host-places.js';
 import { botHostNotes, type HostNotes } from './host-notes.js';
 import { TeamBroker, teamMessageBudgetBytes } from './teams.js';
+import type { MigrationPorts } from './bot-migration.js';
 import type { HostSession } from './host-session.js';
 import type { Succession } from './succession-service.js';
 
 export interface TeamServicePorts {
   brokerState: BrokerState;
-  options: Pick<HostBrokerOptions, 'attachments' | 'stateRoom' | 'assistantGroups' | 'placeBot' | 'setMission' | 'setMemory' | 'setChief' | 'setPrimary' | 'scheduler' | 'alertChain'>;
+  options: Pick<HostBrokerOptions, 'attachments' | 'stateRoom' | 'assistantGroups' | 'placeBot' | 'setMission' | 'setMemory' | 'setChief' | 'setPrimary' | 'scheduler' | 'alertChain' | 'rebindBot'>;
+  /** What moving a bot needs of the broker's journals, sessions and warm sets (`bot-migration.ts`); read when used, because they are built after the Teams. */
+  migration?: Pick<MigrationPorts, 'hasJournal' | 'createSession' | 'release' | 'readPage'>;
   now: () => number;
   requireHost(hostId: string): Host;
   hostNotes: HostNotes;
@@ -76,11 +79,26 @@ export function createTeamService(ports: TeamServicePorts) {
       draft.library = next; return { value, publish() { brokerState.library = next; } };
     }),
   };
+  const places = createHostPlaces({ hosts: () => [...brokerState.hosts.values()], now: ports.now, rpc: (host, method, path, sessionId, body) => ports.rpc(host, method, path, sessionId, body) });
+  const scheduler = options.scheduler ?? defaultBrokerScheduler;
+  const rebindBot = options.rebindBot;
+  const migration: MigrationPorts | undefined = ports.migration && rebindBot ? { ...ports.migration, scheduler,
+    hostName: hostId => places.name(hostId),
+    target: async (hostId, providerId) => {
+      const place = (await places.detail(hostId).catch(() => undefined))?.place;
+      return place ? { name: place.name, online: place.online, overloaded: place.load === 'overloaded', providerPresent: place.providers.includes(providerId) } : undefined;
+    },
+    activity: (hostId, providerId, nativeSessionId) => {
+      const state = brokerState.hosts.get(hostId)?.sessionStates?.states.get(JSON.stringify([providerId, nativeSessionId]))?.state;
+      return state === 'running' ? 'working' : state === 'waiting' ? 'needs_you' : 'idle';
+    },
+    rebind: (bot, binding) => rebindBot(bot.groupId, bot.viewId, binding) } : undefined;
   const teams = new TeamBroker({ chains, unattended, library, ...(options.alertChain ? { alertChain: options.alertChain } : {}),
     resolveSession: resolveRole,
     hostNotes: botHostNotes(ports.hostNotes, () => brokerState.hosts.values()),
-    places: createHostPlaces({ hosts: () => [...brokerState.hosts.values()], now: ports.now, rpc: (host, method, path, sessionId, body) => ports.rpc(host, method, path, sessionId, body) }),
-    scheduler: options.scheduler ?? defaultBrokerScheduler,
+    places,
+    scheduler,
+    ...(migration ? { migration } : {}),
     assertRecipient: target => ports.assertAssociationOpen(target),
     assertRecipientSupport(hostId, generic) {
       const host = ports.requireHost(hostId);

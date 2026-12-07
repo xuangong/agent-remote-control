@@ -74,19 +74,25 @@ test.describe('motion', () => {
     expect(await page.evaluate(() => document.querySelectorAll('.orchard-mark-glance, .orchard-mark-sway').length)).toBe(0);
   });
 
-  test('avatars of 24 px and above flow unless resting, smaller ones never, a working one bobs and the 64 px mark moves', async ({ page }) => {
+  test('avatars of 24 px and above are lively unless resting, smaller ones never, none runs SMIL, a working one bobs and the 64 px mark moves', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await open(page, 'theme=light&motion=on');
+    // Decoration never redraws the shape: no SMIL morph runs anywhere (idle-motion.spec.ts guards the CPU it cost).
+    expect(await page.locator('animate').count()).toBe(0);
     const avatars = await page.locator('.orchard-avatar').evaluateAll(elements => elements.map(element => ({
-      size: element.querySelector('svg')!.width.baseVal.value, mood: (element as HTMLElement).dataset.mood, animates: element.querySelectorAll('animate').length,
+      size: element.querySelector('svg')!.width.baseVal.value, mood: (element as HTMLElement).dataset.mood, lively: element.hasAttribute('data-lively'),
+      onScreen: (() => { const box = element.getBoundingClientRect(); return box.width > 0 && box.bottom > 0 && box.top < innerHeight; })(),
     })));
     expect(avatars.length).toBeGreaterThan(60);
-    const wrong = avatars.filter(({ size, mood, animates }) => animates !== (size >= 24 && mood !== 'resting' ? 1 : 0));
+    const wrong = avatars.filter(({ size, mood, lively, onScreen }) => lively !== (onScreen && size >= 24 && mood !== 'resting'));
     expect(wrong).toEqual([]);
-    expect(await page.locator('[data-mood-row="working"] .orchard-avatar[data-bob]').first().evaluate(element =>
-      element.getAnimations().some(animation => animation.playState === 'running'))).toBe(true);
-    expect(await page.locator('svg[aria-label="Orchard 64"]').evaluate(mark => mark.getAnimations({ subtree: true }).length)).toBe(2);
-    expect(await page.locator('svg[aria-label="Orchard 32"]').evaluate(mark => mark.getAnimations({ subtree: true }).length)).toBe(0);
+    // A working avatar bobs once it is on screen; off screen nothing moves.
+    const working = page.locator('[data-mood-row="working"] .orchard-avatar').last();
+    await working.scrollIntoViewIfNeeded();
+    await expect(working).toHaveAttribute('data-bob', '');
+    await expect.poll(() => working.evaluate(element => element.getAnimations().some(animation => animation.playState === 'running'))).toBe(true);
+    expect(await page.locator('svg[aria-label="Orchard 64"]').evaluate(mark => mark.querySelectorAll('.orchard-mark-glance, .orchard-mark-sway').length)).toBe(2);
+    expect(await page.locator('svg[aria-label="Orchard 32"]').evaluate(mark => mark.querySelectorAll('.orchard-mark-glance, .orchard-mark-sway').length)).toBe(0);
   });
 
   test('the four avatar shapes paint about the same area at 40 px', async ({ page }) => {
@@ -122,18 +128,19 @@ test.describe('motion', () => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const lifecycle = await installLifecycle(page);
     await open(page, 'theme=light&motion=on');
-    const running = await page.locator('animate').count();
+    const lively = () => page.locator('.orchard-avatar[data-lively]').count();
+    const running = await lively();
     expect(running).toBeGreaterThan(0);
     await lifecycle.hide();
-    await expect(page.locator('animate')).toHaveCount(0);
+    await expect.poll(lively).toBe(0);
     expect(await page.evaluate(() => document.querySelectorAll('.orchard-mark-glance, .orchard-mark-sway, .orchard-avatar[data-bob]').length)).toBe(0);
     await lifecycle.show();
-    await expect(page.locator('animate')).toHaveCount(running);
+    await expect.poll(lively).toBe(running);
     // A phone that freezes the page in the background and wakes it ten minutes later: still the same motion, none while away.
     await lifecycle.suspend();
-    await expect(page.locator('animate')).toHaveCount(0);
+    await expect.poll(lively).toBe(0);
     await lifecycle.resume({ afterMs: 600_000 });
-    await expect(page.locator('animate')).toHaveCount(running);
+    await expect.poll(lively).toBe(running);
   });
 });
 

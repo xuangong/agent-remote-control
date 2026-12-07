@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { BotPicture, Board, BoardItem, BoardItemEdit, BoardPlanEdit, BoardWriteResult, ChainAction, PresenceAction, PresenceRecord, ReviewLogEntry, Routine, TaskView, UnattendedView } from '@orchardworks/agent-remote-protocol';
+import type { BotPicture, Board, BoardItem, BoardItemEdit, BoardPlanEdit, BoardWriteResult, ChainAction, MoveStatus, MoveTarget, PresenceAction, PresenceRecord, ReviewLogEntry, Routine, TaskView, UnattendedView } from '@orchardworks/agent-remote-protocol';
 
 /** One thing the person asked a bot from a conversation (a mention) and what it answered, if it has. */
 /** `avatarId` and `picture` draw the answering bot as the roster does (its view id, or its stored picture); without them the avatar comes from `botId`. */
@@ -8,6 +8,8 @@ export interface AskLine { readonly id: string; readonly botId: string; readonly
 /** A page a bot keeps (markdown, written by its bot alone), with the bot that holds it; `team` marks the one shown as a card in its conversation and its chief's. */
 export interface PageView { readonly pageId: string; readonly botId: string; readonly bot: string; readonly title: string; readonly contents: string; readonly version: number; readonly updatedAt: number; readonly team?: true }
 export interface SideCard { readonly taskId: string; readonly title: string; readonly status: 'done' | 'failed'; readonly summary: string; readonly at: number }
+/** A computer a bot may move to, as the page knows it: whether it is connected and the agents it offers. */
+export interface MoveHost { readonly id: string; readonly name: string; readonly online: boolean; readonly providers: ReadonlyArray<{ readonly providerId: string; readonly displayName: string }> }
 /** One entry of a bot's work log. */
 export interface WorkLogLine { readonly seq: number; readonly at: number; readonly where: string; readonly question: string; readonly answer: string }
 /** An answer session a bot has open: the conversation it answers, when it was last asked and how many questions it holds. */
@@ -45,6 +47,8 @@ export interface TaskDirectory {
   undoReview?(botId: string, entry: number): Promise<boolean>;
   /** A standing bot's presence record (its current state with the cause, and its recent changes) and the owner's actions on it: prepare, retry, let it sleep. The answer to an action is the record after it. */
   presenceLog?: { read(botId: string): Promise<PresenceRecord>; act(botId: string, action: PresenceAction): Promise<PresenceRecord> };
+  /** Moving a standing bot to another computer (`bot-migration.md`): its move as the Relay keeps it, a start, and the computers it may move to. */
+  moveBot?: { status(botId: string): Promise<MoveStatus>; start(botId: string, target: MoveTarget): Promise<MoveStatus>; hosts(): readonly MoveHost[] };
   /** The account's unattended work as the Relay reports it now (time zone, pause, budget, usage), read when a bot's details are open. */
   unattendedOf?(): Promise<UnattendedView | undefined>;
   /** The person changes the account's unattended settings (a bot's own pause, for one); the Relay merges the patch. */

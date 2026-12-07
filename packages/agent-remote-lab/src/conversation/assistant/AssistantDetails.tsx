@@ -31,6 +31,7 @@ import { MemoryList, type MemoryChoice } from './MemoryList.js';
 import { ChiefPicker, type ChiefChoice } from './ChiefPicker.js';
 import { PagesList } from './PagesList.js';
 import { StatusLog, type StatusLogChoice } from './StatusLog.js';
+import { MoveSection, type MoveChoice } from './MoveDialog.js';
 import type { PresenceView } from '../../kernel/bot-presence-view.js';
 import { PrimaryControl, type PrimaryChoice } from './PrimaryControl.js';
 import './assistant.css';
@@ -42,6 +43,8 @@ export interface AssistantRef {
   readonly presence?: PresenceView;
   /** Its status log: the presence record and the owner's actions on it. */
   readonly statusLog?: StatusLogChoice;
+  /** Moving the bot to another computer, for a standing bot the reader owns. */
+  readonly move?: MoveChoice;
   /** The card's one visible action, and the others in its ⋯ menu. */
   readonly action?: CardAction; readonly actions?: readonly MenuEntry[]; readonly setPicture?: (picture: BotPicture) => void;
   /** Stores the assistant's own name; absent where the name cannot be stored. */
@@ -126,6 +129,7 @@ export function AssistantDetails({ assistant, surface, onClose, defaultTab = 'no
     assistant.bots?.length ? section(t('details.bots'), <StaffList bots={assistant.bots} />) : null,
     assistant.primary ? section(t('details.primary'), <PrimaryControl primary={assistant.primary} />) : null,
     assistant.where ? section(t('details.where'), <WhereItWorks where={assistant.where} />) : null,
+    assistant.move ? section(t('move.section'), <MoveSection move={assistant.move} />) : null,
     assistant.settings ? section(t('details.model'), <DetailsBody className="lab-assistant-settings">{assistant.settings}</DetailsBody>) : null,
   ].filter(Boolean);
   const tabs = ([['now', now], ['routines', routines], ['setup', setup]] as const).filter(([, parts]) => parts.length);

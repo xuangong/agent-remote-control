@@ -8,6 +8,7 @@ import { sessionActivity } from '../kernel/session-activity-status.js';
 import { useSharedStates } from '../kernel/shared-feeds.js';
 import { HostUninstallationsContext } from '../kernel/host-uninstallations.js';
 import type { StatusLogChoice } from './assistant/StatusLog.js';
+import type { MoveChoice } from './assistant/MoveDialog.js';
 import { sessionFiles, timelineEntryKey, type AgentReplicaState, type RemoteSessionState, type RemoteSessionStatus } from '@orchardworks/agent-client';
 import { FilePreviewContext, useTaskDirectory, useTranslate, type AgentChildSessionView } from '@orchardworks/agent-client-web/react';
 import type { AssistantRef } from './assistant/AssistantDetails.js';
@@ -85,12 +86,20 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
     ...(states?.residency(sessionRef) ? { residency: states.residency(sessionRef)! } : {}), ...(where.providerAvailable === undefined ? {} : { provider: { name: where.provider, available: where.providerAvailable } }) }, t) : undefined;
   const presenceLog = useRef(directory?.presenceLog); presenceLog.current = directory?.presenceLog;
   const hostWords = where?.host, providerWords = where?.provider, hasLog = !!directory?.presenceLog;
+  const mover = useRef(directory?.moveBot); mover.current = directory?.moveBot;
+  const hasMover = !!directory?.moveBot;
   const statusLog = useMemo<StatusLogChoice | undefined>(() => hasLog && botId ? { read: () => presenceLog.current!.read(botId), act: action => presenceLog.current!.act(botId, action),
     names: { ...(hostWords ? { host: hostWords } : {}), ...(providerWords ? { provider: providerWords } : {}) },
+    hostName: hostId => mover.current?.hosts().find(item => item.id === hostId)?.name ?? hostId,
     ...(openComputers ? { openIncident: () => openComputers() } : {}) } : undefined, [hasLog, botId, hostWords, providerWords, openComputers]);
+  // Moving the bot to another computer: what it is doing now decides whether it may start; the Relay checks the rest.
+  const presenceState = presence?.presence.state, assistantName = details?.name ?? assistant?.name;
+  const move = useMemo<MoveChoice | undefined>(() => hasMover && botId && detailsShown ? { name: assistantName ?? botId,
+    activity: presenceState === 'working' ? 'working' : presenceState === 'needs_you' ? 'needs_you' : 'idle', hosts: mover.current!.hosts(),
+    status: () => mover.current!.status(botId), start: target => mover.current!.start(botId, target) } : undefined, [hasMover, botId, detailsShown, assistantName, presenceState]);
   const assistantRef: AssistantRef | undefined = detailsShown ? {
     id: details?.id ?? displayScope ?? 'assistant', name: details?.name ?? assistant?.name ?? t('conversation.assistant'), ...details,
-    ...(presence ? { presence } : {}), ...(statusLog ? { statusLog } : {}),
+    ...(presence ? { presence } : {}), ...(statusLog ? { statusLog } : {}), ...(move ? { move } : {}),
     ...(host?.action ? { action: host.action } : {}), ...(host?.actions ? { actions: host.actions } : {}),
     ...(host?.where ? { where: host.where } : {}), ...(host?.uninstalled ? { uninstalled: host.uninstalled } : {}), ...(host?.setPicture ? { setPicture: host.setPicture } : {}),
     ...(host?.rename ? { rename: host.rename } : {}),

@@ -16,6 +16,8 @@ export interface StatusLogChoice {
   names: { host?: string; provider?: string };
   /** Opens where the Host's incidents are, for a transition that opened one. */
   openIncident?(incidentId: string, hostId: string | undefined): void;
+  /** A computer's name, for the bot's moves; its id where none is known. */
+  hostName?(hostId: string): string;
 }
 
 /** A span as a person reads it: seconds, minutes, hours, days. */
@@ -65,6 +67,7 @@ export function StatusLog({ log, presence }: { log: StatusLogChoice; presence?: 
   if (failed && !record) return <DetailsBody><Notice tone="warning">{t('presence.log.unavailable')}</Notice></DetailsBody>;
   if (!record) return <DetailsBody><p className="lab-details-empty" role="status">{t('presence.log.loading')}</p></DetailsBody>;
   const now = record.current ? wordsOf(record.current) : undefined;
+  const placeWords = (place: { hostId: string; providerId: string }) => `${log.hostName?.(place.hostId) ?? place.hostId} (${place.providerId})`;
   return <div className="lab-status-log" data-state={record.current?.state}>
     {record.current && now ? <DetailsBody className="lab-status-now">
       <p className="lab-status-now-line" data-abnormal={record.current.abnormal ?? undefined}>
@@ -78,6 +81,12 @@ export function StatusLog({ log, presence }: { log: StatusLogChoice; presence?: 
       </div> : null}
       {refused ? <Notice tone="danger">{t('presence.action.failed', { error: refused })}</Notice> : null}
     </DetailsBody> : null}
+    {record.moves?.length ? <DetailsRows label={t('move.section')} className="lab-status-moves">
+      {record.moves.map(move => <li key={`${move.at}-${move.to.nativeSessionId}`} className="lab-status-step" data-move="">
+        <span className="lab-status-step-line"><strong>{t('move.log.moved', { from: placeWords(move.from), to: placeWords(move.to) })}</strong><span className="lab-status-time">{time(move.at)}</span></span>
+        <span className="lab-status-reason">{t(`move.log.by.${move.by}`)}</span>
+      </li>)}
+    </DetailsRows> : null}
     {record.history.length ? <DetailsBody className="lab-status-history-toggle"><Button size="small" variant="plain" aria-expanded={historyOpen} onClick={() => setHistoryOpen(open => !open)}>
       {historyOpen ? t('presence.log.hide') : t('presence.log.show', { count: record.history.length })}</Button></DetailsBody> : null}
     {record.history.length && historyOpen ? <DetailsRows label={t('presence.log.recent')} className="lab-status-history">

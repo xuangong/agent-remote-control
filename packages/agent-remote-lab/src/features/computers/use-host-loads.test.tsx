@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import type { HostStatus } from '@orchardworks/agent-remote-protocol';
 import { render } from '../../test/setup.js';
@@ -22,4 +22,17 @@ it('reads nothing while no select is open', async () => {
   const read = vi.fn(async () => status(10, 0.1));
   await render(<Probe read={read} enabled={false} />); await settle();
   expect(read).not.toHaveBeenCalled();
+});
+
+it('reads nothing again when a render only brings a new reader function', async () => {
+  const read = vi.fn(async () => status(10, 0.1));
+  let renderAgain = () => {};
+  function Parent() {
+    const [count, setCount] = useState(0);
+    renderAgain = () => setCount(count + 1);
+    return <Probe read={(id: string) => read(id)} />;
+  }
+  await render(<Parent />); await settle();
+  for (let index = 0; index < 3; index++) { await act(async () => renderAgain()); await settle(); }
+  expect(read.mock.calls.map(call => call[0])).toEqual(['a', 'b']);
 });

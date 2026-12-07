@@ -12,7 +12,8 @@ import { SessionHeadingActions } from './SessionHeadingActions.js';
 import { SessionControlNotice } from './SessionControlNotice.js';
 import { AgentReplica, errorWords, SessionHandoffRejectedError, sessionHandoffScope } from '@orchardworks/agent-client';
 import type { NativeSessionOwner, NativeSessionRef } from '@orchardworks/agent-remote-protocol';
-import { DirectoryError, nativeSessionMissing, SessionDirectoryClient, type OpenedSession } from '../kernel/directory-client.js';
+import { DirectoryError, nativeSessionMissing, sessionHistoryUnavailable, SessionDirectoryClient, type OpenedSession } from '../kernel/directory-client.js';
+import { EndedWorkSessionsContext, unopenableSessions } from '../kernel/ended-work-sessions.js';
 import { unavailableSessions } from '../kernel/unavailable-sessions.js';
 import { forgetStoredSession, workspaceDisplayState } from '../kernel/stored-display.js';
 import { useStoredDisplay } from './useStoredDisplay.js';
@@ -128,6 +129,8 @@ export function SessionConversation(props: SessionConversationProps) {
   const directory = props.directoryFor?.(currentTarget.hostId) ?? localDirectory;
   const [session, setSession] = useState<OpenedSession | undefined>(props.attachedSession), [error, setError] = useState(''), [attempt, setAttempt] = useState(0);
   const targetKey = sessionKey(currentTarget);
+  const endedWork = useContext(EndedWorkSessionsContext);
+  const ended = !currentTarget.parentNativeSessionId && endedWork.endedAt(currentTarget) !== undefined;
   const [nativeOwner, setNativeOwner] = useState<{ targetKey: string; owner: NativeSessionOwner }>();
   const owner = nativeOwner?.targetKey === targetKey ? nativeOwner.owner : undefined;
   const restorations = useRef(new Set<AbortController>());
@@ -179,7 +182,9 @@ export function SessionConversation(props: SessionConversationProps) {
     const client = directory;
     // A session its Host already reported missing is not asked for again by another mount of this view (see unavailableSessions).
     const known = historyRoleId ? undefined : unavailable.get(currentTarget);
-    const attachment = known ? Promise.reject(known) : currentTarget.parentNativeSessionId
+    // An ended work session is read from the Relay's journal only, never resumed (ended-work-sessions.ts).
+    const attachment = known ? Promise.reject(known) : ended ? client.attachEnded(currentTarget.providerId, currentTarget.nativeSessionId, abort.signal)
+      : currentTarget.parentNativeSessionId
       ? client.attachChild(currentTarget.providerId, currentTarget.parentNativeSessionId, currentTarget.nativeSessionId, abort.signal)
       : historyRoleId ? client.attachHistorical(currentTarget.providerId, currentTarget.nativeSessionId, historyRoleId, abort.signal)
       : client.attach(currentTarget.providerId, currentTarget.nativeSessionId, abort.signal);
@@ -191,6 +196,7 @@ export function SessionConversation(props: SessionConversationProps) {
       // A person who lost access to a conversation keeps nothing of it on this device.
       if (error instanceof DirectoryError && (error.status === 403 || error.code === 'session_forbidden' || nativeSessionMissing(error))) forgetStoredSession(baseUrl, currentTarget);
       if (!historyRoleId) unavailable.remember(currentTarget, error);
+      if (sessionHistoryUnavailable(error)) unopenableSessions.add(currentTarget);
       if (stopped || !availability.current.enabled || availability.current.targetKey !== targetKey) return;
       if (props.familyRoot && props.onSessionUnavailable && nativeSessionMissing(error) && !historyRoleId && !currentTarget.parentNativeSessionId
         && sessionKey(currentTarget) === sessionKey(target)) { props.onSessionUnavailable(currentTarget); return; }
@@ -198,7 +204,7 @@ export function SessionConversation(props: SessionConversationProps) {
       setNativeOwner(error instanceof DirectoryError && error.nativeOwner ? { targetKey, owner: error.nativeOwner } : undefined);
     });
     return () => { stopped = true; abort.abort(); };
-  }, [baseUrl, currentTarget.hostId, currentTarget.providerId, currentTarget.nativeSessionId, currentTarget.parentNativeSessionId, historyRoleId, attachmentError, attempt, connections, enabled, canAttach, directory, props.attachedSession?.agentId, props.attachmentManaged, disconnected]);
+  }, [baseUrl, currentTarget.hostId, currentTarget.providerId, currentTarget.nativeSessionId, currentTarget.parentNativeSessionId, historyRoleId, attachmentError, attempt, connections, enabled, canAttach, directory, props.attachedSession?.agentId, props.attachmentManaged, disconnected, ended]);
   // A Host that comes back opens the conversation again when an attempt failed, or none was made, while it was away.
   const wasOffline = useRef(props.offline);
   useEffect(() => {
@@ -218,14 +224,14 @@ export function SessionConversation(props: SessionConversationProps) {
   // is ready (target T4). A failure, an offline Host and a view whose target changed under a previous session do not: the
   // composer's draft may belong to that previous session.
   const opening = pending && !session && !openFailed && !props.offline;
-  return <FamilyChat {...props} disconnected={disconnected} opening={opening} openFailed={openFailed} onPendingInputChange={count => {
+  return <FamilyChat {...props} ended={ended} disconnected={disconnected} opening={opening} openFailed={openFailed} onPendingInputChange={count => {
       setInputOwner(previous => count ? previous?.count === count && sessionKey(previous.source) === sessionKey(target) && sessionKey(previous.target) === sessionKey(currentTarget)
         ? previous : { source: target, target: currentTarget, count } : undefined);
       props.onPendingInputChange?.(count);
     }} session={session ?? { ...currentTarget, agentId: '' }} attachmentAvailable={!disconnected && !!session} target={currentTarget} pending={pending} preview={preview} availabilityError={disconnected || owner ? undefined : resolutionNotice ?? error} nativeTakeover={nativeTakeover}
     onRetryAttachment={retrySynchronizing ?? (enabled && canAttach && !props.offline && !props.attachmentManaged ? () => { unavailable.forget(currentTarget); setAttempt(value => value + 1); } : undefined)} />;
 }
-function FamilyChat({ disconnected, opening, openFailed, hostLabel, visible = true, mutationBlocked = false, onPendingInputChange, session, pending, transport, navigation, draftStore, draftBinding, imageDraftBinding, imageRecipient: explicitImageRecipient, controls, menuActions, offline, entries, onNavigate, displayBinding, baseUrl, target, preview, viewId, nativePrefixOnly, availabilityError, onRetryAttachment, consoleCommands, onExecuteConsoleCommand, replica, replicaFor, onSessionReady, onSessionBound, windowViewId, sessionPresentation, renderSessionFooter, familyRoot, nativeTakeover, sessionIntent, attachmentAvailable, compact, successionContext: explicitContext, directoryFor }: SessionConversationProps & { disconnected: boolean; opening: boolean; openFailed: boolean; nativeTakeover?: ReactNode; attachmentAvailable: boolean; session: OpenedSession; pending: boolean; preview?: AgentReplicaState; availabilityError?: string; onRetryAttachment?(): void }) {
+function FamilyChat({ ended, disconnected, opening, openFailed, hostLabel, visible = true, mutationBlocked = false, onPendingInputChange, session, pending, transport, navigation, draftStore, draftBinding, imageDraftBinding, imageRecipient: explicitImageRecipient, controls, menuActions, offline, entries, onNavigate, displayBinding, baseUrl, target, preview, viewId, nativePrefixOnly, availabilityError, onRetryAttachment, consoleCommands, onExecuteConsoleCommand, replica, replicaFor, onSessionReady, onSessionBound, windowViewId, sessionPresentation, renderSessionFooter, familyRoot, nativeTakeover, sessionIntent, attachmentAvailable, compact, successionContext: explicitContext, directoryFor }: SessionConversationProps & { ended: boolean; disconnected: boolean; opening: boolean; openFailed: boolean; nativeTakeover?: ReactNode; attachmentAvailable: boolean; session: OpenedSession; pending: boolean; preview?: AgentReplicaState; availabilityError?: string; onRetryAttachment?(): void }) {
   const t = useTranslate();
   const uninstalledAt = useContext(HostUninstallationsContext).uninstalledAt(target.hostId);
   const conversation = useConversationSession(session, transport, replica ?? replicaFor?.(session.agentId), pending, { viewId, nativePrefixOnly, externalAttachment: true, sessionIntent, attachmentAvailable });
@@ -311,7 +317,7 @@ function FamilyChat({ disconnected, opening, openFailed, hostLabel, visible = tr
     visible={visible && presentation?.visible !== false} mutationBlocked={mutationBlocked || presentation?.mutationBlocked}
     draftOnly={pending && !opening || identityMismatch || !!presentation?.draftOnly} openFailed={openFailed}
     sessionManager={presentation?.sessionManager ?? <>{controls}<SessionHeadingActions sessionKey={key} alwaysCollapsed={!!menuActions}><SessionLink session={target} />{menuActions}</SessionHeadingActions></>}
-    onPendingInputChange={reportPendingInput} headingStart={presentation?.headingStart}
+    onPendingInputChange={reportPendingInput} headingStart={presentation?.headingStart} {...(ended ? { endedNote: t('sessions.conversation.endedNote') } : {})}
     composerNotice={<>{/* While the Host is away the conversation opens again by itself once it is back; nothing to retry. */}
       {availabilityError && !offline ? <p role="alert">{availabilityError} <button type="button" onClick={onRetryAttachment} disabled={!onRetryAttachment}>{t('common.retry')}</button></p> : null}{presentation?.composerNotice}</>} />{renderSessionFooter?.(presentationContext)}</CommunicationNavigationContext.Provider>;
 }

@@ -12,11 +12,11 @@ import type { LabWorkbenchActions, SessionWorkbenchProps } from './session-workb
 
 type Passed = Pick<SessionWorkbenchProps, 'composerStatus' | 'composerContext' | 'composerNotice' | 'authenticationNotice' | 'nativeTakeover' | 'host' | 'opening' | 'openFailed'
   | 'onPendingInputChange' | 'pendingFirstInputContext' | 'consoleCommands' | 'onExecuteConsoleCommand' | 'draftSessionKey' | 'draftScope' | 'imageDraftBinding' | 'imageRecipient'
-  | 'messageDraft' | 'onMessageDraftChange' | 'sendLater' | 'renderSessionSettingError' | 'renderCommandError' | 'handoff' | 'readOnlyHint'>;
+  | 'messageDraft' | 'onMessageDraftChange' | 'sendLater' | 'renderSessionSettingError' | 'renderCommandError' | 'handoff' | 'readOnlyHint' | 'endedNote'>;
 
 export function ConversationComposer({ composerStatus, composerContext, composerNotice, authenticationNotice, reauthenticate, hostNotice, uninstalledNotice, nativeTakeover, host, opening, openFailed,
   onPendingInputChange, pendingFirstInputContext, consoleCommands, onExecuteConsoleCommand, draftSessionKey, draftScope, imageDraftBinding, imageRecipient, messageDraft, onMessageDraftChange,
-  sendLater, renderSessionSettingError, renderCommandError, handoff, readOnlyHint, state, session, sessionStatus, visible, draftOnly, hasTarget, readOnly, controlReadOnly, recordingReadOnly,
+  sendLater, renderSessionSettingError, renderCommandError, handoff, readOnlyHint, endedNote, state, session, sessionStatus, visible, draftOnly, hasTarget, readOnly, controlReadOnly, recordingReadOnly,
   mutationBlocked, chromeless, recipient, actions, feedbackActions, takeControl, onInspectCommand, quote, mentions }: Passed & {
   state?: AgentReplicaState; session: RemoteSessionState; sessionStatus: RemoteSessionStatus; visible: boolean; draftOnly: boolean;
   /** The view has a session to show, resolved or not. */
@@ -54,7 +54,9 @@ export function ConversationComposer({ composerStatus, composerContext, composer
         {composerNotice}
         {reauthenticate ? authenticationNotice : null}
       </div>
-      <div ref={composerTouchBoundary} className="lab-composer-input-shell">
+      {/* An ended session takes no input: a note stands where the composer was. */}
+      {endedNote ? <p className="lab-composer-ended" role="status" data-ended="">{endedNote}</p> : null}
+      <div ref={composerTouchBoundary} className="lab-composer-input-shell" hidden={!!endedNote}>
         <button ref={toastToggleAnchor} type="button" className="lab-composer-toggle" aria-controls={composerId} aria-expanded={!composerHidden}
           aria-label={composerHidden ? t('composer.view.showInput') : t('composer.view.hideInput')} title={composerHidden ? t('composer.view.showInput') : t('composer.view.hideInput')}
           onClick={() => setComposerHidden(hidden => !hidden)}>

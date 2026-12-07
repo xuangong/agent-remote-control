@@ -25,7 +25,7 @@ export type { LabWorkbenchActions, SessionWorkbenchProps } from './session-workb
 
 const noAuthenticationError = () => false;
 
-export function SessionWorkbench({ assistant, details, conversationTitle: _conversationTitle, nativeSession, sessionDescription, onNavigateAttribution, processAssistant, sessionState: suppliedSessionState, handoff, workspaceLink, readingPositions: suppliedReadingPositions, draftScope, imageDraftBinding, imageRecipient, isAuthenticationError = noAuthenticationError, authenticationNotice, renderSessionSettingError, renderCommandError, readOnlyHint, readOnly: recordingReadOnly = false, draftOnly = false, opening = false, openFailed = false, mutationBlocked = false, pendingFirstInputContext, onPendingInputChange, onInspectEntry, revealEntry, state, sessionStatus: connectionStatus, attachingAgentId, actions: suppliedActions, visible = true, questionDrafts, onQuestionDraftChange, messageDraft, draftSessionKey, onMessageDraftChange, onOpenChildSession, childrenFor, resolveSessionLink, conversationPath, headingStart, headingMode = 'inline', sessionManager, headingContext, composerContext, composerNotice, composerStatus, nativeTakeover, consoleCommands, onExecuteConsoleCommand, entrySelection, timelineStart, timelineEnd, sendLater, loadingNotice, host, mentions, hostId }: SessionWorkbenchProps) {
+export function SessionWorkbench({ assistant, details, conversationTitle: _conversationTitle, nativeSession, sessionDescription, onNavigateAttribution, processAssistant, sessionState: suppliedSessionState, handoff, workspaceLink, readingPositions: suppliedReadingPositions, draftScope, imageDraftBinding, imageRecipient, isAuthenticationError = noAuthenticationError, authenticationNotice, renderSessionSettingError, renderCommandError, readOnlyHint, endedNote, readOnly: recordingReadOnly = false, draftOnly = false, opening = false, openFailed = false, mutationBlocked = false, pendingFirstInputContext, onPendingInputChange, onInspectEntry, revealEntry, state, sessionStatus: connectionStatus, attachingAgentId, actions: suppliedActions, visible = true, questionDrafts, onQuestionDraftChange, messageDraft, draftSessionKey, onMessageDraftChange, onOpenChildSession, childrenFor, resolveSessionLink, conversationPath, headingStart, headingMode = 'inline', sessionManager, headingContext, composerContext, composerNotice, composerStatus, nativeTakeover, consoleCommands, onExecuteConsoleCommand, entrySelection, timelineStart, timelineEnd, sendLater, loadingNotice, host, mentions, hostId }: SessionWorkbenchProps) {
   const displayScope = draftSessionKey ?? state?.agent?.runtimeInfo.sessionId ?? attachingAgentId;
   const providedHost = useContext(AssistantDetailsHostContext);
   const assistantChrome = headingMode === 'assistant', tileChrome = headingMode === 'tile';
@@ -54,7 +54,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   const session = suppliedSessionState ?? remoteSessionState(state, connectionStatus);
   const sessionStatus = session.connection;
   const controlReadOnly = !!nativeTakeover || (!draftOnly && session.readOnly);
-  const readOnly = recordingReadOnly || controlReadOnly;
+  const readOnly = recordingReadOnly || controlReadOnly || !!endedNote;
   // The composer presents failures of its own setting and command controls where they happen.
   const { actions: suppliedFeedbackActions, reauthenticate } = useActionFeedback(suppliedActions, state?.agent?.id, isAuthenticationError,
     renderCommandError ? ['composer.action.setting', 'composer.action.command'] : ['composer.action.setting']);
@@ -125,7 +125,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
       hostNotice={hostNotice} {...(notice?.kind === 'host_uninstalled' ? { uninstalledNotice: notice } : {})} nativeTakeover={nativeTakeover} host={host} opening={opening} openFailed={openFailed} onPendingInputChange={onPendingInputChange}
       pendingFirstInputContext={pendingFirstInputContext} consoleCommands={consoleCommands} onExecuteConsoleCommand={onExecuteConsoleCommand} draftSessionKey={draftSessionKey}
       draftScope={draftScope} imageDraftBinding={imageDraftBinding} imageRecipient={imageRecipient} messageDraft={messageDraft} onMessageDraftChange={onMessageDraftChange}
-      sendLater={sendLater} readOnlyHint={readOnlyHint} renderSessionSettingError={renderSessionSettingError} renderCommandError={renderCommandError} handoff={handoff} state={state} session={session}
+      sendLater={sendLater} readOnlyHint={readOnlyHint} {...(endedNote ? { endedNote } : {})} renderSessionSettingError={renderSessionSettingError} renderCommandError={renderCommandError} handoff={handoff} state={state} session={session}
       sessionStatus={sessionStatus} visible={visible} draftOnly={draftOnly} hasTarget={hasTarget} readOnly={readOnly} controlReadOnly={controlReadOnly} recordingReadOnly={recordingReadOnly}
       mutationBlocked={mutationBlocked} chromeless={assistantChrome || tileChrome} recipient={assistant?.name} actions={actions} feedbackActions={suppliedFeedbackActions}
       takeControl={suppliedActions.takeControl} mentions={mentions} onInspectCommand={command => { if (state?.agent) setInspected({ agentId: state.agent.id, command }); }} quote={quote} />

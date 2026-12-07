@@ -190,4 +190,9 @@ it('nests a bot\'s work sessions under it beside its subagents, and counts none 
   expect(rows[0]!.subagents.map(item => item.viewId)).toEqual(['review']);
   expect(rows[1]!.workSessions.map(item => [item.viewId, item.state])).toEqual([['foreign', 'needs_you']]);
   expect(result.other.map(session => session.nativeSessionId)).toEqual(['lone']);
+  // A work session whose sub-session ended is ended, whatever its session last said, and its end is its last activity; a subagent never is.
+  const ended = projectBotRoster([section], [], { status: session => states[session.nativeSessionId] ?? 'idle', activityAt: () => 999,
+    workEndedAt: session => session.nativeSessionId === 'build' || session.nativeSessionId === 'review' ? 42 : undefined });
+  expect(ended.sections[0]!.rows[0]!.workSessions.map(item => [item.viewId, item.state, item.activityAt])).toEqual([['build', 'ended', 42], ['stray', 'done', 999]]);
+  expect(ended.sections[0]!.rows[0]!.subagents.map(item => item.state)).toEqual(['done']);
 });

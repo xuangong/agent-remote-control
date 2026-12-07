@@ -288,6 +288,9 @@ html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; use
 .lab-subagent-dismiss { flex: none; opacity: .6; }
 .lab-subagent:hover .lab-subagent-dismiss, .lab-subagent-dismiss:focus-visible { opacity: 1; }
 @media (pointer: coarse) { .lab-subagent-open, .lab-subagent-toggle { min-height: 44px; } .lab-subagent-dismiss { opacity: 1; } }
+/* An ended work session that cannot be opened says so and offers Remove in words. */
+.lab-subagent-remove { flex: none; align-self: center; }
+.lab-subagent-state[data-state="ended"], .lab-subagent-state[data-state="unopenable"] { color: var(--orchard-text-secondary); }
 /* Older ended children wait behind a quiet "Earlier N" line at the end of the nest, with a search box when open. */
 .lab-subagents-earlier { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
 .lab-subagents-earlier .orchard-disclosure-button { min-height: 28px; font-size: var(--orchard-type-caption-size); color: var(--orchard-text-secondary); }

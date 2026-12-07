@@ -459,6 +459,8 @@ export const conversation: AreaMessages<typeof english> = {
   'assistants.subagentState.needs_you': '等你处理',
   'assistants.subagentState.done': '已完成',
   'assistants.subagentState.failed': '失败',
+  'assistants.subagentState.ended': '已结束',
+  'assistants.subagentState.unopenable': '无法打开',
   'assistants.subagentDismiss': '移除 {title}',
   'assistants.subagentOf': '{name} 的子代理',
   'assistants.workSession': '工作会话',

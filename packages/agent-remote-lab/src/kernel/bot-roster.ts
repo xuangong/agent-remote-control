@@ -11,8 +11,11 @@ export type BotRole = string;
 export interface BotAsk { viewId: string; title: string }
 /** A native session, wherever it runs. */
 export interface BotSessionRef { hostId: string; providerId: string; nativeSessionId: string }
-/** What a subagent is doing, in the person's terms: working, waiting for them, finished or failed; `unknown` while nothing has said. */
-export type SubagentState = 'working' | 'needs_you' | 'done' | 'failed' | 'unknown';
+/**
+ * What a subagent is doing, in the person's terms: working, waiting for them, finished or failed; `unknown` while nothing has said.
+ * `ended` is a work session whose sub-session ended: it opens read-only.
+ */
+export type SubagentState = 'working' | 'needs_you' | 'done' | 'failed' | 'ended' | 'unknown';
 /**
  * A native subagent a bot opened: shown nested under that bot, never as a bot of its own. It has no picture, name or details,
  * moves with its bot, and the person may dismiss it.
@@ -76,6 +79,8 @@ export interface BotRosterOptions {
   reply?(session: BotSessionRef): { replyAt: number; preview: string } | undefined;
   /** When a session last did something, in milliseconds since the epoch, when known. */
   activityAt?(session: BotSessionRef): number | undefined;
+  /** When a work session's sub-session ended, by the Relay's Teams; undefined while it lasts or is not known. */
+  workEndedAt?(session: BotSessionRef): number | undefined;
   /** Whether a reply a session produced at replyAt is one the owner has not seen. */
   unread?(session: BotSessionRef, replyAt: number): boolean;
   /** A session's unsent draft, shared across devices. */
@@ -143,10 +148,11 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
     }
   }
   // Groups keep catalog (creation) order, as Windows do: giving a bot a label or hiding one never moves its group.
-  const childRow = (groupId: string, child: WindowView & { binding: WindowSessionBinding }): SubagentRow => {
+  const childRow = (groupId: string, child: WindowView & { binding: WindowSessionBinding }, work = false): SubagentRow => {
     const session = { hostId: child.binding.hostId, providerId: child.binding.providerId, nativeSessionId: child.binding.nativeSessionId }, activity = options.status(session);
-    const activityAt = options.activityAt?.(session);
-    return { groupId, viewId: child.id, binding: child.binding, session, title: child.binding.title, activity, state: subagentState(activity), ...(activityAt === undefined ? {} : { activityAt }) };
+    // An ended sub-session is ended whatever its session last said, and its end is its last activity, for the list rule.
+    const endedAt = work ? options.workEndedAt?.(session) : undefined, activityAt = endedAt ?? options.activityAt?.(session);
+    return { groupId, viewId: child.id, binding: child.binding, session, title: child.binding.title, activity, state: endedAt === undefined ? subagentState(activity) : 'ended', ...(activityAt === undefined ? {} : { activityAt }) };
   };
   const sections = shownGroups.flatMap((group): BotSection[] => {
     const members = group.bots?.members ?? {};
@@ -176,7 +182,7 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
         ...(botRole(view, options.t) ? { role: botRole(view, options.t)! } : {}),
         asks: asks.filter(ask => ask.closeWith === view.id).map(ask => ({ viewId: ask.id, title: ask.binding?.title ?? 'Ask' })),
         subagents: subagentViewsOf(group, view).map(child => childRow(group.window.id, child)),
-        workSessions: workSessionViewsOf(group, view).map(child => childRow(group.window.id, child)),
+        workSessions: workSessionViewsOf(group, view).map(child => childRow(group.window.id, child, true)),
         ...(reply ? { reply } : {}), ...(latest && options.unread?.(latest.owner, latest.reply.replyAt) ? { unread: true as const } : {}),
         ...(draft?.trim() ? { draft } : {}), ...(waiting ? { waiting: true as const } : {}), ...(details.muted || group.bots?.muted ? { muted: true as const } : {}),
         ...(everyone && (details.hidden || !hasBotAppearance(group)) ? { hiddenInChats: true as const } : {}),

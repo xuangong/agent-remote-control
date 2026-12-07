@@ -1,4 +1,5 @@
-import { useContext, useState } from 'react';
+import { useContext, useState, useSyncExternalStore } from 'react';
+import { unopenableSessions } from '../../kernel/ended-work-sessions.js';
 import { errorWords } from '@orchardworks/agent-client';
 import type { TaskView } from '@orchardworks/agent-remote-protocol';
 import { EarlierChildren, LocaleContext, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
@@ -33,11 +34,14 @@ export function SubSessionsList({ subSessions, now = Date.now() }: { subSessions
     [t('details.subSessionsIdle'), shown.filter(item => item.state === 'idle')],
     [t('details.subSessionsEnded'), shown.filter(item => item.state === 'ended')],
   ];
+  // Read through a subscription: an ended sub-session found to have no history says it cannot be opened.
+  useSyncExternalStore(unopenableSessions.subscribe, unopenableSessions.version);
   const rows = (items: readonly TaskView[]) => <DetailsRows>{items.map(item => {
       const name = readableTitle(item.title, t('details.untitledSession'));
+      const lost = item.state === 'ended' && !!item.worker.nativeSessionId && unopenableSessions.has({ hostId: item.worker.hostId, providerId: item.worker.providerId, nativeSessionId: item.worker.nativeSessionId });
       return <DetailRow key={item.taskId} title={name} moreLabel={t('details.subSessionMore', { title: name })}
-        subtitle={[stateWords(item, t), replyTime(item.updatedAt, undefined, dateLocale(locale), t)].filter(Boolean).join(' · ')}
-        {...(directory?.canOpen(item.taskId) ? { onOpen: () => directory.open(item.taskId) } : {})}
+        subtitle={[lost ? t('assistants.subagentState.unopenable') : stateWords(item, t), replyTime(item.updatedAt, undefined, dateLocale(locale), t)].filter(Boolean).join(' · ')}
+        {...(directory?.canOpen(item.taskId) && !lost ? { onOpen: () => directory.open(item.taskId) } : {})}
         more={<div className="lab-details-more">
           {item.waiting ? <p>{item.waiting.text}</p> : null}
           {item.currentStep ? <p data-current-step="">{t('details.subSessionStep', { text: item.currentStep })}</p> : null}

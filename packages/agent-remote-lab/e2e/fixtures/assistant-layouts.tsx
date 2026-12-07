@@ -10,6 +10,7 @@ import { AssistantAvatar } from '@orchardworks/agent-client-web/primitives';
 import { BotWorkspace, type BotWorkspaceProps } from '../../src/features/chats/BotWorkspace.js';
 import { useWorkbenchMode } from '../../src/kernel/useWorkbenchMode.js';
 import { projectBotRoster } from '../../src/kernel/bot-roster.js';
+import { unopenableSessions } from '../../src/kernel/ended-work-sessions.js';
 import type { SessionActivityStatus } from '../../src/kernel/session-activity-status.js';
 import type { SessionSurfaceDescriptor } from '../../src/conversation/SessionConversationSurfaces.js';
 import type { AssistantRef } from '../../src/conversation/assistant/AssistantDetails.js';
@@ -100,6 +101,23 @@ if (withWorkSessions) for (const item of WORKSESSIONS) {
   const last = views.reduce((found, view, index) => view.id === 'chief' || view.attachedTo === 'chief' ? index : found, -1);
   views.splice(last + 1, 0, { ...createWindowView(`work-${item.id}`, workBinding(item), 'attached'), attachedTo: 'chief' });
 }
+// ?endedwork=1 gives Chief three work sessions whose sub-sessions ended: 5 minutes ago, 2 hours ago (behind Earlier), and 10 minutes
+// ago with no history kept on the Relay, which cannot be opened.
+const withEndedWork = new URLSearchParams(location.search).has('endedwork');
+const ENDED_WORK = browserLocale() === 'zh'
+  ? [{ id: 'lifecycle', title: '原生进程生命周期', ago: 5 }, { id: 'archive', title: '归档旧日志', ago: 120 }, { id: 'lost', title: '清理旧分支', ago: 10 }]
+  : [{ id: 'lifecycle', title: 'Native process lifecycle', ago: 5 }, { id: 'archive', title: 'Archive the old logs', ago: 120 }, { id: 'lost', title: 'Prune old branches', ago: 10 }];
+if (withEndedWork) {
+  for (const item of ENDED_WORK) {
+    const last = views.reduce((found, view, index) => view.id === 'chief' || view.attachedTo === 'chief' ? index : found, -1);
+    views.splice(last + 1, 0, { ...createWindowView(`work-${item.id}`, workBinding(item), 'attached'), attachedTo: 'chief' });
+  }
+  unopenableSessions.add(binding('lost', ''));
+}
+const workEndedAt = (session: { nativeSessionId: string }) => {
+  const item = withEndedWork ? ENDED_WORK.find(each => `${each.id}-session` === session.nativeSessionId) : undefined;
+  return item ? Date.now() - item.ago * 60_000 : undefined;
+};
 if (withWorkStray) views.push(createWindowView('stray-work', workBinding({ id: 'stray-work', title: browserLocale() === 'zh' ? '起草更新日志' : 'Draft the changelog' }), 'primary'),
   createWindowView('stray-work-lost', workBinding({ id: 'stray-work-lost', title: browserLocale() === 'zh' ? '整理旧笔记' : 'Sort the old notes' }, 'gone'), 'primary'));
 const GUIDE_BOTS = { atlas: 'b_' + '1'.repeat(32), reviewer: 'b_' + '2'.repeat(32), worker: 'b_' + '3'.repeat(32) };
@@ -197,10 +215,10 @@ export function BotFixture({ conversation }: { conversation(props: { assistant: 
   const roster = projectBotRoster(groups, [], {
     status: activityOf,
     reply: session => { const reply = ASSISTANTS.find(item => `${item.id}-session` === session.nativeSessionId && 'reply' in item); return reply && 'reply' in reply ? { replyAt: Date.now() - 120_000, preview: reply.reply } : undefined; },
-    unread: () => true, host: () => ({ online: true, name: 'Mac mini' }), t, activityAt: subagentActivityAt,
+    unread: () => true, host: () => ({ online: true, name: 'Mac mini' }), t, activityAt: subagentActivityAt, workEndedAt,
   });
   const phone = usePhoneLayout();
-  const everyone = projectBotRoster(groups, [], { status: activityOf, host: () => ({ online: true, name: 'Mac mini' }), t, everyone: true, activityAt: subagentActivityAt });
+  const everyone = projectBotRoster(groups, [], { status: activityOf, host: () => ({ online: true, name: 'Mac mini' }), t, everyone: true, activityAt: subagentActivityAt, workEndedAt });
   const go = (target: Parameters<typeof navigation.open>[0]) => navigation.open(target, navigation.page ? 'replace' : 'push');
   const place = navigation.place;
   const group = place?.kind === 'bot' || place?.kind === 'section' ? readGroup(place.groupId) : undefined;
@@ -218,6 +236,8 @@ export function BotFixture({ conversation }: { conversation(props: { assistant: 
     if (place?.kind === 'session' && workView) {
       return <>{conversation({ visible: descriptor.props.visible !== false, headingMode: 'assistant', details: { id: place.session.nativeSessionId, name: workView.binding!.title }, childrenFor: () => [],
         workSession: { nativeSessionId: place.session.nativeSessionId, title: workView.binding!.title },
+        // An ended one opens read-only, as SessionConversation opens it from the journal: its note takes the composer's place.
+        ...(workEndedAt(place.session) !== undefined ? { endedNote: t('sessions.conversation.endedNote') } : {}),
         assistant: { name: workView.binding!.title, avatar: <AssistantAvatar id={place.session.nativeSessionId} size={26} mood="idle" /> } })}</>;
     }
     // Another group's assistant (?groups=1) shows its own name and picture, from the group it is in now.

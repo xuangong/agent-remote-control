@@ -459,6 +459,9 @@ textarea {
 .lab-composer-dock { position: relative; z-index: 5; padding: 24px clamp(12px, 2cqw, 24px) calc(6px + var(--lab-composer-bottom-inset, env(safe-area-inset-bottom))); background: var(--orchard-surface); }
 .lab-composer-dock[data-collapsed] { padding-block: 0; }
 .lab-composer-input-shell { position: relative; width: 100%; max-width: 900px; margin-inline: auto; }
+/* An ended session's note stands where its composer was. */
+.lab-composer-ended { box-sizing: border-box; width: 100%; max-width: 900px; margin: 0 auto; padding: var(--orchard-space-s) var(--orchard-space-m); border-radius: var(--orchard-radius-composer);
+  background: var(--orchard-fill); color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); text-align: center; overflow-wrap: anywhere; }
 /* The tab that hides the composer sits 4 px above the capsule's top edge, in the dock's own padding, so it covers no conversation text. */
 :is(.lab-shell, .lab-session-view) .lab-composer-dock .lab-composer-toggle {
   position: absolute; bottom: calc(100% + var(--orchard-space-xs)); right: var(--orchard-radius-composer); z-index: 1;

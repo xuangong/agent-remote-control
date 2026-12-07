@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SESSION_REQUEST_ID_HEADER, isSessionRequestId } from '@orchardworks/agent-remote-protocol';
-import { RemoteHostClient, SessionDirectoryClient } from './directory-client.js';
+import { errorWords, translator } from '@orchardworks/agent-client';
+import { RemoteHostClient, SessionDirectoryClient, sessionHistoryUnavailable } from './directory-client.js';
 import { stubMemoryFetch } from '../test/memory-fetch.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -279,4 +280,22 @@ it('reads and reports session incidents through the Host routes, and treats a mi
     { method: 'POST', path: `${base}/incidents`, body: '{"requestId":"req-one"}' },
     { method: 'GET', path: `${base}/request-legs/req-gone`, body: '' },
   ]);
+});
+
+it('opens an ended session read-only, and words a missing folder and a missing history in the reader\'s language, not the Relay\'s', async () => {
+  const bodies: unknown[] = [];
+  let answer: { status: number; json: unknown } = { status: 200, json: { agentId: 'a', nativeSessionId: 'n' } };
+  stubMemoryFetch(({ body }) => { bodies.push(JSON.parse(body)); return answer; });
+  const directory = new SessionDirectoryClient('https://relay.example', undefined, 'host');
+  await directory.attachEnded('codex', 'n');
+  expect(bodies).toEqual([{ providerId: 'codex', nativeSessionId: 'n', readOnly: true }]);
+  const zh = translator('zh');
+  answer = { status: 410, json: { code: 'workspace_missing', error: 'The working directory of this session no longer exists on its computer, so it cannot be resumed there.' } };
+  expect(errorWords(await directory.attach('codex', 'n').catch(error => error), zh)).toBe('它的工作目录已不存在，无法在那里继续这段会话。');
+  answer = { status: 404, json: { code: 'session_history_unavailable', error: 'No history.' } };
+  const lost = await directory.attachEnded('codex', 'n').catch(error => error);
+  expect(sessionHistoryUnavailable(lost)).toBe(true);
+  expect(errorWords(lost, zh)).toBe('这个子会话已结束，没有保留它的记录，所以无法打开。');
+  answer = { status: 403, json: { code: 'local_execution_policy', error: 'The Controller workspace policy does not allow this session. Check its local workspace settings.' } };
+  expect(errorWords(await directory.attach('codex', 'n').catch(error => error), zh)).toBe('The Controller workspace policy does not allow this session. Check its local workspace settings.');
 });

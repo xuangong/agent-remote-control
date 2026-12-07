@@ -184,7 +184,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   const savedWork = shownSession ? rows.some(row => row.workSessions.some(item => sessionKey(item.session) === sessionKey({ ...shownSession, hostId: shownSession.hostId ?? 'local' }))) : false;
   const workOwner = shownSession && (workInfo || savedWork) ? workSessionParent(rows, shownSession, workInfo?.owner) : undefined;
   // The Relay's own word on the task wins over what the session's activity says.
-  const workState = workInfo ? subagentState(workInfo.state === 'needs_input' ? 'waiting' : workInfo.state === 'working' || workInfo.state === 'queued' ? 'running' : 'idle') : workOwner?.state;
+  const workState = workInfo?.state === 'ended' ? 'ended' as const : workInfo ? subagentState(workInfo.state === 'needs_input' ? 'waiting' : workInfo.state === 'working' || workInfo.state === 'queued' ? 'running' : 'idle') : workOwner?.state;
   const workSession = shownSession && (workInfo || savedWork) ? { kind: 'work' as const, hostId: shownSession.hostId ?? 'local', title: readableTitle(shownSession.title) || workInfo?.title || shownSession.nativeSessionId,
     ...(workOwner ? { parent: { name: workOwner.name, open: () => navigation.select(workOwner.place) } } : {}), ...(workState ? { state: workState } : {}),
     ...(workInfo?.goal ? { goal: workInfo.goal } : {}) } : undefined;

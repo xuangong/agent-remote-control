@@ -1,5 +1,6 @@
 import { readableTitle } from '../../kernel/readable-title.js';
-import { useContext, useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type HTMLAttributes, type ReactNode } from 'react';
+import { unopenableSessions } from '../../kernel/ended-work-sessions.js';
 import { createPortal } from 'react-dom';
 import type { WindowGroup, WindowSessionBinding } from '@orchardworks/agent-remote-protocol';
 import { BotPicture } from '../../kernel/BotPicture.js';
@@ -109,6 +110,8 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
 function ChildBranch({ kind, row, rows, current, compact, onOpen, onDismiss }: { kind: 'subagent' | 'work'; row: BotRow; rows: readonly SubagentRow[]; current?: SessionEntry; compact: boolean; onOpen(place: BotPlace): void; onDismiss?(child: SubagentRow): void }) {
   const t = useTranslate();
   const [folded, setFolded] = useState(false), body = useId();
+  // Read through a subscription: a work session found to have no history redraws its row.
+  useSyncExternalStore(unopenableSessions.subscribe, unopenableSessions.version);
   const words = kind === 'work' ? 'assistants.workSession' : 'assistants.subagent';
   const needsYou = rows.some(child => child.state === 'needs_you'), working = rows.some(child => child.state === 'working');
   const isCurrent = (child: SubagentRow) => !!current && sessionKey(current) === sessionKey(child.binding);
@@ -132,8 +135,11 @@ function ChildBranch({ kind, row, rows, current, compact, onOpen, onDismiss }: {
     </div>
   </div>;
   function renderRow(child: SubagentRow) {
-    const title = readableTitle(child.title) || child.binding.nativeSessionId, state = t(`assistants.subagentState.${child.state === 'unknown' ? 'done' : child.state}`);
-    return <li key={child.viewId} className="lab-subagent" data-kind={kind} {...(kind === 'work' ? { 'data-work-session-place': sessionKey(child.binding) } : { 'data-subagent-place': sessionKey(child.binding) })} data-state={child.state}
+    // An ended work session of which no history is kept cannot be opened: it says so and offers Remove.
+    const lost = kind === 'work' && child.state === 'ended' && unopenableSessions.has(child.session);
+    const shownState = lost ? 'unopenable' : child.state === 'unknown' ? 'done' : child.state;
+    const title = readableTitle(child.title) || child.binding.nativeSessionId, state = t(`assistants.subagentState.${shownState}`);
+    return <li key={child.viewId} className="lab-subagent" data-kind={kind} {...(kind === 'work' ? { 'data-work-session-place': sessionKey(child.binding) } : { 'data-subagent-place': sessionKey(child.binding) })} data-state={lost ? 'unopenable' : child.state}
       data-current={isCurrent(child) || undefined}>
       <Button variant="plain" className="lab-subagent-open" aria-current={isCurrent(child) || undefined}
         aria-label={`${title} · ${t(`${words}Of`, { name: row.name })}${child.state === 'unknown' ? '' : ` · ${state}`}`} onClick={() => onOpen(place(child))}>
@@ -141,10 +147,11 @@ function ChildBranch({ kind, row, rows, current, compact, onOpen, onDismiss }: {
         <span className="lab-subagent-text">
           <span className="lab-subagent-title">{title}</span>
           <span className="lab-subagent-meta"><span className="lab-subagent-tag">{t(words)}</span>
-            {child.state === 'unknown' ? null : <span className="lab-subagent-state" data-state={child.state}>{state}</span>}</span>
+            {child.state === 'unknown' ? null : <span className="lab-subagent-state" data-state={lost ? 'unopenable' : child.state}>{state}</span>}</span>
         </span>
       </Button>
-      {onDismiss ? <IconButton className="lab-subagent-dismiss" icon="close" label={t(`${words}Dismiss`, { title })} onClick={() => onDismiss(child)} /> : null}
+      {onDismiss && lost ? <Button size="small" className="lab-subagent-remove" aria-label={t('sessions.conversation.removeNamed', { title })} onClick={() => onDismiss(child)}>{t('sessions.conversation.remove')}</Button>
+        : onDismiss ? <IconButton className="lab-subagent-dismiss" icon="close" label={t(`${words}Dismiss`, { title })} onClick={() => onDismiss(child)} /> : null}
     </li>;
   }
 }

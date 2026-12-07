@@ -473,6 +473,8 @@ export const conversation = {
   'assistants.subagentState.needs_you': 'Waiting for you',
   'assistants.subagentState.done': 'Done',
   'assistants.subagentState.failed': 'Failed',
+  'assistants.subagentState.ended': 'Ended',
+  'assistants.subagentState.unopenable': 'Cannot open',
   'assistants.subagentDismiss': 'Dismiss {title}',
   'assistants.subagentOf': 'Subagent of {name}',
   'assistants.workSession': 'Work session',

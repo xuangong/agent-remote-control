@@ -94,7 +94,7 @@ export const MOVE_REFUSAL_WORDS: Record<MoveRefusal, string> = {
 export const MOVE_PHASES = ['checkpoint', 'not_ready', 'moving', 'moved', 'failed'] as const;
 export type MovePhase = typeof MOVE_PHASES[number];
 /** Codes a move fails with after it started. */
-export const MOVE_FAILURES = ['readiness_timeout', 'idle_timeout', 'create_failed', 'rebind_failed', 'bot_gone'] as const;
+export const MOVE_FAILURES = ['readiness_timeout', 'idle_timeout', 'create_failed', 'rebind_failed', 'move_failed', 'bot_gone'] as const;
 export type MoveFailure = typeof MOVE_FAILURES[number];
 
 export const MoveTarget = Type.Object({ hostId: code, providerId: code, cwd: Type.String({ minLength: 1, maxLength: 4096 }) }, object);

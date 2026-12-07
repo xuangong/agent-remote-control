@@ -92,7 +92,7 @@ export function createTeamService(ports: TeamServicePorts) {
       const state = brokerState.hosts.get(hostId)?.sessionStates?.states.get(JSON.stringify([providerId, nativeSessionId]))?.state;
       return state === 'running' ? 'working' : state === 'waiting' ? 'needs_you' : 'idle';
     },
-    rebind: (bot, binding) => rebindBot(bot.groupId, bot.viewId, binding) } : undefined;
+    rebind: (bot, binding) => rebindBot(bot.botId, binding) } : undefined;
   const teams = new TeamBroker({ chains, unattended, library, ...(options.alertChain ? { alertChain: options.alertChain } : {}),
     resolveSession: resolveRole,
     hostNotes: botHostNotes(ports.hostNotes, () => brokerState.hosts.values()),

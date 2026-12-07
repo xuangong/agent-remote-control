@@ -144,6 +144,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   const goalReporters = new Map<string, (goal: AgentSessionGoal | undefined) => void>();
   /** The working directory each session the page created was started in. */
   const startedIn = new Map<string, string | undefined>();
+  const released = new Map<string, number>();
   let held: Promise<void> | undefined;
   const owners = new Map<string, NativeOwnerIdentity>();
   /** The goal of each session, which the native session keeps: a reopened session reports it again. */
@@ -269,8 +270,11 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         inputId: witness.inputId, nativeInputId: witness.inputId, cwd: workspace, authority: witness.authority, witnessSha256: sha256(serializeAgentPreparedTextInput(witness)),
         contentSha256: witness.content.sha256, nativeSelectionsSha256: sha256(JSON.stringify(witness.selections)) } }),
     });
+    const disposeBase = base.dispose.bind(base);
     const session = Object.assign(base, {
       title: saved.title, sent, write, runtimeInfo: async () => runtimeInfo(),
+      /** The Controller lets the runtime go; `releases(id)` counts it. */
+      dispose: async () => { released.set(nativeSessionId, (released.get(nativeSessionId) ?? 0) + 1); await disposeBase(); },
       ...(options.goals ? {
         capabilities: { ...base.capabilities, commands: true },
         listCommands: async () => [{ id: 'goal', name: 'goal', description: 'Set a goal, or pause, resume or clear it', kind: 'command' as const, inputHint: 'Objective, or pause, resume, clear' }],
@@ -435,6 +439,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     failOpens(nativeSessionId: string, code?: AgentRuntimeErrorCode) { if (code) failing.set(nativeSessionId, code); else failing.delete(nativeSessionId); },
     /** How many times the Controller opened the session (a resume of its native session). */
     opens: (nativeSessionId: string) => opened.get(nativeSessionId) ?? 0,
+    /** How many times the Controller let the session's runtime go. */
+    releases: (nativeSessionId: string) => released.get(nativeSessionId) ?? 0,
     /** Holds every send before the provider echoes it; the returned function lets them through. */
     hold(): () => void {
       let release!: () => void;

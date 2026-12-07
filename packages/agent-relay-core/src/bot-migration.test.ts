@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MOVE_COOLDOWN_MS, MOVE_IDLE_WAIT_MS, MOVE_READINESS_WAIT_MS, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
-import type { SavedTeam } from './team-delivery.js';
+import { validSavedTeam, type SavedTeam } from './team-delivery.js';
 import { committed, detached } from './drafts.js';
 import type { MigrationPorts } from './bot-migration.js';
 
@@ -9,7 +9,7 @@ import type { MigrationPorts } from './bot-migration.js';
 // the Hosts, the journal and the clock are stubs, and the scheduler's timers run when the test says.
 const ATLAS = 'b_' + 'a'.repeat(32);
 type Activity = 'idle' | 'working' | 'needs_you';
-function fixture(options: { journal?: boolean } = {}) {
+function fixture(options: { journal?: boolean; rebindFails?: boolean } = {}) {
   let state: SavedTeam[] = [], now = 1_000_000_000_000, sessions = 0;
   let binding = { hostId: 'mac', providerId: 'claude', nativeSessionId: 'atlas-1', title: 'Atlas' };
   const group = (): WindowGroup => ({ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { ...binding } }] },
@@ -33,7 +33,7 @@ function fixture(options: { journal?: boolean } = {}) {
     hasJournal: async (hostId, _providerId, nativeSessionId) => options.journal !== false && journals.has(`${hostId}/${nativeSessionId}`),
     activity: (hostId, _providerId, nativeSessionId) => activity.get(`${hostId}/${nativeSessionId}`) ?? 'idle',
     createSession: async (hostId, request) => { const nativeSessionId = `atlas-${++sessions + 1}`; created.push({ hostId, providerId: request.providerId, cwd: request.cwd, nativeSessionId }); journals.set(`${hostId}/${nativeSessionId}`, []); return { nativeSessionId }; },
-    rebind: async (_bot, next) => { rebinds.push(`${next.hostId}/${next.providerId}/${next.nativeSessionId}`); binding = { ...next }; },
+    rebind: async (_bot, next) => { if (options.rebindFails) throw new Error('The group changed.'); rebinds.push(`${next.hostId}/${next.providerId}/${next.nativeSessionId}`); binding = { ...next }; },
     release: (hostId, _providerId, nativeSessionId) => { released.push(`${hostId}/${nativeSessionId}`); },
     readPage: async (hostId, providerId, nativeSessionId, request) => {
       reads.push({ session: `${hostId}/${nativeSessionId}`, ...(request.before ? { before: request.before } : {}) });
@@ -49,7 +49,9 @@ function fixture(options: { journal?: boolean } = {}) {
   const broker = new TeamBroker({
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => now, assertHost: () => {},
-    change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
+    // Every Team a change leaves must be valid, as the Relay's own store checks.
+    change: async update => { let result: unknown; const next = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); });
+      const invalid = next.filter(team => !validSavedTeam(team)); if (invalid.length) throw new Error(`A Team record is invalid: ${JSON.stringify(invalid.map(team => team.title))}`); state = next; return result as never; },
     createSeat: async (hostId, seat) => ({ ...seat.member, hostId, creation: 'ready', activity: 'idle', cwd: seat.member.cwd ?? '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++sessions}` }) }),
     tasks: { capable: () => true, assertHost: () => {} },
     assistants: { groups: () => [group()], capable: () => true },
@@ -66,8 +68,11 @@ function fixture(options: { journal?: boolean } = {}) {
   };
   const inbox = () => state.find(team => team.inbox?.botId === ATLAS && team.status === 'active')!;
   const texts = () => inbox().messages.map(message => message.text);
+  /** The Host accepted every queued input of the bot's inbox, in its current session. */
+  const deliverAll = () => { state = committed.produce(state, teams => { for (const team of teams) if (team.inbox) for (const message of team.messages) if (message.status === 'queued') Object.assign(message, { status: 'accepted', acceptance: 'started',
+    resolvedTarget: { controllerId: team.members[0]!.hostId, providerId: team.members[0]!.providerId, nativeSessionId: team.members[0]!.nativeSessionId } }); }); };
   const settle = async () => { for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve)); };
-  return { broker, migrations: broker.migrations!, call, atlas, as, advance, settle, inbox, texts, activity, hosts, journals, created, released, rebinds, reads, binding: () => binding, state: () => state, now: () => now };
+  return { broker, migrations: broker.migrations!, deliverAll, call, atlas, as, advance, settle, inbox, texts, activity, hosts, journals, created, released, rebinds, reads, binding: () => binding, state: () => state, now: () => now };
 }
 type Fixture = ReturnType<typeof fixture>;
 const LINUX = { hostId: 'linux', providerId: 'claude', cwd: '/work/parser' };
@@ -198,7 +203,11 @@ describe('the move (M11 to M14)', () => {
 
   it('moves to another provider: the new session is a Codex session and the bot is the same', async () => {
     const f = fixture();
-    await moveTo(f, { ...LINUX, providerId: 'codex' });
+    await f.migrations.start(ATLAS, { ...LINUX, providerId: 'codex' }, 'person');
+    // The checkpoint was delivered to the Claude session; its record names that session as its target.
+    f.deliverAll();
+    await f.atlas({ action: 'report_move_readiness', ready: true });
+    await f.settle();
     await f.advance(2000); await f.settle();
     expect(f.created[0]).toMatchObject({ hostId: 'linux', providerId: 'codex' });
     expect(f.binding()).toMatchObject({ hostId: 'linux', providerId: 'codex', nativeSessionId: 'atlas-2' });
@@ -213,6 +222,24 @@ describe('the move (M11 to M14)', () => {
     for (let waited = 0; waited <= MOVE_IDLE_WAIT_MS; waited += 2000) await f.advance(2000);
     expect(f.migrations.status(ATLAS).move).toMatchObject({ phase: 'failed', failure: 'idle_timeout' });
     expect(f.created).toEqual([]);
+  });
+});
+
+describe('a move that cannot bind the view (M14)', () => {
+  it('puts the inbox and the sub-sessions back, and the bot stays where it was', async () => {
+    const f = fixture({ rebindFails: true });
+    await f.atlas({ action: 'update_board', items: [{ title: 'Parser' }] });
+    await f.atlas({ action: 'create_sub_session', operationId: 'op-sub', name: 'Lexer', prompt: 'Write the lexer.' });
+    const inbox = structuredClone(f.inbox()), sub = structuredClone(f.state().find(team => team.task)!);
+    await moveTo(f);
+    await f.advance(2000); await f.settle();
+    expect(f.migrations.status(ATLAS).move).toMatchObject({ phase: 'failed', failure: 'rebind_failed', reason: 'The group changed.' });
+    expect(f.inbox().id).toBe(inbox.id);
+    expect(f.inbox().members[0]).toMatchObject({ hostId: 'mac', providerId: 'claude', nativeSessionId: 'atlas-1' });
+    expect(f.inbox().inbox!.board).toEqual(inbox.inbox!.board);
+    expect(f.inbox().inbox!.moves).toBeUndefined();
+    expect(f.state().find(team => team.id === sub.id)!.members[1]).toEqual(sub.members[1]);
+    expect(f.released).toEqual([]);
   });
 });
 

@@ -97,3 +97,20 @@ it('marks at most one bot as primary, replaces the mark in one write, and refuse
   expect(f.member('a', 'v3')).toMatchObject({ chief });
   expect(f.member('a', 'v3').primary).toBeUndefined();
 });
+
+it('binds a bot\'s view to its new main session after a move, which a page\'s own rebind is refused, and keeps who the bot is', async () => {
+  const f = await fixture();
+  await f.create('a', { v1: { name: 'Chief', mission: 'Coordinate.' } });
+  const botId = f.member('a', 'v1').botId!, revision = f.service.inspect(f.me, 'a').window.revision;
+  const next = { hostId: 'linux', providerId: 'codex', nativeSessionId: 'chief-2', title: 'Chief' };
+  // Rule 1: a page cannot rebind a bot's view to another session.
+  const refused = await f.change('a', { type: 'view.bind', viewId: 'v1', binding: next });
+  expect(refused.result).toMatchObject({ status: 'rejected', code: 'bot_view' });
+  await f.service.moveBotSession(f.me, botId, next);
+  const group = f.service.inspect(f.me, 'a');
+  expect(group.window.views.find(item => item.id === 'v1')!.binding).toEqual(next);
+  expect(group.window.revision).toBe(revision + 1);
+  expect(f.member('a', 'v1')).toMatchObject({ botId, name: 'Chief', mission: 'Coordinate.' });
+  await expect(f.service.moveBotSession(f.me, 'b_' + '9'.repeat(32), next)).rejects.toThrow('no longer exists');
+  await expect(f.service.moveBotSession({ subject: 'someone-else' }, botId, next)).rejects.toThrow('no longer exists');
+});

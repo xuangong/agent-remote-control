@@ -337,6 +337,25 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
       });
       for (const id of ids) notify(principal.subject, id);
     },
+    /**
+     * A bot's view takes its new main session after a move to another Host (`bot-migration.md`): the one change of a bot's conversation that rule 1
+     * leaves to the Relay. The session must be one the account reads; the group's revision advances so pages read it.
+     */
+    async moveBotSession(principal: WindowPrincipal, botId: string, binding: WindowSessionBinding) {
+      if (!isWindowSessionBinding(binding)) fail(400, 'invalid_binding', 'A valid session is required.');
+      const id = await state.mutate(draft => {
+        if (principal.authorize?.() === false) fail(401, 'unauthorized', 'Authorization is unavailable.');
+        const rows = (draft.workspaceWindows ??= []).filter(item => item.subject === principal.subject && !item.deleted && item.window);
+        const row = rows.find(item => Object.values(item.bots?.members ?? {}).some(details => details.botId === botId)) ?? fail(404, 'bot_not_found', 'This bot no longer exists.');
+        const viewId = Object.entries(row.bots!.members).find(([, details]) => details.botId === botId)![0];
+        const view = row.window!.views.find(item => item.id === viewId) ?? fail(404, 'bot_not_found', 'This bot no longer exists.');
+        view.binding = structuredClone(binding);
+        bindings(principal.subject, row.window!);
+        row.window!.revision++;
+        return row.id;
+      });
+      notify(principal.subject, id);
+    },
     async assign(principal: WindowPrincipal, id: string, session: WindowSessionBinding | null) {
       assertInputSize(session);
       if (session !== null && !isWindowSessionBinding(session)) fail(400, 'invalid_manager', 'A valid manager session is required.');

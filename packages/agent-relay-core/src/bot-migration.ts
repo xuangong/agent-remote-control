@@ -49,7 +49,7 @@ export interface MigrationPorts {
   /** Creates a new session of the provider on the Host, in the folder; the same operation id creates it once. */
   createSession(hostId: string, request: { providerId: string; cwd: string; operationId: string }): Promise<{ nativeSessionId: string }>;
   /** Binds the bot's view to another session. */
-  rebind(bot: { groupId: string; viewId: string }, binding: { hostId: string; providerId: string; nativeSessionId: string; title: string }): Promise<void>;
+  rebind(bot: { botId: string; groupId: string; viewId: string }, binding: { hostId: string; providerId: string; nativeSessionId: string; title: string }): Promise<void>;
   /** Lets the session's runtime go on its Host; its history stays in the journal. */
   release(hostId: string, providerId: string, nativeSessionId: string): void;
   /** A page of the session's conversation from its journal, newest last; undefined when the Relay keeps none. */
@@ -144,7 +144,10 @@ export class BotMigrations {
       if (this.moves.get(botId) !== move || move.phase !== 'moving') return;
       const bot = this.bot(botId);
       if (!bot) { this.end(botId, move, 'failed', { failure: 'bot_gone', reason: 'The bot is gone.' }); return; }
-      if (this.ports.activity(bot.hostId, bot.providerId, bot.nativeSessionId) === 'idle') { void this.run(bot, move); return; }
+      if (this.ports.activity(bot.hostId, bot.providerId, bot.nativeSessionId) === 'idle') {
+        void this.run(bot, move).catch(error => this.end(botId, move, 'failed', { failure: 'move_failed', reason: error instanceof Error ? error.message : 'The move did not finish.' }));
+        return;
+      }
       if (this.now() >= move.deadline!) { this.end(botId, move, 'failed', { failure: 'idle_timeout', reason: 'The bot\'s last turn did not end in time; it stays where it is.' }); return; }
       move.timer = this.ports.scheduler.setTimeout(check, IDLE_POLL_MS);
     };
@@ -156,44 +159,52 @@ export class BotMigrations {
     const from: MovePlace = { hostId: bot.hostId, providerId: bot.providerId, nativeSessionId: bot.nativeSessionId }, target = move.target;
     const gist = turnsOf(await this.ports.readPage(from.hostId, from.providerId, from.nativeSessionId, { limit: MOVE_GIST_TURNS * 4 }).catch(() => undefined)).slice(-MOVE_GIST_TURNS);
     let created: { nativeSessionId: string };
-    try { created = await this.ports.createSession(target.hostId, { providerId: target.providerId, cwd: target.cwd, operationId: `move-${move.id}` }); }
+    try { created = await this.ports.createSession(target.hostId, { providerId: target.providerId, cwd: target.cwd, operationId: move.id }); }
     catch (error) { this.end(bot.key, move, 'failed', { failure: 'create_failed', reason: error instanceof Error ? error.message : 'The new session could not be created.' }); return; }
     const to: MovePlace = { hostId: target.hostId, providerId: target.providerId, nativeSessionId: created.nativeSessionId }, at = this.now();
     const record: BotMove = { at, from, to, by: move.by };
     const key = (place: { hostId: string; providerId: string; nativeSessionId?: string }) => { try { return place.nativeSessionId ? nativeSessionRefKey(this.broker.ports.resolveSession(place.hostId, place.providerId, place.nativeSessionId)) : undefined; } catch { return undefined; } };
     const fromKey = key(from);
     // The inbox and the sub-sessions take the new session first: until the view is bound to it, the inbox is still found by the move's origin.
+    // The inbox and the sub-sessions take the new session first: until the view is bound to it, the inbox is still found by the move's origin.
+    // What was delivered to the old session stays its history: only input that is still queued goes on to the new one.
     const before = await this.broker.change(teams => {
       const inbox = this.inboxes.current(teams, bot) ?? this.inboxes.open(teams, bot, at) ?? fail('Team capacity reached.');
-      const saved = { ...detached({ seat: inbox.members[0]!, source: inbox.source, box: inbox.inbox! }), tasks: [] as Array<{ id: string; owner: SavedTeam['members'][number]; source: SavedTeam['source'] }> };
+      const saved: SavedTeam[] = [detached(inbox)];
       const seat = inbox.members[0]!;
       inbox.members[0] = { ...seat, role: 'requester', hostId: to.hostId, providerId: to.providerId, nativeSessionId: to.nativeSessionId, cwd: target.cwd, creation: 'reserved', activity: 'unknown', summary: '', updatedAt: at };
       inbox.source = { ...inbox.source, hostId: to.hostId, providerId: to.providerId, nativeSessionId: to.nativeSessionId };
+      inbox.messages = inbox.messages.filter(message => message.status === 'queued');
+      delete inbox.deliveryReceipts;
       const box = inbox.inbox!;
       delete box.instructions; delete box.told;
       box.moves = [...box.moves ?? [], record].slice(-BOT_MOVES_KEPT);
       inbox.revision++; inbox.updatedAt = at;
+      const tasks: Array<{ id: string; ownerId: string }> = [];
       for (const team of teams) {
         if (!team.task || team.status !== 'active' || team.task.state === 'ended' || !fromKey || key(team.members[1]!) !== fromKey) continue;
-        saved.tasks.push(detached({ id: team.id, owner: team.members[1]!, source: team.source }));
-        team.members[1] = { ...team.members[1]!, hostId: to.hostId, providerId: to.providerId, nativeSessionId: to.nativeSessionId, creation: 'reserved', updatedAt: at };
+        saved.push(detached(team));
+        const owner = team.members[1]!;
+        team.members[1] = { ...owner, hostId: to.hostId, providerId: to.providerId, nativeSessionId: to.nativeSessionId, creation: 'reserved', updatedAt: at };
         team.source = { ...team.source, hostId: to.hostId, providerId: to.providerId, nativeSessionId: to.nativeSessionId };
+        team.messages = team.messages.filter(message => message.to !== owner.id || message.status === 'queued');
+        if (team.deliveryReceipts) team.deliveryReceipts = team.deliveryReceipts.filter(receipt => receipt.to !== owner.id);
         team.revision++; team.updatedAt = at;
+        tasks.push({ id: team.id, ownerId: owner.id });
       }
-      return { inboxId: inbox.id, ...saved };
+      return { inboxId: inbox.id, saved, tasks };
     });
-    try { await this.ports.rebind({ groupId: bot.groupId, viewId: bot.viewId }, { hostId: to.hostId, providerId: to.providerId, nativeSessionId: to.nativeSessionId, title: bot.name }); }
+    try { await this.ports.rebind({ botId: bot.key, groupId: bot.groupId, viewId: bot.viewId }, { hostId: to.hostId, providerId: to.providerId, nativeSessionId: to.nativeSessionId, title: bot.name }); }
     catch (error) {
+      // The bot stays where it was: its inbox and sub-sessions are put back as they were.
       await this.broker.change(teams => {
-        const inbox = teams.find(team => team.id === before.inboxId);
-        if (inbox) { inbox.members[0] = before.seat; inbox.source = before.source; inbox.inbox = before.box; inbox.revision++; inbox.updatedAt = this.now(); }
-        for (const task of before.tasks) { const team = teams.find(item => item.id === task.id); if (team) { team.members[1] = task.owner; team.source = task.source; team.revision++; team.updatedAt = this.now(); } }
+        for (const team of before.saved) { const index = teams.findIndex(item => item.id === team.id); if (index >= 0) teams[index] = { ...team, revision: teams[index]!.revision + 1, updatedAt: this.now() }; }
       }).catch(() => undefined);
       this.end(bot.key, move, 'failed', { failure: 'rebind_failed', reason: error instanceof Error ? error.message : 'The bot could not be bound to its new session.' });
       return;
     }
     const moved = this.bot(bot.key) ?? { ...bot, hostId: to.hostId, providerId: to.providerId, nativeSessionId: to.nativeSessionId };
-    for (const task of before.tasks) await this.broker.provision(task.id, task.owner.id).catch(() => undefined);
+    for (const task of before.tasks) await this.broker.provision(task.id, task.ownerId).catch(() => undefined);
     const inbox = this.broker.ports.read().find(team => team.id === before.inboxId), board = (inbox?.inbox?.board?.items ?? []).filter(item => boardItemOpen(item.status));
     const name = (hostId: string) => this.ports.hostName(hostId);
     // The opening note follows the standing instructions, which the inbox queues first because the new session was told nothing yet.

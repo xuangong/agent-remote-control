@@ -64,7 +64,12 @@ async function startNativeServer(stateDir: string, env: NodeJS.ProcessEnv, optio
   while (current.ownership !== 'managed') {
     const owners = await openCodeServerOwners(configuration.directory);
     const controls = await Promise.all(owners.map(owner => requestOpenCodeServerOwner(owner, 'status')));
-    if (!controls.some(control => control?.phase === 'starting' || control?.phase === 'stopping' || control?.running === true)) break;
+    if (!controls.some(control => control?.phase === 'starting' || control?.phase === 'stopping' || control?.running === true)) {
+      // The health read before these answers can be a stopped server's last moments: once no lifecycle is pending, read it again, so a stop that
+      // finished meanwhile is never reported as a running server.
+      current = await status(stateDir, env);
+      break;
+    }
     if ((await readOpenCodeServerPreference(configuration.directory)).revision !== configuration.preference.revision)
       throw new OpenCodeServerError('opencode_lifecycle_superseded', 'Another OpenCode lifecycle command replaced this request. Check server status.');
     if (Date.now() >= settlingDeadline)

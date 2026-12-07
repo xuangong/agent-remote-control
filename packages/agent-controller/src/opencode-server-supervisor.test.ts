@@ -36,7 +36,9 @@ async function fixture(mode = 'ready') {
     import {spawn} from 'node:child_process';
     const mode = process.env.TEST_NATIVE_MODE;
     const args = process.argv.slice(2);
-    const descendant = mode === 'descendant' ? spawn(process.execPath,['-e',"process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"],{stdio:'ignore'}) : undefined;
+    // A descendant that ignores SIGTERM: it says so once its handler is installed, and the native reports and serves only then, so a stop can never find it still default-handling SIGTERM.
+    const descendant = mode === 'descendant' ? spawn(process.execPath,['-e',"process.on('SIGTERM',()=>{});process.stdout.write('ignoring');setInterval(()=>{},1000)"],{stdio:['ignore','pipe','ignore']}) : undefined;
+    if (descendant) await new Promise(resolve => descendant.stdout.once('data', resolve));
     writeFileSync(process.env.TEST_NATIVE_REPORT, JSON.stringify({pid:process.pid,descendant:descendant?.pid,args,secret:process.env.AGENT_HOST_REMOTE_KEY,password:process.env.OPENCODE_PASSWORD}));
     if (mode === 'exit') { process.stderr.write('private-native-password'); process.exit(7); }
     if (mode === 'no-listening') setInterval(()=>{},1000);

@@ -10,6 +10,7 @@ import { EndProgram } from '../../kernel/EndProgram.js';
 import { formatBytes, processBytes, usageText } from './host-figures.js';
 import { spanWords } from '../../kernel/maintenance-words.js';
 import { MachineChart } from './MachineChart.js';
+import { residentWords } from './resident-words.js';
 import { remainderOf, remainderSeries, seriesOf, shownRows, stableOrder, viewRows, type SortMetric, type ViewRow } from './machine-view.js';
 import { useMachineStatus } from './use-machine-status.js';
 import '../../kernel/maintenance.css';
@@ -73,6 +74,7 @@ function Figures({ host, service, status, onEnded, onProgramEnded }: { host: Rem
   const warmWords = !warm ? '' : !warm.enabled ? t('hosts.maintenance.warmOff')
     : [t('hosts.maintenance.warm', { warm: warm.warm, limit: warm.limit }), warm.starting > 0 ? t('hosts.maintenance.warmStarting', { count: warm.starting }) : '',
       warm.capped > 0 ? t('hosts.maintenance.warmCapped', { count: warm.capped }) : ''].filter(Boolean).join(' · ');
+  const resident = status.resident ? residentWords(status.resident, t) : undefined;
   const sorter = (key: SortMetric) => <Button variant="plain" size="small" className="lab-machine-sort" aria-pressed={metric === key} onClick={() => setMetric(key)}>{t(`hosts.maintenance.sort.${key}` as MessageKey)}</Button>;
   return <>
     {heavyLoad(status) ? <SettingsNote><span role="status" data-heavy-load>{t('settings.computer.heavyLoad')}</span></SettingsNote> : null}
@@ -90,6 +92,8 @@ function Figures({ host, service, status, onEnded, onProgramEnded }: { host: Rem
       </div>
       <p className="lab-maintenance-note lab-machine-facts">{facts}</p>
       {status.warm ? <p className="lab-maintenance-note lab-machine-warm" data-warm-count>{warmWords}</p> : null}
+      {resident ? <p className="lab-maintenance-note lab-machine-warm" data-resident-count>{resident.line}</p> : null}
+      {resident?.releases ? <p className="lab-maintenance-note lab-machine-warm" data-resident-releases>{resident.releases}</p> : null}
     </SettingsBody>
     <div className="lab-machine-table" role="group" aria-label={t('hosts.processes')}>
       <div className="lab-machine-head"><span>{t('hosts.maintenance.sort.name')}</span><span aria-hidden="true" />{sorter('cpu')}{sorter('memory')}</div>

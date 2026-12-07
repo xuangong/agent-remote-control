@@ -47,3 +47,33 @@ describe('the number of sessions a computer keeps ready', () => {
     expect(container.querySelector('[data-warm-limit]')?.textContent).toBe('8');
   });
 });
+
+describe('the number of sessions a computer keeps resident', () => {
+  const capped = (residentCap: number | null) => {
+    const setCap = vi.fn(async (_hostId: string, next: number | null) => ({ residentCap: next }));
+    return { warmLimit: async () => ({ limit: 8, default: 8, max: 64, residentCap }), setWarmLimit: async (_hostId: string, limit: number) => ({ limit }), setResidentCap: setCap, setCap };
+  };
+  it('is automatic until the owner sets a figure, which then moves one at a time, and goes back to automatic', async () => {
+    const svc = capped(null);
+    const container = await show(svc);
+    await flush();
+    expect(container.querySelector('[data-resident-cap]')).toBeNull();
+    await act(async () => button(container, 'Resident sessions: automatic').click());
+    expect(svc.setCap).toHaveBeenLastCalledWith('mini', 5);
+    expect(container.querySelector('[data-resident-cap]')?.textContent).toBe('5');
+    await act(async () => button(container, 'Fewer resident sessions').click());
+    expect(svc.setCap).toHaveBeenLastCalledWith('mini', 4);
+    await act(async () => button(container, 'Resident sessions: automatic').click());
+    expect(svc.setCap).toHaveBeenLastCalledWith('mini', null);
+    expect(container.querySelector('[data-resident-cap]')).toBeNull();
+  });
+  it('shows the owner\'s figure in Chinese, and nothing of it for a Relay that keeps none', async () => {
+    const container = await show(capped(3), 'zh');
+    await flush();
+    expect(container.textContent).toContain('最多常驻会话');
+    expect(container.querySelector('[data-resident-cap]')?.textContent).toBe('3');
+    const older = await show(service(8));
+    await flush();
+    expect(older.textContent).not.toContain('Resident sessions');
+  });
+});

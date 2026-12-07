@@ -46,6 +46,35 @@ describe('the sessions kept ready ahead of the person', () => {
   });
 });
 
+describe('the native processes the Controller keeps', () => {
+  const none = { idle: 0, budget: 0, pressure: 0, one_shot: 0, reconciled: 0, restart: 0 };
+  const residentStatus = (resident: NonNullable<MachineStatus['resident']>): MachineStatus => ({ ...withHistory(maintenanceFixture.status), resident });
+  const resident = { cap: 5, resident: 3, pressure: [], hold: false, kinds: { session: 3, one_shot: 1, server: 0, helper: 0 },
+    releases: { ...none, idle: 4, one_shot: 2, reconciled: 1 }, processes: [] } satisfies NonNullable<MachineStatus['resident']>;
+  it('shows resident runtimes of the cap, the processes by kind and the releases by reason, in both languages', async () => {
+    const english = await render(<MachineStatusPanel host={host} service={service(async () => residentStatus(resident))} visible />);
+    await act(async () => {});
+    expect(english.querySelector('[data-resident-count]')?.textContent).toBe('Resident 3/5 · 3 sessions · 1 one-shot runs');
+    expect(english.querySelector('[data-resident-releases]')?.textContent).toBe('Released since start: idle 4 · one-shot done 2 · untracked 1');
+    await unmount(english);
+    const chinese = await zh(<MachineStatusPanel host={host} service={service(async () => residentStatus(resident))} visible />);
+    await act(async () => {});
+    expect(chinese.querySelector('[data-resident-count]')?.textContent).toBe('常驻 3/5 个 · 会话 3 个 · 一次性运行 1 个');
+    expect(chinese.querySelector('[data-resident-releases]')?.textContent).toBe('启动以来已释放：空闲 4 · 一次性运行结束 2 · 未登记进程 1');
+  });
+  it('says memory pressure is releasing, has no cap while there is no budget, and no release line before the first release', async () => {
+    const view = await render(<MachineStatusPanel host={host} service={service(async () => residentStatus({ ...resident, cap: undefined, pressure: ['swap'], releases: none }))} visible />);
+    await act(async () => {});
+    expect(view.querySelector('[data-resident-count]')?.textContent).toBe('Resident 3 · 3 sessions · 1 one-shot runs · memory is tight, releasing');
+    expect(view.querySelector('[data-resident-releases]')).toBeNull();
+  });
+  it('shows nothing for a Controller that does not report it', async () => {
+    const view = await render(<MachineStatusPanel host={host} service={service(async () => maintenanceFixture.status)} visible />);
+    await act(async () => {});
+    expect(view.querySelector('[data-resident-count]')).toBeNull();
+  });
+});
+
 describe('what uses this machine', () => {
   it('shows the machine\'s CPU and memory as large numbers with a curve each, then the rows that add up to them', async () => {
     const view = await render(<MachineStatusPanel host={host} service={service(async () => withHistory(maintenanceFixture.status))} visible />);

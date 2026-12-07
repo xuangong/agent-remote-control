@@ -271,10 +271,17 @@ export class RemoteHostClient implements HostPairingService {
     return { providers: value.providers };
   }
   /** How many sessions a Host's Controller keeps ready ahead of the person (the owner's choice; 0 is off), with the default and the most. */
-  async warmLimit(hostId: string): Promise<{ limit: number; default: number; max: number }> {
-    const value = await this.request<{ limit?: unknown; default?: unknown; max?: unknown }>(`hosts/${encodeURIComponent(hostId)}/warm`);
+  async warmLimit(hostId: string): Promise<{ limit: number; default: number; max: number; residentCap?: number | null }> {
+    const value = await this.request<{ limit?: unknown; default?: unknown; max?: unknown; residentCap?: unknown }>(`hosts/${encodeURIComponent(hostId)}/warm`);
     if (!Number.isInteger(value.limit) || !Number.isInteger(value.default) || !Number.isInteger(value.max)) throw keyedError('hosts.error.warmSessions');
-    return { limit: value.limit as number, default: value.default as number, max: value.max as number };
+    if (value.residentCap !== undefined && value.residentCap !== null && !Number.isInteger(value.residentCap)) throw keyedError('hosts.error.warmSessions');
+    return { limit: value.limit as number, default: value.default as number, max: value.max as number, ...(value.residentCap === undefined ? {} : { residentCap: value.residentCap as number | null }) };
+  }
+  /** The owner's cap of resident runtimes for a Host; null gives the Host its own figure from its memory. */
+  async setResidentCap(hostId: string, residentCap: number | null): Promise<{ residentCap: number | null }> {
+    const value = await this.request<{ residentCap?: unknown }>(`hosts/${encodeURIComponent(hostId)}/warm`, 'PUT', { residentCap });
+    if (value.residentCap !== null && !Number.isInteger(value.residentCap)) throw keyedError('hosts.error.warmSessions');
+    return { residentCap: value.residentCap as number | null };
   }
   async setWarmLimit(hostId: string, limit: number): Promise<{ limit: number }> {
     const value = await this.request<{ limit?: unknown }>(`hosts/${encodeURIComponent(hostId)}/warm`, 'PUT', { limit });

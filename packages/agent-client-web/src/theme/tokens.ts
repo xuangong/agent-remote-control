@@ -137,13 +137,10 @@ export const orchardElevation = {
   floating: '0 20px 48px var(--orchard-shadow-ink)',
 } as const;
 
-/** Durations in milliseconds and easings. An avatar's outline cycle is chosen per assistant in `outline`. */
+/** Durations in milliseconds and easings. */
 export const orchardMotion = {
-  durations: { fast: 150, base: 220, pop: 360, bob: 2400, glance: 5000, sway: 3200 },
-  outline: { min: 5000, max: 7000 },
+  durations: { fast: 150, base: 220, pop: 360, flow: 1200, bob: 2400, glance: 5000, sway: 3200 },
   easings: { standard: 'cubic-bezier(0.2, 0.8, 0.2, 1)', flow: 'cubic-bezier(0.45, 0, 0.55, 1)' },
-  /** The flow easing as SMIL keySplines. */
-  flowSpline: '.45 0 .55 1',
 } as const;
 
 /** Widths in pixels at or below which a layout applies; written into primitive media and container queries, not variables. `narrow` is a row

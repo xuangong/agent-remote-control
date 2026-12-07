@@ -103,6 +103,7 @@
   --orchard-duration-fast: 150ms;
   --orchard-duration-base: 220ms;
   --orchard-duration-pop: 360ms;
+  --orchard-duration-flow: 1200ms;
   --orchard-duration-bob: 2400ms;
   --orchard-duration-glance: 5000ms;
   --orchard-duration-sway: 3200ms;
@@ -116,7 +117,7 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) {
-  :root { --orchard-duration-fast: 0ms; --orchard-duration-base: 0ms; --orchard-duration-pop: 0ms; --orchard-duration-bob: 0ms; --orchard-duration-glance: 0ms; --orchard-duration-sway: 0ms; }
+  :root { --orchard-duration-fast: 0ms; --orchard-duration-base: 0ms; --orchard-duration-pop: 0ms; --orchard-duration-flow: 0ms; --orchard-duration-bob: 0ms; --orchard-duration-glance: 0ms; --orchard-duration-sway: 0ms; }
 }
 /* The device's own choice to reduce motion (data-motion on the root) stops the same durations. */
-:root[data-motion="reduce"] { --orchard-duration-fast: 0ms; --orchard-duration-base: 0ms; --orchard-duration-pop: 0ms; --orchard-duration-bob: 0ms; --orchard-duration-glance: 0ms; --orchard-duration-sway: 0ms; }
+:root[data-motion="reduce"] { --orchard-duration-fast: 0ms; --orchard-duration-base: 0ms; --orchard-duration-pop: 0ms; --orchard-duration-flow: 0ms; --orchard-duration-bob: 0ms; --orchard-duration-glance: 0ms; --orchard-duration-sway: 0ms; }

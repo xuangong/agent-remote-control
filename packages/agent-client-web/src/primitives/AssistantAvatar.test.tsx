@@ -10,40 +10,73 @@ import { MotionProvider } from './MotionProvider.js';
 
 const avatar = (container: HTMLElement) => container.querySelector<HTMLElement>('.orchard-avatar')!;
 
-it('flows its outline from the recipe\'s phase while motion is allowed', async () => {
+it('stays still at rest: no SMIL, no flow, no bob, only the attribute that allows a hover flow', async () => {
   const { port } = stubMotionPort();
   const container = await render(<MotionProvider port={port}><AssistantAvatar id="A1" size={40} /></MotionProvider>);
-  const animations = container.querySelectorAll('animate');
-  expect(animations).toHaveLength(1);
-  const recipe = avatarFor('A1');
-  expect(animations[0]!.getAttribute('attributeName')).toBe('d');
-  expect(animations[0]!.getAttribute('dur')).toBe(`${recipe.outlineSeconds}s`);
-  expect(Number.parseFloat(animations[0]!.getAttribute('begin')!)).toBeCloseTo(-recipe.phase * recipe.outlineSeconds, 2);
-  expect(avatar(container).dataset.shape).toBe(recipe.shape);
+  expect(container.querySelectorAll('animate')).toHaveLength(0);
+  expect(avatar(container).dataset).toMatchObject({ shape: avatarFor('A1').shape, lively: '' });
+  expect('flow' in avatar(container).dataset || 'bob' in avatar(container).dataset).toBe(false);
 });
 
 it.each([
   ['reduced motion', { reducedMotion: true }, 40], ['a hidden page', { pageVisible: false }, 40], ['23 px', {}, 23],
-] as const)('renders no animate element under %s', async (_case, facts, size) => {
+] as const)('is not lively under %s', async (_case, facts, size) => {
   const { port } = stubMotionPort(facts);
-  const container = await render(<MotionProvider port={port}><AssistantAvatar id="A1" size={size} /></MotionProvider>);
-  expect(container.querySelectorAll('animate')).toHaveLength(0);
+  const container = await render(<MotionProvider port={port}><AssistantAvatar id="A1" size={size} mood="working" /></MotionProvider>);
+  expect('lively' in avatar(container).dataset || 'bob' in avatar(container).dataset).toBe(false);
 });
 
-it('stops when the page is hidden and flows again when it is visible', async () => {
+it('flows once each time work starts or ends, alternating its attribute so the animation starts again; never on the first render', async () => {
+  const { port } = stubMotionPort();
+  const view = (mood: AvatarMood) => <MotionProvider port={port}><AssistantAvatar id="A1" size={40} mood={mood} /></MotionProvider>;
+  const container = await render(view('working'));
+  expect(avatar(container).dataset.flow).toBeUndefined();
+  await rerender(container, view('idle'));
+  expect(avatar(container).dataset.flow).toBe('a');
+  await rerender(container, view('idle'));
+  expect(avatar(container).dataset.flow).toBe('a');
+  await rerender(container, view('working'));
+  expect(avatar(container).dataset.flow).toBe('b');
+});
+
+it('stops bobbing when the page is hidden and bobs again when it is visible', async () => {
   const motion = stubMotionPort();
   const container = await render(<MotionProvider port={motion.port}><AssistantAvatar id="A1" size={40} mood="working" /></MotionProvider>);
   expect(avatar(container).hasAttribute('data-bob')).toBe(true);
   await act(async () => motion.set({ pageVisible: false }));
-  expect(container.querySelectorAll('animate')).toHaveLength(0);
   expect(avatar(container).hasAttribute('data-bob')).toBe(false);
   await act(async () => motion.set({ pageVisible: true }));
-  expect(container.querySelectorAll('animate')).toHaveLength(1);
+  expect(avatar(container).hasAttribute('data-bob')).toBe(true);
+});
+
+it('stops moving when it leaves the screen or loses its box, and moves again when it comes back', async () => {
+  const observers: { callback: IntersectionObserverCallback; targets: Element[] }[] = [];
+  const original = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = class {
+    readonly targets: Element[] = [];
+    constructor(callback: IntersectionObserverCallback) { observers.push({ callback, targets: this.targets }); }
+    observe(target: Element) { this.targets.push(target); }
+    unobserve(target: Element) { this.targets.splice(this.targets.indexOf(target), 1); }
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  try {
+    const { port } = stubMotionPort();
+    const container = await render(<MotionProvider port={port}><AssistantAvatar id="A1" size={40} mood="working" /></MotionProvider>);
+    const report = async (isIntersecting: boolean) => act(async () => {
+      for (const { callback, targets } of observers) callback(targets.map(target => ({ target, isIntersecting }) as IntersectionObserverEntry), {} as IntersectionObserver);
+    });
+    await report(false);
+    expect('bob' in avatar(container).dataset || 'lively' in avatar(container).dataset).toBe(false);
+    await report(true);
+    expect(avatar(container).dataset).toMatchObject({ bob: '', lively: '' });
+  } finally {
+    globalThis.IntersectionObserver = original;
+  }
 });
 
 it('stays still without a provider', async () => {
   const container = await render(<AssistantAvatar id="A1" size={84} mood="working" />);
-  expect(container.querySelectorAll('animate')).toHaveLength(0);
+  expect(avatar(container).hasAttribute('data-lively')).toBe(false);
   expect(avatar(container).hasAttribute('data-bob')).toBe(false);
 });
 
@@ -52,7 +85,7 @@ it('turns grey and still when resting', async () => {
   const container = await render(<MotionProvider port={port}><AssistantAvatar id="A1" size={40} mood="resting" /></MotionProvider>);
   expect(avatar(container).dataset.mood).toBe('resting');
   expect(container.querySelector<SVGPathElement>('.orchard-avatar-body')!.style.fill).toBe('var(--orchard-avatar-resting)');
-  expect(container.querySelectorAll('animate')).toHaveLength(0);
+  expect(avatar(container).hasAttribute('data-lively')).toBe(false);
 });
 
 it('pops once when it comes to need you, not again on a render with the same mood', async () => {

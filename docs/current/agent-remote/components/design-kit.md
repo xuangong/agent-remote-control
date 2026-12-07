@@ -3,7 +3,7 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 21 | 0 | 21 | 0 |
+| 23 | 0 | 23 | 0 |
 
 ## Purpose
 - K1. There is one accent, the brand orange `#ff7f45`: primary buttons, the selected segment, toggles that are on, the focus ring, native checkboxes (`accent-color`) and the legacy `--ui-accent*` names all read it. Text in the accent uses the darker `--orchard-link` (AA on every surface). Ink on the orange is dark. No rendered control is system blue. (Tests: `tokens.test.ts` of both packages, `design-kit.spec.ts`.)
@@ -30,7 +30,8 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 
 - K20. The presence dot (`PresenceDot`, agent-client-web) is a fixed-size disc on the corner of a bot's avatar (12 px on a 36 px avatar or larger, 10 px below), ringed by the surface so it reads on any picture. Online is green (`--orchard-online`), dormant a hollow ring in `--orchard-control-border`, working a brand-coloured ring with a core, needs you a filled brand disc with an exclamation in the ink-on-brand colour, offline `--orchard-control-border` at 55% opacity. It adds no accent and no token. A state change changes the disc's colour only, never its size or place, so no row or header moves. (Tests: `PresenceDot.test.tsx`, `presence.spec.ts` > "draws one dot on each bot's avatar...".)
 - K21. Every dot has its words as its accessible name and its tooltip (`presenceTitle`: state, then the offline reason, then the Resting mark), so colour is never the only signal; the roster row repeats them in its description because a button's children do not speak. (Tests: `PresenceDot.test.tsx`, `BotRoster.test.tsx` > "draws the %s dot...", `presence.spec.ts`.)
-- K22. The working dot pulses a ring only while the page's motion state allows (`useMotionState`: not reduced, page visible); under reduced motion, from the system or the device's choice, nothing on the dot animates, and no other state ever does. (Tests: `PresenceDot.test.tsx` > "pulses only while working...", `presence.spec.ts` > "motion".)
+- K22. The working dot pulses a ring only while the page's motion state allows (`useMotionState`: not reduced, page visible); under reduced motion, from the system or the device's choice, nothing on the dot animates, and no other state ever does. The pulse and the delegated-work halo's breath are a ring on the dot's `::after` that animates only `transform` and `opacity`; the dot's own box shadow never animates. (Tests: `PresenceDot.test.tsx` > "pulses only while working...", `presence.spec.ts` > "motion".)
+- K23. An open page that only waits spends nothing on decoration. Every animation that loops on a visible element animates only `transform` and `opacity`, so the compositor plays it without layout or paint; at most 24 loop at once; no SVG SMIL animation exists; a still page lays out at most 5 times a second in Chromium. Avatars are still at rest: a working one bobs, one that needs you pops once, and the shape squashes softly once when its bot starts or stops working and on hover; an avatar off screen or in a hidden view does not move. The Orchard mark glances and sways once when it appears and again on hover. (Tests: `idle-motion.spec.ts`, `AssistantAvatar.test.tsx`, `motion.test.ts`.)
 
 ## Errors and refusals
 - K14. The key surfaces are compared by pixels at desktop 1440 x 900 and phone 390 x 844, light and dark, English (and Chinese for the longest labels), threshold 0.2%, baselines per platform in `e2e/components/__screenshots__/`; a platform without baselines skips instead of failing, and only a task that says so updates them. (Tests: `visual-surfaces.spec.ts`.)
@@ -54,3 +55,4 @@ Module: tokens `agent-client-web/src/theme/tokens.ts` (generates `theme.css`) an
 | K20 | `PresenceDot.test.tsx`, `presence.spec.ts` |
 | K21 | `PresenceDot.test.tsx`, `BotRoster.test.tsx`, `presence.spec.ts` |
 | K22 | `PresenceDot.test.tsx`, `presence.spec.ts` |
+| K23 | `idle-motion.spec.ts`, `AssistantAvatar.test.tsx`, `motion.test.ts` |

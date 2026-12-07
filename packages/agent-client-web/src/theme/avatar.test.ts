@@ -8,7 +8,7 @@ describe('avatarFor', () => {
     expect(['A1', 'main', 'view-1', 'bot:review', '团团'].map(id => avatarFor(id))).toEqual(GOLDEN);
   });
 
-  it('spreads shapes, colours and gazes evenly over 10,000 ids, with outline and phase in range', () => {
+  it('spreads shapes, colours and gazes evenly over 10,000 ids', () => {
     const recipes = Array.from({ length: 10_000 }, (_, index) => avatarFor(`view-${index}`));
     const share = <T,>(values: readonly T[], pick: (recipe: (typeof recipes)[number]) => T) => values.map(value => {
       const count = recipes.filter(recipe => pick(recipe) === value).length;
@@ -17,9 +17,6 @@ describe('avatarFor', () => {
     const uneven = [...share(avatarShapeNames, recipe => recipe.shape), ...share(avatarPalette.map(entry => entry.value), recipe => recipe.color),
       ...share(avatarGazes, recipe => recipe.gaze)].filter(([, ratio]) => ratio < 0.8 || ratio > 1.2);
     expect(uneven).toEqual([]);
-    expect(recipes.every(recipe => recipe.outlineSeconds >= 5 && recipe.outlineSeconds <= 7)).toBe(true);
-    expect(recipes.every(recipe => recipe.phase >= 0 && recipe.phase < 1)).toBe(true);
-    expect(new Set(recipes.map(recipe => recipe.phase)).size, 'phases differ').toBeGreaterThan(900);
   });
 });
 
@@ -28,7 +25,7 @@ describe('avatarWith', () => {
     expect(avatarWith('A1', { shape: 'sideways', color: '#123456', gaze: 4 })).toMatchObject({ shape: 'sideways', color: '#123456', gaze: 4 });
   });
 
-  it('fills an absent gaze, the outline and the phase from the id', () => {
+  it('fills an absent gaze from the id', () => {
     const generated = avatarFor('A1');
     expect(avatarWith('A1', { shape: 'circle', color: '#123456' })).toEqual({ ...generated, shape: 'circle', color: '#123456' });
     expect(avatarWith('A1', undefined)).toEqual(generated);
@@ -45,12 +42,12 @@ describe('avatarWith', () => {
 describe('distinctAvatar', () => {
   const allPairs = avatarShapeNames.flatMap(shape => avatarPalette.map(entry => ({ shape, color: entry.value })));
 
-  it('keeps the id\'s own pair when it is free, and its gaze and timing in any case', () => {
+  it('keeps the id\'s own pair when it is free, and its gaze in any case', () => {
     const own = avatarFor('A1');
     expect(distinctAvatar('A1', [])).toEqual(own);
     const moved = distinctAvatar('A1', [{ shape: own.shape, color: own.color.toUpperCase() }]);
     expect([moved.shape, moved.color]).not.toEqual([own.shape, own.color]);
-    expect(moved).toMatchObject({ gaze: own.gaze, outlineSeconds: own.outlineSeconds, phase: own.phase });
+    expect(moved.gaze).toBe(own.gaze);
   });
 
   it('returns the one free pair when 31 are taken, and the id\'s own when all 32 are', () => {
@@ -146,12 +143,6 @@ describe.each(avatarShapeNames)('the %s shape', (shape: AvatarShape) => {
     }
   });
 
-  it('flows through three outlines that start at the resting one and keep its commands', () => {
-    const { base, keyframes } = avatarShapes[shape];
-    expect(keyframes[0]).toBe(base);
-    const commands = (path: string) => path.replace(/[^MCZ]/g, '');
-    for (const frame of keyframes) expect(commands(frame)).toBe(commands(base));
-  });
 });
 
 describe('gazeOffsets', () => {
@@ -162,9 +153,9 @@ describe('gazeOffsets', () => {
 
 /** Recorded once from the FNV-1a recipe; a change here re-rolls every assistant without a stored picture. */
 const GOLDEN = [
-  { shape: 'sideways', color: '#ff8a3d', gaze: 5, outlineSeconds: 5.6, phase: 0.715 },
-  { shape: 'sideways', color: '#3d8bff', gaze: 3, outlineSeconds: 6.6, phase: 0.318 },
-  { shape: 'circle', color: '#3d8bff', gaze: 5, outlineSeconds: 5.9, phase: 0.019 },
-  { shape: 'circle', color: '#ff6fa8', gaze: 3, outlineSeconds: 6.6, phase: 0.369 },
-  { shape: 'squircle', color: '#ff6fa8', gaze: 3, outlineSeconds: 7, phase: 0.106 },
+  { shape: 'sideways', color: '#ff8a3d', gaze: 5 },
+  { shape: 'sideways', color: '#3d8bff', gaze: 3 },
+  { shape: 'circle', color: '#3d8bff', gaze: 5 },
+  { shape: 'circle', color: '#ff6fa8', gaze: 3 },
+  { shape: 'squircle', color: '#ff6fa8', gaze: 3 },
 ];

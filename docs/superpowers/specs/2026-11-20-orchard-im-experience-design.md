@@ -141,7 +141,7 @@ The phone is a first-class target, not a later port (owner, 2026-11-20). Every s
 - **Shape and colour.** A flat, matte, solid-colour soft shape: a circle, a rounded triangle, a sideways triangle or a squircle, each slightly irregular. There is no background tile.
 - **Eyes.** Two dark vertical oval eyes, set off-centre so that the assistant looks somewhere. No other features.
 - **Motion.**
-  - The outline flows slowly, like soft clay, on a 5 to 7 s cycle; each assistant has its own phase.
+  - At rest the avatar is still. Its shape squashes softly, like clay, once when it starts or stops working and on hover (a transform, so it costs no layout; the continuous outline flow was dropped on 2026-12-08 because it kept an idle page at about 8% CPU).
   - A working assistant bobs gently.
   - An assistant that needs you gives a small pop.
   - A resting one turns grey.
@@ -157,7 +157,7 @@ The phone is a first-class target, not a later port (owner, 2026-11-20). Every s
   - one green sprout leaf.
 - **The wordmark** is "orchard" in lowercase SF Pro Rounded, weight 750. Lowercase keeps it soft and matches the rounded type.
 - **In running text** (sentences, page titles, documents) the name is a proper noun: "Orchard".
-- **Animation.** At large sizes the eyes glance and the sprout sways; at 32 px and below the mark is static.
+- **Animation.** At large sizes the eyes glance and the sprout sways once when the mark appears and again on hover; at 32 px and below the mark is static.
 - **Sizes.** The 16 px favicon and 512 px app icon are cut from the same drawing.
 
 ## Where the change lives

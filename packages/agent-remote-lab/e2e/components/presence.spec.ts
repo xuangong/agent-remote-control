@@ -144,26 +144,28 @@ test.describe('motion', () => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto(`${FIXTURE}?view=roster`);
     await expect(dot(page)).toHaveAttribute('data-pulse', '');
-    expect(await dot(page).evaluate(node => getComputedStyle(node).animationName)).toBe('orchard-presence-pulse');
+    // The pulse is a ring on ::after; the dot itself never animates.
+    expect(await dot(page).evaluate(node => [getComputedStyle(node, '::after').animationName, getComputedStyle(node).animationName])).toEqual(['orchard-presence-pulse', 'none']);
     // Only the working dot moves.
-    expect(await page.locator('.lab-bot-row').filter({ hasText: 'Atlas' }).locator('.orchard-presence-dot').evaluate(node => getComputedStyle(node).animationName)).toBe('none');
+    expect(await page.locator('.lab-bot-row').filter({ hasText: 'Atlas' }).locator('.orchard-presence-dot').evaluate(node => getComputedStyle(node, '::after').animationName)).toBe('none');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(dot(page)).not.toHaveAttribute('data-pulse', '');
-    expect(await dot(page).evaluate(node => getComputedStyle(node).animationName)).toBe('none');
+    expect(await dot(page).evaluate(node => getComputedStyle(node, '::after').animationName)).toBe('none');
   });
   test('breathes the halo of an online bot with work going on for it, softer than the pulse, and keeps it as a still ring under reduced motion', async ({ page }) => {
     const halo = page.locator('.lab-bot-row').filter({ hasText: 'Mentor' }).locator('.orchard-presence-dot');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto(`${FIXTURE}?view=roster`);
     await expect(halo).toHaveAttribute('data-breathe', '');
-    expect(await halo.evaluate(node => getComputedStyle(node).animationName)).toBe('orchard-presence-breathe');
+    expect(await halo.evaluate(node => getComputedStyle(node, '::after').animationName)).toBe('orchard-presence-breathe');
     // Slower than working's pulse, so the two never read as the same thing.
     const seconds = (value: string) => parseFloat(value) * (value.endsWith('ms') ? 0.001 : 1);
-    expect(seconds(await halo.evaluate(node => getComputedStyle(node).animationDuration))).toBeGreaterThan(seconds(await dot(page).evaluate(node => getComputedStyle(node).animationDuration)));
+    const duration = (node: Element) => getComputedStyle(node, '::after').animationDuration;
+    expect(seconds(await halo.evaluate(duration))).toBeGreaterThan(seconds(await dot(page).evaluate(duration)));
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(halo).not.toHaveAttribute('data-breathe', '');
     await expect(halo).toHaveAttribute('data-halo', '');
-    expect(await halo.evaluate(node => [getComputedStyle(node).animationName, getComputedStyle(node).boxShadow.split(/,(?![^(]*\))/).length])).toEqual(['none', 2]);
+    expect(await halo.evaluate(node => [getComputedStyle(node, '::after').animationName, getComputedStyle(node).boxShadow.split(/,(?![^(]*\))/).length])).toEqual(['none', 2]);
   });
 });
 

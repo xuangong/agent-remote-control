@@ -8,7 +8,7 @@ const GAZES: Readonly<Record<AvatarGaze, 'upLeft' | 'upRight' | 'left' | 'right'
 
 /**
  * Changes an assistant's avatar: one of the four shapes, one of the eight colours (the 32 pairs) and one of the six gazes.
- * Each choice keeps the others; the avatar's outline and phase still come from its id.
+ * Each choice keeps the others.
  */
 export function AvatarPicker({ id, picture, onChange }: { id: string; picture?: BotPicture; onChange(picture: BotPicture): void }) {
   const t = useTranslate();

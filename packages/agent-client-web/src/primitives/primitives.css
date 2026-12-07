@@ -2,16 +2,24 @@
    the Lab's bare `button` and container rules cannot restyle a primitive. Primitives own their keyframes and read the
    motion tokens; under reduced motion no animation is applied at all. */
 
-/* Avatar: the root bobs and pops; the outline flows in its SVG. */
+/* Avatar: still at rest. Every motion is a transform (the compositor plays it, no layout or paint): the root bobs while working
+   and pops once for needs you; the SVG squashes once (the flow) when work starts or ends, and on hover. Nothing else loops. */
 .orchard-avatar.orchard-avatar {
   display: inline-block; flex: none; width: var(--orchard-avatar-size); height: var(--orchard-avatar-size); line-height: 0;
 }
-.orchard-avatar.orchard-avatar > svg { display: block; overflow: visible; }
+.orchard-avatar.orchard-avatar > svg { display: block; overflow: visible; transform-origin: 50% 85%; }
 .orchard-avatar-eye { fill: var(--orchard-avatar-eye); }
 .orchard-avatar.orchard-avatar[data-bob] { animation: orchard-avatar-bob var(--orchard-duration-bob) var(--orchard-ease-flow) infinite; }
 .orchard-avatar.orchard-avatar[data-pop] { animation: orchard-avatar-pop var(--orchard-duration-pop) var(--orchard-ease-standard) 1; }
+.orchard-avatar.orchard-avatar[data-flow="a"] > svg { animation: orchard-avatar-flow-a var(--orchard-duration-flow) var(--orchard-ease-flow) 1; }
+.orchard-avatar.orchard-avatar[data-flow="b"] > svg { animation: orchard-avatar-flow-b var(--orchard-duration-flow) var(--orchard-ease-flow) 1; }
+@media (hover: hover) { .orchard-avatar.orchard-avatar[data-lively]:hover > svg { animation: orchard-avatar-flow-hover var(--orchard-duration-flow) var(--orchard-ease-flow) 1; } }
 @keyframes orchard-avatar-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
 @keyframes orchard-avatar-pop { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+/* Soft clay: squash, stretch, settle. Three names with the same frames, so each event starts the animation again. */
+@keyframes orchard-avatar-flow-a { 0%, 100% { transform: none; } 25% { transform: scale(1.07, 0.93); } 50% { transform: scale(0.96, 1.05) rotate(-2deg); } 75% { transform: scale(1.02, 0.98) rotate(1deg); } }
+@keyframes orchard-avatar-flow-b { 0%, 100% { transform: none; } 25% { transform: scale(1.07, 0.93); } 50% { transform: scale(0.96, 1.05) rotate(-2deg); } 75% { transform: scale(1.02, 0.98) rotate(1deg); } }
+@keyframes orchard-avatar-flow-hover { 0%, 100% { transform: none; } 25% { transform: scale(1.07, 0.93); } 50% { transform: scale(0.96, 1.05) rotate(-2deg); } 75% { transform: scale(1.02, 0.98) rotate(1deg); } }
 
 /* Mark: brand colours, the same in both themes. */
 .orchard-mark { display: block; flex: none; }
@@ -20,10 +28,17 @@
 .orchard-mark-leaf { fill: var(--orchard-brand-leaf); }
 .orchard-mark-body { fill: var(--orchard-brand-body); }
 .orchard-mark-eye { fill: var(--orchard-brand-eye); }
-.orchard-mark-glance { animation: orchard-mark-glance var(--orchard-duration-glance) ease-in-out infinite; }
-.orchard-mark-sway { transform-origin: 34px 16px; transform-box: view-box; animation: orchard-mark-sway var(--orchard-duration-sway) ease-in-out infinite; }
+/* The eyes glance and the sprout sways once when the mark appears and again on hover, then rest in the drawing's pose. */
+.orchard-mark-glance { animation: orchard-mark-glance var(--orchard-duration-glance) ease-in-out 1; }
+.orchard-mark-sway { transform-origin: 34px 16px; transform-box: view-box; animation: orchard-mark-sway var(--orchard-duration-sway) ease-in-out 1; }
+@media (hover: hover) {
+  .orchard-mark:hover .orchard-mark-glance { animation-name: orchard-mark-glance-again; }
+  .orchard-mark:hover .orchard-mark-sway { animation-name: orchard-mark-sway-again; }
+}
 @keyframes orchard-mark-glance { 0%, 40%, 100% { transform: translate(0, 0); } 50%, 80% { transform: translate(3px, 1px); } }
-@keyframes orchard-mark-sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(7deg); } }
+@keyframes orchard-mark-glance-again { 0%, 40%, 100% { transform: translate(0, 0); } 50%, 80% { transform: translate(3px, 1px); } }
+@keyframes orchard-mark-sway { 0%, 100% { transform: none; } 25% { transform: rotate(-5deg); } 75% { transform: rotate(7deg); } }
+@keyframes orchard-mark-sway-again { 0%, 100% { transform: none; } 25% { transform: rotate(-5deg); } 75% { transform: rotate(7deg); } }
 
 /* Wordmark: "Orchard", rounded, weight 750; the system sans elsewhere. */
 .orchard-wordmark.orchard-wordmark {
@@ -100,12 +115,13 @@
 .orchard-status-sentence, .orchard-status-detail { margin: 0; font-family: var(--orchard-font-text); }
 .orchard-status-sentence { color: var(--orchard-text); font-size: var(--orchard-type-footnote-size); line-height: var(--orchard-type-footnote-leading); }
 .orchard-status-detail { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); line-height: var(--orchard-type-caption-leading); }
-.orchard-typing { display: inline-flex; gap: 3px; margin-left: var(--orchard-space-xs); vertical-align: middle; }
-.orchard-typing > i { display: block; width: 4px; height: 4px; border-radius: 50%; background: var(--orchard-ink-faint);
-  animation: orchard-typing 1.2s var(--orchard-ease-flow) infinite; }
-.orchard-typing > i:nth-child(2) { animation-delay: 0.15s; }
-.orchard-typing > i:nth-child(3) { animation-delay: 0.3s; }
-@keyframes orchard-typing { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
+/* Three faint dots and one full dot that steps across them: a single looping transform, because each iteration of a loop costs the page a
+   style pass (React listens for animation events), and three staggered loops cost three. */
+.orchard-typing { position: relative; display: inline-flex; gap: 3px; margin-left: var(--orchard-space-xs); vertical-align: middle; }
+.orchard-typing > i { display: block; width: 4px; height: 4px; border-radius: 50%; background: var(--orchard-ink-faint); opacity: 0.35; }
+.orchard-typing::after { content: ""; position: absolute; top: calc(50% - 2px); left: 0; width: 4px; height: 4px; border-radius: 50%; background: var(--orchard-ink-faint);
+  animation: orchard-typing 1.2s steps(3, jump-none) infinite; }
+@keyframes orchard-typing { from { transform: translateX(0); } to { transform: translateX(14px); } }
 
 /* Work-summary line: one grey line per turn; its steps open in place. */
 .orchard-work-summary.orchard-work-summary { min-width: 0; }
@@ -216,18 +232,26 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
 .orchard-presence-dot[data-presence="working"] { background: radial-gradient(circle, var(--orchard-brand) 0 30%, transparent 34%); border: 2px solid var(--orchard-brand); }
 .orchard-presence-dot[data-presence="needs_you"] { background: var(--orchard-brand); }
 .orchard-presence-dot[data-presence="needs_you"] > svg { display: block; fill: var(--orchard-on-brand); stroke: var(--orchard-on-brand); stroke-width: 1.6; stroke-linecap: round; }
-.orchard-presence-dot[data-pulse] { animation: orchard-presence-pulse var(--orchard-duration-bob) ease-out infinite; }
-@keyframes orchard-presence-pulse { 0% { box-shadow: 0 0 0 2px var(--orchard-surface), 0 0 0 2px var(--orchard-brand); } 100% { box-shadow: 0 0 0 2px var(--orchard-surface), 0 0 0 7px transparent; } }
+/* Working's pulse and the halo's breath are a ring on ::after that animates only transform and opacity, so the compositor plays them
+   without layout or paint. The ring starts just outside the surface gap around the dot (2 px beyond its border box). */
+.orchard-presence-dot[data-pulse]::after, .orchard-presence-dot[data-breathe]::after {
+  content: ""; position: absolute; inset: calc(-4px - var(--orchard-presence-border, 0px)); border-radius: 50%; pointer-events: none; }
+.orchard-presence-dot[data-presence="working"] { --orchard-presence-border: 2px; }
+.orchard-presence-dot[data-pulse]::after { border: 2px solid var(--orchard-brand); animation: orchard-presence-pulse var(--orchard-duration-bob) ease-out infinite; }
+@keyframes orchard-presence-pulse { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.35); opacity: 0; } }
 /* Online with work going on for the bot: a soft ring around the green dot, still under reduced motion, breathing otherwise. */
 .orchard-presence-dot[data-halo] { box-shadow: 0 0 0 2px var(--orchard-surface), 0 0 0 4px color-mix(in srgb, var(--orchard-online) 45%, transparent); }
-.orchard-presence-dot[data-breathe] { animation: orchard-presence-breathe var(--orchard-duration-sway) ease-in-out infinite alternate; }
-@keyframes orchard-presence-breathe { 0% { box-shadow: 0 0 0 2px var(--orchard-surface), 0 0 0 3px color-mix(in srgb, var(--orchard-online) 55%, transparent); } 100% { box-shadow: 0 0 0 2px var(--orchard-surface), 0 0 0 6px color-mix(in srgb, var(--orchard-online) 12%, transparent); } }
+.orchard-presence-dot[data-breathe] { box-shadow: 0 0 0 2px var(--orchard-surface); }
+.orchard-presence-dot[data-breathe]::after { border: 2px solid var(--orchard-online); animation: orchard-presence-breathe var(--orchard-duration-sway) ease-in-out infinite alternate; }
+@keyframes orchard-presence-breathe { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.2); opacity: 0.12; } }
 .orchard-presence-host { position: relative; display: inline-flex; flex: none; line-height: 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  .orchard-presence-dot[data-pulse], .orchard-presence-dot[data-breathe] { animation: none; }
-  .orchard-avatar.orchard-avatar[data-bob], .orchard-avatar.orchard-avatar[data-pop], .orchard-mark-glance, .orchard-mark-sway,
-  .orchard-typing > i, .orchard-sheet.orchard-sheet[open] { animation: none; }
+  .orchard-presence-dot[data-pulse]::after, .orchard-presence-dot[data-breathe]::after { animation: none; }
+  .orchard-avatar.orchard-avatar[data-bob], .orchard-avatar.orchard-avatar[data-pop], .orchard-avatar.orchard-avatar > svg, .orchard-mark-glance, .orchard-mark-sway,
+  .orchard-sheet.orchard-sheet[open] { animation: none; }
+  .orchard-typing::after { display: none; }
+  .orchard-typing > i { opacity: 1; }
 }
 
 /* Forced colours drop fills and shadows: keep the chosen segment and the sheet's edge visible. */

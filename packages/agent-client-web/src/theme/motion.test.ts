@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
 import type { AvatarMood } from './avatar.js';
-import { avatarMotion, markMotion, readMotionChoice, reducesMotion } from './motion.js';
+import { avatarMotion, flowsOnMoodChange, markMotion, readMotionChoice, reducesMotion } from './motion.js';
 
 const moods: readonly AvatarMood[] = ['idle', 'working', 'needs_you', 'resting'];
 /** Section 4.4's rule written out as a table row: what each fact combination must give. */
 function expected(reducedMotion: boolean, pageVisible: boolean, size: number, mood: AvatarMood) {
   const allowed = !reducedMotion && pageVisible && size >= 24;
-  return { outline: allowed && mood !== 'resting', bob: allowed && mood === 'working', pop: allowed && mood === 'needs_you', grey: mood === 'resting' };
+  return { lively: allowed && mood !== 'resting', bob: allowed && mood === 'working', pop: allowed && mood === 'needs_you', grey: mood === 'resting' };
 }
 const rows = [true, false].flatMap(reducedMotion => [true, false].flatMap(pageVisible => [16, 23, 24, 84].flatMap(size => moods.map(mood =>
   [reducedMotion, pageVisible, size, mood] as const))));
@@ -16,11 +16,22 @@ it.each(rows)('avatar: reduced %s, visible %s, %i px, %s', (reducedMotion, pageV
 });
 
 it('spot-checks the table: a working 24 px avatar bobs, a 23 px one and a hidden page do not, and resting is grey and still', () => {
-  expect(avatarMotion({ reducedMotion: false, pageVisible: true, size: 24, mood: 'working' })).toEqual({ outline: true, bob: true, pop: false, grey: false });
-  expect(avatarMotion({ reducedMotion: false, pageVisible: true, size: 23, mood: 'working' })).toEqual({ outline: false, bob: false, pop: false, grey: false });
-  expect(avatarMotion({ reducedMotion: false, pageVisible: false, size: 84, mood: 'needs_you' })).toEqual({ outline: false, bob: false, pop: false, grey: false });
-  expect(avatarMotion({ reducedMotion: true, pageVisible: true, size: 84, mood: 'resting' })).toEqual({ outline: false, bob: false, pop: false, grey: true });
-  expect(avatarMotion({ reducedMotion: false, pageVisible: true, size: 84, mood: 'resting' })).toEqual({ outline: false, bob: false, pop: false, grey: true });
+  expect(avatarMotion({ reducedMotion: false, pageVisible: true, size: 24, mood: 'working' })).toEqual({ lively: true, bob: true, pop: false, grey: false });
+  expect(avatarMotion({ reducedMotion: false, pageVisible: true, size: 23, mood: 'working' })).toEqual({ lively: false, bob: false, pop: false, grey: false });
+  expect(avatarMotion({ reducedMotion: false, pageVisible: false, size: 84, mood: 'needs_you' })).toEqual({ lively: false, bob: false, pop: false, grey: false });
+  expect(avatarMotion({ reducedMotion: true, pageVisible: true, size: 84, mood: 'resting' })).toEqual({ lively: false, bob: false, pop: false, grey: true });
+  expect(avatarMotion({ reducedMotion: false, pageVisible: true, size: 84, mood: 'resting' })).toEqual({ lively: false, bob: false, pop: false, grey: true });
+});
+
+it('keeps an avatar off screen or without a box still, whatever its mood', () => {
+  for (const mood of moods) expect(avatarMotion({ reducedMotion: false, pageVisible: true, size: 84, mood, onScreen: false })).toEqual({ lively: false, bob: false, pop: false, grey: mood === 'resting' });
+});
+
+it.each([
+  [undefined, 'working', false], ['idle', 'working', true], ['working', 'idle', true], ['working', 'needs_you', true], ['working', 'working', false],
+  ['idle', 'needs_you', false], ['needs_you', 'resting', false],
+] as const)('a mood change from %s to %s plays the one-shot flow: %s', (previous, next, flows) => {
+  expect(flowsOnMoodChange(previous, next)).toBe(flows);
 });
 
 it.each([

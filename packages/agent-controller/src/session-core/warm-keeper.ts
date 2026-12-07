@@ -16,6 +16,8 @@ import { planWarm, retryAfterMs, underPressure, WARM_CONCURRENCY, WARM_FAILURE_C
  * - K6 `command` carries out what the owner asked for one member, once per command id: `prepare` and `retry` forget its failure history and run a pass at once (the Relay put the member in the set, so the pass attaches it);
  *   `release` closes its runtime now through `releaseNow`, even while a page shows or holds it (the owner asks from the bot's own page), which is not a failure. A member with a running turn or a pending
  *   interaction is not released: the command answers false.
+ * - K7 `yield` releases one member for the Host's resident budget: it is no failure, and it stays shed (not admitted again) until neither pressure nor
+ *   the budget's hold remains. The limit the Relay sent is bounded by the budget's cap (`cap`), so the keeper never keeps more members than the Host allows.
  * - K5 `view` says what the person may be told: the limit, how many admitted members are resident now, how many are starting and how many are capped.
  *
  * Ports: the clock, residency and busyness of a member, the attach, the exemption, the idle release and the release now, the pressure, the incident sink and the timer.
@@ -41,6 +43,8 @@ export interface WarmKeeperPorts {
   incident(event: { code: 'warm_resume_failed'; providerId: string; nativeSessionId: string; failures: number }): void;
   schedule?(pass: () => void, ms: number): () => void;
   concurrency?: number;
+  /** The Host's resident cap, which bounds the Relay's limit (K7). */
+  cap?(): number;
 }
 export interface WarmView { enabled: boolean; limit: number; warm: number; starting: number; capped: number; members: number }
 
@@ -98,10 +102,10 @@ export function createWarmKeeper(ports: WarmKeeperPorts) {
     observe();
     const now = ports.now();
     const pressure = ports.pressure();
-    if (!underPressure(pressure) && shed.size) shed = new Set();
+    if (!underPressure(pressure) && !pressure.hold && shed.size) shed = new Set();
     const unavailable = new Set(members.filter(member => { const state = failures.get(member.key); return state !== undefined && (state.capped || state.nextAt > now); }).map(member => member.key));
     const plan = planWarm({
-      ranked: members.map(member => member.key), limit, resident: new Set(members.filter(member => ports.resident(member)).map(member => member.key)), starting,
+      ranked: members.map(member => member.key), limit: Math.min(limit, ports.cap?.() ?? limit), resident: new Set(members.filter(member => ports.resident(member)).map(member => member.key)), starting,
       busy: new Set(members.filter(member => ports.busy(member)).map(member => member.key)), unavailable, shed, pressure,
       concurrency: ports.concurrency ?? WARM_CONCURRENCY, coolingDown: now - lastShedAt < WARM_COOLDOWN_MS,
     });
@@ -153,6 +157,14 @@ export function createWarmKeeper(ports: WarmKeeperPorts) {
       }
       failures.delete(member.key);
       pass();
+      return true;
+    },
+    /** K7: the budget releases this member; it is no failure and stays shed while the budget holds. */
+    yield(key: string): boolean {
+      const member = members.find(item => item.key === key);
+      if (closed || !member || ports.busy(member)) return false;
+      wasResident.delete(key); shed.add(key); lastShedAt = ports.now();
+      try { ports.releaseNow(member); } catch { /* A release that fails leaves the member to the idle rule. */ }
       return true;
     },
     /** The keeper gave up on this member (the key is the journal's session key). */

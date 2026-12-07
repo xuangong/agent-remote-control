@@ -10,7 +10,7 @@ function harness(over: Partial<WarmKeeperPorts> = {}) {
   const resident = new Set<string>(), busy = new Set<string>(), exempt: string[][] = [], released: string[] = [], releasedNow: string[] = [], incidents: unknown[] = [];
   const gates = new Map<string, { resolve(): void; reject(error: Error): void }>();
   const attached: string[] = [];
-  let pressure: { freeShare?: number; overloaded: boolean } = { freeShare: 0.6, overloaded: false };
+  let pressure: { freeShare?: number; overloaded: boolean; hold?: boolean } = { freeShare: 0.6, overloaded: false };
   const ports: WarmKeeperPorts = {
     now: () => time, usable: () => true,
     resident: m => resident.has(m.key), busy: m => busy.has(m.key),
@@ -239,5 +239,47 @@ describe('warm keeper under pressure', () => {
     await h.flush();
     expect(h.attached.at(-1)).toBe('claude:b');
     expect(h.keeper.view().capped).toBe(0);
+  });
+});
+
+describe('warm keeper within the Host\'s resident budget', () => {
+  it('keeps no more members than the Host\'s cap, whatever limit the Relay sent (K7)', async () => {
+    const h = harness({ cap: () => 2 });
+    h.keeper.update({ members: names('a', 'b', 'c'), limit: 8 });
+    await h.flush(); await h.finish('a'); await h.finish('b');
+    h.keeper.tick(); await h.flush();
+    expect(h.attached).toEqual(['claude:a', 'claude:b']);
+  });
+  it('starts nothing while the budget holds, and starts again once it does not (W6)', async () => {
+    const h = harness();
+    h.setPressure({ freeShare: 0.6, overloaded: false, hold: true });
+    h.keeper.update({ members: names('a'), limit: 8 });
+    await h.flush();
+    expect(h.attached).toEqual([]);
+    h.setPressure({ freeShare: 0.6, overloaded: false });
+    h.keeper.tick(); await h.flush();
+    expect(h.attached).toEqual(['claude:a']);
+  });
+  it('yields a member to the budget without counting a failure, and keeps it shed while the budget holds', async () => {
+    const h = harness();
+    h.keeper.update({ members: names('a', 'b'), limit: 8 });
+    await h.flush(); await h.finish('a'); await h.finish('b');
+    h.setPressure({ freeShare: 0.6, overloaded: false, hold: true });
+    expect(h.keeper.yield('claude:b')).toBe(true);
+    expect(h.releasedNow).toEqual(['claude:b']);
+    h.keeper.tick(); await h.flush();
+    expect(h.exempt.at(-1)).toEqual(['claude:a']);
+    h.setPressure({ freeShare: 0.6, overloaded: false });
+    h.advance(60_000); h.keeper.tick(); await h.flush();
+    expect(h.attached.at(-1)).toBe('claude:b');
+    expect(h.keeper.view().capped).toBe(0);
+  });
+  it('never yields a member with a running turn or a pending interaction', async () => {
+    const h = harness();
+    h.keeper.update({ members: names('a'), limit: 8 });
+    await h.flush(); await h.finish('a');
+    h.busy.add('claude:a');
+    expect(h.keeper.yield('claude:a')).toBe(false);
+    expect(h.releasedNow).toEqual([]);
   });
 });

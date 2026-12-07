@@ -11,6 +11,8 @@
  *   lowest-priority resident member that is not busy is evicted, so a recovering Host is not emptied at once, and it is not admitted again until
  *   the caller stops shedding it.
  * - W4 A resident member past the limit that is not busy is evicted too. A busy member (a running turn or a pending interaction) is never evicted.
+ * - W6 While the Host's resident budget holds (`hold`: memory pressure, or the cap reached with no cold runtime left to give way,
+ *   `resident-budget.ts` B5), nothing starts and the members shed stay shed; the budget itself chooses what gives way.
  * - W5 A failed or lost resume is retried after `retryAfterMs(failures)`, which doubles from 5 s to 10 minutes; `WARM_FAILURE_CAP` failures stop it.
  */
 export const WARM_FREE_MEMORY_MIN = 0.15;
@@ -18,7 +20,7 @@ export const WARM_FAILURE_CAP = 5;
 export const WARM_CONCURRENCY = 2;
 export const WARM_DEFAULT_LIMIT = 8;
 
-export interface WarmPressure { freeShare?: number; overloaded: boolean }
+export interface WarmPressure { freeShare?: number; overloaded: boolean; hold?: boolean }
 export interface WarmFacts {
   ranked: readonly string[];
   limit: number;
@@ -49,7 +51,7 @@ export function planWarm(facts: WarmFacts): WarmPlan {
     if (lowest !== undefined) { evict.push(lowest); admitted = admitted.filter(key => key !== lowest); }
     return { admitted, start: [], evict };
   }
-  if (facts.coolingDown) return { admitted, start: [], evict };
+  if (facts.coolingDown || facts.pressure.hold) return { admitted, start: [], evict };
   const slots = Math.max(0, facts.concurrency - facts.starting.size);
   const start = admitted.filter(key => !facts.resident.has(key) && !facts.starting.has(key)).slice(0, slots);
   return { admitted, start, evict };

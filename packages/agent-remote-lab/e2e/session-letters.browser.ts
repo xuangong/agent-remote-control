@@ -16,7 +16,7 @@ beforeAll(async () => {
     import './session-view-styles.ts';
     import { App } from './App.tsx'; import { SessionDirectoryClient } from './kernel/directory-client.ts';
     import { replicaState } from './test/fixtures.ts';
-    const child = { nativeSessionId: 'child', title: '/root/review', status: 'idle', observation: 'live', createdAt: '2026-09-29T00:00:00Z' };
+    const child = { nativeSessionId: 'child', title: '/root/review', status: 'idle', observation: 'live', createdAt: '2026-09-29T00:00:00Z', updatedAt: new Date().toISOString() };
     const agent = id => ({ ...replicaState.agent, id, providerId: 'codex', runtimeInfo: { providerId: 'codex', sessionId: id, status: 'idle', ...(id === 'parent' ? {childSessions:[child]} : {}) } });
     const entries = id => Array.from({length:40}, (_, i) => {
       const seq = i + 1, task = seq === (id === 'parent' ? 38 : 3), reply = seq === 40;

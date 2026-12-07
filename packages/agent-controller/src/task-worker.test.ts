@@ -14,7 +14,7 @@ async function harness(toolNamespaces = false) { const h = await botsHarness({ t
 const owner = { providerId: 'codex', nativeSessionId: 'worker', title: 'Chief' };
 const createSub = { action: 'create_sub_session' as const, owner, operationId: 'op', name: 'Collect logs', prompt: 'Collect the build logs of the last run.' };
 /** Every bot's tools, as the Host gives them while the Relay runs tasks. */
-const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_host', 'update_host_note', 'read_bot', 'update_mission', 'remember', 'forget', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'read_usage', 'pause_routine', 'delete_routine', 'open_room'];
+const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_host', 'update_host_note', 'propose_move', 'report_move_readiness', 'read_predecessor', 'read_bot', 'update_mission', 'remember', 'forget', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'read_usage', 'pause_routine', 'delete_routine', 'open_room'];
 const tool = (tools: readonly AgentSessionTool[] | undefined, name: string) => tools?.find(item => item.name === name) ?? (() => { throw new Error(`No ${name} tool.`); })();
 
 describe('a sub-session and its bot', () => {
@@ -240,6 +240,18 @@ describe('the main session\'s task tools', () => {
       expect(tool(tools, name).description).toMatch(/never the names of other programs[^.]*\. To learn more about a Host, ask a bot running on that Host/);
     }
     expect(tool(tools, 'list_hosts').description).toMatch(/trend15m[^.]*rising, steady or falling[\s\S]*controllerSessions[\s\S]*stability/);
+    // A move: the bot proposes one, reports its checkpoint, and reads its predecessor; each goes to the Relay as named.
+    calls.length = 2;
+    await tool(tools, 'propose_move').execute({ host: 'studio', provider: 'claude', reason: 'This Mac has been overloaded for an hour.' });
+    await tool(tools, 'report_move_readiness').execute({ ready: true, handoff: 'Parser half done.', branch: 'feat/parser' });
+    await tool(tools, 'report_move_readiness').execute({ ready: false, reason: 'A subagent is still running.' });
+    await tool(tools, 'read_predecessor').execute({ back: 2, query: 'parser', before: { epoch: 'e1', seq: 10 } });
+    const owner = { providerId: 'codex', nativeSessionId: 'main' };
+    expect(calls.slice(2)).toEqual([{ action: 'propose_move', owner, host: 'studio', provider: 'claude', reason: 'This Mac has been overloaded for an hour.' },
+      { action: 'report_move_readiness', owner, ready: true, handoff: 'Parser half done.', branch: 'feat/parser' },
+      { action: 'report_move_readiness', owner, ready: false, reason: 'A subagent is still running.' },
+      { action: 'read_predecessor', owner, back: 2, query: 'parser', before: { epoch: 'e1', seq: 10 } }]);
+    expect(tool(tools, 'report_move_readiness').description).toMatch(/subagents[\s\S]*sub-sessions[\s\S]*push[\s\S]*handoff note/);
     calls.length = 2;
     // A provider that cannot keep a session read-only is refused before anything is asked of the Relay.
     await expect(tool(tools, 'create_sub_session').execute({ name: 'T', prompt: 'B', workspace: 'read_only' })).rejects.toThrow('cannot work read-only');

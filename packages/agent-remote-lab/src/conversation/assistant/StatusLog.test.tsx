@@ -27,6 +27,13 @@ it('shows the current state with its cause, then the recent changes newest first
   await act(async () => {});
   expect(container.querySelector('.lab-status-now-line')?.textContent).toContain('Offline');
   expect(container.querySelector('.lab-status-now-line')?.textContent).toContain('Could not open: the command line did not answer');
+  // The history is closed until asked for, and says how many changes it holds.
+  expect(container.querySelector('.lab-status-step')).toBeNull();
+  const toggle = [...container.querySelectorAll('button')].find(button => button.textContent === 'View status history (3)')!;
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  await click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(toggle.textContent).toBe('Hide status history');
   const steps = [...container.querySelectorAll('.lab-status-step')];
   expect(steps.map(step => step.querySelector('strong')?.textContent)).toEqual(['Online to Offline', 'Dormant to Online', 'First seen as Dormant']);
   expect(steps[0]!.getAttribute('data-abnormal')).toBe('offline');
@@ -42,6 +49,7 @@ it('words the record in Chinese', async () => {
   const container = await render(<LocaleContext.Provider value="zh"><StatusLog log={choice(() => failedOpen)} /></LocaleContext.Provider>);
   await act(async () => {});
   expect(container.querySelector('.lab-status-now-line')?.textContent).toContain('打开失败：本机命令行没有响应');
+  await click([...container.querySelectorAll('button')].find(button => button.textContent === '查看状态记录（3）'));
   expect(container.querySelector('.lab-status-step strong')?.textContent).toBe('在线转为离线');
   expect(container.querySelector('.lab-status-step')?.textContent).toContain('此前在线了 5 分钟');
   expect(container.querySelector('.lab-status-incident')?.textContent).toBe('查看事件记录');
@@ -76,13 +84,14 @@ it('shows an action as pending while it is sent, and a refusal in words, leaving
   expect(container.querySelector('[data-presence-action="prepare"]')?.textContent).toBe('Prepare now');
 });
 
-it('says the log is unavailable when it cannot be read, and that nothing was recorded for an empty history', async () => {
+it('says the log is unavailable when it cannot be read, and offers no history to view when none was recorded', async () => {
   const broken = await render(<StatusLog log={{ read: async () => { throw new Error('x'); }, act: async () => record(), names: {} }} />);
   await act(async () => {});
   expect(broken.textContent).toContain('The status log is unavailable.');
   const empty = await render(<StatusLog log={choice(() => record({ current: { state: 'online', since: NOW } }))} />);
   await act(async () => {});
-  expect(empty.textContent).toContain('No changes recorded yet.');
+  expect(empty.querySelector('.lab-status-history-toggle')).toBeNull();
+  expect(empty.querySelector('.lab-status-now-line')?.textContent).toContain('Online');
 });
 
 it('words spans in seconds, minutes, hours and days', () => {

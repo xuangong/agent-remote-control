@@ -116,6 +116,8 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       const now = page.locator('.lab-status-now-line');
       await expect(now).toContainText(locale === 'en-US' ? 'Could not open: the command line did not answer' : '打开失败：本机命令行没有响应');
       const steps = page.locator('.lab-status-step');
+      await expect(steps).toHaveCount(0);
+      await page.locator('.lab-status-history-toggle button').click();
       await expect(steps).toHaveCount(3);
       await expect(steps.first()).toHaveAttribute('data-abnormal', 'offline');
       expect(await steps.first().evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(await steps.nth(1).evaluate(node => getComputedStyle(node).backgroundColor));

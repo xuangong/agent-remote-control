@@ -6,7 +6,7 @@ import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/reac
 import { Button } from '../../ui/Button.js';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
 import type { PresenceView } from '../../kernel/bot-presence-view.js';
-import { DetailsBody, DetailsEmpty, DetailsRows } from './details-kit.js';
+import { DetailsBody, DetailsRows } from './details-kit.js';
 
 /** What the details need to show a bot's status log: where the record comes from, and what its words name. */
 export interface StatusLogChoice {
@@ -40,6 +40,8 @@ export function StatusLog({ log, presence }: { log: StatusLogChoice; presence?: 
   const locale = useContext(LocaleContext);
   const [record, setRecord] = useState<PresenceRecord>(), [failed, setFailed] = useState(false);
   const [pending, setPending] = useState<PresenceAction>(), [refused, setRefused] = useState<string>();
+  // The history is kept for diagnosis and shown only when asked for: the details keep their room for what the bot is doing now.
+  const [historyOpen, setHistoryOpen] = useState(false);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const key = presence ? `${presence.presence.state}/${presence.presence.reason ?? ''}/${presence.presence.failure ?? ''}` : '';
@@ -76,7 +78,9 @@ export function StatusLog({ log, presence }: { log: StatusLogChoice; presence?: 
       </div> : null}
       {refused ? <Notice tone="danger">{t('presence.action.failed', { error: refused })}</Notice> : null}
     </DetailsBody> : null}
-    {record.history.length ? <DetailsRows label={t('presence.log.recent')} className="lab-status-history">
+    {record.history.length ? <DetailsBody className="lab-status-history-toggle"><Button size="small" variant="plain" aria-expanded={historyOpen} onClick={() => setHistoryOpen(open => !open)}>
+      {historyOpen ? t('presence.log.hide') : t('presence.log.show', { count: record.history.length })}</Button></DetailsBody> : null}
+    {record.history.length && historyOpen ? <DetailsRows label={t('presence.log.recent')} className="lab-status-history">
       {record.history.map((step, index) => {
         const to = wordsOf(step), from = step.from ? presenceWords(presenceOf({ state: step.from }), t).label : undefined;
         return <li key={`${step.at}-${index}`} className="lab-status-step" data-abnormal={step.abnormal ?? undefined}>
@@ -87,6 +91,6 @@ export function StatusLog({ log, presence }: { log: StatusLogChoice; presence?: 
           {step.incidentId ? <Button size="small" variant="plain" className="lab-status-incident" onClick={() => log.openIncident?.(step.incidentId!, step.hostId)}>{t('presence.log.incident')}</Button> : null}
         </li>;
       })}
-    </DetailsRows> : <DetailsEmpty>{t('presence.log.empty')}</DetailsEmpty>}
+    </DetailsRows> : null}
   </div>;
 }

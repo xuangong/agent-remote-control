@@ -200,22 +200,31 @@ export function createPairingRoutes(ports: PairingRoutesPorts): RouteGroup {
       requireOwner(subject);
       const host = brokerState.hosts.get(warming[1]!);
       if (!host) throw new BrokerError(404, 'host_not_found', 'The Remote Host is unknown.');
-      if (request.method === 'GET') return json(200, { limit: host.warmLimit ?? WARM_DEFAULT_LIMIT, default: WARM_DEFAULT_LIMIT, max: JOURNAL_WARM_MAX_SESSIONS });
+      // `residentCap` is the owner's cap of resident runtimes for the Host; absent (null), the Controller derives it from its memory.
+      if (request.method === 'GET') return json(200, { limit: host.warmLimit ?? WARM_DEFAULT_LIMIT, default: WARM_DEFAULT_LIMIT, max: JOURNAL_WARM_MAX_SESSIONS, residentCap: host.residentCap ?? null });
       if (request.method !== 'PUT') return json(405, { error: 'Method is not allowed.' });
       const body = await readBody(request);
-      const limit = body.limit;
-      if (Object.keys(body).some(key => key !== 'limit') || typeof limit !== 'number' || !Number.isInteger(limit) || limit < 0 || limit > JOURNAL_WARM_MAX_SESSIONS) {
+      const limit = body.limit, cap = body.residentCap;
+      if (Object.keys(body).some(key => key !== 'limit' && key !== 'residentCap') || !('limit' in body) && !('residentCap' in body)
+        || 'limit' in body && (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 0 || limit > JOURNAL_WARM_MAX_SESSIONS)) {
         throw new BrokerError(400, 'invalid_request', `Name how many sessions to keep ready, from 0 to ${JOURNAL_WARM_MAX_SESSIONS}.`);
+      }
+      if ('residentCap' in body && cap !== null && (typeof cap !== 'number' || !Number.isInteger(cap) || cap < 1 || cap > JOURNAL_WARM_MAX_SESSIONS)) {
+        throw new BrokerError(400, 'invalid_request', `Name how many sessions may stay resident, from 1 to ${JOURNAL_WARM_MAX_SESSIONS}, or null for the Host's own figure.`);
       }
       await brokerState.commit(draft => {
         brokerState.assertHostCurrent(host);
         const saved = draft.hosts.find(value => value.id === host.id);
         if (!saved) throw new BrokerError(404, 'host_not_found', 'The Remote Host is unknown.');
-        if (limit === WARM_DEFAULT_LIMIT) delete saved.warmLimit; else saved.warmLimit = limit;
-        return { value: undefined, publish() { host.warmLimit = limit === WARM_DEFAULT_LIMIT ? undefined : limit; } };
+        if ('limit' in body) { if (limit === WARM_DEFAULT_LIMIT) delete saved.warmLimit; else saved.warmLimit = limit as number; }
+        if ('residentCap' in body) { if (cap === null) delete saved.residentCap; else saved.residentCap = cap as number; }
+        return { value: undefined, publish() {
+          if ('limit' in body) host.warmLimit = limit === WARM_DEFAULT_LIMIT ? undefined : limit as number;
+          if ('residentCap' in body) host.residentCap = cap === null ? undefined : cap as number;
+        } };
       });
       ports.warmChanged?.(host);
-      return json(200, { limit });
+      return json(200, { limit: host.warmLimit ?? WARM_DEFAULT_LIMIT, residentCap: host.residentCap ?? null });
     }
     const revoking = /^\/v1\/remote\/hosts\/([^/]+)\/revoke$/.exec(url.pathname);
     if (accountBacked && revoking && request.method === 'POST') {

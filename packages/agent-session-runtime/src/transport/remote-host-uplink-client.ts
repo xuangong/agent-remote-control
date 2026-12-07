@@ -132,6 +132,8 @@ export interface RemoteHostUplinkClientOptions {
     warm?: true;
     /** With `warm`: also takes the owner's commands for a session's runtime (`presenceActions=1`): prepare, retry and release ride on the warm message. */
     presenceActions?: true;
+    /** With `warm`: also takes the owner's cap of resident runtimes for this Host (`residentBudget=1`) on the warm message. */
+    residentBudget?: true;
   };
 }
 
@@ -240,6 +242,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     if (options.journal?.shown) endpoint.searchParams.set('journalShown', '1');
     if (options.journal?.shown && options.journal.warm) endpoint.searchParams.set('journalWarm', '1');
     if (options.journal?.shown && options.journal.warm && options.journal.presenceActions) endpoint.searchParams.set('presenceActions', '1');
+    if (options.journal?.shown && options.journal.warm && options.journal.residentBudget) endpoint.searchParams.set('residentBudget', '1');
     if (options.teamManagement) { endpoint.searchParams.set('team', '1'); endpoint.searchParams.set('teamSuccession', '1'); if (options.tasks) { endpoint.searchParams.set('tasks', '1'); for (const providerId of options.coordinatorProviders ?? []) endpoint.searchParams.append('coordinatorProvider', providerId); } }
     const socket: UplinkSocket = (options.connect ?? connectWebSocket)(endpoint, { authorization: `Bearer ${remoteKey}`, maxPayload: UPLINK_MAX_FRAME_BYTES, handshakeTimeout: registrationTimeout });
     let registered = false;
@@ -451,6 +454,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
         if (!journalWriter || !options.journal?.shown) { retire({ reason: 'protocol_error' }); return; }
         if (decoded.value.warm && !options.journal.warm) { retire({ reason: 'protocol_error' }); return; }
         if (decoded.value.warm?.commands && !options.journal.presenceActions) { retire({ reason: 'protocol_error' }); return; }
+        if (decoded.value.warm?.residentCap !== undefined && !options.journal.residentBudget) { retire({ reason: 'protocol_error' }); return; }
         options.journal.shown(decoded.value.sessionKeys, decoded.value.warm);
         return;
       }

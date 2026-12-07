@@ -15,6 +15,8 @@
  *   used again: it becomes busy (a send starts a turn), or a page starts showing it (a page that already showed it when it was released does not count, so the open page does not
  *   warm it again at once; leaving it and opening it again does); each is also sent once, with a unique id, on the next message to a Controller that asked for commands (`presenceActions=1`), and never to one that did not.
  *
+ * - H7 The owner's resident cap for the Host (`residentCap`) rides on every message to a Controller that asked for it (`residentBudget=1`), and never on one to a Controller that did not.
+ *
  * Ports: the broker's state, the roster, the clock and the scheduler. It keeps no state that the Relay cannot rebuild: the times a page last showed a session, in memory.
  */
 import { JOURNAL_WARM_MAX_SESSIONS, type JournalWarm, type WindowGroup } from '@orchardworks/agent-remote-protocol';
@@ -95,7 +97,8 @@ export function createHostWarm(ports: HostWarmPorts) {
 
   function message(host: Host, shown: readonly string[]): JournalWarm {
     const limit = limitOf(host);
-    if (limit === 0) return { members: [], limit: 0 };
+    const resident = host.residentBudget && host.residentCap !== undefined ? { residentCap: host.residentCap } : {};
+    if (limit === 0) return { members: [], limit: 0, ...resident };
     const candidates = collectWarmCandidates({
       hostId: host.id, ...(ports.ownerSubject === undefined ? {} : { ownerSubject: ports.ownerSubject }), bindings: ports.state.bindings.values(),
       states: [...host.sessionStates?.states.values() ?? []], bots: ports.groups ? accountDirectory(ports.groups()).filter(item => item.key.startsWith('b_')).map(item => ({ key: item.key, hostId: item.hostId, providerId: item.providerId, nativeSessionId: item.nativeSessionId, ...(item.primary ? { primary: true as const } : {}) })) : [],
@@ -111,7 +114,7 @@ export function createHostWarm(ports: HostWarmPorts) {
     const first = [...prepared.keys()].filter(key => known.has(key) && !stopped.has(key)).map(key => ({ sessionKey: key, agentId: known.get(key)! }));
     const members = [...first, ...ranked.filter(member => !prepared.has(member.sessionKey))].slice(0, JOURNAL_WARM_MAX_SESSIONS);
     const commands = host.presenceActions ? queued.get(host) ?? [] : [];
-    return { members, limit, ...(commands.length ? { commands: commands.map(command => ({ ...command })) } : {}) };
+    return { members, limit, ...(commands.length ? { commands: commands.map(command => ({ ...command })) } : {}), ...resident };
   }
   /** The owner's command for one session of a Host; `refresh` sends it with the next set. */
   function command(host: Host, request: WarmCommand): void {

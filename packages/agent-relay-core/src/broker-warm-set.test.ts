@@ -38,11 +38,33 @@ it('lets the owner read and set the limit per Host, tells the Controller at once
   const r = await relay();
   const controller = await r.connectController({ shown: true, warm: true });
   await controller.inbox.take(message => message.type === 'journal_shown', 'the set at registration');
-  expect(await (await warmRoute(r, 'GET'))!.json()).toEqual({ limit: 8, default: 8, max: 64 });
+  expect(await (await warmRoute(r, 'GET'))!.json()).toEqual({ limit: 8, default: 8, max: 64, residentCap: null });
   expect((await warmRoute(r, 'PUT', { limit: 0 }))!.status).toBe(200);
   expect(await controller.inbox.take(message => message.type === 'journal_shown' && message.warm?.limit === 0, 'warming turned off')).toMatchObject({ warm: { members: [], limit: 0 } });
   expect(await (await warmRoute(r, 'GET'))!.json()).toMatchObject({ limit: 0 });
   for (const bad of [{ limit: -1 }, { limit: 65 }, { limit: 1.5 }, { limit: 'x' }, { limit: 3, extra: 1 }]) expect((await warmRoute(r, 'PUT', bad))!.status).toBe(400);
+});
+
+it('lets the owner set the Host\'s resident cap next to the limit, tells a Controller that takes it at once, and clears it with null', async () => {
+  const r = await relay();
+  const controller = await r.connectController({ shown: true, warm: true, residentBudget: true });
+  await controller.inbox.take(message => message.type === 'journal_shown', 'the set at registration');
+  const saved = await warmRoute(r, 'PUT', { residentCap: 3 });
+  expect([saved!.status, await saved!.json()]).toEqual([200, { limit: 8, residentCap: 3 }]);
+  expect(await controller.inbox.take(message => message.type === 'journal_shown' && message.warm?.residentCap === 3, 'the cap')).toMatchObject({ warm: { limit: 8, residentCap: 3 } });
+  expect(await (await warmRoute(r, 'GET'))!.json()).toMatchObject({ limit: 8, residentCap: 3 });
+  expect((await warmRoute(r, 'PUT', { residentCap: null }))!.status).toBe(200);
+  expect(await (await warmRoute(r, 'GET'))!.json()).toMatchObject({ residentCap: null });
+  for (const bad of [{ residentCap: 0 }, { residentCap: 65 }, { residentCap: 2.5 }, { residentCap: 'x' }, {}]) expect((await warmRoute(r, 'PUT', bad))!.status).toBe(400);
+});
+
+it('never sends the resident cap to a Controller that did not ask for it', async () => {
+  const r = await relay();
+  const controller = await r.connectController({ shown: true, warm: true });
+  await controller.inbox.take(message => message.type === 'journal_shown', 'the set at registration');
+  expect((await warmRoute(r, 'PUT', { residentCap: 3, limit: 4 }))!.status).toBe(200);
+  const shown = await controller.inbox.take(message => message.type === 'journal_shown' && message.warm?.limit === 4, 'the new limit');
+  expect(shown.warm).not.toHaveProperty('residentCap');
 });
 
 it('sends an unchanged set once: a repeated trigger changes nothing on the wire', async () => {

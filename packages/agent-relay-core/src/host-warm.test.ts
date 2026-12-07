@@ -20,6 +20,22 @@ function harness(heads: Record<string, number | undefined>, options: { presenceA
 }
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
+describe('the owner\'s resident cap (H7)', () => {
+  it('rides on the message to a Controller that asked for it, also with warming off, and never on one that did not', () => {
+    const asked = harness({});
+    Object.assign(asked.host, { residentBudget: true, residentCap: 3 });
+    expect(asked.warm.message(asked.host, []).residentCap).toBe(3);
+    Object.assign(asked.host, { warmLimit: 0 });
+    expect(asked.warm.message(asked.host, [])).toEqual({ members: [], limit: 0, residentCap: 3 });
+    const plain = harness({});
+    Object.assign(plain.host, { residentCap: 3 });
+    expect(plain.warm.message(plain.host, [])).not.toHaveProperty('residentCap');
+    const unset = harness({});
+    Object.assign(unset.host, { residentBudget: true });
+    expect(unset.warm.message(unset.host, [])).not.toHaveProperty('residentCap');
+  });
+});
+
 describe('the journal heads a Host warm set learns activity from', () => {
   it('ranks a session by the time of its journal head once read, and asks the Host to send the set again', async () => {
     const { warm, host, refreshed, reads } = harness({ 'claude:a': NOW - 60_000, 'claude:b': NOW - 3 * 3_600_000 });

@@ -139,6 +139,11 @@ export const JournalWarm = Type.Object({
   members: Type.Array(Type.Object({ sessionKey, agentId: identity }, object), { maxItems: JOURNAL_WARM_MAX_SESSIONS }),
   limit: Type.Integer({ minimum: 0, maximum: JOURNAL_WARM_MAX_SESSIONS }),
   commands: Type.Optional(Type.Array(Type.Object({ id: Type.String({ minLength: 1, maxLength: 80 }), action: Type.Union(JOURNAL_WARM_COMMANDS.map(value => Type.Literal(value))), sessionKey, agentId: identity }, object), { maxItems: 16 })),
+  /**
+   * How many session runtimes the owner lets this Host keep resident; absent, the Controller derives the cap from its memory. Sent only to a Controller that asked with
+   * `residentBudget=1`; a Controller that did not never sees the field.
+   */
+  residentCap: Type.Optional(Type.Integer({ minimum: 1, maximum: JOURNAL_WARM_MAX_SESSIONS })),
 }, object);
 export type JournalWarm = Static<typeof JournalWarm>;
 export const JournalShown = Type.Object({ sessionKeys: Type.Array(sessionKey, { maxItems: JOURNAL_SHOWN_MAX_SESSIONS }), warm: Type.Optional(JournalWarm) }, object);

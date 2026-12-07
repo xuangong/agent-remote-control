@@ -134,7 +134,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
           teamRequested: asked('team'),
           statesRequested: !asked('sessionStates') ? false : asked('sessionReplyFacts') ? 2 : 1, successionRequested: asked('teamSuccession'),
           tasksRequested: asked('tasks') && namedProviders(url.searchParams.getAll('coordinatorProvider')), statusRequested: asked('hostStatus'), summaryRequested: asked('hostSummary'), incidentsRequested: asked('incidents'), maintenanceRequested: asked('maintenance'), endProgramRequested: asked('endProgram'), outboxRequested: asked('outbox'),
-          journalRequested: url.searchParams.get('journal') === String(JOURNAL_VERSION) ? JOURNAL_VERSION : 0, shownRequested: asked('journalShown'), warmRequested: asked('journalWarm'), presenceActionsRequested: asked('presenceActions'), controlRequested: asked('control') });
+          journalRequested: url.searchParams.get('journal') === String(JOURNAL_VERSION) ? JOURNAL_VERSION : 0, shownRequested: asked('journalShown'), warmRequested: asked('journalWarm'), presenceActionsRequested: asked('presenceActions'), residentBudgetRequested: asked('residentBudget'), controlRequested: asked('control') });
       } };
     }
     const match = /^\/v1\/sessions\/([^/]+)\/events$/.exec(url.pathname);

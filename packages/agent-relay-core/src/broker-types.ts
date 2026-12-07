@@ -68,6 +68,10 @@ export type Host = {
   presenceActions?: true;
   /** How many sessions the owner lets this Host's Controller keep warm; absent is the default, 0 turns warming off. Saved with the Host. */
   warmLimit?: number;
+  /** The Controller takes the owner's resident cap on the warm message (`residentBudget=1`); set on registration, never persisted. */
+  residentBudget?: true;
+  /** How many session runtimes the owner lets this Host keep resident; absent, the Controller derives it from its memory. Saved with the Host. */
+  residentCap?: number;
   /** The Controller offered session control and the Relay acknowledged it: the Relay owns the leases of this Host's streams. Set on registration, never persisted. */
   control?: true;
   teamManagement?: true;
@@ -120,7 +124,7 @@ export interface RemoteHostBrokerState {
   previews?: HostPreviewState[];
   sharing?: HostSharingState;
   keys: Array<[string, DeviceCredential]>;
-  hosts: Array<Pick<Host, 'id' | 'installationId' | 'name' | 'providers' | 'legacyDsh' | 'credentialRotation' | 'gatewayKeyRequested' | 'environment' | 'pairingPurpose' | 'controller' | 'providerManagement' | 'providerExecutables' | 'teamManagement' | 'outbox' | 'smartReading' | 'warmLimit' | 'customName' | 'note' | 'uninstalledAt'>>;
+  hosts: Array<Pick<Host, 'id' | 'installationId' | 'name' | 'providers' | 'legacyDsh' | 'credentialRotation' | 'gatewayKeyRequested' | 'environment' | 'pairingPurpose' | 'controller' | 'providerManagement' | 'providerExecutables' | 'teamManagement' | 'outbox' | 'smartReading' | 'warmLimit' | 'residentCap' | 'customName' | 'note' | 'uninstalledAt'>>;
   bindings: Array<Omit<Binding, 'generation' | 'recovery'>>;
   creations: Array<[string, { fingerprint: string; agentId: string }]>;
 }

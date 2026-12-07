@@ -8,6 +8,7 @@ import { accountDirectory, AssistantMessages, type AssistantPorts } from './assi
 import { roomAction, Rooms } from './rooms.js';
 import { BotInboxes } from './inboxes.js';
 import { BotCalls } from './bot-calls.js';
+import { BotMigrations, type MigrationPorts } from './bot-migration.js';
 import { BotAsks } from './bot-asks.js';
 import { BotRoutines } from './routines.js';
 import { BotReviews } from './bot-review.js';
@@ -52,6 +53,8 @@ export interface TeamBrokerPorts {
   places?: HostPlaces;
   /** The environment notes of the account's Hosts, which bots read whole and write. */
   hostNotes?: BotHostNotes;
+  /** What moving a bot to another Host needs (`bot-migration.ts`); absent, this Relay moves no bot. */
+  migration?: MigrationPorts;
   /** A chain passed one of the person's thresholds: remind the person that this session, the chain's first bot, needs them, once per identity. */
   alertChain?(session: { hostId: string; providerId: string; nativeSessionId: string }, identity: string): void;
 }
@@ -60,6 +63,7 @@ const fail = (message: string): never => { throw new Error(message); };
 
 const unavailableTasks = 'Tasks are unavailable on this Relay.';
 const unavailableAssistants = 'Assistant messages are unavailable on this Relay.';
+const unavailableMoves = 'Moving bots is unavailable on this Relay.';
 const tasksUpgrade = 'Update the Controller to use tasks.';
 const find = (teams: SavedTeam[], id: string) => teams.find(team => team.id === id) ?? fail('Team not found.');
 const member = (team: Team, id: string) => team.members.find(item => item.id === id) ?? fail('Team member not found.');
@@ -78,6 +82,8 @@ export class TeamBroker {
   private readonly work?: BotRoutines;
   private readonly asks?: BotAsks;
   private readonly reviews?: BotReviews;
+  /** Moves of bots to other Hosts; absent where the Relay has no bots or no migration ports. */
+  readonly migrations?: BotMigrations;
   readonly chains: BotChains;
   readonly unattended: Unattended;
   readonly library: Library;
@@ -115,6 +121,7 @@ export class TeamBroker {
         } });
       this.asks = new BotAsks(lent, ports.assistants, this.chains, this.inboxes);
       if (this.tasks) this.bots = new BotCalls(lent, ports.assistants, this.tasks, this.assistants, this.inboxes, this.rooms, this.work, new BotBoard(lent, this.inboxes, this.work), this.asks, new BotPages(lent, this.inboxes), ports.places, ports.hostNotes, botId => this.unattended.settings().bots?.[botId]?.paused === true || this.unattended.settings().paused === true, this.unattended);
+      if (this.bots && ports.migration) { const bots = this.bots; this.migrations = new BotMigrations(lent, ports.assistants, this.inboxes, this.assistants, ports.migration, (hostId, owner) => bots.mainBot(hostId, owner)); }
       this.reviews = new BotReviews(lent, ports.assistants, this.library, { reviewCaller: (hostId, owner) => this.bots?.reviewCaller(hostId, owner), noteRun: (chain, reason) => this.work!.noteRun(chain, reason), libraryChanged: () => this.libraryChanged() });
       this.rooms.arm(); this.work.arm(); this.asks.arm();
     }
@@ -427,6 +434,9 @@ export class TeamBroker {
     if (call.action === 'skill_library') return { skills: this.library.view().skills.map(({ history: _history, ...skill }) => skill) };
     if (call.action === 'set_chief') return (this.bots ?? fail(unavailableAssistants)).setChief(hostId, call);
     if (call.action === 'update_mission') return (this.bots ?? fail(unavailableAssistants)).updateMission(hostId, call);
+    if (call.action === 'report_move_readiness') return (this.migrations ?? fail(unavailableMoves)).readiness(hostId, call);
+    if (call.action === 'propose_move') return (this.migrations ?? fail(unavailableMoves)).propose(hostId, call);
+    if (call.action === 'read_predecessor') return (this.migrations ?? fail(unavailableMoves)).predecessor(hostId, call);
     if (call.action === 'read_host') return (this.bots ?? fail(unavailableAssistants)).readHost(hostId, call);
     if (call.action === 'update_host_note') return (this.bots ?? fail(unavailableAssistants)).updateHostNote(hostId, call);
     if (call.action === 'list_hosts') return (this.bots ?? fail(unavailableAssistants)).listHosts(hostId, call);

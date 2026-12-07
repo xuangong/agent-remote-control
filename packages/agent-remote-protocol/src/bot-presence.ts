@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { BotMove, BOT_MOVES_KEPT } from './bot-migration.js';
 
 /**
  * Bot presence: the one state a bot shows like a contact in a chat list, and the record the Relay keeps of how it changed.
@@ -98,5 +99,7 @@ export const PresenceRecord = Type.Object({
   /** `prepare` for a dormant bot, `retry` for an offline one whose open failed, `release` for an online one. */
   actions: Type.Array(Type.Union(PRESENCE_ACTIONS.map(value => Type.Literal(value))), { maxItems: 3 }),
   history: Type.Array(PresenceTransition, { maxItems: PRESENCE_HISTORY_LIMIT }),
+  /** The bot's moves between Hosts, newest first (`bot-migration.md`): kept with its board, so they outlive a Relay restart. */
+  moves: Type.Optional(Type.Array(BotMove, { maxItems: BOT_MOVES_KEPT })),
 }, object);
 export type PresenceRecord = Static<typeof PresenceRecord>;

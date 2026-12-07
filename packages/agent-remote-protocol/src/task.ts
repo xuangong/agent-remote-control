@@ -159,7 +159,7 @@ export function taskView(team: Team): TaskView {
 }
 
 /** The first words inside the brackets of an input the Relay frames for a bot. */
-const FRAME_HEADS = 'Task|Tasks|Sub-session|Team|Support|Message from|Room|Routine|The person wrote to|The person asks from|Work log since your last turn|Item|Chief';
+const FRAME_HEADS = 'Task|Tasks|Sub-session|Team|Support|Message from|Room|Routine|The person wrote to|The person asks from|Work log since your last turn|Item|Chief|Move';
 /** A payload line that would read as a frame is quoted, so only the Relay opens one. */
 export const quoteFrames = (text: string) => text.replace(new RegExp(`^\\[(?=(${FRAME_HEADS})\\b)`, 'gm'), '(');
 const framedInput = new RegExp(`^\\s*\\[(?:${FRAME_HEADS}|Your standing instructions)\\b`);

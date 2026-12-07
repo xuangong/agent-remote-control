@@ -7,6 +7,7 @@ import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttac
 import { ChainId, StandingApproval, TurnCause } from './chains.js';
 import { Routine, ROUTINES_PER_BOT, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
+import { BotMove, BOT_MOVES_KEPT, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT } from './bot-migration.js';
 import { TurnUsage } from './unattended.js';
 import { ReviewAboutWrite, ReviewCount, ReviewLogEntry, ReviewSkillWrite, RecordReview, REVIEW_LOG_KEPT, REVIEW_WRITES } from './review.js';
 import { TaskBrief, ASK_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, WORK_LOG_ANSWER_LIMIT, TaskOwner, TaskWorkspace, AssistantMessageId, ASSISTANT_MESSAGE_LIMIT, ROOM_MINUTES_LIMIT, ROOM_TRANSCRIPT_LIMIT, ROOM_TURN_LIMIT, TaskOutcome, TaskGoalAsk, TaskGoalReport, SUB_GOAL_REASON_LIMIT, TaskTitle, TeamTask, SubSessionFork, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, isTeamTask } from './task.js';
@@ -96,6 +97,8 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   routines: Type.Optional(Type.Array(Routine, { maxItems: ROUTINES_PER_BOT })),
   /** Retired: the quiet timers of an earlier Relay. They are dropped when the state loads. */
   timers: Type.Optional(Type.Array(Type.Unknown())),
+  /** The bot's moves between Hosts, oldest first: the chain its main session reads its predecessors through. */
+  moves: Type.Optional(Type.Array(BotMove, { maxItems: BOT_MOVES_KEPT })),
   /** A standing bot another bot created: its seat creates its session, then the Relay places it in its chief's group (bots design 2.2). */
   pending: Type.Optional(Type.Object({ name: BotName, mission: BotMission, chief: BotId, groupId: id, message: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object)) }, object);
 export type TeamInbox = Static<typeof TeamInbox>;
@@ -260,6 +263,14 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('list_hosts'), owner: BotCaller, /** Only the Hosts that run this system and this agent, best spare capacity first. */ os: Type.Optional(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')])), provider: Type.Optional(id) }, object),
   /** One Host with its whole environment note, its last editor and when; the note is information, never permission. */
   Type.Object({ action: Type.Literal('read_host'), owner: BotCaller, host: id }, object),
+  /** The bot reports whether it reached the checkpoint a move asked for: ready with its handoff note and the branch its code is on, or not ready and why. */
+  Type.Object({ action: Type.Literal('report_move_readiness'), owner: BotCaller, ready: Type.Boolean(), reason: Type.Optional(Type.String({ minLength: 1, maxLength: MOVE_REASON_LIMIT })),
+    handoff: Type.Optional(Type.String({ minLength: 1, maxLength: MOVE_HANDOFF_LIMIT })), branch: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })) }, object),
+  /** The bot proposes to the person that it move to another Host; the person confirms it in the bot's details. */
+  Type.Object({ action: Type.Literal('propose_move'), owner: BotCaller, host: id, provider: Type.Optional(id), cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })), reason: Type.String({ minLength: 1, maxLength: MOVE_REASON_LIMIT }) }, object),
+  /** A page of the conversation of the bot's main session before a move: back 1 is the session it moved from, 2 the one before; before pages further back; query keeps the turns that contain it. */
+  Type.Object({ action: Type.Literal('read_predecessor'), owner: BotCaller, back: Type.Optional(Type.Integer({ minimum: 1, maximum: BOT_MOVES_KEPT })),
+    before: Type.Optional(Type.Object({ epoch: Type.String({ minLength: 1, maxLength: 256 }), seq: Type.Integer({ minimum: 0 }) }, object)), query: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) }, object),
   /** Replaces the Host's environment note; lengths are counted in characters by the Relay, so the wire bound allows two code units each and an over-long note gets its clear refusal instead of a dropped call; the reason is kept in its history beside the writer. Empty text clears the note. */
   Type.Object({ action: Type.Literal('update_host_note'), owner: BotCaller, host: id, text: Type.String({ maxLength: HOST_NOTE_LIMIT * 2 }), why: Type.String({ minLength: 1, maxLength: HOST_NOTE_WHY_LIMIT * 2 }) }, object),
   // A bot's turn ended: its Host counts the turn and its usage in the turn's chain.

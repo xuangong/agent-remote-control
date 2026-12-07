@@ -87,6 +87,8 @@ export class BotCalls {
     const standing = this.caller(hostId, owner).standing;
     if (standing) await this.inboxes.known(standing, lists);
   }
+  /** The standing bot whose main session makes the call; a sub-session or an answer session is refused. */
+  mainBot(hostId: string, owner: Owner): Assistant { return this.main(hostId, owner).standing ?? fail('Only a standing bot does this.'); }
   /** The calling bot's id. */
   callerKey(hostId: string, owner: Owner): string { return this.caller(hostId, owner).key; }
   /** The calling bot and, when it is a sub-session, its Team. */

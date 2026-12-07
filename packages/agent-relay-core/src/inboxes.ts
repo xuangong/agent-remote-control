@@ -27,8 +27,10 @@ export class BotInboxes {
   /** The bot's active inbox whose seat is the session the bot shows now. */
   current(teams: readonly SavedTeam[], bot: Assistant): SavedTeam | undefined {
     const key = this.sessionKey(bot.hostId, bot.providerId, bot.nativeSessionId);
-    return teams.find(team => team.inbox?.botId === bot.key && team.status === 'active'
-      && this.sessionKey(team.members[0]!.hostId, team.members[0]!.providerId, team.members[0]!.nativeSessionId!) === key);
+    const mine = teams.filter(team => team.inbox?.botId === bot.key && team.status === 'active');
+    return mine.find(team => this.sessionKey(team.members[0]!.hostId, team.members[0]!.providerId, team.members[0]!.nativeSessionId!) === key)
+      // A move gives the inbox its new seat just before the bot's view is bound to it: in between, the inbox is found by the session it moved from.
+      ?? mine.find(team => { const from = team.inbox!.moves?.at(-1)?.from; return !!from && this.sessionKey(from.hostId, from.providerId, from.nativeSessionId) === key; });
   }
   /**
    * In a change: the bot's inbox bound to its current main session, created when it has none (an inbox left on a session the bot no

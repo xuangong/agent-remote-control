@@ -25,7 +25,7 @@ it('reads nothing while no select is open', async () => {
 });
 
 it('reads nothing again when a render only brings a new reader function', async () => {
-  const read = vi.fn(async () => status(10, 0.1));
+  const read = vi.fn(async (_id: string) => status(10, 0.1));
   let renderAgain = () => {};
   function Parent() {
     const [count, setCount] = useState(0);

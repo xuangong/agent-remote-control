@@ -23,7 +23,7 @@ import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './cha
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, type TaskPorts } from './tasks.js';
-import { estimateCost, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { estimateCost, routineRunChain, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
 export interface TeamBrokerPorts {
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
@@ -375,8 +375,9 @@ export class TeamBroker {
       const result = await (this.bots ?? fail(unavailableAssistants)).subTurnEnd(hostId, call, await this.goalTurn(hostId, call));
       // A routine's run in a sub-session of its own ends with the sub-session's turn; its team is named by the run's chain.
       const team = this.ports.read().find(item => item.id === call.teamId);
-      if (team?.operationId.startsWith('routine:')) {
-        const chainId = team.operationId.slice('routine:'.length), bot = this.chains.list().find(chain => chain.id === chainId)?.bot, estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings());
+      const chainId = team ? routineRunChain(team) : undefined;
+      if (chainId) {
+        const bot = this.chains.list().find(chain => chain.id === chainId)?.bot, estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings());
         if (bot) {
           await this.chains.record(chainScope(chainId), { cause: 'routine', bot }, { tokens: call.tokens ?? 0, estimatedUsd: estimate.usd }).catch(() => undefined);
           await this.unattended.record(bot, estimate, call.usage?.model).catch(() => undefined);
@@ -428,7 +429,7 @@ export class TeamBroker {
     if (call.action === 'remember_about_person') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.remember(by, call.text, call.replace); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
     if (call.action === 'forget_about_person') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); const result = await this.library.forget(call.fact); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
     if (call.action === 'list_skills') { const bots = this.bots ?? fail(unavailableAssistants); if (!bots.reviewCaller(hostId, call.owner)) bots.standingCaller(hostId, call.owner); return this.skillsFor(call.name, call.query); }
-    if (call.action === 'wake_main') { const caller = (this.bots ?? fail(unavailableAssistants)).triageCaller(hostId, call.owner) ?? fail('Only a work triage wakes the main session.'); return this.work!.wake(caller.bot, caller.team.operationId.slice('routine:'.length), call.reason); }
+    if (call.action === 'wake_main') { const caller = (this.bots ?? fail(unavailableAssistants)).triageCaller(hostId, call.owner) ?? fail('Only a work triage wakes the main session.'); return this.work!.wake(caller.bot, routineRunChain(caller.team)!, call.reason); }
     if (call.action === 'record_review') return (this.reviews ?? fail(unavailableAssistants)).record(hostId, call);
     if (call.action === 'save_skill') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.saveSkill(by, call, call.baseVersion); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { skills: true }); return result; }
     if (call.action === 'skill_library') return { skills: this.library.view().skills.map(({ history: _history, ...skill }) => skill) };

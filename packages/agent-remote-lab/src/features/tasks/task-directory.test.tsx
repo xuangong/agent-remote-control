@@ -5,7 +5,7 @@ import type { BoardItem, Team, TeamTask, WindowGroup } from '@orchardworks/agent
 import { TaskDirectoryContext } from '@orchardworks/agent-client-web/react';
 import { render } from '../../test/setup.js';
 import { SubSessionsList } from '../../conversation/assistant/SubSessionsList.js';
-import { bringBackText, taskDirectory } from './task-directory.js';
+import { bringBackText, taskDirectory, workingSubSessions } from './task-directory.js';
 import { translator } from '@orchardworks/agent-client';
 
 function taskTeam(id: string, task: Partial<TeamTask>, worker: { ready?: boolean; owner?: string } = {}): Team {
@@ -27,6 +27,20 @@ describe('the sub-session directory', () => {
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith({ hostId: 'mac', providerId: 'claude', nativeSessionId: 'a-session', title: 'Task a', owner: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' } });
     expect(directory.owned({ providerId: 'claude', nativeSessionId: 'main' }).map(task => [task.taskId, task.state])).toEqual([['b', 'queued'], ['a', 'working']]);
+  });
+
+  it('keeps a routine\'s runs out of its bot\'s sub-sessions: they show under their routine, working or ended', () => {
+    const run = (id: string, state: TeamTask['state']) => ({ ...taskTeam(id, { state, triage: true }), operationId: `routine:chain-${id}` });
+    const directory = taskDirectory([taskTeam('a', {}), run('w', 'working'), run('e', 'ended')], () => {});
+    expect(directory.owned({ providerId: 'claude', nativeSessionId: 'main' }).map(task => task.taskId)).toEqual(['a']);
+  });
+
+  it('counts the sub-sessions working for a bot session: working or queued, its own, never a routine\'s run or a person\'s side', () => {
+    const teams = [taskTeam('w', {}), taskTeam('q', {}, { ready: false }), taskTeam('i', { state: 'idle' }), taskTeam('n', { state: 'needs_input' }), taskTeam('e', { state: 'ended' }),
+      taskTeam('s', { startedBy: 'person' }), taskTeam('x', {}, { owner: 'other' }), { ...taskTeam('r', { triage: true }), operationId: 'routine:chain-r' }];
+    expect(workingSubSessions(teams, { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' })).toBe(2);
+    expect(workingSubSessions(teams, { hostId: 'other-mac', providerId: 'claude', nativeSessionId: 'main' })).toBe(0);
+    expect(workingSubSessions(undefined, { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' })).toBe(0);
   });
 
   it('knows a session to be a sub-session of a bot from the Teams: its bot session, state and goal; a Side the person started is none', () => {

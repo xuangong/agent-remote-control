@@ -505,8 +505,8 @@ export class TeamRuntime implements SessionRole {
       }
       // A task's seat this Host created for it (a sub-session, a work triage, a self-review) is never used again: its runtime ends now rather than
       // idling out, so a finished run leaves no process. A seat bound to a session that existed before (a bot's main session, `bindWorker`)
-      // has no creation time here and is left to the residency rules: the bot and the person still use it.
-      if (record.seat.task && record.seat.member.role === 'leader' && record.createdAt !== undefined) await this.endRuntime(record);
+      // has no creation time here and is left to the residency rules: the bot and the person still use it. A run stopped at its deadline already ended it.
+      if (record.seat.task && record.seat.member.role === 'leader' && record.createdAt !== undefined && !record.overran) await this.endRuntime(record);
       // A worktree task's changes went to its owner as a patch with the report.
       await this.removeSeatWorktree(record);
     }
@@ -675,6 +675,8 @@ export class TeamRuntime implements SessionRole {
       }
       await this.endRuntime(record);
       await this.save();
+      // The stopped turn may never report its end once its runtime is gone: the Relay is told here, so the run and its sub-session end rather than stay working.
+      await this.request({ action: 'sub_turn_end', teamId: record.seat.teamId, memberId: record.seat.member.id, outcome: 'interrupted', text: `The ${kind} passed its deadline and was stopped.` }).catch(() => undefined);
     }
   }
   private release(key: string, held: { lease: RemoteHostSessionLease; unsubscribe?: () => void }) { held.unsubscribe?.(); held.lease.release(); this.leases.delete(key); }

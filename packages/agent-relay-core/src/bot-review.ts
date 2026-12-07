@@ -3,7 +3,7 @@
  * one tool, `record_review`, reaches the account's lists through the rules of the bot's own tools (the write scan included) and leaves a
  * journal entry for each change, which the person undoes while the item still reads what the review wrote.
  */
-import { REVIEW_LOG_KEPT, REVIEW_WRITES, reviewReason, type BotFact, type RecordReview, type ReviewLogEntry, type ReviewOutcome, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { REVIEW_LOG_KEPT, routineRunChain, REVIEW_WRITES, reviewReason, type BotFact, type RecordReview, type ReviewLogEntry, type ReviewOutcome, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { accountDirectory, type Assistant, type AssistantBrokerPorts, type AssistantPorts } from './assistants.js';
 import type { Library } from './account-library.js';
 import { assertWritable, forgotten, remembered } from './bot-memory.js';
@@ -40,7 +40,7 @@ export class BotReviews {
     const found = this.review.reviewCaller(hostId, call.owner) ?? fail('Only a self-review records what it learned.');
     const { bot: reviewed, team } = found;
     if ((call.memory?.length ?? 0) > REVIEW_WRITES.memory || (call.about?.length ?? 0) > REVIEW_WRITES.about) fail('A review makes at most 3 memory writes, 2 about-you writes and 1 skill.');
-    const chain = team.operationId.startsWith('routine:') ? team.operationId.slice('routine:'.length) : undefined;
+    const chain = routineRunChain(team);
     const run = this.broker.ports.read().flatMap(item => item.inbox?.routines ?? []).flatMap(routine => routine.runs).find(item => item.chain === chain)?.n ?? 1;
     const outcome: ReviewOutcome = { saved: 0, rejected: [] }, entries: ReviewLogEntry[] = [], now = () => this.broker.ports.now();
     const reject = (what: string, error: unknown) => outcome.rejected.push({ what: what.slice(0, 60), reason: reasonOf(error) });

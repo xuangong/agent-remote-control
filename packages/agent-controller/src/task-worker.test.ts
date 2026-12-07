@@ -481,10 +481,11 @@ describe('a work triage session', () => {
     await h.runtime.tick();
     expect(h.ended).toEqual([seat.id]);
   });
-  it('stops a triage that runs past its deadline and ends its runtime', async () => {
+  it('stops a triage that runs past its deadline, ends its runtime and tells the Relay, so its run never stays busy', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
-      const h = await triage();
+      const calls: TeamHostCall[] = [];
+      const h = await triage(false, calls);
       const seat = h.created[0]!;
       await h.runtime.tick();
       h.busy(seat.id, true);
@@ -494,8 +495,11 @@ describe('a work triage session', () => {
       vi.setSystemTime(Date.now() + 1);
       await h.runtime.tick();
       expect([h.cancelled, h.ended]).toEqual([[seat.id], [seat.id]]);
+      expect(calls.filter(call => call.action === 'sub_turn_end')).toEqual([expect.objectContaining({ outcome: 'interrupted' })]);
+      expect(h.teams().find(item => item.task?.triage)!.task!.state).toBe('ended');
       await h.runtime.tick();
       expect(h.ended).toEqual([seat.id]);
+      expect(calls.filter(call => call.action === 'sub_turn_end')).toHaveLength(1);
     } finally { vi.useRealTimers(); }
   });
   it('asks the Relay to wake the main session with its reason, as itself and never as another session', async () => {

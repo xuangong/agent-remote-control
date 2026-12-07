@@ -10,14 +10,14 @@
  * A due time that finds the run working is skipped. A routine with its own daily limit stops there.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { WORK_BASE_MINUTES, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { WORK_BASE_MINUTES, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { assertTeamQueueCapacity, pendingTeamMessage, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
 import type { BotInboxes } from './inboxes.js';
 import { routineChainId, type BotChains } from './chains.js';
 import { chainScope, inChain } from './chain-scope.js';
-import { ownerTasks } from './tasks.js';
+import { ownerTasks, taskAction } from './tasks.js';
 import { cheapestModel, reviewEligible } from './review.js';
 import { boardWatch, signalText, triagePrompt, workFloor, workSignals, type WorkFacts, type WorkSignal } from './work-signals.js';
 
@@ -95,11 +95,12 @@ function syncWorkRoutine(inbox: SavedTeam, now: number): void {
   const floor = workFloor(open);
   box.routines = [...box.routines ?? [], { id: 'work', name: 'work', schedule: { kind: 'quiet', minutes: floor }, by: 'system', work: true, anchor: now, dueAt: now + floor * 60_000, beat: { watch, step: 0 }, runCount: 0, runs: [] }];
 }
-/** When a routine next needs the Relay: it is due, or it ends, whichever comes first. A paused or finished one never does. */
+/** When a routine next needs the Relay: it is due, it ends, or its running run has gone too long without a result, whichever comes first. A paused or finished one is never due. */
 const stirsAt = (routine: Routine): number => {
-  if (routine.paused || routine.finished) return Infinity;
+  const running = routine.runs.find(run => run.state === 'running'), overdue = running ? (running.startedAt ?? running.dueAt) + ROUTINE_RUN_TIMEOUT_MS + 1 : Infinity;
+  if (routine.paused || routine.finished) return overdue;
   const retry = routine.runs.find(run => run.state === 'waiting' && run.tried !== undefined);
-  return Math.min(routine.dueAt ?? Infinity, routine.endsAt ?? Infinity, retry ? retry.tried! + SUB_RETRY_MS : Infinity);
+  return Math.min(routine.dueAt ?? Infinity, routine.endsAt ?? Infinity, retry ? retry.tried! + SUB_RETRY_MS : Infinity, overdue);
 };
 const settled = (inbox: SavedTeam) => !inbox.messages.some(pendingTeamMessage);
 const clockText = (instant: number, zone: string) => { const local = localTime(instant, zone), pad = (value: number) => String(value).padStart(2, '0'); return `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][local.weekday - 1]} ${pad(local.hour)}:${pad(local.minute)}`; };
@@ -115,6 +116,19 @@ export function settledRuns(inbox: SavedTeam, routine: Routine, now: number): Ro
     }
     return run;
   })  .map((run): RoutineRun => run.state === 'running' && now - (run.startedAt ?? run.dueAt) > ROUTINE_RUN_TIMEOUT_MS ? { ...run, state: 'failed', endedAt: now, reason: 'no result' } : run);
+}
+
+/**
+ * A routine's run in a sub-session of its own lives as long as the run: once the run is done, has failed (no result in time included) or is no longer kept, its
+ * sub-session ends, so it never stays working however its turn's end was lost (a Controller restart, a runtime stopped at its deadline). Inside a change.
+ */
+export function endRoutineSubSessions(teams: SavedTeam[], now: number): void {
+  const live = new Set(teams.flatMap(team => team.status === 'active' ? (team.inbox?.routines ?? []).flatMap(routine => settledRuns(team, routine, now)
+    .filter(run => run.state === 'waiting' || run.state === 'running').map(run => run.chain)) : []));
+  for (const team of teams) {
+    const chain = routineRunChain(team);
+    if (chain && team.task && team.task.state !== 'ended' && !live.has(chain)) taskAction(team, now, 'chain');
+  }
 }
 
 export class BotRoutines {
@@ -297,10 +311,10 @@ export class BotRoutines {
     const wait = Math.min(Math.max(0, Math.min(...due) - this.broker.ports.now()), DAY_MS);
     this.timer = scheduler.setTimeout(() => { this.timer = undefined; void this.due().catch(() => undefined).finally(() => this.arm()); }, wait);
   }
-  /** The live sub-sessions the bot's session owns, as a quiet routine's frame lists them; a person's own side is not the bot's. */
+  /** The live sub-sessions the bot's session owns, as a quiet routine's frame lists them; a person's own side and a routine's run are not the bot's. */
   private roster(teams: readonly SavedTeam[], seat: { hostId: string; providerId: string; nativeSessionId?: string }, now: number) {
     return ownerTasks([...teams], this.broker.ports.resolveSession, seat.hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' })
-      .filter(team => team.task!.state !== 'ended' && team.task!.startedBy !== 'person').sort((a, b) => a.createdAt - b.createdAt).map(team => {
+      .filter(team => team.task!.state !== 'ended' && team.task!.startedBy !== 'person' && !routineRunChain(team)).sort((a, b) => a.createdAt - b.createdAt).map(team => {
         const item = team.task!, idle = item.state === 'idle' ? Math.max(1, Math.round((now - item.updatedAt) / 60_000)) : undefined;
         return { name: item.title, ...(idle !== undefined ? { idle: idle < 60 ? `${idle} min` : idle < 1440 ? `${Math.round(idle / 60)} h` : `${Math.round(idle / 1440)} d` } : {}),
           ...(item.lastWork ? { lastWork: item.lastWork.title } : {}), ...(item.currentStep ? { step: item.currentStep } : {}) };
@@ -381,7 +395,7 @@ export class BotRoutines {
       const scope = chainScope(item.chain); scope.bots.add(item.bot);
       try {
         await inChain(scope, () => this.options.startSub!({ hostId: item.hostId, providerId: item.providerId, nativeSessionId: item.nativeSessionId, title: item.title,
-          operationId: `routine:${item.chain}`, name: item.name, prompt: item.text, ...(item.model ? { model: item.model } : {}), ...(item.readOnly ? { workspace: 'read_only' as const } : {}), ...(item.review ? { review: true as const } : {}), ...(item.triage ? { triage: true as const } : {}) }));
+          operationId: routineRunOperation(item.chain), name: item.name, prompt: item.text, ...(item.model ? { model: item.model } : {}), ...(item.readOnly ? { workspace: 'read_only' as const } : {}), ...(item.review ? { review: true as const } : {}), ...(item.triage ? { triage: true as const } : {}) }));
         await this.chains?.record(scope, { cause: 'routine', bot: item.bot }).catch(() => undefined);
         await this.options.started?.(item.bot).catch(() => undefined);
         await this.changeRun(item.chain, (run, now) => { delete run.tried; delete run.payloads; run.state = 'running'; run.startedAt = now; });
@@ -539,6 +553,7 @@ export class BotRoutines {
         }
         inbox.revision++; inbox.updatedAt = now;
       });
+      endRoutineSubSessions(teams, now);
     });
     await this.recordStarted(started);
     await this.startSubs();

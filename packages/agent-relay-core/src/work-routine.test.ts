@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseTaskInputs, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
+import { ROUTINE_RUN_TIMEOUT_MS } from './routines.js';
 import type { SavedTeam } from './team-delivery.js';
 import { committed, detached } from './drafts.js';
 
@@ -151,6 +152,35 @@ describe('the stale-item signal', () => {
     expect(g.wakes()).toEqual([expect.objectContaining({ kind: 'routine', name: 'work', detail: 'woke', quiet: true })]);
     expect(g.queued().at(-1)!.text).toContain('Signal: item 1 "Release notes" working');
     expect(g.work().runs[0]).toMatchObject({ outcome: 'woke', state: 'waiting' });
+  });
+});
+
+describe('a triage whose end never arrives', () => {
+  it('ends with its run: once the run fails for no result, its sub-session is no longer working', async () => {
+    const f = fixture(); await f.board(working);
+    await f.tick(5 * MIN);
+    expect(f.triages()[0]!.task!.state).toBe('working');
+    await f.tick(ROUTINE_RUN_TIMEOUT_MS + MIN);
+    expect(f.work().runs[0]).toMatchObject({ state: 'failed', reason: 'no result' });
+    expect(f.triages()[0]!.task).toMatchObject({ state: 'ended', endedBy: 'chain' });
+  });
+  it('ends too when the board closed meanwhile and the work routine stopped checking', async () => {
+    const f = fixture(); await f.board(working);
+    await f.tick(5 * MIN);
+    await f.board([{ key: 1, version: 1, status: 'done', result: 'Published.' }]);
+    expect(f.work().dueAt).toBeUndefined();
+    await f.tick(ROUTINE_RUN_TIMEOUT_MS + MIN);
+    expect(f.triages()[0]!.task!.state).toBe('ended');
+  });
+  it('ends when its run is no longer kept at all', async () => {
+    const f = fixture(); await f.board(working);
+    await f.tick(5 * MIN);
+    const saved = structuredClone(f.state());
+    for (const routine of saved.find(team => team.inbox?.botId === ids.chief)!.inbox!.routines!) routine.runs = [];
+    const g = fixture({}, saved);
+    await g.board([{ key: 1, version: 1, brief: 'More.' }]);
+    await g.tick(10 * MIN);
+    expect(g.triages()[0]!.task!.state).toBe('ended');
   });
 });
 

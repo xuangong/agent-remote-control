@@ -147,6 +147,14 @@ export const TaskView = Type.Object({ taskId: id, title: Type.String({ minLength
   owner: Type.Object({ hostId: id, providerId: id, nativeSessionId: id }, object), createdAt: Type.Number(), updatedAt: Type.Number() }, object);
 export type TaskView = Static<typeof TaskView>;
 export const isTaskView = (value: unknown): value is TaskView => Value.Check(TaskView, value);
+const ROUTINE_RUN = 'routine:';
+/** The operation id of the sub-session a routine's run works in: the run's chain names it. */
+export const routineRunOperation = (chain: string): string => `${ROUTINE_RUN}${chain}`;
+/**
+ * The chain of the routine run a sub-session Team works for, or undefined for any other Team. A routine's run lives as long as the run (the Relay ends it with
+ * the run) and shows under its routine, never in its bot's list of sub-sessions or in the bot's delegated work.
+ */
+export const routineRunChain = (team: Pick<Team, 'operationId'>): string | undefined => team.operationId.startsWith(ROUTINE_RUN) ? team.operationId.slice(ROUTINE_RUN.length) : undefined;
 /** A sub-session Team as its owner and the website see it; a working sub-session whose session is not created yet is queued. */
 export function taskView(team: Team): TaskView {
   const item = team.task!, worker = team.members[0]!, main = team.members[1]!;

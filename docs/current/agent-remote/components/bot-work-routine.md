@@ -1,9 +1,9 @@
 # Bot work routine: a heartbeat that costs nothing when nothing changed
-Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pure), `routines.ts` (the `work` system routine: `syncWorkRoutine`, `workDue`, `wake`), `teams.ts` (`wake_main`), `agent-remote-protocol/src/routines.ts` (`RoutineRun.outcome`, `Routine.beat`, `Routine.usage`) and `task.ts` (`workWakeText`); the Host: the triage tools in `agent-controller/src/team.ts`; the page: `agent-remote-lab/src/conversation/assistant/RoutinesList.tsx`. Related: `bot-reflection.md` (the read-only sub-session, cheapest-model and budget mechanism it reuses), `docs/superpowers/specs/2026-11-28-routines-and-budget-design.md`.
+Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pure), `routines.ts` (the `work` system routine: `syncWorkRoutine`, `workDue`, `wake`), `teams.ts` (`wake_main`), `agent-remote-protocol/src/routines.ts` (`RoutineRun.outcome`, `Routine.beat`, `Routine.usage`) and `task.ts` (`workWakeText`); the Host: the triage tools in `agent-controller/src/team.ts`; the page: `agent-remote-lab/src/conversation/assistant/RoutinesList.tsx` and `features/tasks/task-directory.ts` (which sub-sessions the bot's list shows). Related: `bot-reflection.md` (the read-only sub-session, cheapest-model and budget mechanism it reuses), `docs/superpowers/specs/2026-11-28-routines-and-budget-design.md`.
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 17 | 0 | 17 | 0 |
+| 20 | 2 | 20 | 0 |
 
 ## Purpose
 - W1. A standing bot with open board items has one system routine `work` (quiet, by the Relay). When it is due the Relay decides without a model whether anything needs the bot. It wakes nothing and starts nothing unless a concrete signal stands. (Tests: `work-routine.test.ts`.)
@@ -34,10 +34,12 @@ Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pu
 - W16. State written before this change (a work routine without `beat`, `usage` or run outcomes, an inbox `recent` entry without `at`) loads and works unchanged on the in-memory store and on the Cloudflare SQLite store: the routine behaves as if the board had just changed, and old exchanges are not signals. (Tests: `storage-library-state.test.ts`, `work-routine.test.ts`.)
 
 ## Host
-- W18. A triage, and any task whose seat ends (a self-review, a finished or stopped sub-session), leaves no process: once the Relay ends its task, the Host forgets the seat and ends its runtime at once (`team.ts` `releaseNow`), rather than leaving it to idle out. A triage still running `ONE_SHOT_DEADLINE_MS.triage` (5 minutes) after its session was created, or a self-review after 30 minutes, has its turn stopped and its runtime ended, once, and is not attached again. (Tests: `task-worker.test.ts` > "ends its runtime as soon as its answer is in, so no process stays behind", "stops a triage that runs past its deadline and ends its runtime", "stops an ended sub-session's running turn and lets its runtime go".)
+- W18. A triage, and any task whose seat ends (a self-review, a finished or stopped sub-session), leaves no process: once the Relay ends its task, the Host forgets the seat and ends its runtime at once (`team.ts` `releaseNow`), rather than leaving it to idle out. A triage still running `ONE_SHOT_DEADLINE_MS.triage` (5 minutes) after its session was created, or a self-review after 30 minutes, has its turn stopped and its runtime ended, once, and is not attached again; the Host then reports the turn `interrupted` (`sub_turn_end`), because the stopped turn's own end may never arrive once its runtime is gone. (Tests: `task-worker.test.ts` > "ends its runtime as soon as its answer is in, so no process stays behind", "stops a triage that runs past its deadline, ends its runtime and tells the Relay, so its run never stays busy", "stops an ended sub-session's running turn and lets its runtime go".)
+- W19. A routine's run in a sub-session of its own (a triage, a self-review, a routine with a model, an event run; its Team's operation id is `routine:<chain>`, `routineRunChain`) lives as long as its run. Once the run is done or failed, a running run without a result for `ROUTINE_RUN_TIMEOUT_MS` included, or is no longer kept, the Relay ends the sub-session (`endRoutineSubSessions`, ended by `chain`), so it never stays working however its turn's end was lost. A running run's timeout wakes the routines' timer even when its routine is paused or stopped checking. Found 2026-12-07: four `work` triages stayed 在忙 for days, because a triage stopped at its deadline never reported its end and nothing ended its task. (Tests: `work-routine.test.ts` > "a triage whose end never arrives".)
 
 ## Page
 - W17. The Routines tab shows the work routine with its next check and interval, its runs (outcome `skipped`, `triage` or `woke`, reason, ≈ cost) and the cost today and this month, in English and Chinese at 280, 360, 440 px and on a phone. (Tests: `bot-details-panel.spec.ts`, `RoutinesList.test.tsx`.)
+- W20. A routine's runs show only under their routine, in the Routines tab's run history; the bot's 子会话 (Sub-sessions) list never lists them, working or ended, so frequent runs cannot crowd the bot's real sub-sessions, and they are not the bot's delegated work in its presence (`bot-presence.md`, P16). (Tests: `task-directory.test.tsx` > "keeps a routine's runs out of its bot's sub-sessions", "counts the sub-sessions working for a bot session".)
 
 Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never described the heartbeat (they say nothing of its interval or its message), so bots are not re-sent them.
 
@@ -61,3 +63,5 @@ Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never
 | W16 | `storage-library-state.test.ts`, `work-routine.test.ts` |
 | W17 | `bot-details-panel.spec.ts`, `RoutinesList.test.tsx` |
 | W18 | `task-worker.test.ts` |
+| W19 | `work-routine.test.ts` |
+| W20 | `task-directory.test.tsx` |

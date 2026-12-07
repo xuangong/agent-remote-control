@@ -1,4 +1,4 @@
-import { taskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
+import { routineRunChain, taskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
 import type { PageView, SideCard, TaskDirectory } from '@orchardworks/agent-client-web/react';
 import type { Translate } from '@orchardworks/agent-client';
 
@@ -26,6 +26,14 @@ export function workSessionOf(tasks: readonly Team[] | undefined, session: { hos
   return { taskId: team.id, title: view.title, owner: view.owner, state: view.state, ...(view.goal ? { goal: view.goal.objective } : {}) };
 }
 
+/** A bot session's own sub-sessions as its list shows them: not a person's side, which stays beside its conversation, and not a routine's run, which shows under its routine. */
+const subSessionsOf = (tasks: readonly Team[] | undefined, owner: { hostId?: string; providerId: string; nativeSessionId: string }) => (tasks ?? []).filter(team => team.task && team.task.startedBy !== 'person' && !routineRunChain(team)
+  && team.members[1]?.providerId === owner.providerId && team.members[1].nativeSessionId === owner.nativeSessionId && (owner.hostId === undefined || team.members[1].hostId === owner.hostId));
+
+/** How many sub-sessions a bot session started are working now (queued included), from the Relay's Teams: the delegated work its presence shows. */
+export const workingSubSessions = (tasks: readonly Team[] | undefined, owner: { hostId: string; providerId: string; nativeSessionId: string }): number =>
+  subSessionsOf(tasks, owner).filter(team => team.task!.state === 'working').length;
+
 /** What a side's answer says when the person brings it back into the conversation: their own words, quoting the answer. */
 export const bringBackText = (card: SideCard, t: Translate): string => `${t('timeline.side.quote', { title: card.title })}\n\n${card.summary.split('\n').map(line => `> ${line}`).join('\n')}`;
 
@@ -52,9 +60,7 @@ export function taskDirectory(tasks: readonly Team[] | undefined, open: (worker:
     canOpen: taskId => !!taskWorker(tasks, taskId),
     open: taskId => { const worker = taskWorker(tasks, taskId); if (worker) open(worker); },
     act,
-    // A person's own side is beside its conversation, not in its bot's list.
-    owned: owner => (tasks ?? []).filter(team => team.task && team.task.startedBy !== 'person' && team.members[1]?.providerId === owner.providerId && team.members[1].nativeSessionId === owner.nativeSessionId)
-      .map(taskView).sort((a, b) => b.updatedAt - a.updatedAt),
+    owned: owner => subSessionsOf(tasks, owner).map(taskView).sort((a, b) => b.updatedAt - a.updatedAt),
     // A bot's standing bots are the ones whose record names it as their chief.
     staff: botId => groups.flatMap(group => Object.values(group.bots?.members ?? {}).flatMap(item => item.chief === botId && item.botId ? [{ botId: item.botId, name: item.name ?? item.botId }] : [])),
     // The chief a bot has now, and the other standing bots it may move to: not itself, and not one of its own staff, which would make a loop.

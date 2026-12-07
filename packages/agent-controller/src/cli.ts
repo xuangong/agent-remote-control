@@ -19,7 +19,7 @@ import { createAgentHost, type AgentHost, type AgentHostUplinkDiagnostic } from 
 import { detectHostEnvironment } from './environment.js';
 import { createHostProviderDiscovery } from './provider-discovery.js';
 import { formatLaunchMarker, launchMarkerFor, NATIVE_LAUNCH_SETTING } from './native-processes/launch-marker.js';
-import { machineMemoryFacts, machineNativeProcesses } from './native-processes/platform.js';
+import { machineMemoryFacts, machineNativeProcesses, openCodeServers } from './native-processes/platform.js';
 import { createHostExecutionPolicy } from './execution-policy.js';
 import { createRelayDiagnosticSink } from './relay-diagnostics.js';
 import { runDiagnosticsCommand } from './diagnostics-command.js';
@@ -226,6 +226,7 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
   const sessionCallers = await prepareSessionCallers(line => writeDiagnostic(line, diagnosticSecrets));
   const host = createAgentHost({ summarySampling: true, ...(sessionCallers ? { sessionCallers } : {}),
     nativeProcesses: machineNativeProcesses(nativeLaunch, line => writeDiagnostic(line, diagnosticSecrets)), residentMemory: machineMemoryFacts,
+    nativeServers: openCodeServers(() => providerDiscovery.registrations.some(item => item.directory.providerId === 'opencode'), () => openCodeServerCommand('status', stateDir, environment)),
     async forwardCommand(scope, hostId, request) {
       const credentials = await readCredentials(stateDir).catch(() => undefined);
       if (!credentials) return { error: { code: 'signed_out', message: 'Other Hosts are reached through the Relay: run agent-remote-controller login on this computer first.' } };

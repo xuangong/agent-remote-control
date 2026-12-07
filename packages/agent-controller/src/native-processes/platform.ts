@@ -32,6 +32,23 @@ export function machineNativeProcesses(marker: LaunchMarker, diagnostic?: (line:
   };
 }
 
+/**
+ * The managed OpenCode server this Controller started or adopted (an update keeps it running, so its work survives): its supervisor and the native server,
+ * read at most once a minute, and only while OpenCode is one of the Controller's providers.
+ */
+export function openCodeServers(inUse: () => boolean, read: () => Promise<{ ownership: string; pid?: number; nativePid?: number } | undefined>): () => Promise<Array<{ pid: number; purpose: string; providerId: string }>> {
+  let cached: { at: number; servers: Array<{ pid: number; purpose: string; providerId: string }> } | undefined;
+  return async () => {
+    if (!inUse()) return [];
+    if (cached && Date.now() - cached.at < 60_000) return cached.servers;
+    const status = await read().catch(() => undefined);
+    const servers = status?.ownership === 'managed' && status.pid ? [{ pid: status.pid, purpose: 'OpenCode server supervisor', providerId: 'opencode' },
+      ...(status.nativePid ? [{ pid: status.nativePid, purpose: 'OpenCode server', providerId: 'opencode' }] : [])] : [];
+    cached = { at: Date.now(), servers };
+    return servers;
+  };
+}
+
 /** Installed memory, available memory, swap and the compressor, as the platform gives them; Windows gives the installed memory only. */
 export async function machineMemoryFacts(): Promise<MemoryFacts> {
   const total = totalmem();

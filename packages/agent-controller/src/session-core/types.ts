@@ -126,6 +126,11 @@ export interface AgentHostRuntimeOptions {
   idleReconcileMs?: number;
   /** The figures of the resident budget (`resident-budget.ts`): installed memory and pressure. Absent, and with no cap the owner set, nothing is released for the budget. */
   residentMemory?: () => Promise<import('./resident-budget.js').MemoryFacts | undefined>;
+  /**
+   * The native servers this Controller started or adopted that outlive a session (the managed OpenCode server and its supervisor, which an update keeps
+   * running): listed in the process registry as `server`, so they are counted and shown.
+   */
+  nativeServers?: () => Promise<ReadonlyArray<{ pid: number; purpose: string; providerId?: string }>>;
   /** The resident keeper's timer; a test drives passes itself. */
   residentSchedule?: (pass: () => void, ms: number) => () => void;
   /**

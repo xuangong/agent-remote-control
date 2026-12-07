@@ -719,6 +719,13 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
         ...(options.nativeProcesses ? { marker: formatLaunchMarker(options.nativeProcesses.marker) } : {}) };
     }));
     nativeRegistry.syncSessions(entries.filter(entry => entry !== undefined));
+    if (options.nativeServers) {
+      const servers = await options.nativeServers().catch(() => undefined);
+      if (servers) {
+        for (const entry of nativeRegistry.list()) if (entry.kind === 'server' && !servers.some(server => server.pid === entry.pid)) nativeRegistry.unregister(entry.pid);
+        for (const server of servers) if (!nativeRegistry.has(server.pid)) nativeRegistry.register({ pid: server.pid, kind: 'server', purpose: server.purpose, ...(server.providerId ? { providerId: server.providerId } : {}), startedAt: Date.now() });
+      }
+    }
   }
   // Reconciliation by parent pid and launch marker, and a stop that leaves no child (`native-processes/reconciler.ts`).
   const nativeProcesses = options.nativeProcesses;

@@ -460,14 +460,12 @@ it('navigates activity links between a parent and siblings with browser and conv
   await waitForSession(f.container, 'sibling');
 });
 
-it('shows known grandchildren in the parent timeline and attaches through their actual parent', async () => {
+// The fold lists a session's own subagents on one line each; a grandchild is listed in its parent's conversation, and opens through that parent.
+it('shows known grandchildren in their parent\'s timeline and attaches through their actual parent', async () => {
   const f = await setup(false, { nested: true });
   await act(async () => f.container.querySelector<HTMLButtonElement>('[data-child-session-id="native-child"]')!.click());
   await waitForSession(f.container, 'child');
   expect(f.container.querySelector('[data-child-session-id="native-grandchild"]')?.textContent).toContain('Working');
-  await act(async () => f.container.querySelector<HTMLButtonElement>('[aria-label="Back to previous conversation"]')!.click());
-  await waitForSession(f.container, 'parent');
-  await act(async () => f.container.querySelector<HTMLButtonElement>('[aria-label="Expand subagents of Review transport"]')!.click());
   const nested = f.container.querySelector<HTMLButtonElement>('[data-child-session-id="native-grandchild"]')!;
   expect(nested).not.toBeNull();
   await act(async () => nested.click());

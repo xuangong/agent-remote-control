@@ -3,6 +3,7 @@ import { useContext, useRef, useState, type ReactNode } from 'react';
 import type { AgentChildSession, TaskView } from '@orchardworks/agent-remote-protocol';
 import { LocaleContext, useTranslate } from './locale.js';
 import { EarlierChildren } from './EarlierChildren.js';
+import { Button } from '../primitives/Button.js';
 
 export type AgentChildSessionView = Pick<AgentChildSession, 'nativeSessionId' | 'title'> & Partial<AgentChildSession>;
 
@@ -85,24 +86,19 @@ export function AgentChildSessionList({ children, childrenFor, label: labelProp,
   }
   /** A row of the delegated-work fold: one line with the name, the state word and the time; it opens the sub-session or the subagent. */
   function renderCompact(row: DelegatedRow): ReactNode {
-    const facts = row.facts, working = facts.state === 'working';
-    const time = facts.activityAt === undefined ? undefined : shortTime(facts.activityAt, now, locale);
-    if (row.kind === 'task') {
-      const task = row.task, openable = !!onOpenSubSession && (canOpenSubSession?.(task.taskId) ?? true);
-      return <li key={`task:${task.taskId}`}><button type="button" className="agent-child-session" data-compact="" data-sub-session-id={task.taskId} data-working={working || undefined} disabled={!openable}
-        onClick={() => { if (openable) onOpenSubSession!(task.taskId); }}>
-        <span className="agent-child-name">{task.title}</span>
-        <span className={`agent-child-status agent-child-status-${taskTone(task)}`}>{taskStatusWords(task, t)}</span>
+    const facts = row.facts, time = facts.activityAt === undefined ? undefined : shortTime(facts.activityAt, now, locale);
+    const task = row.kind === 'task' ? row.task : undefined, child = row.kind === 'agent' ? row.node.child : undefined;
+    const openable = task ? !!onOpenSubSession && (canOpenSubSession?.(task.taskId) ?? true) : !!onOpenChildSession && opening === undefined;
+    const tone = task ? taskTone(task) : child!.status ?? 'unknown';
+    const word = task ? taskStatusWords(task, t) : opening === child!.nativeSessionId ? t('timeline.opening') : child!.status ? t(statusKeys[child!.status]) : t('timeline.child.statusUnavailable');
+    return <li key={task ? `task:${task.taskId}` : `agent:${child!.nativeSessionId}`}>
+      <Button variant="plain" className="agent-child-session" data-compact="" data-working={facts.state === 'working' || undefined} disabled={!openable}
+        {...(task ? { 'data-sub-session-id': task.taskId } : { 'data-child-session-id': child!.nativeSessionId, 'aria-busy': opening === child!.nativeSessionId })}
+        onClick={() => { if (task) onOpenSubSession?.(task.taskId); else void open(child!); }}>
+        <span className="agent-child-name">{task ? task.title : child!.title}</span>
+        <span className={`agent-child-status agent-child-status-${tone}`}>{word}</span>
         {time ? <time className="agent-child-time" dateTime={new Date(facts.activityAt!).toISOString()}>{time}</time> : null}
-      </button></li>;
-    }
-    const child = row.node.child;
-    return <li key={`agent:${child.nativeSessionId}`}><button type="button" className="agent-child-session" data-compact="" data-child-session-id={child.nativeSessionId} data-working={working || undefined}
-      disabled={!onOpenChildSession || opening !== undefined} aria-busy={opening === child.nativeSessionId} onClick={() => { void open(child); }}>
-      <span className="agent-child-name">{child.title}</span>
-      <span className={`agent-child-status agent-child-status-${child.status ?? 'unknown'}`}>{opening === child.nativeSessionId ? t('timeline.opening') : child.status ? t(statusKeys[child.status]) : t('timeline.child.statusUnavailable')}</span>
-      {time ? <time className="agent-child-time" dateTime={new Date(facts.activityAt!).toISOString()}>{time}</time> : null}
-    </button></li>;
+      </Button></li>;
   }
   const Container = collapsible ? 'details' : 'section';
   const Heading = collapsible ? 'summary' : 'p';

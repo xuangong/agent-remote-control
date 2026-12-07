@@ -1147,13 +1147,14 @@ body:has(.agent-image-preview[open]) { overflow: hidden; }
 .orchard-bubble .agent-markdown pre { max-width: 100%; border-radius: var(--orchard-radius-control); font-size: var(--orchard-type-footnote-size); line-height: 1.5; }
 .orchard-bubble .agent-markdown :not(pre) > code { border-radius: var(--orchard-radius-control); }
 .agent-child-group + .agent-child-group { margin-top: 10px; }
-.agent-child-group > ul { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--agent-rule); }
+.agent-child-group > ul { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--orchard-separator); }
 .agent-child-group-title { margin: 6px 0 4px; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); font-weight: 600; }
 /* The delegated-work fold: one line until opened, one line per row. */
 summary.agent-child-heading[data-compact] { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 32px; }
 summary.agent-child-heading[data-compact]::before { margin-inline-end: 6px; }
-.agent-child-session[data-compact] { min-height: 36px; padding: 6px 12px; gap: 8px; }
-.agent-child-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.agent-child-session[data-compact][data-working] .agent-child-name { color: var(--agent-action-text); font-weight: 600; }
-.agent-child-time { flex-shrink: 0; color: var(--agent-muted); font-size: var(--orchard-type-caption-size); font-variant-numeric: tabular-nums; }
+.orchard-button.orchard-button.agent-child-session[data-compact] { display: flex; justify-content: flex-start; width: 100%; min-height: 36px; padding: 6px 12px; gap: 8px; color: inherit; font: inherit; text-align: left; white-space: nowrap; }
+.agent-child-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--orchard-text-strong); font-weight: 400; }
+.orchard-button.orchard-button.agent-child-session[data-compact][data-working] { background: transparent; box-shadow: none; }
+.agent-child-session[data-compact][data-working] .agent-child-name { font-weight: 600; }
+.agent-child-time { flex-shrink: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); font-variant-numeric: tabular-nums; }
 .agent-child-group > ul > li { list-style: none; }

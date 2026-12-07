@@ -99,11 +99,13 @@ const subagents: AgentChildSession[] = [
   { nativeSessionId: 'lint', title: zh ? '检查格式' : 'Check formatting', status: 'closed', observation: 'live', createdAt: new Date(minutesAgo(12)).toISOString(), updatedAt: new Date(minutesAgo(6)).toISOString() },
 ];
 function Fold() {
-  const presence = presenceView({ activity: 'idle', asleep: false, host: hosts.mac!, residency: { resident: true }, delegated: delegatedWork(subSessions, subagents) }, t);
+  // `?quiet=1`: only work that ended long ago, which the fold does not show at all.
+  const quiet = params.has('quiet'), tasks = quiet ? subSessions.filter(item => item.state === 'ended') : subSessions, agents = quiet ? [] : subagents;
+  const presence = presenceView({ activity: 'idle', asleep: false, host: hosts.mac!, residency: { resident: true }, delegated: delegatedWork(tasks, agents) }, t);
   const record = (entry: unknown) => { (window as unknown as { presenceActions: unknown[] }).presenceActions.push(entry); };
   return <div className="fixture-page" style={{ maxWidth: 720 }}>
     <div className="fixture-header" data-case="fold"><AssistantTopBar id="delegated" name="Mentor" presence={presence} detailsOpen={false} onToggleDetails={() => {}} /></div>
-    <AgentChildSessionList children={subagents} subSessions={subSessions} collapsible now={NOW} label={t('timeline.delegated.label')}
+    <AgentChildSessionList children={agents} subSessions={tasks} collapsible now={NOW} label={t('timeline.delegated.label')}
       onOpenSubSession={taskId => record({ subSession: taskId })} onOpenChildSession={child => record({ subagent: child.nativeSessionId })} />
   </div>;
 }

@@ -85,35 +85,49 @@ describe('both kinds of delegated work', () => {
   const now = Date.parse('2026-12-06T10:00:00Z'), at = (minutes: number) => now - minutes * 60_000;
   const task = (taskId: string, state: TaskView['state'], minutes: number, extra: Partial<TaskView> = {}): TaskView => ({ taskId, title: taskId, state, worker: { hostId: 'mac', providerId: 'claude' },
     owner: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' }, createdAt: at(minutes), updatedAt: at(minutes), ...extra });
-  const agent = (id: string, status: AgentChildSession['status'], minutes: number): AgentChildSession => ({ ...child(id, status), title: id, updatedAt: new Date(at(minutes)).toISOString() });
+  const agent = (id: string, status: AgentChildSession['status'], minutes: number): AgentChildSession => ({ ...child(id, status), title: id, role: 'Reviewer', description: 'A long description', updatedAt: new Date(at(minutes)).toISOString() });
   const tasks = [task('build docs', 'working', 1, { lastWork: { title: 'Writing the guide', at: at(1) } }), task('old audit', 'ended', 90), task('asks you', 'needs_input', 3), task('just done', 'idle', 10)];
   const agents = [agent('review', 'closed', 4), agent('lint', 'closed', 6), agent('ancient', 'closed', 300)];
+  const ids = (root: ParentNode) => [...root.querySelectorAll('[data-sub-session-id],[data-child-session-id]')].map(row => row.getAttribute('data-sub-session-id') ?? row.getAttribute('data-child-session-id'));
 
-  it('groups sub-sessions before subagents by the same rule, counts each kind, and opens a sub-session by its task', async () => {
-    const opened: string[] = [];
-    const container = await render(<AgentChildSessionList children={agents} subSessions={tasks} collapsible now={now} label="Delegated"
-      onOpenSubSession={taskId => { opened.push(taskId); }} canOpenSubSession={taskId => taskId !== 'just done'} />);
-    const summary = container.querySelector('summary')!;
-    expect(summary.querySelector('[data-delegated-count]')!.textContent).toBe('1 sub-session needs you · 1 sub-session working · 1 sub-session ended recently · 2 subagents ended recently');
-    await act(async () => summary.click());
-    const groups = [...container.querySelectorAll<HTMLElement>('.agent-child-group')];
-    expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Sub-sessions', 'Subagents']);
-    expect([...groups[0]!.querySelectorAll(':scope > ul [data-sub-session-id]')].map(row => row.getAttribute('data-sub-session-id'))).toEqual(['build docs', 'asks you', 'just done']);
-    expect(groups[0]!.querySelector('[data-sub-session-id="build docs"]')!.textContent).toContain('Writing the guide');
-    expect(groups[0]!.querySelector('.agent-child-earlier .orchard-disclosure-button')!.textContent).toBe('Earlier 1');
-    expect([...groups[1]!.querySelectorAll(':scope > ul [data-child-session-id]')].map(row => row.getAttribute('data-child-session-id'))).toEqual(['review', 'lint']);
-    expect(groups[1]!.querySelector('.agent-child-earlier .orchard-disclosure-button')!.textContent).toBe('Earlier 1');
-    expect(groups[0]!.querySelector<HTMLButtonElement>('[data-sub-session-id="just done"]')!.disabled).toBe(true);
-    await act(async () => groups[0]!.querySelector<HTMLButtonElement>('[data-sub-session-id="build docs"]')!.click());
-    expect(opened).toEqual(['build docs']);
+  it('is one closed line, the title and each kind\'s count, needs you first', async () => {
+    const container = await render(<AgentChildSessionList children={agents} subSessions={tasks} collapsible now={now} label="Delegated" />);
+    const details = container.querySelector('details')!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary')!.textContent).toBe('Delegated · 1 sub-session needs you · 1 sub-session working · 1 sub-session ended recently · 2 subagents ended recently');
   });
 
-  it('says it in Chinese, and quiet when nothing of either kind is recent', async () => {
+  it('shows at most three one-line rows, needs you and working first, sub-sessions grouped before subagents, and the rest behind Earlier', async () => {
+    const opened: string[] = [];
+    const container = await render(<AgentChildSessionList children={agents} subSessions={tasks} collapsible now={now} label="Delegated"
+      onOpenSubSession={taskId => { opened.push(taskId); }} canOpenSubSession={taskId => taskId !== 'just done'} onOpenChildSession={child => { opened.push(child.nativeSessionId); }} />);
+    await act(async () => container.querySelector('summary')!.click());
+    const groups = [...container.querySelectorAll<HTMLElement>('.agent-child-group')];
+    expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Sub-sessions', 'Subagents']);
+    expect(groups.map(group => ids(group))).toEqual([['build docs', 'asks you'], ['review']]);
+    // One line: the name, the state word and the time, nothing else (no role, description or last work).
+    const row = groups[0]!.querySelector('[data-sub-session-id="build docs"]')!;
+    expect([...row.children].map(node => node.className)).toEqual(['agent-child-name', 'agent-child-status agent-child-status-running', 'agent-child-time']);
+    expect(row.textContent).not.toContain('Writing the guide');
+    expect(groups[1]!.textContent).not.toMatch(/Reviewer|description/);
+    const earlier = container.querySelector<HTMLButtonElement>('.agent-child-earlier .orchard-disclosure-button')!;
+    expect(earlier.textContent).toBe('Earlier 4');
+    await act(async () => earlier.click());
+    expect(ids(container.querySelector('.agent-child-earlier')!)).toEqual(['just done', 'lint', 'old audit', 'ancient']);
+    expect(container.querySelector<HTMLButtonElement>('[data-sub-session-id="just done"]')!.disabled).toBe(true);
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-sub-session-id="build docs"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-child-session-id="review"]')!.click());
+    expect(opened).toEqual(['build docs', 'review']);
+  });
+
+  it('says it in Chinese, and is absent when nothing works or ended in the last half hour', async () => {
     const zh = await render(<LocaleContext.Provider value="zh"><AgentChildSessionList children={[agent('review', 'running', 1), agent('lint', 'closed', 2), agent('fmt', 'closed', 3)]}
       subSessions={[task('build docs', 'working', 1)]} collapsible now={now} label="这段会话的子会话和子代理" /></LocaleContext.Provider>);
-    expect(zh.querySelector('[data-delegated-count]')!.textContent).toBe('1 个子会话在工作 · 1 个子代理在工作 · 2 个子代理刚结束');
+    expect(zh.querySelector('summary')!.textContent).toBe('这段会话的子会话和子代理 · 1 个子会话在工作 · 1 个子代理在工作 · 2 个子代理刚结束');
+    await act(async () => zh.querySelector('summary')!.click());
+    expect(zh.querySelector('.agent-child-earlier .orchard-disclosure-button')!.textContent).toBe('更早的 1 个');
     const quiet = await render(<AgentChildSessionList children={[agent('ancient', 'closed', 300)]} subSessions={[task('old audit', 'ended', 90)]} collapsible now={now} label="Delegated" />);
-    expect(quiet.querySelector('summary')!.textContent).toContain('None working now');
-    expect(quiet.querySelector('[data-delegated-count]')).toBeNull();
+    expect(quiet.querySelector('.agent-child-sessions')).toBeNull();
+    expect(quiet.textContent).not.toContain('None working now');
   });
 });

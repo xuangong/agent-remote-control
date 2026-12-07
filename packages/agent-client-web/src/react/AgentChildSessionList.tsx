@@ -1,7 +1,7 @@
 import { errorWords, nativeChildFacts, splitChildList, subSessionFacts, type ChildListFacts } from '@orchardworks/agent-client';
-import { useRef, useState, type ReactNode } from 'react';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import type { AgentChildSession, TaskView } from '@orchardworks/agent-remote-protocol';
-import { useTranslate } from './locale.js';
+import { LocaleContext, useTranslate } from './locale.js';
 import { EarlierChildren } from './EarlierChildren.js';
 
 export type AgentChildSessionView = Pick<AgentChildSession, 'nativeSessionId' | 'title'> & Partial<AgentChildSession>;
@@ -33,7 +33,7 @@ const statusKeys = {
  * activity first; the heading names what those do. Older ended ones wait behind "Earlier N", searchable by title.
  */
 export function AgentChildSessionList({ children, childrenFor, label: labelProp, collapsible = false, onOpenChildSession, now = Date.now(), subSessions, onOpenSubSession, canOpenSubSession }: AgentChildSessionListProps) {
-  const t = useTranslate();
+  const t = useTranslate(), locale = useContext(LocaleContext);
   const label = labelProp ?? t('timeline.child.label');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const inFlight = useRef(false);
@@ -83,48 +83,54 @@ export function AgentChildSessionList({ children, childrenFor, label: labelProp,
       {isExpanded && node.children.length > 0 ? <ul className="agent-child-nested">{node.children.map(renderNode)}</ul> : null}
     </li>;
   }
-  function renderTask(task: TaskView): ReactNode {
-    const working = task.state === 'working' || task.state === 'queued', openable = !!onOpenSubSession && (canOpenSubSession?.(task.taskId) ?? true);
-    const step = task.currentStep ?? task.lastWork?.title;
-    return <li key={task.taskId}><div className="agent-child-branch-row">
-      <button type="button" className="agent-child-session" data-sub-session-id={task.taskId} data-working={working || undefined} disabled={!openable}
+  /** A row of the delegated-work fold: one line with the name, the state word and the time; it opens the sub-session or the subagent. */
+  function renderCompact(row: DelegatedRow): ReactNode {
+    const facts = row.facts, working = facts.state === 'working';
+    const time = facts.activityAt === undefined ? undefined : shortTime(facts.activityAt, now, locale);
+    if (row.kind === 'task') {
+      const task = row.task, openable = !!onOpenSubSession && (canOpenSubSession?.(task.taskId) ?? true);
+      return <li key={`task:${task.taskId}`}><button type="button" className="agent-child-session" data-compact="" data-sub-session-id={task.taskId} data-working={working || undefined} disabled={!openable}
         onClick={() => { if (openable) onOpenSubSession!(task.taskId); }}>
-        <span className="agent-child-icon" aria-hidden="true">↳</span>
-        <span className="agent-child-content">
-          <span className="agent-child-title"><span className="agent-session-title" data-session-status={working ? 'running' : task.state === 'needs_input' ? 'waiting' : task.state === 'idle' ? 'idle' : 'closed'}>{task.title}</span></span>
-          {step ? <span className="agent-child-description">{step}</span> : null}
-        </span>
-        <span className={`agent-child-status agent-child-status-${working ? 'running' : task.state === 'needs_input' ? 'waiting' : task.result?.outcome === 'failed' ? 'failed' : 'closed'}`}>{taskStatusWords(task, t)}</span>
-        <span className="agent-child-arrow" aria-hidden="true">→</span>
-      </button>
-    </div></li>;
+        <span className="agent-child-name">{task.title}</span>
+        <span className={`agent-child-status agent-child-status-${taskTone(task)}`}>{taskStatusWords(task, t)}</span>
+        {time ? <time className="agent-child-time" dateTime={new Date(facts.activityAt!).toISOString()}>{time}</time> : null}
+      </button></li>;
+    }
+    const child = row.node.child;
+    return <li key={`agent:${child.nativeSessionId}`}><button type="button" className="agent-child-session" data-compact="" data-child-session-id={child.nativeSessionId} data-working={working || undefined}
+      disabled={!onOpenChildSession || opening !== undefined} aria-busy={opening === child.nativeSessionId} onClick={() => { void open(child); }}>
+      <span className="agent-child-name">{child.title}</span>
+      <span className={`agent-child-status agent-child-status-${child.status ?? 'unknown'}`}>{opening === child.nativeSessionId ? t('timeline.opening') : child.status ? t(statusKeys[child.status]) : t('timeline.child.statusUnavailable')}</span>
+      {time ? <time className="agent-child-time" dateTime={new Date(facts.activityAt!).toISOString()}>{time}</time> : null}
+    </button></li>;
   }
   const Container = collapsible ? 'details' : 'section';
   const Heading = collapsible ? 'summary' : 'p';
   const failureLine = failure ? <p className="agent-history-error" role="alert">{failure}</p> : null;
   if (tasks) {
-    // Both kinds of delegated work: the heading counts each kind by what it does (needs you, working, ended recently), quiet when none of either is shown.
+    // The fold of a bot session's delegated work stays as small as it can: absent while nothing works or ended in the last half hour, one line (the title and
+    // each kind's count) until opened, and at most three one-line rows, sub-sessions before subagents; everything else waits behind "Earlier N".
+    const rows: DelegatedRow[] = [...tasks.shown.map(task => ({ kind: 'task' as const, task, facts: subSessionFacts(task) })), ...shown.map(node => ({ kind: 'agent' as const, node, facts: node.facts }))];
+    if (!rows.length) return null;
+    const top = new Set([...rows].sort((x, y) => RANK[y.facts.state] - RANK[x.facts.state] || (y.facts.activityAt ?? -Infinity) - (x.facts.activityAt ?? -Infinity)).slice(0, DELEGATED_ROWS));
+    const rest = [...rows.filter(row => !top.has(row)), ...tasks.earlier.map(task => ({ kind: 'task' as const, task, facts: subSessionFacts(task) })), ...earlier.map(node => ({ kind: 'agent' as const, node, facts: node.facts }))];
     const kinds = [['subSessions', tasks.counts], ['subagents', counts]] as const;
     const parts = (['NeedYou', 'Working', 'Recent'] as const).flatMap(what => kinds.flatMap(([kind, count]) => {
       const value = what === 'NeedYou' ? count.needsYou : what === 'Working' ? count.working : count.recent;
       return value ? [t(`timeline.delegated.${kind}${what}`, { count: value })] : [];
     }));
-    const any = tasks.shown.length + shown.length > 0;
+    const group = (kind: DelegatedRow['kind'], title: string) => {
+      const items = rows.filter(row => top.has(row) && row.kind === kind);
+      return items.length ? <section className="agent-child-group" aria-label={title} data-group={kind === 'task' ? 'sub-sessions' : 'subagents'}>
+        <p className="agent-child-group-title">{title}</p><ul>{items.map(renderCompact)}</ul></section> : null;
+    };
     return <Container className="agent-child-sessions" aria-label={label} data-delegated="">
-      <Heading className="agent-child-heading" data-working={tasks.counts.working + counts.working > 0 || undefined}>{label}{' '}
-        {parts.length ? <span className="agent-child-summary" data-delegated-count="">{parts.join(' · ')}</span> : null}
-        {!any ? <span className="agent-child-summary">{t('timeline.child.quiet')}</span> : null}</Heading>
-      {subSessions!.length ? <section className="agent-child-group" aria-label={t('timeline.delegated.subSessions')} data-group="sub-sessions">
-        <p className="agent-child-group-title">{t('timeline.delegated.subSessions')}</p>
-        {tasks.shown.length ? <ul>{tasks.shown.map(renderTask)}</ul> : null}
-        <EarlierChildren className="agent-child-earlier" items={tasks.earlier} title={item => item.title} render={items => <ul>{items.map(renderTask)}</ul>} />
-      </section> : null}
-      {children.length ? <section className="agent-child-group" aria-label={t('timeline.delegated.subagents')} data-group="subagents">
-        <p className="agent-child-group-title">{t('timeline.delegated.subagents')}</p>
-        {shown.length ? <ul>{shown.map(renderNode)}</ul> : null}
-        <EarlierChildren className="agent-child-earlier" items={earlier} title={node => node.child.title} render={items => <ul>{items.map(renderNode)}</ul>} />
-      </section> : null}
-      {failureLine}
+      <Heading className="agent-child-heading" data-compact="" data-working={tasks.counts.working + counts.working > 0 || undefined}>{label}
+        {parts.length ? <>{' · '}<span className="agent-child-summary" data-delegated-count="">{parts.join(' · ')}</span></> : null}</Heading>
+      {group('task', t('timeline.delegated.subSessions'))}
+      {group('agent', t('timeline.delegated.subagents'))}
+      <EarlierChildren className="agent-child-earlier" items={rest} title={row => row.kind === 'task' ? row.task.title : row.node.child.title} render={items => <ul>{items.map(renderCompact)}</ul>} />
+      {failure ? <p className="agent-history-error" role="alert">{failure}</p> : null}
     </Container>;
   }
   return <Container className="agent-child-sessions" aria-label={label}>
@@ -136,6 +142,18 @@ export function AgentChildSessionList({ children, childrenFor, label: labelProp,
     <EarlierChildren className="agent-child-earlier" items={earlier} title={node => node.child.title} render={items => <ul>{items.map(renderNode)}</ul>} />
     {failureLine}
   </Container>;
+}
+
+/** The fold shows at most this many rows before "Earlier N". */
+const DELEGATED_ROWS = 3;
+/** Needs you, then working, then the recently ended by recency: an idle child ranks as ended. */
+const RANK = { needs_you: 2, working: 1, idle: 0, ended: 0 } as const;
+type DelegatedRow = { kind: 'task'; task: TaskView; facts: ChildListFacts } | { kind: 'agent'; node: ChildNode; facts: ChildListFacts };
+const taskTone = (task: TaskView) => task.state === 'working' || task.state === 'queued' ? 'running' : task.state === 'needs_input' ? 'waiting' : task.result?.outcome === 'failed' ? 'failed' : 'closed';
+/** A row's time: the clock time today, otherwise the date. */
+function shortTime(at: number, now: number, locale: string): string {
+  const date = new Date(at), today = new Date(now), tag = locale === 'zh' ? 'zh-CN' : 'en';
+  return date.toDateString() === today.toDateString() ? date.toLocaleTimeString(tag, { hour: 'numeric', minute: '2-digit' }) : date.toLocaleDateString(tag, { month: 'numeric', day: 'numeric' });
 }
 
 /** What a sub-session's row says of its state; a failed or interrupted result says so. */

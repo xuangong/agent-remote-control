@@ -90,13 +90,18 @@ for (const locale of ['en-US', 'zh-CN'] as const) for (const scheme of ['light',
       const details = page.locator(`details[aria-label="${fold.title}"]`);
       await expect(details.locator('summary')).toContainText(fold.title);
       await expect(details.locator('[data-delegated-count]')).toHaveText(fold.count);
+      // Closed, the fold is one line: its title and the counts.
+      expect(await details.evaluate(node => (node as HTMLDetailsElement).open)).toBe(false);
+      expect(await details.locator('summary').evaluate(node => node.getBoundingClientRect().height)).toBeLessThanOrEqual(40);
       await details.locator('summary').click();
-      await expect(details.locator('.agent-child-group')).toHaveCount(2);
       expect(await details.locator('.agent-child-group').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))).toEqual(fold.groups);
       const [sessions, agents] = [details.locator('.agent-child-group').first(), details.locator('.agent-child-group').nth(1)];
-      await expect(sessions.locator(':scope > ul [data-sub-session-id]')).toHaveCount(1);
-      await expect(sessions.locator('.agent-child-earlier .orchard-disclosure-button')).toHaveText(fold.earlier);
-      await expect(agents.locator(':scope > ul [data-child-session-id]')).toHaveCount(2);
+      // At most three rows, each one line: the name, the state word and the time; the rest wait behind Earlier.
+      await expect(sessions.locator('[data-sub-session-id]')).toHaveCount(1);
+      await expect(agents.locator('[data-child-session-id]')).toHaveCount(2);
+      for (const height of await details.locator('.agent-child-group .agent-child-session').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height))) expect(height).toBeLessThanOrEqual(44);
+      await expect(details.locator('.agent-child-group .agent-child-session').first().locator('.agent-child-time')).toBeVisible();
+      await expect(details.locator('.agent-child-earlier .orchard-disclosure-button')).toHaveText(fold.earlier);
       // Rows stay inside the fold's width, on a phone too.
       const overflow = await details.evaluate(node => node.scrollWidth - node.clientWidth);
       expect(overflow).toBeLessThanOrEqual(1);
@@ -104,6 +109,14 @@ for (const locale of ['en-US', 'zh-CN'] as const) for (const scheme of ['light',
       await sessions.locator('[data-sub-session-id="docs"]').click();
       await agents.locator('[data-child-session-id="review"]').click();
       expect(await page.evaluate(() => (window as unknown as { presenceActions: unknown[] }).presenceActions)).toEqual([{ subSession: 'docs' }, { subagent: 'review' }]);
+    });
+
+    test('shows no fold at all when nothing works or ended in the last half hour', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(`${FIXTURE}?view=fold&quiet=1`);
+      await expect(page.locator('[data-case="fold"]')).toBeVisible();
+      await expect(page.locator('.agent-child-sessions')).toHaveCount(0);
+      await expect(page.getByText(locale === 'en-US' ? 'None working now' : '现在没有在工作的')).toHaveCount(0);
     });
 
     test('says the presence word on the header\'s second line, with the reason in the tooltip', async ({ page }) => {

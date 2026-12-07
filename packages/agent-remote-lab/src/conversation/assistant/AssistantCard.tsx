@@ -35,7 +35,7 @@ export function AssistantCard({ id, picture, name, label, role, mood = 'idle', p
     if (value !== undefined && value.trim() && value.trim() !== name) rename?.(value.trim());
     queueMicrotask(() => nameButton.current?.focus({ preventScroll: true }));
   }
-  const roleLine = [presence?.label, presence?.presence.asleep ? t('navigation.resting') : undefined, role, label].filter(Boolean).join(' · ') || t('details.yourAssistant');
+  const roleLine = [presence?.label, presence?.delegated, presence?.presence.asleep ? t('navigation.resting') : undefined, role, label].filter(Boolean).join(' · ') || t('details.yourAssistant');
   return <div className="lab-assistant-card" data-details-card>
     <div className="lab-details-identity">
       {setPicture ? <Button variant="plain" className="lab-assistant-card-avatar" aria-label={t('card.avatar')} aria-expanded={picking} onClick={() => setPicking(open => !open)}>{avatar}</Button>

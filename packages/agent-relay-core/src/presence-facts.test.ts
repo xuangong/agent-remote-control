@@ -4,9 +4,12 @@ import { BOT_PRESENCE_VECTORS } from '@orchardworks/agent-remote-protocol/testin
 import { observationOf, presenceFactsOf, reasonWords, type PresenceWorld } from './presence-facts.js';
 
 const NOW = 5_000_000;
-/** The world the Relay would read for the facts of a vector row, or undefined when the Relay cannot hold such a world (it never knows a Host's sessions while the Host is away). */
+/**
+ * The world the Relay would read for the facts of a vector row, or undefined when the Relay cannot hold such a world (it never knows a Host's sessions while the Host is away).
+ * Delegated work is the page's words beside a state, never a transition (P5), so the Relay's recorder reads no such row.
+ */
 function worldOf(facts: PresenceFacts): PresenceWorld | undefined {
-  if (facts.needsYou || !facts.host || facts.host !== 'online' && facts.activity !== 'offline') return undefined;
+  if (facts.needsYou || facts.delegated || !facts.host || facts.host !== 'online' && facts.activity !== 'offline') return undefined;
   const host = { online: facts.host === 'online', ...(facts.host === 'reconnecting' ? { reconnecting: true } : {}), ...(facts.host === 'uninstalled' ? { uninstalled: true } : {}) };
   const state = facts.activity === 'starting' ? 'running' : facts.activity === 'unknown' ? 'idle' : ['running', 'waiting', 'idle', 'failed'].includes(facts.activity) ? facts.activity as 'running' : undefined;
   const session = facts.residency && state ? { state, changedAt: NOW - 1_000, resident: facts.residency.resident, ...(facts.residency.openFailure ? { openFailure: facts.residency.openFailure } : {}) } : undefined;

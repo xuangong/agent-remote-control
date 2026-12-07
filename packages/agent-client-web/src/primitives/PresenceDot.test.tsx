@@ -32,3 +32,17 @@ it('pulses only while working, motion is allowed and the page is visible', async
   expect(await pulses({}, 'online')).toBe(false);
   expect('pulse' in dot(await render(<PresenceDot state="working" label="x" />)).dataset).toBe(false);
 });
+
+it('wears a halo only when online with work going on for it, breathing only while motion is allowed and the page is visible', async () => {
+  const halo = async (facts: Parameters<typeof stubMotionPort>[0], state: PresenceDotState = 'online') => {
+    const { port } = stubMotionPort(facts);
+    const { dataset } = dot(await render(<MotionProvider port={port}><PresenceDot state={state} label="x" halo /></MotionProvider>));
+    return { ring: 'halo' in dataset, breathes: 'breathe' in dataset };
+  };
+  expect(await halo({})).toEqual({ ring: true, breathes: true });
+  expect(await halo({ reducedMotion: true })).toEqual({ ring: true, breathes: false });
+  expect(await halo({ pageVisible: false })).toEqual({ ring: true, breathes: false });
+  expect(await halo({}, 'working')).toEqual({ ring: false, breathes: false });
+  expect(await halo({}, 'dormant')).toEqual({ ring: false, breathes: false });
+  expect('halo' in dot(await render(<PresenceDot state="online" label="x" />)).dataset).toBe(false);
+});

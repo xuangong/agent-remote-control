@@ -14,6 +14,8 @@ import { BotMove, BOT_MOVES_KEPT } from './bot-migration.js';
  * - P4 A transition records from, to, the reason code and its words, the Host and provider, the time and how long the bot stayed in the previous state. An abnormal one
  *   (`PRESENCE_ABNORMAL`) also names its cause and the incident it opened; nothing in a record is conversation content. History keeps the last
  *   `PRESENCE_HISTORY_LIMIT` transitions of a bot and nothing older than `PRESENCE_HISTORY_MS`.
+ * - P5 Delegated work: an online bot whose own turn is not running but whose sub-sessions or native subagents work carries their counts (`delegated`), so the page can
+ *   show that work goes on for it. It is not a state of its own and never changes one: the Relay records no transition for it, and working (the bot's own turn) beats it.
  *
  * Routes (owner only, `team-routes.ts`): `GET /v1/remote/bots/<botId>/presence` answers a `PresenceRecord`; `POST /v1/remote/bots/<botId>/presence/actions` takes a
  * `PresenceActionRequest` and answers the record after it.
@@ -45,8 +47,20 @@ export interface PresenceFacts {
   readonly residency?: { readonly resident: boolean; readonly openFailure?: string };
   /** The bot needs the person for a reason beyond its own turn: a bot it leads, a side task or a chain waits on them. */
   readonly needsYou?: boolean;
+  /** The bot's sub-sessions working now and its native subagents running now, when the reader knows them. */
+  readonly delegated?: DelegatedWork;
 }
-export interface DerivedPresence { readonly state: PresenceState; readonly reason?: OfflineReason; /** The code of the failure behind `open_failed`. */ readonly failure?: string }
+/** Work going on for a bot outside its own turn: sub-sessions it started that are working, and native subagents of its session that are running. */
+export interface DelegatedWork { readonly subSessions: number; readonly subagents: number }
+export interface DerivedPresence {
+  readonly state: PresenceState; readonly reason?: OfflineReason; /** The code of the failure behind `open_failed`. */ readonly failure?: string;
+  /** Only on `online`, and only when something works for the bot (P5). */
+  readonly delegated?: DelegatedWork;
+}
+const delegatedOf = (work: DelegatedWork | undefined): { delegated: DelegatedWork } | Record<string, never> => {
+  const subSessions = Math.max(0, Math.floor(work?.subSessions ?? 0)), subagents = Math.max(0, Math.floor(work?.subagents ?? 0));
+  return subSessions + subagents > 0 ? { delegated: { subSessions, subagents } } : {};
+};
 
 export function derivePresence(facts: PresenceFacts): DerivedPresence | undefined {
   const { activity, host, providerAvailable, residency } = facts;
@@ -58,7 +72,7 @@ export function derivePresence(facts: PresenceFacts): DerivedPresence | undefine
   if (activity === 'running' || activity === 'starting') return { state: 'working' };
   if (residency?.openFailure && !residency.resident) return { state: 'offline', reason: 'open_failed', failure: residency.openFailure };
   if (!residency) return undefined;
-  return { state: residency.resident ? 'online' : 'dormant' };
+  return residency.resident ? { state: 'online', ...delegatedOf(facts.delegated) } : { state: 'dormant' };
 }
 
 const object = { additionalProperties: false } as const;

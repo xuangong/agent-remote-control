@@ -6,12 +6,14 @@
  *   documented there.
  * - `asleep` (the person's Resting mark) does not change presence: it is its own mark beside it, and the runtime it released is dormant by itself.
  * - The offline reason clears by itself with its cause: the Host returns, the provider is found, or an open works (the facts change).
+ * - Delegated work (P5): the page counts the bot's working sub-sessions from the Relay's Teams and its running subagents from its subagent list; an online bot
+ *   with any says so beside its word ("Online · 2 sub-sessions working") and its dot breathes.
  */
-import { derivePresence, type OfflineReason, type PresenceFacts, type PresenceHost, type PresenceState } from '@orchardworks/agent-remote-protocol';
+import { derivePresence, type DelegatedWork, type OfflineReason, type PresenceFacts, type PresenceHost, type PresenceState } from '@orchardworks/agent-remote-protocol';
 import { hostCondition, type HostFacts } from './host-condition.js';
 import { translator, type MessageKey, type Translate } from './messages.js';
 
-export type { OfflineReason, PresenceState };
+export type { DelegatedWork, OfflineReason, PresenceState };
 
 export interface BotPresenceFacts {
   /** The bot's main session's activity, as the shared session states give it. */
@@ -25,6 +27,8 @@ export interface BotPresenceFacts {
   readonly asleep: boolean;
   /** The row needs the person for a reason beyond its own turn: a bot it leads, a side task or a chain waits on them. */
   readonly needsYou?: boolean;
+  /** The bot's sub-sessions working and its native subagents running, when the page knows them. */
+  readonly delegated?: DelegatedWork;
 }
 
 export interface BotPresence {
@@ -32,6 +36,8 @@ export interface BotPresence {
   readonly reason?: OfflineReason;
   /** The code of the failure behind `open_failed`. */
   readonly failure?: string;
+  /** Only on `online`: what works for the bot outside its own turn. */
+  readonly delegated?: DelegatedWork;
   /** The Resting mark, beside the presence. */
   readonly asleep: boolean;
 }
@@ -40,7 +46,8 @@ export interface BotPresence {
 export function presenceFactsOf(facts: Omit<BotPresenceFacts, 'asleep'>): PresenceFacts {
   const host: PresenceHost | undefined = facts.host ? hostCondition(facts.host).state : undefined;
   return { activity: facts.activity, ...(host ? { host } : {}), ...(facts.provider ? { providerAvailable: facts.provider.available } : {}),
-    ...(facts.residency ? { residency: facts.residency } : {}), ...(facts.needsYou ? { needsYou: true } : {}) };
+    ...(facts.residency ? { residency: facts.residency } : {}), ...(facts.needsYou ? { needsYou: true } : {}),
+    ...(facts.delegated ? { delegated: facts.delegated } : {}) };
 }
 
 export function botPresence(facts: BotPresenceFacts): BotPresence | undefined {
@@ -62,17 +69,25 @@ export interface PresenceNames { readonly host?: string; readonly provider?: str
 export interface PresenceWords {
   /** One word: "Online", "Working", "Needs you", "Dormant", "Offline", or "Reconnecting" for the Host's grace. */
   readonly label: string;
-  /** Why, for an offline bot ("Mac mini is offline", "Claude not found on Mac mini", "Could not open: the CLI stopped answering"). */
+  /** What works for an online bot ("2 sub-sessions working"), or why, for an offline bot ("Mac mini is offline", "Claude not found on Mac mini", "Could not open: the CLI stopped answering"). */
   readonly detail?: string;
 }
 
 export function presenceWords(presence: BotPresence, t: Translate = translator('en'), names: PresenceNames = {}): PresenceWords {
   const params = { host: names.host ?? t('presence.thisComputer'), provider: names.provider ?? t('presence.theAgent') };
+  if (presence.state === 'online' && presence.delegated) return { label: t('presence.online'), detail: delegatedWords(presence.delegated, t) };
   if (presence.state !== 'offline' || !presence.reason) return { label: t(STATE_WORDS[presence.state]) };
   if (presence.reason === 'reconnecting') return { label: t('presence.reconnecting'), detail: t(REASON_WORDS.reconnecting, params) };
   if (presence.reason !== 'open_failed') return { label: t('presence.offline'), detail: t(REASON_WORDS[presence.reason], params) };
   const why = presence.failure && FAILURE_CODES.has(presence.failure) ? t(`presence.failure.${presence.failure}` as MessageKey, params) : t('presence.failure.generic', params);
   return { label: t('presence.offline'), detail: t('presence.reason.openFailed', { ...params, why }) };
+}
+
+/** "2 sub-sessions and 1 subagent working", leaving out a kind with none. */
+function delegatedWords({ subSessions, subagents }: DelegatedWork, t: Translate): string {
+  const parts = [subSessions ? t('presence.delegated.subSessions', { count: subSessions }) : '', subagents ? t('presence.delegated.subagents', { count: subagents }) : ''].filter(Boolean);
+  const what = parts.length === 2 ? t('presence.delegated.and', { first: parts[0]!, second: parts[1]! }) : parts[0] ?? '';
+  return t('presence.delegated.working', { what });
 }
 
 /** The text a screen reader and a tooltip give for the presence dot: the label, then the reason; the Resting mark is its own word. */

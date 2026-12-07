@@ -1,5 +1,5 @@
 // Bot presence on builder states, with no Relay: the Chats roster with one bot in each presence (online, dormant, working, needs you, offline for a missing
-// provider, a failed open, a Host away and a Host in its reconnect grace, and a resting bot), the conversation header's second line for each, and a
+// provider, a failed open, a Host away and a Host in its reconnect grace, a resting bot, and two online bots with work going on for them: sub-sessions, a subagent), the conversation header's second line for each, and a
 // bot's details with its status log. `?view=roster|header|details` picks one (default roster), `?state=dormant|offline|online|abnormal` the record the details read,
 // `?width=<px>` the details' column. What the person asks of the status log is recorded on `window.presenceActions`.
 import { createRoot } from 'react-dom/client';
@@ -24,7 +24,8 @@ const view = params.get('view') ?? 'roster';
 const NOW = Date.now();
 (window as unknown as { presenceActions: unknown[] }).presenceActions = [];
 
-type Case = { id: string; name: string; host: string; activity: 'idle' | 'running' | 'waiting' | 'offline'; residency?: { resident: boolean; openFailure?: string }; provider?: boolean; asleep?: true };
+type Case = { id: string; name: string; host: string; activity: 'idle' | 'running' | 'waiting' | 'offline'; residency?: { resident: boolean; openFailure?: string }; provider?: boolean; asleep?: true;
+  delegated?: { subSessions: number; subagents: number } };
 const cases: Case[] = [
   { id: 'online', name: 'Atlas', host: 'mac', activity: 'idle', residency: { resident: true } },
   { id: 'dormant', name: 'Reviewer', host: 'mac', activity: 'idle', residency: { resident: false } },
@@ -35,6 +36,8 @@ const cases: Case[] = [
   { id: 'away', name: 'Courier', host: 'away', activity: 'offline' },
   { id: 'grace', name: 'Runner', host: 'grace', activity: 'offline' },
   { id: 'resting', name: 'Sleepy', host: 'mac', activity: 'idle', residency: { resident: false }, asleep: true },
+  { id: 'delegated', name: 'Mentor', host: 'mac', activity: 'idle', residency: { resident: true }, delegated: { subSessions: 2, subagents: 0 } },
+  { id: 'helped', name: 'Guide', host: 'mac', activity: 'idle', residency: { resident: true }, delegated: { subSessions: 0, subagents: 1 } },
 ];
 const hosts: Record<string, { online: boolean; reconnecting?: true; name: string }> = { mac: { online: true, name: 'Mac mini' }, away: { online: false, name: 'Studio' }, grace: { online: false, reconnecting: true, name: 'Laptop' } };
 const byNative = new Map(cases.map(item => [item.id, item]));
@@ -42,11 +45,17 @@ const group: WindowGroup = { window: { schemaVersion: 3, id: 'g', revision: 0, t
   views: cases.map(item => createWindowView(item.id, { hostId: item.host, providerId: 'claude', nativeSessionId: item.id, title: item.name }, 'primary')) },
   bots: { rank: 'a', members: Object.fromEntries(cases.map(item => [item.id, { name: item.name, ...(item.asleep ? { asleep: true as const } : {}) }])) } } as WindowGroup;
 const options: BotRosterOptions = { status: session => byNative.get(session.nativeSessionId)!.activity, host: hostId => hosts[hostId], t,
-  residency: session => byNative.get(session.nativeSessionId)?.residency, provider: () => ({ name: 'Claude', available: true }), reply: () => ({ replyAt: NOW - 3_600_000, preview: 'Done.' }) };
+  residency: session => byNative.get(session.nativeSessionId)?.residency, provider: () => ({ name: 'Claude', available: true }),
+  workingSubSessions: session => byNative.get(session.nativeSessionId)?.delegated?.subSessions ?? 0, reply: () => ({ replyAt: NOW - 3_600_000, preview: 'Done.' }) };
 const model = projectBotRoster([group], [], options);
 // One bot's provider is missing on its Host: its row's facts say so.
 for (const section of model.sections) for (const row of section.rows) if (byNative.get(row.session.nativeSessionId)?.provider === false) {
   row.presenceFacts = { ...row.presenceFacts, provider: { name: 'Claude', available: false } };
+}
+// One bot's native subagent runs: its row's facts carry it as the subagent list would.
+for (const section of model.sections) for (const row of section.rows) {
+  const delegated = byNative.get(row.session.nativeSessionId)?.delegated;
+  if (delegated) row.presenceFacts = { ...row.presenceFacts, delegated };
 }
 
 const record = (state: string): PresenceRecord => {
@@ -59,7 +68,7 @@ const record = (state: string): PresenceRecord => {
 
 function Header({ item }: { item: Case }) {
   const presence = presenceView({ activity: item.activity, asleep: !!item.asleep, host: hosts[item.host]!, ...(item.residency ? { residency: item.residency } : {}),
-    ...(item.provider === false ? { provider: { name: 'Claude', available: false } } : {}) }, t);
+    ...(item.provider === false ? { provider: { name: 'Claude', available: false } } : {}), ...(item.delegated ? { delegated: item.delegated } : {}) }, t);
   return <div className="fixture-header" data-case={item.id}><AssistantTopBar id={item.id} name={item.name} presence={presence} detailsOpen={false} onToggleDetails={() => {}} /></div>;
 }
 

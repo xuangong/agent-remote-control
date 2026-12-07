@@ -91,6 +91,8 @@ export interface BotRosterOptions {
   host?(hostId: string): { online: boolean; name?: string; uninstalled?: true; uninstalledAt?: number } | undefined;
   /** What the session's Host's Controller reports of its runtime (resident now, why it cannot open); undefined until it reports. */
   residency?(session: BotSessionRef): { resident: boolean; openFailure?: string } | undefined;
+  /** How many sub-sessions a bot session started are working now, from the Relay's Teams; a routine's run is not one. */
+  workingSubSessions?(session: BotSessionRef): number;
   /** Whether a Host offers a provider (found and switched on), and its name; undefined when the Host's providers are not known. */
   provider?(hostId: string, providerId: string): { name: string; available: boolean } | undefined;
   /** The words of the reader's locale for the assistants' sentences; English by default. */
@@ -172,16 +174,18 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
       }).sort((a, b) => b.reply.replyAt - a.reply.replyAt);
       const latest = candidates[0], reply = latest?.reply, draft = options.draft?.(session), waiting = options.waiting?.(session) ?? false;
       const host = options.host?.(session.hostId), activity = activities[index]!;
+      const subagents = subagentViewsOf(group, view).map(child => childRow(group.window.id, child));
+      const delegated = { subSessions: options.workingSubSessions?.(session) ?? 0, subagents: subagents.filter(child => child.state === 'working').length };
       const assistant = assistantStatus({ activity, ...(host ? { host } : {}), asleep: !!details.asleep, waitingToSend: waiting, ...(reply ? { replyPreview: reply.preview } : {}) }, options.t);
       const presenceFacts: BotPresenceFacts = { activity, ...(host ? { host } : {}), asleep: !!details.asleep,
         ...(options.provider?.(session.hostId, session.providerId) ? { provider: options.provider(session.hostId, session.providerId)! } : {}),
-        ...(options.residency?.(session) ? { residency: options.residency(session)! } : {}) };
+        ...(options.residency?.(session) ? { residency: options.residency(session)! } : {}), ...(delegated.subSessions + delegated.subagents ? { delegated } : {}) };
       const presence = botPresence(presenceFacts);
       return { groupId: group.window.id, viewId: view.id, binding: view.binding, name: names.view(group.window.id, view.id), session, details, activity, assistant,
         presenceFacts, ...(presence ? { presence } : {}),
         ...(botRole(view, options.t) ? { role: botRole(view, options.t)! } : {}),
         asks: asks.filter(ask => ask.closeWith === view.id).map(ask => ({ viewId: ask.id, title: ask.binding?.title ?? 'Ask' })),
-        subagents: subagentViewsOf(group, view).map(child => childRow(group.window.id, child)),
+        subagents,
         workSessions: workSessionViewsOf(group, view).map(child => childRow(group.window.id, child, true)),
         ...(reply ? { reply } : {}), ...(latest && options.unread?.(latest.owner, latest.reply.replyAt) ? { unread: true as const } : {}),
         ...(draft?.trim() ? { draft } : {}), ...(waiting ? { waiting: true as const } : {}), ...(details.muted || group.bots?.muted ? { muted: true as const } : {}),

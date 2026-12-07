@@ -218,10 +218,14 @@ button.orchard-pill.orchard-pill, button.orchard-toggle.orchard-toggle, button.o
 .orchard-presence-dot[data-presence="needs_you"] > svg { display: block; fill: var(--orchard-on-brand); stroke: var(--orchard-on-brand); stroke-width: 1.6; stroke-linecap: round; }
 .orchard-presence-dot[data-pulse] { animation: orchard-presence-pulse var(--orchard-duration-bob) ease-out infinite; }
 @keyframes orchard-presence-pulse { 0% { box-shadow: 0 0 0 2px var(--orchard-surface), 0 0 0 2px var(--orchard-brand); } 100% { box-shadow: 0 0 0 2px var(--orchard-surface), 0 0 0 7px transparent; } }
+/* Online with work going on for the bot: a soft ring around the green dot, still under reduced motion, breathing otherwise. */
+.orchard-presence-dot[data-halo] { box-shadow: 0 0 0 2px var(--orchard-surface), 0 0 0 4px color-mix(in srgb, var(--orchard-online) 45%, transparent); }
+.orchard-presence-dot[data-breathe] { animation: orchard-presence-breathe var(--orchard-duration-sway) ease-in-out infinite alternate; }
+@keyframes orchard-presence-breathe { 0% { box-shadow: 0 0 0 2px var(--orchard-surface), 0 0 0 3px color-mix(in srgb, var(--orchard-online) 55%, transparent); } 100% { box-shadow: 0 0 0 2px var(--orchard-surface), 0 0 0 6px color-mix(in srgb, var(--orchard-online) 12%, transparent); } }
 .orchard-presence-host { position: relative; display: inline-flex; flex: none; line-height: 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  .orchard-presence-dot[data-pulse] { animation: none; }
+  .orchard-presence-dot[data-pulse], .orchard-presence-dot[data-breathe] { animation: none; }
   .orchard-avatar.orchard-avatar[data-bob], .orchard-avatar.orchard-avatar[data-pop], .orchard-mark-glance, .orchard-mark-sway,
   .orchard-typing > i, .orchard-sheet.orchard-sheet[open] { animation: none; }
 }

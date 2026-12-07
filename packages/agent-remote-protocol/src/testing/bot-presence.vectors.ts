@@ -33,5 +33,12 @@ export const BOT_PRESENCE_VECTORS: readonly BotPresenceVector[] = [
   { name: 'a session that cannot be opened is offline with the failure code', facts: { activity: 'idle', host: 'online', residency: { resident: false, openFailure: 'native_unresponsive' } }, presence: { state: 'offline', reason: 'open_failed', failure: 'native_unresponsive' } },
   { name: 'an open that worked clears the failure: the bot is online', facts: { activity: 'idle', host: 'online', residency: RESIDENT }, presence: { state: 'online' } },
   { name: 'a resident runtime is never offline for an old failure', facts: { activity: 'idle', host: 'online', residency: { resident: true, openFailure: 'native_exited' } }, presence: { state: 'online' } },
+  { name: 'an online bot whose sub-sessions work carries their count', facts: { activity: 'idle', host: 'online', residency: RESIDENT, delegated: { subSessions: 2, subagents: 0 } }, presence: { state: 'online', delegated: { subSessions: 2, subagents: 0 } } },
+  { name: 'an online bot whose native subagents run carries their count', facts: { activity: 'idle', host: 'online', residency: RESIDENT, delegated: { subSessions: 0, subagents: 1 } }, presence: { state: 'online', delegated: { subSessions: 0, subagents: 1 } } },
+  { name: 'nothing working for an online bot is plain online', facts: { activity: 'idle', host: 'online', residency: RESIDENT, delegated: { subSessions: 0, subagents: 0 } }, presence: { state: 'online' } },
+  { name: "the bot's own turn beats delegated work: it is working", facts: { activity: 'running', host: 'online', residency: RESIDENT, delegated: { subSessions: 1, subagents: 2 } }, presence: { state: 'working' } },
+  { name: 'a hand raised beats delegated work', facts: { activity: 'waiting', host: 'online', residency: RESIDENT, delegated: { subSessions: 1, subagents: 0 } }, presence: { state: 'needs_you' } },
+  { name: 'delegated work does not wake a dormant bot', facts: { activity: 'idle', host: 'online', residency: DORMANT, delegated: { subSessions: 3, subagents: 0 } }, presence: { state: 'dormant' } },
+  { name: 'delegated work does not hide an offline Host', facts: { activity: 'offline', host: 'offline', residency: RESIDENT, delegated: { subSessions: 1, subagents: 1 } }, presence: { state: 'offline', reason: 'host_offline' } },
   { name: 'a Host problem beats a failed open', facts: { activity: 'idle', host: 'offline', residency: { resident: false, openFailure: 'native_exited' } }, presence: { state: 'offline', reason: 'host_offline' } },
 ];

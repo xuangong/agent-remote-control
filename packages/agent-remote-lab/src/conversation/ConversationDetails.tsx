@@ -83,7 +83,8 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   const sharedHost = sessionRef ? states?.host(sessionRef.hostId) : undefined, hostOnline = sharedHost?.online ?? where?.online;
   const presence = detailsShown && sessionRef && where && hostOnline !== undefined ? presenceView({ activity: sessionActivity(sessionRef, undefined, states), asleep: false,
     host: { online: hostOnline, name: where.host, ...(sharedHost?.reconnecting ? { reconnecting: true as const } : {}), ...(where.uninstalledAt === undefined ? {} : { uninstalled: true as const, uninstalledAt: where.uninstalledAt }) },
-    ...(states?.residency(sessionRef) ? { residency: states.residency(sessionRef)! } : {}), ...(where.providerAvailable === undefined ? {} : { provider: { name: where.provider, available: where.providerAvailable } }) }, t) : undefined;
+    ...(states?.residency(sessionRef) ? { residency: states.residency(sessionRef)! } : {}), ...(where.providerAvailable === undefined ? {} : { provider: { name: where.provider, available: where.providerAvailable } }),
+    delegated: { subSessions: tasks.filter(task => task.state === 'working' || task.state === 'queued').length, subagents: (reportedSession ? childrenFor?.(reportedSession) ?? [] : []).filter(child => child.status === 'running').length } }, t) : undefined;
   const presenceLog = useRef(directory?.presenceLog); presenceLog.current = directory?.presenceLog;
   const hostWords = where?.host, providerWords = where?.provider, hasLog = !!directory?.presenceLog;
   const mover = useRef(directory?.moveBot); mover.current = directory?.moveBot;

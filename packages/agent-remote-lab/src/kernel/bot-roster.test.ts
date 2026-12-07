@@ -196,3 +196,13 @@ it('nests a bot\'s work sessions under it beside its subagents, and counts none 
   expect(ended.sections[0]!.rows[0]!.workSessions.map(item => [item.viewId, item.state, item.activityAt])).toEqual([['build', 'ended', 42], ['stray', 'done', 999]]);
   expect(ended.sections[0]!.rows[0]!.subagents.map(item => item.state)).toEqual(['done']);
 });
+
+it('gives an online bot the work going on for it: its working sub-sessions from the Teams and its running subagents', () => {
+  const child = (id: string, parent: string) => ({ ...createWindowView(id, { ...binding(id), parentNativeSessionId: parent }, 'attached'), attachedTo: parent });
+  const section = group('team', [createWindowView('lead', binding('lead'), 'primary'), createWindowView('quiet', binding('quiet'), 'primary'), child('a', 'lead'), child('b', 'lead'), child('c', 'lead')]);
+  const states: Record<string, SessionActivityStatus> = { a: 'running', b: 'running', c: 'idle' };
+  const rows = projectBotRoster([section], [], { status: session => states[session.nativeSessionId] ?? 'idle', host: () => ({ online: true }), residency: () => ({ resident: true }),
+    workingSubSessions: session => session.nativeSessionId === 'lead' ? 3 : 0 }).sections[0]!.rows;
+  expect(rows[0]!.presence).toEqual({ state: 'online', delegated: { subSessions: 3, subagents: 2 }, asleep: false });
+  expect(rows[1]!.presence).toEqual({ state: 'online', asleep: false });
+});

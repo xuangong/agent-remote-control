@@ -7,7 +7,8 @@ import { messageCatalogue, translator } from './messages.js';
 /** The shared table, read through the page's own facts: the same rows the Relay's recorder reads. */
 const clientFacts = (facts: PresenceFacts): BotPresenceFacts => ({ activity: facts.activity, asleep: false,
   ...(facts.host ? { host: { online: facts.host === 'online', ...(facts.host === 'reconnecting' ? { reconnecting: true as const } : {}), ...(facts.host === 'uninstalled' ? { uninstalled: true as const } : {}), name: 'Mac mini' } } : {}),
-  ...(facts.providerAvailable === undefined ? {} : { provider: { name: 'Claude', available: facts.providerAvailable } }), ...(facts.residency ? { residency: facts.residency } : {}), ...(facts.needsYou ? { needsYou: true } : {}) });
+  ...(facts.providerAvailable === undefined ? {} : { provider: { name: 'Claude', available: facts.providerAvailable } }), ...(facts.residency ? { residency: facts.residency } : {}), ...(facts.needsYou ? { needsYou: true } : {}),
+  ...(facts.delegated ? { delegated: facts.delegated } : {}) });
 
 describe('botPresence', () => {
   it.each(BOT_PRESENCE_VECTORS.map(vector => [vector.name, vector] as const))('%s', (_name, { facts, presence }) => {
@@ -61,6 +62,16 @@ describe('presenceWords', () => {
     expect(presenceWords(presence('offline', { reason: 'host_offline' }), en).detail).toBe('this computer is offline');
   });
 
+  it('says what works for an online bot beside its word, in each language', () => {
+    const delegated = (subSessions: number, subagents: number) => presence('online', { delegated: { subSessions, subagents } });
+    expect(presenceWords(delegated(2, 0), zh, names)).toEqual({ label: '在线', detail: '2 个子会话在工作' });
+    expect(presenceWords(delegated(0, 1), zh, names)).toEqual({ label: '在线', detail: '1 个子代理在工作' });
+    expect(presenceWords(delegated(2, 1), zh, names)).toEqual({ label: '在线', detail: '2 个子会话、1 个子代理在工作' });
+    expect(presenceWords(delegated(1, 0), en, names)).toEqual({ label: 'Online', detail: '1 sub-session working' });
+    expect(presenceWords(delegated(0, 3), en, names)).toEqual({ label: 'Online', detail: '3 subagents working' });
+    expect(presenceWords(delegated(2, 1), en, names)).toEqual({ label: 'Online', detail: '2 sub-sessions and 1 subagent working' });
+  });
+
   it('has Chinese words for every English presence message', () => {
     const keys = Object.keys(messageCatalogue('en')).filter(key => key.startsWith('presence.'));
     expect(keys.length).toBeGreaterThan(20);
@@ -74,5 +85,6 @@ describe('presenceTitle', () => {
     expect(presenceTitle(presence('online'), en)).toBe('Online');
     expect(presenceTitle(presence('dormant', { asleep: true }), en)).toBe('Dormant · Resting');
     expect(presenceTitle(presence('offline', { reason: 'host_offline' }), en, names)).toBe('Offline · Mac mini is offline');
+    expect(presenceTitle(presence('online', { delegated: { subSessions: 2, subagents: 0 } }), translator('zh'))).toBe('在线 · 2 个子会话在工作');
   });
 });

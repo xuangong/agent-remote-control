@@ -25,7 +25,7 @@ export const AssistantTopBar = forwardRef<HTMLButtonElement, {
   const sentenceId = useId();
   const t = useTranslate();
   // A quiet assistant's sentence is its latest reply; the bar says the state instead.
-  const sentence = sync ? t(SYNC_WORDS[sync]) : presence ? [presence.label, presence.presence.asleep ? t('navigation.resting') : undefined].filter(Boolean).join(' · ') : !status ? undefined : status.state === 'idle' || status.state === 'unknown' ? t('assistant.header.idle')
+  const sentence = sync ? t(SYNC_WORDS[sync]) : presence ? [presence.label, presence.delegated, presence.presence.asleep ? t('navigation.resting') : undefined].filter(Boolean).join(' · ') : !status ? undefined : status.state === 'idle' || status.state === 'unknown' ? t('assistant.header.idle')
     : status.state === 'working' ? t('assistant.header.working') : status.state === 'needs_you' ? t('assistant.header.needsYou') : status.sentence;
   const content = <>
     <BotPicture id={id} picture={picture} size={28} mood={sync ? 'idle' : status?.mood ?? 'idle'} {...(presence ? { presence: presence.picture } : {})} />

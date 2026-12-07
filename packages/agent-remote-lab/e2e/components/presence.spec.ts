@@ -2,20 +2,22 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
-// Bot presence on builder states (no Relay): the Chats roster's dot for each state, the conversation header's second line, the reduced-motion rule for the working pulse, and a
+// Bot presence on builder states (no Relay): the Chats roster's dot for each state, the conversation header's second line, the reduced-motion rule for the working pulse and
+// the delegated-work halo (an online bot whose sub-sessions or subagents work: a breathing ring, still under reduced motion), and a
 // bot's status log with its actions. Light and dark, English and Chinese; the project decides Chromium or WebKit and desktop or phone. `PRESENCE_SHOTS=<dir>` also writes screenshots.
 const shots = process.env.PRESENCE_SHOTS;
 const FIXTURE = '/e2e/fixtures/presence.html';
 const WORDS = {
   'en-US': { online: 'Online', dormant: 'Dormant', working: 'Working', needs_you: 'Needs you', offline: 'Offline', reconnecting: 'Reconnecting…',
     missing: 'Offline · Claude was not found on Mac mini, or is switched off', failed: 'Offline · Could not open: the command line did not answer', away: 'Offline · Studio is offline',
-    grace: 'Reconnecting… · Laptop is reconnecting', resting: 'Dormant · Resting', prepare: 'Prepare now', retry: 'Retry', release: 'Let it sleep', log: 'Status log' },
+    grace: 'Reconnecting… · Laptop is reconnecting', resting: 'Dormant · Resting', delegated: 'Online · 2 sub-sessions working', helped: 'Online · 1 subagent working', prepare: 'Prepare now', retry: 'Retry', release: 'Let it sleep', log: 'Status log' },
   'zh-CN': { online: '在线', dormant: '休眠', working: '忙碌', needs_you: '举手', offline: '离线', reconnecting: '重新连接中',
     missing: '离线 · Mac mini 上找不到 Claude，或已关闭', failed: '离线 · 打开失败：本机命令行没有响应', away: '离线 · Studio离线',
-    grace: '重新连接中 · Laptop正在重新连接', resting: '休眠 · 在休息', prepare: '现在准备', retry: '重试', release: '让它休眠', log: '状态记录' },
+    grace: '重新连接中 · Laptop正在重新连接', resting: '休眠 · 在休息', delegated: '在线 · 2 个子会话在工作', helped: '在线 · 1 个子代理在工作', prepare: '现在准备', retry: '重试', release: '让它休眠', log: '状态记录' },
 } as const;
-const STATES = { online: 'online', dormant: 'dormant', working: 'working', needs_you: 'needs_you', missing: 'offline', failed: 'offline', away: 'offline', grace: 'offline', resting: 'dormant' } as const;
-const BOT = { online: 'Atlas', dormant: 'Reviewer', working: 'Builder', needs_you: 'Scribe', missing: 'Planner', failed: 'Tester', away: 'Courier', grace: 'Runner', resting: 'Sleepy' } as const;
+const STATES = { online: 'online', dormant: 'dormant', working: 'working', needs_you: 'needs_you', missing: 'offline', failed: 'offline', away: 'offline', grace: 'offline', resting: 'dormant', delegated: 'online', helped: 'online' } as const;
+const BOT = { online: 'Atlas', dormant: 'Reviewer', working: 'Builder', needs_you: 'Scribe', missing: 'Planner', failed: 'Tester', away: 'Courier', grace: 'Runner', resting: 'Sleepy', delegated: 'Mentor', helped: 'Guide' } as const;
+const HALO = ['delegated', 'helped'] as const;
 
 const shoot = async (page: Page, name: string) => {
   if (!shots) return;
@@ -34,7 +36,7 @@ for (const locale of ['en-US', 'zh-CN'] as const) for (const scheme of ['light',
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto(`${FIXTURE}?view=roster${(page.viewportSize()?.width ?? 1440) <= 760 ? '&compact=1' : ''}`);
       const rows = page.locator('.lab-bot-row');
-      await expect(rows).toHaveCount(9);
+      await expect(rows).toHaveCount(11);
       for (const id of Object.keys(STATES) as Array<keyof typeof STATES>) {
         const dot = rows.filter({ hasText: BOT[id] }).locator('.orchard-presence-dot');
         await expect(dot).toHaveCount(1);
@@ -44,6 +46,15 @@ for (const locale of ['en-US', 'zh-CN'] as const) for (const scheme of ['light',
         await expect(dot).toHaveAttribute('title', label!);
       }
       await expect(page.locator('.lab-bot-needs-you')).toHaveCount(0);
+      // Only an online bot with work going on for it wears the halo: a ring outside the dot's own edge, in either theme, still under reduced motion.
+      await expect(rows.locator('.orchard-presence-dot[data-halo]')).toHaveCount(HALO.length);
+      for (const id of HALO) {
+        const dot = rows.filter({ hasText: BOT[id] }).locator('.orchard-presence-dot');
+        await expect(dot).toHaveAttribute('data-halo', '');
+        const { shadows, animation } = await dot.evaluate(node => { const style = getComputedStyle(node); return { shadows: style.boxShadow.split(/,(?![^(]*\))/).length, animation: style.animationName }; });
+        expect(shadows, id).toBe(2);
+        expect(animation, id).toBe('none');
+      }
       // Every offline row carries its reason in the dot's name and in the row's description, whatever its second line keeps.
       for (const id of ['missing', 'failed', 'away', 'grace'] as const) {
         const row = rows.filter({ hasText: BOT[id] });
@@ -76,6 +87,7 @@ for (const locale of ['en-US', 'zh-CN'] as const) for (const scheme of ['light',
         await expect(line).toHaveAttribute('data-presence', STATES[id]);
         // The tooltip carries the whole text (state, reason, Resting mark); the line carries the word.
         await expect(line).toHaveAttribute('title', words[id].replace(/^(Online|Dormant|Working|Needs you|在线|休眠|忙碌|举手)$/, '$1'));
+        // The line says what works for an online bot after its word; an offline reason stays in the tooltip.
         const lineText = id === 'grace' ? words.reconnecting : id === 'resting' ? words.resting : ['missing', 'failed', 'away'].includes(id) ? words.offline : words[id];
         await expect(line).toHaveText(lineText);
         await expect(header.locator('.orchard-presence-dot')).toHaveAttribute('data-presence', STATES[id]);
@@ -97,6 +109,20 @@ test.describe('motion', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(dot(page)).not.toHaveAttribute('data-pulse', '');
     expect(await dot(page).evaluate(node => getComputedStyle(node).animationName)).toBe('none');
+  });
+  test('breathes the halo of an online bot with work going on for it, softer than the pulse, and keeps it as a still ring under reduced motion', async ({ page }) => {
+    const halo = page.locator('.lab-bot-row').filter({ hasText: 'Mentor' }).locator('.orchard-presence-dot');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(`${FIXTURE}?view=roster`);
+    await expect(halo).toHaveAttribute('data-breathe', '');
+    expect(await halo.evaluate(node => getComputedStyle(node).animationName)).toBe('orchard-presence-breathe');
+    // Slower than working's pulse, so the two never read as the same thing.
+    const seconds = (value: string) => parseFloat(value) * (value.endsWith('ms') ? 0.001 : 1);
+    expect(seconds(await halo.evaluate(node => getComputedStyle(node).animationDuration))).toBeGreaterThan(seconds(await dot(page).evaluate(node => getComputedStyle(node).animationDuration)));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(halo).not.toHaveAttribute('data-breathe', '');
+    await expect(halo).toHaveAttribute('data-halo', '');
+    expect(await halo.evaluate(node => [getComputedStyle(node).animationName, getComputedStyle(node).boxShadow.split(/,(?![^(]*\))/).length])).toEqual(['none', 2]);
   });
 });
 

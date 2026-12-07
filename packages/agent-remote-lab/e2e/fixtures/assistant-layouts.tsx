@@ -65,9 +65,13 @@ views.push({ ...createWindowView('chief-ask', { ...binding('chief-ask', SAMPLE.a
 // bound with its parent, as opening a subagent in Chats saves it. ?stray=1 adds two subagents an earlier build saved as assistants.
 const withSubagents = new URLSearchParams(location.search).has('subagents');
 const withStray = new URLSearchParams(location.search).has('stray');
-const SUBAGENTS = browserLocale() === 'zh'
+const SUBAGENT_WORDS = browserLocale() === 'zh'
   ? [{ id: 'explore', parent: 'chief', title: '看看 notes 文件夹', activity: 'running' }, { id: 'checklist', parent: 'chief', title: '核对发布清单', activity: 'waiting' }, { id: 'audit', parent: 'chief', title: '检查日志', activity: 'idle' }, { id: 'lint', parent: 'builder', title: '跑一遍 lint', activity: 'running' }] as const
   : [{ id: 'explore', parent: 'chief', title: 'Explore the notes folder', activity: 'running' }, { id: 'checklist', parent: 'chief', title: 'Check the release checklist', activity: 'waiting' }, { id: 'audit', parent: 'chief', title: 'Audit the logs', activity: 'idle' }, { id: 'lint', parent: 'builder', title: 'Run the linter', activity: 'running' }] as const;
+// ?longtitles=1 gives Chief's first subagent and first work session titles far wider than any sidebar, as a bot's own title for a sub-session can be.
+const longTitles = new URLSearchParams(location.search).has('longtitles');
+const LONG_TITLE = browserLocale() === 'zh' ? '在线状态光环、工作席位、不稳定的进程测试，以及更多需要一起处理的事情和非常长的说明文字' : 'Presence halo, work seats, flaky process tests, and a great many more things to handle together with a very long explanation';
+const SUBAGENTS = SUBAGENT_WORDS.map((item, index) => longTitles && index === 0 ? { ...item, title: `${LONG_TITLE} (subagent)` } : item);
 // ?oldsubagents=1 adds subagents of Chief that ended hours ago, which wait behind Earlier.
 const OLD_SUBAGENT_WORDS = browserLocale() === 'zh'
   ? [{ id: 'old-docs', parent: 'chief', title: '整理文档索引', activity: 'idle', ago: 180 }, { id: 'old-deps', parent: 'chief', title: '升级依赖', activity: 'idle', ago: 600 }] as const
@@ -92,9 +96,9 @@ if (withStray) views.push(createWindowView('stray-checklist', subagentBinding({ 
 // the Relay marked them: plain views, one of a bot that is gone.
 const withWorkSessions = new URLSearchParams(location.search).has('worksessions');
 const withWorkStray = new URLSearchParams(location.search).has('workstray');
-const WORKSESSIONS = browserLocale() === 'zh'
+const WORKSESSIONS = (browserLocale() === 'zh'
   ? [{ id: 'board', title: '搭建状态看板', activity: 'running' }, { id: 'notes', title: '撰写发布说明', activity: 'waiting' }]
-  : [{ id: 'board', title: 'Build the status board', activity: 'running' }, { id: 'notes', title: 'Write the release notes', activity: 'waiting' }];
+  : [{ id: 'board', title: 'Build the status board', activity: 'running' }, { id: 'notes', title: 'Write the release notes', activity: 'waiting' }]).map((item, index) => longTitles && index === 0 ? { ...item, title: LONG_TITLE } : item);
 const workOwner = (bot: string) => ({ hostId: 'mac', providerId: 'claude', nativeSessionId: `${bot}-session` });
 const workBinding = (item: { id: string; title: string }, bot = 'chief') => ({ ...binding(item.id, item.title), subSessionOf: workOwner(bot) });
 if (withWorkSessions) for (const item of WORKSESSIONS) {

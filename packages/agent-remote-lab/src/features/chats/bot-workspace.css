@@ -286,6 +286,10 @@ html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; use
 .lab-subagent-state[data-state="failed"] { color: var(--orchard-danger-text); }
 .lab-subagent[data-current] .lab-subagent-open { color: var(--orchard-text-strong); background: var(--orchard-fill); }
 .lab-subagent-dismiss { flex: none; opacity: .6; }
+/* A nested row fits its column whatever its title: the kit's buttons keep their content width (no shrinking, no wrapping), so the row's open
+   button and the branch toggle are let shrink, and their text ends in an ellipsis; tag, state and dismiss keep their size beside it. */
+.orchard-button.orchard-button:is(.lab-subagent-open, .lab-subagent-toggle) { flex-shrink: 1; min-width: 0; max-width: 100%; }
+.lab-subagent-open > .lab-subagent-text, .lab-subagent-meta { min-width: 0; max-width: 100%; }
 .lab-subagent:hover .lab-subagent-dismiss, .lab-subagent-dismiss:focus-visible { opacity: 1; }
 @media (pointer: coarse) { .lab-subagent-open, .lab-subagent-toggle { min-height: 44px; } .lab-subagent-dismiss { opacity: 1; } }
 /* An ended work session that cannot be opened says so and offers Remove in words. */

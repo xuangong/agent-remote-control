@@ -145,6 +145,7 @@ export const settings: AreaMessages<typeof english> = {
   'settings.smartReading.unavailable': '智能读取需要保存会话记录，这个 Relay 没有开启。',
   'settings.smartReading.forbidden': '只有这台电脑的所有者可以更改智能读取。',
   'settings.smartReading.failed': '没能更改智能读取，再试一次吧。',
+  'settings.smartReading.bots': '助手的主对话总是使用智能读取，不受这些开关影响：它换到另一台电脑后，以及在每台同步它的设备上，历史都能读到。',
   'settings.warmSessions': '提前准备会话',
   'settings.warmSessions.label': '提前准备会话',
   'settings.warmSessions.hint': '提前在这台电脑上恢复你常用的机器人和会话，打开时立即可用，更新之后也一样',

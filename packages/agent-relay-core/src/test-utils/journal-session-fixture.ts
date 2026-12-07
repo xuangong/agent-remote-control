@@ -97,7 +97,7 @@ export interface RelayOptions {
   requestTimeoutMs?: number;
   seed?(store: MemoryJournalStore): Promise<void>;
   /** Broker options that tests vary, such as `ownerSubject` and `userStreamCount`. */
-  broker?: Partial<Pick<HostBrokerOptions, 'ownerSubject' | 'userStreamCount' | 'onStateChange' | 'journalDeletionWaitMs' | 'journalDeletionTimeoutMs' | 'diagnostics' | 'preparingAfterMs'>>;
+  broker?: Partial<Pick<HostBrokerOptions, 'ownerSubject' | 'userStreamCount' | 'onStateChange' | 'journalDeletionWaitMs' | 'journalDeletionTimeoutMs' | 'diagnostics' | 'preparingAfterMs' | 'assistantGroups'>>;
   /** Safety limits of the journal service, for tests of a quota. */
   journalLimits?: HostJournalsOptions['limits'];
   /** Wraps the in-memory store the broker keeps its journals in, for tests of a store that is slow or fails. */
@@ -122,8 +122,6 @@ export async function startRelay(options: RelayOptions = {}) {
     const pair = socketPair(closers);
     const inbox = collect(pair.native);
     prepared.accept(pair.server);
-    pair.native.send(JSON.stringify({ uplinkVersion: 2, type: 'register', installationId: 'restored-installation', name: 'Restored Host', providers: [{ providerId: 'codex', displayName: 'Codex' }] }));
-    await inbox.take(message => message.type === 'registered', 'registered');
     const send = (fields: Wire) => pair.native.send(JSON.stringify({ uplinkVersion: 2, ...fields }));
     const streams: Array<{ streamId: string; received: Wire[] }> = [];
     const attaches: Wire[] = [];
@@ -154,6 +152,9 @@ export async function startRelay(options: RelayOptions = {}) {
         }
       }
     });
+    // Listening before the registration, so a request the Relay sends as soon as the Host is ready is answered.
+    pair.native.send(JSON.stringify({ uplinkVersion: 2, type: 'register', installationId: 'restored-installation', name: 'Restored Host', providers: [{ providerId: 'codex', displayName: 'Codex' }] }));
+    await inbox.take(message => message.type === 'registered', 'registered');
     let generation = 0;
     let sequence = 0;
     /** Opens the session's journal; later publications continue from the watermark it reports. */

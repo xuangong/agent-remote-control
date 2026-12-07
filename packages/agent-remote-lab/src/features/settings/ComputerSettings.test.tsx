@@ -42,6 +42,14 @@ it('shows an owned computer its smart reading switch per agent and PUTs the choi
   expect(toggle('Codex').getAttribute('aria-checked')).toBe('true');
 });
 
+it('says beside the switches that bots\' main sessions always use smart reading', async () => {
+  const container = await render(<ComputerSettings services={services([owned], { smartReading: vi.fn(async () => ({ providers: [] })), setSmartReading: vi.fn() })} visible />);
+  await openHost(container, 'Studio Mac');
+  await tab(container, 'Coding agents');
+  await settle();
+  expect(container.querySelector('section[aria-label="Smart reading"]')?.textContent).toContain('A bot\'s main conversation always uses smart reading');
+});
+
 it('says why a refusal happened and puts the switch back', async () => {
   for (const [error, words] of [[new DirectoryError('no journals', 'journals_unavailable', 409), 'needs session journals'], [new DirectoryError('forbidden', undefined, 403), 'Only the owner'], [new Error('boom'), 'could not be changed']] as const) {
     history.replaceState(null, '', '/');

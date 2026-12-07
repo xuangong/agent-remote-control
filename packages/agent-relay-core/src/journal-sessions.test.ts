@@ -194,10 +194,11 @@ describe('whether a session is read from its journal', () => {
 });
 
 describe('stopping journal-served streams', () => {
-  function attached() {
+  /** The switch is already off when the streams are stopped; `stillRead` names the sessions the gate reads anyway (bots' main sessions). */
+  function attached(stillRead: readonly string[] = []) {
     const sessions = createJournalSessions({
       journals: { status: async () => undefined, page: async () => undefined, unserve: () => undefined },
-      gate: { readingEnabled: () => true, served: () => true, loadServed: async () => undefined },
+      gate: { readingEnabled: (_hostId, _providerId, sessionKey) => stillRead.includes(sessionKey), served: () => true, loadServed: async () => undefined },
       requestFill: async () => ({}) as never,
       requestOlder: async () => ({ olderAvailable: false }),
       scheduler: { setTimeout: () => 0, clearTimeout: () => undefined },
@@ -210,6 +211,15 @@ describe('stopping journal-served streams', () => {
     };
     return { sessions, attach };
   }
+
+  it('keeps the streams of a session the gate still reads, a bot\'s main session, when the switch is turned off', () => {
+    const { sessions, attach } = attached(['codex:bot']);
+    const bot = attach('host-1', 'codex:bot');
+    const plain = attach('host-1', 'codex:plain');
+    sessions.stopReading('host-1', 'codex');
+    expect(bot).toEqual([]);
+    expect(plain).toEqual([[1012, 'Smart reading turned off']]);
+  });
 
   it('closes the streams of one provider of one Host with 1012 when its smart reading is turned off, and no others', () => {
     const { sessions, attach } = attached();

@@ -35,6 +35,7 @@ import { createHostPreviews } from './host-previews.js';
 import type { TunnelSocket } from '@orchardworks/agent-remote-tunnel';
 import { defaultBrokerScheduler, RELAY_SOCKET_OPEN, type BrokerRequestContext, type RelaySocket } from './transport.js';
 import { createHostJournals, type JournalReadRequest } from './host-journals.js';
+import { createBotReading } from './bot-reading.js';
 import { createJournalSessions, journalSessionKey } from './journal-sessions.js';
 import { createHostWarm } from './host-warm.js';
 import { createPresenceService, type PresenceService } from './presence-service.js';
@@ -114,11 +115,22 @@ export function createHostBroker(options: HostBrokerOptions) {
     if (!connection) throw new BrokerError(501, 'journal_unavailable', 'The Controller on this Host does not publish journals.');
     return connection;
   };
+  /** Which sessions are read from their journals: those of a provider the owner turned smart reading on for, and every bot's main session. */
+  const botReading = createBotReading({ ...(options.assistantGroups ? { groups: options.assistantGroups } : {}), switchOn: (hostId, providerId) => brokerState.hosts.get(hostId)?.smartReading?.includes(providerId) === true });
+  /** A Host is ready: each bot's main session on it that has no journal head yet is attached, so its Controller publishes one. */
+  async function askBotHeads(host: Host): Promise<void> {
+    if (!journals || !host.journal) return;
+    for (const session of botReading.botSessions(host.id)) {
+      const status = await journals.status(host.id, session.sessionKey).catch(() => undefined);
+      if (status?.head || brokerState.hosts.get(host.id) !== host || !host.ready) continue;
+      void sessionBindings.mutate(host, 'attach', { providerId: session.providerId, nativeSessionId: session.nativeSessionId }).catch(() => undefined);
+    }
+  }
   /** Serves the reads of sessions that have a journal head from their journals; see journal-sessions.ts. */
   const journalSessions = journals && createJournalSessions({
     journals, scheduler,
     gate: {
-      readingEnabled: (hostId, providerId) => brokerState.hosts.get(hostId)?.smartReading?.includes(providerId) === true,
+      readingEnabled: (hostId, providerId, sessionKey) => botReading.readingEnabled(hostId, providerId, sessionKey),
       served: (hostId, sessionKey) => journals.served(hostId, sessionKey),
       loadServed: async hostId => { await journals.servedSessions(hostId); },
     },
@@ -134,7 +146,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     shown: hostId => journalSessions?.shown(hostId) ?? [], refresh: host => showSessions(host),
     ...(journals ? { headActivity: async (hostId: string, sessionKey: string) => { const head = (await journals.status(hostId, sessionKey))?.head; const at = head ? Date.parse(head.snapshot.updatedAt) : Number.NaN; return Number.isFinite(at) ? at : undefined; } } : {}) });
   const hostSession = createHostSession({ brokerState, options, accountBacked, heartbeat, now, scheduler, ids, journals, deletion, previews, teams, views: hostViews, expiry: credentialExpiry, keyHash,
-    journalPublished: (hostId, sessionKey, result) => journalSessions?.published(hostId, sessionKey, result), hostReady: host => showSessions(host), statesChanged: host => hostWarm.schedule(host, true), presenceChanged: () => presence?.changed() });
+    journalPublished: (hostId, sessionKey, result) => journalSessions?.published(hostId, sessionKey, result), hostReady: host => { showSessions(host); void askBotHeads(host).catch(() => undefined); }, statesChanged: host => hostWarm.schedule(host, true), presenceChanged: () => presence?.changed() });
   const presence: PresenceService | undefined = options.assistantGroups ? createPresenceService({ groups: options.assistantGroups, hosts: () => brokerState.hosts.values(), bindings: () => brokerState.bindings.values(), now, scheduler, ids,
     rpc: (...args) => rpc(...args), warm: hostWarm, attach: (host, session) => sessionBindings.mutate(host, 'attach', { providerId: session.providerId, nativeSessionId: session.nativeSessionId }),
     released: binding => journalSessions?.released(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId)) }) : undefined;

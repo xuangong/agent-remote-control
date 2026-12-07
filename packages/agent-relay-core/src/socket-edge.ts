@@ -93,7 +93,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
     return { accept(client: RelaySocket) {
       if (!sessionAllowed(binding, principal(context))) { client.close(1008, 'Session access is unavailable'); return; }
       // The switch may have been turned off after the upgrade was prepared.
-      if (brokerState.hosts.get(host.id)?.smartReading?.includes(binding.providerId) !== true) { client.close(1012, 'Smart reading turned off'); return; }
+      if (!journalSessions!.reading(host.id, binding.providerId, journalSessionKey(binding.providerId, binding.nativeSessionId))) { client.close(1012, 'Smart reading turned off'); return; }
       track(client);
       const expiry = () => sessionAllowed(binding, principal(context)) ? context.connectionExpiresAt?.() : 0;
       credentialExpiry.expire(client, expiry);

@@ -11,8 +11,8 @@ export const journalSessionKey = (providerId: string, nativeSessionId: string): 
 
 /** What decides whether a session is read from its journal. Once a Host is loaded, every answer comes from memory. */
 export interface JournalGate {
-  /** Whether the owner turned smart reading on for the provider of the Host. */
-  readingEnabled(hostId: string, providerId: string): boolean;
+  /** Whether the session is read from its journal: the owner turned smart reading on for the provider of the Host, or it is a bot's main session (`bot-reading.ts`). */
+  readingEnabled(hostId: string, providerId: string, sessionKey: string): boolean;
   /** Whether the session has a journal head; undefined while the Host's sessions are not loaded. */
   served(hostId: string, sessionKey: string): boolean | undefined;
   /** Loads the Host's sessions that have a head. */
@@ -58,7 +58,9 @@ export interface JournalSessions {
    * ask; after that the answer is immediate and never waits on the store or on the Host's journal queue.
    */
   serves(hostId: string, providerId: string, sessionKey: string): Promise<boolean>;
-  /** Smart reading was turned off for the provider of the Host: its journal-served streams close with 1012, so their clients reconnect crude. */
+  /** Whether the session is read from its journal now, by the gate alone (the switch, or a bot's main session). */
+  reading(hostId: string, providerId: string, sessionKey: string): boolean;
+  /** Smart reading was turned off for the provider of the Host: its journal-served streams close with 1012, so their clients reconnect crude, except those of sessions the gate still reads (bots' main sessions). */
   stopReading(hostId: string, providerId: string): void;
   /** Starts serving one browser stream; the caller routes the stream's messages to it and closes it when the stream ends. */
   attach(attachment: JournalSessionAttachment): JournalSessionStream;
@@ -121,17 +123,19 @@ export function createJournalSessions(options: JournalSessionsOptions): JournalS
 
   return {
     async serves(hostId, providerId, sessionKey) {
-      if (!options.gate.readingEnabled(hostId, providerId)) return false;
+      if (!options.gate.readingEnabled(hostId, providerId, sessionKey)) return false;
       const known = options.gate.served(hostId, sessionKey);
       if (known !== undefined) return known;
       await waitFor(loadServed(hostId), JOURNAL_GATE_LOAD_WAIT_MS, options.scheduler);
       // The switch may have been turned off while the Host loaded.
-      return options.gate.readingEnabled(hostId, providerId) && options.gate.served(hostId, sessionKey) === true;
+      return options.gate.readingEnabled(hostId, providerId, sessionKey) && options.gate.served(hostId, sessionKey) === true;
     },
+
+    reading: (hostId, providerId, sessionKey) => options.gate.readingEnabled(hostId, providerId, sessionKey),
 
     stopReading(hostId, providerId) {
       for (const shared of [...sessions.values()]) {
-        if (shared.hostId === hostId && shared.providerId === providerId) closeClients(shared, 'Smart reading turned off');
+        if (shared.hostId === hostId && shared.providerId === providerId && !options.gate.readingEnabled(hostId, providerId, shared.sessionKey)) closeClients(shared, 'Smart reading turned off');
       }
     },
 

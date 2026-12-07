@@ -49,6 +49,7 @@ export function SmartReading({ host, service }: { host: RemoteHost; service: Sma
   return <SettingsSection title={t('settings.smartReading')}>
     {providers.map(provider => <SwitchRow key={provider.providerId} label={provider.displayName} hint={t('settings.smartReading.hint', { agent: provider.displayName })} toggleLabel={t('settings.smartReading.label', { agent: provider.displayName })}
       checked={enabled.has(provider.providerId)} disabled={busy === provider.providerId} onChange={next => void change(provider.providerId, next)} />)}
+    <SettingsNote>{t('settings.smartReading.bots')}</SettingsNote>
     {refusal ? <SettingsNote tone="danger">{t(refusal)}</SettingsNote> : null}
   </SettingsSection>;
 }

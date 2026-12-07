@@ -145,6 +145,7 @@ export const settings = {
   'settings.smartReading.unavailable': 'Smart reading needs session journals, which this Relay does not keep.',
   'settings.smartReading.forbidden': 'Only the owner of this computer can change smart reading.',
   'settings.smartReading.failed': 'Smart reading could not be changed. Try again.',
+  'settings.smartReading.bots': 'A bot\'s main conversation always uses smart reading, whatever these switches say: its history stays readable when it moves to another computer and on every device that syncs it.',
   'settings.warmSessions': 'Keeping sessions ready',
   'settings.warmSessions.label': 'Keep sessions ready',
   'settings.warmSessions.hint': 'Resumes your active bots and sessions on this computer ahead of time, so they open at once, including after an update',

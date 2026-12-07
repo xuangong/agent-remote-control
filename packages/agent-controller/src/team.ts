@@ -184,6 +184,11 @@ export class TeamRuntime implements SessionRole {
     const record = this.records.find(item => item.seat.task && item.seat.member.role === 'leader' && item.creation === 'ready' && item.seat.member.providerId === ref.providerId && item.seat.member.nativeSessionId === ref.nativeSessionId);
     return record ? { teamId: record.seat.teamId, memberId: record.seat.member.id } : undefined;
   }
+  /** The worktree of this session if it is a ready worktree sub-session's own session on this Host and its worktree is still there. */
+  ownWorktree(ref: NativeSessionRef): string | undefined {
+    const record = this.records.find(item => item.seat.task && item.seat.member.role === 'leader' && item.creation === 'ready' && item.seat.member.providerId === ref.providerId && item.seat.member.nativeSessionId === ref.nativeSessionId);
+    return record?.worktree && !record.worktree.removed ? record.worktree.path : undefined;
+  }
   async extensions(holder: NativeSessionRef, actual: () => NativeSessionRef | undefined = () => holder): Promise<AgentSessionExtensions | undefined> {
     await this.ready;
     // Before a successor's commit its source holds the seat; afterwards, or on restoration, the successor already does.

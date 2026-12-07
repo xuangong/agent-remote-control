@@ -56,6 +56,7 @@ export const conversation: AreaMessages<typeof english> = {
 
   'approval.allow': '好的',
   'approval.allowChain': '本次协作链、此文件夹内一律允许',
+  'approval.allowSubSession': '此子会话、此文件夹内一律允许',
   'approval.refused.chain_unknown': '这一轮还没有协作链可供允许。没有生效，可以重新选择。',
   'approval.refused.not_a_bot_session': '这个对话不是某个助手的主会话，没有协作链可供允许。没有生效，可以重新选择。',
   'approval.refused.chain_stopped': '你已经停止了这条协作链，这个选择不会起作用。没有生效，可以重新选择。',

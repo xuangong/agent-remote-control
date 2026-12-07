@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { TEAM_DELIVERY_RECEIPT_LIMIT, isTeam, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
 import { plain } from './drafts.js';
+import { validSubSessionApprovals, type SubSessionApproval } from './sub-session-approvals.js';
 
 type DeliveryReceipt = Omit<TeamMessage, 'text'> & { fingerprint: string; settledAt: number };
 
@@ -8,6 +9,8 @@ type DeliveryReceipt = Omit<TeamMessage, 'text'> & { fingerprint: string; settle
 export interface SavedTeam extends Omit<Team, 'unresolvedReceipts'> {
   unresolvedReceipts?: never;
   deliveryReceipts?: DeliveryReceipt[];
+  /** A sub-session's standing approvals, kept on the Relay only (sub-session-approvals.ts). */
+  subSessionApprovals?: SubSessionApproval[];
 }
 
 /** Teams an account may hold. Each is stored as its own record, and a commit encodes only the Teams it changed. */
@@ -26,7 +29,7 @@ const receiptBytes = 32 * 1024;
 export const teamMessageBudgetBytes = (team: Team) => Buffer.byteLength(JSON.stringify(team.messages.map(({ id, from, to, text, createdAt }) => ({ id, from, to, text, createdAt }))));
 
 export function stripPrivateTeamEvidence(team: SavedTeam): Omit<Team, 'unresolvedReceipts'> {
-  const { deliveryReceipts: _receipts, ...value } = team;
+  const { deliveryReceipts: _receipts, subSessionApprovals: _approvals, ...value } = team;
   return value;
 }
 
@@ -120,6 +123,7 @@ export function validSavedTeam(value: unknown): value is SavedTeam {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const team = value as SavedTeam, visible = stripPrivateTeamEvidence(team);
   if (team.unresolvedReceipts !== undefined || !isTeam(visible) || !visible.members.every(member => member.creation !== 'ready' || !!member.nativeSessionId)) return false;
+  if (team.subSessionApprovals !== undefined && (!team.task || !validSubSessionApprovals(team.subSessionApprovals))) return false;
   const receipts = team.deliveryReceipts;
   if (receipts !== undefined) {
     if (!Array.isArray(receipts) || receipts.length > receiptCount || Buffer.byteLength(JSON.stringify(receipts)) > receiptBytes) return false;

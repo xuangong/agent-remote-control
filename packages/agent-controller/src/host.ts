@@ -590,7 +590,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     const lease = await automationAccess.acquire(ref.providerId, ref.nativeSessionId);
     try { return lease.agent.snapshot().payload.runtimeInfo.cwd; } finally { lease.release(); }
   };
-  const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref),
+  const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), ownWorktree: ref => team?.ownWorktree(ref),
     approvalRefused: ({ ref, ...note }) => { options.onApprovalRefused?.(note); observability?.captureApprovalRefused(ref, note); },
     takesTools: ref => {
       const binding = sessions.byNative(ref.providerId, ref.nativeSessionId);

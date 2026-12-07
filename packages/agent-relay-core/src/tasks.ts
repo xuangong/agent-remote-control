@@ -75,7 +75,7 @@ function end(team: SavedTeam, item: TeamTask, by: NonNullable<TeamTask['endedBy'
   for (const message of team.messages) if (message.to === worker.id && message.status === 'queued') message.status = 'canceled';
   worker.interrupt = now;
   if (item.goal?.status === 'active') { item.goal.status = 'paused'; item.goal.want = 'paused'; item.goal.lastReason = 'The sub-session was stopped.'; item.goal.updatedAt = now; if (item.goal.mechanism === 'native') bump(item); }
-  item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; touch(team, item, now);
+  item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; delete team.subSessionApprovals; touch(team, item, now);
 }
 
 /** A sub-session's presence: a pending interaction waits for the person, and the person typing into an idle one makes it work. */

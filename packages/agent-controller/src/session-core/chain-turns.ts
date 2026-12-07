@@ -4,9 +4,10 @@
  * Relay finds the turn's chain, and the turn's usage is counted in that chain when the turn ends.
  */
 import { createHash } from 'node:crypto';
-import { CHAIN_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TaskGoalReport, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
+import { CHAIN_APPROVAL_POLICY, isChainApprovalPolicy, SUB_SESSION_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TaskGoalReport, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
 import { AgentOperationRefusedError, type AgentSession, type AgentSessionGoal, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { accountUsage, type SessionUsage, type UsageParts } from '../session-usage.js';
+import { worktreeAllows } from './worktree-defaults.js';
 
 const fail = (message: string): never => { throw new Error(message); };
 
@@ -30,6 +31,10 @@ export class TurnCauses {
 export interface ChainApprovals {
   /** The session is a bot's, so the choice is offered on its native tool approvals. */
   offered(): boolean;
+  /** The session is a sub-session's: the choice is offered as the sub-session's, which the Relay keeps across its chains. */
+  subSession(): boolean;
+  /** The worktree of a worktree sub-session: what it may do there is answered without asking (worktree-defaults.ts). */
+  worktree(): string | undefined;
   /** Whether a standing approval of the turn's chain covers tool use in this folder; counts the use. */
   covers(cwd: string): Promise<boolean>;
   /** Records the person's choice for the turn's chain; a choice that cannot hold throws `ChainChoiceRefused`. */
@@ -45,11 +50,14 @@ export class ChainChoiceRefused extends Error {
 }
 type ToolApproval = Extract<AgentInteractionRequest, { kind: 'tool_approval' }>;
 const ALLOW_ONCE: AgentInteractionResponse = { kind: 'tool_approval', decision: 'allow', scope: 'once' };
-const chainChoice = (request: ToolApproval): ToolApproval => ({ ...request, allowScopes: request.allowScopes.includes('policy') ? request.allowScopes : [...request.allowScopes, 'policy'],
-  policies: [...request.policies ?? [], { policyId: CHAIN_APPROVAL_POLICY, description: 'Allow every tool use in this folder for every bot of this chain, until the chain ends.' }] });
+const chainChoice = (request: ToolApproval, subSession: boolean): ToolApproval => ({ ...request, allowScopes: request.allowScopes.includes('policy') ? request.allowScopes : [...request.allowScopes, 'policy'],
+  policies: [...request.policies ?? [], subSession
+    ? { policyId: SUB_SESSION_APPROVAL_POLICY, description: 'Allow every tool use in this folder for this sub-session until it ends, and for every bot of this chain.' }
+    : { policyId: CHAIN_APPROVAL_POLICY, description: 'Allow every tool use in this folder for every bot of this chain, until the chain ends.' }] });
+/** A request that can be allowed once without the person: by a standing approval, or by a worktree sub-session's defaults. */
+const allowable = (request: AgentInteractionRequest): request is ToolApproval => request.kind === 'tool_approval' && request.allowedDecisions.includes('allow') && request.allowScopes.includes('once');
 /** A request the chain choice can be made on: allow once is a decision it offers. */
-const chainable = (request: AgentInteractionRequest): request is ToolApproval => request.kind === 'tool_approval' && request.allowedDecisions.includes('allow')
-  && request.allowScopes.includes('once') && !request.policies?.some(policy => policy.policyId === CHAIN_APPROVAL_POLICY);
+const chainable = (request: AgentInteractionRequest): request is ToolApproval => allowable(request) && !request.policies?.some(policy => isChainApprovalPolicy(policy.policyId));
 
 /**
  * The cause an input gives its turn: framed input is the Relay's, anything else the person's, named by its message. A framed input
@@ -103,11 +111,17 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             if (key !== reportedLimit) { reportedLimit = key; if (limit) limited(limit.resetsAt); }
           }
           if ((event.type === 'interaction_resolved' || event.type === 'interaction_invalidated')) offered.delete(event.requestId);
-          if (event.type === 'interaction_requested' && approvals?.offered() && chainable(event.request)) {
+          const worktree = event.type === 'interaction_requested' && allowable(event.request) ? approvals?.worktree() : undefined;
+          if (event.type === 'interaction_requested' && worktree && allowable(event.request)) {
+            const request = event.request, cwd = await folder();
+            // A worktree sub-session's own work in its worktree is answered at once, before any standing approval is asked for.
+            if (cwd && worktreeAllows(request, worktree, cwd)) autoAnswer = () => { void approvals!.allow(request.requestId).catch(() => undefined); };
+          }
+          if (!autoAnswer && event.type === 'interaction_requested' && approvals?.offered() && chainable(event.request)) {
             const request = event.request, cwd = await folder();
             if (cwd) {
               offered.set(request.requestId, request);
-              item = { ...item, event: { ...event, request: chainChoice(request) } };
+              item = { ...item, event: { ...event, request: chainChoice(request, approvals.subSession()) } };
               // After the request is delivered to the session's state, a standing approval of the chain answers it like the person would.
               autoAnswer = () => { void approvals.covers(cwd).then(covered => covered ? approvals.allow(request.requestId) : undefined).catch(() => undefined); };
             }
@@ -152,7 +166,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
     if (key === 'respondToInteraction') return async (requestId: string, response: AgentInteractionResponse) => {
       const original = offered.get(requestId);
       // The person's choice for the chain: recorded, and the adapter hears the ordinary allow once.
-      if (original && response.kind === 'tool_approval' && response.decision === 'allow' && response.scope === 'policy' && response.policyId === CHAIN_APPROVAL_POLICY) {
+      if (original && response.kind === 'tool_approval' && response.decision === 'allow' && response.scope === 'policy' && isChainApprovalPolicy(response.policyId)) {
         // Nothing has reached the adapter yet: a choice that cannot be recorded is a refusal with proof of no effect, so the request stays answerable.
         try { await approvals!.grant(await folder() ?? fail('This session\'s working directory is unknown.')); }
         catch (error) {

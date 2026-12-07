@@ -137,4 +137,15 @@ describe('tool approval', () => {
     const plain = await render(<InteractionPanel request={request} onResponse={respond} assistantName="Chief" />);
     expect(plain.textContent).not.toContain('for this chain in this folder');
   });
+
+  it('words the choice as the sub-session\'s where a sub-session\'s Controller offered it that way, and sends it as that choice', async () => {
+    const respond = vi.fn().mockResolvedValue(undefined);
+    const offered = { ...request, policies: [...request.policies!, { policyId: 'sub-session-folder', description: 'This sub-session.' }] };
+    const container = await render(<InteractionPanel request={offered} onResponse={respond} assistantName="Fix" />);
+    const pills = [...container.querySelectorAll<HTMLElement>('.orchard-approval-choices > button')];
+    expect(pills.map(pill => pill.textContent)).toEqual(['Allow', 'Allow for this sub-session in this folder', 'Not now']);
+    await act(async () => pills[1]!.click());
+    expect(respond).toHaveBeenLastCalledWith('command', { kind: 'tool_approval', decision: 'allow', scope: 'policy', policyId: 'sub-session-folder' });
+    expect([...container.querySelectorAll('.agent-approval-rules li')]).toHaveLength(1);
+  });
 });

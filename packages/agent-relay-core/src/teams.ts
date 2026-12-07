@@ -20,6 +20,7 @@ import { BotBoard } from './bot-board.js';
 import { BotChains, ChainApprovalLimitError, editChainId, goalChainId, memoryChains, type ChainStore } from './chains.js';
 import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './chain-scope.js';
 import { actOnBot, stopInTeams } from './audit.js';
+import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, type TaskPorts } from './tasks.js';
 import { estimateCost, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
@@ -225,7 +226,12 @@ export class TeamBroker {
       const result = await this.change(teams => stopInTeams(teams, action.chainId, botId, this.ports.now()));
       return { chainId: action.chainId, ...(botId ? { botId } : {}), ...result };
     }
-    if (action.action === 'revoke_approval') { await this.chains.revoke(action.chainId, action.cwd); return { chainId: action.chainId, cwd: action.cwd }; }
+    if (action.action === 'revoke_approval') {
+      // A sub-session's own copy of the approval ends with it.
+      const ended = await this.ports.change(teams => { let count = 0; for (const team of teams) if (revokeSubSession(team, action.chainId, action.cwd)) count++; return count; });
+      try { await this.chains.revoke(action.chainId, action.cwd); } catch (error) { if (!ended) throw error; }
+      return { chainId: action.chainId, cwd: action.cwd };
+    }
     if (action.action === 'set_thresholds') { await this.chains.setThresholds(action.thresholds); return { thresholds: action.thresholds }; }
     if (action.action === 'update_board') {
       // What the bots are told of the person's edit is one chain of its own, caused by the person: not the timer chain the bot ran in last.
@@ -295,10 +301,21 @@ export class TeamBroker {
     }
     return { used: { ...(call.tools !== undefined ? { tools: call.tools } : {}), tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd }, ...(halted ? { halt: { status: halted.status, reason: halted.reason } } : {}) };
   }
-  /** Whether a standing approval of the turn's chain covers tool use in this folder. A turn without a chain, or a caller that is no bot, is covered by nothing. */
+  /**
+   * Whether a standing approval covers tool use in this folder: one of the turn's chain, or one the caller holds as a sub-session,
+   * whatever chain its turn belongs to. A chain the person stopped answers nothing; a caller that is no bot is covered by nothing.
+   */
   private async chainCovers(hostId: string, call: Extract<TeamHostCall, { action: 'chain_approval' }>): Promise<{ allowed: boolean }> {
-    const bots = this.bots ?? fail(unavailableAssistants), found = this.chains.known(this.ports.read(), { hostId, ...call.owner }, call.cause), bot = bots.callerKey(hostId, call.owner);
-    return { allowed: found ? await this.chains.covers(found.id, bot, call.cwd) : false };
+    const bots = this.bots ?? fail(unavailableAssistants), found = this.chains.known(this.ports.read(), { hostId, ...call.owner }, call.cause), caller = bots.callerOf(hostId, call.owner);
+    if (found && this.chains.stopped(found.id, caller.key)) return { allowed: false };
+    if (found && await this.chains.covers(found.id, caller.key, call.cwd)) return { allowed: true };
+    const sub = caller.subSession;
+    if (!sub) return { allowed: false };
+    return { allowed: await this.ports.change(teams => {
+      const team = teams.find(item => item.id === sub.id), item = team ? subSessionCovering(team, call.cwd) : undefined;
+      if (item) item.applied++;
+      return !!item;
+    }) };
   }
   /**
    * The person's choice "for this chain in this folder". A turn the person began has the chain of their input, started here when it is new.
@@ -308,13 +325,17 @@ export class TeamBroker {
   private async grantChainApproval(hostId: string, call: Extract<TeamHostCall, { action: 'chain_approval' }>): Promise<{ chain: string } | { refused: { code: string; reason: string } }> {
     const refuse = (code: string, reason: string) => ({ refused: { code, reason } });
     const bots = this.bots ?? fail(unavailableAssistants);
-    let bot: string;
-    try { bot = bots.callerKey(hostId, call.owner); } catch (error) { return refuse('not_a_bot_session', error instanceof Error ? error.message : 'This session is not a bot\'s main session.'); }
-    const found = this.chains.known(this.ports.read(), { hostId, ...call.owner }, call.cause);
+    let caller: { key: string; subSession?: SavedTeam };
+    try { caller = bots.callerOf(hostId, call.owner); } catch (error) { return refuse('not_a_bot_session', error instanceof Error ? error.message : 'This session is not a bot\'s main session.'); }
+    const bot = caller.key, found = this.chains.known(this.ports.read(), { hostId, ...call.owner }, call.cause);
     if (!found) return refuse('chain_unknown', 'This turn belongs to no chain yet, so there is nothing to allow for.');
     if (this.chains.stopped(found.id, bot)) return refuse('chain_stopped', 'You stopped this chain, so a choice for it would not apply.');
+    // In a sub-session the choice is also the sub-session's: it must fit there before anything is recorded.
+    const sub = caller.subSession ? this.ports.read().find(team => team.id === caller.subSession!.id) : undefined;
+    if (sub && !subSessionHasRoom(sub, call.cwd)) return refuse('chain_approval_limit', 'This sub-session already holds the most standing approvals; revoke one first.');
     try { await this.chains.approve(found.id, { cause: found.cause, bot }, call.cwd); }
     catch (error) { if (error instanceof ChainApprovalLimitError) return refuse('chain_approval_limit', error.message); throw error; }
+    if (sub) await this.ports.change(teams => { const team = teams.find(item => item.id === sub.id); if (team) approveSubSession(team, call.cwd, found.id, this.ports.now()); });
     return { chain: found.id };
   }
 

@@ -89,6 +89,8 @@ export class BotCalls {
   }
   /** The calling bot's id. */
   callerKey(hostId: string, owner: Owner): string { return this.caller(hostId, owner).key; }
+  /** The calling bot and, when it is a sub-session, its Team. */
+  callerOf(hostId: string, owner: Owner): { key: string; subSession?: SavedTeam } { const bot = this.caller(hostId, owner); return { key: bot.key, ...(bot.task ? { subSession: bot.task } : {}) }; }
   private subSession(team: SavedTeam): Bot { return { key: subSessionId(team.id), name: team.task!.title, task: team }; }
   /** The caller: a standing bot whose view shows this session, or a sub-session whose session it is. */
   private caller(hostId: string, owner: Owner): Bot {

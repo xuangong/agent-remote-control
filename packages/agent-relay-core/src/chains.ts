@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CHAIN_APPROVAL_LIMIT, CHAIN_BOT_LIMIT, CHAIN_LIMIT, CHAIN_RETENTION_MS, type BotChain, type ChainThresholds, type TurnCause } from '@orchardworks/agent-remote-protocol';
 import type { SavedTeam } from './team-delivery.js';
 import type { ChainScope } from './chain-scope.js';
+import { folderCovers } from './sub-session-approvals.js';
 
 export interface ChainStore { read(): readonly BotChain[]; change<T>(update: (chains: BotChain[]) => T): Promise<T>;
   thresholds(): ChainThresholds; setThresholds(thresholds: ChainThresholds): Promise<void> }
@@ -84,19 +85,19 @@ export class BotChains {
   async approve(id: string, start: { cause: BotChain['cause']; bot: string }, cwd: string): Promise<void> {
     await this.store.change(chains => {
       const now = this.now(), chain = chains.find(item => item.id === id) ?? began(chains, id, start, now);
-      if (chain.approvals?.some(item => item.cwd === cwd)) return;
+      if (chain.approvals?.some(item => folderCovers(item.cwd, cwd))) return;
       if ((chain.approvals?.length ?? 0) >= CHAIN_APPROVAL_LIMIT) throw new ChainApprovalLimitError();
       (chain.approvals ??= []).push({ cwd, at: now, applied: 0 });
       chain.updatedAt = now;
     });
   }
   /**
-   * Whether a standing approval of this chain covers tool use in this folder, counting the use. A chain the person stopped, or
-   * stopped for this bot, answers nothing; a chain past its retention is gone, and so are its approvals.
+   * Whether a standing approval of this chain covers tool use in this folder or a folder under it, counting the use. A chain the
+   * person stopped, or stopped for this bot, answers nothing; a chain past its retention is gone, and so are its approvals.
    */
   async covers(id: string, bot: string, cwd: string): Promise<boolean> {
-    if (this.stopped(id, bot) || !this.store.read().some(chain => chain.id === id && chain.approvals?.some(item => item.cwd === cwd))) return false;
-    await this.store.change(chains => { chains.find(item => item.id === id)!.approvals!.find(item => item.cwd === cwd)!.applied++; });
+    if (this.stopped(id, bot) || !this.store.read().some(chain => chain.id === id && chain.approvals?.some(item => folderCovers(item.cwd, cwd)))) return false;
+    await this.store.change(chains => { chains.find(item => item.id === id)!.approvals!.find(item => folderCovers(item.cwd, cwd))!.applied++; });
     return true;
   }
   /** The person ends a standing approval: tool use in that folder asks again. */

@@ -29,6 +29,8 @@ export interface BotToolsPorts {
   takesTools?(ref: NativeSessionRef): boolean;
   /** The session is a sub-session's own session on this Host: its Team and seat, which a turn's end names. */
   workerSeat?(ref: NativeSessionRef): { teamId: string; memberId: string } | undefined;
+  /** The worktree a worktree sub-session's own session works in, while it exists. */
+  ownWorktree?(ref: NativeSessionRef): string | undefined;
   /** The person's choice for a chain was refused: for the Controller's log and its incidents; holds no content. */
   approvalRefused?(note: { code: string; cause: 'person' | 'framed' | 'none'; chainFound: boolean; ref: NativeSessionRef }): void;
   /** Answers a pending interaction of a session on this Host, as the person's decision applied. */
@@ -158,6 +160,8 @@ export class BotTools {
     return {
       // A turn whose input this Host did not see has no cause, so there is no chain to attach the choice to: it is not offered.
       offered: () => this.ports.tasks() && !!this.ports.answer && this.causes.of(ref) !== undefined && (this.tools(ref) === 'tasks' || this.ports.answering?.(ref) === true || !!this.ports.workerSeat?.(ref)),
+      subSession: () => !!this.ports.workerSeat?.(ref),
+      worktree: () => this.ports.answer && this.ports.workerSeat?.(ref) ? this.ports.ownWorktree?.(ref) : undefined,
       covers: async cwd => ((await call(cwd)) as { allowed?: unknown })?.allowed === true,
       grant: async cwd => {
         let result: unknown;

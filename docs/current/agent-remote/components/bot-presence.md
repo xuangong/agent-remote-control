@@ -3,7 +3,7 @@ Module: `agent-remote-protocol/src/bot-presence.ts` (the one rule, the record an
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 14 | 14 | 13 | 1 |
+| 15 | 14 | 14 | 1 |
 
 A bot shows one state like a contact in a chat list, and the Relay keeps how it changed. The state is derived from facts the system already holds plus one new per-session fact, whether the runtime is resident; nothing here is a source of truth, so the record is rebuilt from the next reports after a Relay restart.
 
@@ -26,6 +26,7 @@ A bot shows one state like a contact in a chat list, and the Relay keeps how it 
 ## What the owner can do
 - P11. `GET /v1/remote/bots/<botId>/presence` answers the record: the current presence with its cause and incident id, the actions that apply now (prepare for dormant, retry for offline with `open_failed`, release for online, only for a connected Controller that takes commands), and the history newest first. `POST .../presence/actions` with `{ action }` answers the record after it. Prepare and retry work for every bot that is not offline for another reason: a session the Relay has not bound yet is first attached as a page's open does, which binds it and starts its runtime, and that open's failure is the answer. Both are owner only; a guest gets 403, an unknown bot 404, an action that does not apply 409, a release of a bot that is working or waiting for the person 409 `presence_busy` with words that say which, a computer not connected 409, a Controller that did not offer commands 501.
 - P12. Commands ride once on the warm message (`warm.commands`, unique ids), only to a Controller that asked (`presenceActions=1`, which a Controller sends with `journalWarm=1`); one that did not never sees the field and a Relay that sends it anyway ends the connection. `prepare` and `retry` put the session first in the Host's warm set for 30 minutes and the Controller attaches it at once (retry forgets its failures first); `release` closes the runtime now, even while a page shows or holds the bot (the owner asks from the bot's own page): the Relay first ends the Controller streams of the pages that read the bot through its journal, the page keeps reading its history from the journal, the bot shows Dormant, and the next send (queued while the runtime prepares) or a prepare opens it again. It keeps the session out of the warm set until it is used again: a turn starts, or a page starts showing it after none did (`host-warm-set.md`, W21). A turn running or a request for the person when the command arrives leaves the runtime as it is. The state changes when the Controller reports it.
+- P15. The record also carries the bot's moves between Hosts, newest first (`moves`: from and to Host, agent and session, when, who asked), which are kept with its board and survive a Relay restart; the details' Status log lists them ([bot migration](bot-migration.md), M16).
 - P13. `list_bots` and `read_bot` give `presence { state, reason?, failure? }` and `status`, never history; `status` also says `dormant` and gives `reason` for offline.
 
 ## Errors and refusals
@@ -45,4 +46,5 @@ A bot shows one state like a contact in a chat list, and the Relay keeps how it 
 | P10 | `presence-service.test.ts` > "refreshes soon after a change, once for many, and again on every tick" |
 | P11 | `presence-service.test.ts` > "the owner's actions", "the routes (owner only)" |
 | P12 | `host-warm.test.ts` > "the owner commands for a bot session (H6)"; `warm-keeper.test.ts` > "owner commands (K6)"; `remote-host-uplink-journal.test.ts` > "asks for the owner commands only when it says it takes them..." |
+| P15 | `presence-service.test.ts` > "the moves in the status log"; `MoveDialog.test.tsx` > "lists the bot's moves in its status log…" |
 | P13 | `bot-peers.test.ts` > "presence in list_bots and read_bot", "presence in list_bots" |

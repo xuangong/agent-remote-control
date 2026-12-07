@@ -48,9 +48,11 @@ it.each([
   const custom = Object.getOwnPropertyDescriptor(execFile, promisify.custom)!;
   const native = promisify(execFile);
   const timeScale = 'timeoutMs' in scenario ? 1 : scenario.action === 'status' ? 0.05 : 0.005;
-  // Run real children and signals, shortening only the maintenance wall-clock budgets.
+  // Run real children and signals, shortening only the maintenance wall-clock budgets. A scenario with its own budget bounds only the action it is about:
+  // the restart before a status bound is not on that clock, so a slow child start under load cannot use up the status's budget before it runs.
+  const bounded = (args: string[]) => !('timeoutMs' in scenario) || args.at(-1) === scenario.action;
   Object.defineProperty(execFile, promisify.custom, { ...custom,
-    value: (file: string, args: string[], options: ExecFileOptions) => native(file, args, { ...options, timeout: options.timeout! * timeScale }),
+    value: (file: string, args: string[], options: ExecFileOptions) => native(file, args, { ...options, timeout: bounded(args) ? options.timeout! * timeScale : 10_000 }),
   });
   let outcome: 'pending' | 'ready' | 'unknown' = 'pending';
   let operation: Promise<void> | undefined;

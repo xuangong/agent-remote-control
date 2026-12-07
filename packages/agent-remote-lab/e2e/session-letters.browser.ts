@@ -108,7 +108,7 @@ for (const engine of [chromium, webkit]) it(`keeps child navigation at the conte
     await browserExpect(page).toHaveURL(/[?&]session=parent(?:&|$)/);
     const primary = page.locator('.lab-primary-conversation');
     await inSettings(page, true, () => page.getByRole('group', { name: 'Default process display' }).getByRole('button', { name: 'Concise', exact: true }).click());
-    const children = primary.locator('details[aria-label="Session subagents"]');
+    const children = primary.locator('details[aria-label="Session subagents"], details[aria-label="This session\'s sub-sessions and subagents"]');
     await browserExpect(children).toHaveCount(1);
     await browserExpect(children).not.toHaveAttribute('open');
     await children.locator('summary').click();
@@ -397,7 +397,7 @@ for (const engine of [chromium, webkit]) it(`navigates mobile letters in the cur
     await current.getByRole('button', { name: 'Back to Conversation', exact: true }).click();
     await browserExpect(page).toHaveURL(/session=parent/);
     // The parent view hides its letters, so the child is reached through its subagent list.
-    await current.locator('details[aria-label="Session subagents"] summary').click();
+    await current.locator('details[aria-label="Session subagents"] summary, details[aria-label="This session\'s sub-sessions and subagents"] summary').click();
     await current.locator('[data-child-session-id="child"]').click();
     await browserExpect(page).toHaveURL(/session=child/);
     // Clicking the received task returns to the sender's copy of the same letter.

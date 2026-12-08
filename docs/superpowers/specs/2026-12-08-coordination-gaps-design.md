@@ -150,8 +150,7 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
 - **Standing instructions** inject the profile only: the bot's profile and the person's profile. The digests in `inbox.told` cover
   only profile entries, so a log or note write never sends a "standing-update" message. `BOT_INSTRUCTIONS_VERSION` goes to 23,
   because the base text now explains the tiers and `recall`.
-- **Self-review** (`via: 'review'`) writes notes and logs. It may promote to profile only by replacing an existing entry, never by
-  adding one, so a review cannot grow the profile.
+- **Self-review** (`via: 'review'`) writes the profile as before, within its caps; past them its write is rejected like any other.
 
 ### Storage and old data
 - The profile stays where memory is today: `bots.members[*].memory` for the bot and `AccountLibrary.about` for the person.

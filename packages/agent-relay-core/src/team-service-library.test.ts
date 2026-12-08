@@ -26,7 +26,7 @@ describe('the account library through the Relay save path', () => {
   it('a bot saves a fact and a skill while a view of the account has no standing id: both are saved and only standing bots are told', async () => {
     const { call, brokerState, teams } = relay();
     const owner = { providerId: 'claude', nativeSessionId: 's0' };
-    await call({ action: 'remember_about_person', owner, text: 'Prefers short answers.' });
+    await call({ action: 'remember_about_person', owner, text: 'Prefers short answers.', tier: 'profile' });
     await call({ action: 'save_skill', owner, name: 'release-notes', description: 'How to write release notes.', body: 'Summarise the changes.' });
     expect(brokerState.library?.about.map(fact => fact.text)).toEqual(['Prefers short answers.']);
     expect(brokerState.library?.skills.map(skill => skill.name)).toEqual(['release-notes']);

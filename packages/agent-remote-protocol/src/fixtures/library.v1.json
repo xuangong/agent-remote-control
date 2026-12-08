@@ -21,12 +21,14 @@
   "actions": {
     "valid": [
       { "action": "about_set", "about": [{ "id": "f0a1b2c3d", "text": "Prefers short answers." }, { "text": "New fact." }] },
+      { "action": "about_forget", "fact": "f0a1b2c3d" },
       { "action": "skill_save", "name": "release-notes", "description": "Write release notes.", "body": "Steps." },
       { "action": "skill_delete", "name": "release-notes" },
       { "action": "skill_restore", "name": "release-notes", "version": 1 }
     ],
     "invalid": [
       { "action": "about_set", "about": [{ "text": "" }] },
+      { "action": "about_forget", "fact": "Prefers short answers." },
       { "action": "skill_delete", "name": "NO" },
       { "action": "skill_restore", "name": "release-notes", "version": 0 }
     ]

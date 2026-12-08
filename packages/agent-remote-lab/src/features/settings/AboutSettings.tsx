@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RemoteChainClient } from '@orchardworks/agent-client';
-import { ABOUT_FACTS, type AboutFact, type ChainAction } from '@orchardworks/agent-remote-protocol';
-import { Button, EmptyState, Field, TextInput } from '@orchardworks/agent-client-web/primitives';
+import { PROFILE_ENTRIES, type AboutFact, type ChainAction, type MemoryShelf } from '@orchardworks/agent-remote-protocol';
+import { Button, Disclosure, EmptyState, Field, TextInput } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { workspaceFetch } from '../../kernel/workspace-access.js';
 import { SettingsBody, SettingsForm, SettingsItem, SettingsList, SettingsLoading, SettingsNote, SettingsSection } from '../../ui/SettingsRow.js';
@@ -16,22 +16,25 @@ type LibraryClient = Pick<RemoteChainClient, 'list' | 'act'>;
 export function AboutSettings({ baseUrl, client: given }: { baseUrl: string; client?: LibraryClient }) {
   const t = useTranslate();
   const client = useMemo(() => given ?? new RemoteChainClient(baseUrl, workspaceFetch), [given, baseUrl]);
-  const [about, setAbout] = useState<AboutFact[]>(), [zone, setZone] = useState<string>(), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false), [draft, setDraft] = useState('');
-  const load = useCallback(async () => { try { const view = await client.list(); if (view.library) { setAbout(view.library.about); setZone(view.library.timeZone); } } catch { setFailed(true); } }, [client]);
+  const [about, setAbout] = useState<AboutFact[]>(), [shelf, setShelf] = useState<MemoryShelf>(), [zone, setZone] = useState<string>(), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false), [draft, setDraft] = useState('');
+  const load = useCallback(async () => { try { const view = await client.list(); if (view.library) { setAbout(view.library.about); setShelf(view.library.aboutShelf); setZone(view.library.timeZone); } } catch { setFailed(true); } }, [client]);
   useEffect(() => {
     void load();
     const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, REFRESH_MS);
     return () => clearInterval(timer);
   }, [load]);
-  const save = async (next: ReadonlyArray<{ id?: string; text: string }>) => {
+  const run = async (action: ChainAction, after?: () => void) => {
     if (busy) return;
     setBusy(true); setFailed(false);
-    try { await client.act({ action: 'about_set', about: [...next] } satisfies ChainAction); setDraft(''); } catch { setFailed(true); } finally { setBusy(false); await load(); }
+    try { await client.act(action); after?.(); } catch { setFailed(true); } finally { setBusy(false); await load(); }
   };
+  const save = (next: ReadonlyArray<{ id?: string; text: string }>) => run({ action: 'about_set', about: [...next] }, () => setDraft(''));
   const title = t('library.about.title');
   if (!about) return failed ? <SettingsSection title={title}><SettingsNote tone="danger">{t('library.about.failed')}</SettingsNote></SettingsSection> : <SettingsLoading title={title} />;
   const keep = about.map(({ id, text }) => ({ id, text }));
-  const full = about.length >= ABOUT_FACTS;
+  const full = about.length >= PROFILE_ENTRIES;
+  const entries = [...(shelf?.notes ?? []), ...[...(shelf?.log ?? [])].reverse()];
+  const day = (at: number) => new Date(at).toLocaleDateString();
   const add = () => { const text = draft.trim(); if (text && !full) void save([...keep, { text }]); };
   return <SettingsSection title={title}>
     <SettingsNote>{t('library.about.hint')}</SettingsNote>
@@ -44,10 +47,18 @@ export function AboutSettings({ baseUrl, client: given }: { baseUrl: string; cli
         actions={<Button size="small" variant="destructive" disabled={busy} onClick={() => void save(keep.filter(item => item.id !== fact.id))}>{t('library.about.remove')}</Button>} />)}
     </SettingsList> : <SettingsBody><EmptyState title={t('library.about.empty')} /></SettingsBody>}
     <SettingsForm label={t('library.about.add')} onSubmit={add}>
-      <Field label={t('library.about.add')} {...(full ? { hint: t('library.about.full', { count: ABOUT_FACTS }) } : {})}>
+      <Field label={t('library.about.add')} {...(full ? { hint: t('library.about.full', { count: PROFILE_ENTRIES }) } : {})}>
         <TextInput value={draft} maxLength={300} disabled={busy || full} onChange={event => setDraft(event.target.value)} /></Field>
       <div><Button type="submit" variant="primary" disabled={busy || full || !draft.trim()}>{t('library.about.addButton')}</Button></div>
     </SettingsForm>
+    {entries.length ? <SettingsBody><Disclosure summary={t('library.about.shelf', { count: entries.length })}>
+      <SettingsNote>{t('library.about.shelfHint')}</SettingsNote>
+      <SettingsList label={t('library.about.shelf', { count: entries.length })}>
+        {entries.map(entry => <SettingsItem key={entry.id} title={entry.text}
+          meta={[entry.expiresAt !== undefined ? t('library.about.note', { date: day(entry.expiresAt) }) : t('library.about.log', { date: day(entry.at) }), ...(entry.by ? [t('library.about.by', { name: entry.by })] : [])].join(' · ')}
+          actions={<Button size="small" variant="destructive" disabled={busy} onClick={() => void run({ action: 'about_forget', fact: entry.id })}>{t('library.about.remove')}</Button>} />)}
+      </SettingsList>
+    </Disclosure></SettingsBody> : null}
     {failed ? <SettingsNote tone="danger">{t('library.about.failed')}</SettingsNote> : null}
   </SettingsSection>;
 }

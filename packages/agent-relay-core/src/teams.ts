@@ -250,6 +250,7 @@ export class TeamBroker {
     if (action.action === 'set_unattended') { const result = await this.unattended.patch(action.patch); if (action.patch.timeZone !== undefined) await this.libraryChanged(); return result; }
     if (action.action === 'style_set') { await this.library.setStyle(action.style); await this.libraryChanged(); return { style: this.library.view().style ?? '' }; }
     if (action.action === 'review_undo') return (this.reviews ?? fail(unavailableAssistants)).undo(action.botId, action.entry);
+    if (action.action === 'about_forget') { await this.library.forget(action.fact); await this.libraryChanged(); return { about: this.library.view().about }; }
     if (action.action === 'about_set') { await this.library.setAbout(action.about); await this.libraryChanged(); return { about: this.library.view().about }; }
     if (action.action === 'skill_save') { const result = await this.library.saveSkill(undefined, action, undefined, true); await this.libraryChanged(); return result; }
     if (action.action === 'skill_delete') { await this.library.deleteSkill(action.name); await this.libraryChanged(); return { name: action.name }; }
@@ -426,7 +427,8 @@ export class TeamBroker {
     if (call.action === 'read_page') return (this.bots ?? fail(unavailableAssistants)).readPage(hostId, call);
     if (call.action === 'remember') return (this.bots ?? fail(unavailableAssistants)).remember(hostId, call);
     if (call.action === 'forget') return (this.bots ?? fail(unavailableAssistants)).forget(hostId, call);
-    if (call.action === 'remember_about_person') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.remember(by, call.text, call.replace); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
+    if (call.action === 'recall') return (this.bots ?? fail(unavailableAssistants)).recall(hostId, call, this.library.tiers());
+    if (call.action === 'remember_about_person') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.remember(by, call.text, call.replace, undefined, call.tier ?? 'note', call.days); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
     if (call.action === 'forget_about_person') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); const result = await this.library.forget(call.fact); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
     if (call.action === 'list_skills') { const bots = this.bots ?? fail(unavailableAssistants); if (!bots.reviewCaller(hostId, call.owner)) bots.standingCaller(hostId, call.owner); return this.skillsFor(call.name, call.query); }
     if (call.action === 'wake_main') { const caller = (this.bots ?? fail(unavailableAssistants)).triageCaller(hostId, call.owner) ?? fail('Only a work triage wakes the main session.'); return this.work!.wake(caller.bot, routineRunChain(caller.team)!, call.reason); }

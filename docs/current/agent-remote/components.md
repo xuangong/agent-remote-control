@@ -34,6 +34,7 @@ new file and a row here.
 | Bot workbench | [bot-workbench.md](components/bot-workbench.md) |
 | A computer's page | [computer-page.md](components/computer-page.md) |
 | Bot migration and smart reading for bots | [bot-migration.md](components/bot-migration.md) |
+| Bot memory: tiers and recall | [bot-memory.md](components/bot-memory.md) |
 
 Every clause now names the tests that prove it (220 clauses on 2026-11-22, without the CLI simulator's). The 43 gaps were closed on 2026-11-21 (each component's "Gaps closed"): 42 by a
 unit test, a vector row or a seam test with mock data, each under 300 ms and each failing when the rule it proves is broken (by a

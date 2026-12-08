@@ -29,7 +29,7 @@ it('E23: a fact one bot keeps about the person reaches the other bot and Setting
   await hasTools(stack, 'tracker');
 
   // Chief keeps a fact about the person; Tracker is sent it with its standing instructions, and the page shows whose it is.
-  await stack.provider.useTool('chief', 'remember_about_person', { text: 'Prefers short answers.' });
+  await stack.provider.useTool('chief', 'remember_about_person', { text: 'Prefers short answers.', tier: 'profile' });
   // A change of the lists is told by a note that rides with the bot's next input, here a message from Chief; it starts no turn of its own.
   await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Hello.', operationId: 'e23-hello-1' });
   await expect.poll(() => sent('tracker'), { timeout: 20_000 }).toContain('Prefers short answers.');

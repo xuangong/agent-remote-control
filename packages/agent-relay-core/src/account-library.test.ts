@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ABOUT_FACTS, SKILL_HISTORY, SKILL_LIBRARY_BYTES, isAccountLibrary } from '@orchardworks/agent-remote-protocol';
+import { ABOUT_FACTS, PROFILE_ENTRIES, SKILL_HISTORY, SKILL_LIBRARY_BYTES, isAccountLibrary } from '@orchardworks/agent-remote-protocol';
 import { Library, memoryLibrary } from './account-library.js';
 
 function setup() {
@@ -13,19 +13,24 @@ describe('facts about the person', () => {
   it('adds a fact with its author and moment, keeps the same text once, and replaces by id or exact text', async () => {
     const { library, view } = setup();
     const first = await library.remember('Chief', 'Prefers short answers.');
-    expect(first.fact).toEqual({ id: 'f00000001', text: 'Prefers short answers.', by: 'Chief', at: 1001 });
+    expect(first.fact).toEqual({ id: 'f00000001', tier: 'profile', text: 'Prefers short answers.', at: 1001 });
+    expect(view().about).toEqual([{ id: 'f00000001', text: 'Prefers short answers.', by: 'Chief', at: 1001 }]);
     expect((await library.remember('Scribe', 'prefers  SHORT answers.')).count).toBe(1);
     await library.remember(undefined, 'Replies in Chinese.', 'f00000001');
-    expect(view().about).toEqual([{ id: 'f00000001', text: 'Replies in Chinese.', at: 1002 }]);
-    await expect(library.remember('Chief', 'x', 'nothing')).rejects.toThrow(/No fact/);
+    expect(view().about).toEqual([{ id: 'f00000001', text: 'Replies in Chinese.', at: 1003 }]);
+    await expect(library.remember('Chief', 'x', 'nothing')).rejects.toThrow(/No entry/);
     await library.forget('Replies in Chinese.');
     expect(view().about).toEqual([]);
   });
 
-  it('refuses a thirty-first fact, and a fact that looks like a credential', async () => {
-    const { library } = setup();
-    for (let index = 0; index < ABOUT_FACTS; index++) await library.remember(undefined, `Fact ${index}`);
-    await expect(library.remember(undefined, 'One more')).rejects.toThrow(/30 facts/);
+  it('refuses a profile fact past 24, keeps notes and the log apart, and refuses a fact that looks like a credential', async () => {
+    const { library, view } = setup();
+    for (let index = 0; index < PROFILE_ENTRIES; index++) await library.remember(undefined, `Fact ${index}`);
+    await expect(library.remember(undefined, 'One more')).rejects.toThrow(/24 entries/);
+    await library.remember('Chief', 'Travels this week.', undefined, undefined, 'note', 3);
+    expect(view().about).toHaveLength(PROFILE_ENTRIES);
+    expect(view().aboutShelf?.notes.map(note => [note.text, note.by])).toEqual([['Travels this week.', 'Chief']]);
+    expect(isAccountLibrary(view())).toBe(true);
     await expect(setup().library.remember('Chief', 'My key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789')).rejects.toThrow(/secret/i);
   });
 
@@ -35,6 +40,13 @@ describe('facts about the person', () => {
     await library.remember('Chief', 'Old rule.');
     await library.setAbout([{ id: 'f00000001', text: 'Name: Xian.' }, { id: 'f00000002', text: 'New rule.' }, { text: 'Added by hand.' }]);
     expect(view().about.map(fact => [fact.text, fact.by])).toEqual([['Name: Xian.', 'Chief'], ['New rule.', undefined], ['Added by hand.', undefined]]);
+  });
+
+  it('moves what the person sets past the profile cap to the log, dropping nothing', async () => {
+    const { library, view } = setup();
+    await library.setAbout(Array.from({ length: ABOUT_FACTS }, (_, index) => ({ text: `Fact ${index}` })));
+    expect(view().about).toHaveLength(PROFILE_ENTRIES);
+    expect(view().aboutShelf?.log.map(entry => entry.text)).toEqual(Array.from({ length: ABOUT_FACTS - PROFILE_ENTRIES }, (_, index) => `Fact ${index + PROFILE_ENTRIES}`));
   });
 });
 

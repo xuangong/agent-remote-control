@@ -1,0 +1,30 @@
+{
+  "calls": {
+    "valid": [
+      { "action": "remember", "owner": { "providerId": "claude", "nativeSessionId": "main" }, "text": "Shipped 0.3.38.", "tier": "log" },
+      { "action": "remember", "owner": { "providerId": "claude", "nativeSessionId": "main" }, "text": "Staging is slow today.", "tier": "note", "days": 2 },
+      { "action": "remember", "owner": { "providerId": "claude", "nativeSessionId": "main" }, "text": "Reply in Chinese.", "tier": "profile", "replace": "f0a1b2c3d" },
+      { "action": "remember_about_person", "owner": { "providerId": "claude", "nativeSessionId": "main" }, "text": "Travels this week.", "tier": "note", "days": 5 },
+      { "action": "recall", "owner": { "providerId": "claude", "nativeSessionId": "main" }, "query": "staging" },
+      { "action": "recall", "owner": { "providerId": "claude", "nativeSessionId": "main" }, "query": "", "tier": "log", "about": "both", "limit": 50 }
+    ],
+    "invalid": [
+      { "action": "remember", "owner": { "providerId": "claude", "nativeSessionId": "main" }, "text": "x", "tier": "forever" },
+      { "action": "remember", "owner": { "providerId": "claude", "nativeSessionId": "main" }, "text": "x", "tier": "note", "days": 31 },
+      { "action": "recall", "owner": { "providerId": "claude", "nativeSessionId": "main" }, "query": "x", "limit": 51 },
+      { "action": "recall", "owner": { "providerId": "claude", "nativeSessionId": "main" }, "query": "x", "about": "everyone" },
+      { "action": "recall", "owner": { "providerId": "claude", "nativeSessionId": "main" } }
+    ]
+  },
+  "shelves": {
+    "valid": [
+      { "log": [], "notes": [] },
+      { "log": [{ "id": "f0a1b2c3d", "text": "Shipped 0.3.38.", "at": 1765180800000 }], "notes": [{ "id": "f0a1b2c3e", "text": "Staging is slow.", "at": 1765180800000, "expiresAt": 1765785600000, "by": "Chief", "via": "review" }] }
+    ],
+    "invalid": [
+      { "log": [{ "id": "f0a1b2c3d", "text": "No date." }], "notes": [] },
+      { "log": [], "notes": [{ "id": "f0a1b2c3e", "text": "Extra.", "at": 1, "tier": "note" }] },
+      { "log": [] }
+    ]
+  }
+}

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { TurnCauses, ChainChoiceRefused, type ChainApprovals, type PersonInput, type TurnReport } from './session-core/chain-turns.js';
 import type { AgentSessionGoal, AgentSessionTool, AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
-import type { AgentInteractionResponse, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
+import type { AgentInteractionResponse, MemoryTier, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
 import { lastTurns } from './turn-reading.js';
 import { HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
@@ -70,6 +70,10 @@ export function botToolsGiven(session: { capability: 'creation' | 'live' | 'atta
 }
 const id = { type: 'string', minLength: 1, maxLength: 256 };
 const object = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required, additionalProperties: false });
+/** The tier of a memory write and, for a note, how many days it lasts (coordination gaps design 3). */
+const tierSchema = { type: 'string', enum: ['profile', 'log', 'note'] };
+const daysSchema = { type: 'integer', minimum: 1, maximum: 30 };
+const memoryArgs = (args: { tier?: MemoryTier; days?: number; replace?: string }) => ({ ...(args.tier ? { tier: args.tier } : {}), ...(args.days !== undefined ? { days: args.days } : {}), ...(args.replace ? { replace: args.replace } : {}) });
 const fail = (message: string): never => { throw new Error(message); };
 const tool = (name: string, description: string, inputSchema: Record<string, unknown>, execute: (args: any) => Promise<unknown>): AgentSessionTool =>
   ({ name, description, inputSchema, execute: async args => JSON.stringify(await execute(args)) });
@@ -383,15 +387,18 @@ export class BotTools {
         }),
       tool('update_mission', 'Record a lasting change to how you work in your own mission, when the person or your chief told you something meant to last. Write the whole mission as it now stands. Tone, language and manner are the person\'s Style, not part of the mission.',
         object({ mission: { type: 'string', minLength: 1, maxLength: 4000 } }, ['mission']), args => taskRequest({ action: 'update_mission', owner: caller(), mission: args.mission })),
-      tool('remember', 'Keep a lasting fact in your memory: something you learned that every session of yours should start with (a preference of the person, how a project does things, a decision). Your memory is separate from your mission: the mission is what you are for, the memory is what you learned. At most 50 facts of 300 characters each, one fact per call, short and standing alone. replace: the id or exact text of the fact the new one takes the place of, to correct or update it. The same text twice is one fact. Only you and the person write your memory; it is yours alone, and the person sees and edits it.',
-        object({ text: { type: 'string', minLength: 1, maxLength: BOT_FACT_LIMIT }, replace: { type: 'string', minLength: 1, maxLength: 300 } }, ['text']),
-        args => taskRequest({ action: 'remember', owner: caller(), text: args.text, ...(args.replace ? { replace: args.replace } : {}) })),
-      tool('forget', 'Remove a fact from your memory, by its id or its exact text, when it is no longer true or no longer matters.',
+      tool('remember', 'Keep something you learned, in a tier. profile: every turn of yours starts with it, so only what each turn needs (a standing preference, how this project works); at most 24 entries in 4,000 characters, refused when full (forget one or write it to the log). log: dated decisions, outcomes, what was done; not shown to you, found with recall; the oldest of 500 go first. note (the default): working context that lapses after days (default 7, at most 30) unless promoted. Promote or move an entry with replace (its id or exact text) and the tier. One entry per call, at most 300 characters, standing alone; the same text twice is one entry. Only you and the person write your memory; the person sees and edits the profile.',
+        object({ text: { type: 'string', minLength: 1, maxLength: BOT_FACT_LIMIT }, tier: tierSchema, days: daysSchema, replace: { type: 'string', minLength: 1, maxLength: 300 } }, ['text']),
+        args => taskRequest({ action: 'remember', owner: caller(), text: args.text, ...memoryArgs(args) })),
+      tool('forget', 'Remove an entry of your memory, of any tier, by its id or its exact text, when it is no longer true or no longer matters.',
         object({ fact: { type: 'string', minLength: 1, maxLength: 300 } }, ['fact']), args => taskRequest({ action: 'forget', owner: caller(), fact: args.fact })),
-      tool('remember_about_person', 'Keep a lasting fact about the person you work for, shared by all their bots: their name, language, how they like answers, rules they set for everyone. Only what the person said about themselves or asked to have remembered everywhere, never what you inferred or read in a file, and never a secret. At most 30 facts of 300 characters, one per call. replace: the id or exact text of the fact the new one takes the place of. The person sees every fact with your name on it in Settings and may remove it. Facts about your own work go to remember.',
-        object({ text: { type: 'string', minLength: 1, maxLength: BOT_FACT_LIMIT }, replace: { type: 'string', minLength: 1, maxLength: 300 } }, ['text']),
-        args => taskRequest({ action: 'remember_about_person', owner: caller(), text: args.text, ...(args.replace ? { replace: args.replace } : {}) })),
-      tool('forget_about_person', 'Remove a fact about the person, by its id or exact text, when it is no longer true or they asked you to forget it.',
+      tool('recall', 'Search your memory in every tier (profile, log, notes), and with about person or both the facts about the person, before you ask what you may already know. query: words to match (empty lists the newest); tier keeps one tier; limit: 20 by default, at most 50. Each entry has its id, tier, date and text.',
+        object({ query: { type: 'string', maxLength: 200 }, tier: tierSchema, about: { type: 'string', enum: ['self', 'person', 'both'] }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, ['query']),
+        args => taskRequest({ action: 'recall', owner: caller(), query: args.query, ...(args.tier ? { tier: args.tier } : {}), ...(args.about ? { about: args.about } : {}), ...(args.limit ? { limit: args.limit } : {}) })),
+      tool('remember_about_person', 'Keep a fact about the person you work for, shared by all their bots, in the same tiers as remember: profile for what every bot must always know (their name, language, how they like answers, rules for everyone; at most 24 entries), log for dated facts, note (the default) for what holds a few days (they travel this week). Only what the person said about themselves or asked to have remembered everywhere, never what you inferred or read in a file, and never a secret. One per call. replace: the id or exact text of the entry the new one takes the place of. The person sees every entry with your name on it in Settings and may remove it. Facts about your own work go to remember.',
+        object({ text: { type: 'string', minLength: 1, maxLength: BOT_FACT_LIMIT }, tier: tierSchema, days: daysSchema, replace: { type: 'string', minLength: 1, maxLength: 300 } }, ['text']),
+        args => taskRequest({ action: 'remember_about_person', owner: caller(), text: args.text, ...memoryArgs(args) })),
+      tool('forget_about_person', 'Remove a fact about the person, of any tier, by its id or exact text, when it is no longer true or they asked you to forget it.',
         object({ fact: { type: 'string', minLength: 1, maxLength: 300 } }, ['fact']), args => taskRequest({ action: 'forget_about_person', owner: caller(), fact: args.fact })),
       tool('list_skills', 'List the account\'s skills (name, description, version, author), or with name read one in full, to follow it when the task matches. A skill is a method that worked and that every bot may reuse. query narrows the list.',
         object({ name: { type: 'string', minLength: 3, maxLength: 40 }, query: { type: 'string', minLength: 1, maxLength: 120 } }, []),

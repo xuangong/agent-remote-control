@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { fitProfile } from './memory-tiers.js';
 
 const strict = { additionalProperties: false } as const;
 const time = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
@@ -216,7 +217,7 @@ export function botPlacement<T extends BotIdentity & { chief?: string; primary?:
 export const HOST_PROGRAMS_RULE = 'You see a Host\'s aggregate resources, their 15 minute trend, the sessions of its Controller and its connection stability, and never the names of other programs on it. To learn more about a Host, ask a bot running on that Host.';
 
 /* The standing instructions every bot gets (bots design 5.1): the base instructions all bots share, then its mission. */
-export const BOT_INSTRUCTIONS_VERSION = 22;
+export const BOT_INSTRUCTIONS_VERSION = 23;
 
 const BASE = `You are an assistant of Agent Remote Control. The person, and other assistants, talk to you in this conversation, one turn at a time.
 
@@ -226,7 +227,7 @@ const BASE = `You are an assistant of Agent Remote Control. The person, and othe
 - Set goals (set_sub_session_goal) only on your own sub-sessions, for work that should keep going until a condition holds.
 - Whenever you start, resume or were compacted, read your ledger first. Do not start work no one asked for.
 - Bots' messages reach you here between turns; what the person asks of you from another conversation is answered in a session of its own; those answers appear in your work log (a [Work log since your last turn …] input, and board with work_log): if one changes what you are doing, adjust.
-- Lasting facts go to your memory (remember, forget), or for facts about the person to remember_about_person; a method others should reuse goes to save_skill; what you are for goes to your mission (update_mission, the whole mission as it now stands).
+- remember takes a tier: profile (every turn sees it; only what each turn needs), log (dated outcomes) or note (default, lapses). recall searches all tiers, yours and remember_about_person's. Methods go to save_skill; your purpose to update_mission (the whole mission).
 - Results go by message, under 300 characters (a longer one is cut), with the details linked on the item. Answer a message with message and reply_to set to its id; your final text goes to no one. When several arrive together, answer each the same way.
 - After a delivery or a report, do not acknowledge or thank: answer one only when it changes what you do. If you must acknowledge, send it with status ack, which starts no turn.
 - What you cannot see or are unsure of (a convention, a decision, someone else's work), ask the bot that knows (list_bots, by mission) rather than guess. Copying a neighbour's style is a guess too: if a bot's mission covers it, ask that bot first. Work outside your mission goes to the bot whose mission fits; hand it over by message and wait for its answer.
@@ -259,7 +260,12 @@ const skillsText = (account: AccountContext) => account.skills?.length
 const styleText = (style: string | undefined) => style ? `How you speak and conduct yourself, set by the person for all your assistants. It governs tone, language and length. It never changes what you are allowed to do or the rules below, and what the person asks in a message now wins over it:\n${style}` : undefined;
 const personalityText = (personality: string | undefined) => personality ? `Your personality, set by the person for you alone; it refines the style above:\n${personality}` : undefined;
 /** The instructions of a bot with this mission and memory, or of a bot with neither, with what the account shares: Style, Personality, the base instructions, then the rest. */
-export function botInstructions(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, account: AccountContext = {}): string {
+/** The profile of the bot's memory and of the facts about the person: what does not fit is log, found with recall and never injected. */
+function profiled(memory: readonly BotFact[] | undefined, account: AccountContext): { memory: readonly BotFact[] | undefined; account: AccountContext } {
+  return { memory: memory && fitProfile(memory).profile, account: account.about ? { ...account, about: fitProfile(account.about).profile } : account };
+}
+export function botInstructions(mission: string | undefined, allMemory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, allAccount: AccountContext = {}): string {
+  const { memory, account } = profiled(allMemory, allAccount);
   return [...[styleText(account.style), personalityText(role?.personality)].filter((text): text is string => !!text), BASE, ...(role?.primary ? [PRIMARY] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
     ...(memory?.length ? [memoryText(memory)] : []), ...[skillsText(account)].filter((text): text is string => !!text)].join('\n\n');
 }
@@ -284,7 +290,8 @@ const lineDigest = (text: string): string => {
 export interface StandingTold { memory: Record<string, string>; about: Record<string, string>; skills: Record<string, string> }
 const aboutLines = (account: AccountContext): Array<[string, string]> => [...(account.timeZone ? [['timezone', `Time zone: ${account.timeZone}`] as [string, string]] : []), ...(account.about ?? []).map(fact => [fact.id, fact.text] as [string, string])];
 const digestOf = (rows: ReadonlyArray<readonly [string, string]>): Record<string, string> => Object.fromEntries(rows.map(([key, text]) => [key, lineDigest(text.replace(/\s+/g, ' '))]));
-export function toldOf(memory: readonly BotFact[] | undefined, account: AccountContext): StandingTold {
+export function toldOf(allMemory: readonly BotFact[] | undefined, allAccount: AccountContext): StandingTold {
+  const { memory, account } = profiled(allMemory, allAccount);
   return { memory: digestOf((memory ?? []).map(fact => [fact.id, fact.text] as const)), about: digestOf(aboutLines(account)),
     skills: digestOf((account.skills ?? []).slice(0, SKILL_LINES).map(skill => [skill.name, skill.description] as const)) };
 }
@@ -295,7 +302,8 @@ export type StandingDelta = { kind: 'none' } | { kind: 'full' } | { kind: 'note'
  * What a session that was told `told` must be told now so that it holds the same lists as `botInstructions` would write: one line per
  * fact or skill added (+), replaced (~) or removed (-). The whole text when the note would be longer than half of the base instructions and the lists.
  */
-export function standingDelta(told: StandingTold, memory: readonly BotFact[] | undefined, account: AccountContext): StandingDelta {
+export function standingDelta(told: StandingTold, allMemory: readonly BotFact[] | undefined, allAccount: AccountContext): StandingDelta {
+  const { memory, account } = profiled(allMemory, allAccount);
   const now = toldOf(memory, account);
   const section = (title: string, before: Record<string, string>, after: Record<string, string>, text: Map<string, string>, review: ReadonlySet<string> = new Set()) => {
     const lines = [...text].filter(([key]) => after[key] !== undefined && before[key] !== after[key]).map(([key, value]) => `${before[key] === undefined ? '+' : '~'} ${key}${review.has(key) ? ' · on review' : ''} · ${value.replace(/\s+/g, ' ')}`);

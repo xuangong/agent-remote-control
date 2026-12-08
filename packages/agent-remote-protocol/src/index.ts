@@ -70,6 +70,7 @@ export * from './window-workspace-operations.js';
 export * from './window-groups.js';
 export * from './bots.js';
 export * from './account-library.js';
+export * from './memory-tiers.js';
 export * from './chains.js';
 export * from './routine-schedule.js';
 export * from './routines.js';

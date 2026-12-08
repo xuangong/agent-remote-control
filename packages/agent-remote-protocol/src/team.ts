@@ -7,11 +7,14 @@ import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttac
 import { ChainId, StandingApproval, TurnCause } from './chains.js';
 import { Routine, ROUTINES_PER_BOT, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
+import { MemoryShelf, MemoryTier, NOTE_DAYS_MAX, RECALL_MAX } from './memory-tiers.js';
 import { BotMove, BOT_MOVES_KEPT, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT } from './bot-migration.js';
 import { TurnUsage } from './unattended.js';
 import { ReviewAboutWrite, ReviewCount, ReviewLogEntry, ReviewSkillWrite, RecordReview, REVIEW_LOG_KEPT, REVIEW_WRITES } from './review.js';
 import { TaskBrief, ASK_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, WORK_LOG_ANSWER_LIMIT, TaskOwner, TaskWorkspace, AssistantMessageId, ASSISTANT_MESSAGE_LIMIT, ROOM_MINUTES_LIMIT, ROOM_TRANSCRIPT_LIMIT, ROOM_TURN_LIMIT, TaskOutcome, TaskGoalAsk, TaskGoalReport, SUB_GOAL_REASON_LIMIT, TaskTitle, TeamTask, SubSessionFork, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, isTeamTask } from './task.js';
 const object = { additionalProperties: false } as const;
+/** The tier of a memory write and, for a note, how many days it lasts. */
+const memoryWrite = { tier: Type.Optional(MemoryTier), days: Type.Optional(Type.Integer({ minimum: 1, maximum: NOTE_DAYS_MAX })) };
 const id = Type.String({ minLength: 1, maxLength: 256 });
 const short = Type.String({ maxLength: 2048 });
 const text = Type.String({ minLength: 1, maxLength: 16000 });
@@ -86,6 +89,8 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   review: Type.Optional(ReviewCount), reviewLog: Type.Optional(Type.Array(ReviewLogEntry, { maxItems: REVIEW_LOG_KEPT })),
   /** The work log: what its answer sessions did elsewhere, oldest first. `logSeen`: the last seq its main session was told of. */
   worklog: Type.Optional(Type.Array(WorkLogEntry, { maxItems: WORK_LOG_KEEP })), logSeen: Type.Optional(Type.Integer({ minimum: 0 })),
+  /** The bot's memory past its profile: the log and the notes (coordination gaps design 3); the profile stays on the bot's record. */
+  memory: Type.Optional(MemoryShelf),
   /** The person paused the bot: its messages wait until resumed (bots design 7). */
   paused: Type.Optional(Type.Literal(true)),
   /** The bot's session shows a pending approval or question that only the person answers; other bots read it in `list_bots`. */
@@ -282,10 +287,13 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('chain_approval'), owner: BotCaller, cause: Type.Optional(TurnCause), cwd: StandingApproval.properties.cwd, grant: Type.Optional(Type.Literal(true)) }, object),
   Type.Object({ action: Type.Literal('update_mission'), owner: BotCaller, mission: BotMission }, object),
   // A bot keeps its own memory, and no one else's: the caller is the only bot a call names. `replace` is the id or the exact text of the fact the new text takes the place of.
-  Type.Object({ action: Type.Literal('remember'), owner: BotCaller, text: BotFact.properties.text, replace: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),
+  // `tier`: profile, log or note (the default); `days`: how long a note lasts. `recall` searches every tier, the bot's own and, with `about`, the person's.
+  Type.Object({ action: Type.Literal('remember'), owner: BotCaller, text: BotFact.properties.text, replace: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), ...memoryWrite }, object),
+  Type.Object({ action: Type.Literal('recall'), owner: BotCaller, query: Type.String({ maxLength: 200 }), tier: Type.Optional(MemoryTier),
+    about: Type.Optional(Type.Union([Type.Literal('self'), Type.Literal('person'), Type.Literal('both')])), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: RECALL_MAX })) }, object),
   Type.Object({ action: Type.Literal('forget'), owner: BotCaller, fact: Type.String({ minLength: 1, maxLength: 300 }) }, object),
   // The account's shared memory of the person and its skill library: any standing bot of the account writes them. The Host reads the active skills with skill_library to place them where its native CLIs load them.
-  Type.Object({ action: Type.Literal('remember_about_person'), owner: BotCaller, text: BotFact.properties.text, replace: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),
+  Type.Object({ action: Type.Literal('remember_about_person'), owner: BotCaller, text: BotFact.properties.text, replace: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), ...memoryWrite }, object),
   Type.Object({ action: Type.Literal('forget_about_person'), owner: BotCaller, fact: Type.String({ minLength: 1, maxLength: 300 }) }, object),
   Type.Object({ action: Type.Literal('list_skills'), owner: BotCaller, name: Type.Optional(SkillName), query: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })) }, object),
   // baseVersion: the version an update read; a stale one is refused with the current version.

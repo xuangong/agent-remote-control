@@ -136,7 +136,7 @@ describe('answer sessions for the person\'s mentions', () => {
     await f.call({ action: 'update_board', owner, items: [{ title: 'Ship 1.4', status: 'working', assignee: 'self' }] });
     expect(await f.call({ action: 'board', owner: f.as('Tracker') })).toMatchObject({ items: [{ title: 'Ship 1.4', status: 'working' }] });
     expect(await f.call({ action: 'board', owner })).toMatchObject({ bot: 'Tracker', items: [{ title: 'Ship 1.4' }] });
-    await f.call({ action: 'remember', owner, text: 'Release notes live in docs/changes.' });
+    await f.call({ action: 'remember', owner, text: 'Release notes live in docs/changes.', tier: 'profile' });
     expect(f.memory('Tracker')!.map(fact => fact.text)).toEqual(['Releases ship on Thursdays.', 'Release notes live in docs/changes.']);
     await f.call({ action: 'forget', owner, fact: 'Release notes live in docs/changes.' });
     expect(f.memory('Tracker')!.map(fact => fact.text)).toEqual(['Releases ship on Thursdays.']);

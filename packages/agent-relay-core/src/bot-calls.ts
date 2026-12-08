@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { type ChainAction, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
 import { botLive, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
@@ -21,7 +21,7 @@ import { pageList, type BotPages } from './bot-pages.js';
 import { heldItem, type BotBoard, type ItemEdit, type ItemNotice } from './bot-board.js';
 import { newBotId } from './bot-store.js';
 import type { BotAsks } from './bot-asks.js';
-import { assertWritable, forgotten, remembered } from './bot-memory.js';
+import { assertWritable, byRank, forgetIn, rankedIn, recallLimit, rememberIn, type TierList } from './bot-memory.js';
 import { subSessionId } from './chain-scope.js';
 import { cutReply } from './reply-text.js';
 import type { AttachmentStore } from './attachments.js';
@@ -324,20 +324,37 @@ export class BotCalls {
     await this.inboxes.known(self, { mission: call.mission });
     return { mission: call.mission };
   }
-  /** A standing bot keeps its own memory: the caller's own, never another bot's. */
-  private async keepMemory(hostId: string, owner: Owner, change: (memory: readonly BotFact[]) => { memory: BotFact[]; fact: BotFact }) {
+  /**
+   * A standing bot keeps its own memory, the caller's own and never another bot's: the profile on its record (in every turn), the log and
+   * the notes in its inbox (found with recall). A list saved before the tiers settles on the first write: what does not fit the profile moves to the log.
+   */
+  private async keepMemory(hostId: string, owner: Owner, change: (tiers: TierList, now: number) => { tiers: TierList; entry: RecalledEntry }) {
     const self = this.caller(hostId, owner).standing ?? fail('Only a standing bot has a memory.');
     const setMemory = this.ports.setMemory ?? fail('Memory cannot be changed on this Relay.');
-    const { memory, fact } = change(self.memory ?? []);
-    await setMemory(self.groupId, self.viewId, memory);
-    await this.inboxes.known(self, { memory });
-    return { fact, count: memory.length };
+    const now = this.broker.ports.now(), shelf = this.inboxes.current(this.broker.ports.read(), self)?.inbox?.memory;
+    const { tiers, entry } = change({ profile: [...self.memory ?? []], log: [...shelf?.log ?? []], notes: [...shelf?.notes ?? []] }, now);
+    const memory: BotFact[] = tiers.profile.map(({ id, text, via, at }) => ({ id, text, ...(via ? { via } : {}), ...(at !== undefined ? { at } : {}) }));
+    if (JSON.stringify(memory) !== JSON.stringify(self.memory ?? [])) { await setMemory(self.groupId, self.viewId, memory); await this.inboxes.known(self, { memory }); }
+    await this.broker.change(teams => {
+      const inbox = this.inboxes.current(teams, self) ?? this.inboxes.prepare(teams, self, now) ?? fail('Team capacity reached.');
+      const box = inbox.inbox!;
+      if (tiers.log.length || tiers.notes.length) box.memory = { log: tiers.log, notes: tiers.notes }; else delete box.memory;
+    });
+    return { entry, counts: { profile: memory.length, log: tiers.log.length, notes: tiers.notes.length } };
   }
   remember(hostId: string, call: Call<'remember'>) {
     assertWritable('memory', call.text);
-    return this.keepMemory(hostId, call.owner, memory => remembered(memory, call.text, call.replace));
+    return this.keepMemory(hostId, call.owner, (tiers, now) => rememberIn(tiers, { text: call.text, ...(call.tier ? { tier: call.tier } : {}), ...(call.days !== undefined ? { days: call.days } : {}), ...(call.replace !== undefined ? { replace: call.replace } : {}) }, now, MEMORY_KEEP.bot));
   }
-  forget(hostId: string, call: Call<'forget'>) { return this.keepMemory(hostId, call.owner, memory => forgotten(memory, call.fact)); }
+  forget(hostId: string, call: Call<'forget'>) { return this.keepMemory(hostId, call.owner, (tiers, now) => forgetIn(tiers, call.fact, now, MEMORY_KEEP.bot)); }
+  /** What a standing bot finds in its memory, and with `about` in the facts about the person: every tier, best match first. */
+  recall(hostId: string, call: Call<'recall'>, person: TierList): { entries: Array<RecalledEntry & { about?: 'person' }> } {
+    const self = this.caller(hostId, call.owner).standing ?? fail('Only a standing bot has a memory.');
+    const now = this.broker.ports.now(), shelf = this.inboxes.current(this.broker.ports.read(), self)?.inbox?.memory, about = call.about ?? 'self';
+    const own = about === 'person' ? [] : rankedIn({ profile: [...self.memory ?? []], log: [...shelf?.log ?? []], notes: [...shelf?.notes ?? []] }, call.query, call.tier, now);
+    const theirs = about === 'self' ? [] : rankedIn(person, call.query, call.tier, now).map(item => ({ ...item, entry: { ...item.entry, about: 'person' as const } }));
+    return { entries: [...own, ...theirs].sort(byRank).slice(0, recallLimit(call.limit)).map(item => item.entry) };
+  }
   /** The bots one chief manages directly (sub-sessions are not bots and do not count). */
   private span(chief: Assistant): number {
     return accountDirectory(this.ports.groups()).filter(item => item.chief === chief.key).length;

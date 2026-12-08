@@ -41,6 +41,22 @@ describe('Settings > About you', () => {
     ]);
   });
 
+  it('folds the log and the notes below the profile, newest note first, and removes one by its id', async () => {
+    const initial = view([{ id: 'f00000001', text: 'Prefers short answers.' }]);
+    initial.library!.aboutShelf = { log: [{ id: 'f00000003', text: 'Moved to Berlin in 2025.', at: Date.UTC(2026, 0, 2) }], notes: [{ id: 'f00000004', text: 'Travels this week.', at: 1, expiresAt: Date.UTC(2026, 11, 12), by: 'Chief' }] };
+    const s = setup(initial);
+    const container = await render(<AboutSettings baseUrl="/" client={s.client} />);
+    await flush();
+    expect(container.textContent).toContain('Log and notes (2)');
+    expect(container.textContent).not.toContain('Travels this week.');
+    await click([...container.querySelectorAll('button')].find(button => button.textContent?.includes('Log and notes')));
+    const rows = [...container.querySelectorAll('.orchard-disclosure-body li')];
+    expect(rows.map(row => row.textContent)).toEqual([expect.stringContaining('Travels this week.'), expect.stringContaining('Moved to Berlin in 2025.')]);
+    expect(rows[0]!.textContent).toContain('Added by Chief');
+    await click([...rows[1]!.querySelectorAll('button')].find(button => button.textContent === 'Remove'));
+    expect(s.acted).toEqual([{ action: 'about_forget', fact: 'f00000003' }]);
+  });
+
   it('says when the time zone is not set, and when nothing is known yet', async () => {
     const container = await render(<AboutSettings baseUrl="/" client={setup(view([])).client} />);
     await flush();

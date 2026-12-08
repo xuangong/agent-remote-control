@@ -119,7 +119,7 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
       return result.undone === true;
     },
     presenceLog: { read: (botId: string) => presenceClient.read(botId), act: (botId: string, action: Parameters<PresenceClient['act']>[1]) => presenceClient.act(botId, action) },
-    moveBot: { status: (botId: string) => moveClient.status(botId), start: (botId: string, target: Parameters<MoveClient['start']>[1]) => moveClient.start(botId, target),
+    moveBot: { status: (botId: string) => moveClient.status(botId), start: (botId: string, target: Parameters<MoveClient['start']>[1]) => moveClient.start(botId, target), check: (botId: string, target: Parameters<MoveClient['check']>[1]) => moveClient.check(botId, target),
       hosts: () => remoteHosts.filter(host => host.access !== 'shared' && host.teamManagement).map(host => ({ id: host.id, name: host.name, online: host.online, providers: (host.providers ?? []).map(provider => ({ providerId: provider.providerId, displayName: provider.displayName })) })) },
     unattendedOf: () => chainClient.list().then(view => view.unattended),
     setUnattended: async (patch: Parameters<NonNullable<TaskDirectory['setUnattended']>>[0]) => { await chainClient.act({ action: 'set_unattended', patch }); },

@@ -1,29 +1,40 @@
 import { act } from 'react';
-import { expect, it } from 'vitest';
-import type { MoveStatus, MoveTarget, PresenceRecord } from '@orchardworks/agent-remote-protocol';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { MoveReadiness, MoveStatus, MoveTarget, PresenceRecord } from '@orchardworks/agent-remote-protocol';
 import { MoveRefused } from '@orchardworks/agent-client';
 import { render } from '../../test/setup.js';
-import { MoveSection, type MoveChoice } from './MoveDialog.js';
+import { MOVE_CHECK_DELAY_MS, MoveSection, type MoveChoice } from './MoveDialog.js';
 import { StatusLog } from './StatusLog.js';
 
 const click = (element: Element | null | undefined) => act(async () => { (element as HTMLElement).click(); });
 const button = (root: ParentNode, text: string) => [...root.querySelectorAll('button')].find(item => item.textContent === text);
 const settle = () => act(async () => { for (let turn = 0; turn < 5; turn++) await Promise.resolve(); });
+// The target folder is checked a moment after the person stops changing the target; the clock is the test's.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
+afterEach(() => { vi.useRealTimers(); });
+const checked = () => act(async () => { await vi.advanceTimersByTimeAsync(MOVE_CHECK_DELAY_MS); });
+const ready: MoveReadiness = { ready: true, checks: [{ key: 'folder', state: 'pass' }, { key: 'repository', state: 'pass' }, { key: 'same_repository', state: 'pass' },
+  { key: 'branch', state: 'pending', code: 'branch_pending' }, { key: 'clean', state: 'pass' }, { key: 'provider', state: 'pass' }] };
+const otherRepository: MoveReadiness = { ready: false, checks: [{ key: 'folder', state: 'pass' }, { key: 'repository', state: 'pass' }, { key: 'same_repository', state: 'fail', code: 'other_repository' },
+  { key: 'branch', state: 'skipped' }, { key: 'clean', state: 'warn', code: 'local_changes', changes: 2 }, { key: 'provider', state: 'pass' }] };
+const readyItems = (dialog: Element) => [...dialog.querySelectorAll('.lab-move-ready li')].map(item => [item.getAttribute('data-ok'), item.textContent]);
 const hosts = [{ id: 'mac', name: 'Mac mini', online: true, providers: [{ providerId: 'claude', displayName: 'Claude Code' }] },
   { id: 'linux', name: 'Linux box', online: true, providers: [{ providerId: 'claude', displayName: 'Claude Code' }, { providerId: 'codex', displayName: 'Codex' }] },
   { id: 'away', name: 'Laptop', online: false, providers: [{ providerId: 'claude', displayName: 'Claude Code' }] }];
 const base: MoveStatus = { botId: 'b_1', current: { hostId: 'mac', providerId: 'claude', cwd: '/work/parser' }, moves: [] };
-function choice(over: Partial<MoveChoice> & { statuses?: MoveStatus[] } = {}) {
-  const started: MoveTarget[] = [], statuses = over.statuses ?? [base];
+function choice(over: Partial<MoveChoice> & { statuses?: MoveStatus[]; readiness?: (target: MoveTarget) => MoveReadiness } = {}) {
+  const started: MoveTarget[] = [], checks: MoveTarget[] = [], statuses = over.statuses ?? [base];
   const move: MoveChoice = { name: 'Atlas', activity: 'idle', hosts, status: async () => statuses.length > 1 ? statuses.shift()! : statuses[0]!,
-    start: async target => { started.push(target); return { ...base, move: { phase: 'checkpoint', target, by: 'person', startedAt: 1, updatedAt: 1, deadline: Date.now() + 600_000 } }; }, ...over };
-  return { move, started };
+    start: async target => { started.push(target); return { ...base, move: { phase: 'checkpoint', target, by: 'person', startedAt: 1, updatedAt: 1, deadline: Date.now() + 600_000 } }; },
+    check: async target => { checks.push(target); return over.readiness?.(target) ?? ready; }, ...over };
+  return { move, started, checks };
 }
 async function openDialog(move: MoveChoice) {
   const container = await render(<MoveSection move={move} />);
   await settle();
   await click(button(container, 'Move to another computer…'));
   await settle();
+  await checked();
   return document.querySelector('dialog.orchard-dialog') as HTMLElement;
 }
 
@@ -38,7 +49,11 @@ it('offers the other computers, their agents and the folder, lists the checks, a
   expect([...dialog.querySelectorAll('.lab-move-checks li')].map(item => [item.getAttribute('data-ok'), item.textContent])).toEqual([
     ['true', '✓Linux box is connected'], ['true', '✓Linux box offers Claude Code'], ['true', '✓Atlas is not in the middle of a turn or waiting for you'],
     ['true', '✓Atlas has not moved in the last hour'], ['info', '→Atlas reaches a checkpoint first: subagents done, code pushed, a handoff note written, board current']]);
+  // The folder there is checked on the target computer: it passes, and the branch waits for the bot's checkpoint.
+  expect(readyItems(dialog)).toEqual([['true', '✓The folder exists on Linux box and may be opened'], ['true', '✓It is a git repository'], ['true', '✓It is the same repository as Atlas\'s folder'],
+    ['pending', '…Checked once Atlas pushes its branch and reports ready.'], ['true', '✓It has no local changes']]);
   await act(async () => { provider!.value = 'codex'; provider!.dispatchEvent(new Event('change', { bubbles: true })); });
+  await checked();
   await click(dialog.querySelector('[data-move-confirm]'));
   await settle();
   expect(started).toEqual([{ hostId: 'linux', providerId: 'codex', cwd: '/work/parser' }]);
@@ -54,6 +69,33 @@ it('keeps the move closed while a check fails, and says why', async () => {
   const host = dialog.querySelector('select')!;
   await act(async () => { host.value = 'away'; host.dispatchEvent(new Event('change', { bubbles: true })); });
   expect(dialog.querySelector('.lab-move-refusal')?.textContent).toBe('That computer is not connected.');
+});
+
+it('checks the folder again when the target changes, and keeps Move closed until the folder is ready', async () => {
+  const { move, checks } = choice({ readiness: target => target.cwd === '/work/lexer' ? otherRepository : ready });
+  const dialog = await openDialog(move);
+  expect(checks).toEqual([{ hostId: 'linux', providerId: 'claude', cwd: '/work/parser' }]);
+  const input = dialog.querySelector('input') as HTMLInputElement;
+  await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!; set.call(input, '/work/lexer'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+  // While the person types, nothing is asked and Move waits.
+  expect(checks.length).toBe(1);
+  expect((dialog.querySelector('[data-move-confirm]') as HTMLButtonElement).disabled).toBe(true);
+  expect(dialog.querySelector('.lab-move-ready [role="status"]')?.textContent).toBe('Checking the folder on Linux box…');
+  await checked();
+  expect(checks.at(-1)).toEqual({ hostId: 'linux', providerId: 'claude', cwd: '/work/lexer' });
+  expect(readyItems(dialog)).toEqual([['true', '✓The folder exists on Linux box and may be opened'], ['true', '✓It is a git repository'], ['false', '✕The folder on Linux box is not the same repository as Atlas\'s.'],
+    ['skipped', '–Linux box can reach the branch Atlas pushes'], ['warn', '!It has 2 local changes; Atlas will find them there.']]);
+  expect((dialog.querySelector('[data-move-confirm]') as HTMLButtonElement).disabled).toBe(true);
+  expect(dialog.querySelector('.lab-move-refusal')?.textContent).toBe('The folder on that computer is not ready for the move.');
+});
+
+it('words a move the target refused after the bot reported ready', async () => {
+  const failed: MoveReadiness = { ready: false, checks: [{ key: 'branch', state: 'fail', code: 'branch_unreachable', branch: 'move/atlas' }] };
+  const { move } = choice({ statuses: [{ ...base, move: { phase: 'failed', failure: 'target_not_ready', reason: 'The target computer cannot reach branch move/atlas.', readiness: failed,
+    target: { hostId: 'linux', providerId: 'claude', cwd: '/w' }, by: 'person', startedAt: 1, updatedAt: 1 } }] });
+  const container = await render(<MoveSection move={move} />);
+  await settle();
+  expect(container.querySelector('.lab-move-phase')?.textContent).toBe('The move did not finish: Linux box cannot reach branch move/atlas (it may have no access).');
 });
 
 it('words a refusal of the Relay by its code and leaves the form usable', async () => {

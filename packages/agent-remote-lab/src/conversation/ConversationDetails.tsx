@@ -97,7 +97,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   const presenceState = presence?.presence.state, assistantName = details?.name ?? assistant?.name;
   const move = useMemo<MoveChoice | undefined>(() => hasMover && botId && detailsShown ? { name: assistantName ?? botId,
     activity: presenceState === 'working' ? 'working' : presenceState === 'needs_you' ? 'needs_you' : 'idle', hosts: mover.current!.hosts(),
-    status: () => mover.current!.status(botId), start: target => mover.current!.start(botId, target) } : undefined, [hasMover, botId, detailsShown, assistantName, presenceState]);
+    status: () => mover.current!.status(botId), start: target => mover.current!.start(botId, target), check: target => mover.current!.check(botId, target) } : undefined, [hasMover, botId, detailsShown, assistantName, presenceState]);
   const assistantRef: AssistantRef | undefined = detailsShown ? {
     id: details?.id ?? displayScope ?? 'assistant', name: details?.name ?? assistant?.name ?? t('conversation.assistant'), ...details,
     ...(presence ? { presence } : {}), ...(statusLog ? { statusLog } : {}), ...(move ? { move } : {}),

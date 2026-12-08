@@ -14,7 +14,7 @@ describe('the move dialog\'s checks', () => {
       const host = row.facts.target ? { ...linux, online: row.facts.target.online, providers: row.facts.target.providerPresent ? linux.providers : [] } : undefined;
       const checked = moveChecks({ now: row.facts.now, status: { ...status, current: row.facts.same ? { hostId: 'linux', providerId: 'claude' } : status.current,
         moves: row.facts.lastMoveAt === undefined ? [] : [{ at: row.facts.lastMoveAt, by: 'person', from: { hostId: 'a', providerId: 'claude', nativeSessionId: 'x' }, to: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'y' } }] },
-        host, providerId: 'claude', activity: row.facts.activity });
+        host, providerId: 'claude', activity: row.facts.activity, ...(row.facts.targetReady === undefined ? {} : { readiness: { ready: row.facts.targetReady, checks: [] } }) });
       expect(checked.refusal, row.name).toBe(moveRefusal(row.facts));
     }
   });

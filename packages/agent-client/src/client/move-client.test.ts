@@ -17,3 +17,12 @@ it('keeps the code of a refusal, and says unavailable for an answer of another s
     .rejects.toEqual(new MoveRefused('move_cooldown', 'This bot moved less than an hour ago.'));
   await expect(new MoveClient('https://relay.example', reply(200, { botId: 'b_1' })).status('b_1')).rejects.toThrow('The move is unavailable.');
 });
+
+it('checks the target folder the person picks, and says unavailable for an answer of another shape', async () => {
+  const readiness = { ready: false, checks: [{ key: 'repository', state: 'fail', code: 'not_a_repository' }] };
+  const urls: string[] = [];
+  const client = new MoveClient('https://relay.example/u/x/', async url => { urls.push(String(url)); return reply(200, readiness)(); });
+  await expect(client.check('b_1', { hostId: 'linux', providerId: 'codex', cwd: '/work/parser' })).resolves.toEqual(readiness);
+  expect(urls).toEqual(['https://relay.example/u/x/v1/remote/bots/b_1/move/check?hostId=linux&providerId=codex&cwd=%2Fwork%2Fparser']);
+  await expect(new MoveClient('https://relay.example', reply(200, { ready: 'yes' })).check('b_1', { hostId: 'l', providerId: 'c', cwd: '/w' })).rejects.toThrow('The move is unavailable.');
+});

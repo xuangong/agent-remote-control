@@ -330,7 +330,8 @@ export class BotRoutines {
       return [{ name: task.title, resultAt: result.at, seen: team.messages.some(taken) || (team.deliveryReceipts ?? []).some(taken) }];
     });
     return { now, intervalMs, checkedAt: box.routines?.find(routine => routine.work)?.beat?.checkedAt ?? 0, wokeAt: box.routines?.find(routine => routine.work)?.beat?.wokeAt ?? 0, items: box.board?.items ?? [], subSessions,
-      messages: (box.recent ?? []).map(entry => ({ from: this.options.nameOf?.(entry.from) ?? entry.from, at: entry.at, hop: entry.hop, ...(entry.answered ? { answered: true } : {}) })) };
+      messages: (box.recent ?? []).map(entry => ({ id: entry.id, from: this.options.nameOf?.(entry.from) ?? entry.from, at: entry.at, hop: entry.hop,
+        ...(entry.root ? { root: entry.root } : {}), ...(entry.item !== undefined ? { item: entry.item } : {}), ...(entry.answered ? { answered: true } : {}), ...(entry.signalled ? { signalled: true } : {}) })) };
   }
   /** The signals that stand for the work routine now; `waited` is the interval that just passed. */
   private workSignals(inbox: SavedTeam, teams: readonly SavedTeam[], routine: Routine, now: number): WorkSignal[] {
@@ -458,6 +459,9 @@ export class BotRoutines {
     beat.step = Math.min(beat.step + 1, 10);
     if (!signals.length) { this.skip(routine, now, now, 'no signal'); next(); return; }
     beat.checkedAt = now;
+    // A message is a signal once: the run that names it marks it, whatever the run then decides.
+    const named = new Set(signals.flatMap(signal => signal.messageId ? [signal.messageId] : []));
+    for (const entry of box.recent ?? []) if (named.has(entry.id)) entry.signalled = true;
     next();
     const run = this.queue(inbox, teams, routine, now, now, 'schedule', 0, started, undefined, signals);
     // The bot itself was asked (the provider cannot run a triage): that run woke somebody.

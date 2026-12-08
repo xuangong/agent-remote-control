@@ -84,7 +84,11 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
     /** The bot answered its sender during the turn this message started, so that turn's final text sends no reply. */
     answered: Type.Optional(Type.Literal(true)),
     /** When it arrived; a message of an earlier Relay has none. */
-    at: Type.Optional(Type.Number()) }, object), { maxItems: 64 })),
+    at: Type.Optional(Type.Number()),
+    /** The first message of its reply chain (its own id when it opens one); a message of an earlier Relay has none. `item`: the board item it is about. */
+    root: Type.Optional(AssistantMessageId), item: Type.Optional(Type.Integer({ minimum: 1 })),
+    /** The work routine signalled it once; it is not a signal again. */
+    signalled: Type.Optional(Type.Literal(true)) }, object), { maxItems: 64 })),
   /** The turns of the main session since the last self-review, and the journal of what reviews wrote (the latest thirty). */
   review: Type.Optional(ReviewCount), reviewLog: Type.Optional(Type.Array(ReviewLogEntry, { maxItems: REVIEW_LOG_KEPT })),
   /** The work log: what its answer sessions did elsewhere, oldest first. `logSeen`: the last seq its main session was told of. */

@@ -607,9 +607,10 @@ export class BotCalls {
       // The item its receiver's board holds for the sender is the one it names; otherwise it names one of its own board.
       const item = (to.standing ? heldItem(this.board.read(to.standing), from.key, call.item) : undefined) ?? this.board.read(from.standing)?.items.find(entry => entry.key === call.item);
       if (!item) return { outcome: 'forbidden', reason: `No item ${call.item} on your board; read it with board.` };
-      return this.route(hostId, from, to, { ...call, text, tag: itemTagText({ key: item.key, title: item.title, from: from.name }) });
+      return this.route(hostId, from, to, { ...call, text, item: item.key, tag: itemTagText({ key: item.key, title: item.title, from: from.name }) });
     }
-    const result = await this.route(hostId, from, to, { ...call, text, ...(held ? { tag: itemTagText({ key: held.key, title: held.title, from: from.name }) } : {}) });
+    const { item: _named, ...plainCall } = call;
+    const result = await this.route(hostId, from, to, { ...plainCall, text, ...(held ? { item: held.key, tag: itemTagText({ key: held.key, title: held.title, from: from.name }) } : {}) });
     // The report is the item's latest, whoever made it; its status follows only when the assignee is the bot created for the item.
     if (held && to.standing && (result.outcome === 'delivered' || result.outcome === 'held')) await this.board.report(to.standing, from.key, held.key, call.status, call.text, false);
     return result;
@@ -619,12 +620,14 @@ export class BotCalls {
     const result = await this.send(hostId, from, to, call);
     // The turn answered its sender by this message, or this message names the one it answers.
     const answers = [...call.replyTo ? [call.replyTo] : [], ...call.cause?.kind === 'framed' && call.cause.answers ? [call.cause.answers] : []];
-    if (from.standing && answers.length && (result.outcome === 'delivered' || result.outcome === 'held')) await this.inboxes.answered(from.standing, answers, to.key);
+    // A message about a board item answers what the receiver sent the sender about it (coordination gaps design 2, rule e); an ack answers nothing.
+    const item = call.status === 'ack' ? undefined : call.item;
+    if (from.standing && (answers.length || item !== undefined) && (result.outcome === 'delivered' || result.outcome === 'held')) await this.inboxes.answered(from.standing, answers, to.key, item);
     return result;
   }
   /** Where a message goes by who sends it to whom, and the outcome. */
   private async send(_hostId: string, from: Bot, to: Bot, call: SendCall): Promise<BotMessageResult> {
-    return this.messages.deliver(from.standing ?? { key: from.key, name: from.name }, to.standing!, { operationId: call.operationId, text: call.text, ...(call.replyTo ? { replyTo: call.replyTo } : {}), ...(call.final ? { final: true } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(call.status === 'ack' ? { ack: true as const } : {}) });
+    return this.messages.deliver(from.standing ?? { key: from.key, name: from.name }, to.standing!, { operationId: call.operationId, text: call.text, ...(call.replyTo ? { replyTo: call.replyTo } : {}), ...(call.final ? { final: true } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(call.item !== undefined ? { item: call.item } : {}), ...(call.status === 'ack' ? { ack: true as const } : {}) });
   }
   /**
    * A standing bot's turn ended with a final text, and one message from another bot started it (bots design 3.3): the text goes

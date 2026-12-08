@@ -125,13 +125,17 @@ export class BotInboxes {
       inbox.revision++; inbox.updatedAt = this.broker.ports.now();
     });
   }
-  /** The bot answered these messages of its inbox, from the senders named: a reply from its final text then has nothing left to answer. */
-  async answered(bot: Assistant, ids: readonly string[], sender: string): Promise<void> {
+  /**
+   * The bot answered these messages of its inbox, from the sender named: a reply from its final text then has nothing left to answer. A message to the
+   * sender about a board item also answers what the sender sent about that item.
+   */
+  async answered(bot: Assistant, ids: readonly string[], sender: string, item?: number): Promise<void> {
+    const answers = (entry: { id: string; from: string; item?: number }) => entry.from === sender && (ids.includes(entry.id) || item !== undefined && entry.item === item);
     const inbox = this.current(this.broker.ports.read(), bot);
-    if (!inbox?.inbox?.recent?.some(entry => ids.includes(entry.id) && entry.from === sender && !entry.answered)) return;
+    if (!inbox?.inbox?.recent?.some(entry => answers(entry) && !entry.answered)) return;
     await this.broker.change(teams => {
       const current = this.current(teams, bot);
-      for (const entry of current?.inbox?.recent ?? []) if (ids.includes(entry.id) && entry.from === sender) entry.answered = true;
+      for (const entry of current?.inbox?.recent ?? []) if (answers(entry)) entry.answered = true;
       if (current) { current.revision++; current.updatedAt = this.broker.ports.now(); }
     });
   }

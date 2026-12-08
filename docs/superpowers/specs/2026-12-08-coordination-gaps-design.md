@@ -101,7 +101,7 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
   - (d) A later message from `S` about the same board item was answered.
   - (e) The bot sent `S` a non-ack message about the same item, or in the same thread, after `m` arrived.
 - **One signal per message.** A message that signalled once is marked `signalled` on its `recent` entry, and never signals again.
-  This replaces the `checkedAt` comparison for messages; sub-sessions get the same per-entry mark.
+  This replaces the `checkedAt` comparison for messages; sub-session results keep the `checkedAt` window.
 - **A triage that does not call `wake_main` ends with nothing reaching the bot.** This is W9, kept. Its prompt also gets the
   settled-or-not facts of each signalled message, so it can see the context.
 - **Quiet fallback.** A provider without read-only sessions is woken directly. That now happens only on a signal that survives (a)

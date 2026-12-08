@@ -38,13 +38,31 @@ describe('the sub-session signal', () => {
 });
 
 describe('the message signal', () => {
-  const message = (overrides: Partial<{ from: string; at: number | undefined; hop: number; answered: boolean }> = {}) => ({ from: 'Tracker', at: now - 7 * MIN, hop: 1, ...overrides });
-  it('names an exchange another assistant opened that the bot has not answered for an interval', () => {
-    expect(workSignals({ ...base, messages: [message()] })).toEqual([expect.objectContaining({ kind: 'message', line: expect.stringContaining('Tracker') })]);
+  type Message = { id: string; from: string; at: number | undefined; hop: number; root?: string; item?: number; answered?: boolean; signalled?: boolean };
+  let serial = 0;
+  const message = (overrides: Partial<Message> = {}): Message => { const id = overrides.id ?? `m${++serial}`; return { id, from: 'Tracker', at: now - 7 * MIN, hop: 1, root: id, ...overrides }; };
+  it('names an exchange another assistant opened that the bot has not answered for an interval, with the message it stands for', () => {
+    const opened = message();
+    expect(workSignals({ ...base, messages: [opened] })).toEqual([expect.objectContaining({ kind: 'message', line: expect.stringContaining('Tracker'), messageId: opened.id })]);
   });
-  it('is silent for an answered message, a reply, a message of an earlier Relay without a time, a new one and one an earlier run signalled', () => {
-    expect(workSignals({ ...base, messages: [message({ answered: true }), message({ hop: 2 }), message({ at: undefined }), message({ at: now - MIN })] })).toEqual([]);
-    expect(workSignals({ ...base, checkedAt: now - 3 * MIN, messages: [message()] })).toEqual([]);
+  it('is silent for an answered message, a reply, an ack or a message of an earlier Relay without a time, a new one, and one a run signalled already', () => {
+    expect(workSignals({ ...base, messages: [message({ answered: true }), message({ hop: 2 }), message({ at: undefined }), message({ at: now - MIN }), message({ signalled: true })] })).toEqual([]);
+  });
+  it('is silent for a message saved before threads were kept: it was looked at by the checks of its time', () => {
+    const { root: _root, ...old } = message();
+    expect(workSignals({ ...base, messages: [old] })).toEqual([]);
+  });
+  it('is silent once a later message of the same sender in the same thread was answered', () => {
+    const first = message({ at: now - 70 * MIN }), later = message({ at: now - 60 * MIN, hop: 3, root: first.id, answered: true });
+    expect(workSignals({ ...base, messages: [first, later] })).toEqual([]);
+  });
+  it('is silent once a later message of the same sender about the same item was answered (2026-12-08: a 67 min wake for a settled question)', () => {
+    const first = message({ at: now - 67 * MIN, item: 29 }), later = message({ at: now - 50 * MIN, item: 29, answered: true });
+    expect(workSignals({ ...base, messages: [first, later] })).toEqual([]);
+    // Another sender's answered message, another item, or an earlier answered one settles nothing.
+    expect(workSignals({ ...base, messages: [first, message({ at: now - 50 * MIN, item: 29, answered: true, from: 'Scribe' })] })).toHaveLength(1);
+    expect(workSignals({ ...base, messages: [first, message({ at: now - 50 * MIN, item: 30, answered: true })] })).toHaveLength(1);
+    expect(workSignals({ ...base, messages: [first, message({ at: now - 80 * MIN, item: 29, answered: true })] })).toHaveLength(1);
   });
 });
 

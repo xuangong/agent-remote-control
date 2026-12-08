@@ -127,20 +127,20 @@ export class AssistantMessages {
     return this.deliver(from, to, call);
   }
   /** Queues a message from a bot (standing or temporary) in a standing bot's inbox. */
-  async deliver(from: { key: string; name: string }, to: Assistant, call: { operationId: string; text: string; replyTo?: string; final?: boolean; frame?: 'person'; tag?: string; ack?: true }): Promise<BotMessageResult> {
+  async deliver(from: { key: string; name: string }, to: Assistant, call: { operationId: string; text: string; replyTo?: string; final?: boolean; frame?: 'person'; tag?: string; item?: number; ack?: true }): Promise<BotMessageResult> {
     const sent = await this.broker.change(teams => {
       const now = this.broker.ports.now();
       const inbox = this.inboxes.prepare(teams, to, now) ?? fail('Team capacity reached.');
       const recent = inbox.inbox!.recent ??= [];
       const existing = recent.find(item => item.operationId === call.operationId && item.from === from.key);
       if (existing) return { messageId: existing.id, duplicate: true };
-      let hop = 1;
+      let hop = 1, root: string | undefined;
       if (call.replyTo) {
         // A temporary bot has no inbox: what reached it came as input to its task, so it names no earlier message.
         const own = 'hostId' in from ? this.inboxes.current(teams, from as Assistant)?.inbox?.recent ?? [] : [];
         const parent = own.find(item => item.id === call.replyTo && item.from === to.key) ?? fail('reply_to must name a message this assistant received from them.');
         // The depth is recorded in the chain, not refused (bots design 7).
-        hop = parent.hop + 1;
+        hop = parent.hop + 1; root = parent.root ?? parent.id;
       }
       const seat = inbox.members[0]!, messageId = `m${digest([inbox.id, from.key, call.operationId]).slice(0, 12)}`;
       const message = { id: digest(['assistant-message', inbox.id, messageId]), from: seat.id, to: seat.id, status: 'queued' as const, createdAt: now, ...(call.ack ? { ack: call.ack } : {}),
@@ -148,7 +148,7 @@ export class AssistantMessages {
         text: call.frame === 'person' ? personWroteText({ bot: from.name, text: call.text }) : assistantMessageText({ messageId, from: from.name, ...(call.replyTo ? { replyTo: call.replyTo, ...(call.final ? { final: true } : {}) } : {}), ...(call.tag ? { tag: call.tag } : {}), body: call.text }) };
       assertTeamQueueCapacity(inbox, message);
       inbox.messages.push(message); pushBackQuietRoutines(inbox, now);
-      recent.push({ id: messageId, from: from.key, hop, operationId: call.operationId, ...(call.ack ? {} : { at: now }) });
+      recent.push({ id: messageId, from: from.key, hop, operationId: call.operationId, ...(call.ack ? {} : { at: now }), root: root ?? messageId, ...(call.item !== undefined ? { item: call.item } : {}) });
       if (recent.length > RECENT_KEEP) recent.splice(0, recent.length - RECENT_KEEP);
       inbox.revision++; inbox.updatedAt = now;
       return { messageId, duplicate: false };

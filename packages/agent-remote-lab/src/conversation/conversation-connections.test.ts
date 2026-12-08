@@ -241,3 +241,27 @@ it('reports a retained conversation as unused once no view shows it, and in use 
     expect(transport.connect).toHaveBeenCalledOnce();
   } finally { connections.clear(); }
 });
+
+it('reports every conversation as unused while Settings covers the workbench, and in use again once it closes', async () => {
+  const intents: boolean[] = [];
+  const transport = { connect: vi.fn(() => ({ send() {}, close() {}, setActive: (active: boolean) => { intents.push(active); } })),
+    onDiagnostic: () => () => {}, onProtocolMessage: () => () => {} } as unknown as RemoteAgentTransport;
+  const connections = new ConversationConnections(transport);
+  const session = { hostId: 'host', providerId: 'codex', nativeSessionId: 'native' };
+  try {
+    const shown = connections.acquire('agent', new AgentReplica(), session);
+    await Promise.resolve();
+    expect(intents).toEqual([]);
+    connections.setCovered(true);
+    expect(intents).toEqual([false]);
+    // A view that opens while Settings covers the workbench does not count as showing its conversation either.
+    const other = { hostId: 'host', providerId: 'codex', nativeSessionId: 'other' };
+    connections.acquire('agent-2', new AgentReplica(), other);
+    connections.setCovered(true);
+    expect(intents).toEqual([false, false]);
+    connections.setCovered(false);
+    expect(intents).toEqual([false, false, true, true]);
+    expect(connections.shownSessions()).toEqual([session, other]);
+    shown.release();
+  } finally { connections.clear(); }
+});

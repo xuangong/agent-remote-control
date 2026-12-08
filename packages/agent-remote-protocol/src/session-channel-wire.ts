@@ -44,6 +44,8 @@ export interface PreemptibleSubscription {
 /** Offered to clients that request it; the channel registers each open subscription until it closes. */
 export interface SessionChannelPreemption {
   register(subscription: PreemptibleSubscription): () => void;
+  /** Called after an intent report changed whether a subscription is in use. */
+  used?(): void;
 }
 // Keep browser/Worker/Node host types out of the public schema package.
 const runtime = globalThis as unknown as {
@@ -244,12 +246,14 @@ export function acceptSessionChannel(
 
   function intent(ids: readonly number[], active: boolean) {
     const now = Date.now();
+    let changed = false;
     for (const id of ids) {
       const stream = streams.get(id);
       if (!stream) continue;
-      if (active) stream.inUse = true;
-      else if (stream.inUse) { stream.inUse = false; stream.lastUsedAt = now; }
+      if (active) { changed ||= !stream.inUse; stream.inUse = true; }
+      else if (stream.inUse) { stream.inUse = false; stream.lastUsedAt = now; changed = true; }
     }
+    if (changed) preemption?.used?.();
   }
 
   removers.push(socket.onMessage((data, binary) => {

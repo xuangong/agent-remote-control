@@ -13,9 +13,9 @@ import type { RequestedSessionSlice } from './useRequestedSession.js';
 import type { AppInputs } from './types.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 
-export function useConversationConnections(scope: Pick<AppInputs & WorkbenchShellSlice & RequestedSessionSlice, 'accessReadyRef' | 'baseUrl' | 'directory' | 'selectedHost' | 'transport'>) {
+export function useConversationConnections(scope: Pick<AppInputs & WorkbenchShellSlice & RequestedSessionSlice, 'accessReadyRef' | 'baseUrl' | 'directory' | 'navigation' | 'selectedHost' | 'transport'>) {
   const t = useTranslate();
-  const { accessReadyRef, baseUrl, directory, selectedHost, transport } = scope;
+  const { accessReadyRef, baseUrl, directory, navigation, selectedHost, transport } = scope;
 
   const { value: catchUp, begin: beginCatchUp, focus: focusCatchUp } = useSessionCatchUp();
 
@@ -40,6 +40,10 @@ export function useConversationConnections(scope: Pick<AppInputs & WorkbenchShel
   } : undefined), [baseUrl, transport]);
 
   useEffect(() => () => connections.clear(), [connections]);
+
+  // Settings covers the workbench, so the conversations behind it are not shown to the person.
+  const covered = navigation.page?.destination === 'settings';
+  useEffect(() => connections.setCovered(covered), [connections, covered]);
 
   const replicaFor = useCallback((agentId: string) => {
     return replicas.obtain(agentId);

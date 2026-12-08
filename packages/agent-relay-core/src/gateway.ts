@@ -1119,7 +1119,8 @@ export function createHostedRelay(options: HostedRelayOptions) {
         socket.onClose(() => { browserChannels.delete(socket); queueSchedule(); });
         queueSchedule();
         // Clients that report which subscriptions are in use let the account's least recently used streams go first.
-        const preemptible = route.searchParams.get('preemption') === '1' ? preemption.channel(grant.subject) : undefined;
+        // A page's report that a conversation went in or out of use may free a push reminder a page held back.
+        const preemptible = route.searchParams.get('preemption') === '1' ? { ...preemption.channel(grant.subject), used: () => push.presence.changed(grant.subject) } : undefined;
         acceptSessionChannel(socket, mode, async (agentId, lastUsed) => {
           // Reuse the authenticated per-session route, including cross-Host sharing,
           // native binding recovery, expiry, and resource/command authorization.

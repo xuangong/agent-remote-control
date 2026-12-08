@@ -104,6 +104,21 @@ describe('session channel server adapter', () => {
       cleanup();
     } finally { vi.useRealTimers(); }
   });
+  it('tells the opener after each intent report that changed whether a subscription is in use', async () => {
+    const socket = new Socket();
+    let used = 0;
+    const cleanup = protocol.acceptSessionChannel(socket, 'session', async () => ({ accept() {} }), {}, undefined, { register: () => () => {}, used: () => { used += 1; } });
+    socket.subscribe(1, 'shown');
+    await tick();
+    socket.receive('intent', { active: false, subscriptionIds: [1] });
+    expect(used).toBe(1);
+    // A report that changes nothing (the same intent again, or an unknown subscription) is not news.
+    socket.receive('intent', { active: false, subscriptionIds: [1, 99] });
+    expect(used).toBe(1);
+    socket.receive('intent', { active: true, subscriptionIds: [1] });
+    expect(used).toBe(2);
+    cleanup();
+  });
   it('ignores intent and keeps every subscription in use for clients that did not request preemption', async () => {
     const socket = new Socket();
     let lastUsed: (() => number) | undefined;

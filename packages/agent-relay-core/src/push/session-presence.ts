@@ -15,7 +15,13 @@ export type SessionPresence = ReturnType<typeof createSessionPresence>;
 
 export function createSessionPresence() {
   const streams = new Map<string, Map<object, { key: string; inUse(): boolean }>>();
+  const watchers = new Set<(subject: string) => void>();
+  const tell = (subject: string) => { for (const watcher of [...watchers]) watcher(subject); };
   return {
+    /** Calls `watcher` with the account when one of its streams ends or one of its pages reports a change of use; returns a stop. */
+    watch(watcher: (subject: string) => void): () => void { watchers.add(watcher); return () => { watchers.delete(watcher); }; },
+    /** A page of the account reported that a stream went in or out of use. */
+    changed(subject: string): void { tell(subject); },
     /** A page's stream of the session's conversation, which shows it while `inUse()`; the returned function releases it. */
     add(subject: string, session: PresenceSession, inUse: () => boolean): () => void {
       const token = {};
@@ -24,8 +30,9 @@ export function createSessionPresence() {
       own.set(token, { key: keyOf(session), inUse });
       const held = own;
       return () => {
-        held.delete(token);
+        if (!held.delete(token)) return;
         if (!held.size && streams.get(subject) === held) streams.delete(subject);
+        tell(subject);
       };
     },
     /** Whether a visible page of the account shows the session's conversation now. */

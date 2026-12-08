@@ -61,6 +61,8 @@ export type PushReminders = ReturnType<typeof createPushReminders>;
 export function createPushReminders(ports: PushRemindersPorts) {
   const known = new Map<string, Map<string, SessionActivityState>>();
   const sent = new Set<string>();
+  /** Reminders a page showing the session held back, by `[subject, identity]`, until no page of the account shows it. */
+  const held = new Map<string, { subject: string; session: PresenceSession; identity: string }>();
   const pending = new Set<Promise<unknown>>();
   const remember = (identity: string) => {
     sent.add(identity);
@@ -88,7 +90,7 @@ export function createPushReminders(ports: PushRemindersPorts) {
     }
   }
 
-  return {
+  const api = {
     observe(): SentReminder[] {
       const reminders: SentReminder[] = [];
       const subjects = new Set(ports.subscriptions.subjects());
@@ -121,11 +123,13 @@ export function createPushReminders(ports: PushRemindersPorts) {
     },
     /**
      * Reminds the account that a session needs it, outside a change of its state: once per identity, to its devices that are signed
-     * in and not paused, and not while a visible page shows the session.
+     * in and not paused. While a visible page shows the session the reminder is held, and `recheck` sends it once none does.
      */
     remind(subject: string, session: PresenceSession, identity: string): SentReminder | undefined {
       const key = JSON.stringify([subject, identity]);
-      if (sent.has(key) || ports.presence.shows(subject, session)) return undefined;
+      if (sent.has(key)) return undefined;
+      if (ports.presence.shows(subject, session)) { held.set(key, { subject, session, identity }); return undefined; }
+      held.delete(key);
       const groups = ports.groups(subject), assistant = assistantsOf(groups).get(sessionKey(session));
       const devices = ports.subscriptions.list(subject).filter(item => !item.paused && ports.signedIn(subject, item.device)).map(item => item.device);
       if (!assistant || !devices.length) return undefined;
@@ -133,7 +137,18 @@ export function createPushReminders(ports: PushRemindersPorts) {
       push(subject, { ...session, state: 'waiting', changedAt: ports.now() }, 'needs_you', assistant, devices, groups);
       return { subject, session, kind: 'needs_you', devices };
     },
+    /** Sends the account's held reminders whose session no page shows any more (a page closed, was hidden or left it). */
+    recheck(subject: string): SentReminder[] {
+      const reminders: SentReminder[] = [];
+      for (const entry of [...held.values()]) {
+        if (entry.subject !== subject || ports.presence.shows(subject, entry.session)) continue;
+        const reminder = api.remind(subject, entry.session, entry.identity);
+        if (reminder) reminders.push(reminder);
+      }
+      return reminders;
+    },
     /** Resolves when every push under way has its outcome. */
     async settled(): Promise<void> { while (pending.size) await Promise.all([...pending]); },
   };
+  return api;
 }

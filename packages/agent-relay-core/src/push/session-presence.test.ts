@@ -21,3 +21,17 @@ it('shows a session while a page of the account has a stream of it in use, and n
   second();
   expect(presence.shows('alice', session)).toBe(false);
 });
+
+it('tells its watchers of the account when a stream ends and when a page reports a change of use', () => {
+  const presence = createSessionPresence();
+  const told: string[] = [];
+  const stop = presence.watch(subject => told.push(subject));
+  const release = presence.add('alice', session, () => true);
+  expect(told).toEqual([]);
+  presence.changed('alice');
+  release();
+  expect(told).toEqual(['alice', 'alice']);
+  stop();
+  presence.changed('alice');
+  expect(told).toEqual(['alice', 'alice']);
+});

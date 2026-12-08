@@ -25,6 +25,8 @@ export class ConversationConnections {
   private readonly listeners = new Set<() => void>();
   private readonly retained = new Map<string, Set<string>>();
   private clearing = false;
+  /** A page such as Settings covers the workbench: its views stay mounted but show no conversation to the person. */
+  private covered = false;
 
   constructor(private readonly transport: RemoteAgentTransport, private readonly recoveryScope?: string, private readonly controlExtension?: (agentId: string, session?: Identity) => SessionControlExtension | undefined) {}
 
@@ -99,8 +101,18 @@ export class ConversationConnections {
   private use(connection: Connection): void {
     if (this.connections.get(connection.agentId) !== connection || connection.shown === connection.viewers > 0) return;
     connection.shown = connection.viewers > 0;
-    connection.client.setActive(connection.shown);
+    connection.client.setActive(connection.shown && !this.covered);
     this.notify();
+  }
+
+  /**
+   * Whether a page covers the workbench. While it does, no conversation counts as shown to the Relay (a push reminder is not held back
+   * for it); the views keep their connections, and Track still reads them.
+   */
+  setCovered(covered: boolean): void {
+    if (this.covered === covered) return;
+    this.covered = covered;
+    for (const connection of this.connections.values()) if (connection.shown) connection.client.setActive(!covered);
   }
 
   async takeControlAfterNativeResume(agentId: string): Promise<void> {

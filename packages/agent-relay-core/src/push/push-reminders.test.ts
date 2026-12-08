@@ -171,4 +171,23 @@ describe('a reminder outside a change of state', () => {
     await r.reminders.settled();
     expect(r.payloads()).toEqual([expect.objectContaining({ kind: 'needs_you', name: 'Chief', url: '/?mode=bot&section=g1&bot=v1' })]);
   });
+  it('holds a reminder a page showed and sends it once, when the last page of the account stops showing the session', async () => {
+    const r = relay();
+    let used = true;
+    const first = r.presence.add('alice', session('s1'), () => true);
+    const second = r.presence.add('alice', session('s1'), () => used);
+    expect(r.reminders.remind('alice', session('s1'), 'chain:c_1:depth')).toBeUndefined();
+    first();
+    // Another page still shows it.
+    expect(r.reminders.recheck('alice')).toEqual([]);
+    // That page shows Settings, or is hidden: its report puts the stream out of use.
+    used = false;
+    expect(r.reminders.recheck('alice')).toEqual([{ subject: 'alice', session: session('s1'), kind: 'needs_you', devices: ['phone'] }]);
+    expect(r.reminders.recheck('alice')).toEqual([]);
+    expect(r.reminders.remind('alice', session('s1'), 'chain:c_1:depth')).toBeUndefined();
+    second();
+    await r.reminders.settled();
+    expect(r.payloads()).toEqual([expect.objectContaining({ kind: 'needs_you', name: 'Chief' })]);
+  });
 });
+

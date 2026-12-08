@@ -4,7 +4,7 @@
 import type { Browser } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
-import { hasTools as hasToolsOf, team as teamOf } from './bot-team.js';
+import { hasTools as hasToolsOf, inputs, team as teamOf } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
 import { holdsText } from './page.js';
 
@@ -33,6 +33,9 @@ it('E15f: a sub-session\'s approval for its folder holds after its bot hands it 
   await page.goto(stack.sessionUrl(worker()!));
   const cards = page.locator('.agent-tool-approval');
   await cards.first().waitFor({ timeout: 30_000 });
+  // Its bot reads the pending approval in the sub-session's status: what it asks and since when.
+  await expect.poll(async () => (await stack.provider.useTool('chief', 'get_sub_session_status', {}) as { sub_sessions: Array<Record<string, unknown>> }).sub_sessions[0], { timeout: 20_000 })
+    .toMatchObject({ lifecycle: 'needs_you', pending_approval: { summary: 'Run the check', since_ms: expect.any(Number), waiting_for_ms: expect.any(Number) } });
   expect(await cards.first().getByRole('button', { name: 'Allow for this chain in this folder', exact: true }).count()).toBe(0);
   await cards.first().getByRole('button', { name: 'Allow for this sub-session in this folder', exact: true }).click();
   await holdsText(page, 'First check passed.');
@@ -41,5 +44,8 @@ it('E15f: a sub-session\'s approval for its folder holds after its bot hands it 
   await stack.provider.useTool('chief', 'send_to_sub_session', { sub_session_id: created.sub_session_id, message: 'Run the second check.', title: 'Second check' });
   await holdsText(page, 'Second check passed.', 30_000);
   expect(await cards.count()).toBe(0);
+  // Both requests cleared within the settle window, the second by the folder rule alone: the bot reads the results and never a request for the person.
+  await expect.poll(() => inputs(stack, 'chief').filter(input => input.kind === 'done').length, { timeout: 30_000 }).toBe(2);
+  expect(inputs(stack, 'chief').filter(input => input.kind === 'needs_you' || input.kind === 'resolved')).toEqual([]);
   await context.close();
 }, 120_000);

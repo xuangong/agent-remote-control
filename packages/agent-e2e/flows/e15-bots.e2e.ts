@@ -130,10 +130,11 @@ it('E15: a bot hands an item of its board to another bot, which reads the item n
   await stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Main is green.', status: 'progress', item: 1 });
   await expect.poll(async () => (await stack.provider.useTool('chief', 'board', {}) as { items: Array<{ report?: string; status: string; assignee: string }> }).items[0], { timeout: 20_000 })
     .toMatchObject({ report: 'Main is green.', status: 'working' });
-  // The chief retitles it; the one who holds it is told, written from the record.
+  // The chief retitles it; the one who holds it is told, written from the record, with its next input: the retitle alone wakes no one.
   await stack.provider.useTool('chief', 'update_board', { items: [{ key: 1, version: 3, title: 'Watch main' }] });
-  // The assignment reached it with the message, joined in one input; the retitle came alone.
-  await expect.poll(() => stack.provider.session('tracker')!.sent.join('\n'), { timeout: 20_000 }).toContain('[Item "Watch main" changed · retitled to "Watch main"]');
+  await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Is main red yet?', item: 1 });
+  // The assignment reached it with the first message, joined in one input; the retitle came with the second.
+  await expect.poll(() => stack.provider.session('tracker')!.sent.find(text => text.includes('[Item "Watch main" changed · retitled to "Watch main"]')), { timeout: 20_000 }).toContain('Is main red yet?');
   expect(stack.provider.session('tracker')!.sent.join('\n')).toContain('[Item 1 "Watch the build" changed · assigned to you · brief: Tell me when main is red.]');
   await context.close();
 });
@@ -211,6 +212,10 @@ it('E15: a chief lists the Hosts, starts a sub-session in a new folder of anothe
     await expect.poll(() => studio.provider.given(workers()[0]!)?.tools.map(tool => tool.name) ?? [], { timeout: 20_000 }).toContain('communicate_update');
     const board = await stack.provider.useTool('chief', 'board', {}) as { items: Array<{ links: unknown[] }> };
     expect(board.items.at(-1)!.links).toEqual([{ kind: 'host', value: 'Studio' }, { kind: 'folder', value: folder }, { kind: 'sub_session', value: (created as { sub_session_id: string }).sub_session_id }]);
+    // A standing bot that takes the item over is linked by its name: where it runs is its own detail, and the sub-session's place leaves the item.
+    expect(await stack.provider.useTool('chief', 'create_bot', { name: 'Shopkeeper', mission: 'Keep the shop API.', host: studio.hostId, cwd: folder, item: written.items[0]!.key })).toMatchObject({ host: 'Studio', folder });
+    const taken = await stack.provider.useTool('chief', 'board', {}) as { items: Array<{ links: unknown[] }> };
+    expect(taken.items.at(-1)!.links).toEqual([{ kind: 'sub_session', value: (created as { sub_session_id: string }).sub_session_id }, { kind: 'bot', value: 'Shopkeeper' }]);
     // A folder that already exists is refused as the outcome, and no second bot starts.
     await expect(stack.provider.useTool('chief', 'create_sub_session', { name: 'Again', prompt: 'Build it again.', host: studio.hostId, new_folder: { name: 'shop-api' } })).rejects.toThrow('already exists');
     expect(workers()).toHaveLength(1);

@@ -195,16 +195,16 @@ export function taskSenderName(title: string | undefined): string {
 
 /**
  * What a sub-session's frame says. To the session: brief (its first work) and message (more work, from its bot or the person). To its bot:
- * done, failed and interrupted (the result of a piece of work), needs_you (the session waits on the person), told (the person wrote to
+ * done, failed and interrupted (the result of a piece of work), needs_you (the session waits on the person), resolved (what it waited on the person for cleared), told (the person wrote to
  * it) and cancelled (the person ended it).
  */
 /** How long a sub-session whose turn ended with background work running is held as working: after it, it is idle and its bot is told. */
 export const SUB_BACKGROUND_MAX_MS = 2 * 60 * 60_000;
 /** How long after its background work ended a sub-session that started no turn by itself is told to deliver its result. */
 export const SUB_BACKGROUND_NUDGE_MS = 60_000;
-export type TaskInputKind = 'brief' | 'message' | 'goal' | 'done' | 'failed' | 'interrupted' | 'cancelled' | 'needs_you' | 'told';
+export type TaskInputKind = 'brief' | 'message' | 'goal' | 'done' | 'failed' | 'interrupted' | 'cancelled' | 'needs_you' | 'resolved' | 'told';
 const kindWords: Record<TaskInputKind, string> = { brief: 'brief', message: 'message', goal: 'goal', done: 'result', failed: 'failed', interrupted: 'interrupted', cancelled: 'ended',
-  needs_you: 'needs the person', told: 'the person wrote' };
+  needs_you: 'needs the person', resolved: 'no longer needs the person', told: 'the person wrote' };
 const DECIDE = 'Check what matters before relying on it, then decide: send it more related work (send_to_sub_session) or end it (stop_sub_session), and tell the person what it means for their request.';
 const GOAL_ADVICE = 'Work toward it with your own tools until it is met; then call update_goal with status complete and a reason that says what shows it. '
   + `Call it with status blocked, and what blocks you, only when the same blocker stops you in at least ${SUB_GOAL_BLOCKED_TURNS} goal turns in a row: an earlier report is not taken, so try another way first. Report each piece of work with communicate_update as usual.`;
@@ -219,6 +219,7 @@ export const TASK_GUIDANCE: Record<TaskInputKind, string> = {
   interrupted: `The sub-session's turn was interrupted before it finished. ${DECIDE}`,
   cancelled: 'The person ended this sub-session; it does no more. Take it into account for their request.',
   needs_you: 'The sub-session waits on the person, who sees the request in it. Tell the person if they may not have noticed; do not answer it yourself.',
+  resolved: 'The request the sub-session waited on the person for was answered or withdrawn; nothing of it waits on the person now. Do not relay it.',
   told: 'The person wrote this to the sub-session directly. Take it into account; the sub-session already has it.',
 };
 /** Kept for the brief and result callers. */

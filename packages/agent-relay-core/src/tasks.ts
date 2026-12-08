@@ -73,9 +73,41 @@ const goalLine = (goal: NonNullable<TeamTask['goal']>) => `Goal ${goal.status.re
 function end(team: SavedTeam, item: TeamTask, by: NonNullable<TeamTask['endedBy']>, now: number) {
   const worker = team.members[0]!;
   for (const message of team.messages) if (message.to === worker.id && message.status === 'queued') message.status = 'canceled';
+  // A pending approval's notice that the bot has not been given goes with the sub-session.
+  const unsettled = item.waiting?.reason === 'interaction' ? team.messages.find(message => message.id === approvalNoticeId(team, item.waiting!.since) && message.status === 'queued') : undefined;
+  if (unsettled) unsettled.status = 'canceled';
   worker.interrupt = now;
   if (item.goal?.status === 'active') { item.goal.status = 'paused'; item.goal.want = 'paused'; item.goal.lastReason = 'The sub-session was stopped.'; item.goal.updatedAt = now; if (item.goal.mechanism === 'native') bump(item); }
   item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; delete team.subSessionApprovals; touch(team, item, now);
+}
+
+/**
+ * How long a sub-session's pending approval is kept from its bot. Many requests clear on their own within moments (the worktree folder rule
+ * approves them), so the bot hears only of one that is still pending after this window.
+ */
+export const APPROVAL_SETTLE_MS = 10_000;
+/** The notice that tells the bot of a pending approval: its id follows from when the sub-session started waiting. */
+const approvalNoticeId = (team: Team, since: number) => digest(['sub-interaction', team.id, since]);
+/**
+ * What a Host is given of a sub-session: the notice of a pending approval waits out `APPROVAL_SETTLE_MS`, so a request that clears on its
+ * own never reaches the bot. Any other team is given as it is.
+ */
+export function withoutUnsettledApproval(team: SavedTeam, now: number): SavedTeam {
+  const waiting = team.task?.waiting;
+  if (waiting?.reason !== 'interaction' || now - waiting.since >= APPROVAL_SETTLE_MS) return team;
+  const id = approvalNoticeId(team, waiting.since);
+  return team.messages.some(message => message.id === id && message.status === 'queued') ? { ...team, messages: team.messages.filter(message => message.id !== id) } : team;
+}
+/**
+ * A pending approval cleared. A notice the bot has not been given is withdrawn; one it was given (a delivered one is compacted away) is followed by its resolution, which waits for
+ * the bot's next input so it starts no turn of its own.
+ */
+function approvalCleared(team: SavedTeam, self: TeamMember, item: TeamTask, waiting: NonNullable<TeamTask['waiting']>, now: number) {
+  const notice = team.messages.find(message => message.id === approvalNoticeId(team, waiting.since));
+  if (notice?.status === 'canceled') return;
+  if (notice?.status === 'queued') { notice.status = 'canceled'; return; }
+  enqueue(team, self, owner(team), ['sub-interaction-resolved', team.id, waiting.since], taskUpdateText({ taskId: team.id, kind: 'resolved', label: item.title,
+    body: `It no longer waits on: ${waiting.text}` }), now, true);
 }
 
 /** A sub-session's presence: a pending interaction waits for the person, and the person typing into an idle one makes it work. */
@@ -87,7 +119,10 @@ export function taskPresence(team: SavedTeam, self: TeamMember, _before: TeamMem
     enqueue(team, self, owner(team), ['sub-interaction', team.id, now], taskUpdateText({ taskId: team.id, kind: 'needs_you', label: item.title, body: interaction }), now);
     return;
   }
-  if (!interaction && item.state === 'needs_input' && item.waiting?.reason === 'interaction') { item.state = self.activity === 'busy' ? 'working' : 'idle'; delete item.waiting; touch(team, item, now); return; }
+  if (!interaction && item.state === 'needs_input' && item.waiting?.reason === 'interaction') {
+    approvalCleared(team, self, item, item.waiting, now);
+    item.state = self.activity === 'busy' ? 'working' : 'idle'; delete item.waiting; touch(team, item, now); return;
+  }
   if (self.activity === 'busy' && item.state === 'idle') { item.state = 'working'; touch(team, item, now); }
   // A turn ended after the latest work was sent and nothing waits: the session is idle, though its end was reported before the work's delivery settled.
   if (self.activity === 'idle' && item.state === 'working' && item.result && item.result.at >= (item.lastWork?.at ?? 0) && !inbound(team, self.id)) { item.state = 'idle'; touch(team, item, now); }
@@ -309,12 +344,12 @@ export class TaskGroups {
       return { taskId: team.id, state: item.state };
     });
   }
-  /** Tells a sub-session something the Relay wrote from the record; one that ended is not told. */
-  notice(teamId: string, key: unknown[], text: string): Promise<void> {
+  /** Tells a sub-session something the Relay wrote from the record; one that ended is not told. `held`: it waits for the session's next input. */
+  notice(teamId: string, key: unknown[], text: string, held?: true): Promise<void> {
     return this.broker.change(teams => {
       const team = teams.find(item => item.id === teamId), now = this.broker.ports.now();
       if (!team?.task || team.status !== 'active' || !live(team.task.state)) return;
-      enqueue(team, owner(team), team.members[0]!, ['sub-notice', team.id, ...key], text, now);
+      enqueue(team, owner(team), team.members[0]!, ['sub-notice', team.id, ...key], text, now, held);
     });
   }
   /** The person wrote to the session directly: its bot is told, and what the session waited for may have arrived. */

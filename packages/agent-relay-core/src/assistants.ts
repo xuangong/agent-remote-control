@@ -163,11 +163,11 @@ export class AssistantMessages {
     const receiver = await this.inboxes.bind(to);
     return { messageId: sent.messageId, outcome: receiver?.creation === 'ready' ? 'delivered' : 'held', ...limit };
   }
-  /** Tells a bot something the Relay wrote from the record, between its turns; `key` makes a repeated notice queue once. */
-  async notice(to: Assistant, key: unknown[], text: string): Promise<void> {
+  /** Tells a bot something the Relay wrote from the record, between its turns; `key` makes a repeated notice queue once. `held`: it waits for the bot's next input. */
+  async notice(to: Assistant, key: unknown[], text: string, held?: true): Promise<void> {
     await this.broker.change(teams => {
       const now = this.broker.ports.now(), inbox = this.inboxes.prepare(teams, to, now) ?? fail('Team capacity reached.'), seat = inbox.members[0]!;
-      const message = { id: digest(['notice', inbox.id, ...key]), from: seat.id, to: seat.id, status: 'queued' as const, createdAt: now, text };
+      const message = { id: digest(['notice', inbox.id, ...key]), from: seat.id, to: seat.id, status: 'queued' as const, createdAt: now, text, ...(held ? { ack: held } : {}) };
       if (inbox.messages.some(item => item.id === message.id)) return;
       assertTeamQueueCapacity(inbox, message);
       inbox.messages.push(message); pushBackQuietRoutines(inbox, now);

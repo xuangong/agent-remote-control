@@ -16,7 +16,7 @@ import { plain } from './drafts.js';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
 import type { BotInboxes } from './inboxes.js';
 import { routineChainId, type BotChains } from './chains.js';
-import { chainScope, inChain } from './chain-scope.js';
+import { chainScope, inChain, subSessionId } from './chain-scope.js';
 import { ownerTasks, taskAction } from './tasks.js';
 import { cheapestModel, reviewEligible } from './review.js';
 import { eventMatches, githubEvent, newSigning, openSigning, sealSigning, verifyGithub, verifySigned } from './routine-events.js';
@@ -351,9 +351,25 @@ export class BotRoutines {
       const taken = (message: { to: string; createdAt: number; status: string; acceptance?: string }) => message.to === requester?.id && message.createdAt >= result.at && message.status === 'accepted' && (message.acceptance === 'started' || message.acceptance === 'handled');
       return [{ name: task.title, resultAt: result.at, seen: team.messages.some(taken) || (team.deliveryReceipts ?? []).some(taken) }];
     });
-    return { now, intervalMs, checkedAt: box.routines?.find(routine => routine.work)?.beat?.checkedAt ?? 0, wokeAt: box.routines?.find(routine => routine.work)?.beat?.wokeAt ?? 0, items: box.board?.items ?? [], subSessions,
+    return { now, intervalMs, checkedAt: box.routines?.find(routine => routine.work)?.beat?.checkedAt ?? 0, wokeAt: box.routines?.find(routine => routine.work)?.beat?.wokeAt ?? 0, items: this.itemsAtWork(inbox, teams), subSessions,
       messages: (box.recent ?? []).map(entry => ({ id: entry.id, from: this.options.nameOf?.(entry.from) ?? entry.from, at: entry.at, hop: entry.hop,
         ...(entry.root ? { root: entry.root } : {}), ...(entry.item !== undefined ? { item: entry.item } : {}), ...(entry.answered ? { answered: true } : {}), ...(entry.signalled ? { signalled: true } : {}) })) };
+  }
+  /**
+   * The board's items with what the Relay sees of each assignee (coordination gaps design 2): a sub-session works or holds background work, or a bot's
+   * session is in a turn; and when it last did something (its steps and reports move its Team, a turn its seat). A busy assignee's item is not stale.
+   */
+  private itemsAtWork(inbox: SavedTeam, teams: readonly SavedTeam[]) {
+    return (inbox.inbox!.board?.items ?? []).map(item => {
+      const key = item.assignee === 'self' ? inbox.inbox!.botId : item.assignee;
+      if (key.startsWith('s_')) {
+        const team = teams.find(candidate => candidate.task && subSessionId(candidate.id) === key), task = team?.task;
+        if (!team || !task) return item;
+        return { ...item, activity: { working: task.state === 'working' || !!task.background || team.members[0]!.activity === 'busy', at: Math.max(task.updatedAt, task.result?.at ?? 0) } };
+      }
+      const seat = teams.find(candidate => candidate.inbox?.botId === key && candidate.status === 'active')?.members[0];
+      return seat ? { ...item, activity: { working: seat.activity === 'busy', at: Math.max(seat.updatedAt, seat.chain?.at ?? 0) } } : item;
+    });
   }
   /** The signals that stand for the work routine now; `waited` is the interval that just passed. */
   private workSignals(inbox: SavedTeam, teams: readonly SavedTeam[], routine: Routine, now: number): WorkSignal[] {
@@ -370,7 +386,7 @@ export class BotRoutines {
     if (routine.work) {
       const signal = run.signal ?? 'started by hand';
       if (run.outcome !== 'triage') return workWakeText({ signal });
-      return triagePrompt({ bot: inbox.title, signal, now, items: (inbox.inbox!.board?.items ?? []).map(item => ({ key: item.key, title: item.title, status: item.status, ...(item.report ? { report: item.report } : {}), updatedAt: item.updatedAt })) });
+      return triagePrompt({ bot: inbox.title, signal, now, items: this.itemsAtWork(inbox, teams).map(item => ({ key: item.key, title: item.title, status: item.status, ...(item.report ? { report: item.report } : {}), updatedAt: item.updatedAt, ...('activity' in item && item.activity ? { activity: item.activity } : {}) })) });
     }
     const seat = inbox.members[0]!, zone = this.zone(routine), quiet = routine.schedule.kind === 'quiet';
     const open = (inbox.inbox!.board?.items ?? []).filter(item => boardItemOpen(item.status)).map(item => ({ title: item.title, status: item.status, ...(item.report ? { report: item.report } : {}) }));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORK_USAGE_DAYS, addWorkUsage as addUsage, workInterval, workUsageTotals as usageTotals } from '@orchardworks/agent-remote-protocol';
-import { boardWatch, signalText, workFloor, workSignals } from './work-signals.js';
+import { boardWatch, signalText, triagePrompt, workFloor, workSignals } from './work-signals.js';
 
 // The heartbeat's decisions are pure: what the board, the sub-sessions and the messages say, the interval, and the cost tally.
 const MIN = 60_000, now = 10_000 * MIN;
@@ -34,6 +34,25 @@ describe('the sub-session signal', () => {
   });
   it('is silent for a result the main session saw, a result newer than the interval, and one an earlier run already signalled', () => {
     expect(workSignals({ ...base, subSessions: [sub({ seen: true }), sub({ resultAt: now - 2 * MIN }), sub({ resultAt: now - 20 * MIN })], checkedAt: now - 10 * MIN })).toEqual([]);
+  });
+});
+
+describe('an item whose assignee is at work (2026-12-08: two wakes for item 29 while its sub-session pushed commits)', () => {
+  it('is not stale while its assignee has a turn in flight, or did something (a step, a commit, a report) within the interval', () => {
+    expect(workSignals({ ...base, items: [{ ...item(29, 'working', 20), activity: { working: true } }] })).toEqual([]);
+    expect(workSignals({ ...base, items: [{ ...item(29, 'working', 20), activity: { working: false, at: now - 2 * MIN } }] })).toEqual([]);
+    expect(workSignals({ ...base, items: [{ ...item(29, 'working', 20), activity: { working: false, at: now - 8 * MIN } }] })).toHaveLength(1);
+    expect(workSignals({ ...base, items: [item(29, 'working', 20)] })).toHaveLength(1);
+  });
+  it('shows an interrupt report that a resumed turn followed as superseded in the triage\'s board', () => {
+    const report = 'Interrupted by the user';
+    const resumed = triagePrompt({ bot: 'Iter', signal: 's', now, items: [{ ...item(29, 'working', 20), report, activity: { working: true } }] });
+    expect(resumed).toContain('superseded: its assignee is working again');
+    const after = triagePrompt({ bot: 'Iter', signal: 's', now, items: [{ ...item(29, 'working', 20), report, activity: { working: false, at: now - MIN } }] });
+    expect(after).toContain('superseded');
+    const stalled = triagePrompt({ bot: 'Iter', signal: 's', now, items: [{ ...item(29, 'working', 20), report, activity: { working: false, at: now - 30 * MIN } }] });
+    expect(stalled).toContain(`latest report: ${report}`);
+    expect(stalled).not.toContain('superseded');
   });
 });
 

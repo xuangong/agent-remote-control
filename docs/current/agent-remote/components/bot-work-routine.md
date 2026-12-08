@@ -3,7 +3,7 @@ Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pu
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 22 | 2 | 22 | 0 |
+| 23 | 2 | 23 | 0 |
 
 ## Purpose
 - W1. A standing bot with open board items has one system routine `work` (quiet, by the Relay). When it is due the Relay decides without a model whether anything needs the bot. It wakes nothing and starts nothing unless a concrete signal stands. (Tests: `work-routine.test.ts`.)
@@ -47,7 +47,9 @@ Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pu
 
   This last case marks it answered at send time. (Tests: `work-signals.test.ts` > "is silent once a later message…"; `work-routine.test.ts` > "is settled when a later message…", "is settled when the bot writes to the sender about the same item…".)
 
-## Page
+- W23. An open item whose assignee is at work is not stale. The assignee may be a sub-session that works, holds background work or has a busy session, or a bot whose session is in a turn. It also counts as at work when it did something within the interval: a step, a report, a turn, or a board write such as a commit link. In the triage's board, a report followed by later work is shown superseded: "latest report (superseded: its assignee is working again)". Found 2026-12-08: two wakes, 5 minutes apart, for item 29 "working, no update for 5 min, latest report 'Interrupted by the user'", while its sub-session was in a turn, pushing commits. (Tests: `work-signals.test.ts` > "an item whose assignee is at work…"; `work-routine.test.ts` > "an item whose assignee is at work", which fails when the rule is removed.)
+
+## Page## Page
 - W17. The Routines tab shows the work routine with its next check and interval, its runs (outcome `skipped`, `triage` or `woke`, reason, ≈ cost) and the cost today and this month, in English and Chinese at 280, 360, 440 px and on a phone. (Tests: `bot-details-panel.spec.ts`, `RoutinesList.test.tsx`.)
 - W20. A routine's runs show only under their routine, in the Routines tab's run history; the bot's 子会话 (Sub-sessions) list never lists them, working or ended, so frequent runs cannot crowd the bot's real sub-sessions, and they are not the bot's delegated work in its presence (`bot-presence.md`, P16). (Tests: `task-directory.test.tsx` > "keeps a routine's runs out of its bot's sub-sessions", "counts the sub-sessions working for a bot session".)
 
@@ -77,3 +79,4 @@ Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never
 | W20 | `task-directory.test.tsx` |
 | W21 | `work-routine.test.ts` |
 | W22 | `work-signals.test.ts`, `work-routine.test.ts` |
+| W23 | `work-signals.test.ts`, `work-routine.test.ts` |

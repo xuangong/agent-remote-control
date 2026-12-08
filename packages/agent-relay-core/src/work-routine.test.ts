@@ -302,6 +302,22 @@ describe('a message that is settled or was signalled', () => {
   });
 });
 
+describe('an item whose assignee is at work', () => {
+  it('is not stale while its sub-session has a turn in flight; once the sub-session has been idle for the interval, it is', async () => {
+    const f = fixture(); await f.board(working);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 's1', name: 'Builder', prompt: 'Build it.', trackedTaskKeys: [1] } as never);
+    f.settleSubs(); f.read();
+    expect(f.inbox().inbox!.board!.items[0]!.assignee).toMatch(/^s_/);
+    await f.tick(5 * MIN); await f.tick(10 * MIN);
+    expect(f.triages()).toEqual([]);
+    const sub = f.subs().find(team => !team.task!.triage)!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome: 'interrupted', text: 'Interrupted by the user' } as never);
+    f.read();
+    await f.tick(20 * MIN); await f.tick(40 * MIN);
+    expect(f.triages().length).toBeGreaterThan(0);
+  });
+});
+
 describe('what stops a check', () => {
   it('records the refusal as a skipped run, starts nothing and leaves the interval alone, while unattended work is paused', async () => {
     const f = fixture(); await f.board(working);

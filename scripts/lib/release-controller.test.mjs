@@ -7,7 +7,7 @@ const NEW = '22222222-2222-4222-8222-222222222222';
 const LISTING = `Created: x\nVersion(s):  (100%) ${OLD}\n`;
 
 /** A repository stub: git answers from `repo`, every effect is recorded in `calls`. */
-function harness({ repo = {}, yes = true, dry = false, changed = ['packages/agent-controller/src/a.ts'], listing = LISTING, deployOutput = `Current Version ID: ${NEW}`, missing = [], releaseExists = false } = {}) {
+function harness({ repo = {}, yes = true, dry = false, changed = ['packages/agent-controller/src/a.ts'], listing = LISTING, deployOutput = `Current Version ID: ${NEW}`, missing = [], releaseExists = false, files = {} } = {}) {
   const facts = { branch: 'main', dirty: '', head: 'aaa', origin: 'aaa', subject: 'feat: x', tags: 'controller-v0.3.8\ncontroller-v0.3.7', relayTags: '', times: {}, ...repo };
   const calls = []; const fetches = []; const lines = []; let state = {}; let version = '0.3.8';
   const ctx = {
@@ -18,6 +18,7 @@ function harness({ repo = {}, yes = true, dry = false, changed = ['packages/agen
       if (key.startsWith('git status')) return { status: 0, stdout: facts.dirty };
       if (key === 'git fetch --tags origin') { fetches.push(1); return { status: facts.fetchStatus ?? 0, stdout: '' }; }
       if (key === 'git rev-parse HEAD') return { status: 0, stdout: facts.head };
+      if (key === 'git rev-parse HEAD^{tree}') return { status: 0, stdout: `tree-${facts.head}` };
       if (key === 'git rev-parse origin/main') return { status: 0, stdout: facts.origin };
       if (key.startsWith('git log -1 --format=%ct')) return { status: 0, stdout: String(facts.times[argv[4].replace('^{commit}', '')] ?? 0) };
       if (key.startsWith('git log')) return { status: 0, stdout: facts.subject };
@@ -32,6 +33,7 @@ function harness({ repo = {}, yes = true, dry = false, changed = ['packages/agen
     confirm: async () => yes,
     state: { get: () => state, set: patch => { state = { ...state, ...patch }; } },
     exists: path => !missing.some(name => path.endsWith(name)),
+    readText: path => files[path],
     now: () => new Date('2026-11-26T10:00:00Z'),
     readVersion: () => version, writeVersion: next => { version = next; calls.push({ argv: `write version ${next}` }); },
   };
@@ -109,6 +111,18 @@ test('--gate-passed skips the gate run and a missing log is refused', async () =
   assert.ok(!h.commands().includes('pnpm gate:release'));
   const missing = harness({ missing: ['gate.log'] });
   await assert.rejects(runRelease(missing.ctx, { ...options, gatePassed: 'gate.log' }), /gate log gate\.log does not exist/);
+});
+
+test('--gate-passed with a Linux and a Mac receipt of the release commit skips the gate; one that misses WebKit or is of another commit is refused', async () => {
+  const receipt = (covers, patch = {}) => JSON.stringify({ version: 1, commit: 'bbb', tree: 'tree-bbb', dirty: false, base: 'controller-v0.3.8', plan: ['verify', 'e2e-chromium', 'e2e-webkit'], covers,
+    tiers: covers.map(tier => ({ tier, code: 0 })), ...patch });
+  const files = { 'linux.json': receipt(['verify', 'e2e-chromium']), 'mac.json': receipt(['e2e-webkit']), 'old.json': receipt(['e2e-webkit'], { commit: 'aaa', tree: 'tree-aaa' }) };
+  const both = harness({ files });
+  await runRelease(both.ctx, { ...options, gatePassed: 'linux.json,mac.json' });
+  assert.ok(!both.commands().includes('pnpm gate:release'));
+  await assert.rejects(runRelease(harness({ files }).ctx, { ...options, gatePassed: 'linux.json' }), /No receipt covers e2e-webkit/);
+  await assert.rejects(runRelease(harness({ files }).ctx, { ...options, gatePassed: 'linux.json,old.json' }), /old\.json: for commit aaa, not HEAD bbb/);
+  await assert.rejects(runRelease(harness({ files }).ctx, { ...options, gatePassed: 'linux.json,gate.log' }), /receipts or one gate log, not both/);
 });
 
 test('a rerun skips finished steps and continues where it stopped', async () => {

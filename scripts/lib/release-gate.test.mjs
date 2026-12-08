@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { describeGate, flowIdOf, planGate, relayDeployNeeded, releasedBase, selectTiers } from './release-gate.mjs';
+import { describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers } from './release-gate.mjs';
 import { readModules } from './test-selection.mjs';
 
 const root = join(import.meta.dirname, '../..');
@@ -150,4 +150,47 @@ test('the bot flows run in Chromium only: WebKit drops them from a selection and
   const mixed = bots(['packages/agent-mixed/a.ts']);
   assert.deepEqual(commands(mixed, 'e2e-chromium'), ['pnpm test:e2e:flows flows/e15- flows/e2-']);
   assert.deepEqual(commands(mixed, 'e2e-webkit'), ['pnpm test:e2e:flows flows/e2-']);
+});
+
+test('a Linux machine without WebKit runs every Chromium part and leaves the WebKit parts', () => {
+  const { run, covers, deferred } = scopeTiers(plan([], true).tiers, 'chromium');
+  assert.deepEqual(run.map(tier => tier.id), ['verify', 'components', 'preview-browser', 'e2e-chromium', 'smoke']);
+  for (const step of run.find(tier => tier.id === 'components').steps) assert.deepEqual(step.command.slice(-1), ['--project=*chromium*']);
+  assert.deepEqual(run.find(tier => tier.id === 'preview-browser').steps[0].command.slice(-1), ['--testNamePattern=^(?!.*webkit)']);
+  assert.deepEqual(deferred, ['components:webkit', 'preview-browser:webkit', 'e2e-webkit']);
+  assert.deepEqual([...covers, ...deferred].sort(), partsOf(plan([], true).tiers.map(tier => tier.id)).sort());
+});
+
+test('the Mac with --browsers webkit runs only the WebKit parts, and all is the whole plan unchanged', () => {
+  const full = plan([], true).tiers;
+  const webkit = scopeTiers(full, 'webkit');
+  assert.deepEqual(webkit.run.map(tier => tier.id), ['components', 'preview-browser', 'e2e-webkit']);
+  assert.deepEqual(webkit.covers, ['components:webkit', 'preview-browser:webkit', 'e2e-webkit']);
+  assert.deepEqual(webkit.run[1].steps[0].command.slice(-1), ['--testNamePattern=webkit']);
+  assert.deepEqual(scopeTiers(full, 'all').run, full);
+  assert.throws(() => scopeTiers(full, 'firefox'), /--browsers is one of all, chromium, webkit/);
+});
+
+const receiptOf = (browsers, patch = {}) => {
+  const tiers = plan([], true).tiers;
+  const { run, covers } = scopeTiers(tiers, browsers);
+  return { version: 1, commit: 'c1', tree: 't1', dirty: false, base: 'controller-v0.3.38', plan: tiers.map(tier => tier.id), covers, tiers: run.map(tier => ({ tier: tier.id, code: 0 })), ...patch };
+};
+const at = { head: 'c1', tree: 't1', base: 'controller-v0.3.38' };
+
+test('a Linux receipt and a Mac WebKit receipt together cover a full plan; either alone does not', () => {
+  assert.deepEqual(receiptProblems([receiptOf('chromium'), receiptOf('webkit')], at), []);
+  assert.deepEqual(receiptProblems([receiptOf('all')], at), []);
+  assert.deepEqual(receiptProblems([receiptOf('chromium')], at), ['No receipt covers components:webkit, preview-browser:webkit, e2e-webkit.']);
+  assert.deepEqual(receiptProblems([receiptOf('webkit')], at), ['No receipt covers verify, components:chromium, preview-browser:chromium, e2e-chromium, smoke.']);
+});
+
+test('a receipt of another commit, tree or base, a failed tier, uncommitted changes or a different plan is refused with the reason', () => {
+  const problems = receiptProblems([receiptOf('chromium', { commit: 'c0', tree: 't0', base: 'controller-v0.3.37', dirty: true, tiers: [{ tier: 'verify', code: 1 }], path: 'linux.json' }),
+    receiptOf('webkit', { plan: ['verify'] })], at);
+  assert.deepEqual(problems.slice(0, 5), ['linux.json: for commit c0, not HEAD c1.', "linux.json: for another tree than HEAD's.", 'linux.json: ran with uncommitted changes.',
+    'linux.json: compared with controller-v0.3.37, but the release base is now controller-v0.3.38.', 'linux.json: verify did not pass.']);
+  assert.ok(problems.includes('The receipts name different planned tiers.'));
+  assert.deepEqual(receiptProblems([], at), ['No gate receipt was given.']);
+  assert.equal(receiptProblems([{ version: 2 }], at)[0], 'receipt 1: not a version 1 gate receipt.');
 });

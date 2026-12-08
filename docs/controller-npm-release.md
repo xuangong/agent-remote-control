@@ -23,7 +23,7 @@ A release is cut on `main` after the last merge's `pnpm postmerge` (README,
 "Merging into main"), with one command:
 
 ```sh
-pnpm release:controller 0.3.9 --summary "what changed" [--gate-passed <log>] [--yes] [--dry-run]
+pnpm release:controller 0.3.9 --summary "what changed" [--gate-passed <log>|<receipt.json>,<receipt.json>] [--yes] [--dry-run]
 ```
 
 It runs explicit steps and checks each one's precondition first; `--dry-run` prints every command and
@@ -35,7 +35,7 @@ finished steps and continues at the failed one.
 | --- | --- |
 | a. preconditions | On `main`, clean tree, at `origin/main` (after a fetch). |
 | b. bump | Sets the version of `packages/agent-controller/package.json`, runs `pnpm install --lockfile-only`, `pnpm compatibility:update` and `pnpm compatibility:check`, and commits those three files only as `release: Controller <version> (<summary>)`. |
-| c. gate | `pnpm gate:release`; `--gate-passed <log>` skips it for a gate you already ran on this commit. |
+| c. gate | `pnpm gate:release`; `--gate-passed <log>` skips it for a gate you already ran on this commit, and `--gate-passed <receipt>,<receipt>` for gates run on two machines (below). |
 | d. push | `git push origin main`. Needs `--yes` or an interactive yes. |
 | e. deploy | Only when the Relay or the website changed since the commit production runs (see the base below), otherwise it says it is skipped. Records the current Worker version as the rollback target, builds, `wrangler deploy`, then `scripts/deploy-readiness.mjs` (deadline 480 s), then tags the deployed commit `relay-deployed-<UTC yyyymmddHHMMSS>` and pushes the tag. Needs `--yes` or yes. |
 | f. release | Builds the package, creates the manifest (`scripts/controller-release.mjs`) and `gh release create controller-v<version>` with the four assets at the release commit. Needs `--yes` or yes. |
@@ -53,7 +53,7 @@ gh workflow run publish-controller.yml --ref controller-v0.1.0
 
 ## Scoped release gate
 
-`pnpm gate:release [--base <ref>] [--plan] [--full] [--from <tier>] [--only <tier>,...] [--serial] [--max-parallel N] [--reserve-gib N]` decides what to run from the files changed
+`pnpm gate:release [--base <ref>] [--plan] [--full] [--from <tier>] [--only <tier>,...] [--browsers all|chromium|webkit] [--workers <tier>=N,...] [--serial] [--max-parallel N] [--reserve-gib N]` decides what to run from the files changed
 since the commit production runs (default base: the newer, by commit date, of the newest `controller-v*` and `relay-deployed-*` tag, after `git fetch --tags origin`) and
 `architecture/modules.json`, prints the plan with the reason for each tier, runs the tiers (see below for which run together), and after a failure starts nothing new, lets the
 running tiers finish and prints the failed logs (`.artifacts/gate-release/<time>/<tier>.log`).
@@ -93,6 +93,23 @@ keeping `--reserve-gib` (default 2) free for other apps and 40 percent of the co
 
 The regenerated compatibility digest alone changes nothing. Run the gate on the release commit
 (or on `main` before it) and pass its log to `release:controller --gate-passed`, or let step c run it.
+
+### A gate split between two machines
+
+The Mac runs WebKit; a Linux test Host runs everything else (its Host note has the commands). `--browsers chromium` runs every part
+that needs no WebKit: `verify`, `smoke`, `e2e-chromium`, and the Chromium part of `components` (`--project=*chromium*`) and of
+`preview-browser` (the tests whose name does not say `webkit`); `--browsers webkit` runs only the WebKit parts. `--workers
+components=8,e2e-chromium=16` raises a tier's worker ceiling on a larger machine; the room the scheduler measures still decides.
+A passing run writes `receipt.json` beside its logs: the commit and its tree, whether the tree had uncommitted changes, the base,
+the planned tiers, the parts it covers and the parts it left, each tier's exit, time and log hash, and the machine with its Node and
+Playwright versions.
+
+1. After step b, push the release commit to a branch (`git push origin HEAD:refs/heads/gate/controller-v<version>`), never to `main`.
+2. On the Linux Host, at exactly that commit: `pnpm gate:release --browsers chromium --serial --workers components=8,e2e-chromium=16`.
+3. On the Mac: `pnpm gate:release --browsers webkit`.
+4. `pnpm release:controller <version> --summary ... --gate-passed linux.json,mac.json` refuses unless each receipt is for HEAD and its
+   tree, ran on a clean tree, compares with the current release base, passed every tier it ran, both name the same planned tiers, and
+   together they cover every part of the plan; it names what is missing.
 
 The workflow never overwrites a published npm version. If publication succeeds
 but the final registry check fails, inspect npm before retrying; an already

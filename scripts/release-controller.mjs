@@ -1,5 +1,5 @@
 // pnpm deploy:relay [--yes] [--dry-run] runs only the Relay deploy step (rollback target, builds, wrangler deploy, readiness, tag).
-// pnpm release:controller <version> --summary "<text>" [--gate-passed <log>] [--yes] [--dry-run]
+// pnpm release:controller <version> --summary "<text>" [--gate-passed <log>|<receipt.json>,<receipt.json>] [--yes] [--dry-run]
 // Cuts a Controller release from main (docs/controller-npm-release.md). The steps are scripts/lib/release-controller.mjs. Pushing,
 // deploying and creating the GitHub release each need --yes or an interactive yes; --dry-run prints every command and runs none.
 // Progress is kept in the git directory, so rerunning the same command skips finished steps and continues.
@@ -52,6 +52,7 @@ const ctx = {
   },
   state: { get: () => dry ? {} : load(), set(patch) { if (dry) return; mkdirSync(dirname(statePath), { recursive: true }); writeFileSync(statePath, JSON.stringify({ ...load(), ...patch }, null, 2)); } },
   exists: path => existsSync(resolve(root, path)),
+  readText: path => readFileSync(resolve(root, path), 'utf8'),
   now: () => new Date(),
   readVersion: () => JSON.parse(readFileSync(manifest, 'utf8')).version,
   writeVersion: next => {
@@ -64,7 +65,7 @@ if (values['relay-only']) {
   try { await runRelayDeploy(ctx); } catch (error) { console.error(error instanceof Refusal ? error.message : error.stack ?? error); process.exit(1); }
   process.exit(0);
 }
-if (!version) { console.error('Usage: pnpm release:controller <version> --summary "<text>" [--gate-passed <log>] [--yes] [--dry-run]'); process.exit(1); }
+if (!version) { console.error('Usage: pnpm release:controller <version> --summary "<text>" [--gate-passed <log>|<receipt.json>,<receipt.json>] [--yes] [--dry-run]'); process.exit(1); }
 try {
   await runRelease(ctx, { version, summary: values.summary, gatePassed: values['gate-passed'], dry });
 } catch (error) {

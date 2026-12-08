@@ -1,7 +1,7 @@
 // The Controller release as resumable explicit steps (docs/controller-npm-release.md). Every step checks its precondition, does one
 // thing, prints what it did, and is recorded in the release state, so a rerun skips what is done and continues at the failed step.
 // Commands go through injected ports, so the steps run in tests against stubs and under --dry-run print instead of running.
-import { relayDeployNeeded, releasedBase } from './release-gate.mjs';
+import { receiptProblems, relayDeployNeeded, releasedBase } from './release-gate.mjs';
 
 export const STEPS = ['preconditions', 'bump', 'gate', 'push', 'deploy', 'release', 'report'];
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -20,6 +20,8 @@ export const deployedWorkerVersion = text => new RegExp(`Version ID:\\s*(${UUID.
 export const relayDeployedTag = date => `relay-deployed-${date.toISOString().replace(/\.\d+Z$/, '').replace(/[-:T]/g, '')}`;
 
 export class Refusal extends Error {}
+/** The paths `--gate-passed` names: one gate log, or gate receipts separated by commas. */
+const gateEvidence = value => (value ?? '').split(',').map(path => path.trim()).filter(Boolean);
 const refuse = message => { throw new Refusal(message); };
 
 /** The Relay deploy of both `release:controller` and `deploy:relay`: rollback target, builds, `wrangler deploy`, readiness, then the `relay-deployed-*` tag on the deployed commit. */
@@ -51,8 +53,8 @@ function deployRelay(ctx) {
  * ctx ports: `read(argv)` runs a read-only command and returns `{ status, stdout }`; `exec(argv, { env })` runs a command with effects
  * (under --dry-run it only prints, and `ctx.dry` is true); `capture(argv)` is `exec` with the output returned; `confirm(what)` returns
  * whether an external effect may go ahead; `state` is `{ get(), set(patch) }`; `log(line)`; `exists(path)`; `now()`;
- * `readVersion()` and `writeVersion(version)` of packages/agent-controller/package.json.
- * options: `version`, `summary`, `gatePassed` (a log path), `dry`.
+ * `readVersion()` and `writeVersion(version)` of packages/agent-controller/package.json; `readText(path)`.
+ * options: `version`, `summary`, `gatePassed` (a gate log path, or gate receipts `receipt.json` separated by commas), `dry`.
  */
 export async function runRelease(ctx, options, { only } = {}) {
   const { version, summary } = options;
@@ -91,9 +93,20 @@ export async function runRelease(ctx, options, { only } = {}) {
       },
     },
     gate: {
-      check() { if (!ctx.dry && !headIsRelease()) refuse(`HEAD is not the release commit of ${version}.`); if (options.gatePassed && !ctx.exists(options.gatePassed)) refuse(`The gate log ${options.gatePassed} does not exist.`); },
+      check() {
+        if (!ctx.dry && !headIsRelease()) refuse(`HEAD is not the release commit of ${version}.`);
+        const passed = gateEvidence(options.gatePassed);
+        for (const path of passed) if (!ctx.exists(path)) refuse(`The gate ${path.endsWith('.json') ? 'receipt' : 'log'} ${path} does not exist.`);
+        const receipts = passed.filter(path => path.endsWith('.json'));
+        if (receipts.length && receipts.length !== passed.length) refuse('Pass gate receipts or one gate log, not both.');
+        if (receipts.length && !ctx.dry) {
+          const problems = receiptProblems(receipts.map(path => ({ path, ...JSON.parse(ctx.readText(path)) })),
+            { head: out('rev-parse', 'HEAD') ?? '', tree: out('rev-parse', 'HEAD^{tree}') ?? '', base: lastTag() });
+          if (problems.length) refuse(`The gate receipts do not cover this release:\n  ${problems.join('\n  ')}`);
+        }
+      },
       run() {
-        if (options.gatePassed) { ctx.log(`Gate skipped: passed earlier, log ${options.gatePassed}.`); remember({ gateLog: options.gatePassed }); return; }
+        if (options.gatePassed) { ctx.log(`Gate skipped: passed earlier, ${options.gatePassed.includes('.json') ? 'receipts' : 'log'} ${options.gatePassed}.`); remember({ gateLog: options.gatePassed }); return; }
         ctx.exec(['pnpm', 'gate:release']);
         ctx.log('pnpm gate:release passed.');
       },

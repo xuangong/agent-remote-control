@@ -139,3 +139,68 @@ export function releasedBase(git, { exclude } = {}) {
     .map(name => ({ name, time: Number(git('log', '-1', '--format=%ct', `${name}^{commit}`)) || 0 }))
     .sort((a, b) => b.time - a.time)[0]?.name;
 }
+
+/**
+ * The parts a tier is made of, by browser engine: a release is covered when every part of every planned tier has passed, on one
+ * machine or split between two (WebKit runs on the Mac, the rest on a Linux Host that has no WebKit). `verify`, `e2e-chromium` and
+ * `smoke` are one part each; `components` and `preview-browser` have a Chromium part and a WebKit part.
+ */
+export const BROWSERS = ['all', 'chromium', 'webkit'];
+const ENGINE_PARTS = { components: ['chromium', 'webkit'], 'preview-browser': ['chromium', 'webkit'] };
+const ENGINE_OF = { 'e2e-chromium': 'chromium', 'e2e-webkit': 'webkit' };
+/** The parts of a list of tier ids, such as `components:chromium`, `components:webkit`, `verify`. */
+export const partsOf = tierIds => tierIds.flatMap(id => ENGINE_PARTS[id] ? ENGINE_PARTS[id].map(engine => `${id}:${engine}`) : [id]);
+/** Which engine a part needs: `chromium`, `webkit`, or `any` for verify and smoke. */
+const engineOfPart = part => part.includes(':') ? part.split(':')[1] : ENGINE_OF[part] ?? 'any';
+/** The Playwright projects of an engine in the component config (`*chromium*`, `*webkit*` match their names). */
+const componentProjects = engine => [`--project=*${engine}*`];
+/** The preview tests of an engine, by name: every WebKit preview test names its engine; the others run in Chromium. */
+const previewTests = engine => [engine === 'webkit' ? '--testNamePattern=webkit' : '--testNamePattern=^(?!.*webkit)'];
+/**
+ * The tiers to run on a machine that runs `browsers` (all, chromium or webkit), and the parts it leaves to another machine. With
+ * `chromium`, the component and preview tiers run their Chromium part and e2e-webkit is left; with `webkit`, only the WebKit parts run.
+ * `verify` and `smoke` need no browser engine of their own and run on the `chromium` side.
+ */
+export function scopeTiers(tiers, browsers = 'all') {
+  if (!BROWSERS.includes(browsers)) throw new Error(`--browsers is one of ${BROWSERS.join(', ')}; got ${JSON.stringify(browsers)}.`);
+  if (browsers === 'all') return { run: tiers, covers: partsOf(tiers.map(tier => tier.id)), deferred: [] };
+  const run = [], covers = [], deferred = [];
+  const runsHere = part => { const engine = engineOfPart(part); return engine === browsers || (engine === 'any' && browsers === 'chromium'); };
+  for (const tier of tiers) {
+    const parts = partsOf([tier.id]);
+    const here = parts.filter(runsHere);
+    deferred.push(...parts.filter(part => !runsHere(part)));
+    if (!here.length) continue;
+    covers.push(...here);
+    if (!ENGINE_PARTS[tier.id]) { run.push(tier); continue; }
+    const extra = tier.id === 'components' ? componentProjects(browsers) : previewTests(browsers);
+    run.push({ ...tier, why: `${tier.why} (${browsers} part)`, steps: tier.steps.map(step => ({ ...step, command: [...step.command, ...extra] })) });
+  }
+  return { run, covers, deferred };
+}
+
+/**
+ * Whether gate receipts together cover a release: each one is for `head` (commit and tree) and `base`, all name the same planned tiers,
+ * every tier they ran passed, and together they cover every part of the plan. Returns the reasons it does not, or an empty list.
+ * A receipt is `{ version: 1, commit, tree, base, plan: [tier ids], covers: [parts], tiers: [{ tier, code }] }`.
+ */
+export function receiptProblems(receipts, { head, tree, base }) {
+  if (!receipts.length) return ['No gate receipt was given.'];
+  const problems = [];
+  for (const [index, receipt] of receipts.entries()) {
+    const name = receipt.path ?? `receipt ${index + 1}`;
+    if (receipt.version !== 1) { problems.push(`${name}: not a version 1 gate receipt.`); continue; }
+    if (receipt.commit !== head) problems.push(`${name}: for commit ${String(receipt.commit).slice(0, 8)}, not HEAD ${head.slice(0, 8)}.`);
+    if (receipt.tree !== tree) problems.push(`${name}: for another tree than HEAD's.`);
+    if (receipt.dirty) problems.push(`${name}: ran with uncommitted changes.`);
+    if (receipt.base !== base) problems.push(`${name}: compared with ${receipt.base}, but the release base is now ${base}.`);
+    const failed = (receipt.tiers ?? []).filter(tier => tier.code !== 0).map(tier => tier.tier);
+    if (failed.length) problems.push(`${name}: ${failed.join(', ')} did not pass.`);
+  }
+  const plans = new Set(receipts.map(receipt => JSON.stringify([...(receipt.plan ?? [])].sort())));
+  if (plans.size > 1) problems.push('The receipts name different planned tiers.');
+  const covered = new Set(receipts.flatMap(receipt => receipt.covers ?? []));
+  const missing = partsOf(receipts[0].plan ?? []).filter(part => !covered.has(part));
+  if (missing.length) problems.push(`No receipt covers ${missing.join(', ')}.`);
+  return problems;
+}

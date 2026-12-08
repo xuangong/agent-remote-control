@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decideNext, DEFAULT_LIMITS, runSchedule, tierCommand, TIER_PROFILES } from './gate-scheduler.mjs';
+import { decideNext, DEFAULT_LIMITS, runSchedule, tierCommand, TIER_PROFILES, withWorkerCeilings } from './gate-scheduler.mjs';
 import { busyCoresBetween, matchingMiB, parseMeminfo, parseProcessTable, parseVmStat, pressureName, treeMiB } from './machine-state.mjs';
 
 const GIB = 1024;
@@ -234,4 +234,20 @@ test('by default the gate keeps to 60 percent of the cores, so a two-worker comp
   assert.deepEqual([idle.start.tier.id, idle.start.workers], ['components', 2]);
   const running = [{ tier: tier('components'), workers: 2, rssMiB: 3 * GIB }];
   assert.match(decide({ pending: [tier('e2e-chromium')], running, limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 16 * GIB, busyCores: 3 }) }).reason, /needs 2 cores, 0\.0 free/);
+});
+
+test('a larger machine raises the worker ceilings of the tiers that take workers, and the room still decides', () => {
+  const big = withWorkerCeilings('components=8, e2e-chromium=16');
+  assert.equal(big.components.workers.max, 8);
+  assert.equal(big['e2e-chromium'].workers.max, 16);
+  assert.equal(TIER_PROFILES.components.workers.max, 2);
+  assert.equal(withWorkerCeilings(undefined), TIER_PROFILES);
+  const host = { availableMiB: 120 * 1024, cores: 32, load1: 0, pressure: 'normal' };
+  const first = tier => decideNext({ pending: [{ id: tier }], running: [], milestones: new Set(['verify']), machine: host, profiles: big }).start.workers;
+  assert.equal(first('components'), 8);
+  assert.equal(first('e2e-chromium'), 16);
+  assert.equal(decideNext({ pending: [{ id: 'components' }], running: [], milestones: new Set(['verify']), machine: { ...host, cores: 10 }, profiles: big }).start.workers, 2);
+  assert.deepEqual(tierCommand(['pnpm', 'test:e2e:flows'], 'e2e-chromium', { workers: 16, profiles: big }), ['pnpm', 'test:e2e:flows', '--fileParallelism', '--maxWorkers=16']);
+  assert.throws(() => withWorkerCeilings('verify=4'), /names a tier that takes workers/);
+  assert.throws(() => withWorkerCeilings('components=0'), /whole number of at least 1/);
 });

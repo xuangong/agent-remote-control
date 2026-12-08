@@ -169,3 +169,20 @@ export function tierCommand(command, tierId, { workers = 1, retry = false, profi
   const profile = profiles[tierId];
   return [...command, ...(workers > 1 && profile?.workers ? profile.workers.flags(workers) : []), ...(retry && profile?.retryFlags ? profile.retryFlags : [])];
 }
+
+/**
+ * The profiles with a machine's own worker ceilings, from `--workers components=8,e2e-chromium=16`: a larger machine gives a tier more
+ * Playwright or Vitest workers than the Mac's two. Only tiers that take workers can be named; the scheduler still fits them in the room.
+ */
+export function withWorkerCeilings(spec, profiles = TIER_PROFILES) {
+  if (!spec) return profiles;
+  const next = { ...profiles };
+  for (const entry of spec.split(',').map(part => part.trim()).filter(Boolean)) {
+    const [id, value] = entry.split('=');
+    const max = Number(value);
+    if (!profiles[id]?.workers) throw new Error(`--workers names a tier that takes workers (${Object.keys(profiles).filter(key => profiles[key].workers).join(', ')}); got ${JSON.stringify(id)}.`);
+    if (!Number.isInteger(max) || max < 1) throw new Error(`--workers ${id} needs a whole number of at least 1; got ${JSON.stringify(value)}.`);
+    next[id] = { ...profiles[id], workers: { ...profiles[id].workers, max } };
+  }
+  return next;
+}

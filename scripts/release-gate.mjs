@@ -1,21 +1,27 @@
-// pnpm gate:release [--base <ref>] [--plan] [--full] [--from <tier>] [--only <tier>,...] [--serial] [--max-parallel N] [--reserve-gib N]:
+// pnpm gate:release [--base <ref>] [--plan] [--full] [--from <tier>] [--only <tier>,...] [--browsers all|chromium|webkit] [--workers <tier>=N,...] [--serial] [--max-parallel N] [--reserve-gib N]:
 // the release gate, scoped by what changed since the commit production runs (default base: the newer of the newest controller-v* and
 // relay-deployed-* tags). It prints the plan and runs the tiers; tiers whose measured memory and CPU fit the machine's current state run
 // at the same time (scripts/lib/gate-scheduler.mjs), `--serial` runs them one at a time. After a failure nothing new starts, the running
 // tiers finish, and the log path is printed. The planning is scripts/lib/release-gate.mjs.
+// `--browsers chromium` runs every part that needs no WebKit and leaves the WebKit parts to another machine; `--browsers webkit` runs
+// only those. A passing run writes receipt.json beside its logs; `pnpm release:controller --gate-passed <receipt>,<receipt>` checks that
+// the receipts together cover the plan at the release commit. `--workers components=8,e2e-chromium=16` raises a tier's worker ceiling
+// on a larger machine (the Mac's is two).
 import { spawn, spawnSync } from 'node:child_process';
-import { createWriteStream, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { arch, platform, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { DEFAULT_LIMITS, runSchedule, tierCommand } from './lib/gate-scheduler.mjs';
+import { DEFAULT_LIMITS, runSchedule, tierCommand, withWorkerCeilings } from './lib/gate-scheduler.mjs';
 import { processTreeMiB, readMachine } from './lib/machine-state.mjs';
-import { describeGate, planGate, releasedBase, selectTiers } from './lib/release-gate.mjs';
+import { describeGate, planGate, releasedBase, scopeTiers, selectTiers } from './lib/release-gate.mjs';
 import { packageFiles, readModules, workspacePackages } from './lib/test-selection.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const git = (...args) => { const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' }); return result.status === 0 ? result.stdout.trim() : null; };
-const { values } = parseArgs({ options: { base: { type: 'string' }, plan: { type: 'boolean' }, full: { type: 'boolean' }, from: { type: 'string' }, only: { type: 'string' }, serial: { type: 'boolean' }, 'max-parallel': { type: 'string' }, 'reserve-gib': { type: 'string' } } });
+const { values } = parseArgs({ options: { base: { type: 'string' }, plan: { type: 'boolean' }, full: { type: 'boolean' }, from: { type: 'string' }, only: { type: 'string' }, serial: { type: 'boolean' }, 'max-parallel': { type: 'string' }, 'reserve-gib': { type: 'string' }, browsers: { type: 'string' }, workers: { type: 'string' } } });
 
 const limits = { ...DEFAULT_LIMITS };
 if (values['max-parallel']) limits.maxParallel = Number(values['max-parallel']);
@@ -25,7 +31,8 @@ if (!Number.isInteger(limits.maxParallel) || limits.maxParallel < 1 || !Number.i
 const serial = limits.maxParallel === 1;
 
 // Refuse an unknown tier name before anything is fetched or planned.
-try { selectTiers({ tiers: [] }, values); } catch (error) { console.error(`gate:release: ${error.message}`); process.exit(1); }
+let profiles;
+try { selectTiers({ tiers: [] }, values); scopeTiers([], values.browsers); profiles = withWorkerCeilings(values.workers); } catch (error) { console.error(`gate:release: ${error.message}`); process.exit(1); }
 if (!values.base && !values.full) {
   // Releases create tags on GitHub, so local tags lag; the default base needs the current list.
   const fetched = spawnSync('git', ['fetch', '--tags', 'origin'], { cwd: root, stdio: 'ignore', timeout: 60_000 });
@@ -42,8 +49,12 @@ const plan = planGate({
   flowFiles: readdirSync(join(root, 'packages/agent-e2e/flows')), force: values.full,
 });
 console.log(describeGate(plan, { base: `${base} (${baseCommit.slice(0, 8)})`, head: head.slice(0, 8) }));
-const { run: tiers, skipped } = selectTiers(plan, values);
+const { run: selected, skipped } = selectTiers(plan, values);
 for (const { tier, why } of skipped) console.log(`  skipped: ${why}  ${tier}`);
+const browsers = values.browsers ?? 'all';
+const { run: tiers, covers, deferred } = scopeTiers(selected, browsers);
+if (deferred.length) console.log(`  left to a machine with the other browsers (--browsers ${browsers}): ${deferred.join(', ')}`);
+if (browsers !== 'all') for (const tier of tiers) console.log(`  here ${tier.id.padEnd(16)} ${tier.steps.map(step => step.command.join(' ')).join('; ')}`);
 if (values.plan) process.exit(0);
 if (git('status', '--porcelain', '--untracked-files=no')) console.error('gate:release: uncommitted changes are built, but only committed ones choose the tiers.');
 
@@ -71,7 +82,7 @@ function run({ command, env }, log, deadlineMs, onSpawn) {
   });
 }
 /** The steps of a tier; tiers that support it take the granted workers, and in a parallel run one retry of a failed test. */
-const stepsOf = (tier, workers) => tier.steps.map(step => ({ ...step, command: tierCommand(step.command, tier.id, { workers, retry: !serial }) }));
+const stepsOf = (tier, workers) => tier.steps.map(step => ({ ...step, command: tierCommand(step.command, tier.id, { workers, retry: !serial, profiles }) }));
 /** Starts a tier: its steps run in order in the background. Returns `{ handle, done }`, `handle.pid` is the process now running. */
 function launch(tier, { workers }) {
   const logPath = join(logDirectory, `${tier.id}.log`);
@@ -104,7 +115,7 @@ const machineNow = readMachine();
 say(`Machine: ${(machineNow.availableMiB / 1024).toFixed(1)} GiB available, pressure ${machineNow.pressure}, load ${machineNow.load1.toFixed(1)} on ${machineNow.cores} cores. ${serial ? 'Serial run.' : `Up to ${limits.maxParallel} tiers at once, keeping ${(limits.reserveMiB / 1024).toFixed(1)} GiB free.`}`);
 const started = Date.now();
 const { results: finished, skipped: notStarted, observed } = await runSchedule({
-  tiers, limits, readMachine, memoryOf, launch, log: say, now: Date.now,
+  tiers, limits, profiles, readMachine, memoryOf, launch, log: say, now: Date.now,
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
 });
 const logOf = id => join(logDirectory, `${id}.log`);
@@ -115,4 +126,12 @@ for (const id of notStarted) console.log(`  ${id.padEnd(16)} not started`);
 console.log(`  wall time ${Math.round((Date.now() - started) / 1000)} s; lowest available memory ${(observed.minAvailableMiB / 1024).toFixed(1)} GiB; worst pressure ${observed.worstPressure}`);
 const failed = results.filter(result => result.code !== 0);
 if (failed.length) { console.error(`\nFAILED at ${failed.map(result => result.tier).join(', ')}; logs: ${failed.map(result => logOf(result.tier)).join(', ')}`); process.exit(1); }
-console.log(`\nPASSED; logs: ${logDirectory}`);
+const sha256 = path => existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : null;
+const playwright = (() => { try { return JSON.parse(readFileSync(join(root, 'packages/agent-remote-lab/node_modules/@playwright/test/package.json'), 'utf8')).version; } catch { return null; } })();
+const receipt = {
+  version: 1, commit: head, tree: git('rev-parse', `${head}^{tree}`), dirty: Boolean(git('status', '--porcelain', '--untracked-files=no')), base, baseCommit, plan: plan.tiers.map(tier => tier.id), browsers, covers, deferred,
+  tiers: results.map(result => ({ tier: result.tier, code: result.code, seconds: result.seconds, logSha256: sha256(logOf(result.tier)) })),
+  machine: { platform: platform(), release: release(), arch: arch(), node: process.versions.node, playwright }, finishedAt: new Date().toISOString(),
+};
+writeFileSync(join(logDirectory, 'receipt.json'), `${JSON.stringify(receipt, null, 1)}\n`);
+console.log(`\nPASSED; logs: ${logDirectory}\nReceipt: ${join(logDirectory, 'receipt.json')}${deferred.length ? ` (covers ${covers.join(', ')}; still needs ${deferred.join(', ')} from another machine)` : ''}`);

@@ -31,7 +31,7 @@ it('E23: a fact one bot keeps about the person reaches the other bot and Setting
   // Chief keeps a fact about the person; Tracker is sent it with its standing instructions, and the page shows whose it is.
   await stack.provider.useTool('chief', 'remember_about_person', { text: 'Prefers short answers.', tier: 'profile' });
   // A change of the lists is told by a note that rides with the bot's next input, here a message from Chief; it starts no turn of its own.
-  await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Hello.', operationId: 'e23-hello-1' });
+  await stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Hello.', operationId: 'e23-hello-1' });
   await expect.poll(() => sent('tracker'), { timeout: 20_000 }).toContain('Prefers short answers.');
   expect((await library()).about).toMatchObject([{ text: 'Prefers short answers.', by: 'Chief' }]);
   await page.goto(stack.origin + '/?page=settings&group=assistants');
@@ -42,8 +42,8 @@ it('E23: a fact one bot keeps about the person reaches the other bot and Setting
   await field.fill('Prefers one-line answers.');
   await field.blur();
   await expect.poll(async () => (await library()).about[0]?.text, { timeout: 15_000 }).toBe('Prefers one-line answers.');
-  await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Hello again.', operationId: 'e23-hello-2' });
-  await stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Hello back.', operationId: 'e23-hello-3' });
+  await stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Hello again.', operationId: 'e23-hello-2' });
+  await stack.provider.useTool('tracker', 'message', { priority: 'urgent', to: 'Chief', text: 'Hello back.', operationId: 'e23-hello-3' });
   await expect.poll(() => sent('tracker'), { timeout: 20_000 }).toContain('Prefers one-line answers.');
   await expect.poll(() => sent('chief'), { timeout: 20_000 }).toContain('Prefers one-line answers.');
 

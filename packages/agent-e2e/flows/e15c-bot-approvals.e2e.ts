@@ -49,7 +49,7 @@ it('E15c: allowing a tool for the chain in this folder answers any tool of anoth
   await showsText(page, 'Chief check passed.');
 
   // Chief hands Tracker work in the same chain; Tracker asks for another kind of tool in the same folder and is answered without the person.
-  await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Run the tracker check.' });
+  await stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Run the tracker check.' });
   await holdsText(page, 'Tracker check passed.');
   expect(await cards.count()).toBe(0);
 

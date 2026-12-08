@@ -99,10 +99,10 @@ it('E15: a bot messages another bot in its inbox, which answers it, between thei
   await team(context);
   await showsText(page, 'Tracker is ready.');
   await hasTools('chief'); await hasTools('tracker');
-  const sent = await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Is the build green?' }) as { messageId: string; outcome: string };
+  const sent = await stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Is the build green?' }) as { messageId: string; outcome: string };
   expect(sent.outcome).toBe('delivered');
   await expect.poll(() => inputs('tracker').filter(input => input.kind === 'assistant'), { timeout: 20_000 }).toEqual([expect.objectContaining({ from: 'Chief', body: 'Is the build green?' })]);
-  await stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Green.', reply_to: sent.messageId });
+  await stack.provider.useTool('tracker', 'message', { priority: 'urgent', to: 'Chief', text: 'Green.', reply_to: sent.messageId });
   await expect.poll(() => inputs('chief').filter(input => input.kind === 'assistant'), { timeout: 20_000 }).toEqual([expect.objectContaining({ from: 'Tracker', body: 'Green.', replyTo: sent.messageId })]);
   // The answer came from the turn the question started, so both are one chain, which the account's audit reads.
   const status = await (await context.request.get(stack.origin + '/auth/status')).json() as { basePath: string };
@@ -124,7 +124,7 @@ it('E15: a bot hands an item of its board to another bot, which reads the item n
   expect(written.items).toEqual([{ key: 1, version: 1 }]);
   // The item is assigned by a board write; the message only names it.
   await stack.provider.useTool('chief', 'update_board', { items: [{ key: 1, version: 1, assignee: 'Tracker', status: 'working', brief: 'Tell me when main is red.' }] });
-  expect(await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Tell me when main is red.', item: 1 })).toMatchObject({ outcome: 'delivered' });
+  expect(await stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Tell me when main is red.', item: 1 })).toMatchObject({ outcome: 'delivered' });
   await expect.poll(() => inputs('tracker').filter(input => input.kind === 'assistant').at(-1), { timeout: 20_000 })
     .toMatchObject({ from: 'Chief', body: '[Item 1 "Watch the build" · from Chief]\nTell me when main is red.' });
   await stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Main is green.', status: 'progress', item: 1 });
@@ -162,7 +162,7 @@ it('E15: a bot with the tools answers a message with message, not its final text
   await expect.poll(() => inputs(archivist()!).filter(input => input.kind === 'assistant'), { timeout: 20_000 }).toHaveLength(1);
   const asked = (inputs(archivist()!).find(input => input.kind === 'assistant') as { messageId?: string }).messageId;
   expect(inputs('chief').filter(input => input.kind === 'assistant' && input.from === 'Archivist')).toEqual([]);
-  expect(await stack.provider.useTool(archivist()!, 'message', { to: 'chief', text: 'Scribe here: ready to keep the notes.', reply_to: asked })).toMatchObject({ outcome: 'delivered' });
+  expect(await stack.provider.useTool(archivist()!, 'message', { priority: 'urgent', to: 'chief', text: 'Scribe here: ready to keep the notes.', reply_to: asked })).toMatchObject({ outcome: 'delivered' });
   await expect.poll(() => inputs('chief').filter(input => input.kind === 'assistant' && input.from === 'Archivist'), { timeout: 20_000 })
     .toEqual([expect.objectContaining({ from: 'Archivist', body: 'Scribe here: ready to keep the notes.', replyTo: asked })]);
   // The person types into the bot's own session: the chief hears the first words, framed as theirs.
@@ -179,7 +179,7 @@ it('E15: a bot attaches a file to a message and the receiver downloads it, check
   const bytes = Buffer.from('--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-draft\n+final\n');
   const path = join(stack.workspace, 'notes.patch');
   await writeFile(path, bytes);
-  expect(await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'The notes patch.', attachments: [{ path: 'notes.patch' }] })).toMatchObject({ outcome: 'delivered' });
+  expect(await stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'The notes patch.', attachments: [{ path: 'notes.patch' }] })).toMatchObject({ outcome: 'delivered' });
   await expect.poll(() => inputs('tracker').filter(input => input.kind === 'assistant' && input.body.includes('notes.patch')), { timeout: 20_000 }).toHaveLength(1);
   const body = (inputs('tracker').filter(input => input.kind === 'assistant').at(-1) as { body: string }).body;
   const id = /(a_[0-9a-f]{32}) · notes\.patch/.exec(body)![1]!;
@@ -222,7 +222,7 @@ it('E15: the person stops a chain from the audit in Settings, and a bot\'s next 
   const { context, page } = await openPage(browser, stack.origin + '/?page=settings&group=assistants');
   await team(context);
   await hasTools('chief'); await hasTools('tracker');
-  const sent = await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Draft the notes.' }) as { messageId: string };
+  const sent = await stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Draft the notes.' }) as { messageId: string };
   await expect.poll(() => inputs('tracker').some(input => input.kind === 'assistant' && input.body === 'Draft the notes.'), { timeout: 20_000 }).toBe(true);
   // The new group opened in the page; the person goes to Settings > Assistants.
   await page.goto(stack.origin + '/?page=settings&group=assistants');
@@ -232,7 +232,7 @@ it('E15: the person stops a chain from the audit in Settings, and a bot\'s next 
   await row.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect.poll(() => row.innerText(), { timeout: 20_000 }).toContain('Stopped');
   // The refusal is an outcome the bot reads, with the reason.
-  await expect(stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Notes drafted.', reply_to: sent.messageId })).resolves.toMatchObject({ outcome: 'forbidden', reason: expect.stringContaining('The person stopped this work') });
+  await expect(stack.provider.useTool('tracker', 'message', { priority: 'urgent', to: 'Chief', text: 'Notes drafted.', reply_to: sent.messageId })).resolves.toMatchObject({ outcome: 'forbidden', reason: expect.stringContaining('The person stopped this work') });
   await context.close();
 });
 
@@ -282,7 +282,7 @@ it('E15: the person mentions a busy bot from another conversation, and the answe
   await holdsComposerText(page, 'Chief', 'Check the build with Tracker.');
   await page.keyboard.press('Enter');
   await expect.poll(() => stack.provider.session('chief')!.sent.includes('Check the build with Tracker.'), { timeout: 20_000 }).toBe(true);
-  await expect(stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Where does the build stand?', operationId: 'log-1' })).resolves.toMatchObject({ outcome: expect.stringMatching(/delivered|held/) });
+  await expect(stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Where does the build stand?', operationId: 'log-1' })).resolves.toMatchObject({ outcome: expect.stringMatching(/delivered|held/) });
   const allow = page.locator('.agent-tool-approval').getByRole('button', { name: 'Allow', exact: true });
   for (let attempt = 0; attempt < 5 && await allow.count(); attempt++) { await allow.click(); await page.waitForTimeout(1500); }
   await expect.poll(() => inputs('tracker').find(input => input.kind === 'work_log'), { timeout: 30_000 }).toMatchObject({ count: 1, body: expect.stringContaining('What is the build status? → The build is green.') });

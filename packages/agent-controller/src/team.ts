@@ -59,9 +59,13 @@ function locationInstructions(seat: TeamSeat): string {
 const bound = (seat: TeamSeat) => !!(seat.task || seat.link || seat.room || seat.inbox || seat.ask || seat.member.role === 'requester');
 /** One message to deliver, with the seat it reaches and its Team. */
 interface Delivery { record: LocalSeat; team: Team; message: TeamMessage }
-/** A main session reads what waits on it before the rest. */
-/** At idle a main session reads what waits on it first, then other task updates, then other assistants' messages. */
-const taskUpdatePriority = (message: TeamMessage) => /^\[Sub-session \S+ · needs the person · /.test(message.text) || message.text.startsWith('[The person wrote to ') ? 0 : message.text.startsWith('[Message from ') || message.text.startsWith('[Room ') ? 2 : 1;
+/**
+ * The order in which a session reads what waits on it (coordination gaps design 4): what the person wrote or needs first, then urgent messages, then
+ * task updates (sub-session results), then normal messages, rooms and the rest of other assistants' messages. Within a rank, oldest first.
+ */
+export const inputRank = (message: Pick<TeamMessage, 'text' | 'priority'>) => /^\[Sub-session \S+ · needs the person · /.test(message.text) || message.text.startsWith('[The person wrote to ') ? 0
+  : message.priority === 'urgent' ? 1 : message.text.startsWith('[Message from ') || message.text.startsWith('[Room ') ? 3 : 2;
+const byRank = (a: TeamMessage, b: TeamMessage) => inputRank(a) - inputRank(b) || a.createdAt - b.createdAt;
 /** A task Team missing from the poll this long was removed by the Relay. */
 const TASK_MISSING_FORGET_MS = 10 * 60_000;
 /**
@@ -442,7 +446,7 @@ export class TeamRuntime implements SessionRole {
           if (record.seat.task && member.role === 'leader') await this.syncGoal(record, team, lease).catch(() => undefined);
           // A task worker that was just given input may not show its turn yet: its presence waits for the next poll, so an ended turn is never inferred from it.
           let dispatched = false;
-          for (const message of team.messages.filter(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? '')))) {
+          for (const message of team.messages.filter(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? ''))).sort(byRank)) {
             const receipt = record.receipts[message.id];
             if (receipt && receipt.status !== 'dispatching') { await this.settle(team.id, member.id, message.id, receipt); continue; }
             if (message.status === 'dispatching' && !receipt) {
@@ -462,7 +466,7 @@ export class TeamRuntime implements SessionRole {
         } catch { /* Pending records remain durable; next poll retries reads and receipts, never uncertain effects. */ }
       }
       for (const batch of updates.values()) {
-        try { await this.dispatch(batch.items.sort((a, b) => taskUpdatePriority(a.message) - taskUpdatePriority(b.message) || a.message.createdAt - b.message.createdAt), batch.lease, batch.target); }
+        try { await this.dispatch(batch.items.sort((a, b) => byRank(a.message, b.message)), batch.lease, batch.target); }
         catch { /* Receipts stay durable; the next poll settles them and retries what was never sent. */ }
       }
       for (const [id, held] of this.leases) if (!retained.has(id)) this.release(id, held);

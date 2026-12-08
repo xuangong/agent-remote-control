@@ -46,7 +46,7 @@ it('E15b: a chain that passes the reply-depth threshold is shown as passed and s
 
   // The operating system ends the app: no page shows the chief's conversation while Chief asks and Tracker answers.
   await page.close();
-  const sent = await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Is the release branch cut?' }) as { messageId: string; outcome: string };
+  const sent = await stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Is the release branch cut?' }) as { messageId: string; outcome: string };
   expect(sent.outcome).toBe('delivered');
   await expect.poll(() => inputs(stack, 'tracker').some(input => input.kind === 'assistant' && input.body === 'Is the release branch cut?'), { timeout: 20_000 }).toBe(true);
   await expect.poll(() => push.received().length, { timeout: 15_000 }).toBe(1);
@@ -56,7 +56,7 @@ it('E15b: a chain that passes the reply-depth threshold is shown as passed and s
   await audit.goto(stack.origin + '/?page=settings&group=assistants');
   await expect.poll(() => auditChains(audit).filter({ hasText: 'Passed: Reply depth' }).count(), { timeout: 20_000 }).toBeGreaterThan(0);
   // Nothing stopped: the answer in the same chain is delivered, and it sends no second reminder.
-  expect(await stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Cut and tagged.', reply_to: sent.messageId })).toMatchObject({ outcome: 'delivered' });
+  expect(await stack.provider.useTool('tracker', 'message', { priority: 'urgent', to: 'Chief', text: 'Cut and tagged.', reply_to: sent.messageId })).toMatchObject({ outcome: 'delivered' });
   await expect.poll(() => inputs(stack, 'chief').some(input => input.kind === 'assistant' && input.body === 'Cut and tagged.'), { timeout: 20_000 }).toBe(true);
   await new Promise(resolve => setTimeout(resolve, 1_500));
   const received = push.received();
@@ -82,7 +82,7 @@ it('E15b: a page left open on Settings learns that a chain passed a threshold, m
     expect(await page.locator('.lab-settings-count').count()).toBe(0);
 
     // A chain passes the threshold while the page stays open: it learns it at the roster's pace, without a push.
-    expect(await own.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Is the release branch cut?' })).toMatchObject({ outcome: 'delivered' });
+    expect(await own.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Is the release branch cut?' })).toMatchObject({ outcome: 'delivered' });
     await page.locator('.lab-settings-count').waitFor({ timeout: 45_000 });
     expect(await page.locator('.lab-settings-count').textContent()).toBe('1');
     await goTo(page, 'Chats');

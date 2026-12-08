@@ -48,7 +48,7 @@ const placeResult = (place?: { name: string; cwd: string; chose?: string }) => p
 const fold = (text: string) => text.trim().toLocaleLowerCase('en');
 const running = (team: SavedTeam) => team.status === 'active' && (team.task?.state === 'working' || team.task?.state === 'needs_input');
 export { subSessionId };
-type SendCall = Pick<Call<'bot_message'>, 'owner' | 'operationId' | 'text' | 'status' | 'replyTo' | 'patch' | 'cause' | 'item'> & { tag?: string; final?: boolean };
+type SendCall = Pick<Call<'bot_message'>, 'owner' | 'operationId' | 'text' | 'status' | 'replyTo' | 'patch' | 'cause' | 'item' | 'priority'> & { tag?: string; final?: boolean };
 /** A goal as a bot reads it. */
 const goalOut = (goal: TaskGoalView) => ({ objective: goal.objective, status: goal.status, mechanism: goal.mechanism, iterations: goal.iterations, tokens_used: goal.tokensUsed,
   ...(goal.tokenBudget !== undefined ? { token_budget: goal.tokenBudget } : {}), ...(goal.costCapUsd !== undefined ? { cost_cap_usd: goal.costCapUsd } : {}), ...(goal.lastReason ? { last_reason: goal.lastReason } : {}) });
@@ -627,7 +627,7 @@ export class BotCalls {
   }
   /** Where a message goes by who sends it to whom, and the outcome. */
   private async send(_hostId: string, from: Bot, to: Bot, call: SendCall): Promise<BotMessageResult> {
-    return this.messages.deliver(from.standing ?? { key: from.key, name: from.name }, to.standing!, { operationId: call.operationId, text: call.text, ...(call.replyTo ? { replyTo: call.replyTo } : {}), ...(call.final ? { final: true } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(call.item !== undefined ? { item: call.item } : {}), ...(call.status === 'ack' ? { ack: true as const } : {}) });
+    return this.messages.deliver(from.standing ?? { key: from.key, name: from.name }, to.standing!, { operationId: call.operationId, text: call.text, ...(call.replyTo ? { replyTo: call.replyTo } : {}), ...(call.final ? { final: true } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(call.item !== undefined ? { item: call.item } : {}), ...(call.status === 'ack' ? { ack: true as const } : call.priority ? { priority: call.priority } : {}) });
   }
   /**
    * A standing bot's turn ended with a final text, and one message from another bot started it (bots design 3.3): the text goes

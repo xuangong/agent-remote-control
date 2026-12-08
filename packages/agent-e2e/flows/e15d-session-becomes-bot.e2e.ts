@@ -50,7 +50,7 @@ for (const peerOpened of [true, false]) it(`E15d: a plain session put into a gro
   await expect.poll(() => stack.provider.given('plain')?.tools.map(tool => tool.name) ?? [], { timeout: 20_000 }).toContain('message');
 
   // Its next turn calls message, and the other bot receives it.
-  expect(await stack.provider.useTool('plain', 'message', { to: 'Peer', text: 'The notes are in docs/notes.md.' })).toMatchObject({ outcome: 'delivered' });
+  expect(await stack.provider.useTool('plain', 'message', { priority: 'urgent', to: 'Peer', text: 'The notes are in docs/notes.md.' })).toMatchObject({ outcome: 'delivered' });
   await expect.poll(() => inputs(stack, 'peer').filter(input => input.kind === 'assistant'), { timeout: 20_000 })
     .toEqual([expect.objectContaining({ from: 'Plain', body: 'The notes are in docs/notes.md.' })]);
 

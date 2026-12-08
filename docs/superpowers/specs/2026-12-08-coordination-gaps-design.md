@@ -77,7 +77,7 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
 - **Unit (provider-claude):** `stopBackground` stops each live task id and skips ambient ones (recorded native fixture).
 - **Unit (controller):** the `stop` command per seat, with stubs.
 - **Component:** the menu item and confirm sheet, en and zh, at 360 px and on desktop.
-- **E2E flow E23 "stop everything":** a scripted bot with two working sub-sessions and one background task. Stop from the header
+- **E2E flow E38 "stop everything":** a scripted bot with two working sub-sessions and one background task. Stop from the header
   menu, then check that all three end and the audit line shows the counts.
 - **Native assumption check (`test:native:claude`):** `stopTask` on a `run_in_background` sleep emits `task_notification` `stopped`.
 
@@ -204,10 +204,10 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
 - **Unit (relay-core):** the defaults by status; the hold and its release by another input and by the 30-minute bound (injected
   clock); the urgent limit and its downgrade.
 - **Unit (controller):** the order of mixed queues.
-- **Integration with a real transport** (the Relay and Controller seam over the in-process WebSocket that `agent-e2e` flows use):
+- **Integration with a real transport** (the Controller's `TeamCoordinator` against the real broker, `botsHarness` in `task-worker.test.ts`):
   an urgent message to an idle scripted bot starts a turn within one poll, a normal one does not, and an urgent one queued behind
   normal ones is delivered first.
-- **E2E flow E24:** bot A asks bot B urgently, B answers, and A's progress note stays held until B's next turn.
+- **E2E flow E37:** bot A asks bot B urgently, B answers, and A's progress note stays held until B's next turn.
 
 ## 5. Sub-session results always arrive
 
@@ -261,7 +261,7 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
   Copilot, OpenCode and pi state `supported` or `not applicable` after their own check.
 - **Native assumption check (`test:native:claude`):** `run_in_background: sleep 20` in a turn that ends, and the CLI starts a turn
   within 30 s of the task finishing. It records which path holds.
-- **E2E flow E25:** a scripted provider whose sub-session ends its turn with one background task, then self-starts a turn. The owner
+- **E2E flow E39:** a scripted provider whose sub-session ends its turn with one background task, then self-starts a turn. The owner
   receives the result.
 
 ## 6. Event-triggered routines
@@ -323,7 +323,7 @@ It gains `source`:
 - **Unit (controller):** the poller with a stubbed `git`: once a minute per remote, deduplication, baseline and catch-up, backoff,
   and it stops when no routine names it.
 - **Contract:** GitHub `push` and `workflow_run` sample payloads as fixtures, which both the filter and the compaction read.
-- **E2E flow E26:** a signed webhook and a GitHub-shaped `workflow_run` start one run each. The quiet run leaves the bot idle; the
+- **E2E flow E40:** a signed webhook and a GitHub-shaped `workflow_run` start one run each. The quiet run leaves the bot idle; the
   waking one reaches it.
 - **Local:** one real `git_push` routine on a scratch bare repository.
 
@@ -351,11 +351,11 @@ It gains `source`:
 
 1. **Memory tiers and `recall`.** Protocol, relay-core, controller tools, Settings fold. This step is independent.
 2. **Quiet routines.** Settle rules and the per-message mark.
-3. **Urgent messages.** Priority, hold, order, limit. Real-transport integration and E24.
+3. **Urgent messages.** Priority, hold, order, limit. Real-transport integration and E37.
 4. **Results always arrive.** Native check first, then adapter adoption, then the Controller's `background` field, backstop and
-   bound. Then the conformance case and E25.
-5. **Stop everything.** `stopBackground` port, Relay `stop_all`, Controller `stop` and `stop_report`, menu and sheet, then E23.
-6. **Event sources.** Signed webhook, GitHub sources, push poller, quiet runs with `wake_main` text, then E26.
+   bound. Then the conformance case and E39.
+5. **Stop everything.** `stopBackground` port, Relay `stop_all`, Controller `stop` and `stop_report`, menu and sheet, then E38.
+6. **Event sources.** Signed webhook, GitHub sources, push poller, quiet runs with `wake_main` text, then E40.
 
 **Each step updates its component docs.**
 - New: `bot-memory.md`, `bot-messages.md` (priority and hold), `bot-stop.md`, `routine-events.md`.

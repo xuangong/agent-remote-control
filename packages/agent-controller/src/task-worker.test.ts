@@ -361,10 +361,30 @@ describe('messages between assistants', () => {
     expect(JSON.parse(await tool(tools, 'message').execute({ to: 'Tracker', text: 'Thanks, noted.', status: 'ack' }) as string)).toMatchObject({ outcome: 'delivered' });
     await h.runtime.tick(); await h.runtime.tick();
     expect(h.sessions.get('tracker')!.deliveries).toEqual([]);
-    await tool(tools, 'message').execute({ to: 'Tracker', text: 'Is the branch cut?' });
+    await tool(tools, 'message').execute({ to: 'Tracker', text: 'Is the branch cut?', priority: 'urgent' });
     await h.runtime.tick();
     expect(h.sessions.get('tracker')!.deliveries).toHaveLength(1);
     expect(parseTaskInputs(h.sessions.get('tracker')!.deliveries[0]!.text)?.map(input => input.kind === 'assistant' ? input.body : input.kind)).toEqual(expect.arrayContaining(['Thanks, noted.', 'Is the branch cut?']));
+  });
+
+  it('starts no turn for a normal message; an urgent one starts the receiver\'s turn, read before the normal one that waited', async () => {
+    const h = await botsHarness({ tasks: true, groups, sessions: ['tracker'] });
+    cleanups.push(() => h.close());
+    const chief = new BotTools({ request: call => h.host(call), tasks: () => true, title: async () => 'Chief' });
+    const tools = chief.namespace(() => h.ref('codex', 'worker'), false).tools;
+    await h.host({ action: 'bot_enablement' });
+    await h.runtime.tick();
+    await tool(tools, 'message').execute({ to: 'Tracker', text: 'Hello.', priority: 'urgent' });
+    await h.runtime.tick();
+    for (const id of ['worker', 'tracker']) h.sessions.get(id)!.deliveries.length = 0;
+    // The default is normal: Tracker, idle, is given nothing.
+    expect(JSON.parse(await tool(tools, 'message').execute({ to: 'Tracker', text: 'The nightly run started.' }) as string)).toMatchObject({ outcome: 'delivered' });
+    await h.runtime.tick(); await h.runtime.tick();
+    expect(h.sessions.get('tracker')!.deliveries).toEqual([]);
+    await tool(tools, 'message').execute({ to: 'Tracker', text: 'Stop the deploy.', priority: 'urgent' });
+    await h.runtime.tick(); await h.runtime.tick(); await h.runtime.tick();
+    const bodies = h.sessions.get('tracker')!.deliveries.flatMap(delivery => parseTaskInputs(delivery.text) ?? []).flatMap(input => input.kind === 'assistant' ? [input.body] : []);
+    expect(bodies).toEqual(['Stop the deploy.', 'The nightly run started.']);
   });
 
   it('stops the running turn of a bot whose chain the person stopped, once', async () => {

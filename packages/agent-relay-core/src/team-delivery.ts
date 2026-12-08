@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { TEAM_DELIVERY_RECEIPT_LIMIT, isTeam, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
+import { NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isTeam, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
 import { plain } from './drafts.js';
 import { validSubSessionApprovals, type SubSessionApproval } from './sub-session-approvals.js';
 
@@ -146,11 +146,13 @@ export function assertTeamQueueCapacity(team: Team, message: TeamMessage): void 
 }
 
 /**
- * What a Host is given of a team: a queued acknowledgement is kept back while no other input waits for the same seat, so it never starts
- * a turn by itself; once another input is queued for that seat, it goes with it.
+ * What a Host is given of a team (coordination gaps design 4): a queued acknowledgement, and a bot's normal message for `NORMAL_HOLD_MS`, wait for the
+ * receiver's next turn, so neither starts one by itself. Once another input is queued for the same seat, or a normal message has waited its time,
+ * they go with it.
  */
-export function withoutHeldAcks(team: SavedTeam): SavedTeam {
-  const awake = new Set(team.messages.filter(message => message.status === 'queued' && !message.ack).map(message => message.to));
-  return team.messages.some(message => message.ack && message.status === 'queued' && !awake.has(message.to))
-    ? { ...team, messages: team.messages.filter(message => !(message.ack && message.status === 'queued' && !awake.has(message.to))) } : team;
+export function withoutHeldInput(team: SavedTeam, now: number): SavedTeam {
+  const waits = (message: TeamMessage) => message.status === 'queued' && (message.ack === true || message.priority === 'normal' && now - message.createdAt < NORMAL_HOLD_MS);
+  const awake = new Set(team.messages.filter(message => message.status === 'queued' && !waits(message)).map(message => message.to));
+  const held = (message: TeamMessage) => waits(message) && !awake.has(message.to);
+  return team.messages.some(held) ? { ...team, messages: team.messages.filter(message => !held(message)) } : team;
 }

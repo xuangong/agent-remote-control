@@ -120,6 +120,30 @@ it('keeps a new YOLO session in YOLO after an idle release, without any change o
   finally { await reopened.dispose(); }
 });
 
+it('reopens a session that saved no mode in the mode its creation record holds, and saves it for later opens', async () => {
+  const launched: any[] = [];
+  const saved = new Map<string, string>();
+  const permissionModes = { read: async (id: string) => saved.get(id) as any, write: async (id: string, mode: string) => { saved.set(id, mode); } };
+  const records = new Map<string, any>();
+  const provider = new ClaudeAgentProvider({ restrictedNative: true, permissionModes, creationHandles: { get: async (id: string) => records.get(id) },
+    catalog: { list: async () => [], info: async () => ({ cwd: process.cwd() }) as any, messages: async () => [], childStates: async () => [] }, query: ({ options }) => {
+    launched.push(options);
+    const events = new Channel<any>();
+    return { [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](), initializationResult: async () => ({ models: [] }),
+      setPermissionMode: async () => {}, applyFlagSettings: async () => {}, close: () => events.close() } as any;
+  } });
+  // A YOLO session created before the opened session recorded its mode: only the Host's creation record holds it.
+  const id = '00000000-0000-4000-8000-000000000002';
+  records.set(id, { providerId: 'claude', sessionId: id, opaque: JSON.stringify({ cwd: process.cwd(), planning: false, permissionMode: 'bypassPermissions' }) });
+  const cold = await provider.resumeSession({ providerId: 'claude', sessionId: id, opaque: '{}' });
+  try { expect(launched.at(-1)).toMatchObject({ permissionMode: 'bypassPermissions', sandbox: { enabled: false } }); } finally { await cold.dispose(); }
+  await expect.poll(() => saved.get(id)).toBe('bypassPermissions');
+  // A mode the owner chose later wins over the creation record.
+  saved.set(id, 'acceptEdits');
+  const again = await provider.resumeSession({ providerId: 'claude', sessionId: id, opaque: '{}' });
+  try { expect(launched.at(-1).permissionMode).toBe('acceptEdits'); } finally { await again.dispose(); }
+});
+
 it('remembers the mode a resume handle carries, so a later cold resume keeps it', async () => {
   const launched: any[] = [];
   const saved = new Map<string, string>();

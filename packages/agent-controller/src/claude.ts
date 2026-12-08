@@ -39,10 +39,12 @@ export async function createClaudeHostRegistration(options: ClaudeHostRegistrati
   const canonicalProfile = await realpath(profile);
   const scope = createHash('sha256').update(canonicalProfile).digest('hex');
   const permissionModes = new SessionPermissionModeStore(options.permissionModeDirectory ?? join(homedir(), '.agent-remote-control', 'session-permissions', 'claude', scope), isResumableClaudePermissionMode, atomicWriteFile);
-  const provider = new ClaudeAgentProvider({ executable, env, restrictedNative: options.restrictedNative, requestTimeoutMs: options.requestTimeoutMs, onDiagnostic: options.onDiagnostic, permissionModes });
   const ownership = {root: join(canonicalProfile, '.arc-session-owners'), onDiagnostic: (event: unknown) => options.onDiagnostic?.(JSON.stringify(event))};
   const references = new SessionReferenceStore(options.referenceDirectory ?? join(homedir(), '.agent-remote-control', 'session-references', 'claude', scope), 'claude');
   // Claude saves a session only with its first message.
   const creations = new SessionCreationStore(options.creationDirectory ?? join(homedir(), '.agent-remote-control', 'session-creations', 'claude', scope), 'claude', atomicWriteFile);
+  // A Side's creation record is its source reference; any other session created here has one in the creation store.
+  const creationHandles = { get: async (sessionId: string) => (await references.get(sessionId))?.handle ?? await creations.get(sessionId) };
+  const provider = new ClaudeAgentProvider({ executable, env, restrictedNative: options.restrictedNative, requestTimeoutMs: options.requestTimeoutMs, onDiagnostic: options.onDiagnostic, permissionModes, creationHandles });
   return { nativePermissionControl: true, nativeVersion: version, nativeExecutable: executable, adapter: provider, directory: createClaudeSessionDirectory(provider, options.workspaces ?? [], ownership, references, creations) };
 }

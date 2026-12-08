@@ -162,7 +162,8 @@ export class ClaudeAgentSession implements AgentSession {
     this.records = messages.map(message => message.uuid);
     this.recordSet = new Set(this.records);
     this.nativeModelConfirmed = !options.restoreNativeModel;
-    this.process = new ClaudeNativeProcess(options.onDiagnostic);
+    // The Agent SDK reads the standard error only of a process it spawns itself; this one is read here.
+    this.process = new ClaudeNativeProcess(line => { this.sandboxRefusal.note(line); options.onDiagnostic?.(line); });
     this.goals = new ClaudeGoalTracker(config.sessionId, { ...process.env, ...options.env });
     this.timeout = options.requestTimeoutMs ?? 15_000;
     if (!Number.isFinite(this.timeout) || this.timeout <= 0) throw new Error('Claude request timeout must be positive.');
@@ -234,7 +235,7 @@ export class ClaudeAgentSession implements AgentSession {
         ...(hostAccess?.skills ? { plugins: [{ type: 'local' as const, path: hostAccess.skills, skipMcpDiscovery: true }] } : {}),
         permissionMode: session.permissionMode, allowDangerouslySkipPermissions: CLAUDE_ALLOWS_BYPASS_PERMISSIONS, canUseTool: session.interactions.request,
         hooks: { Stop: [{ hooks: [async input => { if (input.hook_event_name === 'Stop') session.nativeEvidence.noteStop(input); return {}; }] }] },
-        stderr: chunk => { session.sandboxRefusal.note(chunk); options.onDiagnostic?.(chunk); }, spawnClaudeCodeProcess: session.process.spawn,
+        spawnClaudeCodeProcess: session.process.spawn,
         ...readOnly,
         ...(sandbox ? { sandbox } : {}),
       } });

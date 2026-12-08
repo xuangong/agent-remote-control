@@ -4,7 +4,7 @@ import { realpath, stat } from 'node:fs/promises';
 import type { AgentHistoryPage, AgentHistoryQuery, AgentNativePrefixCapability, AgentNativePrefixTarget, AgentPersistenceHandle, AgentProviderAdapter, AgentSession, AgentSessionConfig, AgentSessionExtensions, AgentSessionResumeOptions, AgentProviderNativeEvidence } from '@orchardworks/agent-provider-sdk';
 import { createClaudeCatalog, type ClaudeCatalog } from './catalog.js';
 import { ClaudeShutdownError, ClaudeAgentSession, type ClaudeSessionConfig, type ClaudeSessionOptions } from './session.js';
-import { isResumableClaudePermissionMode } from './permission-modes.js';
+import { isResumableClaudePermissionMode, type ResumableClaudePermissionMode } from './permission-modes.js';
 import { record } from './projector.js';
 import { claudeBehaviour } from './behaviour.js';
 import { closeWithin } from './native-process.js';
@@ -20,7 +20,11 @@ export interface ClaudeSessionSummary {
   updatedAt: string;
   state: 'idle' | 'running' | 'waiting' | 'unknown' | 'unavailable';
 }
-export interface ClaudeAgentProviderOptions extends ClaudeSessionOptions { catalog?: ClaudeCatalog; /** The process list and signalling used to find terminals running the session; defaults to `ps`. */ processes?: ProcessControl }
+/** The handles the Host kept from the creation of the sessions it created. */
+export interface ClaudeCreationHandles { get(sessionId: string): Promise<AgentPersistenceHandle | undefined> }
+export interface ClaudeAgentProviderOptions extends ClaudeSessionOptions { catalog?: ClaudeCatalog;
+  /** A session that saved no mode starts in the mode it was created in; the opened session then saves it. */
+  creationHandles?: ClaudeCreationHandles; /** The process list and signalling used to find terminals running the session; defaults to `ps`. */ processes?: ProcessControl }
 
 export class ClaudeAgentProvider implements AgentProviderAdapter {
   /** Every timeline observation carries an item identity equal live and in a reread (`src/journal-recording.local.test.ts` records it against the real CLI). */
@@ -206,7 +210,7 @@ export class ClaudeAgentProvider implements AgentProviderAdapter {
       const stored = descriptor ? { ...descriptor.config } : readConfig(handle.opaque);
       // A handle from a cold open carries no mode; the Host's store keeps the owner's last choice.
       if (stored.permissionMode === undefined) {
-        const saved = await this.options.permissionModes?.read(sessionId).catch(() => undefined);
+        const saved = await this.options.permissionModes?.read(sessionId).catch(() => undefined) ?? await this.creationPermissionMode(sessionId);
         if (saved) stored.permissionMode = saved;
       }
       if (descriptor && info) delete stored.model;
@@ -226,6 +230,17 @@ export class ClaudeAgentProvider implements AgentProviderAdapter {
       if (error instanceof ClaudeShutdownError) { session = error.session; this.sessions.set(sessionId, session); }
       throw error;
     } finally { this.loading.delete(sessionId); }
+  }
+
+  /** The mode of the session's creation record; a session made before the opened session saved its mode has only this. */
+  private async creationPermissionMode(sessionId: string): Promise<ResumableClaudePermissionMode | undefined> {
+    try {
+      const handle = await this.options.creationHandles?.get(sessionId);
+      if (!handle || handle.providerId !== 'claude' || handle.sessionId !== sessionId) return undefined;
+      const descriptor = readClaudeEmptyDescriptor(handle, this.options);
+      const mode = (descriptor ? descriptor.config : readConfig(handle.opaque)).permissionMode;
+      return isResumableClaudePermissionMode(mode) ? mode : undefined;
+    } catch { return undefined; }
   }
 
   async validatePromptEdit(target: AgentNativePrefixTarget): Promise<void> {

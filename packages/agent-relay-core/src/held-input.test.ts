@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NORMAL_HOLD_MS, type TeamMessage } from '@orchardworks/agent-remote-protocol';
-import { withoutHeldInput, type SavedTeam } from './team-delivery.js';
+import { compactTeamDeliveries, withoutHeldInput, type SavedTeam } from './team-delivery.js';
 
 // What a Host is given of a bot's inbox: acks and normal messages wait for the receiver's next turn; a normal one goes by itself after 30 minutes.
 let serial = 0;
@@ -25,6 +25,15 @@ describe('input kept back for the receiver\'s next turn', () => {
     const normal = message({ priority: 'normal', createdAt: 0 }), ack = message({ ack: true });
     expect(given([normal, ack], NORMAL_HOLD_MS - 1)).toEqual([]);
     expect(given([normal, ack], NORMAL_HOLD_MS)).toEqual([normal.id, ack.id]);
+  });
+  it('keeps no priority in the receipt of a delivered message, so the Team stays valid (E38 got 409 on 2026-12-09)', () => {
+    const saved = { id: 't', status: 'active', source: { controllerId: 'mac', providerId: 'claude', nativeSessionId: 'main' }, revision: 1, createdAt: 0, updatedAt: 0, members: [], messages: [] } as unknown as SavedTeam;
+    const delivered = message({ priority: 'urgent', status: 'accepted', acceptance: 'started' });
+    saved.messages = [delivered];
+    compactTeamDeliveries(saved, 1000);
+    expect(saved.messages).toEqual([]);
+    expect(saved.deliveryReceipts).toEqual([expect.not.objectContaining({ priority: expect.anything() })]);
+    expect(Object.keys(saved.deliveryReceipts![0]!)).not.toContain('priority');
   });
   it('never keeps back what is already on its way', () => {
     const sent = message({ priority: 'normal', status: 'dispatching' });

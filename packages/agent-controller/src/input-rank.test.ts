@@ -14,4 +14,13 @@ describe('the order of waiting input', () => {
     ];
     expect([...inputs].sort((a, b) => inputRank(a) - inputRank(b)).map(input => input.name)).toEqual(['person', 'urgent', 'result', 'normal', 'room', 'older message']);
   });
+  it('keeps the standing instructions and the work log one frame ahead of an urgent message, as they are read with it (E15 on 2026-12-09)', () => {
+    const inputs = [
+      { name: 'urgent', text: '[Message from Chief · m000000000002 · urgent]', priority: 'urgent' as const },
+      { name: 'work log', text: '[Work log since your last turn · 1 new]' },
+      { name: 'standing', text: '[Your standing instructions · v23 · update]' },
+      { name: 'person', text: '[The person wrote to Chief]' },
+    ];
+    expect([...inputs].sort((a, b) => inputRank(a) - inputRank(b)).map(input => input.name)).toEqual(['person', 'work log', 'standing', 'urgent']);
+  });
 });

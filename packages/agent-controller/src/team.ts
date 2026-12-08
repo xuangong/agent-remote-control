@@ -62,11 +62,13 @@ const bound = (seat: TeamSeat) => !!(seat.task || seat.link || seat.room || seat
 /** One message to deliver, with the seat it reaches and its Team. */
 interface Delivery { record: LocalSeat; team: Team; message: TeamMessage }
 /**
- * The order in which a session reads what waits on it (coordination gaps design 4): what the person wrote or needs first, then urgent messages, then
- * task updates (sub-session results), then normal messages, rooms and the rest of other assistants' messages. Within a rank, oldest first.
+ * The order in which a session reads what waits on it (coordination gaps design 4): what the person wrote or needs first; then what the rest is read
+ * with (its standing instructions and their updates, the work log of its answer sessions), so it stays one frame ahead; then urgent messages; then task
+ * updates (sub-session results); then normal messages, rooms and the rest of other assistants' messages. Within a rank, oldest first.
  */
 export const inputRank = (message: Pick<TeamMessage, 'text' | 'priority'>) => /^\[Sub-session \S+ · needs the person · /.test(message.text) || message.text.startsWith('[The person wrote to ') ? 0
-  : message.priority === 'urgent' ? 1 : message.text.startsWith('[Message from ') || message.text.startsWith('[Room ') ? 3 : 2;
+  : message.text.startsWith('[Your standing instructions') || message.text.startsWith('[Work log since your last turn') ? 1
+  : message.priority === 'urgent' ? 2 : message.text.startsWith('[Message from ') || message.text.startsWith('[Room ') ? 4 : 3;
 const byRank = (a: TeamMessage, b: TeamMessage) => inputRank(a) - inputRank(b) || a.createdAt - b.createdAt;
 /** A task Team missing from the poll this long was removed by the Relay. */
 const TASK_MISSING_FORGET_MS = 10 * 60_000;

@@ -179,8 +179,8 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
 - **Urgent.**
   - It starts a turn of an idle receiver now. That includes binding a dormant one, as delivery does today.
   - It never interrupts a running turn.
-  - It is ordered ahead of every other queued input except the person's. The order becomes: the person (0), urgent (1), sub-session
-    results and other task updates (2), normal messages and routine runs (3). This is in `taskUpdatePriority`, `team.ts`.
+  - Order (`inputRank`, `team.ts`): the person (0), what the rest is read with, i.e. standing instructions and the work log (1),
+    urgent (2), sub-session results and other task updates (3), normal messages, rooms and routine runs (4).
   - `wake_main`, a sub-session's result and a stop's audit line are urgent by construction.
   - The description says urgent is for requests, handoffs and stops.
 - **Normal.** It waits for the receiver's next turn. It is held like an ack (`withoutHeldAcks` becomes `withoutHeldInput`) until

@@ -71,14 +71,9 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
 - The confirm sheet's counts come from the Teams the page already holds: P16's `delegated` counts plus queued input.
 
 ### Tests
-- **Unit (relay-core, `bot-stop.test.ts`):**
-  - what is withdrawn and what is kept (the person's input);
-  - sub-session goals paused, not ended;
-  - routine runs failed and their sub-sessions ended;
-  - the staff walk, its depth and the 50 cap;
-  - `forbidden` outside the chief line;
-  - a self-stop does not cancel its own turn;
-  - the audit counts merge Host reports, and an unconfirmed Host is shown as such.
+- **Unit (relay-core, `bot-stop.test.ts`):** what is withdrawn and kept (the person's input); goals paused, not ended; routine runs
+  failed and their sub-sessions ended; the staff walk and its 50 cap; `forbidden` outside the chief line; a self-stop keeps its own
+  turn; audit counts merge Host reports, and an unconfirmed Host is shown as such.
 - **Unit (provider-claude):** `stopBackground` stops each live task id and skips ambient ones (recorded native fixture).
 - **Unit (controller):** the `stop` command per seat, with stubs.
 - **Component:** the menu item and confirm sheet, en and zh, at 360 px and on desktop.
@@ -196,11 +191,8 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
 
   The bound is my addition: without it a normal message to an idle bot with no routine could wait forever. See question Q1.
 - **Paused bots** hold both priorities, as today. A pause is the person's decision.
-- **Limit.**
-  - At most 10 urgent messages an hour from one sender to one receiver.
-  - Beyond that, the message is sent as normal and the result says
-    `{ outcome: 'delivered', priority: 'normal', reason: 'urgent limit' }`.
-  - Over 3 urgent messages an hour along the same chain is noted in the audit.
+- **Limit.** At most 10 urgent messages an hour from one sender to one receiver; beyond that the message goes as normal and the
+  result says `{ outcome: 'delivered', priority: 'normal', reason: 'urgent limit' }`.
 
 ### Protocol
 - `TeamMessage.priority?: 'urgent'`, where absent means normal.
@@ -213,11 +205,9 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
 - **Unit (relay-core):** the defaults by status; the hold and its release by another input and by the 30-minute bound (injected
   clock); the urgent limit and its downgrade.
 - **Unit (controller):** the order of mixed queues.
-- **Integration with a real transport** (the Relay and Controller seam over the in-process WebSocket that `agent-e2e` uses for
-  flows):
-  - an urgent message to an idle scripted bot starts a turn within one poll;
-  - a normal one does not;
-  - an urgent one queued behind normal ones is delivered first.
+- **Integration with a real transport** (the Relay and Controller seam over the in-process WebSocket that `agent-e2e` flows use):
+  an urgent message to an idle scripted bot starts a turn within one poll, a normal one does not, and an urgent one queued behind
+  normal ones is delivered first.
 - **E2E flow E24:** bot A asks bot B urgently, B answers, and A's progress note stays held until B's next turn.
 
 ## 5. Sub-session results always arrive
@@ -331,12 +321,8 @@ It gains `source`:
 - **Unit (relay-core):** signature checks (good, bad, old timestamp, GitHub HMAC), `ping`, ignored events, the 256 KB limit and the
   compact payload, the branch, workflow and conclusion filters, batching and the 5-minute gap, quiet runs, and `wake_main` with
   text.
-- **Unit (controller):** the poller with a stubbed `git`:
-  - once a minute per remote;
-  - deduplication;
-  - baseline and catch-up;
-  - backoff;
-  - it stops when no routine names it.
+- **Unit (controller):** the poller with a stubbed `git`: once a minute per remote, deduplication, baseline and catch-up, backoff,
+  and it stops when no routine names it.
 - **Contract:** GitHub `push` and `workflow_run` sample payloads as fixtures, which both the filter and the compaction read.
 - **E2E flow E26:** a signed webhook and a GitHub-shaped `workflow_run` start one run each. The quiet run leaves the bot idle; the
   waking one reaches it.
@@ -373,15 +359,8 @@ It gains `source`:
 6. **Event sources.** Signed webhook, GitHub sources, push poller, quiet runs with `wake_main` text, then E26.
 
 **Each step updates its component docs.**
-- New files:
-  - `bot-memory.md`;
-  - `bot-messages.md` (priority and hold);
-  - `bot-stop.md`;
-  - `routine-events.md`.
-- Updated files:
-  - `bot-work-routine.md` (W4 rewritten, W21 and onward);
-  - `bot-presence.md` (P16 background);
-  - `provider-behaviour.md` (adopted turns).
+- New: `bot-memory.md`, `bot-messages.md` (priority and hold), `bot-stop.md`, `routine-events.md`.
+- Updated: `bot-work-routine.md` (W4 rewritten, W21 on), `bot-presence.md` (P16 background), `provider-behaviour.md` (adopted turns).
 
 **Each step also keeps fixtures and schemas in sync.**
 - The protocol version goes to 1.9.0, and new fixtures are added.

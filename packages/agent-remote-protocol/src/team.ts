@@ -44,8 +44,23 @@ export const TeamMember = Type.Object({
   chain: Type.Optional(Type.Object({ id: ChainId, at: Type.Number() }, object)),
   /** The person stopped what this member's session runs: its Host stops a running turn once for each value. */
   interrupt: Type.Optional(Type.Number()),
+  /**
+   * Stop everything (coordination gaps design 1): its Host stops the session's background work once for each `at`, and its running turn too unless
+   * `turn` is false (a bot that stops itself keeps the turn it asked in), then reports what it stopped with `stop_report`.
+   */
+  stopAll: Type.Optional(Type.Object({ at: Type.Number(), turn: Type.Boolean() }, object)),
 }, object);
 export type TeamMember = Static<typeof TeamMember>;
+/** The bots one stop covers at most, the bot and its staff. */
+export const STOP_ALL_BOTS = 50;
+/** The stops a bot keeps a record of. */
+export const STOPS_KEPT = 10;
+const stopCount = Type.Integer({ minimum: 0, maximum: 100_000 });
+/** One stop of a bot: who asked, why, what the Relay stopped, and what its Hosts confirmed (turns cancelled, background tasks stopped, seats that answered). */
+export const BotStop = Type.Object({ at: Type.Number(), by: Type.String({ minLength: 1, maxLength: 60 }), reason: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })),
+  requested: Type.Object({ turns: stopCount, subSessions: stopCount, messages: stopCount, runs: stopCount, seats: stopCount }, object),
+  confirmed: Type.Object({ seats: stopCount, turns: stopCount, tasks: stopCount }, object) }, object);
+export type BotStop = Static<typeof BotStop>;
 export const TeamMessage = Type.Object({ id, from: id, to: id, text,
   status: enumOf('queued', 'dispatching', 'accepted', 'rejected', 'unknown', 'canceled'),
   resolvedTarget: Type.Optional(NativeSessionRef), acceptance: Type.Optional(enumOf('started', 'queued', 'handled')), createdAt: Type.Number(), error: Type.Optional(short),
@@ -117,6 +132,8 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   /** The bot's pages (bots design: pages), at most PAGES_PER_BOT. */
   pages: Type.Optional(Type.Array(Page, { maxItems: PAGES_PER_BOT })),
   routines: Type.Optional(Type.Array(Routine, { maxItems: ROUTINES_PER_BOT })),
+  /** The latest stops of everything this bot ran (coordination gaps design 1), oldest first. */
+  stops: Type.Optional(Type.Array(BotStop, { maxItems: STOPS_KEPT })),
   /** Retired: the quiet timers of an earlier Relay. They are dropped when the state loads. */
   timers: Type.Optional(Type.Array(Type.Unknown())),
   /** The bot's moves between Hosts, oldest first: the chain its main session reads its predecessors through. */
@@ -221,6 +238,11 @@ export const TeamHostCall = Type.Union([
     /** Another bot's sub-sessions, which only the primary bot reads. */
     bot: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),
   Type.Object({ action: Type.Literal('stop_sub_session'), owner: BotCaller, subSessionId: id }, object),
+  // Stop everything a bot runs: itself (bot absent) or one of the staff below it, and with staff the staff below that bot too (coordination gaps design 1).
+  Type.Object({ action: Type.Literal('stop_all'), owner: BotCaller, bot: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), staff: Type.Optional(Type.Boolean()),
+    reason: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),
+  // The Host did what a member's stopAll asked: whether it cancelled a running turn, and how many background tasks it stopped.
+  Type.Object({ action: Type.Literal('stop_report'), teamId: id, memberId: id, at: Type.Number(), turn: Type.Boolean(), tasks: Type.Integer({ minimum: 0, maximum: 1000 }) }, object),
   // A bot's goal on one of its own sub-sessions, called as its main session: set (with its limits), clear, pause or resume.
   Type.Object({ action: Type.Literal('sub_session_goal'), owner: BotCaller, subSessionId: id, op: enumOf('set', 'clear', 'pause', 'resume'), operationId: Type.Optional(id),
     goal: Type.Optional(TaskGoalAsk), cause: Type.Optional(TurnCause) }, object),

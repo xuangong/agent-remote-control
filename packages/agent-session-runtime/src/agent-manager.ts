@@ -666,6 +666,12 @@ export class AgentManager {
     });
   }
 
+  /** Stops the session's background work, where its adapter can; an adapter without the port stops nothing. */
+  async stopBackground(): Promise<{ tasks: number }> {
+    if (!this.session.stopBackground) return { tasks: 0 };
+    return this.session.stopBackground();
+  }
+
   async respondToInteraction(requestId: string, response: AgentInteractionResponse): Promise<void> {
     return this.prepareOperation(async dispatch => {
       this.validateOperation('interaction_response', requestId);

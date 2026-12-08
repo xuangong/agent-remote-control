@@ -67,6 +67,8 @@ export interface SessionWireAgent {
   respondToInteraction(requestId: string, response: AgentInteractionResponse): Promise<void>;
   steer?(text: string): Promise<AgentInputAcceptance | void>;
   cancel?(): Promise<void>;
+  /** Stops the session's background work (`AgentSession.stopBackground`); 0 where the adapter has none. */
+  stopBackground?(): Promise<{ tasks: number }>;
   setPlanning?(active: boolean): Promise<void>;
   setSessionSetting?(id: string, value: string): Promise<void>;
   listCommands?(): Promise<AgentCommand[]>;

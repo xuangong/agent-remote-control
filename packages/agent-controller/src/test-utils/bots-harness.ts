@@ -32,13 +32,14 @@ export async function botsHarness(options: { /** The timeline entries the main s
   session('worker');
   for (const id of options.sessions ?? []) session(id);
   const goalRequests: Array<{ id: string; request: AgentGoalRequest }> = [], overlays: Array<{ id: string; goal: AgentSessionGoal | undefined }> = [];
-  const acquired: string[] = [], released: string[] = [], cancelled: string[] = [], ended: string[] = [];
+  const acquired: string[] = [], released: string[] = [], cancelled: string[] = [], ended: string[] = [], stoppedBackground: string[] = [];
   const listeners = new Map<string, Set<(event: AgentManagerEvent) => void>>();
   const agent = (id: string): SessionWireAgent => ({
     agentId: id, snapshot: () => ({ protocolVersion: '1.8.0', type: 'agent_snapshot', payload: structuredClone(sessions.get(id)!.payload) }),
     subscribe: (listener: (event: AgentManagerEvent) => void) => { const set = listeners.get(id) ?? new Set(); set.add(listener); listeners.set(id, set); return () => { set.delete(listener); }; },
     async fetchTimeline() { return { payload: { entries: options.timeline ?? [] } } as never; }, async respondToInteraction() {},
     async cancel() { cancelled.push(id); },
+    async stopBackground() { stoppedBackground.push(id); return { tasks: 1 }; },
     async setGoal(request: AgentGoalRequest) { if (options.failGoal) throw new Error(options.failGoal); goalRequests.push({ id, request }); },
     setGoalOverlay(goal: AgentSessionGoal | undefined) { overlays.push({ id, goal }); },
     async sendMessage(text: string, messageOptions?: AgentMessageOptions) { sessions.get(id)!.deliveries.push({ text, delivery: messageOptions?.delivery }); return { disposition: 'started' }; },
@@ -77,7 +78,7 @@ export async function botsHarness(options: { /** The timeline entries the main s
   const forward = (call: TeamHostCall) => broker.hostCall('host', call);
   runtime = new TeamRuntime(join(state, 'team'), access, call => options.intercept ? options.intercept(call, forward) : forward(call), 1_000_000);
   return {
-    directory, commit, git, broker, runtime, sessions, created, acquired, released, cancelled, ended, ref, goalRequests, overlays,
+    directory, commit, git, broker, runtime, sessions, created, acquired, released, cancelled, stoppedBackground, ended, ref, goalRequests, overlays,
     team: (id: string): Team => structuredClone(teams.find(team => team.id === id)!) as Team,
     teams: (): Team[] => structuredClone(teams) as Team[],
     host: (call: TeamHostCall) => broker.hostCall('host', call) as Promise<any>,

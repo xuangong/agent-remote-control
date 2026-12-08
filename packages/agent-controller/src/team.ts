@@ -45,6 +45,8 @@ interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unkno
   worktree?: { root: string; path: string; removed?: true };
   /** The last stop the person asked of this seat's session that its turn was stopped for (bots design 7). */
   interrupted?: number;
+  /** The last stop of everything (coordination gaps design 1) this Host carried out for the seat's session, by its `at`. */
+  stoppedAll?: number;
   /** What the CLI's own goal was last made to be (the Relay's revision of the ask and what it said), so each change is applied once. */
   goalApplied?: { revision: number; objective?: string; tokenBudget?: number; want?: 'active' | 'paused' };
   receipts: Record<string, { text: string; status: 'dispatching' | 'accepted' | 'rejected' | 'unknown'; error?: string; acceptance?: AgentInputAcceptance['disposition']; resolvedTarget?: NativeSessionRef }> }
@@ -422,6 +424,7 @@ export class TeamRuntime implements SessionRole {
         if (record.overran) continue;
         if (!member.nativeSessionId) continue;
         if (member.interrupt !== undefined && member.interrupt !== record.interrupted) await this.interrupt(record, member.interrupt).catch(() => undefined);
+        if (member.stopAll && member.stopAll.at !== record.stoppedAll) await this.stopAll(record, team.id, member.id, member.stopAll).catch(() => undefined);
         // A runtime of a task, link, room or inbox is held while something must reach it and until it reports idle; otherwise the Host
         // releases it when idle and the next delivery resumes the same session.
         const pending = team.messages.some(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? '')));
@@ -653,6 +656,29 @@ export class TeamRuntime implements SessionRole {
         { dispatch: async () => { await lease.agent.cancel?.(); } });
     } finally { if (!held) lease.release(); }
     record.interrupted = at; await this.save();
+  }
+  /**
+   * Stop everything for one seat (coordination gaps design 1): its running turn, unless the bot stopped itself, then the background work of its session,
+   * once per stop; the Relay is told what was stopped. A session that is not open now has no turn and no background work to stop.
+   */
+  private async stopAll(record: LocalSeat, teamId: string, memberId: string, stop: { at: number; turn: boolean }): Promise<void> {
+    const target = this.access.sessionRouting.resolve(this.anchor(record.seat)).target;
+    const held = [...this.leases.values()].find(item => nativeSessionRefKey(item.target) === nativeSessionRefKey(target));
+    let turn = false, tasks = 0;
+    if (held) {
+      const lease = held.lease;
+      // A turn the agent cannot stop still lets its background work stop, and the Relay is told what was stopped.
+      if (stop.turn && !idle(lease)) {
+        try {
+          await this.access.execute(lease.agent, { operationId: operationId(`stop-all:${teamId}:${memberId}:${stop.at}`), kind: 'cancel', parameters: null, maximumResultBytes: 4096 },
+            { dispatch: async () => { await lease.agent.cancel?.(); } });
+          turn = true;
+        } catch { /* Reported as not stopped. */ }
+      }
+      tasks = (await lease.agent.stopBackground?.().catch(() => undefined))?.tasks ?? 0;
+    }
+    record.stoppedAll = stop.at; await this.save();
+    await this.request({ action: 'stop_report', teamId, memberId, at: stop.at, turn, tasks }).catch(() => undefined);
   }
   /** Whether a session is a one-shot run's (a work triage or a self-review), for the Host's process registry. */
   oneShot(providerId: string, nativeSessionId: string): 'triage' | 'review' | undefined {

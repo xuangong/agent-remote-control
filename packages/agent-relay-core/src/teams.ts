@@ -233,6 +233,7 @@ export class TeamBroker {
       const result = await this.change(teams => stopInTeams(teams, action.chainId, botId, this.ports.now()));
       return { chainId: action.chainId, ...(botId ? { botId } : {}), ...result };
     }
+    if (action.action === 'stop_all') return (this.bots ?? fail(unavailableAssistants)).personStopAll(action.botId, action.staff === true, action.reason);
     if (action.action === 'revoke_approval') {
       // A sub-session's own copy of the approval ends with it.
       const ended = await this.ports.change(teams => { let count = 0; for (const team of teams) if (revokeSubSession(team, action.chainId, action.cwd)) count++; return count; });
@@ -390,6 +391,8 @@ export class TeamBroker {
       return result;
     }
     if (call.action === 'sub_told') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).tell(hostId, call); }
+    if (call.action === 'stop_all') return (this.bots ?? fail(unavailableAssistants)).stopAll(hostId, call);
+    if (call.action === 'stop_report') { assertCurrent(); return (this.bots ?? fail(unavailableAssistants)).stopReport(call); }
     if (call.action === 'sub_background') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).backgroundEnded(hostId, call); }
     if (call.action === 'create_bot') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.create(hostId, call)); }
     if (call.action === 'bot_message') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained<BotMessageResult>(hostId, call.owner, call.cause, () => bots.message(hostId, call), reason => ({ outcome: 'forbidden', reason })); }

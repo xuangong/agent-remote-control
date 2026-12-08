@@ -283,6 +283,11 @@ export interface AgentSession {
   respondToInteraction(requestId: string, response: AgentInteractionResponse): Promise<void>;
   steer?(text: string, options?: AgentMessageOptions): Promise<AgentInputAcceptance | void>;
   cancel?(): Promise<void>;
+  /**
+   * Stops the work the session runs in the background apart from its turn: background commands and tasks, backgrounded subagents (coordination gaps
+   * design 1). Answers how many it asked the CLI to stop; an adapter whose CLI has no such work leaves it out.
+   */
+  stopBackground?(): Promise<{ tasks: number }>;
   setPlanning?(active: boolean): Promise<void>;
   /** Replaces the session's tool namespaces. 'live' adapters may add and remove namespaces; 'creation' adapters
    * may only rebind the executors of namespaces declared when the session started and reject anything else. */

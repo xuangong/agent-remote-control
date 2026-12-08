@@ -27,9 +27,11 @@ function runtime() {
       return { still_queued: [], cancelled };
     },
     async setPermissionMode() {},
+    stopped: [] as string[],
+    async stopTask(id: string) { (query.stopped as string[]).push(id); },
     close() { if (!held) closed = true; release?.(); },
   };
-  return { hold() { held = true; }, push, interrupts, cancelOnInterrupt(ids: string[]) { cancelled = ids; }, get options() { return options; }, get closed() { return closed; },
+  return { hold() { held = true; }, push, interrupts, stopped: query.stopped, cancelOnInterrupt(ids: string[]) { cancelled = ids; }, get options() { return options; }, get closed() { return closed; },
     /** The Claude Code process ends: the SDK's message stream finishes. */
     end() { closed = true; release?.(); },
     nextInput: () => input.next(),
@@ -40,6 +42,20 @@ async function nextEvent(iterator: AsyncIterator<ProviderStreamItem>, type: stri
   for (;;) { const next = await iterator.next(); if (next.done) throw new Error('Observation ended');
     if (next.value.type === 'observation' && next.value.event.type === type) return next.value.event; }
 }
+
+describe('stopping background work', () => {
+  it('asks Claude Code to stop each background task it runs, by id, and none of its housekeeping', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b1', tasks: [{ id: 'task-1' }, { id: 'watch', ambient: true }, { id: 'task-2' }] });
+    await expect.poll(async () => (await session.stopBackground()).tasks).toBe(2);
+    expect(native.stopped).toEqual(expect.arrayContaining(['task-1', 'task-2']));
+    expect(native.stopped).not.toContain('watch');
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b2', tasks: [] });
+    await expect.poll(async () => (await session.stopBackground()).tasks).toBe(0);
+    await session.dispose();
+  });
+});
 
 describe('a turn Claude Code starts itself', () => {
   // After a turn ends with a background command still running, Claude Code wakes the session itself when the command finishes (a user row the stream

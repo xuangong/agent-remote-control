@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { type ChainAction, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
 import { botLive, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
@@ -21,6 +21,8 @@ import { pageList, type BotPages } from './bot-pages.js';
 import { heldItem, type BotBoard, type ItemEdit, type ItemNotice } from './bot-board.js';
 import { newBotId } from './bot-store.js';
 import type { BotAsks } from './bot-asks.js';
+import { confirmStop, staffLine, stopBot } from './bot-stop.js';
+import { endRoutineSubSessions } from './routines.js';
 import { assertWritable, byRank, forgetIn, rankedIn, recallLimit, rememberIn, type TierList } from './bot-memory.js';
 import { subSessionId } from './chain-scope.js';
 import { cutReply } from './reply-text.js';
@@ -439,6 +441,53 @@ export class BotCalls {
     return this.work.setRoutine(bot, spec as RoutineSpec, 'person');
   }
   routines(botKey: string) { return this.work.list(botKey); }
+  /**
+   * Stop everything (coordination gaps design 1) a bot asks for: its own work, or that of a bot below it in its chief line (with `staff`, that bot's staff
+   * too). A bot that stops itself keeps the turn it asks in, and ends it after reading the answer. A sub-session stops nothing.
+   */
+  async stopAll(hostId: string, call: Call<'stop_all'>) {
+    const caller = this.main(hostId, call.owner), self = caller.standing ?? fail('Only a standing bot stops work; a sub-session reports to its bot.');
+    let target: Assistant = self;
+    if (call.bot) {
+      const named = this.named(call.bot, caller);
+      if (named !== 'self') {
+        const bot = typeof named === 'object' ? named.standing : undefined;
+        const directory = accountDirectory(this.ports.groups());
+        let above = bot?.chief;
+        while (above && above !== self.key) above = directory.find(item => item.key === above)?.chief;
+        if (!bot || above !== self.key) fail('You stop your own work, or that of a bot below you in your chief line; list them with list_bots.');
+        target = bot!;
+      }
+    }
+    return this.stopLine(target.key, call.staff === true, self.name, call.reason, self.key);
+  }
+  /** The person stops everything a standing bot runs, and with `staff` all its staff run. */
+  personStopAll(botId: string, staff: boolean, reason?: string) { return this.stopLine(botId, staff, 'the person', reason); }
+  private async stopLine(botId: string, staff: boolean, by: string, reason: string | undefined, caller?: string) {
+    const directory = accountDirectory(this.ports.groups());
+    if (!directory.some(item => item.key === botId && item.key.startsWith('b_'))) fail('No standing bot of this account has that id.');
+    const line = staffLine(directory, botId, staff, STOP_ALL_BOTS), names = new Map(directory.map(item => [item.key, item.name]));
+    const bots = await this.broker.change(teams => {
+      const now = this.broker.ports.now();
+      const stopped = line.map(key => ({ botId: key, name: names.get(key) ?? key, ...stopBot(teams, key, now, by, { keepTurn: key === caller, ...(reason ? { reason } : {}) }) }));
+      endRoutineSubSessions(teams, now);
+      // Each bot reads what was stopped with its next input; the line itself starts no turn.
+      for (const item of stopped) {
+        const inbox = teams.find(team => team.inbox?.botId === item.botId && team.status === 'active');
+        if (!inbox) continue;
+        const seat = inbox.members[0]!, message = { id: createHash('sha256').update(JSON.stringify(['stopped', inbox.id, now])).digest('hex').slice(0, 32), from: seat.id, to: seat.id, status: 'queued' as const, createdAt: now, ack: true as const,
+          text: stoppedText({ by, turns: item.turns, subSessions: item.subSessions, runs: item.runs, messages: item.messages, ...(reason ? { reason } : {}) }) };
+        if (!inbox.messages.some(entry => entry.id === message.id)) inbox.messages.push(message);
+      }
+      return stopped;
+    });
+    return { bots, note: 'Each Host confirms what it stopped; the bot\'s record shows the confirmed counts.' };
+  }
+  /** A Host did what a member's stop asked. */
+  async stopReport(call: Call<'stop_report'>) {
+    const counted = await this.broker.change(teams => confirmStop(teams, call.teamId, call.memberId, call.at, { turn: call.turn, tasks: call.tasks }));
+    return { counted };
+  }
   /** The person moves a standing bot to a chief, or to themselves (null). */
   async personSetChief(botId: string, chief: string | null) {
     const directory = accountDirectory(this.ports.groups());

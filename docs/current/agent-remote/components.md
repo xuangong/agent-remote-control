@@ -37,6 +37,7 @@ new file and a row here.
 | Bot memory: tiers and recall | [bot-memory.md](components/bot-memory.md) |
 | Bot messages: priority and the order of input | [bot-messages.md](components/bot-messages.md) |
 | Sub-session results that always arrive | [sub-session-results.md](components/sub-session-results.md) |
+| Stop everything a bot runs | [bot-stop.md](components/bot-stop.md) |
 
 Every clause now names the tests that prove it (220 clauses on 2026-11-22, without the CLI simulator's). The 43 gaps were closed on 2026-11-21 (each component's "Gaps closed"): 42 by a
 unit test, a vector row or a seam test with mock data, each under 300 ms and each failing when the rule it proves is broken (by a

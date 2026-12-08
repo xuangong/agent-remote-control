@@ -109,6 +109,8 @@ export class ClaudeAgentSession implements AgentSession {
   private readonly records: string[];
   private readonly recordSet: Set<string>;
   private backgroundTasks = 0;
+  /** The ids of the background tasks Claude Code runs now, not counting its own housekeeping (ambient) ones. */
+  private backgroundIds: string[] = [];
   /**
    * The plan's usage limit as Claude Code reports it: a `rate_limit_event` whose status is `rejected` stops turns until `resetsAt`, which
    * Claude Code gives in seconds since the epoch (Agent SDK 0.3.247 `SDKRateLimitInfo`; the CLI compares `resetsAt*1000` with its clock).
@@ -446,6 +448,17 @@ export class ClaudeAgentSession implements AgentSession {
     } finally { this.changingSetting = false; if (!this.disposed && !this.failure) this.runtimeUpdated(); }
   }
 
+  /** Stops every background task Claude Code runs for this session (a background command, a backgrounded subagent, a monitor), by its id. */
+  async stopBackground(): Promise<{ tasks: number }> {
+    this.requireOpen();
+    const ids = [...this.backgroundIds];
+    const stop = (this.native as { stopTask?: (id: string) => Promise<void> }).stopTask;
+    if (!stop) return { tasks: 0 };
+    let stopped = 0;
+    for (const id of ids) { try { await deadline(stop.call(this.native, id), this.timeout, 'Claude stop task'); stopped++; } catch { /* A task that ended meanwhile is not stopped again. */ } }
+    return { tasks: stopped };
+  }
+
   /** Stop ends the running turn and removes input still waiting in the native queue. */
   async cancel(): Promise<void> {
     this.requireOpen();
@@ -765,7 +778,10 @@ export class ClaudeAgentSession implements AgentSession {
         if (this.disposed) break;
         this.lastWriteAt = Date.now();
         if (!this.known(message, 'live')) continue;
-        if (message.type === 'system' && message.subtype === 'background_tasks_changed') this.backgroundTasks = (message as { tasks?: Array<{ ambient?: unknown }> }).tasks?.filter(task => !task.ambient).length ?? 0;
+        if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
+          const tasks = (message as { tasks?: Array<{ id?: unknown; ambient?: unknown }> }).tasks?.filter(task => !task.ambient) ?? [];
+          this.backgroundTasks = tasks.length; this.backgroundIds = tasks.flatMap(task => typeof task.id === 'string' ? [task.id] : []);
+        }
         if (message.type === 'rate_limit_event') { this.noteRateLimit(message.rate_limit_info); continue; }
         if (message.session_id && message.session_id !== this.config.sessionId) throw new Error('Claude returned a different native session identity.');
         const lifecycle = message as { type: string; command_uuid?: unknown; state?: unknown };

@@ -385,6 +385,7 @@ export const conversation: AreaMessages<typeof english> = {
   'card.wake': '叫醒',
   'card.hide': '在 Bot 模式里隐藏',
   'card.remove': '移除助手…',
+  'card.stopAll': '全部停止…',
   'card.pinTop': '置顶',
   'card.unpin': '取消置顶',
   'card.mute': '免打扰',

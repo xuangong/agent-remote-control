@@ -172,7 +172,7 @@ export function taskView(team: Team): TaskView {
 }
 
 /** The first words inside the brackets of an input the Relay frames for a bot. */
-const FRAME_HEADS = 'Task|Tasks|Sub-session|Team|Support|Message from|Room|Routine|The person wrote to|The person asks from|Work log since your last turn|Item|Chief|Move';
+const FRAME_HEADS = 'Task|Tasks|Sub-session|Team|Support|Message from|Room|Routine|The person wrote to|The person asks from|Work log since your last turn|Item|Chief|Move|Stopped';
 /** A payload line that would read as a frame is quoted, so only the Relay opens one. */
 export const quoteFrames = (text: string) => text.replace(new RegExp(`^\\[(?=(${FRAME_HEADS})\\b)`, 'gm'), '(');
 const framedInput = new RegExp(`^\\s*\\[(?:${FRAME_HEADS}|Your standing instructions)\\b`);
@@ -355,6 +355,16 @@ export function chiefChangedText(input: { to: 'bot' | 'old' | 'new'; bot: string
   const what = input.to === 'bot' ? `your chief is now ${chief} (it was ${from})` : input.to === 'old' ? `${bot} is no longer your staff; its chief is now ${chief}` : `${bot} is now your staff (its chief was ${from})`;
   return `[Chief changed · ${what}]`;
 }
+/**
+ * The line a stopped bot reads with its next input (coordination gaps design 1): who stopped everything it ran, what the Relay stopped, and why. It
+ * is held like an acknowledgement, so it starts no turn by itself.
+ */
+export function stoppedText(input: { by: string; turns: number; subSessions: number; runs: number; messages: number; reason?: string }): string {
+  const count = (n: number, one: string, many: string) => n ? [`${n} ${n === 1 ? one : many}`] : [];
+  const what = [...count(input.turns, 'turn', 'turns'), ...count(input.subSessions, 'sub-session', 'sub-sessions'), ...count(input.runs, 'routine run', 'routine runs'),
+    ...count(input.messages, 'message withdrawn', 'messages withdrawn')].join(', ') || 'nothing was running';
+  return `[Stopped · by ${heading(input.by)} · ${what}${input.reason ? ` · ${heading(input.reason).replace(/\]/g, ')')}` : ''}]`;
+}
 /** Takes the line that names a board item off the start of a message body, as `itemTagText` wrote it, and says which item it was. */
 export function splitItemTag(body: string): { item?: { key: number; title: string; from: string }; body: string } {
   const [first, ...rest] = body.split('\n'), tag = itemTagFrame.exec(first ?? '');
@@ -367,6 +377,7 @@ const askFrame = /^\[The person asks from ([^\]]+)\]$/;
 const workLogFrame = /^\[Work log since your last turn · (\d+) new\]$/;
 const itemChangedFrame = /^\[Item (?:(\d+) )?"([^"]+)" changed · (.+)\]$/;
 const chiefChangedFrame = /^\[Chief changed · (.+)\]$/;
+const stoppedFrame = /^\[Stopped · by (.+?) · (.+)\]$/;
 const itemTagFrame = /^\[Item (\d+) "([^"]+)" · from (.+)\]$/;
 const personWroteFrame = /^\[The person wrote to ([^\]]+)\] (.+)$/;
 const roomFrame = /^\[Room "(.+)" · (\S+) · your turn · (\d+) new messages? · ends in (\d+) min\]$/;
@@ -391,7 +402,8 @@ export type TaskInput =
   /** What the assignee of a board item reads when the item changed: one line, written from the record. */
   | { kind: 'item_changed'; title: string; what: string; key?: number }
   /** What a bot reads when its chief, or the chief of a bot it manages, changed: one line, written from the record. */
-  | { kind: 'chief_changed'; body: string };
+  | { kind: 'chief_changed'; body: string }
+  | { kind: 'stopped'; by: string; body: string };
 const wordKinds = new Map(Object.entries(kindWords).map(([kind, word]) => [word, kind as TaskInputKind]));
 const framePattern = new RegExp(`^\\[Sub-session (\\S+) · (${Object.values(kindWords).join('|')}) · (.+)\\]$`);
 /** Reads one brief or update the Relay framed; any other text, or a frame without its closing guidance, is not a task input. */
@@ -404,6 +416,8 @@ function parseOne(lines: string[]): TaskInput | undefined {
   if (changed) return lines.length === 1 ? { kind: 'item_changed', title: changed[2]!, what: changed[3]!, ...(changed[1] ? { key: Number(changed[1]) } : {}) } : undefined;
   const chief = chiefChangedFrame.exec(lines[0] ?? '');
   if (chief) return lines.length === 1 ? { kind: 'chief_changed', body: chief[1]! } : undefined;
+  const stopped = stoppedFrame.exec(lines[0] ?? '');
+  if (stopped) return lines.length === 1 ? { kind: 'stopped', by: stopped[1]!, body: stopped[2]! } : undefined;
   const log = workLogFrame.exec(lines[0] ?? '');
   if (log) return lines.length >= 3 && lines.at(-1) === WORK_LOG_GUIDANCE ? { kind: 'work_log', count: Number(log[1]), body: lines.slice(1, -1).join('\n') } : undefined;
   const ask = askFrame.exec(lines[0] ?? '');
@@ -432,7 +446,7 @@ function parseOne(lines: string[]): TaskInput | undefined {
 export const joinTaskInputs = (texts: readonly string[]): string => texts.join('\n\n');
 /** Reads one or several task inputs the Relay framed and the Controller joined; anything else is not task input. */
 export function parseTaskInputs(text: string): TaskInput[] | undefined {
-  const lines = text.split('\n'), starts = lines.flatMap((line, index) => (framePattern.test(line) || assistantFrame.test(line) || roomFrame.test(line) || standingFrame.test(line) || routineFrame.test(line) || personWroteFrame.test(line) || askFrame.test(line) || workLogFrame.test(line) || itemChangedFrame.test(line) || chiefChangedFrame.test(line)) && (index === 0 || lines[index - 1] === '') ? [index] : []);
+  const lines = text.split('\n'), starts = lines.flatMap((line, index) => (framePattern.test(line) || assistantFrame.test(line) || roomFrame.test(line) || standingFrame.test(line) || routineFrame.test(line) || personWroteFrame.test(line) || askFrame.test(line) || workLogFrame.test(line) || itemChangedFrame.test(line) || chiefChangedFrame.test(line) || stoppedFrame.test(line)) && (index === 0 || lines[index - 1] === '') ? [index] : []);
   if (starts[0] !== 0) return undefined;
   const inputs: TaskInput[] = [];
   for (const [position, start] of starts.entries()) {

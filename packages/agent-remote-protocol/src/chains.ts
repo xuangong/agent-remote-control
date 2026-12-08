@@ -95,6 +95,8 @@ export const ChainAction = Type.Union([
   Type.Object({ action: Type.Literal('stop'), chainId: ChainId }, object),
   Type.Object({ action: Type.Literal('stop_bot'), chainId: ChainId, botId: BotId }, object),
   Type.Object({ action: Type.Literal('pause_bot'), botId: BotId }, object),
+  // Stop everything a standing bot runs: its turn, its sub-sessions, their and its background work, its routine runs; with staff, its staff's too.
+  Type.Object({ action: Type.Literal('stop_all'), botId: BotId, staff: Type.Optional(Type.Boolean()), reason: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),
   Type.Object({ action: Type.Literal('resume_bot'), botId: BotId }, object),
   Type.Object({ action: Type.Literal('set_chief'), botId: BotId, chief: Type.Union([BotId, Type.Null()]) }, object),
   // The person marks a standing bot that reports to them as their primary bot (replacing the one before), or clears the mark.

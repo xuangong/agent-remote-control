@@ -325,7 +325,7 @@ export class BotRoutines {
     const box = inbox.inbox!, seat = inbox.members[0]!, ref = { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' };
     const subSessions = ownerTasks([...teams], this.broker.ports.resolveSession, seat.hostId, ref).flatMap(team => {
       const task = team.task!, result = task.result, requester = team.members.find(member => member.role === 'requester');
-      if (!result || task.review || task.triage || task.startedBy === 'person' || !(task.state === 'idle' || task.state === 'ended' && task.endedBy === 'person')) return [];
+      if (!result || task.review || task.triage || task.startedBy === 'person' || task.background || !(task.state === 'idle' || task.state === 'ended' && task.endedBy === 'person')) return [];
       const taken = (message: { to: string; createdAt: number; status: string; acceptance?: string }) => message.to === requester?.id && message.createdAt >= result.at && message.status === 'accepted' && (message.acceptance === 'started' || message.acceptance === 'handled');
       return [{ name: task.title, resultAt: result.at, seen: team.messages.some(taken) || (team.deliveryReceipts ?? []).some(taken) }];
     });

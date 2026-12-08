@@ -8,13 +8,15 @@ import { CHAIN_APPROVAL_POLICY, isChainApprovalPolicy, SUB_SESSION_APPROVAL_POLI
 import { AgentOperationRefusedError, type AgentSession, type AgentSessionGoal, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { accountUsage, type SessionUsage, type UsageParts } from '../session-usage.js';
 import { worktreeAllows } from './worktree-defaults.js';
+import { watchBackground, type BackgroundWatch, type BackgroundWatchPorts } from './background-watch.js';
 
 const fail = (message: string): never => { throw new Error(message); };
 
 /** An ended turn: what started it, how it ended (finished unless it failed or was canceled), what it cost, and the last text the session wrote in it. */
 export interface TurnReport { cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted';
   /** Tool calls the turn made. */ tools?: number;
-  /** Where the CLI's own goal stands at the end of the turn, when it keeps one. */ goal?: TaskGoalReport }
+  /** Where the CLI's own goal stands at the end of the turn, when it keeps one. */ goal?: TaskGoalReport;
+  /** Background work the agent still counts at the end of a finished turn (coordination gaps design 5). */ background?: number }
 
 /** The cause of each session's latest input, by native session. */
 export class TurnCauses {
@@ -85,8 +87,14 @@ const goalReport = (goal: AgentSessionGoal): TaskGoalReport => ({ status: goal.s
 export interface PersonInput { messageId: string; text: string }
 
 /** Passes a session's stream through, noting the cause of each input, reporting each ended turn with its usage, and each input the person typed. */
-export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, causes: TurnCauses, report: (turn: TurnReport) => void, written: (input: PersonInput) => void = () => {}, approvals?: ChainApprovals, limited: (resetsAt?: number) => void = () => {}): AgentSession {
+export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, causes: TurnCauses, report: (turn: TurnReport) => void, written: (input: PersonInput) => void = () => {}, approvals?: ChainApprovals, limited: (resetsAt?: number) => void = () => {},
+  background?: { ended(kind: 'quiet' | 'expired'): void; ports?: Pick<BackgroundWatchPorts, 'now' | 'setTimeout' | 'clearTimeout'> }): AgentSession {
   const usage: SessionUsage = { tokens: 0 };
+  // Whether input reached the session since the last turn ended: a turn without it is one the agent started itself (a background task woke it), which
+  // answers no one's message again. A watch runs after a finished turn that left background work running, until a turn starts.
+  let input = false, watch: BackgroundWatch | undefined;
+  const causeOfTurn = (): TurnCause | undefined => { const cause = causes.of(ref); return input || cause?.kind !== 'framed' ? cause : { kind: 'framed' }; };
+  const pending = async () => (await session.nativeEvidence?.inspectReadiness())?.activeChildren;
   let counted = { tokens: 0, costUsd: 0 }, countedParts: UsageParts = {}, reportedLimit: string | undefined;
   // The bot's last run of assistant text in the turn: a tool call or another message starts a new run.
   // The tool calls of the turn (one count for each call, whatever its status changes), apart from the reports a sub-session makes to its bot.
@@ -126,7 +134,9 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
               autoAnswer = () => { void approvals.covers(cwd).then(covered => covered ? approvals.allow(request.requestId) : undefined).catch(() => undefined); };
             }
           }
+          if (event.type === 'turn_started') { watch?.stop(); watch = undefined; }
           if (event.type === 'timeline' && event.item.type === 'user_message' && !event.item.withdrawn && event.item.text.trim()) {
+            input = true;
             const cause = inputCause(event.item);
             causes.set(ref, cause); final = ''; writing = false;
             if (cause.kind === 'person') written({ messageId: cause.messageId, text: event.item.text.trim() });
@@ -138,28 +148,34 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
           if (event.type === 'timeline' && event.item.type === 'tool_call' && !REPORT_TOOL.test(event.item.name)) calls.add(event.item.callId);
           if (event.type === 'usage_updated') accountUsage(usage, event.usage, false);
           if (event.type === 'turn_failed' || event.type === 'turn_canceled') {
-            const cause = causes.of(ref), text = (event.type === 'turn_failed' ? final.trim() || event.error : final.trim() || event.reason).trim();
+            const cause = causeOfTurn(), text = (event.type === 'turn_failed' ? final.trim() || event.error : final.trim() || event.reason).trim();
             final = ''; writing = false;
-            const tools = calls.size; calls = new Set();
+            const tools = calls.size; calls = new Set(); input = false;
             if (cause) report({ cause, tokens: 0, tools, outcome: event.type === 'turn_failed' ? 'failed' : 'interrupted', ...(text ? { finalText: text } : {}) });
           }
           if (event.type === 'turn_completed') {
             if (event.usage) accountUsage(usage, event.usage, true);
-            const cause = causes.of(ref), tokens = usage.tokens - counted.tokens, cost = (usage.costUsd ?? 0) - counted.costUsd;
+            const cause = causeOfTurn(), tokens = usage.tokens - counted.tokens, cost = (usage.costUsd ?? 0) - counted.costUsd;
             const parts = Object.fromEntries((['input', 'cachedInput', 'cacheCreation', 'output'] as const).flatMap(key => usage.parts?.[key] !== undefined ? [[key, usage.parts[key]! - (countedParts[key] ?? 0)]] : []));
             countedParts = { ...usage.parts };
             counted = { tokens: usage.tokens, costUsd: usage.costUsd ?? 0 };
             const info = cause ? await session.runtimeInfo().catch(() => undefined) : undefined, model = info?.model, goal = info?.goal ? goalReport(info.goal) : undefined;
             const tools = calls.size; calls = new Set();
             const finalText = final.trim();
-            final = ''; writing = false;
-            if (cause) report({ cause, tokens, tools, ...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}) });
+            final = ''; writing = false; input = false;
+            const left = cause && background ? await pending().catch(() => undefined) : undefined;
+            if (cause) report({ cause, tokens, tools, ...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) });
+            if (left && background) {
+              watch?.stop();
+              watch = watchBackground({ pending, ended: kind => { watch = undefined; background.ended(kind); }, now: () => Date.now(), setTimeout: (run, ms) => { const handle = setTimeout(run, ms); handle.unref?.(); return handle; },
+                clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>), ...background.ports });
+            }
           }
         }
         yield item;
         autoAnswer?.();
       }
-    } finally { await source.return?.(); }
+    } finally { watch?.stop(); await source.return?.(); }
   }
   return new Proxy(session, { get(target, key) {
     if (key === 'observe') return observe;

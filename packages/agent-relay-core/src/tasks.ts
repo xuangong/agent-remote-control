@@ -118,6 +118,9 @@ export { quoteFrames } from '@orchardworks/agent-remote-protocol';
 /** The session's first input. */
 export const briefText = (team: Team, context?: string): string => { const item = task(team); return taskBriefText({ taskId: team.id, from: team.source.title, title: item.title, brief: item.brief, ...(context ? { context } : {}), ...(item.goal?.mechanism === 'loop' ? { goal: item.goal.objective } : {}), ...tagOf(team, team.source.title) }); };
 /** The bot's view of a result. */
+/** The line a result starts with while background work runs. */
+const backgroundLine = (tasks: number) => `${tasks === 1 ? '1 background task' : `${tasks} background tasks`} still running; the result follows when they end`;
+const BACKGROUND_ENDED = 'Your background work has ended and no turn of yours took its result. Read what it produced and deliver your result now: report it with communicate_update (final_summary), as at the end of any piece of work.';
 export const resultText = (team: Team): string => {
   const item = task(team), result = item.result ?? fail('The sub-session has no result.');
   return taskResultText({ taskId: team.id, outcome: result.outcome, title: item.title, summary: cutResult(result.text), ...tagOf(team, item.title) });
@@ -255,9 +258,13 @@ export class TaskGroups {
    * The session's turn ended: how it ended and its final text. The result is the `final_summary` the session reported during the turn, or
    * the final text; its bot is told once, and the session is idle with its context kept. A turn the session ran for a person's own `/side` tells no bot.
    */
-  turnEnded(hostId: string, call: Worker & { outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt'] }): Promise<{ taskId: string; state: TeamTask['state'] }> {
+  turnEnded(hostId: string, call: Worker & { outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number }): Promise<{ taskId: string; state: TeamTask['state'] }> {
     return this.workerChange(hostId, call, (team, self, item, now) => {
-      item.result = { outcome: call.outcome, text: (item.reportedSummary ?? call.text ?? withoutResult(call.outcome)).slice(0, TASK_SUMMARY_LIMIT), at: now };
+      // Background work still running at the turn's end is held as work: the result its turn wrote is not the last word (coordination gaps design 5).
+      const pending = call.background ?? 0;
+      if (pending > 0) item.background = { since: item.background?.since ?? now, tasks: pending }; else delete item.background;
+      const said = (item.reportedSummary ?? call.text ?? withoutResult(call.outcome));
+      item.result = { outcome: call.outcome, text: (pending > 0 ? `[${backgroundLine(pending)}]\n${said}` : said).slice(0, TASK_SUMMARY_LIMIT), at: now };
       delete item.reportedSummary;
       // An ended sub-session stays ended: the turn it was stopped in reports its end after the stop, and that revives nothing and tells no one.
       if (item.state === 'ended') { touch(team, item, now); return { taskId: team.id, state: item.state }; }
@@ -277,6 +284,28 @@ export class TaskGroups {
       touch(team, item, now);
       // A self-review and a work triage end silently: the line is the run's record, and neither starts a turn of its bot.
       if (!item.review && !item.triage) enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now);
+      return { taskId: team.id, state: item.state };
+    });
+  }
+  /**
+   * The Host reports the end of a sub-session's background work (coordination gaps design 5). `quiet`: the work ended and the session started no turn of
+   * its own; it is told to deliver its result. `expired`: the work still runs after `SUB_BACKGROUND_MAX_MS`; the sub-session is idle and its bot is told.
+   * A sub-session with no background work changes nothing.
+   */
+  backgroundEnded(hostId: string, call: Worker & { ended: 'quiet' | 'expired' }): Promise<{ taskId: string; state: TeamTask['state'] }> {
+    return this.workerChange(hostId, call, (team, self, item, now) => {
+      if (!item.background || !live(item.state)) return { taskId: team.id, state: item.state };
+      const tasks = item.background.tasks;
+      delete item.background;
+      if (call.ended === 'quiet') {
+        enqueue(team, owner(team), self, ['sub-background', team.id, now], taskUpdateText({ taskId: team.id, kind: 'message', label: 'the Relay', body: BACKGROUND_ENDED }), now);
+        if (item.state === 'idle') item.state = 'working';
+      } else {
+        const text = `[${tasks === 1 ? 'Its background task is' : `Its ${tasks} background tasks are`} still running after 2 h; it is idle and will not be woken for them]\n${item.result?.text ?? ''}`.trim();
+        item.result = { outcome: item.result?.outcome ?? 'finished', text: text.slice(0, TASK_SUMMARY_LIMIT), at: now };
+        enqueue(team, self, owner(team), ['sub-background-expired', team.id, now], resultText(team), now);
+      }
+      touch(team, item, now);
       return { taskId: team.id, state: item.state };
     });
   }

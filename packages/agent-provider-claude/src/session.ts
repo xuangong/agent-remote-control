@@ -334,6 +334,26 @@ export class ClaudeAgentSession implements AgentSession {
     this.runtimeUpdated();
   }
 
+  /**
+   * A turn Claude Code starts itself while none of ours runs: it wakes the session when a background command or task finishes (a user row the stream never
+   * shows) or a session cron fires. Its first main-thread reply (or its result, when it gives nothing else) opens a turn here, which its result closes, so
+   * it is reported like any other turn and a sub-session's answer written after its background work reaches its bot (coordination gaps design 5).
+   */
+  private adoptNativeTurn(message: SDKMessage): void {
+    if (this.turnId || this.steering.size || this.disposed || this.failure) return;
+    if ('parent_tool_use_id' in message && message.parent_tool_use_id) return;
+    const replies = message.type === 'assistant' && message.message.model !== '<synthetic>' || message.type === 'stream_event' && (message.event.type as string) !== 'ping';
+    const resultOnly = message.type === 'result' && !message.user_message_uuid && !this.resultIds.has(message.uuid);
+    if (!replies && !resultOnly) return;
+    this.turnId = randomUUID();
+    this.usageLimit = undefined;
+    this.usage.startTurn();
+    this.status = 'running';
+    this.cancelRequested = false;
+    this.emit({ type: 'turn_started', provider: 'claude', turnId: this.turnId });
+    this.runtimeUpdated();
+  }
+
   /** A turn is running or steered input has not yet started, so new input must follow it through the native queue. */
   private inputPending(): boolean {
     return Boolean(this.turnId) || [...this.steering.values()].some(steered => !steered.started);
@@ -757,6 +777,7 @@ export class ClaudeAgentSession implements AgentSession {
           const acceptance = this.acceptance; this.acceptance = undefined;
           try { acceptance?.({ disposition: 'started' }); } catch { /* Observers cannot fail the native runtime. */ }
         }
+        this.adoptNativeTurn(message);
         this.children.consume(message, this.turnId);
         if ('parent_tool_use_id' in message && message.parent_tool_use_id) continue;
         // A conversation row of the main transcript; the output of a local command is a synthetic message the transcript does not hold (FL6).

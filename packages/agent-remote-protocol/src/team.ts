@@ -242,7 +242,11 @@ export const TeamHostCall = Type.Union([
     /** What the turn used, which a routine's run in this sub-session is priced by. */
     tokens: Type.Optional(Type.Integer({ minimum: 0 })), usage: Type.Optional(TurnUsage),
     /** How many tool calls the turn made (a goal that makes none is not moving), and, where the CLI keeps its own goal, where that goal stands now. */
-    tools: Type.Optional(Type.Integer({ minimum: 0 })), goal: Type.Optional(TaskGoalReport) }, object),
+    tools: Type.Optional(Type.Integer({ minimum: 0 })), goal: Type.Optional(TaskGoalReport),
+    /** Background work it started still runs at the turn's end (coordination gaps design 5): how many, as the agent counts them. */
+    background: Type.Optional(Type.Integer({ minimum: 0, maximum: 1000 })) }, object),
+  // A sub-session's background work ended and it started no turn of its own within a minute (it is told to deliver its result), or ran past two hours (expired).
+  Type.Object({ action: Type.Literal('sub_background'), teamId: id, memberId: id, ended: Type.Union([Type.Literal('quiet'), Type.Literal('expired')]) }, object),
   // The person wrote to a sub-session directly: its Host says so.
   Type.Object({ action: Type.Literal('sub_told'), teamId: id, memberId: id, operationId: id, text: Type.String({ minLength: 1, maxLength: TASK_TOLD_LIMIT }) }, object),
   // Every bot's own calls, made as its main session (bots design 5.1). A bot creates standing bots: its recruits.

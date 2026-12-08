@@ -40,6 +40,8 @@ async function messagesServer(workspace: string) {
       const content = text.includes('SPAWN_NATIVE_CHILD')
         ? [{ type: 'tool_use', id: 'native-agent', name: body.tools.find((tool: any) => ['Agent', 'Task'].includes(tool.name))?.name ?? 'Agent',
           input: { description: 'Review fixture', prompt: 'CHILD_FIXTURE_TASK', subagent_type: 'general-purpose' } }]
+        : text.includes('RUN_IN_BACKGROUND') && !JSON.stringify(body.messages).includes('native-bg')
+        ? [{ type: 'tool_use', id: 'native-bg', name: 'Bash', input: { command: 'sleep 3 && echo BACKGROUND_DONE', description: 'Wait in the background', run_in_background: true } }]
         : text.includes('USE_WRITE_TOOL')
         ? [{ type: 'tool_use', id: 'native-write', name: 'Write', input: { file_path: join(workspace, 'output.txt'), content: 'CLAUDE_TOOL_OK' } }]
         : [{ type: 'text', text: 'LOCAL_CLAUDE_OK' }];
@@ -112,6 +114,8 @@ describe('Claude Code native process', () => {
       for (;;) { const next = await childOutput.next(); if (next.done || next.value.type === 'history_boundary') break; childItems.push(next.value); }
       expect(childItems).toContainEqual(expect.objectContaining({ event: expect.objectContaining({ type: 'timeline', item: expect.objectContaining({ type: 'assistant_message', text: 'LOCAL_CLAUDE_OK' }) }) }));
       await child.dispose();
+      // The finished subagent wakes the session: Claude Code starts a turn of its own, which is reported like any other (coordination gaps design 5).
+      expect((await turn(session, output)).at(-1)).toMatchObject({ type: 'turn_completed' });
       await session.sendMessage('USE_WRITE_TOOL');
       const second = await turn(session, output);
       expect(second.at(-1), JSON.stringify(second)).toMatchObject({ type: 'turn_completed' });
@@ -150,4 +154,26 @@ describe('Claude Code native process', () => {
     } catch (error) { throw new Error(`${error instanceof Error ? error.stack : error}\nNative diagnostics: ${diagnostic.join('\n').slice(-4000)}`); }
     finally { await session?.dispose(); await api.close(); await rm(home, { recursive: true, force: true }); await rm(cwd, { recursive: true, force: true }); }
   }, 10_000);
+
+  it('reports the turn Claude Code starts itself when a background command it ran finishes after the turn ended (coordination gaps design 5)', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'claude-provider-home-'));
+    const cwd = await realpath(await mkdtemp(join(tmpdir(), 'claude-provider-workspace-')));
+    const api = await messagesServer(cwd);
+    const provider = new ClaudeAgentProvider({ executable: process.env.AGENT_CLAUDE_TEST_EXECUTABLE ?? 'claude', requestTimeoutMs: 15_000,
+      env: { CLAUDE_CONFIG_DIR: home, ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: 'local-claude-test', ANTHROPIC_AUTH_TOKEN: undefined, CLAUDE_CODE_OAUTH_TOKEN: undefined,
+        CLAUDE_CODE_USE_BEDROCK: undefined, CLAUDE_CODE_USE_VERTEX: undefined, CLAUDE_CODE_USE_FOUNDRY: undefined, DISABLE_NON_ESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } });
+    let session: AgentSession | undefined;
+    try {
+      session = await provider.createSession({ sessionId: 'host-proposal', cwd, model: 'claude-sonnet-4-5-20250929', permissionMode: 'bypassPermissions' } as never);
+      const output = session.observe()[Symbol.asyncIterator]();
+      expect((await output.next()).value).toEqual({ type: 'history_boundary' });
+      await session.sendMessage('RUN_IN_BACKGROUND then stop');
+      expect((await turn(session, output)).at(-1)).toMatchObject({ type: 'turn_completed' });
+      // The command finishes after the turn ended: Claude Code wakes the session, and that turn is reported with its reply.
+      const wake = await turn(session, output);
+      expect(wake.some(event => event.type === 'turn_started')).toBe(true);
+      expect(wake.at(-1)).toMatchObject({ type: 'turn_completed' });
+      expect(wake.flatMap(event => event.type === 'timeline' && event.item.type === 'assistant_message' ? [event.item.text] : []).join('')).toContain('LOCAL_CLAUDE_OK');
+    } finally { await session?.dispose(); await api.close(); await rm(home, { recursive: true, force: true }); await rm(cwd, { recursive: true, force: true }); }
+  }, 30_000);
 });

@@ -131,7 +131,7 @@ export class BotTools {
     if (seat) void (async () => {
       // A worktree sub-session's changes reach its bot as a patch with its result.
       const patch = await this.ports.patch?.(ref).catch(() => undefined), text = turn.finalText ? cutFinal(turn.finalText) : undefined;
-      await this.ports.request({ action: 'sub_turn_end', ...seat, outcome: turn.outcome ?? 'finished', tokens: turn.tokens, ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.tools !== undefined ? { tools: turn.tools } : {}), ...(turn.goal ? { goal: turn.goal } : {}), ...(text || patch ? { text: [text, patch].filter(Boolean).join('\n\n').slice(0, TASK_SUMMARY_LIMIT) } : {}) });
+      await this.ports.request({ action: 'sub_turn_end', ...seat, outcome: turn.outcome ?? 'finished', tokens: turn.tokens, ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.tools !== undefined ? { tools: turn.tools } : {}), ...(turn.goal ? { goal: turn.goal } : {}), ...(turn.background ? { background: turn.background } : {}), ...(text || patch ? { text: [text, patch].filter(Boolean).join('\n\n').slice(0, TASK_SUMMARY_LIMIT) } : {}) });
     })().catch(() => undefined);
     // Only a finished turn counts in a chain and answers anyone.
     if (turn.outcome !== undefined && turn.outcome !== 'finished') return;
@@ -146,6 +146,14 @@ export class BotTools {
    * The person wrote into a bot's session: its Relay tells its chief, if a bot, the first 300 characters framed as what they are
    * (bots design 3.5). The Host sends the person's own words from the record of the input, never a model's.
    */
+  /**
+   * A sub-session's background work ended and it started no turn of its own (quiet), or still runs after two hours (expired): the Relay tells it to
+   * deliver its result, or tells its bot (coordination gaps design 5). Any other session has no one to tell.
+   */
+  backgroundEnded(ref: NativeSessionRef, ended: 'quiet' | 'expired'): void {
+    const seat = this.ports.workerSeat?.(ref);
+    if (seat) void this.ports.request({ action: 'sub_background', ...seat, ended }).catch(() => undefined);
+  }
   /** The session's provider reported a usage limit: the Relay holds unattended work of this provider until it resets. */
   providerLimited(ref: NativeSessionRef, resetsAt?: number): void {
     if (this.tools(ref) !== 'tasks') return;

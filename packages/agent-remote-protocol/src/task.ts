@@ -124,6 +124,11 @@ export const TeamTask = Type.Object({ title: Type.String({ minLength: 1, maxLeng
   lastWork: Type.Optional(Type.Object({ title: Line, at: Type.Number() }, object)),
   /** What it reports it is doing now; it never wakes its bot. */
   currentStep: Type.Optional(Line),
+  /**
+   * Its last turn ended while background work it started (a background command, a subagent, a monitor) still ran: since when and how many. It is shown
+   * working until that work ends and its result arrives, or for `SUB_BACKGROUND_MAX_MS` (coordination gaps design 5).
+   */
+  background: Type.Optional(Type.Object({ since: Type.Number(), tasks: Type.Integer({ minimum: 1, maximum: 1000 }) }, object)),
   /** The `final_summary` it reported during the turn that runs now; the turn's end makes it the result and clears it. */
   reportedSummary: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })),
   result: Type.Optional(TaskResult), endedBy: Type.Optional(Type.Union([Type.Literal('bot'), Type.Literal('person'), Type.Literal('bot_retired'), Type.Literal('chain')])),
@@ -158,7 +163,7 @@ export const routineRunChain = (team: Pick<Team, 'operationId'>): string | undef
 /** A sub-session Team as its owner and the website see it; a working sub-session whose session is not created yet is queued. */
 export function taskView(team: Team): TaskView {
   const item = team.task!, worker = team.members[0]!, main = team.members[1]!;
-  const state = item.state === 'working' && worker.creation !== 'ready' ? 'queued' : item.state;
+  const state = item.state === 'working' && worker.creation !== 'ready' ? 'queued' : item.state === 'idle' && item.background ? 'working' : item.state;
   return { taskId: team.id, title: item.title, state, ...(item.lastWork ? { lastWork: { ...item.lastWork } } : {}), ...(item.currentStep ? { currentStep: item.currentStep } : {}),
     ...(item.result ? { result: structuredClone(item.result) } : {}), ...(item.waiting ? { waiting: { ...item.waiting } } : {}), ...(item.workspace ? { workspace: item.workspace } : {}),
     ...(item.startedBy ? { startedBy: item.startedBy } : {}), ...(item.goal ? { goal: goalView(item.goal) } : {}), ...(item.forkedFrom ? { forkedFrom: { ...item.forkedFrom } } : {}),
@@ -191,6 +196,10 @@ export function taskSenderName(title: string | undefined): string {
  * done, failed and interrupted (the result of a piece of work), needs_you (the session waits on the person), told (the person wrote to
  * it) and cancelled (the person ended it).
  */
+/** How long a sub-session whose turn ended with background work running is held as working: after it, it is idle and its bot is told. */
+export const SUB_BACKGROUND_MAX_MS = 2 * 60 * 60_000;
+/** How long after its background work ended a sub-session that started no turn by itself is told to deliver its result. */
+export const SUB_BACKGROUND_NUDGE_MS = 60_000;
 export type TaskInputKind = 'brief' | 'message' | 'goal' | 'done' | 'failed' | 'interrupted' | 'cancelled' | 'needs_you' | 'told';
 const kindWords: Record<TaskInputKind, string> = { brief: 'brief', message: 'message', goal: 'goal', done: 'result', failed: 'failed', interrupted: 'interrupted', cancelled: 'ended',
   needs_you: 'needs the person', told: 'the person wrote' };

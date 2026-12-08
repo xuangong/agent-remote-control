@@ -93,6 +93,15 @@ describe('Agent Remote uplink codecs', () => {
     ]) expect(protocol.decodeRemoteHostUplinkMessage(JSON.stringify(invalid)).status).toBe('rejected');
   });
 
+  it('accepts the folder repository check only as a target-free read', () => {
+    const request = { uplinkVersion: 2, type: 'rpc_request', requestId: 'repo', method: 'GET',
+      path: '/remote/folder-repository?providerId=codex&path=%2Fwork%2Fparser&branch=move%2Fx&source=github.com%2Forchard%2Fparser' } as const;
+    expect(protocol.decodeRemoteHostUplinkMessage(JSON.stringify(request))).toEqual({ status: 'ok', value: request });
+    for (const invalid of [{ ...request, method: 'POST', body: '{}' }, { ...request, body: '{}' }, { ...request, sessionId: 'session' }, { ...request, path: '/remote/folder-repository/clone' }]) {
+      expect(protocol.decodeRemoteHostUplinkMessage(JSON.stringify(invalid)).status).toBe('rejected');
+    }
+  });
+
   it('accepts folder creation as a target-free mutation with a body', () => {
     const request = { uplinkVersion: 2, type: 'rpc_request', requestId: 'mkdir', method: 'POST',
       path: '/remote/workspace-folders/create', body: JSON.stringify({ providerId: 'codex', parentPath: '/workspace', name: 'project' }) } as const;

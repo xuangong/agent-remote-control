@@ -10,6 +10,7 @@
  */
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { MoveReadiness } from './move-readiness.js';
 
 const object = { additionalProperties: false } as const;
 const ms = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
@@ -43,7 +44,7 @@ export type BotMove = Static<typeof BotMove>;
 
 /** Why a move cannot start now; the page words each code, the Relay answers it with 409. */
 export const MOVE_REFUSALS = ['move_in_progress', 'move_cooldown', 'target_same', 'target_unknown', 'target_offline', 'target_provider_missing', 'target_overloaded',
-  'bot_working', 'bot_needs_you', 'source_no_journal'] as const;
+  'target_not_ready', 'bot_working', 'bot_needs_you', 'source_no_journal'] as const;
 export type MoveRefusal = typeof MOVE_REFUSALS[number];
 
 /** What the refusal rule reads. `target` is undefined for a Host the account does not have. */
@@ -56,6 +57,8 @@ export interface MoveFacts {
   /** The target is where the bot is now: the same Host and provider. */
   same: boolean;
   target?: { online: boolean; overloaded: boolean; providerPresent: boolean };
+  /** The target folder passed its readiness check (`moveReadiness`); undefined when it was not checked. */
+  targetReady?: boolean;
   /** What the bot's main session is doing now. */
   activity: 'idle' | 'working' | 'needs_you';
   /** The bot's main session has a journal head on the Relay, which its successor reads. */
@@ -71,6 +74,7 @@ export function moveRefusal(facts: MoveFacts): MoveRefusal | undefined {
   if (!facts.target.online) return 'target_offline';
   if (!facts.target.providerPresent) return 'target_provider_missing';
   if (facts.target.overloaded) return 'target_overloaded';
+  if (facts.targetReady === false) return 'target_not_ready';
   if (facts.activity === 'working') return 'bot_working';
   if (facts.activity === 'needs_you') return 'bot_needs_you';
   if (!facts.sourceJournal) return 'source_no_journal';
@@ -85,6 +89,7 @@ export const MOVE_REFUSAL_WORDS: Record<MoveRefusal, string> = {
   target_offline: 'That computer is not connected.',
   target_provider_missing: 'That computer does not offer the chosen agent.',
   target_overloaded: 'That computer is overloaded (little free memory or busy CPU).',
+  target_not_ready: 'The folder on that computer is not ready for the move.',
   bot_working: 'The bot is in the middle of a turn; move it once the turn ends.',
   bot_needs_you: 'The bot is waiting for you; answer or dismiss its request first.',
   source_no_journal: 'The Relay keeps no history of the bot\'s conversation yet, so its successor could not read it. Open the bot once and try again.',
@@ -94,13 +99,15 @@ export const MOVE_REFUSAL_WORDS: Record<MoveRefusal, string> = {
 export const MOVE_PHASES = ['checkpoint', 'not_ready', 'moving', 'moved', 'failed'] as const;
 export type MovePhase = typeof MOVE_PHASES[number];
 /** Codes a move fails with after it started. */
-export const MOVE_FAILURES = ['readiness_timeout', 'idle_timeout', 'create_failed', 'rebind_failed', 'move_failed', 'bot_gone'] as const;
+export const MOVE_FAILURES = ['readiness_timeout', 'idle_timeout', 'create_failed', 'rebind_failed', 'move_failed', 'bot_gone', 'target_not_ready'] as const;
 export type MoveFailure = typeof MOVE_FAILURES[number];
 
 export const MoveTarget = Type.Object({ hostId: code, providerId: code, cwd: Type.String({ minLength: 1, maxLength: 4096 }) }, object);
 export type MoveTarget = Static<typeof MoveTarget>;
 /** A bot's own proposal to move, waiting for the person to confirm it. */
-export const MoveProposal = Type.Object({ at: ms, hostId: code, providerId: code, cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })), reason: Type.String({ minLength: 1, maxLength: MOVE_REASON_LIMIT }) }, object);
+export const MoveProposal = Type.Object({ at: ms, hostId: code, providerId: code, cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })), reason: Type.String({ minLength: 1, maxLength: MOVE_REASON_LIMIT }),
+  /** The target's readiness check when the bot proposed the move. */
+  readiness: Type.Optional(MoveReadiness) }, object);
 export type MoveProposal = Static<typeof MoveProposal>;
 /** A bot's move as the page reads it: the one under way or the last one that ended, the bot's proposal, its moves (newest first) and when it may move again. */
 export const MoveStatus = Type.Object({
@@ -110,7 +117,9 @@ export const MoveStatus = Type.Object({
   move: Type.Optional(Type.Object({ phase: Type.Union(MOVE_PHASES.map(value => Type.Literal(value))), target: MoveTarget, by: Type.Union([Type.Literal('person'), Type.Literal('bot')]),
     startedAt: ms, updatedAt: ms, deadline: Type.Optional(ms),
     /** The bot's words for a checkpoint it could not reach, or the Relay's for a failure. */
-    reason: Type.Optional(Type.String({ minLength: 1, maxLength: MOVE_REASON_LIMIT })), failure: Type.Optional(Type.Union(MOVE_FAILURES.map(value => Type.Literal(value)))) }, object)),
+    reason: Type.Optional(Type.String({ minLength: 1, maxLength: MOVE_REASON_LIMIT })), failure: Type.Optional(Type.Union(MOVE_FAILURES.map(value => Type.Literal(value)))),
+    /** The target's last readiness check: at the start, and again with the branch once the bot reported ready. */
+    readiness: Type.Optional(MoveReadiness) }, object)),
   proposal: Type.Optional(MoveProposal),
   moves: Type.Array(BotMove, { maxItems: BOT_MOVES_KEPT }),
   nextMoveAt: Type.Optional(ms),

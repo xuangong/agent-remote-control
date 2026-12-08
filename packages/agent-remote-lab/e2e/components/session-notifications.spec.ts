@@ -51,6 +51,8 @@ test('real cross-tab locks route pending and completion to the session tab and d
   expect(await duplicate.evaluate(f => f.notices.length)).toBe(0);
   // Closing all dedicated tabs releases the route so tracked-only sessions still notify.
   await ownerPage.close(); await duplicatePage.close();
+  // A closed tab's locks are released by the browser after the page is gone, not when close() returns.
+  await expect.poll(() => page.evaluate(async () => (await navigator.locks.query()).held?.filter(lock => lock.name?.startsWith('arc:notification-route:')).length)).toBe(0);
   await background.evaluate(async (f, session) => {
     await f.notifier.observe(session, { connection: 'ready', activity: 'running', cursor: { epoch: 'epoch', seq: 7 } });
     await f.notifier.observe(session, { connection: 'ready', activity: 'waiting', cursor: { epoch: 'epoch', seq: 8 } });

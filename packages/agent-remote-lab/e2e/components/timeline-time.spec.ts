@@ -85,6 +85,9 @@ test('keeps vertical scrolling, opposite swipes, links and code scrolling availa
   await drag(page, code, -120);
   await expect.poll(() => code.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
   await expect(assistant.locator('.agent-entry-time')).toBeHidden();
+  // The swipe leaves the code block flinging; a tap during a fling only stops it and is not a click.
+  let last = -1;
+  await expect.poll(async () => { const now = await code.evaluate(element => element.scrollLeft); const still = now === last; last = now; return still; }, { intervals: [100] }).toBe(true);
   await assistant.getByRole('link', { name: 'Open details' }).tap();
   await expect(page).toHaveURL(/#details$/);
   const scroll = page.getByTestId('scroll');

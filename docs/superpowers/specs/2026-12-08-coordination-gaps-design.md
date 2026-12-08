@@ -261,8 +261,7 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
   Copilot, OpenCode and pi state `supported` or `not applicable` after their own check.
 - **Native assumption check (`test:native:claude`):** `run_in_background: sleep 20` in a turn that ends, and the CLI starts a turn
   within 30 s of the task finishing. It records which path holds.
-- **E2E flow E39:** a scripted provider whose sub-session ends its turn with one background task, then self-starts a turn. The owner
-  receives the result.
+- **No E2E flow** (dropped): the scripted provider cannot start a turn itself; the real CLI path is `provider.local.test.ts` (section 11).
 
 ## 6. Event-triggered routines
 
@@ -353,7 +352,7 @@ It gains `source`:
 2. **Quiet routines.** Settle rules and the per-message mark.
 3. **Urgent messages.** Priority, hold, order, limit. Real-transport integration and E37.
 4. **Results always arrive.** Native check first, then adapter adoption, then the Controller's `background` field, backstop and
-   bound. Then the conformance case and E39.
+   bound. (The conformance case and the E2E flow were dropped; see section 11.)
 5. **Stop everything.** `stopBackground` port, Relay `stop_all`, Controller `stop` and `stop_report`, menu and sheet, then E38.
 6. **Event sources.** Signed webhook, GitHub sources, push poller, quiet runs with `wake_main` text, then E40.
 

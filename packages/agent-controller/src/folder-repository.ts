@@ -7,9 +7,9 @@
  * - A folder that is not inside a git work tree is `{ folder: true }`.
  * - A repository reports its remotes by name with their normalized repository (`normalizeRemoteUrl`), never a URL, so no credential leaves this
  *   computer, and how many entries `git status --porcelain` lists.
- * - With a branch, `git ls-remote` asks the remotes of the source repositories (every remote when none is named) in turn, with this computer's own
- *   credentials, no prompt, and `MOVE_BRANCH_CHECK_TIMEOUT_MS` each; the first that has the branch answers `found`, else the first remote's answer.
- *   Its output and errors are never passed on.
+ * - With a branch, `git ls-remote` asks one remote, with this computer's own credentials, no prompt, and `MOVE_BRANCH_CHECK_TIMEOUT_MS`, so the
+ *   answer stays within the Relay's request deadline: the first remote of a source repository, or `origin` (else the first remote) when no
+ *   source is named. No remote of a source repository asks none. Its output and errors are never passed on.
  * - Nothing is changed: no fetch, no checkout, no clone.
  */
 import { execFile } from 'node:child_process';
@@ -52,15 +52,11 @@ export async function inspectFolderRepository(request: FolderRepositoryRequest, 
   const changes = status.ok ? status.stdout.split('\n').filter(line => line.trim()).length : 0;
   const answer: NonNullable<FolderRepository['repository']> = { remotes, changes };
   if (request.branch) {
-    const candidates = request.sources.length ? remotes.filter(remote => request.sources.includes(remote.repository)) : remotes;
-    let first: NonNullable<typeof answer.branch> | undefined;
-    for (const remote of candidates) {
+    const remote = request.sources.length ? remotes.find(item => request.sources.includes(item.repository)) : remotes.find(item => item.name === 'origin') ?? remotes[0];
+    if (remote) {
       const listed = await ports.git(folder, ['ls-remote', '--heads', remote.name, `refs/heads/${request.branch}`], MOVE_BRANCH_CHECK_TIMEOUT_MS);
-      const state = listed.ok ? (listed.stdout.trim() ? 'found' : 'missing') : listed.timedOut ? 'timeout' : 'unreachable';
-      if (state === 'found') { first = { remote: remote.name, state }; break; }
-      first ??= { remote: remote.name, state };
+      answer.branch = { remote: remote.name, state: listed.ok ? (listed.stdout.trim() ? 'found' : 'missing') : listed.timedOut ? 'timeout' : 'unreachable' };
     }
-    if (first) answer.branch = first;
   }
   return { folder: true, repository: answer };
 }

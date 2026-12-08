@@ -1063,6 +1063,7 @@ it('routes workspace browsing over the uplink without disrupting heartbeats', as
     const checked = await broker.rpc('GET', `/remote/folder-repository?providerId=codex&path=${encodeURIComponent(join(root, 'New project'))}`);
     expect([checked.status, JSON.parse(checked.body)]).toEqual([200, { folder: true }]);
     expect(JSON.parse((await broker.rpc('GET', '/remote/folder-repository?providerId=codex&path=%2F')).body)).toEqual({ folder: false });
+    expect(JSON.parse((await broker.rpc('GET', '/remote/folder-repository?providerId=codex&nativeSessionId=unknown')).body)).toEqual({ folder: false });
     expect((await broker.rpc('GET', `/remote/folder-repository?providerId=codex&path=${encodeURIComponent(root)}&branch=--upload-pack%3Dx`)).status).toBe(400);
     await expect.poll(() => broker.heartbeatAcknowledgements(), { timeout: 3000 }).toBeGreaterThan(0);
     expect(broker.registrations()).toBe(1);

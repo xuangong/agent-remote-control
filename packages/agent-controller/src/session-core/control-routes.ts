@@ -219,7 +219,11 @@ export function createControlRoutes(ctx: SessionCoreContext) {
         if (url.pathname === '/remote/workspaces') return json(200, { workspaces: await directory.workspaces() });
         if (url.pathname === '/remote/folder-repository') {
           const branch = url.searchParams.get('branch') ?? undefined;
-          try { return json(200, await inspectFolderRepository({ path: requiredString(url.searchParams.get('path'), 'path'), sources: url.searchParams.getAll('source').slice(0, 20), ...(branch ? { branch } : {}) },
+          // The source of a move names its session: the Controller reads the folder the session works in.
+          const session = url.searchParams.get('nativeSessionId');
+          const path = session ? await directory.sessionWorkspace?.(session).catch(() => undefined) : requiredString(url.searchParams.get('path'), 'path');
+          if (!path) return json(200, { folder: false });
+          try { return json(200, await inspectFolderRepository({ path, sources: url.searchParams.getAll('source').slice(0, 20), ...(branch ? { branch } : {}) },
             { open: policyFolderOpener(options.executionPolicy), git: systemFolderGit })); }
           catch (error) { if (error instanceof HostRequestError) throw error; throw new HostRequestError(400, 'invalid_folder_request', error instanceof Error ? error.message : 'Invalid folder check.'); }
         }

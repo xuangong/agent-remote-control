@@ -59,11 +59,15 @@ describe('inspectFolderRepository', () => {
       { open, git: fakeGit(repository({ 'ls-remote --heads origin refs/heads/move/parser': { ok: false, timedOut: true } })) });
     expect(slow.repository?.branch).toEqual({ remote: 'origin', state: 'timeout' });
   });
-  it('tries every remote when the source repository is unknown, and stops at the first that has the branch', async () => {
+  it('asks one remote when the source repository is unknown: origin, else the first', async () => {
     const asked: Array<{ args: string; timeoutMs: number }> = [];
     const answer = await inspectFolderRepository({ path: '/work/parser', sources: [], branch: 'move/parser' },
       { open, git: fakeGit(repository({ 'ls-remote --heads origin refs/heads/move/parser': out(''), 'ls-remote --heads fork refs/heads/move/parser': out('abc\trefs/heads/move/parser\n') }), asked) });
-    expect(answer.repository?.branch).toEqual({ remote: 'fork', state: 'found' });
+    expect(answer.repository?.branch).toEqual({ remote: 'origin', state: 'missing' });
+    expect(asked.filter(call => call.args.startsWith('ls-remote')).length).toBe(1);
+    const forkOnly = await inspectFolderRepository({ path: '/work/parser', sources: [], branch: 'move/parser' },
+      { open, git: fakeGit(repository({ 'remote': out('fork\n'), 'ls-remote --heads fork refs/heads/move/parser': out('abc\trefs/heads/move/parser\n') })) });
+    expect(forkOnly.repository?.branch).toEqual({ remote: 'fork', state: 'found' });
   });
   it('does not look for a branch on a remote of another repository', async () => {
     const asked: Array<{ args: string; timeoutMs: number }> = [];

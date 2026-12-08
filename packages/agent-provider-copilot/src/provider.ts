@@ -12,7 +12,12 @@ import { deadline } from './channel.js';
 import { nativeCanonical, nativeHash, nativeIdentity, rejectNativeEvidence, copilotEmptyHandle, readCopilotEmptyHandle, type CopilotEmptyDescriptor } from './native-evidence.js';
 import { readCopilotHistoryPage } from './reference-history.js';
 import { copilotBehaviour } from './behaviour.js';
-export interface CopilotAgentProviderOptions { executable?: string; env?: Record<string, string | undefined>; requestTimeoutMs?: number; onDiagnostic?: (message: string) => void; nativeSessionConfig?: Pick<SessionConfig, 'provider' | 'skillDirectories' | 'mcpServers'>; useLoggedInUser?: boolean;
+/** The tool approval mode each session's owner last confirmed, kept on the Host so a cold resume reopens in it. */
+export interface CopilotPermissionModeStore {
+  read(sessionId: string): Promise<'ask' | 'allow' | undefined>;
+  write(sessionId: string, mode: 'ask' | 'allow'): Promise<void>;
+}
+export interface CopilotAgentProviderOptions { executable?: string; permissionModes?: CopilotPermissionModeStore; env?: Record<string, string | undefined>; requestTimeoutMs?: number; onDiagnostic?: (message: string) => void; nativeSessionConfig?: Pick<SessionConfig, 'provider' | 'skillDirectories' | 'mcpServers'>; useLoggedInUser?: boolean;
   /** The native client; absent, the provider starts the Copilot CLI over stdio. A test plays the CLI with it. */
   client?: CopilotClient; }
 export interface CopilotSessionSummary { nativeSessionId: string; providerId: string; title: string; workspace?: string; createdAt: string; updatedAt: string; state: 'idle' | 'running' | 'waiting' | 'unknown' | 'unavailable'; }

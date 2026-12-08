@@ -49,7 +49,7 @@ it('names the computer a failed open was on, as the page names it, in both langu
   expect(unknown.querySelector('[role="alert"]')?.textContent).not.toContain('happened on');
 });
 
-const CODES = ['native_unresponsive', 'native_session_owned', 'native_owner_changed', 'native_stop_unconfirmed', 'resume_rejected', 'session_attach_failed', 'session_extensions_mismatch', 'provider_unavailable'];
+const CODES = ['native_unresponsive', 'native_sandbox_unavailable', 'native_session_owned', 'native_owner_changed', 'native_stop_unconfirmed', 'resume_rejected', 'session_attach_failed', 'session_extensions_mismatch', 'provider_unavailable'];
 
 describe('what a failed open says, by its code', () => {
   const places = { ...NO_UNINSTALLATIONS, hostPlace: (id: string) => id === 'mac' ? { label: 'Mac mini', online: true, providers: { claude: 'Claude' } } : undefined };
@@ -73,6 +73,11 @@ describe('what a failed open says, by its code', () => {
   it('says what happened and what to do, in Chinese and in English, for a CLI that stopped answering', async () => {
     expect(await alertOf(failure('native_unresponsive'), 'zh')).toBe('Mac mini 上的 Claude 没有响应。可以重试；如果一直这样，在电脑页面里处理（重启 Controller 或结束卡住的进程）。');
     expect(await alertOf(failure('native_unresponsive'), 'en')).toBe("Claude on Mac mini stopped answering. Try again; if it keeps happening, handle it on the computer's page (restart its Controller or end the stuck process).");
+  });
+
+  it('names the missing sandbox tools and both ways out, in Chinese and in English', async () => {
+    expect(await alertOf(failure('native_sandbox_unavailable'), 'en')).toBe("Mac mini requires a sandbox for this session's permission mode, and Claude cannot start one there: the sandbox tools bubblewrap and socat are not installed. Install them on Mac mini, or allow the session's folder to run in YOLO mode, which needs no sandbox; then reopen the session.");
+    expect(await alertOf(failure('native_sandbox_unavailable'), 'zh')).toBe('Mac mini 要求这个会话的权限模式在沙箱中运行，但 Claude 无法在那里启动沙箱：沙箱工具 bubblewrap 和 socat 没有安装。请在 Mac mini 上安装它们，或允许这个会话的文件夹以 YOLO 模式运行（不需要沙箱），然后重新打开会话。');
   });
 
   it('keeps the Controller\'s own message for a code this page does not know, with the computer named', async () => {

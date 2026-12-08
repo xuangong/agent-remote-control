@@ -273,6 +273,7 @@ export const sessions = {
   'sessions.connection.nativeRequestTimeout': 'The native runtime did not answer a request before its deadline. Check the Controller log.',
   'sessions.connection.bindingUnavailable': 'This session link has no accessible remote binding. Reopen it from the Host session list; if it is missing, check your Host access.',
   'sessions.failure.native_unresponsive': "{provider} on {host} stopped answering. Try again; if it keeps happening, handle it on the computer's page (restart its Controller or end the stuck process).",
+  'sessions.failure.native_sandbox_unavailable': "{host} requires a sandbox for this session's permission mode, and {provider} cannot start one there: the sandbox tools bubblewrap and socat are not installed. Install them on {host}, or allow the session's folder to run in YOLO mode, which needs no sandbox; then reopen the session.",
   'sessions.failure.native_session_owned': 'This session on {host} is controlled by another {provider} client. Take control to continue here, or close that client.',
   'sessions.failure.native_owner_changed': 'Control of this session on {host} changed in the meantime. Check the session, then try again.',
   'sessions.failure.native_stop_unconfirmed': "{provider} on {host} could not be stopped, so it keeps control and nothing changed. Try again; if it keeps happening, handle it on the computer's page.",

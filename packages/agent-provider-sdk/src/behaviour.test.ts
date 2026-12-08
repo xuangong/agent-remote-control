@@ -102,7 +102,7 @@ describe('the typed failures of a native runtime', () => {
     expect(new AgentRuntimeError('native_exited', 'The CLI exited.').resetsAt).toBeUndefined();
   });
 
-  it.each(['native_usage_limited', 'native_auth_missing', 'native_exited', 'native_unresponsive'] as const)('name %s', code => {
+  it.each(['native_usage_limited', 'native_auth_missing', 'native_exited', 'native_unresponsive', 'native_sandbox_unavailable'] as const)('name %s', code => {
     expect(new AgentRuntimeError(code, 'A failure.').code).toBe(code);
   });
 });

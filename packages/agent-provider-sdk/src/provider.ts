@@ -77,7 +77,8 @@ export class AgentSessionInUseError extends Error {
  * `native_unresponsive`: the CLI stopped answering during a turn.
  */
 export const AGENT_RUNTIME_ERROR_CODES = ['native_file_limit', 'native_runtime_unavailable', 'native_session_unavailable', 'native_resume_timeout',
-  'native_history_timeout', 'native_request_timeout', 'native_usage_limited', 'native_auth_missing', 'native_exited', 'native_unresponsive'] as const;
+  'native_history_timeout', 'native_request_timeout', 'native_usage_limited', 'native_auth_missing', 'native_exited', 'native_unresponsive',
+  'native_sandbox_unavailable'] as const;
 export type AgentRuntimeErrorCode = (typeof AGENT_RUNTIME_ERROR_CODES)[number];
 
 /** Adapter-confirmed runtime failure. Messages must be safe for remote clients. */

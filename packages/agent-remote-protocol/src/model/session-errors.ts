@@ -12,6 +12,7 @@ const sessionErrors: Readonly<Record<string, string>> = {
   native_auth_missing: 'The native CLI is not signed in on the Host computer. Sign in there, then reopen the session.',
   native_exited: 'The native CLI stopped while it worked on the session. Check the Controller log, then reopen the session.',
   native_unresponsive: 'The native CLI stopped answering. Check the Controller log, then reopen the session.',
+  native_sandbox_unavailable: 'This computer requires a sandbox for this session\'s permission mode, and its sandbox tools (bubblewrap and socat) are not installed. Install them on that computer, or allow the session\'s folder to run in YOLO mode, which needs no sandbox; then reopen the session.',
   native_session_owned: 'This session is controlled by another native client. Take control to interrupt it and resume here.',
   native_session_released: 'This session was handed to the native CLI. Take control to reopen it here.',
   native_owner_changed: 'Native ownership changed. Refresh the session before taking control again.',
@@ -43,6 +44,7 @@ const sessionErrors: Readonly<Record<string, string>> = {
 /** The same words in Chinese, for the codes a person can meet; a code without an entry shows its English words. */
 const sessionErrorsZh: Readonly<Record<string, string>> = {
   native_unresponsive: '本机上的命令行不再响应。请查看 Controller 日志，然后重新打开会话。',
+  native_sandbox_unavailable: '这台电脑要求这个会话的权限模式在沙箱中运行，但沙箱工具（bubblewrap 和 socat）没有安装。请在那台电脑上安装它们，或允许这个会话的文件夹以 YOLO 模式运行（不需要沙箱），然后重新打开会话。',
   native_owner_busy: '会话的控制权正在切换。请稍等片刻再查看会话。',
   native_session_owned: '这个会话正由另一个原生客户端控制。接管后才能在这里继续。',
   native_exited: '处理会话时命令行已退出。请查看 Controller 日志，然后重新打开会话。',

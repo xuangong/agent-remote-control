@@ -273,6 +273,7 @@ export const sessions: AreaMessages<typeof english> = {
   'sessions.connection.nativeRequestTimeout': '原生运行环境没在时限内回应请求，请看看 Controller 的日志。',
   'sessions.connection.bindingUnavailable': '这个会话链接没有可用的远程绑定。请从 Host 的会话列表重新打开；列表里没有的话，检查一下你对 Host 的访问权限。',
   'sessions.failure.native_unresponsive': '{host} 上的 {provider} 没有响应。可以重试；如果一直这样，在电脑页面里处理（重启 Controller 或结束卡住的进程）。',
+  'sessions.failure.native_sandbox_unavailable': '{host} 要求这个会话的权限模式在沙箱中运行，但 {provider} 无法在那里启动沙箱：沙箱工具 bubblewrap 和 socat 没有安装。请在 {host} 上安装它们，或允许这个会话的文件夹以 YOLO 模式运行（不需要沙箱），然后重新打开会话。',
   'sessions.failure.native_session_owned': '这个会话正由 {host} 上另一个 {provider} 客户端控制。接管后才能在这里继续，也可以先关闭那个客户端。',
   'sessions.failure.native_owner_changed': '这个会话在 {host} 上的控制权刚刚变了。请先看看会话的状态，再重试。',
   'sessions.failure.native_stop_unconfirmed': '{host} 上的 {provider} 没能停下来，所以控制权还在它那里，什么都没有改变。可以重试；如果一直这样，在电脑页面里处理。',

@@ -161,6 +161,7 @@ export const conversation: AreaMessages<typeof english> = {
   'presence.failure.native_resume_timeout': '没有在期限内恢复',
   'presence.failure.native_session_unavailable': '命令行找不到这个会话',
   'presence.failure.native_auth_missing': '{host} 上的 {provider} 还没有登录',
+  'presence.failure.native_sandbox_unavailable': '{host} 上没有安装沙箱工具',
   'presence.failure.native_runtime_unavailable': '原生运行时不可用',
   'presence.failure.process_spawn_failed': '无法在 {host} 上启动 {provider}',
   'presence.failure.resume_rejected': '{provider} 拒绝恢复这个会话',

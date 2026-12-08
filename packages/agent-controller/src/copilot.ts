@@ -9,6 +9,10 @@ import { copilotExecutable } from './copilot-executable.js';
 import { createCopilotSessionDirectory } from './copilot-directory.js';
 import type { AgentHostProviderRegistration, AgentHostWorkspace } from './host.js';
 import {SessionReferenceStore} from './session-reference.js';
+import {SessionPermissionModeStore} from './permission-mode-store.js';
+import { atomicWriteFile } from '@orchardworks/agent-platform';
+
+const isToolApprovalMode = (mode: unknown): mode is 'ask' | 'allow' => mode === 'ask' || mode === 'allow';
 
 export const copilotVersionSpec: NativeVersionSpec = { name: 'GitHub Copilot CLI', minimum: '1.0.83', minimumTimeoutMs: 30_000,
   parse: stdout => /^GitHub Copilot CLI (\d+\.\d+\.\d+)\.?(?:\s|$)/.exec(stdout.trim())?.[1] };
@@ -23,6 +27,8 @@ export interface CopilotHostRegistrationOptions {
   referenceDirectory?: string;
   nativeSessionConfig?: CopilotAgentProviderOptions['nativeSessionConfig'];
   useLoggedInUser?: CopilotAgentProviderOptions['useLoggedInUser'];
+  /** Where each session's last confirmed tool approval mode is kept; defaults to the Controller state for this profile. */
+  permissionModeDirectory?: string;
 }
 
 export async function createCopilotHostRegistration(options: CopilotHostRegistrationOptions = {}): Promise<AgentHostProviderRegistration> {
@@ -35,7 +41,8 @@ export async function createCopilotHostRegistration(options: CopilotHostRegistra
   const ownership = {root: join(canonicalProfile, '.arc-session-owners'), onDiagnostic: (event: unknown) => options.onDiagnostic?.(JSON.stringify(event))};
   const scope = createHash('sha256').update(canonicalProfile).digest('hex');
   const references = new SessionReferenceStore(options.referenceDirectory ?? join(homedir(), '.agent-remote-control', 'session-references', 'copilot', scope), 'copilot');
-  const provider = new CopilotAgentProvider({ executable, env, requestTimeoutMs: options.requestTimeoutMs, onDiagnostic: options.onDiagnostic,
+  const permissionModes = new SessionPermissionModeStore(options.permissionModeDirectory ?? join(homedir(), '.agent-remote-control', 'session-permissions', 'copilot', scope), isToolApprovalMode, atomicWriteFile);
+  const provider = new CopilotAgentProvider({ executable, env, requestTimeoutMs: options.requestTimeoutMs, onDiagnostic: options.onDiagnostic, permissionModes,
     nativeSessionConfig: options.nativeSessionConfig, useLoggedInUser: options.useLoggedInUser });
   try {
     return { nativeVersion: version, nativeExecutable: executable, adapter: provider, directory: createCopilotSessionDirectory(provider, options.workspaces ?? [], ownership, references) };

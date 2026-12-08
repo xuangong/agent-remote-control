@@ -20,9 +20,11 @@ describe('the facts of one uplink drop', () => {
   });
   it('measures this process\'s own event loop with the real meter, cheaply and without a result when nothing stalled', async () => {
     const meter = eventLoopLagMeter();
+    // The histogram takes its first sample one 20 ms period after it is enabled; a stall before that sample is not seen in full.
+    await new Promise(resolve => setTimeout(resolve, 50));
     const blocked = Date.now() + 100; while (Date.now() < blocked) { /* stall the loop */ }
     await new Promise(resolve => setTimeout(resolve, 30));
-    expect(meter.read()).toBeGreaterThanOrEqual(20);
+    expect(meter.read()).toBeGreaterThanOrEqual(50);
     expect(meter.read()).toBeUndefined();
     meter.stop();
   });

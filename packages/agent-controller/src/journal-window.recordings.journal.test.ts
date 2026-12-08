@@ -183,7 +183,7 @@ describe.each(['copilot', 'codex', 'claude', 'pi'] as const)('a recorded %s sess
       const relay = h.relay({ limits: { sessionBytes: 400_000 } });
       const publisher = h.start(relay);
       await h.follow(publisher, large('m1', 0.4));
-      await h.settle(200);
+      await h.until(() => relay.diagnostics.includes('journal_quota_exceeded'), 'the refusal of the window');
       const journal = await relay.journal(h.SESSION);
       expect(journal?.head).toBeUndefined();
       expect(relay.diagnostics).toContain('journal_quota_exceeded');

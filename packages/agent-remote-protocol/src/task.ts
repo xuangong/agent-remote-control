@@ -113,6 +113,8 @@ export const TeamTask = Type.Object({ title: Type.String({ minLength: 1, maxLeng
   review: Type.Optional(Type.Literal(true)),
   /** A bot's work triage: it reads the board and the signals it was given, may call wake_main, and ends silently. */
   triage: Type.Optional(Type.Literal(true)),
+  /** An event routine's run (coordination gaps design 6): it works with the event alone, may call wake_main with its finding, and otherwise ends silently. */
+  quiet: Type.Optional(Type.Literal(true)),
   waiting: Type.Optional(TaskWaiting), workspace: Type.Optional(TaskWorkspace),
   /** It started with the last `turns` turns of its main conversation. */
   forkedFrom: Type.Optional(Type.Object({ turns: Type.Integer({ minimum: 1, maximum: FORK_TURNS_LIMIT }) }, object)),
@@ -309,6 +311,10 @@ export const WAKE_GUIDANCE = 'This is all the Relay knows; nothing else is claim
 /** What the main session reads when the work routine wakes it: the signal as the Relay found it and, when a triage ran, its reason. Short on purpose. */
 export function workWakeText(input: { signal: string; reason?: string }): string {
   return ['[Routine "work" · woke]', quoteFrames(`Signal: ${heading(input.signal)}`), ...(input.reason ? [quoteFrames(`Triage: ${heading(input.reason)}`)] : []), WAKE_GUIDANCE].join('\n');
+}
+/** What the main session reads when an event run of a routine wakes it (coordination gaps design 6): the run's reason and its finding, as data. */
+export function eventWakeText(input: { name: string; run: number; reason: string; text?: string }): string {
+  return [`[Routine "${heading(input.name).replace(/"/g, "'")}" · event run ${input.run} · woke]`, quoteFrames(`Reason: ${heading(input.reason)}`), ...(input.text ? [quoteFrames(input.text)] : []), WAKE_GUIDANCE].join('\n');
 }
 /** A clock, event or test routine came due: the person set it up to work unattended. */
 export const ROUTINE_GUIDANCE = 'This is a routine you or the person set up; nobody is watching, so work within your own permissions. If a source you need is missing or fails, say so in your reply; do not reuse an earlier result as if it were current. A run that finds nothing to report needs no message.';

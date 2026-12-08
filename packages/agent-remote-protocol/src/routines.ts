@@ -17,6 +17,10 @@ export const ROUTINE_PROMPT_LIMIT = 2000;
 export const ROUTINE_RUNS_PER_DAY_LIMIT = 200;
 /** Webhooks: the body a call may carry, the events one run takes, how far apart event runs start, and the calls one URL answers in an hour. */
 export const HOOK_BODY_LIMIT = 8192;
+/** A GitHub delivery may be larger (a push lists its commits); it is reduced to a few fields before anything is kept. */
+export const HOOK_GITHUB_BODY_LIMIT = 256 * 1024;
+/** How far a signed call's timestamp may be from the Relay's clock. */
+export const HOOK_SIGNATURE_WINDOW_MS = 5 * 60_000;
 export const HOOK_BATCH_LIMIT = 20;
 export const HOOK_EVENT_CHARS = 2000;
 export const HOOK_MIN_GAP_MS = 5 * 60_000;
@@ -67,7 +71,9 @@ export const Routine = Type.Object({
   model: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })), timeZone: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
   paused: Type.Optional(Type.Literal(true)), work: Type.Optional(Type.Literal(true)), review: Type.Optional(Type.Literal(true)), finished: Type.Optional(Type.Literal(true)),
   /** A webhook routine's address: its id (in the URL) and the hash of its secret, which is never kept. */
-  hook: Type.Optional(Type.Object({ id: Type.String({ pattern: '^[0-9a-f]{12}$' }), hash: Type.String({ pattern: '^[0-9a-f]{64}$' }) }, strict)),
+  hook: Type.Optional(Type.Object({ id: Type.String({ pattern: '^[0-9a-f]{12}$' }), hash: Type.String({ pattern: '^[0-9a-f]{64}$' }),
+    /** The signing secret of a signed or GitHub routine, encrypted with a key only its address's secret gives, so the Relay reads it only on a call to that address. */
+    signing: Type.Optional(Type.String({ pattern: '^[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]{40,64}\\.[A-Za-z0-9_-]{22}$' })) }, strict)),
   /** Events received and not yet run (at most HOOK_BATCH_LIMIT), how many more were left out, and when the last event run started. */
   events: Type.Optional(Type.Array(Type.String({ maxLength: HOOK_EVENT_CHARS }), { maxItems: HOOK_BATCH_LIMIT })), eventsDropped: Type.Optional(Type.Integer({ minimum: 1 })), lastEventAt: Type.Optional(time),
   /** Where an event routine's sub-session works: read only unless the person allows changes. */

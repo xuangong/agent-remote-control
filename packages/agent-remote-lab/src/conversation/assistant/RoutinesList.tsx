@@ -23,9 +23,9 @@ export interface RoutinesChoice {
   /** The public address of a webhook for its token, where the Relay has one; without it the form offers no webhook. */
   hookUrl?(token: string): string | undefined;
   /** Saves a routine; a new webhook routine answers with its secret token, which is shown once. */
-  save(spec: RoutineSpec): Promise<{ token: string } | undefined>;
+  save(spec: RoutineSpec): Promise<{ token: string; signing?: string } | undefined>;
   /** Replaces a webhook routine's secret and answers with the new token. */
-  rotateHook?(name: string): Promise<{ token: string } | undefined>;
+  rotateHook?(name: string): Promise<{ token: string; signing?: string } | undefined>;
   pause(name: string, paused: boolean): Promise<void>;
   remove(name: string): Promise<void>;
   test(name: string): Promise<void>;
@@ -43,7 +43,19 @@ function draftOf(routine: Routine | undefined, zone: string) {
     time: schedule && (schedule.kind === 'daily' || schedule.kind === 'weekdays') ? schedule.time : '09:00',
     days: schedule?.kind === 'weekdays' ? [...schedule.days] : [1, 2, 3, 4, 5],
     at: local ? `${local.year}-${pad(local.month)}-${pad(local.day)}T${pad(local.hour)}:${pad(local.minute)}` : '',
-    prompt: routine?.prompt ?? '', model: routine?.model ?? '', maxRuns: routine?.maxRunsPerDay === undefined ? '' : String(routine.maxRunsPerDay) };
+    prompt: routine?.prompt ?? '', model: routine?.model ?? '', maxRuns: routine?.maxRunsPerDay === undefined ? '' : String(routine.maxRunsPerDay),
+    // Where an event comes from (coordination gaps design 6): any sender, a signed sender, or GitHub, with its events and filters.
+    source: (schedule?.kind === 'event' ? schedule.source === 'github' ? 'github' : schedule.signed ? 'signed' : 'webhook' : 'webhook') as 'webhook' | 'signed' | 'github',
+    on: (schedule?.kind === 'event' && schedule.on?.length === 1 ? schedule.on[0] : 'both') as 'both' | 'push' | 'workflow_run',
+    branches: schedule?.kind === 'event' ? (schedule.branches ?? []).join(', ') : '', workflows: schedule?.kind === 'event' ? (schedule.workflows ?? []).join(', ') : '' };
+}
+const listOf = (text: string) => text.split(',').map(item => item.trim()).filter(Boolean).slice(0, 10);
+/** An event routine's schedule from the form: its source, and for GitHub the events and filters named. */
+function eventSchedule(draft: Pick<ReturnType<typeof draftOf>, 'source' | 'on' | 'branches' | 'workflows'>): RoutineSchedule {
+  if (draft.source === 'signed') return { kind: 'event', signed: true };
+  if (draft.source !== 'github') return { kind: 'event' };
+  const branches = listOf(draft.branches), workflows = listOf(draft.workflows);
+  return { kind: 'event', source: 'github', ...(draft.on !== 'both' ? { on: [draft.on] } : {}), ...(branches.length ? { branches } : {}), ...(workflows.length ? { workflows } : {}) };
 }
 type Draft = ReturnType<typeof draftOf>;
 /** The routine the form describes, or undefined while it is not complete. */
@@ -58,7 +70,7 @@ export function specOf(draft: Draft, zone: string): RoutineSpec | undefined {
     const [date, clock] = draft.at.split('T') as [string, string], [year, month, day] = date.split('-').map(Number) as [number, number, number], [hour, minute] = clock.split(':').map(Number) as [number, number];
     schedule = { kind: 'once', at: zonedInstant(year, month, day, hour, minute, zone) };
   }
-  else if (draft.kind === 'event') schedule = { kind: 'event' };
+  else if (draft.kind === 'event') schedule = eventSchedule(draft);
   if (!name || !schedule) return undefined;
   const maxRuns = Number.parseInt(draft.maxRuns, 10), prompt = draft.prompt.trim(), model = draft.model.trim();
   return { name, schedule, ...(prompt ? { prompt } : {}), ...(model ? { model } : {}), ...(maxRuns >= 1 ? { maxRunsPerDay: maxRuns } : {}), ...(draft.kind === 'event' && draft.writable ? { workspace: 'same' as const } : {}) };
@@ -71,8 +83,8 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
   const t = useTranslate(), locale = useContext(LocaleContext);
   const [editing, setEditing] = useState<{ name?: string } | undefined>(), [open, setOpen] = useState<string>(), [failed, setFailed] = useState<string>(), [busy, setBusy] = useState(false);
   /** The addresses shown once, by routine: after a webhook routine is made, or its secret replaced. */
-  const [addresses, setAddresses] = useState<Record<string, string>>({});
-  const remember = (name: string, made: { token: string } | undefined) => { const url = made && choice.hookUrl?.(made.token); if (url) setAddresses(current => ({ ...current, [name]: url })); };
+  const [addresses, setAddresses] = useState<Record<string, { url: string; signing?: string }>>({});
+  const remember = (name: string, made: { token: string; signing?: string } | undefined) => { const url = made && choice.hookUrl?.(made.token); if (url) setAddresses(current => ({ ...current, [name]: { url, ...(made.signing ? { signing: made.signing } : {}) } })); };
   const run = async (action: () => Promise<void>, message = 'routines.failed' as const) => {
     if (busy) return;
     setBusy(true); setFailed(undefined);
@@ -103,7 +115,9 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
           {last ? <p className="lab-routine-last"><span className="lab-routine-dot" data-tone={runTone(last)} aria-hidden="true" />{runWords(last, choice.zone, locale, t)}</p> : null}
           {routine.schedule.kind === 'event' ? <p className="lab-routine-warning">{t('routines.hook.warning', { where: t(routine.workspace === 'same' ? 'routines.hook.writes' : 'routines.hook.readonly') })}{routine.events?.length ? ` · ${t('routines.hook.waiting', { count: routine.events.length })}` : ''}</p> : null}
           {address ? <div className="lab-routine-address" role="group" aria-label={t('routines.hook.url')}>
-            <Field label={t('routines.hook.url')} hint={t('routines.hook.once')}><CopyField value={address} copyLabel={t('routines.hook.copy')} copiedLabel={t('routines.hook.copied')} /></Field></div> : null}
+            <Field label={t('routines.hook.url')} hint={t('routines.hook.once')}><CopyField value={address.url} copyLabel={t('routines.hook.copy')} copiedLabel={t('routines.hook.copied')} /></Field>
+            {address.signing ? <Field label={t('routines.hook.signing')} hint={t(routine.schedule.kind === 'event' && routine.schedule.source === 'github' ? 'routines.hook.signingGithub' : 'routines.hook.signingHeader')}>
+              <CopyField value={address.signing} copyLabel={t('routines.hook.copy')} copiedLabel={t('routines.hook.copied')} /></Field> : null}</div> : null}
           <div className="lab-routine-foot">
             <Button size="small" disabled={busy} onClick={() => void run(() => choice.test(routine.name), 'routines.test.failed' as never)}>{t('routines.test')}</Button>
             <OverflowMenu label={t('routines.more', { name: routine.name })} cancelLabel={t('common.cancel')} actions={actionsOf(routine)} />
@@ -148,6 +162,14 @@ function RoutineForm({ routine, zone, models, hooks, busy, save, cancel }: { rou
     {draft.kind === 'once' ? <Field label={t('routines.at')}><TextInput type="datetime-local" value={draft.at} onChange={event => set('at', event.target.value)} /></Field> : null}
     {draft.kind === 'event' ? <>
       <Notice tone="warning">{t('routines.hook.formWarning')}</Notice>
+      <Field label={t('routines.hook.source')}><Select value={draft.source} onChange={event => set('source', event.target.value as Draft['source'])}>
+        {(['webhook', 'signed', 'github'] as const).map(source => <option key={source} value={source}>{t(`routines.hook.source.${source}` as const)}</option>)}</Select></Field>
+      {draft.source === 'github' ? <>
+        <Field label={t('routines.hook.on')}><Select value={draft.on} onChange={event => set('on', event.target.value as Draft['on'])}>
+          {(['both', 'push', 'workflow_run'] as const).map(on => <option key={on} value={on}>{t(`routines.hook.on.${on}` as const)}</option>)}</Select></Field>
+        <Field label={t('routines.hook.branches')} hint={t('routines.hook.branchesHint')}><TextInput value={draft.branches} maxLength={400} onChange={event => set('branches', event.target.value)} /></Field>
+        {draft.on !== 'push' ? <Field label={t('routines.hook.workflows')} hint={t('routines.hook.workflowsHint')}><TextInput value={draft.workflows} maxLength={400} onChange={event => set('workflows', event.target.value)} /></Field> : null}
+      </> : null}
       <div className="lab-routine-switch"><Toggle label={t('routines.hook.writable')} checked={draft.writable} onChange={writable => set('writable', writable)} /></div>
     </> : null}
     <Field label={t('routines.prompt')}><TextArea rows={3} maxRows={8} maxLength={ROUTINE_PROMPT_LIMIT} value={draft.prompt} onChange={event => set('prompt', event.target.value)} /></Field>

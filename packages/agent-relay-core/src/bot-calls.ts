@@ -77,10 +77,10 @@ export class BotCalls {
     const bot = this.ownerOf(self)?.standing;
     return bot ? { bot, team: self.task } : undefined;
   }
-  /** The work triage a caller is: the bot it checks and the sub-session, or undefined when the caller is no triage. */
+  /** The work triage or quiet event run a caller is: the bot it serves and the sub-session, or undefined when the caller is neither. */
   triageCaller(hostId: string, owner: Owner): { bot: Assistant; team: SavedTeam } | undefined {
     const self = this.caller(hostId, owner);
-    if (!self.task?.task?.triage) return undefined;
+    if (!self.task?.task?.triage && !self.task?.task?.quiet) return undefined;
     const bot = this.ownerOf(self)?.standing;
     return bot ? { bot, team: self.task } : undefined;
   }
@@ -278,7 +278,7 @@ export class BotCalls {
     const done = await this.tasks.turnEnded(hostId, { ...call, ...(call.goal ? { goal: call.goal } : {}), ...(goalTurn ? { used: goalTurn.used, ...(goalTurn.halt ? { halt: goalTurn.halt } : {}) } : {}) });
     const team = this.broker.ports.read().find(item => item.id === call.teamId), result = team?.task?.result;
     const owner = team && this.ownerOf(this.subSession(team));
-    if (owner?.standing && result && !team?.task?.review && !team?.task?.triage) await this.board.reportOwned(owner.standing, subSessionId(team.id), clip(result.text, 300));
+    if (owner?.standing && result && !team?.task?.review && !team?.task?.triage && !team?.task?.quiet) await this.board.reportOwned(owner.standing, subSessionId(team.id), clip(result.text, 300));
     return done;
   }
   /**

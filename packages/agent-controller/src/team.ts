@@ -361,16 +361,21 @@ export class TeamRuntime implements SessionRole {
       const access = member.access ? { access: member.access } : {};
       const own = bindAgentSessionTools([readSource], assertCurrent);
       // A work triage has one tool: wake the bot's main session. It reads nothing else and reports nothing.
-      if (seat.task.triage) {
-        const wake = tool('wake_main', 'Wake the assistant\'s main session, once, with one short sentence saying why it must look at the signals now. Call nothing when waiting is right.',
-          { reason: { type: 'string', minLength: 1, maxLength: 300 } }, ['reason'], args => {
-            const ref = actual() ?? (() => { throw new Error('The triage is not attached yet.'); })();
-            return request({ action: 'wake_main', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, reason: String(args.reason).slice(0, 300) });
+      // An event routine's run (coordination gaps design 6) works with the event alone and has the same one tool, with its finding: otherwise nothing reaches the bot.
+      if (seat.task.triage || seat.task.quiet) {
+        const quiet = !!seat.task.quiet;
+        const wake = tool('wake_main', quiet
+          ? 'Wake the assistant\'s main session, once, when the event needs it: reason in one short sentence, text your finding (what happened, what you checked, what it should do; at most 1,000 characters). When the event needs nothing, call nothing: your run ends quietly and nothing reaches the assistant.'
+          : 'Wake the assistant\'s main session, once, with one short sentence saying why it must look at the signals now. Call nothing when waiting is right.',
+          { reason: { type: 'string', minLength: 1, maxLength: 300 }, ...(quiet ? { text: { type: 'string', minLength: 1, maxLength: 1000 } } : {}) }, ['reason'], args => {
+            const ref = actual() ?? (() => { throw new Error('The run is not attached yet.'); })();
+            return request({ action: 'wake_main', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, reason: String(args.reason).slice(0, 300), ...(quiet && typeof args.text === 'string' && args.text ? { text: args.text.slice(0, 1000) } : {}) });
           });
         const tools = bindAgentSessionTools([wake], assertCurrent);
+        const said = quiet ? `${instructions} You are one run of an event routine: you have the event and the routine's prompt, nothing else. Your final text reaches no one; only wake_main does.` : instructions;
         return this.access.toolNamespaces?.(member.providerId)
-          ? { instructions, ...access, toolNamespaces: [{ name: TASK_WORKER_NAMESPACE, description: 'Agent Remote Control: wake the assistant\'s main session when its board needs it.', tools }] }
-          : { instructions, ...access, tools };
+          ? { instructions: said, ...access, toolNamespaces: [{ name: TASK_WORKER_NAMESPACE, description: quiet ? 'Agent Remote Control: wake the assistant\'s main session when the event needs it.' : 'Agent Remote Control: wake the assistant\'s main session when its board needs it.', tools }] }
+          : { instructions: said, ...access, tools };
       }
       // A self-review has exactly these tools: report, read its bot's conversation, read the skills, and record what it learned.
       if (reader) {

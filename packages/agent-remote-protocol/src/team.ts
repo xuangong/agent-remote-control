@@ -255,7 +255,9 @@ export const TeamHostCall = Type.Union([
   // A review sub-session's one tool: the writes it asks for; `verified` lists the facts about the person whose quote the Host found in what the person wrote (the model cannot set it).
   Type.Object({ action: Type.Literal('record_review'), owner: BotCaller, memory: RecordReview.properties.memory, about: Type.Optional(Type.Array(Type.Object({ ...ReviewAboutWrite.properties, verified: Type.Optional(Type.Boolean()) }, object), { maxItems: REVIEW_WRITES.about })), skill: Type.Optional(ReviewSkillWrite) }, object),
   // A work triage's one tool: wake the bot's main session, with the reason.
-  Type.Object({ action: Type.Literal('wake_main'), owner: BotCaller, reason: Type.String({ minLength: 1, maxLength: 300 }) }, object),
+  Type.Object({ action: Type.Literal('wake_main'), owner: BotCaller, reason: Type.String({ minLength: 1, maxLength: 300 }),
+    /** An event run's finding for the bot, at most 1,000 characters (coordination gaps design 6). */
+    text: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })) }, object),
   // A sub-session's own report (communicate_update): what it is doing now, and the result of the piece of work it finished.
   Type.Object({ action: Type.Literal('sub_update'), owner: BotCaller, currentStep: Type.Optional(Type.String({ minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT })),
     finalSummary: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })) }, object),
@@ -383,7 +385,7 @@ export const TeamHostCall = Type.Union([
 export type TeamHostCall = Static<typeof TeamHostCall>;
 export const TeamSeat = Type.Object({ teamId: id, source: TeamSource, member: TeamMember,
   /** The seat belongs to a task: its worker as Leader, or the main session that owns it as requester. */
-  task: Type.Optional(Type.Object({ title: TaskTitle, review: Type.Optional(Type.Literal(true)), triage: Type.Optional(Type.Literal(true)) }, object)),
+  task: Type.Optional(Type.Object({ title: TaskTitle, review: Type.Optional(Type.Literal(true)), triage: Type.Optional(Type.Literal(true)), quiet: Type.Optional(Type.Literal(true)) }, object)),
   /** The seat is one assistant's main session in a link: bound where it is, it only receives messages. */
   link: Type.Optional(Type.Object({ peer: Type.String({ minLength: 1, maxLength: 256 }) }, object)),
   /** The seat is one bot's main session, receiving its inbox; mission: a bot this seat creates, which starts with it. */

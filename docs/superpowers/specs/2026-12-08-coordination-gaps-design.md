@@ -384,7 +384,17 @@ It gains `source`:
   shows the same loss.
 
 ## 10. Owner's answers (2026-12-08)
-- **Q1.** A normal message waits for the receiver's next turn or 30 minutes, whichever comes first.
-- **Q2.** Profile cap 24 entries and 4,000 characters. Entries over the cap move to the log; none is dropped.
-- **Q3.** The HMAC signing secret is kept encrypted with the Relay state key; the URL secret stays hashed.
-- **Q4.** A bot's `stop_all` covers itself and the staff below it in its chief line.
+Q1 yes (30-minute bound); Q2 cap kept, overflow to the log; Q3 encrypted signing secret (see 11); Q4 itself and its staff line.
+
+## 11. As built (`feat/coordination-gaps`)
+Wins over sections 1 to 9. Clauses: `bot-memory`, `bot-messages`, `sub-session-results`, `bot-stop`, `routine-events`, `bot-work-routine` (W4, W21, W22).
+- **Memory.** A self-review writes the profile as before, within its caps. The page lists the person's log and notes; a bot's, only `recall`.
+- **Urgent.** A message without a priority (an older Controller) is delivered as before; flow E37.
+- **Results.** The root cause was confirmed on the real CLI: the Claude adapter skipped the result of a turn Claude Code starts itself,
+  after a background command and after every finished subagent. The backstop reads the agent's background count every 15 s. There is
+  no E2E flow and no conformance case yet: the scripted provider cannot start a turn itself.
+- **Stop.** Hosts confirm with `stop_report`; a bot keeps its last 10 stops; flow E38.
+- **Events.** The signing secret is not encrypted with a Relay state key, because the core Relay has none. It is sealed under a key
+  derived from the address's own secret, which the Relay keeps only hashed. It can be opened only on a call to that address. This
+  needs the owner's agreement in place of Q3. Push detection by `git ls-remote` polling was not built; GitHub's push webhook covers
+  it. The flow is E40.

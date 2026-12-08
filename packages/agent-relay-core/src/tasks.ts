@@ -139,7 +139,7 @@ export function ownerTasks(teams: SavedTeam[], resolve: TeamBrokerPorts['resolve
   });
 }
 /** The live sub-sessions a bot started itself: the ones its limit counts, never a person's own `/side` and never the Relay's own heartbeat check. */
-export const botLive = (teams: SavedTeam[]) => teams.filter(team => team.task && live(team.task.state) && team.task.startedBy !== 'person' && !team.task.triage);
+export const botLive = (teams: SavedTeam[]) => teams.filter(team => team.task && live(team.task.state) && team.task.startedBy !== 'person' && !team.task.triage && !team.task.quiet);
 
 /** The loop's next input: one framed turn toward the goal, unless input is already on its way to the session. */
 function startGoalTurn(team: SavedTeam, item: TeamTask, now: number) {
@@ -156,7 +156,7 @@ export class TaskGroups {
   constructor(private readonly broker: TaskBrokerPorts, private readonly ports: TaskPorts) {}
   capable(hostId: string): boolean { return this.ports.capable(hostId); }
   /** `where`: the session runs on another Host of the account, or in a folder chosen for it, instead of beside its owner. */
-  async create(hostId: string, call: Omit<CreateCall, 'action' | 'trackedTaskKeys' | 'cause'> & { item?: TeamTask['item'] }, options: { startedBy?: 'person'; review?: true; triage?: true; where?: { hostId: string; cwd?: string } } = {}): Promise<{ taskId: string; state: TaskView['state']; message: string }> {
+  async create(hostId: string, call: Omit<CreateCall, 'action' | 'trackedTaskKeys' | 'cause'> & { item?: TeamTask['item'] }, options: { startedBy?: 'person'; review?: true; triage?: true; quiet?: true; where?: { hostId: string; cwd?: string } } = {}): Promise<{ taskId: string; state: TaskView['state']; message: string }> {
     this.ports.assertHost(hostId);
     const workerHost = options.where?.hostId ?? hostId, cwd = options.where?.cwd;
     this.ports.assertHost(workerHost);
@@ -176,7 +176,7 @@ export class TaskGroups {
           || worker.hostId !== workerHost || (cwd !== undefined && worker.cwd !== cwd)) fail('Sub-session identity has different input.');
         return existing;
       }
-      if (options.startedBy !== 'person' && !options.triage) {
+      if (options.startedBy !== 'person' && !options.triage && !options.quiet) {
         const mine = botLive(ownerTasks(plain(teams), resolve, hostId, call.owner));
         if (mine.length >= SUB_SESSION_LIVE_LIMIT) fail(`You already have ${mine.length} live sub-sessions; stop one you will not use again, or send it the work. Live now: ${mine.map(team => `${team.task!.title} (${team.task!.state})`).join(', ')}.`);
       }
@@ -190,7 +190,7 @@ export class TaskGroups {
       const team: SavedTeam = { id: randomUUID(), operationId: call.operationId, revision: 1, title: call.name, status: 'active', members: [worker, main], messages: [],
         source: { hostId, providerId: call.owner.providerId, nativeSessionId: call.owner.nativeSessionId, title: taskSenderName(call.owner.title) },
         task: { title: call.name, brief: call.prompt, ...(call.fork ? { forkedFrom: { turns: call.fork.turns } } : {}), ...(call.workspace && call.workspace !== 'same' ? { workspace: call.workspace } : {}),
-          ...(call.item ? { item: call.item } : {}), ...(options.startedBy ? { startedBy: options.startedBy } : {}), ...(options.review ? { review: true as const } : {}), ...(options.triage ? { triage: true as const } : {}), state: 'working', lastWork: { title: call.name.slice(0, 120), at: now }, createdAt: now, updatedAt: now }, createdAt: now, updatedAt: now };
+          ...(call.item ? { item: call.item } : {}), ...(options.startedBy ? { startedBy: options.startedBy } : {}), ...(options.review ? { review: true as const } : {}), ...(options.triage ? { triage: true as const } : {}), ...(options.quiet ? { quiet: true as const } : {}), state: 'working', lastWork: { title: call.name.slice(0, 120), at: now }, createdAt: now, updatedAt: now }, createdAt: now, updatedAt: now };
       if (call.goal) { team.task!.goal = newGoal(call.goal, this.ports.nativeGoals?.(workerHost, providerId) ? 'native' : 'loop', now); if (team.task!.goal.mechanism === 'native') bump(team.task!); }
       const brief = { id: digest(['sub-brief', team.id]), from: main.id, to: worker.id, text: briefText(team, call.fork?.context), status: 'queued' as const, createdAt: now };
       assertTeamQueueCapacity(team, brief);
@@ -283,7 +283,7 @@ export class TaskGroups {
       if (goal && step?.ended) item.result.text = `${goalLine(goal)}\n${item.result.text}`.slice(0, TASK_SUMMARY_LIMIT);
       touch(team, item, now);
       // A self-review and a work triage end silently: the line is the run's record, and neither starts a turn of its bot.
-      if (!item.review && !item.triage) enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now);
+      if (!item.review && !item.triage && !item.quiet) enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now);
       return { taskId: team.id, state: item.state };
     });
   }

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-party threads — mockup</title>
+<!-- Static mockup for docs/superpowers/specs/2026-12-09-two-party-threads-design.md. Open with ?view=phone|thread|desktop|sub&theme=light|dark. -->
+<style>
+:root { --ground:#f3efe9; --surface:#fff; --fill:#f4f4f6; --fill-strong:#e8e8ec; --tint:#fff1e6; --text:#2a2b30; --text-strong:#1d1d1f;
+  --text-secondary:#696d75; --ink-faint:#a0a3aa; --mine:#2a2b30; --on-mine:#fff; --brand:#ff7f45; --link:#b5420f; --warning:#8a5300;
+  --separator:rgb(0 0 0 / .06); --online:#39b56a; --backdrop:rgb(0 0 0 / .25); --shadow:rgb(20 20 30 / .14); }
+:root[data-theme=dark] { --ground:#151517; --surface:#232327; --fill:#2f2f34; --fill-strong:#3b3b41; --tint:#3a2d24; --text:#dcdde2;
+  --text-strong:#f2f2f5; --text-secondary:#9a9da4; --ink-faint:#6a6d74; --mine:#f2f2f4; --on-mine:#1d1d20; --link:#ff8f5a; --warning:#ffc266;
+  --separator:rgb(255 255 255 / .07); --backdrop:rgb(0 0 0 / .5); --shadow:rgb(0 0 0 / .5); }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--ground); color:var(--text); font:14.5px/1.45 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+.app { display:flex; height:100vh; overflow:hidden; }
+.side { width:240px; background:var(--surface); border-right:1px solid var(--separator); padding:12px 8px; }
+.side .row { display:flex; gap:10px; align-items:center; padding:8px 10px; border-radius:10px; font-size:14px; }
+.side .row.sel { background:var(--tint); }
+.col { flex:1; display:flex; flex-direction:column; min-width:0; position:relative; }
+.bar { height:56px; display:flex; align-items:center; gap:10px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--separator); flex:none; }
+.bar .name { font-weight:600; color:var(--text-strong); font-size:16px; }
+.bar .sub { font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:5px; }
+.dot { width:7px; height:7px; border-radius:50%; background:var(--online); display:inline-block; }
+.scroll { flex:1; overflow:hidden; padding:12px 16px 16px; display:flex; flex-direction:column; gap:8px; justify-content:flex-end; }
+.bubble { max-width:78%; padding:9px 13px; border-radius:20px; }
+.me { align-self:flex-end; background:var(--mine); color:var(--on-mine); border-bottom-right-radius:6px; }
+.bot { align-self:flex-start; background:var(--fill); border-bottom-left-radius:6px; }
+.botrow { display:flex; gap:8px; align-items:flex-end; }
+.botrow .bubble { max-width:calc(78% - 32px); }
+.marker { align-self:center; display:flex; align-items:center; gap:5px; max-width:calc(100% - 48px); padding:4px 10px; margin:2px 0; border-radius:999px;
+  font-size:13px; color:var(--text-secondary); white-space:nowrap; }
+.marker b { font-weight:500; color:var(--text); overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.marker .chev { color:var(--ink-faint); }
+.marker.new b { font-weight:600; color:var(--text-strong); }
+.marker.new::after { content:""; width:6px; height:6px; border-radius:50%; background:var(--brand); }
+.marker.open { background:var(--fill-strong); }
+.marker.warn { color:var(--warning); }
+.marker.warn b { color:var(--warning); }
+.stack { align-self:center; display:flex; flex-direction:column; align-items:center; gap:0; }
+.composer { margin:0 12px 12px; height:46px; border-radius:24px; background:var(--surface); border:1px solid var(--separator); display:flex; align-items:center; padding:0 16px; color:var(--text-secondary); flex:none; }
+.av { display:inline-block; flex:none; vertical-align:middle; }
+/* thread */
+.pane { width:400px; background:var(--surface); border-left:1px solid var(--separator); display:flex; flex-direction:column; flex:none; }
+.sheetwrap { position:absolute; inset:0; background:var(--backdrop); display:flex; flex-direction:column; justify-content:flex-end; }
+.sheet { background:var(--surface); border-radius:22px 22px 0 0; height:calc(100% - 44px); display:flex; flex-direction:column; box-shadow:0 -8px 30px var(--shadow); }
+.grab { width:36px; height:5px; border-radius:3px; background:var(--fill-strong); margin:8px auto 0; }
+.th { padding:12px 16px 10px; display:flex; gap:12px; align-items:center; border-bottom:1px solid var(--separator); }
+.pair { position:relative; width:54px; height:32px; flex:none; }
+.pair > span { position:absolute; top:0; border-radius:50%; background:var(--surface); box-shadow:0 0 0 2px var(--surface); }
+.pair > span:first-child { left:0; } .pair > span:last-child { left:22px; }
+.th .t { font-weight:600; color:var(--text-strong); font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.th .m { font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:5px; }
+.badge { font-size:12px; padding:2px 8px; border-radius:999px; background:var(--fill); color:var(--text-secondary); border:1px solid var(--separator); white-space:nowrap; }
+.icon { width:28px; height:28px; border-radius:8px; display:grid; place-items:center; color:var(--text-secondary); font-size:18px; }
+.tb { flex:1; overflow:hidden; padding:12px 14px; display:flex; flex-direction:column; gap:6px; justify-content:flex-end; }
+.who { font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px; margin-top:6px; }
+.who.r { justify-content:flex-end; }
+.tbub { max-width:82%; padding:8px 12px; border-radius:18px; font-size:14px; }
+.tbub.l { align-self:flex-start; background:var(--surface); border:1px solid var(--fill-strong); border-bottom-left-radius:6px; margin-left:30px; }
+.tbub.r { align-self:flex-end; background:var(--fill); border-bottom-right-radius:6px; margin-right:30px; }
+.quote { font-size:12px; color:var(--text-secondary); border-left:2px solid var(--ink-faint); padding-left:6px; margin-bottom:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chip { align-self:flex-start; font-size:11.5px; color:var(--text-secondary); background:var(--fill); padding:1px 7px; border-radius:999px; margin-left:30px; }
+.chip.r { align-self:flex-end; margin-right:30px; }
+.daydiv { align-self:center; font-size:12px; color:var(--text-secondary); margin:4px 0; }
+.foot { padding:10px 16px 14px; border-top:1px solid var(--separator); font-size:13px; color:var(--text-secondary); text-align:center; }
+.foot a { color:var(--link); font-weight:500; text-decoration:none; }
+.btn { display:inline-block; margin-top:6px; padding:7px 14px; border-radius:8px; background:var(--fill); color:var(--text); font-weight:500; }
+.legend { padding:14px 16px; background:var(--surface); border-top:1px solid var(--separator); display:grid; grid-template-columns:repeat(2, 1fr); gap:10px 12px; font-size:12px; color:var(--text-secondary); flex:none; }
+.legend div { display:flex; align-items:center; gap:8px; }
+.legend b { color:var(--text); font-weight:500; display:block; font-size:13px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const q = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = q.get('theme') || 'light';
+const view = q.get('view') || 'phone';
+const shapes = {
+  circle: ['M32 7C46 7 57 18 57 32C57 46 46 57 32 57C18 57 7 46 7 32C7 18 18 7 32 7Z', [[26,32],[38,32]]],
+  squircle: ['M33 8C50 8 56 15 56 32C56 50 49 56 31 56C14 56 8 49 8 31C8 14 15 8 33 8Z', [[26,32],[38,32]]],
+  triangle: ['M45 30C52 43 52 55 32 55C12 55 12 43 19 30C26 17 38 17 45 30Z', [[27,39],[37,39]]],
+  sideways: ['M12 14C12 6 20 6 28 10C44 18 56 24 56 32C56 40 44 46 28 54C20 58 12 58 12 50C12 38 12 26 12 14Z', [[25,32],[35,32]]],
+};
+const B = { orchard: { shape:'squircle', color:'#ff8a3d', g:[3,-3] }, press: { shape:'circle', color:'#3d8bff', g:[-3,-2] },
+  qa: { shape:'triangle', color:'#34b878', g:[2,2] }, design: { shape:'sideways', color:'#8b6cff', g:[3,0] } };
+const eyeInk = 'var(--text-strong)';
+// kind: bot | sub | agent. Under 20 px the badge is dropped.
+function av(key, size, kind = 'bot') {
+  const r = B[key], [d, eyes] = shapes[r.shape];
+  let body;
+  if (kind === 'bot') body = `<path d="${d}" fill="${r.color}"/>`;
+  else if (kind === 'sub') body = `<path d="${d}" fill="color-mix(in srgb, ${r.color} 45%, var(--surface))" stroke="${r.color}" stroke-width="3"/>`;
+  else body = `<path d="${d}" fill="none" stroke="${r.color}" stroke-width="4.5"/>`;
+  const e = eyes.map(([x, y]) => `<ellipse cx="${x + r.g[0]}" cy="${y + r.g[1]}" rx="3.6" ry="6.2" fill="#1d1d1f"/>`).join('');
+  let badge = '';
+  if (kind !== 'bot' && size >= 20) {
+    const glyph = kind === 'sub'
+      ? '<path d="M-3 -4V4M-3 0C-3 -3 3 -2 3 -5" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="3" cy="-5" r="1.4" fill="#fff"/>'
+      : '<path d="M0 -5L1.4 -1.4L5 0L1.4 1.4L0 5L-1.4 1.4L-5 0L-1.4 -1.4Z" fill="#fff"/>';
+    badge = `<g transform="translate(51 51) scale(1.25)"><circle r="10.5" fill="var(--surface)"/><circle r="9" fill="var(--text-secondary)"/>${glyph}</g>`;
+  }
+  return `<svg class="av" width="${size}" height="${size}" viewBox="0 0 64 64" style="overflow:visible">${body}${e}${badge}</svg>`;
+}
+const names = { orchard:'OrchardBot', press:'新闻发言人', qa:'测试员', design:'设计师' };
+const marker = (inner, cls = '') => `<div class="marker ${cls}">${inner}<span class="chev">›</span></div>`;
+const warnMarker = (inner) => `<div class="marker warn">${inner}<span class="chev">⚠</span></div>`;
+const botBubble = (text) => `<div class="botrow">${av('orchard', 24)}<div class="bubble bot">${text}</div></div>`;
+
+function conversation({ open = false } = {}) {
+  return `
+    <div class="daydiv">今天 10:12</div>
+    <div class="bubble me">新闻稿什么时候能发？另外把发布清单核对一下。</div>
+    ${botBubble('我去问一下新闻发言人，清单我交给子会话去核对。')}
+    
+      ${marker(`发消息给 ${av('press', 16)} <b>新闻发言人</b> · 等回复`)}
+      ${marker(`交给子会话 ${av("orchard", 16, "sub")} <b>核对发布清单</b>`)}
+    
+    ${botBubble('已经问了，等他回我，我再转给你。')}
+    ${marker(`与 ${av('press', 16)} <b>新闻发言人</b> 往来 3 条消息`, `new${open ? ' open' : ''}`)}
+    ${botBubble('新闻发言人说：周四上午 10 点发，法务周三下班前会给最终意见。')}
+    
+      ${marker(`子会话 ${av("orchard", 16, "sub")} <b>核对发布清单</b> 完成了`)}
+      ${marker(`子代理 ${av("orchard", 16, "agent")} <b>搜索去年的发布稿</b> 完成 · 2 分钟`)}
+      ${warnMarker(`没能发给 ${av('design', 16)} <b>设计师</b> · 无法送达`)}
+    
+    ${botBubble('清单核对完了，还差两项：媒体名单和封面图。设计师现在离线，我晚点再找他。')}`;
+}
+function threadHeader({ grab = false } = {}) {
+  return `${grab ? '<div class="grab"></div>' : ''}
+    <div class="th">
+      <div class="pair"><span>${av('press', 32)}</span><span>${av('orchard', 32)}</span></div>
+      <div style="flex:1;min-width:0"><div class="t">新闻发言人 与 OrchardBot</div><div class="m"><span class="dot"></span>在线 · 4 条消息</div></div>
+      <span class="badge">只读</span><span class="icon">⋯</span>${grab ? '' : '<span class="icon">✕</span>'}
+    </div>`;
+}
+function threadBody() {
+  return `<div class="tb">
+      <div class="daydiv">今天 10:13</div>
+      <div class="who r">OrchardBot ${av('orchard', 20)}</div>
+      <div class="tbub r">新闻稿定在哪天发？主人在问。#12</div>
+      <div class="who">${av('press', 20)} 新闻发言人</div>
+      <div class="tbub l">收到，我确认一下排期，稍后回你。</div>
+      <div class="tbub l">周四上午 10 点发。法务周三下班前给最终意见。</div>
+      <div class="chip">最终回答</div>
+      <div class="who r">OrchardBot ${av('orchard', 20)}</div>
+      <div class="tbub r"><div class="quote">↩ 周四上午 10 点发。法务周三下班前…</div>好的，我转告主人。</div>
+    </div>
+    <div class="foot">这是 OrchardBot 和 新闻发言人 之间的对话。<br>有事请在 <a href="#">OrchardBot 的对话</a>里说。</div>`;
+}
+function phoneBar() {
+  return `<div class="bar">${av('orchard', 32)}<div><div class="name">OrchardBot 迭代</div><div class="sub"><span class="dot"></span>在线 · 1 个子会话在工作</div></div></div>`;
+}
+const root = document.getElementById('root');
+if (view === 'phone') {
+  root.innerHTML = `<div class="app"><div class="col">${phoneBar()}<div class="scroll">${conversation()}</div><div class="composer">给 OrchardBot 发消息</div></div></div>`;
+} else if (view === 'thread') {
+  root.innerHTML = `<div class="app"><div class="col">${phoneBar()}<div class="scroll">${conversation({ open: true })}</div><div class="composer">给 OrchardBot 发消息</div>
+    <div class="sheetwrap"><div class="sheet">${threadHeader({ grab: true })}${threadBody()}</div></div></div></div>`;
+} else if (view === 'desktop') {
+  const side = ['orchard', 'press', 'qa', 'design'].map((key, i) => `<div class="row${i === 0 ? ' sel' : ''}">${av(key, 28)}<span>${names[key]}</span></div>`).join('');
+  root.innerHTML = `<div class="app"><div class="side">${side}</div><div class="col">${phoneBar()}<div class="scroll" style="padding:16px 64px">${conversation({ open: true })}</div><div class="composer" style="margin:0 64px 16px">给 OrchardBot 发消息</div></div>
+    <div class="pane">${threadHeader()}${threadBody()}</div></div>`;
+} else if (view === 'sub') {
+  root.innerHTML = `<div class="app"><div class="col">
+    <div class="th" style="background:var(--surface)">
+      <div class="pair"><span>${av('orchard', 32, 'sub')}</span><span>${av('orchard', 32)}</span></div>
+      <div style="flex:1;min-width:0"><div class="t">核对发布清单</div><div class="m"><span class="dot"></span>子会话 · 已完成</div></div>
+      <span class="badge">只读</span><span class="icon">⋯</span>
+    </div>
+    <div class="tb" style="background:var(--surface)">
+      <div class="who r">OrchardBot ${av('orchard', 20)}</div>
+      <div class="tbub r">核对 docs/launch-checklist.md 每一项，标出缺的。</div>
+      <div class="who">${av('orchard', 20, 'sub')} 核对发布清单</div>
+      <div class="tbub l">12 项里 10 项齐了。缺：媒体名单（无文件）、封面图（只有草稿）。详见 checklist-report.md。</div>
+      <div class="chip">结果</div>
+    
+    <div class="foot" style="background:var(--surface)">你可以在子会话里直接和它说话。<br><span class="btn">打开子会话</span></div>
+    <div class="legend">
+      <div>${av('press', 32)}<span><b>机器人</b>自己的头像</span></div>
+      <div>${av('orchard', 32, 'sub')}<span><b>子会话</b>父机器人的形状，浅色填充＋分支徽标</span></div>
+      <div>${av('orchard', 32, 'agent')}<span><b>子代理</b>只有轮廓＋星形徽标</span></div>
+      <div>${av('orchard', 16, 'sub')} ${av('orchard', 16, 'agent')}<span><b>16 px</b> 标记行里不带徽标</span></div>
+    
+  </div></div>`;
+}
+</script>
+</body>
+</html>

@@ -308,3 +308,61 @@ describe('what a turn reports for the goal of its session', () => {
     expect(turns[1]).not.toHaveProperty('goal');
   });
 });
+
+describe('a turn the agent started itself, and background work at a turn\'s end (coordination gaps design 5)', () => {
+  const started = () => event({ type: 'turn_started', provider: 'fake', turnId: 'n' });
+  function withBackground(count: { value: number }) {
+    const session = new ScriptedSession('fake', 'native', [boundary()]);
+    (session as unknown as { nativeEvidence: unknown }).nativeEvidence = { inspectReadiness: async () => ({ cwd: '/', idle: true, pendingInputs: 0, pendingInteractions: 0, activeChildren: count.value }) };
+    const causes = new TurnCauses(), turns: TurnReport[] = [], ended: string[] = [];
+    let now = 0; const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
+    const ports = { now: () => now, setTimeout: (run: () => void, ms: number) => { timers.set(++next, { at: now + ms, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
+    void (async () => { for await (const _ of watchChainTurns(session, ref, causes, turn => turns.push(turn), () => {}, undefined, () => {}, { ended: kind => ended.push(kind), ports }).observe()) { /* drained */ } })();
+    const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
+    const advance = async (ms: number) => { now += ms; for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } await settle(); };
+    return { session, turns, ended, settle, advance, timers };
+  }
+
+  it('reports a turn without input with the framed cause of the last input, answering no message again', async () => {
+    const count = { value: 0 };
+    const { session, turns, settle } = withBackground(count);
+    session.push(input(message('m0123456789ab')));
+    session.push(completed({ tokenScope: 'turn', totalTokens: 5 }));
+    session.push(started());
+    session.push(said('The check passed.', 'a9'));
+    session.push(completed({ tokenScope: 'turn', totalTokens: 2 }));
+    await settle();
+    expect(turns.map(turn => turn.cause)).toEqual([{ kind: 'framed', answers: 'm0123456789ab' }, { kind: 'framed' }]);
+    expect(turns[1]).toMatchObject({ finalText: 'The check passed.' });
+  });
+
+  it('reports the background work a finished turn left running, and says quiet a minute after it ended with no turn', async () => {
+    const count = { value: 2 };
+    const { session, turns, ended, settle, advance } = withBackground(count);
+    session.push(input('Run the suite in the background.', 'u1'));
+    session.push(completed({ tokenScope: 'turn', totalTokens: 5 }));
+    await settle();
+    expect(turns[0]).toMatchObject({ background: 2 });
+    await advance(15_000);
+    count.value = 0;
+    await advance(15_000); await advance(15_000); await advance(15_000); await advance(15_000);
+    await advance(15_000);
+    expect(ended).toEqual(['quiet']);
+  });
+
+  it('stops watching when the agent starts a turn itself, and reports no background when none runs', async () => {
+    const count = { value: 1 };
+    const { session, turns, ended, settle, advance, timers } = withBackground(count);
+    session.push(input('Start it.', 'u1'));
+    session.push(completed({ tokenScope: 'turn', totalTokens: 5 }));
+    await settle();
+    count.value = 0;
+    session.push(started());
+    await settle();
+    expect(timers.size).toBe(0);
+    session.push(completed({ tokenScope: 'turn', totalTokens: 1 }));
+    await advance(10 * 60_000);
+    expect(ended).toEqual([]);
+    expect(turns[1]).not.toHaveProperty('background');
+  });
+});

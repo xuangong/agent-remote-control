@@ -45,6 +45,8 @@ interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unkno
   worktree?: { root: string; path: string; removed?: true };
   /** The last stop the person asked of this seat's session that its turn was stopped for (bots design 7). */
   interrupted?: number;
+  /** The last stop of everything (coordination gaps design 1) this Host carried out for the seat's session, by its `at`. */
+  stoppedAll?: number;
   /** What the CLI's own goal was last made to be (the Relay's revision of the ask and what it said), so each change is applied once. */
   goalApplied?: { revision: number; objective?: string; tokenBudget?: number; want?: 'active' | 'paused' };
   receipts: Record<string, { text: string; status: 'dispatching' | 'accepted' | 'rejected' | 'unknown'; error?: string; acceptance?: AgentInputAcceptance['disposition']; resolvedTarget?: NativeSessionRef }> }
@@ -59,9 +61,15 @@ function locationInstructions(seat: TeamSeat): string {
 const bound = (seat: TeamSeat) => !!(seat.task || seat.link || seat.room || seat.inbox || seat.ask || seat.member.role === 'requester');
 /** One message to deliver, with the seat it reaches and its Team. */
 interface Delivery { record: LocalSeat; team: Team; message: TeamMessage }
-/** A main session reads what waits on it before the rest. */
-/** At idle a main session reads what waits on it first, then other task updates, then other assistants' messages. */
-const taskUpdatePriority = (message: TeamMessage) => /^\[Sub-session \S+ · needs the person · /.test(message.text) || message.text.startsWith('[The person wrote to ') ? 0 : message.text.startsWith('[Message from ') || message.text.startsWith('[Room ') ? 2 : 1;
+/**
+ * The order in which a session reads what waits on it (coordination gaps design 4): what the person wrote or needs first; then what the rest is read
+ * with (its standing instructions and their updates, the work log of its answer sessions), so it stays one frame ahead; then urgent messages; then task
+ * updates (sub-session results); then normal messages, rooms and the rest of other assistants' messages. Within a rank, oldest first.
+ */
+export const inputRank = (message: Pick<TeamMessage, 'text' | 'priority'>) => /^\[Sub-session \S+ · needs the person · /.test(message.text) || message.text.startsWith('[The person wrote to ') ? 0
+  : message.text.startsWith('[Your standing instructions') || message.text.startsWith('[Work log since your last turn') ? 1
+  : message.priority === 'urgent' ? 2 : message.text.startsWith('[Message from ') || message.text.startsWith('[Room ') ? 4 : 3;
+const byRank = (a: TeamMessage, b: TeamMessage) => inputRank(a) - inputRank(b) || a.createdAt - b.createdAt;
 /** A task Team missing from the poll this long was removed by the Relay. */
 const TASK_MISSING_FORGET_MS = 10 * 60_000;
 /**
@@ -355,16 +363,21 @@ export class TeamRuntime implements SessionRole {
       const access = member.access ? { access: member.access } : {};
       const own = bindAgentSessionTools([readSource], assertCurrent);
       // A work triage has one tool: wake the bot's main session. It reads nothing else and reports nothing.
-      if (seat.task.triage) {
-        const wake = tool('wake_main', 'Wake the assistant\'s main session, once, with one short sentence saying why it must look at the signals now. Call nothing when waiting is right.',
-          { reason: { type: 'string', minLength: 1, maxLength: 300 } }, ['reason'], args => {
-            const ref = actual() ?? (() => { throw new Error('The triage is not attached yet.'); })();
-            return request({ action: 'wake_main', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, reason: String(args.reason).slice(0, 300) });
+      // An event routine's run (coordination gaps design 6) works with the event alone and has the same one tool, with its finding: otherwise nothing reaches the bot.
+      if (seat.task.triage || seat.task.quiet) {
+        const quiet = !!seat.task.quiet;
+        const wake = tool('wake_main', quiet
+          ? 'Wake the assistant\'s main session, once, when the event needs it: reason in one short sentence, text your finding (what happened, what you checked, what it should do; at most 1,000 characters). When the event needs nothing, call nothing: your run ends quietly and nothing reaches the assistant.'
+          : 'Wake the assistant\'s main session, once, with one short sentence saying why it must look at the signals now. Call nothing when waiting is right.',
+          { reason: { type: 'string', minLength: 1, maxLength: 300 }, ...(quiet ? { text: { type: 'string', minLength: 1, maxLength: 1000 } } : {}) }, ['reason'], args => {
+            const ref = actual() ?? (() => { throw new Error('The run is not attached yet.'); })();
+            return request({ action: 'wake_main', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, reason: String(args.reason).slice(0, 300), ...(quiet && typeof args.text === 'string' && args.text ? { text: args.text.slice(0, 1000) } : {}) });
           });
         const tools = bindAgentSessionTools([wake], assertCurrent);
+        const said = quiet ? `${instructions} You are one run of an event routine: you have the event and the routine's prompt, nothing else. Your final text reaches no one; only wake_main does.` : instructions;
         return this.access.toolNamespaces?.(member.providerId)
-          ? { instructions, ...access, toolNamespaces: [{ name: TASK_WORKER_NAMESPACE, description: 'Agent Remote Control: wake the assistant\'s main session when its board needs it.', tools }] }
-          : { instructions, ...access, tools };
+          ? { instructions: said, ...access, toolNamespaces: [{ name: TASK_WORKER_NAMESPACE, description: quiet ? 'Agent Remote Control: wake the assistant\'s main session when the event needs it.' : 'Agent Remote Control: wake the assistant\'s main session when its board needs it.', tools }] }
+          : { instructions: said, ...access, tools };
       }
       // A self-review has exactly these tools: report, read its bot's conversation, read the skills, and record what it learned.
       if (reader) {
@@ -418,6 +431,7 @@ export class TeamRuntime implements SessionRole {
         if (record.overran) continue;
         if (!member.nativeSessionId) continue;
         if (member.interrupt !== undefined && member.interrupt !== record.interrupted) await this.interrupt(record, member.interrupt).catch(() => undefined);
+        if (member.stopAll && member.stopAll.at !== record.stoppedAll) await this.stopAll(record, team.id, member.id, member.stopAll).catch(() => undefined);
         // A runtime of a task, link, room or inbox is held while something must reach it and until it reports idle; otherwise the Host
         // releases it when idle and the next delivery resumes the same session.
         const pending = team.messages.some(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? '')));
@@ -442,7 +456,7 @@ export class TeamRuntime implements SessionRole {
           if (record.seat.task && member.role === 'leader') await this.syncGoal(record, team, lease).catch(() => undefined);
           // A task worker that was just given input may not show its turn yet: its presence waits for the next poll, so an ended turn is never inferred from it.
           let dispatched = false;
-          for (const message of team.messages.filter(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? '')))) {
+          for (const message of team.messages.filter(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? ''))).sort(byRank)) {
             const receipt = record.receipts[message.id];
             if (receipt && receipt.status !== 'dispatching') { await this.settle(team.id, member.id, message.id, receipt); continue; }
             if (message.status === 'dispatching' && !receipt) {
@@ -462,7 +476,7 @@ export class TeamRuntime implements SessionRole {
         } catch { /* Pending records remain durable; next poll retries reads and receipts, never uncertain effects. */ }
       }
       for (const batch of updates.values()) {
-        try { await this.dispatch(batch.items.sort((a, b) => taskUpdatePriority(a.message) - taskUpdatePriority(b.message) || a.message.createdAt - b.message.createdAt), batch.lease, batch.target); }
+        try { await this.dispatch(batch.items.sort((a, b) => byRank(a.message, b.message)), batch.lease, batch.target); }
         catch { /* Receipts stay durable; the next poll settles them and retries what was never sent. */ }
       }
       for (const [id, held] of this.leases) if (!retained.has(id)) this.release(id, held);
@@ -649,6 +663,29 @@ export class TeamRuntime implements SessionRole {
         { dispatch: async () => { await lease.agent.cancel?.(); } });
     } finally { if (!held) lease.release(); }
     record.interrupted = at; await this.save();
+  }
+  /**
+   * Stop everything for one seat (coordination gaps design 1): its running turn, unless the bot stopped itself, then the background work of its session,
+   * once per stop; the Relay is told what was stopped. A session that is not open now has no turn and no background work to stop.
+   */
+  private async stopAll(record: LocalSeat, teamId: string, memberId: string, stop: { at: number; turn: boolean }): Promise<void> {
+    const target = this.access.sessionRouting.resolve(this.anchor(record.seat)).target;
+    const held = [...this.leases.values()].find(item => nativeSessionRefKey(item.target) === nativeSessionRefKey(target));
+    let turn = false, tasks = 0;
+    if (held) {
+      const lease = held.lease;
+      // A turn the agent cannot stop still lets its background work stop, and the Relay is told what was stopped.
+      if (stop.turn && !idle(lease)) {
+        try {
+          await this.access.execute(lease.agent, { operationId: operationId(`stop-all:${teamId}:${memberId}:${stop.at}`), kind: 'cancel', parameters: null, maximumResultBytes: 4096 },
+            { dispatch: async () => { await lease.agent.cancel?.(); } });
+          turn = true;
+        } catch { /* Reported as not stopped. */ }
+      }
+      tasks = (await lease.agent.stopBackground?.().catch(() => undefined))?.tasks ?? 0;
+    }
+    record.stoppedAll = stop.at; await this.save();
+    await this.request({ action: 'stop_report', teamId, memberId, at: stop.at, turn, tasks }).catch(() => undefined);
   }
   /** Whether a session is a one-shot run's (a work triage or a self-review), for the Host's process registry. */
   oneShot(providerId: string, nativeSessionId: string): 'triage' | 'review' | undefined {

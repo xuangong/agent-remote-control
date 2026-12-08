@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Value } from '@sinclair/typebox/value';
 import { describe, expect, it } from 'vitest';
 import { ABOUT_FACTS, AboutFact, SkillName, SKILL_LIBRARY_BYTES, emptyLibrary, isAccountLibrary, isSkillFiles, renderSkillMarkdown, type Skill } from './account-library.js';
-import { botInstructions, standingInstructionsText } from './bots.js';
+import { BOT_INSTRUCTIONS_VERSION, botInstructions, standingInstructionsText } from './bots.js';
 import { isChainAction } from './chains.js';
 import { isTeamHostCall } from './team.js';
 
@@ -58,7 +58,7 @@ describe('what the account adds to a bot\'s instructions', () => {
   it('is unchanged for an account that shares nothing, and the version moved to 17', () => {
     expect(botInstructions('Review.')).toBe(botInstructions('Review.', undefined, undefined, {}));
     expect(botInstructions('Review.', undefined, undefined, { about: [] })).not.toContain('About the person');
-    expect(standingInstructionsText('Review.')).toContain('v22]');
+    expect(standingInstructionsText('Review.')).toContain(`v${BOT_INSTRUCTIONS_VERSION}]`);
   });
 });
 

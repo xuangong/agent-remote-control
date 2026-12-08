@@ -207,8 +207,40 @@ describe('creating every kind of routine from the form', () => {
   });
 });
 
+describe('an event routine\'s source (coordination gaps design 6)', () => {
+  it('makes a GitHub routine on finished Actions runs of named branches and workflows, and a signed webhook', async () => {
+    const c = choice([], { hookUrl: token => `https://relay.test/hooks/ns/${token}` });
+    const container = await render(<RoutinesList choice={c.value} />);
+    await click(button(container, 'New routine'));
+    let form = container.querySelector('form')!;
+    await type(control(form, 'Name'), 'CI');
+    await type(control(form, 'When') as unknown as HTMLSelectElement, 'event');
+    await type(control(form, 'Started by') as unknown as HTMLSelectElement, 'github');
+    await type(control(form, 'GitHub events') as unknown as HTMLSelectElement, 'workflow_run');
+    await type(control(form, 'Branches'), 'main, release/*');
+    await type(control(form, 'Workflows'), 'CI');
+    await click(button(form, 'Save'));
+    await click(button(container, 'New routine'));
+    form = container.querySelector('form')!;
+    await type(control(form, 'Name'), 'Alerts');
+    await type(control(form, 'When') as unknown as HTMLSelectElement, 'event');
+    await type(control(form, 'Started by') as unknown as HTMLSelectElement, 'signed');
+    await click(button(form, 'Save'));
+    expect(c.saved.map(spec => spec.schedule)).toEqual([{ kind: 'event', source: 'github', on: ['workflow_run'], branches: ['main', 'release/*'], workflows: ['CI'] }, { kind: 'event', signed: true }]);
+  });
+  it('shows the signing secret once beside the address, with how GitHub takes it', async () => {
+    const hook = routine({ id: 'h', name: 'CI', schedule: { kind: 'event', source: 'github' }, runs: [] });
+    const c = choice([hook], { hookUrl: token => `https://relay.test/hooks/ns/${token}`, rotateHook: async () => ({ token: 'abc.def', signing: 'sig-secret' }) });
+    const container = await render(<RoutinesList choice={c.value} />);
+    await choose(container.querySelector('li[data-routine]')!, 'New address');
+    const inputs = [...container.querySelectorAll('.lab-routine-address input')].map(input => (input as HTMLInputElement).value);
+    expect(inputs).toEqual(['https://relay.test/hooks/ns/abc.def', 'sig-secret']);
+    expect(container.textContent).toContain('Secret in the repository\'s settings on GitHub');
+  });
+});
+
 describe('the form\'s schedule', () => {
-  const draft = (extra: Record<string, unknown>) => ({ name: 'A', kind: 'every', minutes: '30', time: '09:00', days: [1], at: '', prompt: '', model: '', maxRuns: '', ...extra }) as Parameters<typeof specOf>[0];
+  const draft = (extra: Record<string, unknown>) => ({ name: 'A', kind: 'every', minutes: '30', time: '09:00', days: [1], at: '', prompt: '', model: '', maxRuns: '', source: 'webhook', on: 'both', branches: '', workflows: '', ...extra }) as Parameters<typeof specOf>[0];
   it('takes only what the Relay would take, and reads a once time in the person\'s zone', () => {
     expect(specOf(draft({}), 'UTC')).toEqual({ name: 'A', schedule: { kind: 'every', minutes: 30 } });
     expect(specOf(draft({ minutes: '4' }), 'UTC')).toBeUndefined();

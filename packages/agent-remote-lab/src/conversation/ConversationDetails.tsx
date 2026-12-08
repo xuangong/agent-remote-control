@@ -141,7 +141,7 @@ function useAccountUnattended(load: (() => Promise<UnattendedView | undefined>) 
 }
 
 /** The token of a webhook address the Relay returned with a routine change, if it did. */
-const hookOf = (result: unknown): { token: string } | undefined => {
-  const hook = (result as { hook?: { token?: unknown } } | undefined)?.hook;
-  return typeof hook?.token === 'string' ? { token: hook.token } : undefined;
+const hookOf = (result: unknown): { token: string; signing?: string } | undefined => {
+  const hook = (result as { hook?: { token?: unknown; signing?: unknown } } | undefined)?.hook;
+  return typeof hook?.token === 'string' ? { token: hook.token, ...(typeof hook.signing === 'string' ? { signing: hook.signing } : {}) } : undefined;
 };

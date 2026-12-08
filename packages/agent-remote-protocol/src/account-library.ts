@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { BotFact, STYLE_LIMIT, type AccountContext } from './bots.js';
+import { MemoryShelf } from './memory-tiers.js';
 
 /**
  * What an account keeps for all its bots (shared-memory-and-skills design): facts about the person, and a library of skills.
@@ -40,7 +41,9 @@ export type SkillRevision = Static<typeof SkillRevision>;
 export const Skill = Type.Object({ name: SkillName, ...SkillRevision.properties, history: Type.Array(SkillRevision, { maxItems: SKILL_HISTORY }) }, strict);
 export type Skill = Static<typeof Skill>;
 
-export const AccountLibrary = Type.Object({ style: Type.Optional(Type.String({ minLength: 1, maxLength: STYLE_LIMIT })), about: Type.Array(AboutFact, { maxItems: ABOUT_FACTS }), skills: Type.Array(Skill, { maxItems: SKILL_LIMIT }) }, strict);
+/** `about`: the profile of the facts about the person (all bots see it); `aboutShelf`: their log and notes, found with recall. */
+export const AccountLibrary = Type.Object({ style: Type.Optional(Type.String({ minLength: 1, maxLength: STYLE_LIMIT })), about: Type.Array(AboutFact, { maxItems: ABOUT_FACTS }),
+  aboutShelf: Type.Optional(MemoryShelf), skills: Type.Array(Skill, { maxItems: SKILL_LIMIT }) }, strict);
 export type AccountLibrary = Static<typeof AccountLibrary>;
 export const emptyLibrary = (): AccountLibrary => ({ about: [], skills: [] });
 
@@ -69,11 +72,13 @@ export function renderSkillMarkdown(skill: Pick<Skill, 'name' | 'description' | 
 }
 
 /** What the person sees of the library: skills in full with the history as bare revisions. */
-export interface LibraryView { style?: string; about: AboutFact[]; skills: Skill[]; timeZone?: string }
+export interface LibraryView { style?: string; about: AboutFact[]; aboutShelf?: MemoryShelf; skills: Skill[]; timeZone?: string }
 
 /** The calls of the person that change the library (sent as chain actions). */
 export const LibraryAction = Type.Union([
   Type.Object({ action: Type.Literal('about_set'), about: Type.Array(Type.Object({ id: Type.Optional(BotFact.properties.id), text: BotFact.properties.text }, strict), { maxItems: ABOUT_FACTS }) }, strict),
+  // The person removes one fact about them from any tier: the profile is also set whole with about_set, the log and the notes only this way.
+  Type.Object({ action: Type.Literal('about_forget'), fact: BotFact.properties.id }, strict),
   Type.Object({ action: Type.Literal('style_set'), style: Type.Optional(Type.String({ maxLength: STYLE_LIMIT })) }, strict),
   Type.Object({ action: Type.Literal('skill_save'), name: SkillName, description: SkillDescription, body: SkillBody, files: Type.Optional(SkillFiles) }, strict),
   Type.Object({ action: Type.Literal('skill_delete'), name: SkillName }, strict),

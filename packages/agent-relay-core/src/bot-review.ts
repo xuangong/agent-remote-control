@@ -3,10 +3,10 @@
  * one tool, `record_review`, reaches the account's lists through the rules of the bot's own tools (the write scan included) and leaves a
  * journal entry for each change, which the person undoes while the item still reads what the review wrote.
  */
-import { REVIEW_LOG_KEPT, routineRunChain, REVIEW_WRITES, reviewReason, type BotFact, type RecordReview, type ReviewLogEntry, type ReviewOutcome, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { MEMORY_KEEP, fitProfile, REVIEW_LOG_KEPT, routineRunChain, REVIEW_WRITES, reviewReason, type BotFact, type RecordReview, type ReviewLogEntry, type ReviewOutcome, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { accountDirectory, type Assistant, type AssistantBrokerPorts, type AssistantPorts } from './assistants.js';
 import type { Library } from './account-library.js';
-import { assertWritable, forgotten, remembered } from './bot-memory.js';
+import { assertWritable, forgotten, rememberIn } from './bot-memory.js';
 import type { SavedTeam } from './team-delivery.js';
 
 type RecordCall = Extract<TeamHostCall, { action: 'record_review' }>;
@@ -49,8 +49,11 @@ export class BotReviews {
         assertWritable('memory', op.text);
         const bot = this.bot(reviewed.key), setMemory = this.ports.setMemory ?? fail('Memory cannot be changed on this Relay.');
         const was = bot.memory ?? [], before = op.replace === undefined ? undefined : was.find(fact => fact.id === op.replace || fold(fact.text) === fold(op.replace!))?.text;
-        const { memory, fact } = remembered(was, op.text, op.replace);
-        if (JSON.stringify(memory) === JSON.stringify(was)) { outcome.rejected.push({ what: op.text.slice(0, 60), reason: 'already in memory' }); continue; }
+        // A review writes the profile; a list saved before the tiers keeps what does not fit after it, for the bot's next write to move to its log.
+        const { profile, overflow } = fitProfile(was);
+        const { tiers, entry: fact } = rememberIn({ profile, log: [], notes: [] }, { text: op.text, tier: 'profile', ...(op.replace !== undefined ? { replace: op.replace } : {}) }, now(), MEMORY_KEEP.bot);
+        const memory: BotFact[] = [...tiers.profile.map(({ id, text, via, at }) => ({ id, text, ...(via ? { via } : {}), ...(at !== undefined ? { at } : {}) })), ...overflow];
+        if (memory.map(item => item.text).join('\n') === was.map(item => item.text).join('\n')) { outcome.rejected.push({ what: op.text.slice(0, 60), reason: 'already in memory' }); continue; }
         const stamped: BotFact[] = memory.map(item => item.id === fact.id ? { ...item, via: 'review', at: now() } : item);
         await setMemory(bot.groupId, bot.viewId, stamped);
         entries.push({ at: now(), run, kind: 'memory', op: op.replace === undefined ? 'add' : 'replace', id: fact.id, ...(before !== undefined ? { before } : {}), after: fact.text });

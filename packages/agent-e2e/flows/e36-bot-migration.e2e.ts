@@ -61,7 +61,9 @@ it('E36: a bot moves to another computer and agent, keeps who it is, reads its p
     await showsText(page, 'The lexer is done; the parser is next.');
     // The bot keeps a board item and a fact; both must survive the move.
     await stack.provider.useTool('chief', 'update_board', { items: [{ title: 'Ship the parser', status: 'working' }] });
-    await stack.provider.useTool('chief', 'remember', { text: 'The release branch is release/2.0.' });
+    // A lasting fact is the profile, every turn's; a note is working context kept with the bot's inbox (coordination gaps design 3). Both move with it.
+    await stack.provider.useTool('chief', 'remember', { text: 'The release branch is release/2.0.', tier: 'profile' });
+    await stack.provider.useTool('chief', 'remember', { text: 'The parser tests are flaky on Linux.' });
     const before = await botOf(context, 'Chief');
     expect(before.binding).toMatchObject({ hostId: stack.hostId, nativeSessionId: 'chief' });
     // Smart reading is off for every provider of the first Host, yet the bot's main session has a journal: the move is not refused for it.
@@ -98,6 +100,8 @@ it('E36: a bot moves to another computer and agent, keeps who it is, reads its p
     expect(after.botId).toBe(before.botId);
     expect(after.binding).toMatchObject({ hostId: studio.hostId, providerId: 'codex' });
     expect(after.memory?.map(fact => fact.text)).toContain('The release branch is release/2.0.');
+    const inboxes = (await (await context.request.get(`${await basePath(context)}v1/remote/teams`)).json()) as { teams: Array<{ inbox?: { botId: string; memory?: { notes: Array<{ text: string }> } } }> };
+    expect(inboxes.teams.find(item => item.inbox?.botId === before.botId)?.inbox?.memory?.notes.map(note => note.text)).toEqual(['The parser tests are flaky on Linux.']);
     const successor = after.binding.nativeSessionId;
     expect(studio.provider.startedIn(successor)).toBe(studio.workspace);
     const status = await moveOf(context, before.botId);

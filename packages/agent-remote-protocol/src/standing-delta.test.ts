@@ -37,12 +37,14 @@ describe('the standing update note', () => {
   it('falls back to the full text when the note would be longer than half of the base instructions and the lists', () => {
     const memory = [fact(1)];
     const told = toldOf(memory, {});
-    const many = Array.from({ length: 30 }, (_, i) => fact(i + 1, `${'A fact that changed in this write. '.repeat(7)}${i}`));
-    expect(standingDelta(told, many, {})).toEqual({ kind: 'full' });
+    // Only the profile is sent: 24 entries in 4,000 characters of the bot's and as many of the person's.
+    const many = Array.from({ length: 24 }, (_, i) => fact(i + 1, `${'A fact that changed. '.repeat(7)}${i}`));
+    expect(standingDelta(told, many, { about: many.map(item => ({ ...item, id: `f1${item.id.slice(2)}` })) })).toEqual({ kind: 'full' });
   });
 
   it('falls back to the full text after forty lines', () => {
-    const told = toldOf(Array.from({ length: 45 }, (_, i) => fact(i + 1, 'x'.repeat(200))), {});
+    const facts = Array.from({ length: 20 }, (_, i) => fact(i + 1, 'x'.repeat(200)));
+    const told = toldOf(facts, { about: facts.map(item => ({ ...item, id: `f1${item.id.slice(2)}` })) });
     expect(standingDelta(told, [], {})).toEqual({ kind: 'full' });
   });
 

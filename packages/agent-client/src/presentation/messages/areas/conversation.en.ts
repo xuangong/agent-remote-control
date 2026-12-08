@@ -397,6 +397,7 @@ export const conversation = {
   'card.wake': 'Wake',
   'card.hide': 'Hide in Bot mode',
   'card.remove': 'Remove assistant…',
+  'card.stopAll': 'Stop everything…',
   'card.pinTop': 'Pin to top',
   'card.unpin': 'Unpin',
   'card.mute': 'Mute',

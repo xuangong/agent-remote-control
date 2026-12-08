@@ -2,9 +2,9 @@
  * What the account keeps for all its bots (shared-memory-and-skills design): facts about the person and the skill library. A bot
  * writes either as itself and the person edits both; a skill takes effect when saved, and each write keeps the revision it replaced.
  */
-import { ABOUT_FACTS, STYLE_LIMIT, accountContext, RESERVED_SKILL_NAMES, SKILL_HISTORY, SKILL_LIBRARY_BYTES, SKILL_LIMIT, isAccountLibrary, isSkillBody, isSkillDescription, isSkillFiles, isSkillName, skillBytes,
+import { ABOUT_FACTS, MEMORY_KEEP, type MemoryTier, type RecalledEntry, STYLE_LIMIT, accountContext, RESERVED_SKILL_NAMES, SKILL_HISTORY, SKILL_LIBRARY_BYTES, SKILL_LIMIT, isAccountLibrary, isSkillBody, isSkillDescription, isSkillFiles, isSkillName, skillBytes,
   type AboutFact, type AccountContext, type AccountShare, type AccountLibrary, type Skill, type SkillFile, type SkillRevision } from '@orchardworks/agent-remote-protocol';
-import { assertWritable, forgotten, newFactId, remembered } from './bot-memory.js';
+import { assertWritable, forgetIn, newFactId, rememberIn, settledTiers, type TierList } from './bot-memory.js';
 
 export interface LibraryStore { read(): AccountLibrary; change<T>(update: (library: AccountLibrary) => T): Promise<T> }
 /** An in-memory store, for a broker without saved state. */
@@ -22,23 +22,34 @@ export class Library {
   constructor(private readonly store: LibraryStore, private readonly now: () => number, private readonly newId: () => string = newFactId) {}
   view(): AccountLibrary { return this.store.read(); }
 
-  /** A fact about the person, written by a bot (by) or the person; the same text is one fact, replace names the fact it takes the place of. */
-  async remember(by: string | undefined, text: string, replace?: string, via?: 'review'): Promise<{ fact: AboutFact; count: number; before?: string }> {
+  /** The facts about the person by tier: the profile all bots see, and the log and the notes found with recall. */
+  tiers(library: AccountLibrary = this.store.read()): TierList {
+    return { profile: [...library.about], log: [...library.aboutShelf?.log ?? []], notes: [...library.aboutShelf?.notes ?? []] };
+  }
+  private keep(library: AccountLibrary, tiers: TierList, now: number): void {
+    library.about = tiers.profile.map(({ id, text, at, by, via }) => ({ id, text, at: at ?? now, ...(by ? { by } : {}), ...(via ? { via } : {}) }));
+    if (tiers.log.length || tiers.notes.length) library.aboutShelf = { log: tiers.log, notes: tiers.notes }; else delete library.aboutShelf;
+  }
+  /**
+   * A fact about the person, written by a bot (by) or the person, in a tier (the profile unless named); the same text is one fact, replace
+   * names the fact it takes the place of, in any tier.
+   */
+  async remember(by: string | undefined, text: string, replace?: string, via?: 'review', tier: MemoryTier = 'profile', days?: number): Promise<{ fact: RecalledEntry; count: number; before?: string }> {
     if (by) assertWritable('about', text);
     if (SECRET.test(text)) fail('That looks like a secret; facts about the person are not for keys, passwords or tokens.');
     return this.store.change(library => {
-      const before = replace === undefined ? undefined : library.about.find(item => item.id === replace || fold(item.text) === fold(replace))?.text;
-      const { memory, fact } = remembered(library.about.map(({ id, text: body }) => ({ id, text: body })), text, replace, this.newId, ABOUT_FACTS);
-      library.about = this.merge(library.about, memory, by, via);
-      return { fact: library.about.find(item => item.id === fact.id)!, count: library.about.length, ...(before !== undefined ? { before } : {}) };
+      const all = this.tiers(library), was = [...all.profile, ...all.log, ...all.notes], now = this.now();
+      const before = replace === undefined ? undefined : was.find(item => item.id === replace || fold(item.text) === fold(replace))?.text;
+      const { tiers, entry } = rememberIn(all, { text, tier, ...(days !== undefined ? { days } : {}), ...(replace !== undefined ? { replace } : {}) }, now, MEMORY_KEEP.person, this.newId, { ...(by ? { by } : {}), ...(via ? { via } : {}) });
+      this.keep(library, tiers, now);
+      return { fact: entry, count: library.about.length, ...(before !== undefined ? { before } : {}) };
     });
   }
-  async forget(ref: string): Promise<{ fact: AboutFact; count: number }> {
+  async forget(ref: string): Promise<{ fact: RecalledEntry; count: number }> {
     return this.store.change(library => {
-      const { memory, fact } = forgotten(library.about.map(({ id, text }) => ({ id, text })), ref);
-      const gone = library.about.find(item => item.id === fact.id)!;
-      library.about = this.merge(library.about, memory, undefined);
-      return { fact: gone, count: library.about.length };
+      const now = this.now(), { tiers, entry } = forgetIn(this.tiers(library), ref, now, MEMORY_KEEP.person);
+      this.keep(library, tiers, now);
+      return { fact: entry, count: library.about.length };
     });
   }
   /** The account's Style, written by the person only: empty clears it. */
@@ -53,7 +64,10 @@ export class Library {
       if (list.length > ABOUT_FACTS) fail(`At most ${ABOUT_FACTS} facts.`);
       if (list.some(item => SECRET.test(item.text))) fail('That looks like a secret; facts about the person are not for keys, passwords or tokens.');
       const ids = new Set<string>();
-      library.about = this.merge(library.about, list.map(item => { const id = item.id && !ids.has(item.id) ? item.id : this.newId(); ids.add(id); return { id, text: item.text.replace(/\s+/g, ' ').trim() }; }).filter(item => item.text), undefined);
+      const profile = this.merge(library.about, list.map(item => { const id = item.id && !ids.has(item.id) ? item.id : this.newId(); ids.add(id); return { id, text: item.text.replace(/\s+/g, ' ').trim() }; }).filter(item => item.text), undefined);
+      // What does not fit the profile moves to the log: the person's list is never cut.
+      const now = this.now();
+      this.keep(library, settledTiers({ ...this.tiers(library), profile }, now, MEMORY_KEEP.person), now);
     });
   }
   private merge(previous: readonly AboutFact[], next: ReadonlyArray<{ id: string; text: string }>, by: string | undefined, via?: 'review'): AboutFact[] {

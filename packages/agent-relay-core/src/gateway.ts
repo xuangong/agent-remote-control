@@ -17,7 +17,7 @@ import { createRelayPush } from './push/relay-push.js';
 import type { PushConfiguration } from './push/push-config.js';
 import type { ReminderState } from './push/push-reminders.js';
 import { PROTOCOL_VERSION, encodeSessionChannelServerMessage, SESSION_STATE_LIMIT, type SessionChannelServerMessage, type SessionStateHost, type SessionStateRef, type SessionStateUpdate } from '@orchardworks/agent-remote-protocol';
-import { acceptSessionChannel, createWindowView, HOOK_BODY_LIMIT, HOOK_CALLS_PER_HOUR } from '@orchardworks/agent-remote-protocol';
+import { acceptSessionChannel, createWindowView, HOOK_BODY_LIMIT, HOOK_CALLS_PER_HOUR, HOOK_GITHUB_BODY_LIMIT } from '@orchardworks/agent-remote-protocol';
 import { createSessionStars, StarError } from './session-stars.js';
 import { sessionSubscriptionRefusal, unavailableRoute } from '@orchardworks/agent-remote-protocol/model';
 import { createSecurityPolicy } from './security.js';
@@ -595,15 +595,22 @@ export function createHostedRelay(options: HostedRelayOptions) {
     if (!security.allow('hook-caller:' + (options.clientAddress?.(request) ?? 'unknown'), 120, 60_000) || !security.allow('hook:global', 3000, 60_000)) return json(429, { error: 'Too many webhook calls.' });
     const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
     if (type !== undefined && type !== 'application/json' && type !== 'text/plain') return json(415, { error: 'Send JSON or plain text.' });
-    if (Number(request.headers.get('content-length') ?? 0) > HOOK_BODY_LIMIT) return json(413, { error: 'The body is too large.' });
+    // A GitHub delivery may be larger: the routine reduces it to a few fields, and refuses a large body from any other sender itself.
+    const github = request.headers.get('x-github-event') ?? undefined, limit = github ? HOOK_GITHUB_BODY_LIMIT : HOOK_BODY_LIMIT;
+    if (Number(request.headers.get('content-length') ?? 0) > limit) return json(413, { error: 'The body is too large.' });
     const body = await request.text();
-    if (Buffer.byteLength(body) > HOOK_BODY_LIMIT) return json(413, { error: 'The body is too large.' });
+    if (Buffer.byteLength(body) > limit) return json(413, { error: 'The body is too large.' });
     const owned = tenants.get(namespace);
     if (!owned || await activeOwner(owned) !== 'active') return json(404, { error: 'No such webhook.' });
     // An address is limited by its own count, so one noisy sender cannot spend the account's routines.
     if (!security.allow('hook:' + token.split('.')[0], HOOK_CALLS_PER_HOUR, 3_600_000)) return json(429, { error: 'Too many calls to this webhook.' });
-    const result = await owned.broker.fireHook(token, body).catch(() => undefined);
+    const header = (name: string) => request.headers.get(name) ?? undefined;
+    const result = await owned.broker.fireHook(token, body, { ...(github ? { github } : {}), ...(header('x-hub-signature-256') ? { hubSignature: header('x-hub-signature-256')! } : {}),
+      ...(header('x-arc-signature') ? { signature: header('x-arc-signature')! } : {}), ...(header('x-arc-timestamp') ? { timestamp: header('x-arc-timestamp')! } : {}) }).catch(() => undefined);
     if (!result || result.status === 'unknown') return json(404, { error: 'No such webhook.' });
+    if (result.status === 'unsigned') return json(401, { error: 'The signature does not match.' });
+    if (result.status === 'too_large') return json(413, { error: 'The body is too large.' });
+    if (result.status !== 'accepted') return json(404, { error: 'No such webhook.' });
     return json(202, { accepted: result.queued, ...(result.reason ? { reason: result.reason } : {}) });
   }
   async function handle(request: Request): Promise<Response | undefined> {

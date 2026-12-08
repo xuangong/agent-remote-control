@@ -59,7 +59,7 @@ async function fixture(options: { tickMs?: number } = {}) {
 }
 const worker = (extensions: AgentSessionExtensions | undefined) => extensions?.toolNamespaces?.find(namespace => namespace.name === 'agent_remote');
 
-const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_host', 'update_host_note', 'propose_move', 'report_move_readiness', 'read_predecessor', 'read_bot', 'update_mission', 'remember', 'forget', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'read_usage', 'pause_routine', 'delete_routine', 'open_room'];
+const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'stop_all', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_host', 'update_host_note', 'propose_move', 'report_move_readiness', 'read_predecessor', 'read_bot', 'update_mission', 'remember', 'forget', 'recall', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'read_usage', 'pause_routine', 'delete_routine', 'open_room'];
 it('declares the bots namespace, deferred, on every Codex thread it creates, so a thread that becomes a bot finds it', async () => {
   const f = await fixture();
   try {

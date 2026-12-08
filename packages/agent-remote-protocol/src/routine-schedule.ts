@@ -25,7 +25,20 @@ export const RoutineSchedule = Type.Union([
   Type.Object({ kind: Type.Literal('every'), minutes: Type.Integer({ minimum: ROUTINE_MIN_EVERY_MINUTES, maximum: ROUTINE_MAX_EVERY_MINUTES }) }, strict),
   Type.Object({ kind: Type.Literal('daily'), time: clock }, strict),
   Type.Object({ kind: Type.Literal('weekdays'), days: Type.Array(Type.Integer({ minimum: 1, maximum: 7 }), { minItems: 1, maxItems: 7, uniqueItems: true }), time: clock }, strict),
-  Type.Object({ kind: Type.Literal('event') }, strict),
+  Type.Object({ kind: Type.Literal('event'),
+    /**
+     * What calls its address (coordination gaps design 6): any sender (`webhook`, the default; with `signed`, only a call signed with the routine's
+     * signing secret), or GitHub (`github`: its webhook, verified by X-Hub-Signature-256), which starts a run on the `on` events that pass the filters.
+     */
+    source: Type.Optional(Type.Union([Type.Literal('webhook'), Type.Literal('github')])), signed: Type.Optional(Type.Literal(true)),
+    on: Type.Optional(Type.Array(Type.Union([Type.Literal('push'), Type.Literal('workflow_run')]), { minItems: 1, maxItems: 2, uniqueItems: true })),
+    /** Branch names or globs (`release/*`) a push or a run must be on; any when absent. */
+    branches: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 10 })),
+    /** Workflow names a finished run must have; any when absent. */
+    workflows: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 10 })),
+    /** How a finished run must have ended; failure, cancelled and timed_out when absent. */
+    conclusions: Type.Optional(Type.Array(Type.Union(['success', 'failure', 'cancelled', 'timed_out', 'action_required', 'neutral', 'skipped', 'stale', 'startup_failure'].map(value => Type.Literal(value))), { minItems: 1, maxItems: 9, uniqueItems: true })),
+  }, strict),
 ]);
 export type RoutineSchedule = Static<typeof RoutineSchedule>;
 export const isRoutineSchedule = (value: unknown): value is RoutineSchedule => Value.Check(RoutineSchedule, value);

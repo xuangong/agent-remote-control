@@ -27,9 +27,11 @@ function runtime() {
       return { still_queued: [], cancelled };
     },
     async setPermissionMode() {},
+    stopped: [] as string[],
+    async stopTask(id: string) { (query.stopped as string[]).push(id); },
     close() { if (!held) closed = true; release?.(); },
   };
-  return { hold() { held = true; }, push, interrupts, cancelOnInterrupt(ids: string[]) { cancelled = ids; }, get options() { return options; }, get closed() { return closed; },
+  return { hold() { held = true; }, push, interrupts, stopped: query.stopped, cancelOnInterrupt(ids: string[]) { cancelled = ids; }, get options() { return options; }, get closed() { return closed; },
     /** The Claude Code process ends: the SDK's message stream finishes. */
     end() { closed = true; release?.(); },
     nextInput: () => input.next(),
@@ -40,6 +42,75 @@ async function nextEvent(iterator: AsyncIterator<ProviderStreamItem>, type: stri
   for (;;) { const next = await iterator.next(); if (next.done) throw new Error('Observation ended');
     if (next.value.type === 'observation' && next.value.event.type === type) return next.value.event; }
 }
+
+describe('stopping background work', () => {
+  it('asks Claude Code to stop each background task it runs, by id, and none of its housekeeping', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b1', tasks: [{ id: 'task-1' }, { id: 'watch', ambient: true }, { id: 'task-2' }] });
+    await expect.poll(async () => (await session.stopBackground()).tasks).toBe(2);
+    expect(native.stopped).toEqual(expect.arrayContaining(['task-1', 'task-2']));
+    expect(native.stopped).not.toContain('watch');
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b2', tasks: [] });
+    await expect.poll(async () => (await session.stopBackground()).tasks).toBe(0);
+    await session.dispose();
+  });
+});
+
+describe('a turn Claude Code starts itself', () => {
+  // After a turn ends with a background command still running, Claude Code wakes the session itself when the command finishes (a user row the stream
+  // never shows, origin task-notification). Its reply and result are a turn like any other, so a sub-session's result reaches its bot.
+  const assistant = (uuid: string, text: string) => ({ type: 'assistant', session_id: 'native', uuid, parent_tool_use_id: null, message: { id: uuid, role: 'assistant', model: 'claude', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: {} } });
+  it('is reported as a turn: it starts with its first reply and ends with its result', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    const output = session.observe()[Symbol.asyncIterator]();
+    await session.sendMessage('Run the check in the background.');
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b1', tasks: [{ id: 'task-1' }] });
+    native.push({ type: 'result', subtype: 'success', is_error: false, session_id: 'native', uuid: 'r1', usage: {} });
+    await nextEvent(output, 'turn_completed');
+    expect((await session.runtimeInfo()).status).toBe('idle');
+    native.push({ type: 'system', subtype: 'task_notification', session_id: 'native', uuid: 'n1', task_id: 'task-1', status: 'completed', output_file: '/tmp/out', summary: 'done' });
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b2', tasks: [] });
+    native.push(assistant('a2', 'The check passed.'));
+    const started = await nextEvent(output, 'turn_started') as { turnId?: string };
+    expect(started.turnId).toEqual(expect.any(String));
+    expect((await session.runtimeInfo()).status).toBe('running');
+    native.push({ type: 'result', subtype: 'success', is_error: false, session_id: 'native', uuid: 'r2', usage: { input_tokens: 5, output_tokens: 2 }, origin: { kind: 'task-notification' } });
+    const completed = await nextEvent(output, 'turn_completed') as { turnId?: string };
+    expect(completed.turnId).toBe(started.turnId);
+    expect((await session.runtimeInfo()).status).toBe('idle');
+    await session.dispose();
+  });
+
+  it('is reported for a turn that gives only its result, and never twice for one result', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    const output = session.observe()[Symbol.asyncIterator]();
+    native.push({ type: 'result', subtype: 'success', is_error: false, session_id: 'native', uuid: 'r1', usage: {}, origin: { kind: 'task-notification' } });
+    native.push({ type: 'result', subtype: 'success', is_error: false, session_id: 'native', uuid: 'r1', usage: {}, origin: { kind: 'task-notification' } });
+    await nextEvent(output, 'turn_started');
+    await nextEvent(output, 'turn_completed');
+    // A later turn of its own input works as before.
+    await session.sendMessage('Next.');
+    await native.nextInput();
+    native.push({ type: 'result', subtype: 'success', is_error: false, session_id: 'native', uuid: 'r3', usage: {} });
+    const kinds: string[] = [];
+    for (;;) { const next = await output.next(); if (next.value.type === 'observation' && next.value.event.type.startsWith('turn_')) kinds.push(next.value.event.type); if (kinds.at(-1) === 'turn_completed') break; }
+    expect(kinds).toEqual(['turn_started', 'turn_completed']);
+    await session.dispose();
+  });
+
+  it('does not take the reply of a subagent for a turn of its own', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    native.push({ ...assistant('s1', 'Subagent reply.'), parent_tool_use_id: 'tool-1' });
+    native.push({ type: 'system', subtype: 'status', session_id: 'native', status: null });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect((await session.runtimeInfo()).status).toBe('idle');
+    await session.dispose();
+  });
+});
 
 describe('Claude persistent session', () => {
   it('tracks native plan-mode transitions in runtime information and persistence', async () => {

@@ -1,3 +1,4 @@
+import type { HookCall } from './routines.js';
 import { endedWorkSession, workParentOf } from './sub-session-registry.js';
 import { createTeamService } from './team-service.js';
 import { createSocketEdge } from './socket-edge.js';
@@ -492,7 +493,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     handlesRequest,
     handlesUpgrade,
     /** A webhook call to an event routine's public address; see `TeamBroker.fireHook`. */
-    fireHook: (token: string, payload: string) => teams.fireHook(token, payload),
+    fireHook: (token: string, payload: string, call?: HookCall) => teams.fireHook(token, payload, call),
     async handleRequest(request: Request, context: BrokerRequestContext = {}): Promise<Response | undefined> {
       const url = new URL(request.url);
       if (!handlesRequest(url)) return undefined;

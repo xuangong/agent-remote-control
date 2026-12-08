@@ -37,7 +37,7 @@ describe('facts about the person, shared by the bots of an account', () => {
     const f = fixture();
     await f.enable();
     expect(f.standing('Reviewer')).toHaveLength(1);
-    await f.call({ action: 'remember_about_person', owner: f.as('Chief'), text: 'Prefers short answers.' });
+    await f.call({ action: 'remember_about_person', owner: f.as('Chief'), text: 'Prefers short answers.', tier: 'profile' });
     // The writer holds it already; the others are told by a note with their next input, not by the whole text.
     await f.touch('Chief', 'Reviewer', 'Scribe');
     expect(f.standing('Chief')).toHaveLength(1);
@@ -64,6 +64,18 @@ describe('facts about the person, shared by the bots of an account', () => {
     await f.call({ action: 'forget_about_person', owner: f.as('Scribe'), fact: fact.id });
     await f.touch('Reviewer');
     expect(f.standing('Reviewer').at(-1)).toContain('- ' + fact.id);
+  });
+
+  it('keeps a bot\'s note about the person out of every bot\'s instructions, shows it to the person, who removes it', async () => {
+    const f = fixture();
+    await f.enable();
+    const note = await f.call({ action: 'remember_about_person', owner: f.as('Chief'), text: 'Travels this week.', days: 3 }) as { fact: { id: string; tier: string } };
+    expect(note.fact.tier).toBe('note');
+    await f.touch('Reviewer');
+    expect(f.standing('Reviewer').join('\n')).not.toContain('Travels this week.');
+    expect(f.view().library!.aboutShelf!.notes).toMatchObject([{ text: 'Travels this week.', by: 'Chief' }]);
+    await f.act({ action: 'about_forget', fact: note.fact.id });
+    expect(f.view().library!.aboutShelf).toBeUndefined();
   });
 
   it('wakes a bot that has no mission and was never sent instructions only when facts are shared, never for the time zone alone', async () => {

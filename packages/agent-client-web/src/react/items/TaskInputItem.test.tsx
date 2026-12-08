@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { expect, it } from 'vitest';
-import { BOT_INSTRUCTIONS_VERSION, appendSessionReferences, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
+import { BOT_INSTRUCTIONS_VERSION, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
 import { TaskDirectoryContext } from '../TaskDirectory.js';
 import { render } from '../../test/setup.js';
 import { UserMessageItem } from './MessageItem.js';
@@ -124,6 +124,14 @@ it('folds two or more bookkeeping events of one entry into one Activity line, an
   expect(lines.map(line => line.querySelector('summary')?.textContent)).toEqual(['Item "Track main" changed', 'Chief changed']);
   expect(lines[0]!.textContent).toContain('retitled to "Track trunk"; brief changed');
   expect(lines[1]!.textContent).toContain('your chief is now Reviewer');
+  expect(container.querySelector('.agent-message-user')).toBeNull();
+});
+
+it('shows a stop of everything the bot ran as one quiet line naming who stopped it (coordination gaps design 1)', async () => {
+  const container = await render(<UserMessageItem item={message(stoppedText({ by: 'the person', turns: 1, subSessions: 2, runs: 0, messages: 3, reason: 'Wrong branch.' }))} />);
+  const line = container.querySelector('details[data-item-change="stopped"]')!;
+  expect(line.querySelector('summary')?.textContent).toBe('Stopped by the person');
+  expect(line.textContent).toContain('1 turn, 2 sub-sessions, 3 messages withdrawn · Wrong branch.');
   expect(container.querySelector('.agent-message-user')).toBeNull();
 });
 

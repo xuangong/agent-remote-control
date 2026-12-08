@@ -3,15 +3,15 @@ Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pu
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 20 | 2 | 20 | 0 |
+| 23 | 2 | 23 | 0 |
 
 ## Purpose
 - W1. A standing bot with open board items has one system routine `work` (quiet, by the Relay). When it is due the Relay decides without a model whether anything needs the bot. It wakes nothing and starts nothing unless a concrete signal stands. (Tests: `work-routine.test.ts`.)
 
 ## Signals
 - W2. Stale item: an open item whose status is not `waiting` and whose last update (any field change, report or result) is at least the current interval old. A board of `waiting` items alone gives no stale-item signal. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
-- W3. Sub-session: a sub-session the bot's session owns, not started by the person and not a review or triage, that is idle (or ended by the person) with a result, whose result is at least one interval old and whose result message to the bot's session was never accepted, and that no earlier run already signalled. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
-- W4. Message: a message from another assistant that opened an exchange (hop 1, not an acknowledgement), still not answered by the bot, at least one interval old and not signalled by an earlier run. A message the bot has not been handed yet is not a signal: delivery is already on its way. Answer sessions (asks) are not a signal: they answer the person in their own final text and the main session waits for nothing. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
+- W3. Sub-session: a sub-session the bot's session owns, not started by the person, not a review or triage, and not holding background work (`sub-session-results.md` R3), that is idle (or ended by the person) with a result, whose result is at least one interval old and whose result message to the bot's session was never accepted, and that no earlier run already signalled. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
+- W4. Message: a message from another assistant that opened an exchange (hop 1, with a time; an ack has none) and that has stood for at least one interval. It must also not be answered, not be signalled by an earlier run (W21), and not be settled (W22). A message saved before threads were kept (no `root`) is never a signal. A message the bot has not been handed yet is not a signal either: delivery is already on its way. Answer sessions (asks) are not a signal: they answer the person in their own final text, and the main session waits for nothing. (Tests: `work-signals.test.ts` > "the message signal", `work-routine.test.ts` > "the message signal", "a message that is settled or was signalled".)
 - W5. With no signal the run is recorded as `skipped` with outcome `skipped` and the reason "no signal": no message is queued for the bot, no sub-session starts, nothing is counted as a run of the account, and the interval grows. (Tests: `work-routine.test.ts`.)
 
 ## Backoff
@@ -37,7 +37,19 @@ Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pu
 - W18. A triage, and any task whose seat ends (a self-review, a finished or stopped sub-session), leaves no process: once the Relay ends its task, the Host forgets the seat and ends its runtime at once (`team.ts` `releaseNow`), rather than leaving it to idle out. A triage still running `ONE_SHOT_DEADLINE_MS.triage` (5 minutes) after its session was created, or a self-review after 30 minutes, has its turn stopped and its runtime ended, once, and is not attached again; the Host then reports the turn `interrupted` (`sub_turn_end`), because the stopped turn's own end may never arrive once its runtime is gone. (Tests: `task-worker.test.ts` > "ends its runtime as soon as its answer is in, so no process stays behind", "stops a triage that runs past its deadline, ends its runtime and tells the Relay, so its run never stays busy", "stops an ended sub-session's running turn and lets its runtime go".)
 - W19. A routine's run in a sub-session of its own (a triage, a self-review, a routine with a model, an event run; its Team's operation id is `routine:<chain>`, `routineRunChain`) lives as long as its run. Once the run is done or failed, a running run without a result for `ROUTINE_RUN_TIMEOUT_MS` included, or is no longer kept, the Relay ends the sub-session (`endRoutineSubSessions`, ended by `chain`), so it never stays working however its turn's end was lost. A running run's timeout wakes the routines' timer even when its routine is paused or stopped checking. Found 2026-12-07: four `work` triages stayed 在忙 for days, because a triage stopped at its deadline never reported its end and nothing ended its task. (Tests: `work-routine.test.ts` > "a triage whose end never arrives".)
 
-## Page
+## Settled messages (coordination gaps design 2)
+- W21. A message signals once. The run whose signal names it marks its `recent` entry `signalled`, whatever the triage then decides, so a backoff that starts over never names it again. (Tests: `work-routine.test.ts` > "is a signal once…".)
+- W22. A message is settled in any of these cases:
+  - it was answered, by `reply_to` or by the final text of the turn it started;
+  - a later message from the same sender in the same thread (`root`, the first message of its reply chain) was answered;
+  - a later message from the same sender about the same board item (`item`) was answered;
+  - the bot wrote to the sender about the same item after it, without `reply_to` (an ack answers nothing).
+
+  This last case marks it answered at send time. (Tests: `work-signals.test.ts` > "is silent once a later message…"; `work-routine.test.ts` > "is settled when a later message…", "is settled when the bot writes to the sender about the same item…".)
+
+- W23. An open item whose assignee is at work is not stale. The assignee may be a sub-session that works, holds background work or has a busy session, or a bot whose session is in a turn. It also counts as at work when it did something within the interval: a step, a report, a turn, or a board write such as a commit link. In the triage's board, a report followed by later work is shown superseded: "latest report (superseded: its assignee is working again)". Found 2026-12-08: two wakes, 5 minutes apart, for item 29 "working, no update for 5 min, latest report 'Interrupted by the user'", while its sub-session was in a turn, pushing commits. (Tests: `work-signals.test.ts` > "an item whose assignee is at work…"; `work-routine.test.ts` > "an item whose assignee is at work", which fails when the rule is removed.)
+
+## Page## Page
 - W17. The Routines tab shows the work routine with its next check and interval, its runs (outcome `skipped`, `triage` or `woke`, reason, ≈ cost) and the cost today and this month, in English and Chinese at 280, 360, 440 px and on a phone. (Tests: `bot-details-panel.spec.ts`, `RoutinesList.test.tsx`.)
 - W20. A routine's runs show only under their routine, in the Routines tab's run history; the bot's 子会话 (Sub-sessions) list never lists them, working or ended, so frequent runs cannot crowd the bot's real sub-sessions, and they are not the bot's delegated work in its presence (`bot-presence.md`, P16). (Tests: `task-directory.test.tsx` > "keeps a routine's runs out of its bot's sub-sessions", "counts the sub-sessions working for a bot session".)
 
@@ -65,3 +77,6 @@ Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never
 | W18 | `task-worker.test.ts` |
 | W19 | `work-routine.test.ts` |
 | W20 | `task-directory.test.tsx` |
+| W21 | `work-routine.test.ts` |
+| W22 | `work-signals.test.ts`, `work-routine.test.ts` |
+| W23 | `work-signals.test.ts`, `work-routine.test.ts` |

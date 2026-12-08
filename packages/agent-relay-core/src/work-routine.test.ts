@@ -263,6 +263,61 @@ describe('the message signal', () => {
   });
 });
 
+describe('a message that is settled or was signalled', () => {
+  const assigned = [{ title: 'Release notes', status: 'waiting', assignee: 'Tracker' }];
+  const send = (f: ReturnType<typeof fixture>, from: 'tracker' | 'chief', operationId: string, extra: Record<string, unknown>) =>
+    f.broker.hostCall('mac', { action: 'bot_message', owner: f.as(from), operationId, to: from === 'tracker' ? 'Chief' : 'Tracker', text: 'About the notes.', ...extra } as never);
+  it('is a signal once: after the backoff starts over, the same unanswered message signals nothing', async () => {
+    const f = fixture(); await f.board(waiting);
+    await send(f, 'tracker', 'm1', {}); f.read();
+    await f.tick(30 * MIN);
+    expect(f.work().runs[0]).toMatchObject({ outcome: 'triage' });
+    expect(f.inbox().inbox!.recent![0]!.signalled).toBe(true);
+    await f.endTriage(); f.settleSubs();
+    await f.board([{ title: 'Another', status: 'waiting' }]);
+    await f.tick(30 * MIN);
+    expect(f.work().runs.at(-1)).toMatchObject({ state: 'skipped', reason: 'no signal' });
+    expect(f.triages()).toHaveLength(1);
+  });
+  it('is settled when a later message of the same sender about the same item was answered (the 67-minute wake of 2026-12-08)', async () => {
+    const f = fixture(); await f.board(assigned);
+    await send(f, 'tracker', 'm1', { item: 1 }); f.advance(10 * MIN);
+    await send(f, 'tracker', 'm2', { item: 1 }); f.read();
+    const later = f.inbox().inbox!.recent!.at(-1)!;
+    expect(later).toMatchObject({ item: 1, root: later.id });
+    await send(f, 'chief', 'r2', { replyTo: later.id });
+    await f.tick(67 * MIN);
+    expect(f.triages()).toEqual([]);
+    expect(f.work().runs.at(-1)).toMatchObject({ reason: 'no signal' });
+  });
+  it('is settled when the bot writes to the sender about the same item, without reply_to; an ack settles nothing', async () => {
+    const f = fixture(); await f.board(assigned);
+    await send(f, 'tracker', 'm1', { item: 1 }); f.read();
+    await send(f, 'chief', 'a1', { item: 1, status: 'ack' });
+    expect(f.inbox().inbox!.recent![0]!.answered).toBeUndefined();
+    await send(f, 'chief', 'r1', { item: 1 });
+    expect(f.inbox().inbox!.recent![0]!.answered).toBe(true);
+    await f.tick(30 * MIN);
+    expect(f.triages()).toEqual([]);
+  });
+});
+
+describe('an item whose assignee is at work', () => {
+  it('is not stale while its sub-session has a turn in flight; once the sub-session has been idle for the interval, it is', async () => {
+    const f = fixture(); await f.board(working);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 's1', name: 'Builder', prompt: 'Build it.', trackedTaskKeys: [1] } as never);
+    f.settleSubs(); f.read();
+    expect(f.inbox().inbox!.board!.items[0]!.assignee).toMatch(/^s_/);
+    await f.tick(5 * MIN); await f.tick(10 * MIN);
+    expect(f.triages()).toEqual([]);
+    const sub = f.subs().find(team => !team.task!.triage)!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome: 'interrupted', text: 'Interrupted by the user' } as never);
+    f.read();
+    await f.tick(20 * MIN); await f.tick(40 * MIN);
+    expect(f.triages().length).toBeGreaterThan(0);
+  });
+});
+
 describe('what stops a check', () => {
   it('records the refusal as a skipped run, starts nothing and leaves the interval alone, while unattended work is paused', async () => {
     const f = fixture(); await f.board(working);

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Value } from '@sinclair/typebox/value';
-import { isFramedInput, taskBriefText, taskResultText, personWroteText, roomTurnText, assistantMessageText, attachmentLines, Board, BoardItem, BOT_MISSION_LIMIT, BOT_INSTRUCTIONS_VERSION, itemChangedText, itemTagText, quoteFrames, routineText, BotAttachment, BotMessageResult, BotRecord, BotFact, BotMemory, BOT_MEMORY_FACTS, botInstructions, chiefChangedText, isChainAction, isBoardWriteResult, standingInstructionsText, isTeamHostCall, isTeam, isTeamSeat, isTeamAskRequest, askText, workLogText, workLogLine, WORK_LOG_ENTRY_LIMIT, WORK_LOG_FRAME_ENTRIES, parseTaskInputs, botIdentity, botPlacement, WindowBotDetails, Page, PAGE_CONTENTS_LIMIT, PAGES_PER_BOT, TeamInbox, STYLE_LIMIT, PERSONALITY_LIMIT, accountContext, coreInstructions } from './index.js';
+import { isFramedInput, taskBriefText, taskResultText, personWroteText, roomTurnText, assistantMessageText, attachmentLines, Board, BoardItem, BOT_MISSION_LIMIT, BOT_INSTRUCTIONS_VERSION, itemChangedText, itemTagText, quoteFrames, routineText, BotAttachment, BotMessageResult, BotRecord, BotFact, BotMemory, BOT_MEMORY_FACTS, botInstructions, chiefChangedText, isChainAction, isBoardWriteResult, standingInstructionsText, isTeamHostCall, isTeam, isTeamSeat, isTeamAskRequest, askText, workLogText, workLogLine, WORK_LOG_ENTRY_LIMIT, WORK_LOG_FRAME_ENTRIES, parseTaskInputs, botIdentity, botPlacement, WindowBotDetails, Page, PAGE_CONTENTS_LIMIT, PAGES_PER_BOT, TeamInbox, STYLE_LIMIT, PERSONALITY_LIMIT, accountContext, coreInstructions, toldOf, standingDelta } from './index.js';
 const styleFixture = JSON.parse(readFileSync(new URL('./fixtures/style.v1.json', import.meta.url), 'utf8'));
 
 const id = 'b_' + 'a'.repeat(32);
@@ -147,8 +147,23 @@ describe('a bot\'s memory', () => {
     expect(standingInstructionsText('Coordinate.', facts)).toContain(botInstructions('Coordinate.', facts));
   });
 
-  it('teaches the coordinating habits of version 22 in a short text', () => {
-    expect(BOT_INSTRUCTIONS_VERSION).toBe(22);
+  it('injects only the profile: what a list holds past 24 entries or 4,000 characters is log, found with recall, never sent', () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({ id: `f${index.toString(16).padStart(8, '0')}`, text: `Fact number ${index}` }));
+    const text = botInstructions('Coordinate.', many, undefined, { about: many.map(fact => ({ ...fact, at: 1 })) });
+    expect(text).toContain('Fact number 23');
+    expect(text).not.toContain('Fact number 24');
+    expect(toldOf(many, {}).memory).toEqual(toldOf(many.slice(0, 24), {}).memory);
+    expect(toldOf([], { about: many.map(fact => ({ ...fact, at: 1 })) }).about).toEqual(toldOf([], { about: many.slice(0, 24).map(fact => ({ ...fact, at: 1 })) }).about);
+    expect(standingDelta(toldOf(many, {}), [...many, { id: 'f0000ffff', text: 'Written to the log' }], {})).toEqual({ kind: 'none' });
+  });
+
+  it('teaches the memory tiers and recall in version 23', () => {
+    const text = botInstructions(undefined);
+    for (const part of ['profile', 'recall', 'tier']) expect(text).toContain(part);
+  });
+
+  it('teaches the coordinating habits of version 23 in a short text', () => {
+    expect(BOT_INSTRUCTIONS_VERSION).toBe(23);
     const text = botInstructions(undefined);
     for (const habit of ['read your ledger first', 'update_board', 'remember', 'remember_about_person', 'save_skill', 'update_mission', 'under 300 characters', 'git bundle', 'between turns', 'ask the bot that knows (list_bots, by mission) rather than guess', 'Copying a neighbour\'s style is a guess too: if a bot\'s mission covers it, ask that bot first.', 'Do not start work no one asked for.', 'Stay on your Host unless the work needs a CLI it lacks', 'host "auto"', 'never an overloaded one', 'list_hosts', 'new_folder', 'Say why you chose it in the item\'s brief.', 'goes to the bot whose mission fits', 'Do not ask your staff or sub-sessions for progress', 'create_sub_session', 'send_to_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'only on your own sub-sessions, for work that should keep going until a condition holds', 'tracked_task_keys', 'Eight live at most', 'read_sub_session', 'Your own in-turn subagents (the Task tool and the like) are fine for a quick lookup inside a turn', 'do not acknowledge or thank', 'status ack', 'Answer a message with message and reply_to set to its id; your final text goes to no one.']) expect(text).toContain(habit);
     // Sub-sessions are the way to hand work off; a bot's own subagents are no longer forbidden.

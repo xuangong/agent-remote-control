@@ -10,15 +10,16 @@
  * A due time that finds the run working is skipped. A routine with its own daily limit stops there.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { WORK_BASE_MINUTES, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { WORK_BASE_MINUTES, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { assertTeamQueueCapacity, pendingTeamMessage, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
 import type { BotInboxes } from './inboxes.js';
 import { routineChainId, type BotChains } from './chains.js';
-import { chainScope, inChain } from './chain-scope.js';
+import { chainScope, inChain, subSessionId } from './chain-scope.js';
 import { ownerTasks, taskAction } from './tasks.js';
 import { cheapestModel, reviewEligible } from './review.js';
+import { eventMatches, githubEvent, newSigning, openSigning, sealSigning, verifyGithub, verifySigned } from './routine-events.js';
 import { boardWatch, signalText, triagePrompt, workFloor, workSignals, type WorkFacts, type WorkSignal } from './work-signals.js';
 
 type Call<A extends TeamHostCall['action']> = Extract<TeamHostCall, { action: A }>;
@@ -52,18 +53,23 @@ export interface RoutineOptions {
   /** A run was queued for the bot: the account counts it. */
   started?: (bot: string) => Promise<void>;
   /** Starts a sub-session of the bot's own, with the model a routine names, to do a run's work; its result reaches the bot as a sub-session's does. */
-  startSub?: (start: { hostId: string; providerId: string; nativeSessionId: string; title: string; operationId: string; name: string; prompt: string; model?: string; workspace?: 'read_only'; review?: true; triage?: true }) => Promise<void>;
+  startSub?: (start: { hostId: string; providerId: string; nativeSessionId: string; title: string; operationId: string; name: string; prompt: string; model?: string; workspace?: 'read_only'; review?: true; triage?: true; quiet?: true }) => Promise<void>;
   /** The name of a bot by its key, for a signal that names who wrote. */
   nameOf?: (botKey: string) => string | undefined;
 }
 /** A run that goes to a sub-session of its own: the routine names a model, and the bot's own session is never switched to it. */
-interface SubStart { chain: string; bot: string; hostId: string; providerId: string; nativeSessionId: string; title: string; name: string; model?: string; readOnly: boolean; review?: true; triage?: true; text: string }
+interface SubStart { chain: string; bot: string; hostId: string; providerId: string; nativeSessionId: string; title: string; name: string; model?: string; readOnly: boolean; review?: true; triage?: true; quiet?: true; text: string }
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 /** A webhook's secret and what the routine keeps of it: its id and the secret's hash. The token is the id and the secret, shown to the person once. */
-function newHook(keep?: string): { hook: NonNullable<Routine['hook']>; token: string } {
+function newHook(keep?: string, signed = false): { hook: NonNullable<Routine['hook']>; token: string; signing?: string } {
   const id = keep ?? randomBytes(6).toString('hex'), secret = randomBytes(32).toString('base64url');
-  return { hook: { id, hash: sha(secret) }, token: `${id}.${secret}` };
+  // A signed or GitHub routine has a signing secret too, shown once with the address and kept sealed by the address's own secret.
+  const signing = signed ? newSigning() : undefined;
+  return { hook: { id, hash: sha(secret), ...(signing ? { signing: sealSigning(secret, signing) } : {}) }, token: `${id}.${secret}`, ...(signing ? { signing } : {}) };
 }
+const signedSource = (schedule: RoutineSchedule) => schedule.kind === 'event' && (schedule.source === 'github' || schedule.signed === true);
+/** What a call to an event routine's address carries besides its body: GitHub's event and signature, or a signed call's signature and timestamp. */
+export interface HookCall { github?: string; hubSignature?: string; signature?: string; timestamp?: string }
 
 /** The work routine starts counting again from the floor: the board changed, a message reached the bot, or a run woke it. */
 function restartWork(box: NonNullable<SavedTeam['inbox']>, routine: Routine, now: number, watch = routine.beat?.watch ?? boardWatch(box.board)): void {
@@ -186,22 +192,24 @@ export class BotRoutines {
         ...(spec.untilMinutes !== undefined ? { endsAt: now + spec.untilMinutes * 60_000 } : {}), ...(spec.maxRunsPerDay !== undefined ? { maxRunsPerDay: spec.maxRunsPerDay } : {}),
         runCount: previous?.runCount ?? 0, runs: previous?.runs ?? [] };
       // A webhook routine keeps its address when it is edited; a new one gets one, shown once.
-      let token: string | undefined;
+      let token: string | undefined, signing: string | undefined;
       if (spec.schedule.kind === 'event') {
-        if (previous?.hook && previous.schedule.kind === 'event') { routine.hook = previous.hook; if (previous.events) routine.events = previous.events; if (previous.lastEventAt) routine.lastEventAt = previous.lastEventAt; }
-        else { const made = newHook(); routine.hook = made.hook; token = made.token; }
+        // An address keeps working when the routine is edited, unless it now needs a signing secret it was made without: then it gets a new one.
+        const signed = signedSource(spec.schedule);
+        if (previous?.hook && previous.schedule.kind === 'event' && (!signed || previous.hook.signing)) { routine.hook = signed ? previous.hook : { id: previous.hook.id, hash: previous.hook.hash }; if (previous.events) routine.events = previous.events; if (previous.lastEventAt) routine.lastEventAt = previous.lastEventAt; }
+        else { const made = newHook(previous?.hook?.id, signed); routine.hook = made.hook; token = made.token; signing = made.signing; }
         if (spec.workspace) routine.workspace = spec.workspace;
       }
       box.routines = [...others, routine];
-      return { routines: box.routines, ...(token ? { hook: { token } } : {}) };
+      return { routines: box.routines, ...(token ? { hook: { token, ...(signing ? { signing } : {}) } } : {}) };
     });
   }
   /** The person replaces a webhook routine's secret: the old address stops answering at once. */
-  rotateHook(bot: Assistant, name: string): Promise<{ hook: { token: string } }> {
+  rotateHook(bot: Assistant, name: string): Promise<{ hook: { token: string; signing?: string } }> {
     return this.change(bot, inbox => {
       const routine = inbox.inbox!.routines?.find(item => item.name === name && item.schedule.kind === 'event') ?? fail(`No webhook routine of yours is named "${name}".`);
-      const made = newHook(routine.hook?.id); routine.hook = made.hook;
-      return { hook: { token: made.token } };
+      const made = newHook(routine.hook?.id, signedSource(routine.schedule)); routine.hook = made.hook;
+      return { hook: { token: made.token, ...(made.signing ? { signing: made.signing } : {}) } };
     });
   }
   /**
@@ -209,12 +217,26 @@ export class BotRoutines {
    * routine, or one the budget refuses, is answered and recorded as skipped. Otherwise the payload joins the routine's batch; the run starts once none is
    * waiting or working and the last event run began at least five minutes ago, and it takes every event that arrived by then (at most twenty).
    */
-  async receive(token: string, payload: string): Promise<{ status: 'unknown' } | { status: 'accepted'; queued: boolean; reason?: string }> {
+  async receive(token: string, body: string, call: HookCall = {}): Promise<{ status: 'unknown' | 'unsigned' | 'too_large' } | { status: 'accepted'; queued: boolean; reason?: string }> {
     const [id, secret] = token.split('.');
     const find = (teams: readonly SavedTeam[]) => { for (const team of teams) for (const routine of team.inbox?.routines ?? []) if (routine.hook?.id === id) return { team, routine }; return undefined; };
     const found = id && secret ? find(this.broker.ports.read()) : undefined;
     const given = Buffer.from(sha(secret ?? ''), 'hex'), kept = Buffer.from(found?.routine.hook?.hash ?? '0'.repeat(64), 'hex');
     if (!found || !timingSafeEqual(given, kept)) return { status: 'unknown' };
+    // What the source asks before anything is kept: a signature made with the routine's signing secret, GitHub's events reduced and filtered.
+    const schedule = found.routine.schedule, source = schedule.kind === 'event' ? schedule.source ?? 'webhook' : 'webhook';
+    const signing = found.routine.hook?.signing ? openSigning(secret!, found.routine.hook.signing) : undefined;
+    if (signedSource(schedule)) {
+      const valid = !!signing && (source === 'github' ? verifyGithub(signing, body, call.hubSignature) : verifySigned(signing, body, call.timestamp, call.signature, this.broker.ports.now()));
+      if (!valid) return { status: 'unsigned' };
+    }
+    let payload = body;
+    if (source === 'github' && schedule.kind === 'event') {
+      if (call.github === 'ping') return { status: 'accepted', queued: false, reason: 'ping' };
+      const event = githubEvent(call.github, body);
+      if (!event || !eventMatches(schedule, event)) return { status: 'accepted', queued: false, reason: 'not watched' };
+      payload = JSON.stringify(event);
+    } else if (Buffer.byteLength(body) > HOOK_BODY_LIMIT) return { status: 'too_large' };
     const outcome = await this.broker.change(teams => {
       const own = find(teams); if (!own) return { queued: false, reason: 'gone' };
       const { team, routine } = own, now = this.broker.ports.now();
@@ -325,12 +347,29 @@ export class BotRoutines {
     const box = inbox.inbox!, seat = inbox.members[0]!, ref = { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' };
     const subSessions = ownerTasks([...teams], this.broker.ports.resolveSession, seat.hostId, ref).flatMap(team => {
       const task = team.task!, result = task.result, requester = team.members.find(member => member.role === 'requester');
-      if (!result || task.review || task.triage || task.startedBy === 'person' || !(task.state === 'idle' || task.state === 'ended' && task.endedBy === 'person')) return [];
+      if (!result || task.review || task.triage || task.startedBy === 'person' || task.background || !(task.state === 'idle' || task.state === 'ended' && task.endedBy === 'person')) return [];
       const taken = (message: { to: string; createdAt: number; status: string; acceptance?: string }) => message.to === requester?.id && message.createdAt >= result.at && message.status === 'accepted' && (message.acceptance === 'started' || message.acceptance === 'handled');
       return [{ name: task.title, resultAt: result.at, seen: team.messages.some(taken) || (team.deliveryReceipts ?? []).some(taken) }];
     });
-    return { now, intervalMs, checkedAt: box.routines?.find(routine => routine.work)?.beat?.checkedAt ?? 0, wokeAt: box.routines?.find(routine => routine.work)?.beat?.wokeAt ?? 0, items: box.board?.items ?? [], subSessions,
-      messages: (box.recent ?? []).map(entry => ({ from: this.options.nameOf?.(entry.from) ?? entry.from, at: entry.at, hop: entry.hop, ...(entry.answered ? { answered: true } : {}) })) };
+    return { now, intervalMs, checkedAt: box.routines?.find(routine => routine.work)?.beat?.checkedAt ?? 0, wokeAt: box.routines?.find(routine => routine.work)?.beat?.wokeAt ?? 0, items: this.itemsAtWork(inbox, teams), subSessions,
+      messages: (box.recent ?? []).map(entry => ({ id: entry.id, from: this.options.nameOf?.(entry.from) ?? entry.from, at: entry.at, hop: entry.hop,
+        ...(entry.root ? { root: entry.root } : {}), ...(entry.item !== undefined ? { item: entry.item } : {}), ...(entry.answered ? { answered: true } : {}), ...(entry.signalled ? { signalled: true } : {}) })) };
+  }
+  /**
+   * The board's items with what the Relay sees of each assignee (coordination gaps design 2): a sub-session works or holds background work, or a bot's
+   * session is in a turn; and when it last did something (its steps and reports move its Team, a turn its seat). A busy assignee's item is not stale.
+   */
+  private itemsAtWork(inbox: SavedTeam, teams: readonly SavedTeam[]) {
+    return (inbox.inbox!.board?.items ?? []).map(item => {
+      const key = item.assignee === 'self' ? inbox.inbox!.botId : item.assignee;
+      if (key.startsWith('s_')) {
+        const team = teams.find(candidate => candidate.task && subSessionId(candidate.id) === key), task = team?.task;
+        if (!team || !task) return item;
+        return { ...item, activity: { working: task.state === 'working' || !!task.background || team.members[0]!.activity === 'busy', at: Math.max(task.updatedAt, task.result?.at ?? 0) } };
+      }
+      const seat = teams.find(candidate => candidate.inbox?.botId === key && candidate.status === 'active')?.members[0];
+      return seat ? { ...item, activity: { working: seat.activity === 'busy', at: Math.max(seat.updatedAt, seat.chain?.at ?? 0) } } : item;
+    });
   }
   /** The signals that stand for the work routine now; `waited` is the interval that just passed. */
   private workSignals(inbox: SavedTeam, teams: readonly SavedTeam[], routine: Routine, now: number): WorkSignal[] {
@@ -347,7 +386,7 @@ export class BotRoutines {
     if (routine.work) {
       const signal = run.signal ?? 'started by hand';
       if (run.outcome !== 'triage') return workWakeText({ signal });
-      return triagePrompt({ bot: inbox.title, signal, now, items: (inbox.inbox!.board?.items ?? []).map(item => ({ key: item.key, title: item.title, status: item.status, ...(item.report ? { report: item.report } : {}), updatedAt: item.updatedAt })) });
+      return triagePrompt({ bot: inbox.title, signal, now, items: this.itemsAtWork(inbox, teams).map(item => ({ key: item.key, title: item.title, status: item.status, ...(item.report ? { report: item.report } : {}), updatedAt: item.updatedAt, ...('activity' in item && item.activity ? { activity: item.activity } : {}) })) });
     }
     const seat = inbox.members[0]!, zone = this.zone(routine), quiet = routine.schedule.kind === 'quiet';
     const open = (inbox.inbox!.board?.items ?? []).filter(item => boardItemOpen(item.status)).map(item => ({ title: item.title, status: item.status, ...(item.report ? { report: item.report } : {}) }));
@@ -383,7 +422,7 @@ export class BotRoutines {
   }
   private subStart(inbox: SavedTeam, routine: Routine, run: RoutineRun, text: string): SubStart {
     const seat = inbox.members[0]!;
-    return { chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(run.model ? { model: run.model } : {}), readOnly: routine.review === true || run.outcome === 'triage' || routine.schedule.kind === 'event' && routine.workspace !== 'same', ...(routine.review ? { review: true as const } : {}), ...(run.outcome === 'triage' ? { triage: true as const } : {}), text };
+    return { chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(run.model ? { model: run.model } : {}), readOnly: routine.review === true || run.outcome === 'triage' || routine.schedule.kind === 'event' && routine.workspace !== 'same', ...(routine.review ? { review: true as const } : {}), ...(run.outcome === 'triage' ? { triage: true as const } : {}), ...(routine.schedule.kind === 'event' ? { quiet: true as const } : {}), text };
   }
   private skip(routine: Routine, dueAt: number, now: number, reason: string, trigger: RoutineRun['trigger'] = 'schedule'): void {
     routine.runs = [...routine.runs, { n: ++routine.runCount, trigger, dueAt, state: 'skipped' as const, endedAt: now, reason, ...(routine.work ? { outcome: 'skipped' as const } : {}) }].slice(-ROUTINE_RUNS_KEPT);
@@ -395,7 +434,7 @@ export class BotRoutines {
       const scope = chainScope(item.chain); scope.bots.add(item.bot);
       try {
         await inChain(scope, () => this.options.startSub!({ hostId: item.hostId, providerId: item.providerId, nativeSessionId: item.nativeSessionId, title: item.title,
-          operationId: routineRunOperation(item.chain), name: item.name, prompt: item.text, ...(item.model ? { model: item.model } : {}), ...(item.readOnly ? { workspace: 'read_only' as const } : {}), ...(item.review ? { review: true as const } : {}), ...(item.triage ? { triage: true as const } : {}) }));
+          operationId: routineRunOperation(item.chain), name: item.name, prompt: item.text, ...(item.model ? { model: item.model } : {}), ...(item.readOnly ? { workspace: 'read_only' as const } : {}), ...(item.review ? { review: true as const } : {}), ...(item.triage ? { triage: true as const } : {}), ...(item.quiet ? { quiet: true as const } : {}) }));
         await this.chains?.record(scope, { cause: 'routine', bot: item.bot }).catch(() => undefined);
         await this.options.started?.(item.bot).catch(() => undefined);
         await this.changeRun(item.chain, (run, now) => { delete run.tried; delete run.payloads; run.state = 'running'; run.startedAt = now; });
@@ -458,22 +497,26 @@ export class BotRoutines {
     beat.step = Math.min(beat.step + 1, 10);
     if (!signals.length) { this.skip(routine, now, now, 'no signal'); next(); return; }
     beat.checkedAt = now;
+    // A message is a signal once: the run that names it marks it, whatever the run then decides.
+    const named = new Set(signals.flatMap(signal => signal.messageId ? [signal.messageId] : []));
+    for (const entry of box.recent ?? []) if (named.has(entry.id)) entry.signalled = true;
     next();
     const run = this.queue(inbox, teams, routine, now, now, 'schedule', 0, started, undefined, signals);
     // The bot itself was asked (the provider cannot run a triage): that run woke somebody.
     if (run.outcome === 'woke') { beat.step = 0; beat.wokeAt = now; next(); }
   }
   /** A triage asked for the bot's main session: the short message is queued in the run's own chain, the run is `woke`, and the backoff starts over. */
-  async wake(bot: Assistant, chain: string, reason: string): Promise<{ woke: boolean }> {
+  async wake(bot: Assistant, chain: string, reason: string, finding?: string): Promise<{ woke: boolean }> {
     const result = await this.change(bot, (inbox, now) => {
-      const box = inbox.inbox!, routine = box.routines?.find(item => item.work && item.runs.some(run => run.chain === chain)), run = routine?.runs.find(item => item.chain === chain);
+      const box = inbox.inbox!, routine = box.routines?.find(item => (item.work || item.schedule.kind === 'event') && item.runs.some(run => run.chain === chain)), run = routine?.runs.find(item => item.chain === chain);
       if (!routine || !run || run.outcome === 'woke') return { woke: false };
-      const seat = inbox.members[0]!, message = { id: digest(['wake', inbox.id, chain]), from: seat.id, to: seat.id, text: workWakeText({ signal: run.signal ?? 'a check', reason }), status: 'queued' as const, createdAt: now, chain };
+      // A work check wakes the bot with its signal; an event run with its reason and finding, read first (urgent).
+      const text = routine.work ? workWakeText({ signal: run.signal ?? 'a check', reason }) : eventWakeText({ name: routine.name, run: run.n, reason, ...(finding ? { text: finding } : {}) });
+      const seat = inbox.members[0]!, message = { id: digest(['wake', inbox.id, chain]), from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now, chain, priority: 'urgent' as const };
       assertTeamQueueCapacity(inbox, message);
       inbox.messages.push(message);
       run.outcome = 'woke'; run.reason = reason.replace(/\s+/g, ' ').trim().slice(0, 120) || 'woke';
-      restartWork(box, routine, now);
-      routine.beat!.wokeAt = now;
+      if (routine.work) { restartWork(box, routine, now); routine.beat!.wokeAt = now; }
       return { woke: true };
     });
     if (result.woke) await this.recordStarted([{ id: chain, bot: bot.key }]);

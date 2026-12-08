@@ -14,7 +14,7 @@ async function harness(toolNamespaces = false) { const h = await botsHarness({ t
 const owner = { providerId: 'codex', nativeSessionId: 'worker', title: 'Chief' };
 const createSub = { action: 'create_sub_session' as const, owner, operationId: 'op', name: 'Collect logs', prompt: 'Collect the build logs of the last run.' };
 /** Every bot's tools, as the Host gives them while the Relay runs tasks. */
-const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_host', 'update_host_note', 'propose_move', 'report_move_readiness', 'read_predecessor', 'read_bot', 'update_mission', 'remember', 'forget', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'read_usage', 'pause_routine', 'delete_routine', 'open_room'];
+const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'stop_all', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_host', 'update_host_note', 'propose_move', 'report_move_readiness', 'read_predecessor', 'read_bot', 'update_mission', 'remember', 'forget', 'recall', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'read_usage', 'pause_routine', 'delete_routine', 'open_room'];
 const tool = (tools: readonly AgentSessionTool[] | undefined, name: string) => tools?.find(item => item.name === name) ?? (() => { throw new Error(`No ${name} tool.`); })();
 
 describe('a sub-session and its bot', () => {
@@ -361,10 +361,51 @@ describe('messages between assistants', () => {
     expect(JSON.parse(await tool(tools, 'message').execute({ to: 'Tracker', text: 'Thanks, noted.', status: 'ack' }) as string)).toMatchObject({ outcome: 'delivered' });
     await h.runtime.tick(); await h.runtime.tick();
     expect(h.sessions.get('tracker')!.deliveries).toEqual([]);
-    await tool(tools, 'message').execute({ to: 'Tracker', text: 'Is the branch cut?' });
+    await tool(tools, 'message').execute({ to: 'Tracker', text: 'Is the branch cut?', priority: 'urgent' });
     await h.runtime.tick();
     expect(h.sessions.get('tracker')!.deliveries).toHaveLength(1);
     expect(parseTaskInputs(h.sessions.get('tracker')!.deliveries[0]!.text)?.map(input => input.kind === 'assistant' ? input.body : input.kind)).toEqual(expect.arrayContaining(['Thanks, noted.', 'Is the branch cut?']));
+  });
+
+  it('starts no turn for a normal message; an urgent one starts the receiver\'s turn, read before the normal one that waited', async () => {
+    const h = await botsHarness({ tasks: true, groups, sessions: ['tracker'] });
+    cleanups.push(() => h.close());
+    const chief = new BotTools({ request: call => h.host(call), tasks: () => true, title: async () => 'Chief' });
+    const tools = chief.namespace(() => h.ref('codex', 'worker'), false).tools;
+    await h.host({ action: 'bot_enablement' });
+    await h.runtime.tick();
+    await tool(tools, 'message').execute({ to: 'Tracker', text: 'Hello.', priority: 'urgent' });
+    await h.runtime.tick();
+    for (const id of ['worker', 'tracker']) h.sessions.get(id)!.deliveries.length = 0;
+    // The default is normal: Tracker, idle, is given nothing.
+    expect(JSON.parse(await tool(tools, 'message').execute({ to: 'Tracker', text: 'The nightly run started.' }) as string)).toMatchObject({ outcome: 'delivered' });
+    await h.runtime.tick(); await h.runtime.tick();
+    expect(h.sessions.get('tracker')!.deliveries).toEqual([]);
+    await tool(tools, 'message').execute({ to: 'Tracker', text: 'Stop the deploy.', priority: 'urgent' });
+    await h.runtime.tick(); await h.runtime.tick(); await h.runtime.tick();
+    const bodies = h.sessions.get('tracker')!.deliveries.flatMap(delivery => parseTaskInputs(delivery.text) ?? []).flatMap(input => input.kind === 'assistant' ? [input.body] : []);
+    expect(bodies).toEqual(['Stop the deploy.', 'The nightly run started.']);
+  });
+
+  it('stops everything the person stops: the bot\'s running turn and its background work, once, and tells the Relay what it stopped', async () => {
+    const h = await botsHarness({ tasks: true, groups, sessions: ['tracker'] });
+    cleanups.push(() => h.close());
+    const chief = new BotTools({ request: call => h.host(call), tasks: () => true, title: async () => 'Chief' });
+    await h.host({ action: 'bot_enablement' });
+    await h.runtime.tick();
+    await tool(chief.namespace(() => h.ref('codex', 'worker'), false).tools, 'message').execute({ to: 'Tracker', text: 'Cut the branch.', priority: 'urgent' });
+    await h.runtime.tick();
+    h.busy('tracker', true);
+    const tracker = 'b_' + '2'.repeat(32);
+    await h.broker.chainAction({ action: 'stop_all', botId: tracker });
+    await h.runtime.tick();
+    expect(h.cancelled).toEqual(['tracker']);
+    expect(h.stoppedBackground).toEqual(['tracker']);
+    await h.runtime.tick();
+    expect(h.cancelled).toEqual(['tracker']);
+    expect(h.stoppedBackground).toEqual(['tracker']);
+    const inbox = h.teams().find(team => team.inbox?.botId === tracker)!;
+    expect(inbox.inbox!.stops!.at(-1)!.confirmed).toEqual({ seats: 1, turns: 1, tasks: 1 });
   });
 
   it('stops the running turn of a bot whose chain the person stopped, once', async () => {

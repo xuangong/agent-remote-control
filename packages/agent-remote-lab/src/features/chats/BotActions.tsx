@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { BotPicture, WindowBotDetails, WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
-import { errorWords } from '@orchardworks/agent-client';
+import { errorWords, RemoteChainClient } from '@orchardworks/agent-client';
+import { workspaceFetch } from '../../kernel/workspace-access.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { useWindowWorkspace } from '../windows/useWindowWorkspace.js';
 import type { BotRow, BotSection } from '../../kernel/bot-roster.js';
@@ -17,17 +18,23 @@ export interface BotInfo {
   /** The providers of the bot's earlier sessions, oldest first. */
   earlier: readonly string[];
 }
-type OpenSheet = { kind: 'label' | 'remove'; row: BotRow; groupTitle: string };
+type OpenSheet = { kind: 'label' | 'remove' | 'stop'; row: BotRow; groupTitle: string };
+type StopClient = Pick<RemoteChainClient, 'act'>;
+type Stopped = { bots: Array<{ turns: number; subSessions: number; runs: number; messages: number }> };
 type Workspace = Pick<ReturnType<typeof useWindowWorkspace>, 'readGroup' | 'operateGroup' | 'groups'>;
 /**
  * A bot's own actions, on its name card (Label…, Sleep or Wake, Hide in Bot mode, Remove from group…), its avatar, and the
  * group's way to show hidden bots again. Every change is a group operation, shared by every device; a group formed from
  * sessions gains its bot details in the same change.
  */
-export function useBotActions({ scope, workspace, onSelect, onError }: {
+export function useBotActions({ scope, workspace, onSelect, onError, chains }: {
   scope: string; workspace: Workspace; onSelect(place: BotPlace): void; onError(error: string | undefined): void;
+  /** The Relay's chain actions; the page's own client for the scope when not given. */
+  chains?: StopClient;
 }) {
   const t = useTranslate();
+  const client = useMemo(() => chains ?? new RemoteChainClient(scope, workspaceFetch), [chains, scope]);
+  const [withStaff, setWithStaff] = useState(false);
   const [open, setOpen] = useState<OpenSheet>();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -85,11 +92,27 @@ export function useBotActions({ scope, workspace, onSelect, onError }: {
     if (await run(row.groupId, { type: 'view.close', viewId: row.viewId })) { setOpen(undefined); onSelect({ kind: 'section', groupId: row.groupId }); }
   }
 
+  /** The bots whose chief is this bot, across the account's groups. */
+  const staffOf = (botId: string | undefined) => botId ? workspace.groups.flatMap(group => Object.values(group.bots?.members ?? {})).filter(member => member.chief === botId).length : 0;
+  /** Stop everything (coordination gaps design 1): the Relay stops the bot's work, and with staff its staff's, and says what it stopped. */
+  async function stopAll() {
+    if (!open?.row.details.botId) return;
+    const requestScope = scope; setBusy(true); onError(undefined);
+    try {
+      const result = await client.act({ action: 'stop_all', botId: open.row.details.botId, ...(withStaff ? { staff: true } : {}) }) as Stopped;
+      const sum = (key: keyof Stopped['bots'][number]) => (result?.bots ?? []).reduce((total, bot) => total + (bot[key] ?? 0), 0);
+      setOpen(undefined);
+      setNotice({ text: t('navigation.botActions.stoppedNotice', { turns: sum('turns'), subSessions: sum('subSessions'), runs: sum('runs'), messages: sum('messages') }) });
+    } catch (reason) { if (currentScope.current === requestScope) onError(errorWords(reason, t, 'navigation.botActions.failed')); }
+    finally { if (currentScope.current === requestScope) setBusy(false); }
+  }
+
   /** The actions of a bot's name card, with its group's (`group`: pin, mute, move) after Label…; asleep, it offers Wake in place of Sleep. */
   function cardActions(row: BotRow, groupTitle: string, group: readonly MenuEntry[] = []): MenuEntry[] {
     return [
       { label: t('card.label'), icon: 'pencil', onSelect: () => { setDraft(row.details.label ?? ''); setOpen({ kind: 'label', row, groupTitle }); } },
       ...group,
+      ...(row.details.botId ? [{ label: t('card.stopAll'), icon: 'stop' as const, destructive: true, onSelect: () => { setWithStaff(false); setOpen({ kind: 'stop', row, groupTitle }); } }] : []),
       row.details.asleep ? { label: t('card.wake'), icon: 'moon', onSelect: () => void wake(row) } : { label: t('card.sleep'), icon: 'moon', onSelect: () => void sleep(row) },
       { label: t('card.hide'), icon: 'eye-off', onSelect: () => void hide(row) },
       { label: t('card.remove'), icon: 'trash', destructive: true, onSelect: () => setOpen({ kind: 'remove', row, groupTitle }) },
@@ -130,6 +153,17 @@ export function useBotActions({ scope, workspace, onSelect, onError }: {
           <Button type="submit" variant="primary" disabled={busy || !draft.trim() || draft.trim() === row.details.label} aria-busy={busy || undefined}>{t('common.save')}</Button>
         </div>
       </form>
+    </Sheet>
+    : open.kind === 'stop' ? <Sheet open title={t('navigation.botActions.stopTitle', { name })} detent="content" onClose={close}>
+      <div className="lab-bot-sheet-form">
+        <p className="lab-sheet-note">{t('navigation.botActions.stopNote')}</p>
+        {staffOf(row.details.botId) ? <label className="lab-sheet-check"><input type="checkbox" checked={withStaff} disabled={busy} onChange={event => setWithStaff(event.target.checked)} />
+          {t('navigation.botActions.stopStaff', { count: staffOf(row.details.botId) })}</label> : null}
+        <div className="lab-sheet-actions">
+          <Button disabled={busy} onClick={close}>{t('common.cancel')}</Button>
+          <Button variant="destructive" disabled={busy} aria-busy={busy || undefined} onClick={() => void stopAll()}>{t('navigation.botActions.stopConfirm')}</Button>
+        </div>
+      </div>
     </Sheet>
     : <RemoveBotSheet name={name} groupTitle={open.groupTitle} window={workspace.readGroup(row.groupId)?.window} viewId={row.viewId} busy={busy}
       onCancel={close} onRemove={() => void remove()} />;

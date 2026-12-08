@@ -110,6 +110,8 @@ export class ClaudeAgentSession implements AgentSession {
   private readonly records: string[];
   private readonly recordSet: Set<string>;
   private backgroundTasks = 0;
+  /** The ids of the background tasks Claude Code runs now, not counting its own housekeeping (ambient) ones. */
+  private backgroundIds: string[] = [];
   /**
    * The plan's usage limit as Claude Code reports it: a `rate_limit_event` whose status is `rejected` stops turns until `resetsAt`, which
    * Claude Code gives in seconds since the epoch (Agent SDK 0.3.247 `SDKRateLimitInfo`; the CLI compares `resetsAt*1000` with its clock).
@@ -338,6 +340,26 @@ export class ClaudeAgentSession implements AgentSession {
     this.runtimeUpdated();
   }
 
+  /**
+   * A turn Claude Code starts itself while none of ours runs: it wakes the session when a background command or task finishes (a user row the stream never
+   * shows) or a session cron fires. Its first main-thread reply (or its result, when it gives nothing else) opens a turn here, which its result closes, so
+   * it is reported like any other turn and a sub-session's answer written after its background work reaches its bot (coordination gaps design 5).
+   */
+  private adoptNativeTurn(message: SDKMessage): void {
+    if (this.turnId || this.steering.size || this.disposed || this.failure) return;
+    if ('parent_tool_use_id' in message && message.parent_tool_use_id) return;
+    const replies = message.type === 'assistant' && message.message.model !== '<synthetic>' || message.type === 'stream_event' && (message.event.type as string) !== 'ping';
+    const resultOnly = message.type === 'result' && !message.user_message_uuid && !this.resultIds.has(message.uuid);
+    if (!replies && !resultOnly) return;
+    this.turnId = randomUUID();
+    this.usageLimit = undefined;
+    this.usage.startTurn();
+    this.status = 'running';
+    this.cancelRequested = false;
+    this.emit({ type: 'turn_started', provider: 'claude', turnId: this.turnId });
+    this.runtimeUpdated();
+  }
+
   /** A turn is running or steered input has not yet started, so new input must follow it through the native queue. */
   private inputPending(): boolean {
     return Boolean(this.turnId) || [...this.steering.values()].some(steered => !steered.started);
@@ -428,6 +450,17 @@ export class ClaudeAgentSession implements AgentSession {
       await this.sendMessage(`/${command.name}${text ? ` ${text}` : ''}`);
       return {};
     } finally { this.changingSetting = false; if (!this.disposed && !this.failure) this.runtimeUpdated(); }
+  }
+
+  /** Stops every background task Claude Code runs for this session (a background command, a backgrounded subagent, a monitor), by its id. */
+  async stopBackground(): Promise<{ tasks: number }> {
+    this.requireOpen();
+    const ids = [...this.backgroundIds];
+    const stop = (this.native as { stopTask?: (id: string) => Promise<void> }).stopTask;
+    if (!stop) return { tasks: 0 };
+    let stopped = 0;
+    for (const id of ids) { try { await deadline(stop.call(this.native, id), this.timeout, 'Claude stop task'); stopped++; } catch { /* A task that ended meanwhile is not stopped again. */ } }
+    return { tasks: stopped };
   }
 
   /** Stop ends the running turn and removes input still waiting in the native queue. */
@@ -749,7 +782,10 @@ export class ClaudeAgentSession implements AgentSession {
         if (this.disposed) break;
         this.lastWriteAt = Date.now();
         if (!this.known(message, 'live')) continue;
-        if (message.type === 'system' && message.subtype === 'background_tasks_changed') this.backgroundTasks = (message as { tasks?: Array<{ ambient?: unknown }> }).tasks?.filter(task => !task.ambient).length ?? 0;
+        if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
+          const tasks = (message as { tasks?: Array<{ id?: unknown; ambient?: unknown }> }).tasks?.filter(task => !task.ambient) ?? [];
+          this.backgroundTasks = tasks.length; this.backgroundIds = tasks.flatMap(task => typeof task.id === 'string' ? [task.id] : []);
+        }
         if (message.type === 'rate_limit_event') { this.noteRateLimit(message.rate_limit_info); continue; }
         if (message.session_id && message.session_id !== this.config.sessionId) throw new Error('Claude returned a different native session identity.');
         const lifecycle = message as { type: string; command_uuid?: unknown; state?: unknown };
@@ -761,6 +797,7 @@ export class ClaudeAgentSession implements AgentSession {
           const acceptance = this.acceptance; this.acceptance = undefined;
           try { acceptance?.({ disposition: 'started' }); } catch { /* Observers cannot fail the native runtime. */ }
         }
+        this.adoptNativeTurn(message);
         this.children.consume(message, this.turnId);
         if ('parent_tool_use_id' in message && message.parent_tool_use_id) continue;
         // A conversation row of the main transcript; the output of a local command is a synthetic message the transcript does not hold (FL6).

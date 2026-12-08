@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORK_USAGE_DAYS, addWorkUsage as addUsage, workInterval, workUsageTotals as usageTotals } from '@orchardworks/agent-remote-protocol';
-import { boardWatch, signalText, workFloor, workSignals } from './work-signals.js';
+import { boardWatch, signalText, triagePrompt, workFloor, workSignals } from './work-signals.js';
 
 // The heartbeat's decisions are pure: what the board, the sub-sessions and the messages say, the interval, and the cost tally.
 const MIN = 60_000, now = 10_000 * MIN;
@@ -37,14 +37,51 @@ describe('the sub-session signal', () => {
   });
 });
 
-describe('the message signal', () => {
-  const message = (overrides: Partial<{ from: string; at: number | undefined; hop: number; answered: boolean }> = {}) => ({ from: 'Tracker', at: now - 7 * MIN, hop: 1, ...overrides });
-  it('names an exchange another assistant opened that the bot has not answered for an interval', () => {
-    expect(workSignals({ ...base, messages: [message()] })).toEqual([expect.objectContaining({ kind: 'message', line: expect.stringContaining('Tracker') })]);
+describe('an item whose assignee is at work (2026-12-08: two wakes for item 29 while its sub-session pushed commits)', () => {
+  it('is not stale while its assignee has a turn in flight, or did something (a step, a commit, a report) within the interval', () => {
+    expect(workSignals({ ...base, items: [{ ...item(29, 'working', 20), activity: { working: true } }] })).toEqual([]);
+    expect(workSignals({ ...base, items: [{ ...item(29, 'working', 20), activity: { working: false, at: now - 2 * MIN } }] })).toEqual([]);
+    expect(workSignals({ ...base, items: [{ ...item(29, 'working', 20), activity: { working: false, at: now - 8 * MIN } }] })).toHaveLength(1);
+    expect(workSignals({ ...base, items: [item(29, 'working', 20)] })).toHaveLength(1);
   });
-  it('is silent for an answered message, a reply, a message of an earlier Relay without a time, a new one and one an earlier run signalled', () => {
-    expect(workSignals({ ...base, messages: [message({ answered: true }), message({ hop: 2 }), message({ at: undefined }), message({ at: now - MIN })] })).toEqual([]);
-    expect(workSignals({ ...base, checkedAt: now - 3 * MIN, messages: [message()] })).toEqual([]);
+  it('shows an interrupt report that a resumed turn followed as superseded in the triage\'s board', () => {
+    const report = 'Interrupted by the user';
+    const resumed = triagePrompt({ bot: 'Iter', signal: 's', now, items: [{ ...item(29, 'working', 20), report, activity: { working: true } }] });
+    expect(resumed).toContain('superseded: its assignee is working again');
+    const after = triagePrompt({ bot: 'Iter', signal: 's', now, items: [{ ...item(29, 'working', 20), report, activity: { working: false, at: now - MIN } }] });
+    expect(after).toContain('superseded');
+    const stalled = triagePrompt({ bot: 'Iter', signal: 's', now, items: [{ ...item(29, 'working', 20), report, activity: { working: false, at: now - 30 * MIN } }] });
+    expect(stalled).toContain(`latest report: ${report}`);
+    expect(stalled).not.toContain('superseded');
+  });
+});
+
+describe('the message signal', () => {
+  type Message = { id: string; from: string; at: number | undefined; hop: number; root?: string; item?: number; answered?: boolean; signalled?: boolean };
+  let serial = 0;
+  const message = (overrides: Partial<Message> = {}): Message => { const id = overrides.id ?? `m${++serial}`; return { id, from: 'Tracker', at: now - 7 * MIN, hop: 1, root: id, ...overrides }; };
+  it('names an exchange another assistant opened that the bot has not answered for an interval, with the message it stands for', () => {
+    const opened = message();
+    expect(workSignals({ ...base, messages: [opened] })).toEqual([expect.objectContaining({ kind: 'message', line: expect.stringContaining('Tracker'), messageId: opened.id })]);
+  });
+  it('is silent for an answered message, a reply, an ack or a message of an earlier Relay without a time, a new one, and one a run signalled already', () => {
+    expect(workSignals({ ...base, messages: [message({ answered: true }), message({ hop: 2 }), message({ at: undefined }), message({ at: now - MIN }), message({ signalled: true })] })).toEqual([]);
+  });
+  it('is silent for a message saved before threads were kept: it was looked at by the checks of its time', () => {
+    const { root: _root, ...old } = message();
+    expect(workSignals({ ...base, messages: [old] })).toEqual([]);
+  });
+  it('is silent once a later message of the same sender in the same thread was answered', () => {
+    const first = message({ at: now - 70 * MIN }), later = message({ at: now - 60 * MIN, hop: 3, root: first.id, answered: true });
+    expect(workSignals({ ...base, messages: [first, later] })).toEqual([]);
+  });
+  it('is silent once a later message of the same sender about the same item was answered (2026-12-08: a 67 min wake for a settled question)', () => {
+    const first = message({ at: now - 67 * MIN, item: 29 }), later = message({ at: now - 50 * MIN, item: 29, answered: true });
+    expect(workSignals({ ...base, messages: [first, later] })).toEqual([]);
+    // Another sender's answered message, another item, or an earlier answered one settles nothing.
+    expect(workSignals({ ...base, messages: [first, message({ at: now - 50 * MIN, item: 29, answered: true, from: 'Scribe' })] })).toHaveLength(1);
+    expect(workSignals({ ...base, messages: [first, message({ at: now - 50 * MIN, item: 30, answered: true })] })).toHaveLength(1);
+    expect(workSignals({ ...base, messages: [first, message({ at: now - 80 * MIN, item: 29, answered: true })] })).toHaveLength(1);
   });
 });
 

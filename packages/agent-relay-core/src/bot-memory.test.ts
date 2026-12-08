@@ -46,34 +46,55 @@ describe('a bot\'s memory', () => {
     expect(f.memoryOf('Tracker')).toBeUndefined();
   });
 
-  it('adds, replaces and forgets facts by id or text, and keeps one fact for the same text', async () => {
+  it('adds, replaces and forgets profile facts by id or text, and keeps one fact for the same text', async () => {
     const f = fixture();
-    const first = await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'Releases ship on Thursdays.' }) as { fact: BotFact; count: number };
-    expect(first).toMatchObject({ fact: { text: 'Releases ship on Thursdays.' }, count: 1 });
-    expect(await f.call({ action: 'remember', owner: f.as('Tracker'), text: ' releases ship on  thursdays. ' })).toMatchObject({ fact: first.fact, count: 1 });
-    await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'The build takes 9 minutes.' });
-    await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'Releases ship on Fridays now.', replace: first.fact.id });
-    expect(f.memoryOf('Tracker')!.map(item => item.text)).toEqual(['Releases ship on Fridays now.', 'The build takes 9 minutes.']);
+    const profile = { tier: 'profile' };
+    const first = await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'Releases ship on Thursdays.', ...profile }) as { entry: { id: string; tier: string; text: string }; counts: { profile: number } };
+    expect(first).toMatchObject({ entry: { text: 'Releases ship on Thursdays.', tier: 'profile' }, counts: { profile: 1 } });
+    expect(await f.call({ action: 'remember', owner: f.as('Tracker'), text: ' releases ship on  thursdays. ', ...profile })).toMatchObject({ entry: { id: first.entry.id }, counts: { profile: 1 } });
+    await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'The build takes 9 minutes.', ...profile });
+    await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'Releases ship on Fridays now.', replace: first.entry.id });
+    expect(f.memoryOf('Tracker')!.map(item => item.text)).toEqual(['The build takes 9 minutes.', 'Releases ship on Fridays now.']);
     await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'The build takes 12 minutes.', replace: 'the build takes 9 minutes.' });
-    await f.call({ action: 'forget', owner: f.as('Tracker'), fact: first.fact.id });
+    await f.call({ action: 'forget', owner: f.as('Tracker'), fact: first.entry.id });
     expect(f.memoryOf('Tracker')!.map(item => item.text)).toEqual(['The build takes 12 minutes.']);
     await f.call({ action: 'forget', owner: f.as('Tracker'), fact: 'The build takes 12 minutes.' });
     expect(f.memoryOf('Tracker')).toBeUndefined();
-    await expect(f.call({ action: 'forget', owner: f.as('Tracker'), fact: 'nothing' })).rejects.toThrow('No fact of yours');
-    await expect(f.call({ action: 'remember', owner: f.as('Tracker'), text: 'x', replace: 'nothing' })).rejects.toThrow('No fact of yours');
+    await expect(f.call({ action: 'forget', owner: f.as('Tracker'), fact: 'nothing' })).rejects.toThrow('No entry of yours');
+    await expect(f.call({ action: 'remember', owner: f.as('Tracker'), text: 'x', replace: 'nothing' })).rejects.toThrow('No entry of yours');
   });
 
-  it('holds at most 50 facts of at most 300 characters', async () => {
+  it('writes a note unless a tier is named, keeps notes and the log in the inbox out of the instructions, and finds every tier with recall', async () => {
+    const f = fixture();
+    await f.enable();
+    const note = await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'Staging relay is slow today.' }) as { entry: { tier: string } };
+    expect(note.entry.tier).toBe('note');
+    await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'Shipped 0.3.38 on Friday.', tier: 'log' });
+    await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'Reply in Chinese.', tier: 'profile' });
+    expect(f.memoryOf('Tracker')!.map(item => item.text)).toEqual(['Reply in Chinese.']);
+    expect(f.inbox('Tracker')!.inbox!.memory!.log.map(item => item.text)).toEqual(['Shipped 0.3.38 on Friday.']);
+    expect(f.inbox('Tracker')!.inbox!.memory!.notes.map(item => item.text)).toEqual(['Staging relay is slow today.']);
+    await f.enable();
+    const standing = f.texts('Tracker').filter(text => text.startsWith('[Your standing instructions')).join('\n');
+    expect(standing).not.toContain('Staging relay');
+    expect(standing).not.toContain('Shipped 0.3.38');
+    const found = await f.call({ action: 'recall', owner: f.as('Tracker'), query: 'staging shipped chinese' }) as { entries: Array<{ tier: string }> };
+    expect(found.entries.map(entry => entry.tier).sort()).toEqual(['log', 'note', 'profile']);
+    // Another bot finds none of it.
+    expect(await f.call({ action: 'recall', owner: f.as('Chief'), query: 'staging' })).toEqual({ entries: [] });
+  });
+
+  it('caps the profile at 24 entries and moves what a list saved before the tiers holds past it to the log, dropping nothing', async () => {
     const f = fixture();
     f.person.setMemory('Tracker', Array.from({ length: 50 }, (_, index) => fact(index)));
-    await expect(f.call({ action: 'remember', owner: f.as('Tracker'), text: 'One more.' })).rejects.toThrow('50 facts');
-    // Replacing and the same text need no room.
-    expect(await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'Fact 7' })).toMatchObject({ count: 50 });
-    expect(await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'Fact seven', replace: fact(7).id })).toMatchObject({ count: 50 });
-    await f.call({ action: 'forget', owner: f.as('Tracker'), fact: fact(7).id });
-    expect(await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'One more.' })).toMatchObject({ count: 50 });
+    await expect(f.call({ action: 'remember', owner: f.as('Tracker'), text: 'One more.', tier: 'profile' })).rejects.toThrow('24 entries');
+    expect(f.memoryOf('Tracker')).toHaveLength(50);
+    await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'One more.', tier: 'log' });
+    expect(f.memoryOf('Tracker')).toHaveLength(24);
+    expect(f.inbox('Tracker')!.inbox!.memory!.log).toHaveLength(27);
+    expect((await f.call({ action: 'recall', owner: f.as('Tracker'), query: 'Fact 49' }) as { entries: unknown[] }).entries[0]).toMatchObject({ text: 'Fact 49', tier: 'log' });
     expect(() => remembered([], '   ')).toThrow('some text');
-    // A text longer than a fact is refused where the call is checked.
+    // A text longer than an entry is refused where the call is checked.
     await expect(f.call({ action: 'remember', owner: f.as('Tracker'), text: 'x'.repeat(301) })).rejects.toThrow();
   });
 
@@ -81,9 +102,9 @@ describe('a bot\'s memory', () => {
     const f = fixture();
     f.person.setMemory('Reviewer', [fact(1)]);
     f.members.v2!.chief = f.id('Chief');
-    await f.call({ action: 'remember', owner: f.as('Chief'), text: 'Chief learned this.' });
-    await expect(f.call({ action: 'forget', owner: f.as('Chief'), fact: fact(1).id })).rejects.toThrow('No fact of yours');
-    await expect(f.call({ action: 'remember', owner: f.as('Chief'), text: 'Not for the reviewer.', replace: fact(1).id })).rejects.toThrow('No fact of yours');
+    await f.call({ action: 'remember', owner: f.as('Chief'), text: 'Chief learned this.', tier: 'profile' });
+    await expect(f.call({ action: 'forget', owner: f.as('Chief'), fact: fact(1).id })).rejects.toThrow('No entry of yours');
+    await expect(f.call({ action: 'remember', owner: f.as('Chief'), text: 'Not for the reviewer.', replace: fact(1).id })).rejects.toThrow('No entry of yours');
     // Even the chief of a bot cannot name its memory: a call has no target, and the reviewer's facts stay as they were.
     expect(f.memoryOf('Reviewer')).toEqual([fact(1)]);
     expect(f.memoryOf('Chief')!.map(item => item.text)).toEqual(['Chief learned this.']);
@@ -117,7 +138,7 @@ describe('a bot\'s memory', () => {
     await hello('two');
     expect(standing()).toHaveLength(2);
     // The bot's own write is known to it: nothing is sent back.
-    await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'The build takes 9 minutes.' });
+    await f.call({ action: 'remember', owner: f.as('Tracker'), text: 'The build takes 9 minutes.', tier: 'profile' });
     await f.enable(); await hello('three');
     expect(standing()).toHaveLength(2);
     // A change of the core part, the mission, is the whole text again, and wakes the bot.

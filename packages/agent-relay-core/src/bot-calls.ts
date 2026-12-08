@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { type ChainAction, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
 import { botLive, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
@@ -21,7 +21,9 @@ import { pageList, type BotPages } from './bot-pages.js';
 import { heldItem, type BotBoard, type ItemEdit, type ItemNotice } from './bot-board.js';
 import { newBotId } from './bot-store.js';
 import type { BotAsks } from './bot-asks.js';
-import { assertWritable, forgotten, remembered } from './bot-memory.js';
+import { confirmStop, staffLine, stopBot } from './bot-stop.js';
+import { endRoutineSubSessions } from './routines.js';
+import { assertWritable, byRank, forgetIn, rankedIn, recallLimit, rememberIn, type TierList } from './bot-memory.js';
 import { subSessionId } from './chain-scope.js';
 import { cutReply } from './reply-text.js';
 import type { AttachmentStore } from './attachments.js';
@@ -48,7 +50,7 @@ const placeResult = (place?: { name: string; cwd: string; chose?: string }) => p
 const fold = (text: string) => text.trim().toLocaleLowerCase('en');
 const running = (team: SavedTeam) => team.status === 'active' && (team.task?.state === 'working' || team.task?.state === 'needs_input');
 export { subSessionId };
-type SendCall = Pick<Call<'bot_message'>, 'owner' | 'operationId' | 'text' | 'status' | 'replyTo' | 'patch' | 'cause' | 'item'> & { tag?: string; final?: boolean };
+type SendCall = Pick<Call<'bot_message'>, 'owner' | 'operationId' | 'text' | 'status' | 'replyTo' | 'patch' | 'cause' | 'item' | 'priority'> & { tag?: string; final?: boolean };
 /** A goal as a bot reads it. */
 const goalOut = (goal: TaskGoalView) => ({ objective: goal.objective, status: goal.status, mechanism: goal.mechanism, iterations: goal.iterations, tokens_used: goal.tokensUsed,
   ...(goal.tokenBudget !== undefined ? { token_budget: goal.tokenBudget } : {}), ...(goal.costCapUsd !== undefined ? { cost_cap_usd: goal.costCapUsd } : {}), ...(goal.lastReason ? { last_reason: goal.lastReason } : {}) });
@@ -75,10 +77,10 @@ export class BotCalls {
     const bot = this.ownerOf(self)?.standing;
     return bot ? { bot, team: self.task } : undefined;
   }
-  /** The work triage a caller is: the bot it checks and the sub-session, or undefined when the caller is no triage. */
+  /** The work triage or quiet event run a caller is: the bot it serves and the sub-session, or undefined when the caller is neither. */
   triageCaller(hostId: string, owner: Owner): { bot: Assistant; team: SavedTeam } | undefined {
     const self = this.caller(hostId, owner);
-    if (!self.task?.task?.triage) return undefined;
+    if (!self.task?.task?.triage && !self.task?.task?.quiet) return undefined;
     const bot = this.ownerOf(self)?.standing;
     return bot ? { bot, team: self.task } : undefined;
   }
@@ -276,7 +278,7 @@ export class BotCalls {
     const done = await this.tasks.turnEnded(hostId, { ...call, ...(call.goal ? { goal: call.goal } : {}), ...(goalTurn ? { used: goalTurn.used, ...(goalTurn.halt ? { halt: goalTurn.halt } : {}) } : {}) });
     const team = this.broker.ports.read().find(item => item.id === call.teamId), result = team?.task?.result;
     const owner = team && this.ownerOf(this.subSession(team));
-    if (owner?.standing && result && !team?.task?.review && !team?.task?.triage) await this.board.reportOwned(owner.standing, subSessionId(team.id), clip(result.text, 300));
+    if (owner?.standing && result && !team?.task?.review && !team?.task?.triage && !team?.task?.quiet) await this.board.reportOwned(owner.standing, subSessionId(team.id), clip(result.text, 300));
     return done;
   }
   /**
@@ -324,20 +326,37 @@ export class BotCalls {
     await this.inboxes.known(self, { mission: call.mission });
     return { mission: call.mission };
   }
-  /** A standing bot keeps its own memory: the caller's own, never another bot's. */
-  private async keepMemory(hostId: string, owner: Owner, change: (memory: readonly BotFact[]) => { memory: BotFact[]; fact: BotFact }) {
+  /**
+   * A standing bot keeps its own memory, the caller's own and never another bot's: the profile on its record (in every turn), the log and
+   * the notes in its inbox (found with recall). A list saved before the tiers settles on the first write: what does not fit the profile moves to the log.
+   */
+  private async keepMemory(hostId: string, owner: Owner, change: (tiers: TierList, now: number) => { tiers: TierList; entry: RecalledEntry }) {
     const self = this.caller(hostId, owner).standing ?? fail('Only a standing bot has a memory.');
     const setMemory = this.ports.setMemory ?? fail('Memory cannot be changed on this Relay.');
-    const { memory, fact } = change(self.memory ?? []);
-    await setMemory(self.groupId, self.viewId, memory);
-    await this.inboxes.known(self, { memory });
-    return { fact, count: memory.length };
+    const now = this.broker.ports.now(), shelf = this.inboxes.current(this.broker.ports.read(), self)?.inbox?.memory;
+    const { tiers, entry } = change({ profile: [...self.memory ?? []], log: [...shelf?.log ?? []], notes: [...shelf?.notes ?? []] }, now);
+    const memory: BotFact[] = tiers.profile.map(({ id, text, via, at }) => ({ id, text, ...(via ? { via } : {}), ...(at !== undefined ? { at } : {}) }));
+    if (JSON.stringify(memory) !== JSON.stringify(self.memory ?? [])) { await setMemory(self.groupId, self.viewId, memory); await this.inboxes.known(self, { memory }); }
+    await this.broker.change(teams => {
+      const inbox = this.inboxes.current(teams, self) ?? this.inboxes.prepare(teams, self, now) ?? fail('Team capacity reached.');
+      const box = inbox.inbox!;
+      if (tiers.log.length || tiers.notes.length) box.memory = { log: tiers.log, notes: tiers.notes }; else delete box.memory;
+    });
+    return { entry, counts: { profile: memory.length, log: tiers.log.length, notes: tiers.notes.length } };
   }
   remember(hostId: string, call: Call<'remember'>) {
     assertWritable('memory', call.text);
-    return this.keepMemory(hostId, call.owner, memory => remembered(memory, call.text, call.replace));
+    return this.keepMemory(hostId, call.owner, (tiers, now) => rememberIn(tiers, { text: call.text, ...(call.tier ? { tier: call.tier } : {}), ...(call.days !== undefined ? { days: call.days } : {}), ...(call.replace !== undefined ? { replace: call.replace } : {}) }, now, MEMORY_KEEP.bot));
   }
-  forget(hostId: string, call: Call<'forget'>) { return this.keepMemory(hostId, call.owner, memory => forgotten(memory, call.fact)); }
+  forget(hostId: string, call: Call<'forget'>) { return this.keepMemory(hostId, call.owner, (tiers, now) => forgetIn(tiers, call.fact, now, MEMORY_KEEP.bot)); }
+  /** What a standing bot finds in its memory, and with `about` in the facts about the person: every tier, best match first. */
+  recall(hostId: string, call: Call<'recall'>, person: TierList): { entries: Array<RecalledEntry & { about?: 'person' }> } {
+    const self = this.caller(hostId, call.owner).standing ?? fail('Only a standing bot has a memory.');
+    const now = this.broker.ports.now(), shelf = this.inboxes.current(this.broker.ports.read(), self)?.inbox?.memory, about = call.about ?? 'self';
+    const own = about === 'person' ? [] : rankedIn({ profile: [...self.memory ?? []], log: [...shelf?.log ?? []], notes: [...shelf?.notes ?? []] }, call.query, call.tier, now);
+    const theirs = about === 'self' ? [] : rankedIn(person, call.query, call.tier, now).map(item => ({ ...item, entry: { ...item.entry, about: 'person' as const } }));
+    return { entries: [...own, ...theirs].sort(byRank).slice(0, recallLimit(call.limit)).map(item => item.entry) };
+  }
   /** The bots one chief manages directly (sub-sessions are not bots and do not count). */
   private span(chief: Assistant): number {
     return accountDirectory(this.ports.groups()).filter(item => item.chief === chief.key).length;
@@ -422,6 +441,53 @@ export class BotCalls {
     return this.work.setRoutine(bot, spec as RoutineSpec, 'person');
   }
   routines(botKey: string) { return this.work.list(botKey); }
+  /**
+   * Stop everything (coordination gaps design 1) a bot asks for: its own work, or that of a bot below it in its chief line (with `staff`, that bot's staff
+   * too). A bot that stops itself keeps the turn it asks in, and ends it after reading the answer. A sub-session stops nothing.
+   */
+  async stopAll(hostId: string, call: Call<'stop_all'>) {
+    const caller = this.main(hostId, call.owner), self = caller.standing ?? fail('Only a standing bot stops work; a sub-session reports to its bot.');
+    let target: Assistant = self;
+    if (call.bot) {
+      const named = this.named(call.bot, caller);
+      if (named !== 'self') {
+        const bot = typeof named === 'object' ? named.standing : undefined;
+        const directory = accountDirectory(this.ports.groups());
+        let above = bot?.chief;
+        while (above && above !== self.key) above = directory.find(item => item.key === above)?.chief;
+        if (!bot || above !== self.key) fail('You stop your own work, or that of a bot below you in your chief line; list them with list_bots.');
+        target = bot!;
+      }
+    }
+    return this.stopLine(target.key, call.staff === true, self.name, call.reason, self.key);
+  }
+  /** The person stops everything a standing bot runs, and with `staff` all its staff run. */
+  personStopAll(botId: string, staff: boolean, reason?: string) { return this.stopLine(botId, staff, 'the person', reason); }
+  private async stopLine(botId: string, staff: boolean, by: string, reason: string | undefined, caller?: string) {
+    const directory = accountDirectory(this.ports.groups());
+    if (!directory.some(item => item.key === botId && item.key.startsWith('b_'))) fail('No standing bot of this account has that id.');
+    const line = staffLine(directory, botId, staff, STOP_ALL_BOTS), names = new Map(directory.map(item => [item.key, item.name]));
+    const bots = await this.broker.change(teams => {
+      const now = this.broker.ports.now();
+      const stopped = line.map(key => ({ botId: key, name: names.get(key) ?? key, ...stopBot(teams, key, now, by, { keepTurn: key === caller, ...(reason ? { reason } : {}) }) }));
+      endRoutineSubSessions(teams, now);
+      // Each bot reads what was stopped with its next input; the line itself starts no turn.
+      for (const item of stopped) {
+        const inbox = teams.find(team => team.inbox?.botId === item.botId && team.status === 'active');
+        if (!inbox) continue;
+        const seat = inbox.members[0]!, message = { id: createHash('sha256').update(JSON.stringify(['stopped', inbox.id, now])).digest('hex').slice(0, 32), from: seat.id, to: seat.id, status: 'queued' as const, createdAt: now, ack: true as const,
+          text: stoppedText({ by, turns: item.turns, subSessions: item.subSessions, runs: item.runs, messages: item.messages, ...(reason ? { reason } : {}) }) };
+        if (!inbox.messages.some(entry => entry.id === message.id)) inbox.messages.push(message);
+      }
+      return stopped;
+    });
+    return { bots, note: 'Each Host confirms what it stopped; the bot\'s record shows the confirmed counts.' };
+  }
+  /** A Host did what a member's stop asked. */
+  async stopReport(call: Call<'stop_report'>) {
+    const counted = await this.broker.change(teams => confirmStop(teams, call.teamId, call.memberId, call.at, { turn: call.turn, tasks: call.tasks }));
+    return { counted };
+  }
   /** The person moves a standing bot to a chief, or to themselves (null). */
   async personSetChief(botId: string, chief: string | null) {
     const directory = accountDirectory(this.ports.groups());
@@ -590,9 +656,10 @@ export class BotCalls {
       // The item its receiver's board holds for the sender is the one it names; otherwise it names one of its own board.
       const item = (to.standing ? heldItem(this.board.read(to.standing), from.key, call.item) : undefined) ?? this.board.read(from.standing)?.items.find(entry => entry.key === call.item);
       if (!item) return { outcome: 'forbidden', reason: `No item ${call.item} on your board; read it with board.` };
-      return this.route(hostId, from, to, { ...call, text, tag: itemTagText({ key: item.key, title: item.title, from: from.name }) });
+      return this.route(hostId, from, to, { ...call, text, item: item.key, tag: itemTagText({ key: item.key, title: item.title, from: from.name }) });
     }
-    const result = await this.route(hostId, from, to, { ...call, text, ...(held ? { tag: itemTagText({ key: held.key, title: held.title, from: from.name }) } : {}) });
+    const { item: _named, ...plainCall } = call;
+    const result = await this.route(hostId, from, to, { ...plainCall, text, ...(held ? { item: held.key, tag: itemTagText({ key: held.key, title: held.title, from: from.name }) } : {}) });
     // The report is the item's latest, whoever made it; its status follows only when the assignee is the bot created for the item.
     if (held && to.standing && (result.outcome === 'delivered' || result.outcome === 'held')) await this.board.report(to.standing, from.key, held.key, call.status, call.text, false);
     return result;
@@ -602,12 +669,14 @@ export class BotCalls {
     const result = await this.send(hostId, from, to, call);
     // The turn answered its sender by this message, or this message names the one it answers.
     const answers = [...call.replyTo ? [call.replyTo] : [], ...call.cause?.kind === 'framed' && call.cause.answers ? [call.cause.answers] : []];
-    if (from.standing && answers.length && (result.outcome === 'delivered' || result.outcome === 'held')) await this.inboxes.answered(from.standing, answers, to.key);
+    // A message about a board item answers what the receiver sent the sender about it (coordination gaps design 2, rule e); an ack answers nothing.
+    const item = call.status === 'ack' ? undefined : call.item;
+    if (from.standing && (answers.length || item !== undefined) && (result.outcome === 'delivered' || result.outcome === 'held')) await this.inboxes.answered(from.standing, answers, to.key, item);
     return result;
   }
   /** Where a message goes by who sends it to whom, and the outcome. */
   private async send(_hostId: string, from: Bot, to: Bot, call: SendCall): Promise<BotMessageResult> {
-    return this.messages.deliver(from.standing ?? { key: from.key, name: from.name }, to.standing!, { operationId: call.operationId, text: call.text, ...(call.replyTo ? { replyTo: call.replyTo } : {}), ...(call.final ? { final: true } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(call.status === 'ack' ? { ack: true as const } : {}) });
+    return this.messages.deliver(from.standing ?? { key: from.key, name: from.name }, to.standing!, { operationId: call.operationId, text: call.text, ...(call.replyTo ? { replyTo: call.replyTo } : {}), ...(call.final ? { final: true } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(call.item !== undefined ? { item: call.item } : {}), ...(call.status === 'ack' ? { ack: true as const } : call.priority ? { priority: call.priority } : {}) });
   }
   /**
    * A standing bot's turn ended with a final text, and one message from another bot started it (bots design 3.3): the text goes

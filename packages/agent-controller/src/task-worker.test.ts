@@ -96,7 +96,7 @@ describe('a sub-session and its bot', () => {
     expect(h.sessions.get('worker')!.deliveries).toHaveLength(1);
   });
 
-  it('tells its bot of a pending interaction in the session, and goes on when it is answered', async () => {
+  it('waits for the person on a pending interaction in the session, and goes on without telling its bot when it is answered at once', async () => {
     const h = await harness();
     await h.host(createSub);
     const worker = h.created[0]!;
@@ -109,7 +109,8 @@ describe('a sub-session and its bot', () => {
     expect(taskOf(h).task?.state).toBe('working');
     h.busy(worker.id, false);
     await h.runtime.tick();
-    expect(h.sessions.get('worker')!.deliveries.flatMap(delivery => parseTaskInputs(delivery.text) ?? []).map(input => input.kind)).toEqual(['needs_you']);
+    // The request cleared within the Relay's settle window, so its bot never reads it.
+    expect(h.sessions.get('worker')!.deliveries.flatMap(delivery => parseTaskInputs(delivery.text) ?? []).map(input => input.kind)).toEqual([]);
   });
 
   it('tells its bot what the person typed to the session, and not the inputs the Relay sent it', async () => {

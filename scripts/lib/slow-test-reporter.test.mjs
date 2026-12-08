@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { readAllowlist, SlowTestReporter } from './slow-test-reporter.mjs';
+import { DEFAULT_FAIL_MS, readAllowlist, readFailMs, SlowTestReporter } from './slow-test-reporter.mjs';
 
 const root = new URL('../..', import.meta.url).pathname;
 const fakeTest = (name, duration) => ({ fullName: name, diagnostic: () => ({ duration }), result: () => ({ state: 'passed' }) });
@@ -65,6 +65,34 @@ test('enforcement is on unless ARC_SLOW_TEST_ENFORCE is 0', () => {
   } finally {
     if (previous === undefined) delete process.env.ARC_SLOW_TEST_ENFORCE; else process.env.ARC_SLOW_TEST_ENFORCE = previous;
   }
+});
+
+test('the limit is one second unless ARC_SLOW_TEST_FAIL_MS raises it, and a value under one second or not a whole number is refused', () => {
+  const previous = process.env.ARC_SLOW_TEST_FAIL_MS;
+  try {
+    delete process.env.ARC_SLOW_TEST_FAIL_MS;
+    assert.equal(DEFAULT_FAIL_MS, 1000);
+    assert.equal(new SlowTestReporter().failMs, 1000);
+    process.env.ARC_SLOW_TEST_FAIL_MS = '2500';
+    assert.equal(new SlowTestReporter().failMs, 2500);
+    for (const value of ['999', '0', '-1', '1.5e3x', 'abc', '2500.5']) assert.throws(() => readFailMs(value), /at least 1000/);
+    assert.equal(readFailMs(''), 1000);
+  } finally {
+    if (previous === undefined) delete process.env.ARC_SLOW_TEST_FAIL_MS; else process.env.ARC_SLOW_TEST_FAIL_MS = previous;
+  }
+});
+
+test('a raised limit passes a test under it without measuring again, and fails one over it both times', async () => {
+  let asked = 0;
+  const under = await report(new SlowTestReporter({ failMs: 2500, remeasure: async () => { asked += 1; return new Map(); } }), [slowModule]);
+  assert.equal(under.exitCode, 0);
+  assert.equal(asked, 0);
+  const slower = fakeModule('packages/a/src/x.test.ts', [fakeTest('very slow', 3000)]);
+  const over = await report(new SlowTestReporter({ failMs: 2500, remeasure: async () => new Map([['very slow', 2600]]) }), [slower]);
+  assert.equal(over.exitCode, 1);
+  assert.match(over.printed, /took over 2500 ms twice/);
+  const load = await report(new SlowTestReporter({ failMs: 2500, remeasure: async () => new Map([['very slow', 2400]]) }), [slower]);
+  assert.equal(load.exitCode, 0);
 });
 
 test('tests in the real-stack tiers are never measured against the limit', async () => {

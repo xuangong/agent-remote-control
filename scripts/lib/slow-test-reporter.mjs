@@ -8,10 +8,22 @@ import { countTiers, realStackTiers, tierOf } from './test-tiers.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const warnMs = 300;
-const failMs = 1000;
+/** The limit a unit test may take, in ms; the Mac's rule. */
+export const DEFAULT_FAIL_MS = 1000;
 const allowlistPath = join(root, 'scripts/slow-test-allowlist.json');
 /** The outer deadline of one re-measurement run of a single file. */
 const remeasureDeadlineMs = 120_000;
+
+/**
+ * The limit of this machine: ARC_SLOW_TEST_FAIL_MS, a whole number of ms of at least the default, set only on a machine slower per
+ * core than the one the rule was tuned on; the default otherwise. A value below the default or not a whole number is refused.
+ */
+export function readFailMs(value = process.env.ARC_SLOW_TEST_FAIL_MS) {
+  if (value === undefined || value === '') return DEFAULT_FAIL_MS;
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < DEFAULT_FAIL_MS) throw new Error(`ARC_SLOW_TEST_FAIL_MS must be a whole number of ms of at least ${DEFAULT_FAIL_MS}; got ${JSON.stringify(value)}.`);
+  return limit;
+}
 
 /**
  * Tests known to exceed the limit, as `{ test, reason }` where `test` is `<path from the repository root> > <full test name>` and `reason`
@@ -58,12 +70,13 @@ export async function remeasureAlone({ cwd, file, configFile }) {
  * fails the run: its file runs again alone on one worker, and the test fails only if it is over the limit both times. The retry is for
  * timing only; a test that failed its assertions is not retried here.
  *
- * Environment: ARC_SLOW_TEST_ENFORCE=0 only lists the slow tests and never fails the run. ARC_SLOW_TEST_DIR writes every test over
- * 100 ms of the run to a JSON file per package.
+ * Environment: ARC_SLOW_TEST_ENFORCE=0 only lists the slow tests and never fails the run. ARC_SLOW_TEST_FAIL_MS raises the limit on a
+ * machine slower per core (readFailMs). ARC_SLOW_TEST_DIR writes every test over 100 ms of the run to a JSON file per package.
  */
 export class SlowTestReporter {
-  constructor({ enforce = process.env.ARC_SLOW_TEST_ENFORCE !== '0', remeasure = remeasureAlone, allowlist = allowlistPath } = {}) {
+  constructor({ enforce = process.env.ARC_SLOW_TEST_ENFORCE !== '0', failMs = readFailMs(), remeasure = remeasureAlone, allowlist = allowlistPath } = {}) {
     this.enforce = enforce;
+    this.failMs = failMs;
     this.allowlistPath = allowlist;
     this.remeasure = remeasure;
   }
@@ -93,6 +106,7 @@ export class SlowTestReporter {
       return;
     }
     const allowlist = readAllowlist(this.allowlistPath);
+    const failMs = this.failMs;
     const total = measured.length;
     const over = limit => measured.filter(entry => entry.durationMs > limit).sort((a, b) => b.durationMs - a.durationMs);
     const warn = over(warnMs), slow = over(failMs);
@@ -102,7 +116,7 @@ export class SlowTestReporter {
       const config = this.configFile ? basename(this.configFile).replace(/^vitest\.?|config\.[mc]?[jt]s$/g, '').replace(/\.$/, '') : '';
       const name = basename(process.cwd()) + (config ? `.${config}` : '');
       writeFileSync(join(process.env.ARC_SLOW_TEST_DIR, `${name}.json`), `${JSON.stringify({ package: name, tests: total,
-        over300ms: warn.length, over1s: slow.length, tiers: countTiers(everything), slowest: over(100).map(({ moduleId, ...entry }) => entry) }, null, 1)}\n`);
+        over300ms: warn.length, over1s: over(DEFAULT_FAIL_MS).length, tiers: countTiers(everything), slowest: over(100).map(({ moduleId, ...entry }) => entry) }, null, 1)}\n`);
     }
     const stale = measured.filter(entry => allowlist.has(entry.key) && entry.durationMs <= warnMs);
     if (stale.length > 0) console.warn(`Allowlisted but now under ${warnMs} ms; remove from scripts/slow-test-allowlist.json:\n${stale.map(entry => `  ${entry.durationMs} ms  ${entry.key}`).join('\n')}`);
@@ -126,6 +140,7 @@ export class SlowTestReporter {
 
   /** The tests of `unlisted` that are over the limit again when their file runs alone; a test the second run did not measure counts as slow. */
   async confirm(unlisted) {
+    const failMs = this.failMs;
     const confirmed = [];
     for (const moduleId of new Set(unlisted.map(entry => entry.moduleId))) {
       let again = new Map();

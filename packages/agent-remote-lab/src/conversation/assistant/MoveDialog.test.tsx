@@ -83,7 +83,7 @@ it('checks the folder again when the target changes, and keeps Move closed until
   expect(dialog.querySelector('.lab-move-ready [role="status"]')?.textContent).toBe('Checking the folder on Linux box…');
   await checked();
   expect(checks.at(-1)).toEqual({ hostId: 'linux', providerId: 'claude', cwd: '/work/lexer' });
-  expect(readyItems(dialog)).toEqual([['true', '✓The folder exists on Linux box and may be opened'], ['true', '✓It is a git repository'], ['false', '✕The folder on Linux box is not the same repository as Atlas\'s.'],
+  expect(readyItems(dialog)).toEqual([['true', '✓The folder exists on Linux box and may be opened'], ['true', '✓It is a git repository'], ['false', '✕The target repository is not the same as the source repository.'],
     ['skipped', '–Linux box can reach the branch Atlas pushes'], ['warn', '!It has 2 local changes; Atlas will find them there.']]);
   expect((dialog.querySelector('[data-move-confirm]') as HTMLButtonElement).disabled).toBe(true);
   expect(dialog.querySelector('.lab-move-refusal')?.textContent).toBe('The folder on that computer is not ready for the move.');
@@ -95,7 +95,7 @@ it('words a move the target refused after the bot reported ready', async () => {
     target: { hostId: 'linux', providerId: 'claude', cwd: '/w' }, by: 'person', startedAt: 1, updatedAt: 1 } }] });
   const container = await render(<MoveSection move={move} />);
   await settle();
-  expect(container.querySelector('.lab-move-phase')?.textContent).toBe('The move did not finish: Linux box cannot reach branch move/atlas (it may have no access).');
+  expect(container.querySelector('.lab-move-phase')?.textContent).toBe('The move did not finish: The target computer cannot reach branch move/atlas (it may have no access).');
 });
 
 it('words a refusal of the Relay by its code and leaves the form usable', async () => {

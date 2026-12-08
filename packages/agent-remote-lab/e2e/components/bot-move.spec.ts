@@ -14,7 +14,7 @@ const words = {
     proposal: 'Atlas proposes moving to Build server: Mac mini has been overloaded for an hour; the build server is idle.', review: 'Review the move', agent: 'Agent',
     ready: [['true', 'The folder exists on Build server and may be opened'], ['true', 'It is a git repository'], ['true', 'It is the same repository as Atlas\'s folder'],
       ['pending', 'Checked once Atlas pushes its branch and reports ready.'], ['true', 'It has no local changes']],
-    other: [['true', 'The folder exists on Build server and may be opened'], ['true', 'It is a git repository'], ['false', 'The folder on Build server is not the same repository as Atlas\'s.'],
+    other: [['true', 'The folder exists on Build server and may be opened'], ['true', 'It is a git repository'], ['false', 'The target repository is not the same as the source repository.'],
       ['skipped', 'Build server can reach the branch Atlas pushes'], ['warn', 'It has 3 local changes; Atlas will find them there.']], notReady: 'The folder on that computer is not ready for the move.' },
   'zh-CN': { open: '迁移到另一台电脑…', title: '把 Atlas 迁移到另一台电脑', move: '迁移', close: '完成', checks: ['Build server 已连接', 'Build server 提供 Codex', 'Atlas 没有正在进行的回合，也没有在等你', 'Atlas 在过去一小时内没有迁移过'],
     waiting: /^正在等待 Atlas 到达检查点/, moved: 'Atlas 已迁移到 Build server。', working: '助手正在进行一个回合；等这个回合结束再迁移。', overloaded: '那台电脑负载过高（空闲内存少或 CPU 很忙）。',

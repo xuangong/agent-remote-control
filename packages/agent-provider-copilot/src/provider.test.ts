@@ -691,7 +691,7 @@ it('reopens a session cold with the tool approval mode the Host remembered, from
  const provider = new CopilotAgentProvider({executable: '/test/copilot', permissionModes});
  try {
   const created = await provider.createSession({sessionId: 'public', cwd: process.cwd(), yolo: true});
-  const id = (await created.runtimeInfo()).sessionId;
+  const id = (await created.runtimeInfo()).sessionId!;
   await created.dispose();
   expect(saved.get(id)).toBe('allow');
   const resumed = await provider.resumeSession({providerId: 'copilot', sessionId: id, opaque: JSON.stringify({cwd: process.cwd()})});

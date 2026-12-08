@@ -3,13 +3,18 @@ import { AgentRuntimeError } from '@orchardworks/agent-provider-sdk';
 import { ClaudeAgentSession } from './session.js';
 import { Channel } from './channel.js';
 
-/** A Claude Code start-up that writes `stderr` and then exits before it initializes. */
+/**
+ * A Claude Code start-up that writes `stderr` and then exits before it initializes. Like the Agent SDK, it starts the CLI through the
+ * session's own spawn and never calls the `stderr` option for a process it did not spawn itself, so only the spawned process's output carries the words.
+ */
 function refusingQuery(stderr: string[]) {
-  return ({ options }: { options: { stderr?: (chunk: string) => void } }) => {
+  return ({ options }: { options: { spawnClaudeCodeProcess: (spawn: any) => any; cwd?: string } }) => {
     const events = new Channel<any>();
-    for (const chunk of stderr) options.stderr?.(chunk);
+    const child = options.spawnClaudeCodeProcess({ command: process.execPath, args: ['-e', `process.stderr.write(${JSON.stringify(stderr.join(''))}); process.exit(1)`],
+      cwd: options.cwd ?? process.cwd(), env: { ...process.env }, signal: new AbortController().signal });
+    const exited = new Promise<void>(resolve => { child.once('close', () => resolve()); });
     return { [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](),
-      initializationResult: async () => { throw new Error('Claude Code process exited with code 1'); },
+      initializationResult: async () => { await exited; throw new Error('Claude Code process exited with code 1'); },
       close: () => events.close() } as any;
   };
 }

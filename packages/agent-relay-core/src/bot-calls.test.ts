@@ -154,6 +154,20 @@ describe('bots on another Host', () => {
     expect(f.state().find(team => team.inbox?.botId)!.members[0]).toMatchObject({ hostId: 'studio', cwd: '/Users/x/projects/docs' });
   });
 
+  it('links a bot created for an item by its name; its Host and folder stay the bot\'s own, and the next assignee\'s place replaces them', async () => {
+    const { places } = hostPlaces([studio]), f = fixture(places);
+    const board = async () => (await f.broker.hostCall('mac', { action: 'board', owner: f.as('chief') }) as { items: Array<{ links: unknown[]; version: number }> }).items[0]!;
+    await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Keep the docs', brief: 'Docs.' }] });
+    await f.broker.hostCall('mac', { action: 'create_bot', owner: f.as('chief'), operationId: 'op', name: 'Scribe', mission: 'Keep the docs.', host: 'studio', cwd: '/Users/x/projects/shop', item: 1 });
+    expect((await board()).links).toEqual([{ kind: 'bot', value: 'Scribe' }]);
+    // A sub-session that takes the item over on the chief's own Host is where the item is worked now.
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'op2', name: 'Builder', prompt: 'Build it.', host: 'studio', cwd: '/Users/x/projects/shop', trackedTaskKeys: [1] });
+    const id = subSessionId(f.task().id);
+    expect((await board()).links).toEqual([{ kind: 'bot', value: 'Scribe' }, { kind: 'host', value: 'Studio' }, { kind: 'folder', value: '/Users/x/projects/shop' }, { kind: 'sub_session', value: id }]);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'op3', name: 'Local', prompt: 'Go on here.', trackedTaskKeys: [1] });
+    expect((await board()).links).toEqual([{ kind: 'bot', value: 'Scribe' }, { kind: 'sub_session', value: id }, { kind: 'sub_session', value: subSessionId(f.state().filter(team => team.task)[1]!.id) }]);
+  });
+
   it('refuses a Host without a folder, a folder named twice, a folder the Host does not open and a worktree there', async () => {
     const f = fixture(hostPlaces([studio]).places);
     const call = (extra: Record<string, unknown>) => f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'op', name: 'Builder', prompt: 'Build it.', ...extra } as never);

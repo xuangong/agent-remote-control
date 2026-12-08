@@ -167,13 +167,24 @@ describe('the bots that hold an item', () => {
     await write(f, [{ key: 1, version: version(), brief: 'Watch main only.' }]);
     await write(f, [{ key: 2, version: 1, title: 'Own work 2' }]);
     expect(told()).toEqual(['[Item 1 "Track the build" changed · assigned to you · brief: Watch the build.]', '[Item "Track main" changed · retitled to "Track main"]', '[Item "Track main" changed · brief changed]']);
-    // Moving it to a temporary bot tells the old assignee, and the new one.
+    // The chief's retitle and new brief wait for the assignee's next input; the assignment wakes it.
+    const acks = () => f.inbox(ids.tracker).messages.filter(message => /^\[Item (\d+ )?"/.test(message.text)).map(message => message.ack === true);
+    expect(acks()).toEqual([false, true, true]);
+    // Moving it to a temporary bot tells the old assignee once that the item is no longer its own, and the new one that it is.
     await f.call('chief', { action: 'create_sub_session', operationId: 'op', name: 'Regression', prompt: 'Run it.' });
     await write(f, [{ key: 1, version: version(), assignee: 'Regression' }]);
-    expect(told().at(-1)).toBe('[Item "Track main" changed · reassigned]');
+    expect(told().at(-1)).toBe('[Item "Track main" changed · no longer yours]');
+    expect(acks().at(-1)).toBe(false);
     expect(f.texts(f.task()).at(-1)).toBe('[Item 1 "Track main" changed · assigned to you · brief: Watch main only.]');
+    // A new brief and a result by the chief do not wake the sub-session that tracks the item; it reads the brief with its next input.
+    const before = f.task().messages.length;
+    await write(f, [{ key: 1, version: version(), brief: 'Watch main and release.', result: 'Half done.' }]);
+    expect(f.task().messages.slice(before).map(message => [message.text, message.ack])).toEqual([['[Item "Track main" changed · brief changed]', true]]);
+    await write(f, [{ key: 1, version: version(), result: 'Most done.' }]);
+    expect(f.task().messages).toHaveLength(before + 1);
     await write(f, [{ key: 1, version: version(), status: 'cancelled' }]);
     expect(f.texts(f.task()).at(-1)).toBe('[Item "Track main" changed · cancelled]');
+    expect(f.task().messages.at(-1)!.ack).toBeUndefined();
     expect(f.item(1)).toMatchObject({ assignee: subSessionId(f.task().id), status: 'cancelled', closedAt: expect.any(Number) });
     // A bot that is not on the account, and one that is not the chief's own staff, cannot be assigned.
     await expect(write(f, [{ key: 2, version: 2, assignee: 'Nobody' }])).rejects.toThrow('No bot');
@@ -309,10 +320,10 @@ describe('the person\'s edits of a board', () => {
     await edit(f, { items: [{ key: 1, version: 1, assignee: ids.tracker }] });
     expect(told(f)).toEqual(['[Item 1 "Track the build" changed · assigned to you]']);
     await edit(f, { items: [{ key: 1, version: f.item(1).version, assignee: subSessionId(f.task().id) }] });
-    expect(told(f).at(-1)).toBe('[Item "Track the build" changed · reassigned]');
+    expect(told(f).at(-1)).toBe('[Item "Track the build" changed · no longer yours]');
     expect(f.texts(f.task()).at(-1)).toBe('[Item 1 "Track the build" changed · assigned to you]');
     await edit(f, { items: [{ key: 1, version: f.item(1).version, assignee: 'self' }] });
-    expect(f.texts(f.task()).at(-1)).toBe('[Item "Track the build" changed · reassigned]');
+    expect(f.texts(f.task()).at(-1)).toBe('[Item "Track the build" changed · no longer yours]');
     expect(f.item(1).assignee).toBe('self');
     // The bot's own chief is not its staff, so Tracker's board cannot hand an item to Chief.
     await expect(f.broker.chainAction({ action: 'update_board', botId: ids.tracker, items: [{ title: 'Mine', assignee: ids.chief }] } as never)).rejects.toThrow('itself, its standing staff');

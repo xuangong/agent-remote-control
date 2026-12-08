@@ -32,6 +32,7 @@ new file and a row here.
 | Native assumption checks | [native-assumption-checks.md](components/native-assumption-checks.md) |
 | Navigation stack of Bot mode | [navigation-stack.md](components/navigation-stack.md) |
 | Bot workbench | [bot-workbench.md](components/bot-workbench.md) |
+| Coordination notices: approvals and board items | [coordination-notices.md](components/coordination-notices.md) |
 | A computer's page | [computer-page.md](components/computer-page.md) |
 | Bot migration and smart reading for bots | [bot-migration.md](components/bot-migration.md) |
 

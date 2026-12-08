@@ -14,8 +14,8 @@ type Writer = BoardItem['updatedBy'];
 /** What a writer sets of one item; `assignee` is a bot id or self, resolved by the caller. A new item has no key. */
 export interface ItemEdit { key?: number; version?: number; title?: string; status?: BoardStatus; assignee?: string; parent?: number | null; links?: BoardLink[]; brief?: string; result?: string }
 export interface PlanEdit { text: string; why: string; version?: number }
-/** A line the Relay queues for a bot, written from the record; `key` makes a repeated notice queue once. */
-export interface ItemNotice { to: string; text: string; key: unknown[] }
+/** A line the Relay queues for a bot, written from the record; `key` makes a repeated notice queue once. `held`: it waits for the receiver's next input. */
+export interface ItemNotice { to: string; text: string; key: unknown[]; held?: true }
 export interface Overwrite { field: BoardField | 'plan'; was: unknown; by: Writer }
 export interface ItemResult { key: number; version: number; overwrote?: Overwrite[] }
 export interface BoardWrite { items: ItemResult[]; plan?: { version: number; overwrote?: Overwrite[] }; notices: ItemNotice[] }
@@ -30,6 +30,8 @@ function prune(board: Board, now: number): void {
   }
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The links that say where an item's assignee works: they belong to the assignee of the moment. */
+const PLACE_KINDS: ReadonlySet<BoardLink['kind']> = new Set(['host', 'folder']);
 /** The board of an inbox, created empty, with its finished items of a week ago dropped. */
 export function boardOf(box: TeamInbox, now: number): Board {
   const board = box.board ??= { next: 1, items: [] };
@@ -59,11 +61,16 @@ function checkParent(board: Board, key: number, parent: number | null | undefine
   if (parent === undefined || parent === null) return;
   for (let at: number | undefined = parent; at !== undefined; at = itemOf(board, at).parent) if (at === key) fail('An item cannot be its own ancestor.');
 }
-/** What the item's assignee reads about a change, and what its old assignee does when the item moves on. */
+/** What the old assignee of an item reads, once, when the item moves on. */
+const NO_LONGER_YOURS = 'no longer yours';
+/**
+ * What the item's assignee reads about a change, and what its old assignee does when the item moves on. An assignment, a move and a
+ * cancellation wake the assignee; a new title or brief its bot wrote waits for the assignee's next input, and a result tells it nothing.
+ */
 function notices(board: string, before: Pick<BoardItem, 'title' | 'assignee' | 'status' | 'brief'> | undefined, item: BoardItem, by: Writer): ItemNotice[] {
-  const told = (to: string, what: string): ItemNotice => ({ to, text: itemChangedText({ title: item.title, what }), key: ['item-notice', board, item.key, item.version, to] });
+  const told = (to: string, what: string, held?: boolean): ItemNotice => ({ to, text: itemChangedText({ title: item.title, what }), key: ['item-notice', board, item.key, item.version, to], ...(held ? { held: true as const } : {}) });
   const out: ItemNotice[] = [];
-  if (before && before.assignee !== item.assignee && before.assignee !== 'self') out.push(told(before.assignee, 'reassigned'));
+  if (before && before.assignee !== item.assignee && before.assignee !== 'self') out.push(told(before.assignee, NO_LONGER_YOURS));
   // An item the bot holds itself is silent for the bot's own edits (it knows what it wrote); the person's edits tell the owner.
   if (item.assignee === 'self') {
     if (by !== 'person') return out;
@@ -78,9 +85,9 @@ function notices(board: string, before: Pick<BoardItem, 'title' | 'assignee' | '
     out.push({ to: item.assignee, text: itemChangedText({ title: item.title, what: 'assigned to you', key: item.key, ...(item.brief ? { brief: item.brief } : {}) }), key: ['item-notice', board, item.key, item.version, item.assignee] });
     return out;
   }
-  const what = [...before.title !== item.title ? [`retitled to "${item.title}"`] : [], ...before.brief !== item.brief ? ['brief changed'] : [],
-    ...before.status !== item.status && item.status === 'cancelled' ? ['cancelled'] : []];
-  if (what.length) out.push(told(item.assignee, what.join('; ')));
+  const cancelled = before.status !== item.status && item.status === 'cancelled';
+  const what = [...before.title !== item.title ? [`retitled to "${item.title}"`] : [], ...before.brief !== item.brief ? ['brief changed'] : [], ...cancelled ? ['cancelled'] : []];
+  if (what.length) out.push(told(item.assignee, what.join('; '), !cancelled && by !== 'person'));
   return out;
 }
 const snapshot = (item: BoardItem) => ({ title: item.title, assignee: item.assignee, status: item.status, brief: item.brief });
@@ -119,7 +126,9 @@ export function writeBoard(box: TeamInbox, edits: readonly ItemEdit[] | undefine
     const overwrote = read < item.version
       ? BOARD_FIELDS.filter(field => edit[field] !== undefined && (item.changedAt[field] ?? 0) > read && !same(edit[field], view(item, field))).map((field): Overwrite => ({ field, was: view(item, field), by: item.updatedBy }))
       : [];
-    apply(item, edit, by, now);
+    // An item that moves to another assignee leaves the old one's place behind, unless the write sets the links itself.
+    const moving = edit.assignee !== undefined && edit.assignee !== item.assignee && edit.links === undefined;
+    apply(item, moving ? { ...edit, links: item.links.filter(link => !PLACE_KINDS.has(link.kind)) } : edit, by, now);
     written.push({ key: item.key, version: item.version, ...(overwrote.length ? { overwrote } : {}) });
     told.push(...notices(owner, before, item, by));
   }
@@ -143,12 +152,13 @@ export function assignItem(box: TeamInbox, key: number, assignee: string, brief:
   const board = boardOf(box, now), item = board.items.find(entry => entry.key === key);
   if (!item) return [];
   const before = snapshot(item), moved = before.assignee !== assignee;
-  // Where the assignee works is added to the item's links when there is room for it.
-  const links = [...item.links, ...places.filter(place => !item.links.some(link => link.kind === place.kind && link.value === place.value))].slice(0, BOARD_LINK_LIMIT);
-  const edit: ItemEdit = { assignee, ...moved || !item.brief ? { brief: brief.slice(0, BOARD_BRIEF_LIMIT) } : {}, ...item.status === 'open' ? { status: 'working' as const } : {}, ...links.length > item.links.length ? { links } : {} };
+  // Where the assignee works is added to the item's links when there is room for it; the place of an assignee the item moved away from goes.
+  const kept = moved ? item.links.filter(link => !PLACE_KINDS.has(link.kind)) : item.links;
+  const links = [...kept, ...places.filter(place => !kept.some(link => link.kind === place.kind && link.value === place.value))].slice(0, BOARD_LINK_LIMIT);
+  const edit: ItemEdit = { assignee, ...moved || !item.brief ? { brief: brief.slice(0, BOARD_BRIEF_LIMIT) } : {}, ...item.status === 'open' ? { status: 'working' as const } : {}, ...same(links, item.links) ? {} : { links } };
   if (moved) delete item.report;
   apply(item, edit, by, now);
-  return before.assignee !== 'self' && moved ? [{ to: before.assignee, text: itemChangedText({ title: item.title, what: 'reassigned' }), key: ['item-notice', box.botId, key, item.version, before.assignee] }] : [];
+  return before.assignee !== 'self' && moved ? [{ to: before.assignee, text: itemChangedText({ title: item.title, what: NO_LONGER_YOURS }), key: ['item-notice', box.botId, key, item.version, before.assignee] }] : [];
 }
 /** The open item an assignee holds: the one named, or the only one it holds. */
 export function heldItem(board: Board | undefined, assignee: string, key: number | undefined): BoardItem | undefined {

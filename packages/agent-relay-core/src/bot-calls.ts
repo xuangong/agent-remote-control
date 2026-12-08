@@ -223,7 +223,8 @@ export class BotCalls {
       return { id, name: view.title, lifecycle: view.state === 'queued' ? 'starting' : view.state === 'needs_input' ? 'needs_you' : view.state === 'ended' ? 'ended' : 'live',
         turn_in_flight: view.state === 'working' || view.state === 'queued', ...(view.result ? { last_terminal_turn_status: view.result.outcome } : {}),
         ...(view.lastWork ? { last_work_title: view.lastWork.title } : {}), ...(view.currentStep ? { current_step: view.currentStep } : {}),
-        ...(view.result ? { last_result: clip(view.result.text, 300) } : {}), ...(view.waiting ? { waiting: view.waiting.text } : {}), ...(view.goal ? { goal: goalOut(view.goal) } : {}),
+        ...(view.result ? { last_result: clip(view.result.text, 300) } : {}), ...(view.waiting?.reason === 'interaction' ? { pending_approval: { summary: view.waiting.text, since_ms: view.waiting.since, waiting_for_ms: Math.max(0, now - view.waiting.since) } } : view.waiting ? { waiting: view.waiting.text } : {}),
+        ...(view.goal ? { goal: goalOut(view.goal) } : {}),
         last_activity_at_ms: view.updatedAt, ...(view.state === 'idle' ? { idle_for_ms: Math.max(0, now - view.updatedAt) } : {}) }; }),
       message: listed.length ? `${listed.length} sub-session${listed.length === 1 ? '' : 's'}.` : other ? `${target.name} has no sub-sessions.` : 'You have no sub-sessions.' };
   }
@@ -311,7 +312,8 @@ export class BotCalls {
     });
     await this.broker.provision(team.id, team.members[0]!.id).catch(() => undefined);
     await this.inboxes.place(botHost);
-    if (item) await this.notify(await this.board.assign(self.standing!, item.key, team.inbox!.botId, (item?.brief ?? call.message ?? call.mission).slice(0, BOARD_BRIEF_LIMIT), self.key, placeLinks(place)));
+    // The item links the bot by name; where the bot runs is its own detail, not the item's.
+    if (item) await this.notify(await this.board.assign(self.standing!, item.key, team.inbox!.botId, (item?.brief ?? call.message ?? call.mission).slice(0, BOARD_BRIEF_LIMIT), self.key, [{ kind: 'bot', value: call.name.slice(0, 300) }]));
     const placed = !this.broker.ports.read().find(entry => entry.id === team.id)?.inbox?.pending;
     return { botId: team.inbox!.botId, status: placed ? 'ready' : 'waiting', ...placeResult(place),
       message: placed ? `Bot "${call.name}" is ready in your group; it reads its mission first and reports in.` : `Bot "${call.name}" is recorded; its session starts when this computer can create it.` };
@@ -542,11 +544,11 @@ export class BotCalls {
     for (const notice of notices) {
       if (notice.to.startsWith('s_')) {
         const team = this.broker.ports.read().find(item => item.task && subSessionId(item.id) === notice.to);
-        if (team) await this.tasks.notice(team.id, notice.key, notice.text).catch(() => undefined);
+        if (team) await this.tasks.notice(team.id, notice.key, notice.text, notice.held).catch(() => undefined);
         continue;
       }
       const to = this.byKey(notice.to);
-      if (to?.standing) await this.messages.notice(to.standing, notice.key, notice.text).catch(() => undefined);
+      if (to?.standing) await this.messages.notice(to.standing, notice.key, notice.text, notice.held).catch(() => undefined);
     }
   }
   private files(): AttachmentStore { return this.broker.ports.attachments ?? fail('This Relay does not take attachments.'); }

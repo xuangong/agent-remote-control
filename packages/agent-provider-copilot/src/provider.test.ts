@@ -683,6 +683,28 @@ it('probes restored permission support without resetting or guessing restored po
   expect((await session.runtimeInfo()).settings?.find(s => s.id === 'tool_approval_mode')?.value).toBe(null);
  } finally {await provider.dispose();}
 }, 10000);
+it('reopens a session cold with the tool approval mode the Host remembered, from its start and from each change', async () => {
+ mock.native.rpc.permissions.setApproveAll = vi.fn(async () => ({success: true}));
+ mock.native.rpc.permissions.configure = vi.fn(async () => ({success: true}));
+ const saved = new Map<string, string>();
+ const permissionModes = {read: async (id: string) => saved.get(id) as 'ask' | 'allow' | undefined, write: async (id: string, mode: 'ask' | 'allow') => { saved.set(id, mode); }};
+ const provider = new CopilotAgentProvider({executable: '/test/copilot', permissionModes});
+ try {
+  const created = await provider.createSession({sessionId: 'public', cwd: process.cwd(), yolo: true});
+  const id = (await created.runtimeInfo()).sessionId;
+  await created.dispose();
+  expect(saved.get(id)).toBe('allow');
+  const resumed = await provider.resumeSession({providerId: 'copilot', sessionId: id, opaque: JSON.stringify({cwd: process.cwd()})});
+  expect(mock.native.rpc.permissions.setApproveAll).toHaveBeenLastCalledWith({enabled: true});
+  expect((await resumed.runtimeInfo()).settings?.find(s => s.id === 'tool_approval_mode')?.value).toBe('allow');
+  await resumed.setSessionSetting('tool_approval_mode', 'ask');
+  await resumed.dispose();
+  expect(saved.get(id)).toBe('ask');
+  const again = await provider.resumeSession({providerId: 'copilot', sessionId: id, opaque: JSON.stringify({cwd: process.cwd()})});
+  expect(mock.native.rpc.permissions.setApproveAll).toHaveBeenLastCalledWith({enabled: false});
+  expect((await again.runtimeInfo()).settings?.find(s => s.id === 'tool_approval_mode')?.value).toBe('ask');
+ } finally {await provider.dispose();}
+}, 10000);
 it('keeps an interactive session-scope decision when native completion arrives before the RPC result', async () => {
  const {provider, session} = await open(); const seen = await collect(session);
  mock.handler(event('permission.requested', {requestId: 'read-session', permissionRequest: {kind: 'read', path: '/workspace/file'}, promptRequest: {kind: 'read', path: '/workspace/file'}}));

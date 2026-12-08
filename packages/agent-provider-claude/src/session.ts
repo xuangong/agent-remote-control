@@ -19,6 +19,7 @@ import { ClaudeChildren } from './children.js';
 import { createClaudeCatalog, type ClaudeCatalog, type ClaudeTimelineMessage } from './catalog.js';
 import { claudeToolDeclaration, createClaudeSessionTools, type ClaudeSessionTools } from './session-tools.js';
 import { ClaudeNativeEvidence, claudeEmptyHandle } from './native-evidence.js';
+import { ClaudeSandboxRefusal } from './sandbox-refusal.js';
 import { CLAUDE_ALLOWS_BYPASS_PERMISSIONS, claudeHostSandbox, claudePermissionModeOptions, claudeReadOnlyOptions, claudeSandbox, isResumableClaudePermissionMode, type ResumableClaudePermissionMode } from './permission-modes.js';
 
 /**
@@ -125,7 +126,8 @@ export class ClaudeAgentSession implements AgentSession {
   private permissionMode: PermissionMode = 'default';
   private resumePermissionMode: ResumableClaudePermissionMode = 'default';
   /** The mode the permission store holds for this session, and its pending writes in order. */
-  private storedPermissionMode: ResumableClaudePermissionMode = 'default';
+  /** The mode last written to the Host's store by this session; none until the opened session records its starting mode. */
+  private storedPermissionMode?: ResumableClaudePermissionMode;
   private permissionModeWrites = Promise.resolve();
   /** The sandbox flag setting the native process applies, as JSON; YOLO lifts it. */
   private sandbox = 'null';
@@ -149,6 +151,7 @@ export class ClaudeAgentSession implements AgentSession {
   private get readOnly(): boolean { return this.config.access === 'read_only'; }
   private readonly process: ClaudeNativeProcess;
   private closing?: Promise<void>;
+  private readonly sandboxRefusal = new ClaudeSandboxRefusal();
   private pump!: Promise<void>;
 
   private constructor(private readonly config: ClaudeSessionConfig, private readonly options: ClaudeSessionOptions,
@@ -166,7 +169,6 @@ export class ClaudeAgentSession implements AgentSession {
     this.planning = !this.readOnly && (config.planning ?? false);
     // The owner's last confirmed mode is kept on restricted Hosts too; YOLO there also lifts the sandbox.
     this.resumePermissionMode = this.readOnly ? 'dontAsk' : isResumableClaudePermissionMode(config.permissionMode) ? config.permissionMode : config.yolo ? 'bypassPermissions' : 'default';
-    this.storedPermissionMode = this.resumePermissionMode;
     this.permissionMode = this.planning ? 'plan' : this.resumePermissionMode;
     this.images = new ClaudeImageRegistry(config.sessionId);
     this.projector = new ClaudeEventProjector(config.sessionId, 'live', this.images);
@@ -230,7 +232,7 @@ export class ClaudeAgentSession implements AgentSession {
         ...(hostAccess?.skills ? { plugins: [{ type: 'local' as const, path: hostAccess.skills, skipMcpDiscovery: true }] } : {}),
         permissionMode: session.permissionMode, allowDangerouslySkipPermissions: CLAUDE_ALLOWS_BYPASS_PERMISSIONS, canUseTool: session.interactions.request,
         hooks: { Stop: [{ hooks: [async input => { if (input.hook_event_name === 'Stop') session.nativeEvidence.noteStop(input); return {}; }] }] },
-        stderr: options.onDiagnostic, spawnClaudeCodeProcess: session.process.spawn,
+        stderr: chunk => { session.sandboxRefusal.note(chunk); options.onDiagnostic?.(chunk); }, spawnClaudeCodeProcess: session.process.spawn,
         ...readOnly,
         ...(sandbox ? { sandbox } : {}),
       } });
@@ -244,13 +246,15 @@ export class ClaudeAgentSession implements AgentSession {
       if (session.failure) throw session.failure;
       session.status = 'idle';
       session.nativeEvidence.initialize();
+      // The starting mode may come from a new session's YOLO request or a handle; the store keeps it for a cold resume.
+      session.rememberPermissionMode();
       session.goalInPlay = await session.goals.refresh();
       session.runtimeUpdated();
       if (resume) void session.reportContext();
       return session;
     } catch (error) {
       try { await session.dispose(); } catch (shutdownError) { throw new ClaudeShutdownError(session, shutdownError); }
-      throw error;
+      throw session.sandboxRefusal.error() ?? error;
     }
   }
 

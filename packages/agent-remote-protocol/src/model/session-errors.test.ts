@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {sessionAttachFailure, sessionSubscriptionRefusal} from './session-errors.js';
+import {sessionAttachFailure, sessionErrorWords, sessionSubscriptionRefusal} from './session-errors.js';
 it('forwards only public verified native owner identity for takeover failures',()=>{
   expect(sessionAttachFailure(JSON.stringify({code:'native_session_owned',nativeOwner:{kind:'native_cli',generation:'d1b6eec8-fdad-48d4-aa7d-13140586e519',token:'secret',port:80}}))).toMatchObject({code:'native_session_owned',nativeOwner:{kind:'native_cli',generation:'d1b6eec8-fdad-48d4-aa7d-13140586e519'}});
   expect(JSON.stringify(sessionAttachFailure(JSON.stringify({code:'native_session_owned',nativeOwner:{kind:'native_cli',generation:'d1b6eec8-fdad-48d4-aa7d-13140586e519',token:'secret'}})))).not.toContain('secret');
@@ -36,6 +36,20 @@ describe('session subscription refusal', () => {
 });
 
 describe('session attach failure', () => {
+  it('says which sandbox tools a required sandbox lacks and what to do, in both languages, without pointing at a log', () => {
+    const failure = sessionAttachFailure(JSON.stringify({ code: 'native_sandbox_unavailable', error: 'native text that may carry content' }));
+    expect(failure.code).toBe('native_sandbox_unavailable');
+    const words = sessionErrorWords('native_sandbox_unavailable')!;
+    expect(failure.error).toBe(words.en);
+    for (const text of [words.en, words.zh]) {
+      expect(text).toMatch(/bubblewrap/);
+      expect(text).toMatch(/socat/);
+      expect(text).toMatch(/YOLO/);
+      expect(text).not.toMatch(/Controller log|Controller 日志/);
+    }
+    expect(words.zh).not.toBe(words.en);
+  });
+
   it.each(['native_usage_limited', 'native_auth_missing', 'native_exited', 'native_unresponsive'])('gives the typed runtime failure %s its fixed words', code => {
     const failure = sessionAttachFailure(JSON.stringify({ code, error: 'native text that may carry content' }));
     expect(failure.code).toBe(code);

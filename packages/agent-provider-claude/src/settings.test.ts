@@ -85,7 +85,7 @@ it.each(['dontAsk', 'bypassPermissions'] as const)('keeps a saved %s on a restri
   } finally { await session.dispose(); }
 });
 
-it('saves each confirmed permission mode once, in order, and never the transient planning mode', async () => {
+it('saves the starting mode and each confirmed permission mode once, in order, and never the transient planning mode', async () => {
   const native = fixture(); const writes: string[] = [];
   let release!: () => void;
   const slow = new Promise<void>(resolve => { release = resolve; });
@@ -98,13 +98,13 @@ it('saves each confirmed permission mode once, in order, and never the transient
     await session.setSessionSetting!('permissions', 'acceptEdits');
     await session.setSessionSetting!('permissions', 'acceptEdits');
     release();
-    await expect.poll(() => writes).toEqual(['native:bypassPermissions', 'native:acceptEdits']);
+    await expect.poll(() => writes).toEqual(['native:default', 'native:bypassPermissions', 'native:acceptEdits']);
   } finally { await session.dispose(); }
 });
 
 it('reports a permission mode that could not be saved without failing the change', async () => {
   const native = fixture(); const diagnostics: string[] = [];
-  const permissionModes = { read: async () => undefined, write: async () => { throw new Error('disk full'); } };
+  const permissionModes = { read: async () => undefined, write: async (_id: string, mode: string) => { if (mode === 'bypassPermissions') throw new Error('disk full'); } };
   const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { permissionModes, onDiagnostic: line => diagnostics.push(line), query: native.factory });
   try {
     await session.setSessionSetting!('permissions', 'bypassPermissions');

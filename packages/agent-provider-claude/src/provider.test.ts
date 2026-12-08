@@ -100,6 +100,45 @@ it('reopens a session cold in the mode the Host remembered, while a handle that 
   try { expect(launched.at(-1).permissionMode).toBe('acceptEdits'); } finally { await fromHandle.dispose(); }
 });
 
+it('keeps a new YOLO session in YOLO after an idle release, without any change of mode', async () => {
+  const launched: any[] = [];
+  const saved = new Map<string, string>();
+  const permissionModes = { read: async (id: string) => saved.get(id) as any, write: async (id: string, mode: string) => { saved.set(id, mode); } };
+  const provider = new ClaudeAgentProvider({ restrictedNative: true, permissionModes, catalog: { list: async () => [], info: async () => ({ cwd: process.cwd() }) as any,
+    messages: async () => [], childStates: async () => [] }, query: ({ options }) => {
+    launched.push(options);
+    const events = new Channel<any>();
+    return { [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](), initializationResult: async () => ({ models: [] }),
+      setPermissionMode: async () => {}, applyFlagSettings: async () => {}, close: () => events.close() } as any;
+  } });
+  const first = await provider.createSession({ sessionId: 'proposed', yolo: true });
+  const id = (await first.runtimeInfo()).sessionId;
+  await first.dispose();
+  await expect.poll(() => saved.get(id)).toBe('bypassPermissions');
+  const reopened = await provider.resumeSession({ providerId: 'claude', sessionId: id, opaque: '{}' });
+  try { expect(launched.at(-1)).toMatchObject({ permissionMode: 'bypassPermissions', sandbox: { enabled: false } }); }
+  finally { await reopened.dispose(); }
+});
+
+it('remembers the mode a resume handle carries, so a later cold resume keeps it', async () => {
+  const launched: any[] = [];
+  const saved = new Map<string, string>();
+  const permissionModes = { read: async (id: string) => saved.get(id) as any, write: async (id: string, mode: string) => { saved.set(id, mode); } };
+  const provider = new ClaudeAgentProvider({ permissionModes, catalog: { list: async () => [], info: async () => ({ cwd: process.cwd() }) as any,
+    messages: async () => [], childStates: async () => [] }, query: ({ options }) => {
+    launched.push(options);
+    const events = new Channel<any>();
+    return { [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](), initializationResult: async () => ({ models: [] }),
+      setPermissionMode: async () => {}, applyFlagSettings: async () => {}, close: () => events.close() } as any;
+  } });
+  const id = '00000000-0000-4000-8000-000000000001';
+  const warm = await provider.resumeSession({ providerId: 'claude', sessionId: id, opaque: JSON.stringify({ permissionMode: 'acceptEdits' }) });
+  await warm.dispose();
+  await expect.poll(() => saved.get(id)).toBe('acceptEdits');
+  const cold = await provider.resumeSession({ providerId: 'claude', sessionId: id, opaque: '{}' });
+  try { expect(launched.at(-1).permissionMode).toBe('acceptEdits'); } finally { await cold.dispose(); }
+});
+
 it('resumes with the default mode after the native runtime reported an unrecognized one', async () => {
   const launched: any[] = [];
   const natives: Channel<any>[] = [];

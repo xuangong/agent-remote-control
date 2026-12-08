@@ -169,6 +169,7 @@ export const conversation = {
   'presence.failure.native_resume_timeout': 'it did not resume in time',
   'presence.failure.native_session_unavailable': 'the command line cannot find the session',
   'presence.failure.native_auth_missing': '{provider} is not signed in on {host}',
+  'presence.failure.native_sandbox_unavailable': 'the sandbox tools are not installed on {host}',
   'presence.failure.native_runtime_unavailable': 'the native runtime is unavailable',
   'presence.failure.process_spawn_failed': '{provider} could not be started on {host}',
   'presence.failure.resume_rejected': '{provider} refused to resume it',

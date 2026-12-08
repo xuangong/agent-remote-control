@@ -318,11 +318,19 @@ export class CopilotAgentSession implements AgentSession {
   }
   private async initializePermissions(resume: boolean): Promise<void> {
     try {
-      // The stdio runtime exposes mutations but no tool-policy getter. Do not infer restored policy.
-      const allow = !resume && this.config.yolo === true;
-      const result = await this.mutateNative(() => resume ? this.rpc.permissions.configure({}) : this.rpc.permissions.setApproveAll({enabled: allow}), 'Copilot tool permissions');
-      if (result.success) this.applyPermissions(resume ? null : allow ? 'allow' : 'ask');
+      // The stdio runtime exposes mutations but no tool-policy getter. A resume applies the mode the Host remembered, or else
+      // claims none rather than infer the restored policy.
+      const saved = resume ? await this.options.permissionModes?.read(this.config.sessionId).catch(() => undefined) : undefined;
+      const mode = resume ? saved === 'ask' || saved === 'allow' ? saved : undefined : this.config.yolo === true ? 'allow' : 'ask';
+      const result = await this.mutateNative(() => mode ? this.rpc.permissions.setApproveAll({enabled: mode === 'allow'}) : this.rpc.permissions.configure({}), 'Copilot tool permissions');
+      if (!result.success) return;
+      this.applyPermissions(mode ?? null);
+      if (mode && !resume) await this.rememberPermissions(mode);
     } catch (error) {this.options.onDiagnostic?.(`Copilot permission controls unavailable: ${String(error)}`);}
+  }
+  private async rememberPermissions(mode: 'ask' | 'allow'): Promise<void> {
+    try { await this.options.permissionModes?.write(this.config.sessionId, mode); }
+    catch (error) { this.options.onDiagnostic?.(`Copilot tool approval mode could not be saved; a reopened session may start in its previous mode: ${String(error)}`); }
   }
   async setSessionSetting(id: string, value: string): Promise<void | {status: 'pending'}> {
     this.assertOpen(); validateSessionSetting(this.info.settings, id, value);
@@ -333,6 +341,7 @@ export class CopilotAgentSession implements AgentSession {
         const result = await this.mutateNative(() => this.rpc.permissions.setApproveAll({enabled: value === 'allow'}), 'Copilot tool permissions');
         if (!result.success) throw new Error('Copilot did not confirm the requested tool approval mode.');
         this.applyPermissions(value as 'ask' | 'allow'); this.emitRuntime();
+        await this.rememberPermissions(value as 'ask' | 'allow');
       } catch (error) {
         // A timed-out mutation may have applied; do not display an unverified old value.
         this.applyPermissions(null); this.emitRuntime(); throw error;

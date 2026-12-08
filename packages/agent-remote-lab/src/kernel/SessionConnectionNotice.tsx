@@ -27,7 +27,7 @@ export interface SessionConnectionMessage {
   session?: { providerId: string; nativeSessionId: string };
 }
 
-const FAILURE_CODES = ['native_unresponsive', 'native_session_owned', 'native_owner_changed', 'native_stop_unconfirmed', 'resume_rejected', 'session_attach_failed', 'session_extensions_mismatch', 'provider_unavailable'] as const;
+const FAILURE_CODES = ['native_unresponsive', 'native_sandbox_unavailable', 'native_session_owned', 'native_owner_changed', 'native_stop_unconfirmed', 'resume_rejected', 'session_attach_failed', 'session_extensions_mismatch', 'provider_unavailable'] as const;
 const failureKey = (code: string | undefined): MessageKey | undefined => code && (FAILURE_CODES as readonly string[]).includes(code) ? `sessions.failure.${code}` as MessageKey : undefined;
 
 export function sessionConnectionFailure(error: unknown, retrying: boolean, t: Translate = translator('en')): SessionConnectionMessage {

@@ -35,7 +35,7 @@ it('E15f: a sub-session\'s approval for its folder holds after its bot hands it 
   await cards.first().waitFor({ timeout: 30_000 });
   // Its bot reads the pending approval in the sub-session's status: what it asks and since when.
   await expect.poll(async () => (await stack.provider.useTool('chief', 'get_sub_session_status', {}) as { sub_sessions: Array<Record<string, unknown>> }).sub_sessions[0], { timeout: 20_000 })
-    .toMatchObject({ lifecycle: 'needs_you', pending_approval: { summary: 'Run the check', since_ms: expect.any(Number), waiting_for_ms: expect.any(Number) } });
+    .toMatchObject({ lifecycle: 'needs_you', pending_approval: { summary: 'Run the check make first-check', since_ms: expect.any(Number), waiting_for_ms: expect.any(Number) } });
   expect(await cards.first().getByRole('button', { name: 'Allow for this chain in this folder', exact: true }).count()).toBe(0);
   await cards.first().getByRole('button', { name: 'Allow for this sub-session in this folder', exact: true }).click();
   await holdsText(page, 'First check passed.');

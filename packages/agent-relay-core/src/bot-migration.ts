@@ -11,6 +11,10 @@
  *   takes the new session as its seat and records the move, its live sub-sessions take the new session as their owner, and the standing
  *   instructions are to be sent again; then the bot's view is bound to the new session (a refusal there puts the inbox back); the opening note
  *   is queued after the standing instructions; the old runtime is released.
+ * - The target folder is never cloned: the target Host may not have access to the repository. `check` asks the source Host's Controller for the
+ *   repositories of the bot's folder and the target's Controller for the target folder (`folder`), and reads both with `moveReadiness`. A start
+ *   whose check fails is refused as `target_not_ready` with the failed checks' reasons; a ready report checks again with the branch the bot
+ *   pushed, and a failure there ends the move as failed with `target_not_ready` before anything changes. A proposal carries its check.
  * - At most one move per bot runs at a time, and a bot moves at most once per `MOVE_COOLDOWN_MS`, counted from its last recorded move.
  * - `predecessor` reads the conversation of a session the bot moved from, `back` moves ago, from the Relay's journal: a page of person and bot
  *   turns, newest last, with the cursor of the page before it, optionally only the turns that contain a query.
@@ -22,7 +26,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { BOT_MOVES_KEPT, MOVE_COOLDOWN_MS, MOVE_GIST_TURNS, MOVE_IDLE_WAIT_MS, MOVE_PROPOSAL_MS, MOVE_READINESS_WAIT_MS, MOVE_REASON_LIMIT, MOVE_REFUSAL_WORDS, PREDECESSOR_PAGE_LIMIT, PREDECESSOR_TEXT_LIMIT,
-  boardItemOpen, moveCheckpointText, moveOpeningText, moveRefusal, nativeSessionRefKey, type BotMove, type MoveFailure, type MovePhase, type MovePlace, type MoveProposal, type MoveStatus, type MoveTarget, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+  boardItemOpen, moveCheckpointText, moveOpeningText, moveReadiness, moveReadinessReason, moveRefusal, nativeSessionRefKey, type BotMove, type FolderRepository, type MoveReadiness, type MoveFailure, type MovePhase, type MovePlace, type MoveProposal, type MoveStatus, type MoveTarget, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { accountDirectory, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
 import { BrokerError } from './broker-types.js';
 import { detached } from './drafts.js';
@@ -42,6 +46,8 @@ export interface MigrationPorts {
   /** What a target Host offers now; undefined for a Host the account does not have. */
   target(hostId: string, providerId: string): Promise<{ name: string; online: boolean; overloaded: boolean; providerPresent: boolean } | undefined>;
   hostName(hostId: string): string;
+  /** A Host's Controller's answer about a folder: the repositories to look for the branch on, and the branch; undefined when it gave none. */
+  folder(hostId: string, providerId: string, where: { path: string } | { nativeSessionId: string }, request: { sources: readonly string[]; branch?: string }): Promise<FolderRepository | undefined>;
   /** Whether the session has a journal head on the Relay. */
   hasJournal(hostId: string, providerId: string, nativeSessionId: string): Promise<boolean>;
   /** What the session is doing now, as its Host last reported. */
@@ -60,7 +66,7 @@ export interface MigrationPorts {
 /** How often a ready move looks again whether the bot's turn ended. */
 const IDLE_POLL_MS = 2000;
 interface Move { id: string; phase: MovePhase; target: MoveTarget; by: 'person' | 'bot'; startedAt: number; updatedAt: number; deadline?: number; reason?: string; failure?: MoveFailure;
-  handoff?: string; branch?: string; timer?: unknown }
+  handoff?: string; branch?: string; timer?: unknown; readiness?: MoveReadiness }
 const fail = (message: string): never => { throw new Error(message); };
 const clip = (text: string, limit: number) => text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 /** The person's and the bot's turns of a page, oldest first. */
@@ -88,9 +94,29 @@ export class BotMigrations {
     const move = this.moves.get(botId), moves = this.recorded(bot), last = moves.at(-1), proposal = this.proposal(botId), cwd = this.inbox(bot)?.members[0]?.cwd;
     return { botId, current: { hostId: bot.hostId, providerId: bot.providerId, ...(cwd ? { cwd } : {}) },
       ...(move ? { move: { phase: move.phase, target: move.target, by: move.by, startedAt: move.startedAt, updatedAt: move.updatedAt, ...(move.deadline !== undefined && (move.phase === 'checkpoint' || move.phase === 'moving') ? { deadline: move.deadline } : {}),
-        ...(move.reason ? { reason: move.reason } : {}), ...(move.failure ? { failure: move.failure } : {}) } } : {}),
+        ...(move.reason ? { reason: move.reason } : {}), ...(move.failure ? { failure: move.failure } : {}), ...(move.readiness ? { readiness: move.readiness } : {}) } } : {}),
       ...(proposal ? { proposal } : {}), moves: [...moves].reverse(),
       ...(last && this.now() - last.at < MOVE_COOLDOWN_MS ? { nextMoveAt: last.at + MOVE_COOLDOWN_MS } : {}) };
+  }
+
+  /**
+   * Whether the target folder is ready for the bot: the source Host names the repositories of the bot's folder, the target Host answers for
+   * its folder with them (and the branch, once the bot pushed one).
+   */
+  async check(botId: string, target: MoveTarget, branch?: string, reported = false): Promise<MoveReadiness> {
+    const bot = this.bot(botId) ?? fail404();
+    return this.readinessOf(bot, target, branch, reported);
+  }
+  private async readinessOf(bot: Assistant, target: MoveTarget, branch: string | undefined, reported: boolean, facts?: { providerPresent: boolean }): Promise<MoveReadiness> {
+    const cwd = this.inbox(bot)?.members[0]?.cwd;
+    const [source, present] = await Promise.all([
+      // The bot's folder as its seat records it, else the one its Controller knows for its session.
+      this.ports.folder(bot.hostId, bot.providerId, cwd ? { path: cwd } : { nativeSessionId: bot.nativeSessionId }, { sources: [] }).catch(() => undefined),
+      facts ?? this.ports.target(target.hostId, target.providerId),
+    ]);
+    const sources = source?.repository?.remotes.map(remote => remote.repository);
+    const answer = await this.ports.folder(target.hostId, target.providerId, { path: target.cwd }, { sources: sources ?? [], ...(branch ? { branch } : {}) }).catch(() => undefined);
+    return moveReadiness({ target: answer, source: sources, ...(branch ? { branch } : {}), reported, providerPresent: present?.providerPresent ?? false });
   }
 
   /** The person starts a move, or confirms the bot's proposal: the bot is asked to reach its checkpoint. */
@@ -98,15 +124,17 @@ export class BotMigrations {
     const bot = this.bot(botId) ?? fail404();
     const current = this.moves.get(botId), last = this.recorded(bot).at(-1);
     const facts = await this.ports.target(target.hostId, target.providerId);
+    const readiness = facts?.online ? await this.readinessOf(bot, target, undefined, false, facts) : undefined;
     const refusal = moveRefusal({ now: this.now(), active: current?.phase === 'checkpoint' || current?.phase === 'moving', ...(last ? { lastMoveAt: last.at } : {}),
       same: bot.hostId === target.hostId && bot.providerId === target.providerId,
       ...(facts ? { target: { online: facts.online, overloaded: facts.overloaded, providerPresent: facts.providerPresent } } : {}),
+      ...(readiness ? { targetReady: readiness.ready } : {}),
       activity: this.ports.activity(bot.hostId, bot.providerId, bot.nativeSessionId),
       sourceJournal: await this.ports.hasJournal(bot.hostId, bot.providerId, bot.nativeSessionId).catch(() => false) });
-    if (refusal) throw new BrokerError(409, refusal, MOVE_REFUSAL_WORDS[refusal]);
+    if (refusal) throw new BrokerError(409, refusal, refusal === 'target_not_ready' ? `${MOVE_REFUSAL_WORDS[refusal]} ${moveReadinessReason(readiness!)}` : MOVE_REFUSAL_WORDS[refusal]);
     // A start that goes where the bot proposed is the bot's move, which the person confirmed.
     const proposal = this.proposal(botId), who = by === 'bot' || proposal?.hostId === target.hostId ? 'bot' : 'person';
-    const now = this.now(), move: Move = { id: randomUUID(), phase: 'checkpoint', target, by: who, startedAt: now, updatedAt: now, deadline: now + MOVE_READINESS_WAIT_MS };
+    const now = this.now(), move: Move = { id: randomUUID(), phase: 'checkpoint', target, by: who, startedAt: now, updatedAt: now, deadline: now + MOVE_READINESS_WAIT_MS, ...(readiness ? { readiness } : {}) };
     this.moves.set(botId, move);
     this.proposals.delete(botId);
     move.timer = this.ports.scheduler.setTimeout(() => this.end(botId, move, 'failed', { failure: 'readiness_timeout', reason: 'The bot did not report whether it reached its checkpoint in time.' }), MOVE_READINESS_WAIT_MS);
@@ -123,13 +151,22 @@ export class BotMigrations {
     if (detail.reason) move.reason = clip(detail.reason, MOVE_REASON_LIMIT);
   }
 
-  /** The bot reports its checkpoint: not ready ends the move with its reason; ready moves it once its turn ends. */
-  readiness(hostId: string, call: Call<'report_move_readiness'>) {
+  /** The bot reports its checkpoint: not ready ends the move with its reason; ready checks the target again with the branch and moves it once its turn ends. */
+  async readiness(hostId: string, call: Call<'report_move_readiness'>) {
     const bot = this.mainOf(hostId, call.owner), move = this.moves.get(bot.key);
     if (!move || move.phase !== 'checkpoint') fail('No move is waiting for your checkpoint.');
     if (!call.ready) {
       this.end(bot.key, move!, 'not_ready', { reason: call.reason ?? 'The bot did not say why.' });
       return { message: 'Recorded: you stay where you are. The person sees your reason.' };
+    }
+    // The branch exists only now: the target must reach it with its own credentials, or the move ends here and nothing changes.
+    const readiness = await this.readinessOf(bot, move!.target, call.branch, true);
+    if (this.moves.get(bot.key) !== move || move!.phase !== 'checkpoint') fail('No move is waiting for your checkpoint.');
+    move!.readiness = readiness;
+    if (!readiness.ready) {
+      const reason = moveReadinessReason(readiness);
+      this.end(bot.key, move!, 'failed', { failure: 'target_not_ready', reason });
+      return { message: `The move is called off and you stay where you are: ${reason} Tell the person; they can fix the target folder and start the move again.`, readiness };
     }
     if (move!.timer !== undefined) this.ports.scheduler.clearTimeout(move!.timer);
     const now = this.now();
@@ -218,9 +255,15 @@ export class BotMigrations {
   /** The bot proposes to move; the person confirms it in the bot's details. */
   async propose(hostId: string, call: Call<'propose_move'>) {
     const bot = this.mainOf(hostId, call.owner), providerId = call.provider ?? bot.providerId;
-    if (!await this.ports.target(call.host, providerId)) fail('No computer of this account has that id. list_hosts shows them.');
-    this.proposals.set(bot.key, { at: this.now(), hostId: call.host, providerId, ...(call.cwd ? { cwd: call.cwd } : {}), reason: call.reason });
-    return { message: 'Proposed. Tell the person in your reply where and why; they confirm the move in your details, and you are then asked to reach a checkpoint.' };
+    const facts = await this.ports.target(call.host, providerId);
+    if (!facts) fail('No computer of this account has that id. list_hosts shows them.');
+    const cwd = call.cwd ?? this.inbox(bot)?.members[0]?.cwd;
+    const readiness = cwd ? await this.readinessOf(bot, { hostId: call.host, providerId, cwd }, undefined, false, facts) : undefined;
+    this.proposals.set(bot.key, { at: this.now(), hostId: call.host, providerId, ...(call.cwd ? { cwd: call.cwd } : {}), reason: call.reason, ...(readiness ? { readiness } : {}) });
+    const checked = !readiness ? ' Name the folder there (cwd) so its readiness can be checked.'
+      : readiness.ready ? ' The target folder passed its check; the branch you push is checked when you report ready.'
+      : ` The target folder is not ready yet: ${moveReadinessReason(readiness)} The person cannot start the move until it is.`;
+    return { message: `Proposed. Tell the person in your reply where and why; they confirm the move in your details, and you are then asked to reach a checkpoint.${checked}`, ...(readiness ? { readiness } : {}) };
   }
 
   /** A page of a predecessor's conversation: `back` moves ago, before a cursor, the turns that contain a query. */

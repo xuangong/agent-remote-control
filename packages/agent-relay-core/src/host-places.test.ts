@@ -122,6 +122,19 @@ describe('a folder for a bot', () => {
     await expect(places.assertFolder('mac', 'claude', '/etc')).rejects.toThrow('does not open /etc');
     await expect(places.assertFolder('nope', 'claude', '/work')).rejects.toThrow('list_hosts');
   });
+  it('asks the Controller about a folder for a move, and reads no answer from an offline Host or an answer of the wrong shape', async () => {
+    const repo = { folder: true, repository: { remotes: [{ name: 'origin', repository: 'github.com/orchard/parser' }], changes: 0, branch: { remote: 'origin', state: 'found' } } };
+    const { places, calls } = stack([host('mac'), host('solo', { providers: [{ providerId: 'claude' }] } as never), host('off', { ready: false }), host('old')],
+      { '/remote/folder-repository': () => ({ status: 200, value: repo }), 'old /remote/folder-repository': () => ({ status: 200, value: { folder: true, url: 'https://t:secret@x/y' } }) });
+    expect(await places.folderRepository('mac', 'codex', { path: '/work/parser' }, { sources: ['github.com/orchard/parser', 'github.com/me/parser'], branch: 'move/x' })).toEqual(repo);
+    expect(calls.at(-1)).toBe('mac GET /remote/folder-repository?providerId=codex&path=%2Fwork%2Fparser&branch=move%2Fx&source=github.com%2Forchard%2Fparser&source=github.com%2Fme%2Fparser');
+    // A Host without the chosen agent is still asked about its folder, through an agent it has.
+    await places.folderRepository('solo', 'codex', { nativeSessionId: 's1' }, { sources: [] });
+    expect(calls.at(-1)).toBe('solo GET /remote/folder-repository?providerId=claude&nativeSessionId=s1');
+    expect(await places.folderRepository('off', 'claude', { path: '/w' }, { sources: [] })).toBeUndefined();
+    expect(await places.folderRepository('old', 'claude', { path: '/w' }, { sources: [] })).toBeUndefined();
+    expect(await places.folderRepository('nope', 'claude', { path: '/w' }, { sources: [] })).toBeUndefined();
+  });
   it('creates a new folder under the first workspace, or under the one named, and returns the Controller\'s refusal as it is', async () => {
     const created: unknown[] = [];
     const { places } = stack([host('mac'), host('off', { ready: false })], { ...workspaces,

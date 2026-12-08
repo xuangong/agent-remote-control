@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MOVE_COOLDOWN_MS, MOVE_IDLE_WAIT_MS, MOVE_READINESS_WAIT_MS, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { MOVE_COOLDOWN_MS, MOVE_IDLE_WAIT_MS, MOVE_READINESS_WAIT_MS, type FolderRepository, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
 import { validSavedTeam, type SavedTeam } from './team-delivery.js';
 import { committed, detached } from './drafts.js';
@@ -27,9 +27,21 @@ function fixture(options: { journal?: boolean; rebindFails?: boolean } = {}) {
   journals.set('mac/atlas-1', [{ role: 'user', text: 'Please build the parser.' }, { role: 'assistant', text: 'The lexer is done; the parser is next.' }]);
   const created: Array<{ hostId: string; providerId: string; cwd: string; nativeSessionId: string }> = [];
   const released: string[] = [], rebinds: string[] = [], reads: Array<{ session: string; before?: unknown }> = [];
+  /** What each Host's Controller answers about a folder (`host:path`); a folder not named is a clean clone of the parser that has the pushed branches. */
+  const folders = new Map<string, FolderRepository | undefined>(), pushed = new Set(['feat/parser']);
+  const folderChecks: Array<{ host: string; path: string; sources: readonly string[]; branch?: string }> = [];
+  const parser = (): FolderRepository => ({ folder: true, repository: { remotes: [{ name: 'origin', repository: 'github.com/orchard/parser' }], changes: 0 } });
   const migration: MigrationPorts = {
     target: async (hostId, providerId) => { const host = hosts[hostId]; return host ? { name: host.name, online: host.online, overloaded: host.overloaded, providerPresent: host.providers.includes(providerId) } : undefined; },
     hostName: hostId => hosts[hostId]?.name ?? hostId,
+    folder: async (hostId, _providerId, where, request) => {
+      const path = 'path' in where ? where.path : `session:${where.nativeSessionId}`;
+      folderChecks.push({ host: hostId, path, sources: request.sources, ...(request.branch ? { branch: request.branch } : {}) });
+      const answer = structuredClone(folders.has(`${hostId}:${path}`) ? folders.get(`${hostId}:${path}`) : parser());
+      const origin = answer?.repository?.remotes.find(remote => !request.sources.length || request.sources.includes(remote.repository));
+      if (answer?.repository && request.branch && origin) answer.repository.branch = { remote: origin.name, state: pushed.has(request.branch) ? 'found' : 'missing' };
+      return answer;
+    },
     hasJournal: async (hostId, _providerId, nativeSessionId) => options.journal !== false && journals.has(`${hostId}/${nativeSessionId}`),
     activity: (hostId, _providerId, nativeSessionId) => activity.get(`${hostId}/${nativeSessionId}`) ?? 'idle',
     createSession: async (hostId, request) => { const nativeSessionId = `atlas-${++sessions + 1}`; created.push({ hostId, providerId: request.providerId, cwd: request.cwd, nativeSessionId }); journals.set(`${hostId}/${nativeSessionId}`, []); return { nativeSessionId }; },
@@ -72,7 +84,7 @@ function fixture(options: { journal?: boolean; rebindFails?: boolean } = {}) {
   const deliverAll = () => { state = committed.produce(state, teams => { for (const team of teams) if (team.inbox) for (const message of team.messages) if (message.status === 'queued') Object.assign(message, { status: 'accepted', acceptance: 'started',
     resolvedTarget: { controllerId: team.members[0]!.hostId, providerId: team.members[0]!.providerId, nativeSessionId: team.members[0]!.nativeSessionId } }); }); };
   const settle = async () => { for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve)); };
-  return { broker, migrations: broker.migrations!, deliverAll, call, atlas, as, advance, settle, inbox, texts, activity, hosts, journals, created, released, rebinds, reads, binding: () => binding, state: () => state, now: () => now };
+  return { folders, pushed, folderChecks, parser, broker, migrations: broker.migrations!, deliverAll, call, atlas, as, advance, settle, inbox, texts, activity, hosts, journals, created, released, rebinds, reads, binding: () => binding, state: () => state, now: () => now };
 }
 type Fixture = ReturnType<typeof fixture>;
 const LINUX = { hostId: 'linux', providerId: 'claude', cwd: '/work/parser' };
@@ -290,6 +302,70 @@ describe('reading the predecessor (M13)', () => {
   it('says a bot that never moved has no predecessor', async () => {
     const f = fixture();
     await expect(f.atlas({ action: 'read_predecessor' })).rejects.toThrow(/never moved/);
+  });
+});
+
+describe('the target folder (M21 to M25)', () => {
+  const OTHER: FolderRepository = { folder: true, repository: { remotes: [{ name: 'origin', repository: 'github.com/orchard/lexer' }], changes: 0 } };
+  it('answers the checklist for the target the person picks, with the source folder\'s repository and the branch still to come', async () => {
+    const f = fixture();
+    const readiness = await f.migrations.check(ATLAS, LINUX);
+    expect(readiness.ready).toBe(true);
+    expect(Object.fromEntries(readiness.checks.map(check => [check.key, check.state]))).toEqual({ folder: 'pass', repository: 'pass', same_repository: 'pass', branch: 'pending', clean: 'pass', provider: 'pass' });
+    // The source is read on the bot's own Host, in the folder of its session; the target is asked with the source's repositories.
+    expect(f.folderChecks).toEqual([{ host: 'mac', path: 'session:atlas-1', sources: [] }, { host: 'linux', path: '/work/parser', sources: ['github.com/orchard/parser'] }]);
+  });
+
+  it.each([
+    ['not the same repository', OTHER, 'other_repository', 'not the same repository'],
+    ['not a git repository', { folder: true }, 'not_a_repository', 'not a git repository'],
+    ['a folder the target does not open', { folder: false }, 'folder_unavailable', 'does not exist'],
+    ['a target that does not answer the check', undefined, 'check_unavailable', 'did not answer'],
+  ])('refuses a start to %s, says why, and asks the bot nothing', async (_name, answer, code, words) => {
+    const f = fixture();
+    f.folders.set('linux:/work/parser', answer as FolderRepository | undefined);
+    const refused = f.migrations.start(ATLAS, LINUX, 'person');
+    await expect(refused).rejects.toMatchObject({ status: 409, code: 'target_not_ready' });
+    await expect(refused).rejects.toThrow(words);
+    expect((await f.migrations.check(ATLAS, LINUX)).checks.find(check => check.state === 'fail')).toMatchObject({ code });
+    expect(f.migrations.status(ATLAS).move).toBeUndefined();
+    expect(f.state().find(team => team.inbox)?.messages ?? []).toEqual([]);
+  });
+
+  it('checks the branch again once the bot reports ready, and ends the move as target_not_ready when the target cannot reach it', async () => {
+    const f = fixture();
+    await f.migrations.start(ATLAS, LINUX, 'person');
+    const answer = await f.atlas({ action: 'report_move_readiness', ready: true, handoff: 'Half done.', branch: 'move/atlas' });
+    await f.settle();
+    expect(answer.message).toContain('cannot reach branch move/atlas');
+    expect(f.folderChecks.at(-1)).toMatchObject({ host: 'linux', path: '/work/parser', branch: 'move/atlas' });
+    const move = f.migrations.status(ATLAS).move!;
+    expect(move).toMatchObject({ phase: 'failed', failure: 'target_not_ready', reason: expect.stringContaining('cannot reach branch move/atlas') });
+    expect(move.readiness?.checks.find(check => check.key === 'branch')).toMatchObject({ state: 'fail', code: 'branch_unreachable', branch: 'move/atlas' });
+    // Nothing changed: no new session, the bot stays bound where it was, and it may be moved again at once.
+    await f.advance(MOVE_IDLE_WAIT_MS);
+    expect(f.created).toEqual([]);
+    expect(f.binding()).toMatchObject({ hostId: 'mac', nativeSessionId: 'atlas-1' });
+    f.pushed.add('move/atlas');
+    await expect(f.migrations.start(ATLAS, LINUX, 'person')).resolves.toMatchObject({ move: { phase: 'checkpoint' } });
+  });
+
+  it('moves when only a warning stands: local changes in the target folder', async () => {
+    const f = fixture();
+    f.folders.set('linux:/work/parser', { folder: true, repository: { remotes: [{ name: 'origin', repository: 'github.com/orchard/parser' }], changes: 4 } });
+    await moveTo(f);
+    await f.advance(2000);
+    expect(f.migrations.status(ATLAS).move).toMatchObject({ phase: 'moved' });
+    expect(f.migrations.status(ATLAS).move?.readiness?.checks.find(check => check.key === 'clean')).toMatchObject({ state: 'warn', code: 'local_changes', changes: 4 });
+  });
+
+  it('runs the same check for the bot\'s proposal and keeps the result with it', async () => {
+    const f = fixture();
+    f.folders.set('linux:/work/lexer', OTHER);
+    const answer = await f.atlas({ action: 'propose_move', host: 'linux', cwd: '/work/lexer', reason: 'Mac is overloaded.' });
+    expect(answer.readiness).toMatchObject({ ready: false });
+    expect(answer.message).toContain('not the same repository');
+    expect(f.migrations.status(ATLAS).proposal?.readiness?.checks.find(check => check.key === 'same_repository')).toMatchObject({ state: 'fail', code: 'other_repository' });
   });
 });
 

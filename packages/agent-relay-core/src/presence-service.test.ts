@@ -217,7 +217,7 @@ describe('the move routes (bot-migration.md, M5)', () => {
   const routes = () => {
     const started: unknown[] = [], run = routeFixture();
     const status = { botId: BOT, current: { hostId: 'mac', providerId: 'claude' }, moves: [] };
-    const migrations = { status: (botId: string) => ({ ...status, botId }), start: async (botId: string, target: unknown, by: string) => { started.push({ botId, target, by }); return { ...status, move: { phase: 'checkpoint' } }; } };
+    const migrations = { status: (botId: string) => ({ ...status, botId }), check: async (botId: string, target: unknown) => { started.push({ check: botId, target }); return { ready: true, checks: [] }; }, start: async (botId: string, target: unknown, by: string) => { started.push({ botId, target, by }); return { ...status, move: { phase: 'checkpoint' } }; } };
     return { started, run, route: createTeamRoutes({ access: run.access, brokerState: { teams: [] } as never, teams: { migrations } as never }) };
   };
   it('reads the move and starts one for the owner, with a computer, an agent and a folder', async () => {
@@ -225,6 +225,14 @@ describe('the move routes (bot-migration.md, M5)', () => {
     await expect(run.call(route, 'GET', `/v1/remote/bots/${BOT}/move`)).resolves.toMatchObject({ status: 200, body: { botId: BOT, moves: [] } });
     await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/move`, { hostId: 'linux', providerId: 'codex', cwd: '/work' })).resolves.toMatchObject({ status: 200, body: { move: { phase: 'checkpoint' } } });
     expect(started).toEqual([{ botId: BOT, target: { hostId: 'linux', providerId: 'codex', cwd: '/work' }, by: 'person' }]);
+  });
+  it('checks the target folder the owner picks, read-only', async () => {
+    const { started, run, route } = routes();
+    await expect(run.call(route, 'GET', `/v1/remote/bots/${BOT}/move/check?hostId=linux&providerId=codex&cwd=%2Fwork`)).resolves.toMatchObject({ status: 200, body: { ready: true } });
+    expect(started).toEqual([{ check: BOT, target: { hostId: 'linux', providerId: 'codex', cwd: '/work' } }]);
+    await expect(run.call(route, 'GET', `/v1/remote/bots/${BOT}/move/check?hostId=linux`)).rejects.toMatchObject({ status: 400 });
+    await expect(run.call(route, 'POST', `/v1/remote/bots/${BOT}/move/check`, {})).resolves.toMatchObject({ status: 405 });
+    await expect(run.call(route, 'GET', `/v1/remote/bots/${BOT}/move/check?hostId=linux&providerId=codex&cwd=%2Fwork`, undefined, 'guest')).rejects.toMatchObject({ status: 403 });
   });
   it('refuses a guest, a malformed target and another method', async () => {
     const { started, run, route } = routes();

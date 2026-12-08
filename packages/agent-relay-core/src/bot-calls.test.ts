@@ -60,6 +60,7 @@ function hostPlaces(hosts: HostPlace[], refuse?: string) {
   const places: HostPlaces = {
     list: async () => hosts, name: id => hosts.find(host => host.id === id)?.name ?? id,
     detail: async id => { const place = hosts.find(host => host.id === id); return place ? { place } : undefined; },
+    folderRepository: async () => undefined,
     assertFolder: async (host, _provider, path) => { calls.push(`open ${host} ${path}`); if (!hosts.find(item => item.id === host)?.workspaces?.some(root => path === root.path || root.folders.includes(path))) throw new Error(`Host "${host}" does not open ${path}.`); },
     createFolder: async (host, _provider, name, under) => { calls.push(`create ${host} ${name}`); if (refuse) throw new Error(refuse);
       const path = `${under ?? hosts.find(item => item.id === host)!.workspaces![0]!.path}/${name}`; if (made.has(path)) throw new Error('A file or folder with this name already exists.'); made.add(path); return path; },

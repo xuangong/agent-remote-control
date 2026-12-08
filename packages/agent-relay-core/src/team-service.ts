@@ -84,6 +84,7 @@ export function createTeamService(ports: TeamServicePorts) {
   const rebindBot = options.rebindBot;
   const migration: MigrationPorts | undefined = ports.migration && rebindBot ? { ...ports.migration, scheduler,
     hostName: hostId => places.name(hostId),
+    folder: (hostId, providerId, where, request) => places.folderRepository(hostId, providerId, where, request),
     target: async (hostId, providerId) => {
       const place = (await places.detail(hostId).catch(() => undefined))?.place;
       return place ? { name: place.name, online: place.online, overloaded: place.load === 'overloaded', providerPresent: place.providers.includes(providerId) } : undefined;

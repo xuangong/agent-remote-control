@@ -3,7 +3,7 @@ import { effectiveHostName, hostOsOf, listedHostNote, type HostOs, type HostOsFa
  * Where a bot can work: the account's Hosts that run bots, what each reports now, and the folders of its workspaces. Everything is
  * read from the Controller when asked and never stored; a Host that does not answer is listed without that part.
  */
-import { isHostStatus, type HostSummary } from '@orchardworks/agent-remote-protocol';
+import { isFolderRepository, isHostStatus, type FolderRepository, type HostSummary } from '@orchardworks/agent-remote-protocol';
 import { placeSummary, type PlaceSummary } from './host-place-summary.js';
 import { isReconnecting } from './host-reconnect.js';
 import type { Host } from './broker-types.js';
@@ -42,6 +42,11 @@ export interface HostPlaces {
   name(hostId: string): string;
   /** Throws, saying why, unless the Host's Controller allows this folder as a working directory. */
   assertFolder(hostId: string, providerId: string, path: string): Promise<void>;
+  /**
+   * What the Host's Controller answers about a folder, or about the folder a session works in (the move's folder check, `bot-migration.md`);
+   * undefined when the Host is offline or gave no valid answer. The provider asked is the one named when the Host offers it, else its first.
+   */
+  folderRepository(hostId: string, providerId: string, where: { path: string } | { nativeSessionId: string }, request: { sources: readonly string[]; branch?: string }): Promise<FolderRepository | undefined>;
   /** Creates a folder under a workspace of the Host (the first one when `under` is not named) and returns its path; throws with the Controller's refusal. */
   createFolder(hostId: string, providerId: string, name: string, under?: string): Promise<string>;
 }
@@ -114,6 +119,15 @@ export function createHostPlaces(ports: HostPlacesPorts): HostPlaces {
     async assertFolder(hostId, providerId, path) {
       const host = find(hostId), answer = await ask(host, 'GET', `/remote/workspace-folders?${query(providerId, path)}`);
       if (answer.status !== 200) throw new Error(`Host "${effectiveHostName(host)}" does not open ${path}: it is not a folder of its workspaces. Choose one from list_hosts or create a new one with new_folder.`);
+    },
+    async folderRepository(hostId, providerId, where, request) {
+      const host = ports.hosts().find(item => item.id === hostId && runsBots(item));
+      const provider = host?.providers.some(item => item.providerId === providerId) ? providerId : host?.providers[0]?.providerId;
+      if (!host || !online(host) || !provider) return undefined;
+      const search = new URLSearchParams({ providerId: provider, ...('path' in where ? { path: where.path } : { nativeSessionId: where.nativeSessionId }), ...(request.branch ? { branch: request.branch } : {}) });
+      for (const source of request.sources) search.append('source', source);
+      const answer = await read(() => ask(host, 'GET', `/remote/folder-repository?${search}`));
+      return answer?.status === 200 && isFolderRepository(answer.value) ? answer.value : undefined;
     },
     async createFolder(hostId, providerId, name, under) {
       const host = find(hostId), parent = under ?? (await workspacesOf(host, providerId))[0];

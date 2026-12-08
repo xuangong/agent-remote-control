@@ -1059,6 +1059,11 @@ it('routes workspace browsing over the uplink without disrupting heartbeats', as
     expect(JSON.parse(created.body)).toEqual({ path: join(root, 'New project') });
     expect((await broker.rpc('POST', '/remote/workspace-folders/create', undefined, { providerId: 'codex', parentPath: root, name: 'New project' })).status).toBe(409);
     expect((await broker.rpc('POST', '/remote/workspace-folders/create', undefined, { providerId: 'codex', parentPath: '/', name: 'blocked' })).status).toBe(403);
+    // The move's folder check: a plain allowed folder is no repository, a folder outside the roots is not opened, a bad branch name is refused.
+    const checked = await broker.rpc('GET', `/remote/folder-repository?providerId=codex&path=${encodeURIComponent(join(root, 'New project'))}`);
+    expect([checked.status, JSON.parse(checked.body)]).toEqual([200, { folder: true }]);
+    expect(JSON.parse((await broker.rpc('GET', '/remote/folder-repository?providerId=codex&path=%2F')).body)).toEqual({ folder: false });
+    expect((await broker.rpc('GET', `/remote/folder-repository?providerId=codex&path=${encodeURIComponent(root)}&branch=--upload-pack%3Dx`)).status).toBe(400);
     await expect.poll(() => broker.heartbeatAcknowledgements(), { timeout: 3000 }).toBeGreaterThan(0);
     expect(broker.registrations()).toBe(1);
     expect(runtime.state).toBe('registered');

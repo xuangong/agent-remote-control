@@ -13,6 +13,7 @@ import { SOURCE_WITNESS_RESULT_BYTES, validSourceWitnessIdentity } from '../sess
 import { jsonBytes } from '../succession-persistence.js';
 import { changeSessionRef, describeSessionRefs, SessionRefError, validTarget } from '../session-refs.js';
 import { browseWorkspaceFolders, createWorkspaceFolder } from '../workspace-folders.js';
+import { inspectFolderRepository, policyFolderOpener, systemFolderGit } from '../folder-repository.js';
 import type { AgentHostRequestDiagnostic } from './types.js';
 import type { SessionCoreContext } from './context.js';
 import { boundedSourceIdentity, failureResponse, HostRequestError, json, parseAttachRequest, parseBody, parseCreateRequest, parseRenameRequest, parseStopRequest, publicBinding, requestOperation, requiredString } from './requests.js';
@@ -216,6 +217,12 @@ export function createControlRoutes(ctx: SessionCoreContext) {
         const directory = providers.require(providerId).directory;
         if (url.pathname === '/remote/workspace-folders') return json(200, await browseWorkspaceFolders(url.searchParams, options.executionPolicy, (await directory.workspaces())[0]?.path));
         if (url.pathname === '/remote/workspaces') return json(200, { workspaces: await directory.workspaces() });
+        if (url.pathname === '/remote/folder-repository') {
+          const branch = url.searchParams.get('branch') ?? undefined;
+          try { return json(200, await inspectFolderRepository({ path: requiredString(url.searchParams.get('path'), 'path'), sources: url.searchParams.getAll('source').slice(0, 20), ...(branch ? { branch } : {}) },
+            { open: policyFolderOpener(options.executionPolicy), git: systemFolderGit })); }
+          catch (error) { if (error instanceof HostRequestError) throw error; throw new HostRequestError(400, 'invalid_folder_request', error instanceof Error ? error.message : 'Invalid folder check.'); }
+        }
         if (url.pathname === '/remote/models') return json(200, await (directory.models?.() ?? { models: [] }));
         if (url.pathname === '/remote/session/refs') {
           if (!sessionRefs) throw new HostRequestError(400, 'unsupported_configuration', 'Session references are unavailable. Update the Controller.');

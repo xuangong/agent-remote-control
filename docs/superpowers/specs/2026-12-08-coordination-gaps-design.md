@@ -1,6 +1,6 @@
 # Coordination gaps: stop, quiet routines, tiered memory, urgent messages, results that arrive, event routines
 
-Status: proposed 2026-12-08, waiting for the owner's go-ahead. Branch `feat/coordination-gaps`, one release.
+Status: approved by the owner 2026-12-08 (answers in section 10). Branch `feat/coordination-gaps`, one release.
 Extends: [bots design](2026-11-23-bots-design.md), [routines and budget](2026-11-28-routines-and-budget-design.md) (sections 5, 16, 17),
 [shared memory and skills](2026-11-29-shared-memory-and-skills-design.md). Component clauses: `docs/current/agent-remote/components/`.
 
@@ -28,7 +28,7 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
   - A confirm sheet names what will stop: "1 turn, 3 sub-sessions, 2 subagents" / "1 个回合、3 个子会话、2 个子代理".
   - It has one checkbox: "Also stop its staff (4)" / "同时停止它的下属 (4)". This is shown only when the bot has staff.
 - **Bot tool `stop_all({ bot?, include_staff?, reason })`.**
-  - `bot` defaults to the caller. A bot may stop itself or any bot below it in its chief line. The primary bot may stop any bot.
+  - `bot` defaults to the caller. A bot may stop itself or any bot below it in its chief line (Q4), nothing else.
     Anything else answers `forbidden`.
   - When a bot stops itself, its own current turn is not cancelled under it. The tool returns, and the description tells it to end
     the turn.
@@ -159,16 +159,16 @@ two mechanisms: **the wake** (what is allowed to start a turn of a bot) and **th
 - Log and note entries live in the bot's inbox record (`TeamInbox.memory: { log, notes }`, at most about 180 KB in a 2 MiB Team
   record) and in the account library for the person.
 - Old memory of up to 50 facts loads as profile.
-  - Entries past the cap (24 entries or 4,000 characters) are dropped at load, in stored order: the newest are kept.
-  - The bot's details show "N older facts were dropped when memory got tiers" once.
-  - No migration code beyond the cap at load.
+  - Entries past the cap (24 entries or 4,000 characters, in stored order) move to the log tier, dated when they were stored (or at
+    load when they carry no date). Nothing is dropped, so `recall` still finds them.
+  - The same holds for the person's facts (30 today) and for a profile write by the person in Settings past the cap.
 
 ### Tests
 - **Unit (`bot-memory.test.ts`, parametrised over bot and person):** tiers, caps, FIFO log, note expiry with an injected clock,
   promotion, refusal past the cap, `recall` ranking, limits 20/50, and expired notes not returned.
 - **Unit (protocol `bots.test.ts`):** the instructions contain the profile only, and the hash ignores log and note writes.
 - **Contract:** fixtures `memory.v1.json` and the new `memory-tiers.v1.json` for the tool arguments and the stored shape.
-- **Previous-state load test:** 50 old facts give 24 profile entries.
+- **Previous-state load test:** 50 old facts give 24 profile entries and 26 log entries.
 
 ## 4. Urgent messages
 
@@ -379,17 +379,13 @@ It gains `source`:
 - Urgent interrupting a running turn. The person's own input keeps its native behaviour. `send_to_sub_session` with
   `delivery: interrupt` stays as it is.
 - Embedding or semantic search for `recall`.
-- Migration of old memory beyond loading it as profile under the cap.
+- Migration of old memory beyond loading it as profile and moving the overflow to the log.
 - Stop of the person's own non-bot sessions. The stop also does not pause routines or the bot; pausing is separate and existing.
 - Adopted native turns for Codex, Copilot, OpenCode and pi. The conformance case records each, and fixes follow only where a check
   shows the same loss.
 
-## 10. Questions for the owner
-- **Q1.** Normal messages are held until the receiver's next turn **or 30 minutes**, whichever is first. Without the bound, a normal
-  message to an idle bot with no routine waits forever. Keep the bound? (Recommended: yes.)
-- **Q2.** A profile cap of 24 entries and 4,000 characters. Today a bot holds up to 50 facts of 300 characters, so a full memory
-  loses about half. Is the cap right? (Recommended: yes. Note is the default tier, so the profile stays small.)
-- **Q3.** The HMAC signing secret has to be stored recoverably, encrypted with the Relay's state key. The URL secret stays hashed.
-  Acceptable?
-- **Q4.** Should the bot's `stop_all` be allowed on staff below it in its chief line, or only on itself? (Recommended: the chief
-  line, as the person's chain stop allows the chief.)
+## 10. Owner's answers (2026-12-08)
+- **Q1.** A normal message waits for the receiver's next turn or 30 minutes, whichever comes first.
+- **Q2.** Profile cap 24 entries and 4,000 characters. Entries over the cap move to the log; none is dropped.
+- **Q3.** The HMAC signing secret is kept encrypted with the Relay state key; the URL secret stays hashed.
+- **Q4.** A bot's `stop_all` covers itself and the staff below it in its chief line.

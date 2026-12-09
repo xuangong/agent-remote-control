@@ -1,7 +1,6 @@
 import type { ResourceBinding } from '@orchardworks/agent-remote-protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { MESSAGE_BUDGET_BYTES } from './publisher/journal-items.js';
 import { createJournalPublisher, type JournalPublisher } from './publisher/journal-publisher.js';
 import { HOST_ID, relayLoopback } from './test-utils/journal-relay-loopback.js';
 import { attachScripted, boundary, driver, item, ScriptedSession, virtualClock } from './test-utils/journal-scripted-session.js';
@@ -12,7 +11,9 @@ const { settle, until } = driver(clock);
 const closers: Array<() => void> = [];
 afterEach(() => { for (const close of closers.splice(0)) close(); });
 const SESSION = 'fake:thread-1';
-const limits = { batchWindowMs: 5, backoffBaseMs: 5, backoffMaxMs: 20, responseTimeoutMs: 10_000 };
+// A message carries 256 KiB here rather than 4 MiB: the windows hold the same items, and each open hashes and copies far less.
+const BUDGET = 256 * 1024;
+const limits = { batchWindowMs: 5, backoffBaseMs: 5, backoffMaxMs: 20, responseTimeoutMs: 10_000, messageBudgetBytes: BUDGET };
 
 type Relay = ReturnType<typeof relayLoopback>;
 type Observation = ReturnType<typeof item>;
@@ -70,7 +71,7 @@ async function restart(relay: Relay, previous: JournalPublisher, history: Observ
   return { publisher, ...run };
 }
 
-const big = (key: string, share: number, text = '') => item('history', key, `${text}${'x'.repeat(Math.floor(MESSAGE_BUDGET_BYTES * share))}`);
+const big = (key: string, share: number, text = '') => item('history', key, `${text}${'x'.repeat(Math.floor(BUDGET * share))}`);
 
 describe('a window that the Relay compares with its journal', () => {
   it('writes no item and sends no event but the head when the session is opened again unchanged, and appends what a session grew by', async () => {
@@ -240,7 +241,7 @@ describe('the quota and a journal that is missing rows', () => {
   });
 
   it('stays live when a scroll-up hits the quota: the journal keeps its head and rows, and the Relay marks older history over for the session', async () => {
-    const relay = relayLoopback(clock, { limits: { sessionBytes: 1_500_000 } });
+    const relay = relayLoopback(clock, { limits: { sessionBytes: Math.floor(BUDGET * 0.36) } });
     const publisher = start(relay);
     const { session } = await follow(publisher, [big('b1', 0.1), big('b2', 0.1)], { older: [{ observations: [big('o1', 0.9)] }] });
     await settled(relay);

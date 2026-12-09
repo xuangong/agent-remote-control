@@ -98,12 +98,12 @@ export async function sizedItems(items: readonly TimelineItem[], digest: (item: 
 }
 
 /** Consecutive blocks of items, in their order, each within the budget of one message (at least one item each). */
-export function blocksOf(items: readonly SizedItem[]): JournalItemInput[][] {
+export function blocksOf(items: readonly SizedItem[], budget = MESSAGE_BUDGET_BYTES): JournalItemInput[][] {
   const blocks: JournalItemInput[][] = [];
   let current: JournalItemInput[] = [];
   let bytes = 0;
   for (const sized of items) {
-    if (current.length > 0 && (current.length >= JOURNAL_ITEMS_PER_ENTRY_MAX || MESSAGE_ENVELOPE_BYTES + bytes + sized.bytes > MESSAGE_BUDGET_BYTES)) {
+    if (current.length > 0 && (current.length >= JOURNAL_ITEMS_PER_ENTRY_MAX || MESSAGE_ENVELOPE_BYTES + bytes + sized.bytes > budget)) {
       blocks.push(current);
       current = [];
       bytes = 0;
@@ -116,7 +116,7 @@ export function blocksOf(items: readonly SizedItem[]): JournalItemInput[][] {
 }
 
 /** The newest items that fit one message, oldest first, taken from the end; at least one when there is any the wire accepts. */
-export async function newestItems(items: readonly TimelineItem[], digest: (item: TimelineItem) => Promise<string>): Promise<{ block: JournalItemInput[]; refused: string[] }> {
+export async function newestItems(items: readonly TimelineItem[], digest: (item: TimelineItem) => Promise<string>, budget = MESSAGE_BUDGET_BYTES): Promise<{ block: JournalItemInput[]; refused: string[] }> {
   const block: JournalItemInput[] = [];
   const refused: string[] = [];
   let bytes = 0;
@@ -125,7 +125,7 @@ export async function newestItems(items: readonly TimelineItem[], digest: (item:
     refused.push(...bad);
     const sized = accepted[0];
     if (!sized) continue;
-    if (block.length > 0 && (block.length >= JOURNAL_ITEMS_PER_ENTRY_MAX || MESSAGE_ENVELOPE_BYTES + bytes + sized.bytes > MESSAGE_BUDGET_BYTES)) break;
+    if (block.length > 0 && (block.length >= JOURNAL_ITEMS_PER_ENTRY_MAX || MESSAGE_ENVELOPE_BYTES + bytes + sized.bytes > budget)) break;
     block.unshift(sized.item);
     bytes += sized.bytes;
   }
@@ -133,11 +133,11 @@ export async function newestItems(items: readonly TimelineItem[], digest: (item:
 }
 
 /** Publications, in order, each within the entry count and the byte budget of one message. */
-export function chunkOps(ops: readonly SizedOp[]): Array<{ ops: PublishOp[]; bytes: number }> {
+export function chunkOps(ops: readonly SizedOp[], budget = MESSAGE_BUDGET_BYTES): Array<{ ops: PublishOp[]; bytes: number }> {
   const chunks: Array<{ ops: PublishOp[]; bytes: number }> = [];
   let current: { ops: PublishOp[]; bytes: number } = { ops: [], bytes: 0 };
   for (const sized of ops) {
-    if (current.ops.length > 0 && (current.ops.length >= JOURNAL_PUBLISH_MAX_ENTRIES || MESSAGE_ENVELOPE_BYTES + current.bytes + sized.bytes > MESSAGE_BUDGET_BYTES)) {
+    if (current.ops.length > 0 && (current.ops.length >= JOURNAL_PUBLISH_MAX_ENTRIES || MESSAGE_ENVELOPE_BYTES + current.bytes + sized.bytes > budget)) {
       chunks.push(current);
       current = { ops: [], bytes: 0 };
     }

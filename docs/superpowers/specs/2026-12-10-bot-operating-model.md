@@ -3,7 +3,7 @@
 Status: draft for the owner's review, 2026-12-10. Board item 39. Nothing is built until the owner approves.
 Extends: [bots design](2026-11-23-bots-design.md), [coordination gaps](2026-12-08-coordination-gaps-design.md) (section 4, urgent
 messages, is changed here), [bot reflection and style](2026-11-30-bot-reflection-and-style-design.md).
-Component clauses this changes: `bot-messages.md`, `peer-status.md`, `provider-behaviour.md`; new: `bot-handover.md`, `mission-check.md`.
+Component clauses this changes: `bot-messages.md`, `peer-status.md`, `provider-behaviour.md`; new: `bot-handover.md`, `mission-check.md`, `staff-missions.md`.
 
 ## Why
 
@@ -101,6 +101,14 @@ sub-session.
 - **Supporting evidence.** Progress-note noise and announcing conclusions before the evidence came from acting on the latest
   message alone, not on the thread as a whole.
 
+### P8. A recruiter owns its staff's missions
+- A bot that recruits another owns that bot's mission and way of working, not only its tasks, goals and acceptance criteria.
+- When the way of working changes, or a mission goes stale (old names, procedures, a first task long finished), the recruiter
+  rewrites it at once in three parts: **purpose**, **how it works**, **limits**.
+- **Evidence.**
+  - The azurelinux1 tester's mission still named 栗子 and listed procedures until the owner pointed it out.
+  - No tool let the coordinator change it: it had to ask the tester to apply the text itself.
+
 ## 2. Where each principle lands
 
 ### 2.1 Base instructions (every bot, `BOT_INSTRUCTIONS_VERSION` 25)
@@ -136,11 +144,8 @@ sub-session.
   bot (`PRIMARY`) lose their coordination wording, because coordination now belongs to every bot.
 
 ### 2.2 Bot creation and mission guidance
-- **What a mission says.** It says what the bot is for and what it owns:
-  - its role;
-  - what counts as good work in that role;
-  - the environments it holds;
-  - the lasting constraints.
+- **What a mission says**, in three headed parts (P8): **Purpose** (its role and what counts as good work in it), **How it
+  works** (the model's rules as they apply to it, the environments it holds, whom it serves), **Limits** (lasting constraints).
 - **What a mission does not say.** It never gives procedures, commands or polling plans. Those belong in skills, which the bot
   writes for itself.
 - **Tool descriptions.** `create_bot` and `update_mission` say this in one sentence each. `create_bot`'s first message carries the
@@ -160,6 +165,10 @@ sub-session.
   - **M3 "weakens verification".** For example: "skip", "loosen", "mark flaky", or "accept failures" next to "test" or "gate",
     unless the text negates it ("never skip").
   - **M4 "a different platform for a named one".** For example: "Docker WebKit" or "Linux WebKit" next to "Safari".
+  - **M5 "stale".** A bot name that is not in the account's roster today, or a board item key that is done or cancelled.
+  - **M6 "missing part".** No Purpose, How it works or Limits heading (2.2).
+- **Rechecks.** M5 also runs when a bot is renamed or removed and when an item a mission names is finished. Findings on a staff
+  bot's mission go to its chief as one not-urgent note, once per finding.
 - **What a finding asks.** A finding names its rule and asks the writer to move the content to a skill, or to restate it as a
   goal. The bot sees the finding in its next input as well, so a mission written for it by its chief reaches it with the warning.
 - **Calibration.** The patterns are tuned against a fixture set: the tester's mission of 2026-12-09 (M1 and M2 must fire) and its
@@ -205,44 +214,51 @@ sub-session.
   - A message that was rejected or cancelled clears its receipts.
 
 ### 2.5 Status: a main session busy too long, and background work
-- **Busy too long.**
-  - `peer-status` gains the state **"busy in main session"**: the main session has been in one step for over 2 minutes, or in one
-    turn for over 10 minutes.
-  - It shows how long, and that messages will be seen at its next step.
-  - It is computed from the activity and the step start the Host already reports.
-  - It replaces "working" when it applies.
-- **Shown to whom.**
-  - **The bot itself.** After 10 minutes in one turn, a steered system note reminds it of P1: "move this to a worker".
-  - **The person.** The bot's card shows "主会话忙 23 分钟".
-  - **Its chief.** The chief sees the state in `list_bots`.
-- **Background work.**
-  - `list_bots`, `read_bot` and the card show what is running under the bot: live sub-sessions (working or idle), background
-    commands and subagents, and routine runs.
-  - The counts come from the `delegated` counts and the background task ids of the stop design.
-  - "available" is shown only when the main session is idle. When workers are busy it reads "available · 3 workers running", so
-    a requester knows the bot can answer even while work runs.
+- **Busy too long.** `peer-status` gains **"busy in main session"**, replacing "working" when the main session has been in one
+  step for over 2 minutes or one turn for over 10. It shows how long, and that messages are seen at its next step. It is computed
+  from the activity and step start the Host already reports.
+- **Shown to whom.** The bot itself: after 10 minutes in one turn, a steered system note reminds it of P1 ("move this to a
+  worker"). The person: the card shows "主会话忙 23 分钟". Its chief: the state in `list_bots`.
+- **Background work.** `list_bots`, `read_bot` and the card show what runs under the bot: live sub-sessions, background commands
+  and subagents, routine runs (from the stop design's `delegated` counts and task ids). "available" means the main session is
+  idle; with busy workers it reads "available · 3 workers running", so a requester knows the bot can still answer.
 
 ### 2.6 Requester and receiver: agreeing on a goal and checking the result
-- **The handover** is a board item, or a message that names one:
-  - the brief carries **Goal**, **Done when** (the acceptance criteria), **Evidence** (what to show, on which commit and platform)
-    and **Constraints**;
-  - the brief is the requester's;
-  - `update_board` warns when a brief assigned to another bot or sub-session lacks Goal or Done when. The warning does not block.
-- **Agreeing.**
-  - The receiver's first act is a message with `reply_to` set to the handover. It restates the goal, gives its plan in one or two
-    lines, and names its own questions.
-  - The item moves to `working` only then. Until then it reads "waiting for the receiver's plan".
-  - The requester corrects the plan by steering. It does not resend the brief.
-- **Pinning.**
-  - A handover about code names its commit or branch head.
-  - A newer handover on the same item supersedes the older one, and the receiver's frame says so ("supersedes m…"). This is how
-    crossed messages end.
-- **Checking.**
-  - The receiver reports `done` with the evidence linked on the item: the run, the commit and the platform.
-  - The requester checks the evidence against Done when, not the receiver's wording, and says "fixed" only after that check.
-  - A result without evidence is answered with a request for the evidence, not with a rerun by the requester.
-- **Progress.** Progress goes to `current_step` and the item, never into messages. A message is sent only for the plan, a
-  question, a change of course or the result.
+- **The handover** is a board item, or a message naming one. The requester's brief carries **Goal**, **Done when** (acceptance
+  criteria), **Evidence** (what to show, on which commit and platform) and **Constraints**. `update_board` warns, without
+  blocking, when a brief assigned to another bot or sub-session lacks Goal or Done when.
+- **Agreeing.** The receiver's first act is a `reply_to` message restating the goal, its plan in one or two lines and its
+  questions. Only then does the item move to `working` (until then: "waiting for the receiver's plan"). The requester corrects
+  the plan by steering, not by resending the brief.
+- **Pinning.** A handover about code names its commit or branch head. A newer handover on the same item supersedes the older one,
+  and the receiver's frame says so ("supersedes m…"). This is how crossed messages end.
+- **Checking.** The receiver reports `done` with the evidence linked on the item (run, commit, platform). The requester checks it
+  against Done when, not the receiver's wording, and says "fixed" only then. A result without evidence gets a request for it, not
+  a rerun by the requester.
+- **Progress** goes to `current_step` and the item, never into messages. A message carries only the plan, a question, a change of
+  course or the result.
+
+### 2.7 A recruiter updates its staff's missions (P8)
+- **Tool.** `update_mission({ mission, bot?, why })`. Without `bot` it is the caller's own mission, as today. With `bot`, the
+  target must be in the caller's chief line (its staff, or their staff); anything else answers `forbidden`. The whole mission is
+  written, never a patch. `why` is one line and is required for a staff mission.
+- **Saved at once.** The Relay saves the mission and its author, runs the mission check (2.3) and returns the findings. It keeps
+  the last 5 versions with author, time and `why`.
+- **Reaching the bot.** The existing standing-update input carries the new mission, framed "[Mission updated by <chief>: why]".
+  - **Idle:** it starts a turn.
+  - **Busy:** it is steered into the running turn like an urgent message (2.4), so the bot changes course at its next step. A
+    provider that does not steer gets it at the start of the next turn.
+  - **Paused or offline:** it waits; the bot reads it first when it resumes. Later updates replace an unread one.
+  - New sessions of the bot (sub-sessions, a move) open with the new mission in their standing instructions.
+  - The update's receipt (delivered, seen) shows in the chief's `read_bot`, as for a message.
+- **The person sees it.**
+  - A quiet line in the staff bot's conversation and in the chief's: "Mission updated by OrchardBot 迭代: why · view" /
+    "使命已由 OrchardBot 迭代 更新：why · 查看".
+  - The bot details panel shows the mission with "edited by … · time", the versions with a diff of each, and a restore action
+    for the person.
+  - The person's own edit in Settings stays as it is; it is recorded as a version too.
+- **Instruction.** Base rule 2 (2.1) gains: "You own your staff's missions. When their way of working changes or a mission goes
+  stale, rewrite it at once with update_mission (bot), in three parts: purpose, how it works, limits."
 
 ## 3. What changes at once, before any code
 
@@ -270,10 +286,9 @@ These changes are made through missions, notes and the way work is handed over. 
 - **It claims "fixed" only with the evidence linked.**
 
 ### Tester (azurelinux1)
-- **It rewrites its own mission.** The coordinator asked for this on 2026-12-10.
-  - The new mission says what the tester owns: correct, reproducible verification on Linux and Chromium; the health of the
-    Linux gate; the reasons for its failures.
-  - The steps go into its own skills.
+- **The coordinator rewrites the tester's mission (P8)** in three parts, without 栗子 or procedures, and the tester applies it
+  with `update_mission` until 2.7 lands. Purpose: correct, reproducible verification on Linux and Chromium, the health of the
+  Linux gate and the reasons for its failures. The steps go into the tester's own skills.
 - **Each tier or investigation runs in its own sub-session.** The main session only plans, places work, follows it, checks it and
   reports. Messages to it are answered within minutes.
 - **It owns quality.** It finds its own ways to make runs faster, steadier and more trustworthy, records them in its skills and
@@ -302,7 +317,7 @@ Each test shows observable behaviour. Each new component clause is listed with t
 |---|---|---|
 | Base instructions (2.1) | Unit, protocol `bots.test.ts` | The four rules open the base text in order; the steer, platform, fault and precedence lines are present; "You coordinate." and "between turns" are gone; the version is 25; the size stays under the limit |
 | Mission guidance (2.2) | Unit, controller `bot-tools.test.ts`; component test of the create sheet | The tool descriptions carry the guidance; the placeholder text is in English and Chinese, at 360 px and on desktop |
-| Mission check (2.3) | Unit, relay-core `mission-check.test.ts` over a fixture set | M1 to M4 fire on the tester's mission of 2026-12-09 and on crafted cases; they stay silent on its rewrite, on the owner's current missions and on negated texts ("never skip tests"); the result carries the findings and the mission is saved |
+| Mission check (2.3) | Unit, relay-core `mission-check.test.ts` over a fixture set | M1 to M6 fire on the tester's mission of 2026-12-09 (栗子, procedures) and on crafted cases; M5 rechecks on a rename and a finished item; they stay silent on its rewrite, on the owner's current missions and on negated texts ("never skip tests"); the result carries the findings and the mission is saved |
 | Priority (2.4) | Unit, relay-core `message-priority.test.ts`, protocol | No priority means urgent; `not_urgent` maps to `normal` on the wire and is held for up to 30 minutes; acks have none; the limit of 10 per hour is kept |
 | Steer, Host side (2.4) | Integration, controller `task-worker.test.ts` with a scripted session | An urgent message to a busy main session goes `immediate`; a not-urgent one waits; results, rooms and routines wait for the next turn; `send_to_sub_session` uses steer by default and `queue` on request |
 | Steer per provider (2.4) | Contract, the provider conformance kit (`pnpm test:providers`) | A provider declaring `whileBusy: steer` accepts input during a turn and emits it in that turn; `queue` and `refuse` yield the next turn |
@@ -310,6 +325,7 @@ Each test shows observable behaviour. Each new component clause is listed with t
 | Receipts (2.4) | Unit, relay-core `message-receipts.test.ts`; contract, the previous-state load on both stores | delivered, seen, steered and answered are set from the Host's settle; rejection clears them; the last 3 per sender are shown; old entries load without them |
 | Busy too long (2.5) | Unit, relay-core `peer-status.test.ts` with an injected clock | One step over 2 minutes or one turn over 10 minutes gives "busy in main session"; idle with workers gives "available · N workers running"; the reminder fires once per turn |
 | Background work (2.5) | Component, the bot card on builder states | The counts and "主会话忙 N 分钟" in English and Chinese, at 360 px and on desktop |
+| Staff missions (2.7) | Unit, relay-core `staff-mission.test.ts`; integration, controller `task-worker.test.ts`; component, the details panel | Chief line allowed, others `forbidden`; `why` required; 5 versions kept; idle starts a turn, busy is steered, paused waits and a newer update replaces an unread one; the quiet line and version diff in en and zh |
 | Handover (2.6) | Unit, relay-core `bot-handover.test.ts` | The warning for a brief without Goal or Done when; the item waits for the receiver's plan; a newer handover supersedes the older one and the frame says so |
 | End to end | E2E flow E39 "steer and receipts" (Chromium, and WebKit on the Mac) | Two scripted bots: A hands B an item while B runs a long scripted turn; B sees it in that turn and answers with its plan; A's `read_bot` shows "seen (running turn)" and B's card shows "busy in main session" |
 | Operating model in practice (P1, P2, P7) | Local/native evaluation by hand, recorded on the item | A real coordinator and the tester take one goal through the model. Pass: the tester's main session never runs a tier, its plan message arrives before work starts, the result links the evidence, and no relay round trip happens |
@@ -318,24 +334,10 @@ Section 3 is checked by the coordinator's report to the owner, not by a test: az
 through end to end under the new missions.
 
 ## 6. The earlier patch (sub-session 1cb1dc35)
-- **Kept as the starting point:**
-  - the `steers` rule;
-  - receipts stored on the inbox entry (`message-receipts.ts`);
-  - receipts in `list_bots` and `read_bot`;
-  - the `not_urgent` tool value;
-  - the communicate-first base rule.
-- **Changed:**
-  - "You coordinate." is replaced by four rules for every bot, not one;
-  - `defaultPriority` is removed rather than kept beside the new default;
-  - receipts gain `answered`.
-- **Missing, and added by this design:**
-  - steer for `send_to_sub_session`;
-  - the per-provider fallback and its receipt;
-  - the ending-turn check;
-  - the busy-too-long status;
-  - the mission check;
-  - the handover shape;
-  - reflection.
+- **Kept:** the `steers` rule, receipts on the inbox entry, receipts in `list_bots` and `read_bot`, `not_urgent`.
+- **Changed:** "You coordinate." becomes four rules for every bot; `defaultPriority` is removed; receipts gain `answered`.
+- **Added by this design:** sub-session steer, the per-provider fallback, the ending-turn check, the busy status, the mission
+  check, staff missions (2.7), the handover shape, reflection.
 
 ## 7. Questions for the owner
 1. **Thresholds.** The design uses 2 minutes for one step and 10 minutes for one turn before "busy in main session". Are these

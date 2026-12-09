@@ -131,7 +131,10 @@ export class BotChains {
   }
   list(): BotChain[] { return [...this.store.read()].sort((a, b) => b.updatedAt - a.updatedAt); }
 }
+/** Starts a chain. An account that keeps the most chains loses its oldest first, so the new one always fits. */
 function began(chains: BotChain[], id: string, start: { cause: BotChain['cause']; bot: string }, now: number): BotChain {
+  prune(chains, now);
+  if (chains.length >= CHAIN_LIMIT) chains.splice(CHAIN_LIMIT - 1);
   const chain: BotChain = { id, cause: start.cause, bot: start.bot, bots: [start.bot], messages: 0, turns: 0, created: 0, depth: 0, usage: { tokens: 0 }, startedAt: now, updatedAt: now };
   chains.push(chain);
   return chain;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CHAIN_LIMIT } from '@orchardworks/agent-remote-protocol';
 import { createBrokerState } from './broker-state.js';
 import type { Host, RemoteHostBrokerState } from './broker-types.js';
 import { createTeamService } from './team-service.js';
@@ -32,6 +33,16 @@ describe('the chains of an account', () => {
     const loaded = createBrokerState({ initialState: s.saves.at(-1)!, now: () => NOW, onStateChange: async () => {}, keepsAssociations: false, keepsSharing: false });
     expect(loaded.chains).toEqual([chain]);
     expect(() => createBrokerState({ initialState: { ...saved(), chains: [{ ...chain, id: 'not a chain' }] }, now: () => NOW, onStateChange: async () => {}, keepsAssociations: false, keepsSharing: false })).toThrow('Invalid saved chains.');
+  });
+
+  it('records the person\'s choice for a new chain when the account already keeps the most chains: the oldest goes', async () => {
+    const s = service(), bot = 'b_' + '1'.repeat(32), id = (n: number) => `c_${n.toString(16).padStart(16, '0')}`;
+    for (let n = 0; n < CHAIN_LIMIT; n++) await s.teams.chains.record({ id: id(n), bots: new Set<string>(), messages: 1, created: 0, depth: 1 }, { cause: 'person', bot });
+    // A turn the person began has no chain until it ends: the choice starts it.
+    await s.teams.chains.approve(id(CHAIN_LIMIT), { cause: 'person', bot }, '/repo');
+    expect(s.brokerState.chains).toHaveLength(CHAIN_LIMIT);
+    expect(s.brokerState.chains!.find(chain => chain.id === id(CHAIN_LIMIT))?.approvals).toEqual([{ cwd: '/repo', at: NOW, applied: 0 }]);
+    expect(await s.teams.chains.covers(id(CHAIN_LIMIT), bot, '/repo')).toBe(true);
   });
 });
 

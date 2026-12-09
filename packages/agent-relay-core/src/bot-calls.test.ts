@@ -215,6 +215,14 @@ describe('bots calling as their own sessions', () => {
     expect(await f.broker.hostCall('mac', { action: 'bot_message', owner: scribe, operationId: 'r1', to: 'Chief', text: 'The file exists.', replyTo: first })).toMatchObject({ outcome: 'delivered' });
   });
 
+  it('lets a bot another bot created start sub-sessions of its own', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'create_bot', owner: f.as('chief'), operationId: 'op', name: 'Scribe', mission: 'Keep the release notes.' });
+    const inbox = f.state().find(team => team.inbox && team.members[0]!.name === 'Scribe')!, scribe = f.as(inbox.members[0]!.nativeSessionId!);
+    expect(await f.broker.hostCall('mac', { action: 'create_sub_session', owner: scribe, operationId: 'sub', name: 'Drafter', prompt: 'Draft the notes.' })).toMatchObject({ status: 'working' });
+    expect(f.state().find(team => team.task?.title === 'Drafter')!.members.map(member => member.creation)).toEqual(['ready', 'ready']);
+  });
+
   it('gives a bot or sub-session created for an item the item\'s brief in its first input', async () => {
     const f = fixture();
     await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Write the script', brief: 'Usage: wordstat FILE; exit 2 on a missing file.' }, { title: 'Write the README', brief: 'Document both scripts.' }] });

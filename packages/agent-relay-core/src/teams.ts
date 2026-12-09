@@ -518,9 +518,12 @@ export class TeamBroker {
     } catch (error) { result = { ...item, creation: 'unknown', error: error instanceof Error ? error.message.slice(0, 2048) : 'Member creation is uncertain.' }; }
     return this.change(teams => {
       const current = find(teams, teamId), slot = member(current, memberId);
-      // A main session may hold requester seats in several Teams (its tasks, links, rooms, inbox); any other session holds one Team seat.
-      if (result.creation === 'ready' && teams.some(other => other.members.some(candidate => candidate !== slot && candidate.creation === 'ready' && candidate.hostId === result.hostId && candidate.providerId === result.providerId && candidate.nativeSessionId === result.nativeSessionId
-        && (candidate.role !== 'requester' || result.role !== 'requester')))) fail('Native session is already bound to a Team member.');
+      // A main session may hold seats in several Teams (its tasks, links, rooms, inbox); any other session holds one Team seat.
+      // A bot's inbox seat is its main session even when the seat created that session as its leader.
+      const main = (team: SavedTeam, seat: TeamMember) => seat.role === 'requester' || !!team.inbox;
+      const holder = result.creation === 'ready' ? teams.find(other => other.members.some(candidate => candidate !== slot && candidate.creation === 'ready' && candidate.hostId === result.hostId && candidate.providerId === result.providerId && candidate.nativeSessionId === result.nativeSessionId
+        && !(main(other, candidate) && main(current, result)))) : undefined;
+      if (holder) fail(`Native session is already bound to a Team member (${holder.task ? `sub-session "${holder.task.title}"` : holder.inbox ? 'a bot\'s inbox' : `"${holder.title}"`}). Only a bot's main session starts sub-sessions; a sub-session hands further work back to its bot.`);
       if (slot.creation !== 'abandoned') Object.assign(slot, result);
       // An archive may have started while native creation was in progress. Never reactivate it.
       if (current.status === 'active') touch(current, this.ports.now());

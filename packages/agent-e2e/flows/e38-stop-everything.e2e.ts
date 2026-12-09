@@ -45,3 +45,23 @@ it('E38: stopping everything a bot runs reaches its session and its sub-session,
   expect(inputs(stack, 'chief').find(input => input.kind === 'stopped')).toMatchObject({ by: 'the person' });
   await context.close();
 });
+
+it('E38: a bot its chief recruited, whose work the person stopped with stop everything, still starts a sub-session', async () => {
+  const { context } = await openPage(browser, stack.origin + '/');
+  await team(stack, context);
+  await hasTools(stack, 'chief');
+  const status = await (await context.request.get(stack.origin + '/auth/status')).json() as { basePath: string };
+  const teams = async () => (await (await context.request.get(`${stack.origin}${status.basePath}v1/remote/teams`)).json()) as Teams & { teams: Array<{ title: string; task?: { title?: string } }> };
+
+  expect(await stack.provider.useTool('chief', 'create_bot', { name: 'Scribe', mission: 'Keep the release notes.' })).toMatchObject({ status: 'ready' });
+  const scribe = () => stack.provider.known().filter(id => id.includes('-new-')).find(id => stack.provider.given(id)?.instructions?.includes('Keep the release notes.'));
+  await expect.poll(scribe, { timeout: 20_000 }).toBeDefined();
+  await hasTools(stack, scribe()!);
+  const botId = (await teams()).teams.find(item => item.title === 'Scribe\'s inbox')!.inbox!.botId;
+  const stopped = await context.request.post(`${stack.origin}${status.basePath}v1/remote/chains/action`, { headers: { origin: stack.origin }, data: { action: 'stop_all', botId, reason: 'Too long.' } });
+  expect(stopped.ok()).toBe(true);
+
+  expect(await stack.provider.useTool(scribe()!, 'create_sub_session', { name: 'Drafter', prompt: 'Draft the notes.' })).toMatchObject({ status: 'working' });
+  await expect.poll(async () => (await teams()).teams.find(item => item.task?.title === 'Drafter')?.task?.state, { timeout: 20_000 }).not.toBe('needs_input');
+  await context.close();
+});

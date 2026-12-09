@@ -182,8 +182,9 @@ sub-session.
   - The `message` priority values become `urgent` (the default) and `not_urgent`. The wire keeps `normal` for `not_urgent`.
   - `defaultPriority`'s rules by chief, item and request are removed. Every message that is not an ack is urgent unless its sender
     says otherwise.
-  - The 30-minute hold of a not-urgent message, the limit of 10 urgent messages per hour from one sender, and the input order stay
-    as they are.
+  - The 30-minute hold and the input order stay. The limit of 10 urgent per hour catches runaway loops only: a chief's messages to its
+    staff and replies (`reply_to`) are exempt, and the rest count per item. Evidence: 2026-12-10, a chief's request to the tester
+    (`m6957249c562e`) was demoted to normal.
 - **Steer.**
   - An urgent message to a bot's main session is delivered with `immediate` delivery while a turn runs.
   - A sub-session's own work input (`send_to_sub_session`) gains the delivery `steer` and makes it the default. `queue` and
@@ -333,8 +334,7 @@ Each test shows observable behaviour. Each new component clause is listed with t
 | End to end | E2E flow E39 "steer and receipts" (Chromium, and WebKit on the Mac) | Two scripted bots: A hands B an item while B runs a long scripted turn; B sees it in that turn and answers with its plan; A's `read_bot` shows "seen (running turn)" and B's card shows "busy in main session" |
 | Operating model in practice (P1, P2, P7) | Local/native evaluation by hand, recorded on the item | A real coordinator and the tester take one goal through the model. Pass: the tester's main session never runs a tier, its plan message arrives before work starts, the result links the evidence, and no relay round trip happens |
 
-Section 3 is checked by the coordinator's report to the owner, not by a test: azurelinux1's session list, and one goal carried
-through end to end under the new missions.
+Section 3 is checked by the coordinator's report to the owner: azurelinux1's session list, and one goal carried end to end.
 
 ## 6. The earlier patch (sub-session 1cb1dc35)
 - **Kept:** the `steers` rule, receipts on the inbox entry, receipts in `list_bots` and `read_bot`, `not_urgent`.

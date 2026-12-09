@@ -103,7 +103,7 @@ function deliveryAllowed(lease: RemoteHostSessionLease, delivery: TeamDelivery):
   return delivery === 'next_turn' || readyIdle || sessionOperationAvailability(state, 'steer').allowed;
 }
 /**
- * steer: input may join a running turn. Input of tasks, inboxes, links and rooms never does; it waits for the session's next turn.
+ * steer: input may join a running turn. Input of tasks, inboxes, links and rooms does only when the Relay marks it steer; the rest waits for the session's next turn.
  * queue: input may wait in the CLI's own next-turn queue. A task's input never does: that queue is ordered with the person's
  * queued messages and the Host cannot withdraw from it, so task input waits here until the session is idle.
  */
@@ -463,7 +463,7 @@ export class TeamRuntime implements SessionRole {
               // A claim survived but its local effect boundary did not. Never infer it was unexecuted.
               await this.settle(team.id, member.id, message.id, { status: 'unknown', resolvedTarget: message.resolvedTarget, error: 'Delivery claim has no local receipt. Inspect this session before resolving.' }); continue;
             }
-            if (message.status !== 'queued' || team.status !== 'active' || !availableDelivery(lease, false, false)) continue;
+            if (message.status !== 'queued' || team.status !== 'active' || !availableDelivery(lease, message.steer === true, false)) continue;
             // A queued acknowledgement reaches a seat with the input it waited for, so a worker takes them together as a main session does.
             if (member.role === 'requester' || team.messages.some(item => item.to === member.id && item.ack && item.status === 'queued')) {
               const key = nativeSessionRefKey(target), batch = updates.get(key) ?? { lease, target, items: [] };
@@ -555,9 +555,9 @@ export class TeamRuntime implements SessionRole {
    */
   private async dispatch(items: Delivery[], lease: RemoteHostSessionLease, target: NativeSessionRef) {
     const first = items[0]!, seat = first.record.seat;
-    // Tasks, links, rooms and inboxes deliver between turns: steering races a turn that is ending, and their work does not need it.
-    // The Relay frames what a bot reads.
-    const delivery = availableDelivery(lease, false, false);
+    // Tasks, links, rooms and inboxes deliver between turns: steering races a turn that is ending, and their work does not need it. Input
+    // the Relay marks steer (a mission its chief set) joins a running turn where the agent takes input mid-turn. The Relay frames what a bot reads.
+    const delivery = availableDelivery(lease, items.every(item => item.message.steer === true), false);
     if (!delivery || this.closed || !this.access.available()) return;
     this.access.sessionRouting.assertCurrent(this.anchor(seat), target);
     const receipts: Array<{ item: Delivery; receipt: LocalSeat['receipts'][string] }> = [];

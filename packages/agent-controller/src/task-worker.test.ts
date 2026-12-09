@@ -320,6 +320,23 @@ describe('messages between assistants', () => {
     expect(h.sessions.get('tracker')!.deliveries).toHaveLength(1);
   });
 
+  it('gives a staff bot the mission its chief set inside its running turn, where an ordinary standing update waits for the turn to end', async () => {
+    const staffed = [{ window: { id: 'g', title: 'g', revision: 1, views: [['v1', 'worker'], ['v2', 'tracker']].map(([id, nativeSessionId]) => ({ id, placement: 'primary', binding: { hostId: 'host', providerId: 'codex', nativeSessionId, title: nativeSessionId } })) },
+      bots: { rank: 'm', members: { v1: { botId: 'b_' + '1'.repeat(32), name: 'Chief' }, v2: { botId: 'b_' + '2'.repeat(32), name: 'Tracker', mission: 'Track the release.', chief: 'b_' + '1'.repeat(32) } } } }] as never;
+    const h = await botsHarness({ tasks: true, groups: staffed, sessions: ['tracker'] });
+    cleanups.push(() => h.close());
+    await h.host({ action: 'bot_enablement' });
+    await h.runtime.tick();
+    expect(h.sessions.get('tracker')!.deliveries).toHaveLength(1);
+    h.busy('tracker', true);
+    const tools = new BotTools({ request: call => h.host(call), tasks: () => true, title: async () => 'Chief' }).namespace(() => h.ref('codex', 'worker'), false).tools;
+    const result = JSON.parse(await tool(tools, 'update_mission').execute({ bot: 'Tracker', mission: 'Purpose: verify on Linux.', why: 'It ran every tier itself.' }) as string);
+    expect(result).toMatchObject({ bot: 'Tracker', delivery: expect.stringContaining('running turn') });
+    await h.runtime.tick();
+    const steered = h.sessions.get('tracker')!.deliveries.slice(1);
+    expect(steered).toEqual([{ delivery: 'immediate', text: expect.stringMatching(/^\[Your standing instructions · v\d+ · set by Chief · It ran every tier itself\.\]\n[\s\S]*Purpose: verify on Linux\.$/) }]);
+  });
+
   it('reaches the other main session between its turns, after its task updates, and the reply comes back', async () => {
     const h = await botsHarness({ tasks: true, groups, sessions: ['tracker'] });
     cleanups.push(() => h.close());

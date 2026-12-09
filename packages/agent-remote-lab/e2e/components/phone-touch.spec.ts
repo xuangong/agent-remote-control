@@ -28,6 +28,18 @@ async function keyboardSettled(page: Page, input: Locator) {
   await expect(input).toBeFocused();
 }
 
+/**
+ * Empties the draft through the editor's own keys, as a person does. Filling in an empty value replaces the text behind the editor's
+ * back and can leave the browser selection over the empty paragraph for good; the composer reads that as selected text and rightly
+ * leaves the touch to native editing. The touch must start from a caret.
+ */
+async function clearDraft(page: Page, input: Locator) {
+  await input.press('ControlOrMeta+a');
+  await input.press('Backspace');
+  expect(await draftOf(page)).toBe('');
+  await expect.poll(() => input.evaluate(() => document.getSelection()?.isCollapsed)).toBe(true);
+}
+
 const touch = (cdp: CDPSession) => (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
   cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ id: 1, x, y, radiusX: 1, radiusY: 1, force: 1 }] });
 
@@ -85,7 +97,7 @@ for (const empty of [false, true]) {
   test(`a native curved touch that leaves the composer and comes back is owned by it from the first move (${empty ? 'empty' : 'long'} draft)`, async ({ page }, info) => {
     const draft = empty ? '' : Array.from({ length: 35 }, (_, index) => `Draft segment ${index + 1}: preserve the complete message while dismissing the keyboard.`).join(' ');
     const input = await withKeyboard(page, draft || 'Temporary draft');
-    if (empty) await input.fill('');
+    if (empty) await clearDraft(page, input);
     const start = await input.evaluate(element => {
       const editor = element as HTMLElement;
       editor.scrollTop = 80;

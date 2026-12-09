@@ -58,6 +58,11 @@ export async function botsHarness(options: { /** The timeline entries the main s
       placeBot: async (groupId, view, details) => {
         const target = groups.find(item => item.window.id === groupId)!;
         (target.window.views as unknown[]).push({ id: view.id, placement: 'primary', binding: view.binding }); target.bots!.members[view.id] = details;
+      },
+      setMission: async (groupId, viewId, change) => {
+        const members = groups.find(item => item.window.id === groupId)!.bots!.members, { guidance: was, ...details } = members[viewId] ?? {};
+        const guidance = change.guidance === null ? undefined : change.guidance ?? was;
+        members[viewId] = { ...details, ...(change.mission !== undefined ? { mission: change.mission } : {}), ...(guidance ? { guidance } : {}) };
       } },
   });
   const created: Array<{ id: string; provider: string; creation: SessionCreation; extensions: AgentSessionExtensions }> = [];

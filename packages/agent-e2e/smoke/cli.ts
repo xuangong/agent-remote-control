@@ -1,12 +1,13 @@
 // `pnpm smoke [scenario ...] [--seed N] [--quick] [--rounds N] [--page-rounds N] [--deadline-seconds N]`: runs the smoke scenarios against this checkout's local instance
-// and writes `.arc-local/smoke/<date>/report.json`, `summary.txt` and the wire transcripts. It reports; it never gates a task.
+// and writes `.arc-local/smoke/<date>/report.json`, `summary.txt` and the wire transcripts. It exits 1 when a scenario failed a check
+// or errored; the release gate's smoke tier relies on that, and no task gate runs it.
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { ensureCommandLineSignedIn } from '../faults/instance-process.mjs';
 import { ScenarioEvidence } from './evidence.js';
 import { createRunContext } from './lib/run-context.js';
 import { runScenario } from './run-scenario.js';
-import { summarize, writeReport, type RunReport } from './report.js';
+import { runExitCode, summarize, writeReport, type RunReport } from './report.js';
 import { deferredScenarios, scenarios } from './scenarios/index.js';
 import type { Scenario } from './scenario.js';
 
@@ -68,4 +69,4 @@ try {
   process.stdout.write(summarize(run));
   log(`report written to ${path}`);
 }
-process.exitCode = run.scenarios.some(item => item.status === 'errored') ? 1 : 0;
+process.exitCode = runExitCode(run);

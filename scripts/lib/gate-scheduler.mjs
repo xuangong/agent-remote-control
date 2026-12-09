@@ -14,10 +14,12 @@ const GIB = 1024;
  * counted the mean instead, a flow timed out at 25 s (9 s alone) while three tiers had the machine at 9 of 10 cores. `needs` names the milestone that must be reached
  * first: `verify` is the end of the verify tier. Verify rebuilds the package outputs and the Workbench `dist` the other tiers read,
  * and its process-spawning unit tests fail under load (the opencode supervisor test and the one-second speed rule did, in two of
- * two runs that overlapped it with a browser tier), so nothing runs beside it. A tier with `workers` can run several workers (`flags(n)` are the arguments that ask for n); each extra worker adds the given
+ * two runs that overlapped it with a browser tier; on the 32-core Linux Host, browser tiers beside verify's tests took the load to 43
+ * and four Controller journal tests timed out), so nothing runs beside it. A tier with `workers` can run several workers (`flags(n)` are the arguments that ask for n); each extra worker adds the given
  * memory and cores. The e2e flows were measured with two workers (about half the time, every flow passing); the components ran in half the time
  * with three workers but one WebKit phone spec failed under a load of 16 (it passes alone), so two are the most asked for. `exclusive` tiers run alone and last: smoke rebuilds the Relay, the devbox and the Workbench
- * for the local instance, so nothing may read those outputs while it runs.
+ * for the local instance, so nothing may read those outputs while it runs, and its timing budgets hold only on a quiet machine (beside
+ * the components on the Linux Host, the first screen of M1 took 307 to 309 ms against its 300 ms budget).
  */
 /** Vitest runs the flow files one at a time; each file has its own stack on free ports, so files can run in separate workers. */
 const E2E_WORKER_FLAGS = count => ['--fileParallelism', `--maxWorkers=${count}`];
@@ -32,33 +34,6 @@ export const TIER_PROFILES = {
 /** A tier without a measured profile is assumed heavy, so it never overlaps blindly. */
 const UNKNOWN_PROFILE = { memoryMiB: 3 * GIB, cores: 3, needs: 'verify' };
 export const profileOf = (id, profiles = TIER_PROFILES) => profiles[id] ?? UNKNOWN_PROFILE;
-/** The milestones the end of verify implies: `built` is the package build inside verify (see `--overlap verify`). */
-const VERIFY_MILESTONES = ['built', 'verify'];
-
-/**
- * Orderings a larger machine may relax, each opt-in with `--overlap <name>,...`; without any the profiles are the defaults above.
- * - `smoke`: smoke runs beside the other tiers once verify has passed, when its cores fit. Its build step then rebuilds only the Relay,
- *   the Workbench bundle and the devbox (release-gate.mjs `withOverlapSteps`), never the package outputs the browser tiers read.
- * - `e2e-workers`: an e2e tier starting beside another tier waits for room for all its workers instead of starting with fewer.
- * - `verify`: the browser tiers start when verify's package build is done (milestone `built`) and run beside its type check and unit
- *   tests. Off until a measured run shows the load and the flake rate of verify's process-spawning tests stay acceptable.
- */
-export const OVERLAPS = ['smoke', 'e2e-workers', 'verify'];
-const BROWSER_TIERS = ['components', 'preview-browser', 'e2e-chromium', 'e2e-webkit'];
-export function parseOverlaps(spec) {
-  const names = (spec ?? '').split(',').map(name => name.trim()).filter(Boolean);
-  for (const name of names) if (!OVERLAPS.includes(name)) throw new Error(`--overlap takes ${OVERLAPS.join(', ')}; got ${JSON.stringify(name)}.`);
-  return names;
-}
-/** The profiles with the named overlaps applied. */
-export function withOverlaps(profiles, overlaps) {
-  if (!overlaps.length) return profiles;
-  const next = { ...profiles };
-  if (overlaps.includes('smoke') && next.smoke) next.smoke = { ...next.smoke, exclusive: false };
-  for (const id of ['e2e-chromium', 'e2e-webkit']) if (overlaps.includes('e2e-workers') && next[id]?.workers) next[id] = { ...next[id], workers: { ...next[id].workers, whole: true } };
-  for (const id of BROWSER_TIERS) if (overlaps.includes('verify') && next[id]) next[id] = { ...next[id], needs: 'built' };
-  return next;
-}
 
 export const DEFAULT_LIMITS = {
   /** Memory kept free for the owner's apps and other agents. The Mac mini has 4 to 5 GiB available when idle, so a larger reserve never overlaps tiers. */
@@ -119,12 +94,6 @@ export function decideNext({ pending, running, milestones, machine, limits = DEF
       return { start: { tier, workers: workersThatFit(profile, { memoryMiB: Math.max(room.memoryMiB, profile.memoryMiB), cores: coreBudget }) }, reason: `${tier.id} starts, nothing else running (${numbers})` };
     }
     if (machine.pressure !== 'normal') { reasons.push(`${tier.id} waits: memory pressure is ${machine.pressure}`); continue; }
-    if (profile.workers?.whole) {
-      const full = costOf({ tier, workers: profile.workers.max });
-      if (room.memoryMiB < full.memoryMiB) { reasons.push(`${tier.id} waits: needs ${profile.workers.max} workers: ${gib(full.memoryMiB)}, ${gib(Math.max(0, room.memoryMiB))} free to use`); continue; }
-      if (room.cores < full.cores) { reasons.push(`${tier.id} waits: needs ${profile.workers.max} workers: ${full.cores} cores, ${Math.max(0, room.cores).toFixed(1)} free`); continue; }
-      return { start: { tier, workers: profile.workers.max }, reason: `${tier.id} starts with all ${profile.workers.max} workers (${numbers})` };
-    }
     if (room.memoryMiB < profile.memoryMiB) { reasons.push(`${tier.id} waits: needs ${gib(profile.memoryMiB)}, ${gib(Math.max(0, room.memoryMiB))} free to use`); continue; }
     if (room.cores < profile.cores) { reasons.push(`${tier.id} waits: needs ${profile.cores} cores, ${Math.max(0, room.cores).toFixed(1)} free`); continue; }
     return { start: { tier, workers: workersThatFit(profile, room) }, reason: `${tier.id} starts (${numbers}; needs ${gib(profile.memoryMiB)}, ${profile.cores} cores)` };
@@ -135,8 +104,8 @@ export function decideNext({ pending, running, milestones, machine, limits = DEF
 /**
  * Runs a plan's tiers with `decideNext`. Ports:
  * - `readMachine()`: the machine reading; `memoryOf(pid, tier)`: the MiB of a tier's process tree (0 if gone);
- * - `launch(tier, { workers, milestone })`: starts a tier and returns `{ handle, done }`; `handle.pid` is the process now running
- *   for the tier and `done` resolves `{ code }`; the tier calls `milestone(name)` when it reaches one;
+ * - `launch(tier, { workers })`: starts a tier and returns `{ handle, done }`; `handle.pid` is the process now running
+ *   for the tier and `done` resolves `{ code }`;
  * - `sleep(ms)`, `now()`, `log(line)`.
  * `limits.maxParallel` of 1 is the serial run. A failed tier stops new starts; the running ones finish. Returns one result per
  * started tier, `{ tier, code, startedMs, endedMs, peakMiB, workers }`, `skipped` ids that never started, and the lowest available
@@ -146,10 +115,8 @@ export async function runSchedule({ tiers, limits = DEFAULT_LIMITS, profiles = T
   const pending = [...tiers];
   const running = new Map();
   const results = [];
-  const milestones = new Set(tiers.some(tier => tier.id === 'verify') ? [] : VERIFY_MILESTONES);
+  const milestones = new Set(tiers.some(tier => tier.id === 'verify') ? [] : ['verify']);
   let stopped = false, idleSince = null, lastReason = '', lastLogged = -Infinity, lastStatus = now();
-  /** Ends the current wait at once, so a tier starts when the milestone it needs is reached rather than at the next poll. */
-  let wake = () => {};
   const observed = { minAvailableMiB: Infinity, worstPressure: 'normal' };
   const startedAt = now();
   const stamp = () => `[+${Math.round((now() - startedAt) / 1000)} s]`;
@@ -171,14 +138,13 @@ export async function runSchedule({ tiers, limits = DEFAULT_LIMITS, profiles = T
       idleSince = null;
       log(`${stamp()} ${decision.reason}${workers > 1 ? `; ${workers} workers` : ''}`);
       const entry = { tier, workers, startedMs: now(), rssMiB: 0, peakMiB: 0, handle: undefined };
-      const milestone = name => { if (!milestones.has(name)) { milestones.add(name); log(`${stamp()} ${tier.id} reached ${name}`); wake(); } };
-      const { handle, done } = launch(tier, { workers, milestone });
+      const { handle, done } = launch(tier, { workers });
       entry.handle = handle;
       entry.done = done.then(({ code }) => {
         running.delete(tier.id);
         const result = { tier: tier.id, code, startedMs: entry.startedMs, endedMs: now(), peakMiB: entry.peakMiB, workers };
         results.push(result);
-        if (code !== 0) stopped = true; else if (tier.id === 'verify') for (const name of VERIFY_MILESTONES) milestones.add(name);
+        if (code !== 0) stopped = true; else if (tier.id === 'verify') milestones.add('verify');
         log(`${stamp()} ${tier.id} finished with exit ${code} after ${Math.round((result.endedMs - result.startedMs) / 1000)} s; peak ${gib(entry.peakMiB)}`);
         return result;
       });
@@ -193,7 +159,7 @@ export async function runSchedule({ tiers, limits = DEFAULT_LIMITS, profiles = T
       lastReason = cause; lastLogged = now();
       log(`${stamp()} waiting: ${decision.reason}`);
     }
-    await Promise.race([sleep(pollMs), new Promise(resolve => { wake = resolve; }), ...[...running.values()].map(entry => entry.done)]);
+    await Promise.race([sleep(pollMs), ...[...running.values()].map(entry => entry.done)]);
   }
   await Promise.all([...running.values()].map(entry => entry.done));
   return { results, skipped: pending.map(tier => tier.id), observed };

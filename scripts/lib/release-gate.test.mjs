@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, withOverlapSteps } from './release-gate.mjs';
+import { describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers } from './release-gate.mjs';
 import { readModules } from './test-selection.mjs';
 
 const root = join(import.meta.dirname, '../..');
@@ -199,31 +199,4 @@ test('a receipt that claims a part without a result for its tier is refused', ()
   const linux = receiptOf('chromium', { path: 'linux.json' });
   const missing = { ...linux, tiers: linux.tiers.filter(tier => tier.tier !== 'smoke') };
   assert.deepEqual(receiptProblems([missing, receiptOf('webkit')], at), ['linux.json: covers smoke but has no result for it.']);
-});
-
-const verifyScript = 'pnpm compatibility:check && pnpm arch:check && pnpm -r run build && pnpm typecheck && pnpm test';
-const commandsOf = tier => tier.steps.map(step => step.command.join(' '));
-
-test('without overlaps the tiers keep their steps', () => {
-  const tiers = plan([], true).tiers;
-  assert.equal(withOverlapSteps(tiers, [], { verifyScript }), tiers);
-});
-
-test('the smoke overlap builds only the Relay, the Workbench bundle and the devbox, never the package outputs other tiers read', () => {
-  const smoke = withOverlapSteps(plan([], true).tiers, ['smoke'], { verifyScript }).find(tier => tier.id === 'smoke');
-  assert.deepEqual(commandsOf(smoke), ['node scripts/build-relay.mjs --no-package-build', 'node scripts/build-devbox.mjs', 'pnpm local up --no-build', 'pnpm smoke:quick']);
-  for (const step of smoke.steps) assert.equal(step.env.ARC_LOCAL_JOURNALS, '1');
-});
-
-test('the verify overlap runs the verify script as its own steps and marks the package build as the milestone built', () => {
-  const verify = withOverlapSteps(plan([], true).tiers, ['verify'], { verifyScript }).find(tier => tier.id === 'verify');
-  assert.deepEqual(commandsOf(verify), ['pnpm compatibility:check', 'pnpm arch:check', 'pnpm -r run build', 'pnpm typecheck', 'pnpm test']);
-  assert.deepEqual(verify.steps.map(step => step.milestone), [undefined, undefined, 'built', undefined, undefined]);
-  assert.throws(() => withOverlapSteps(plan([], true).tiers, ['verify'], { verifyScript: 'pnpm build; pnpm test' }), /verify script .* 'pnpm -r run build'/);
-});
-
-test('the verify script of package.json splits into the steps the verify overlap runs', () => {
-  const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  const verify = withOverlapSteps(plan([], true).tiers, ['verify'], { verifyScript: scripts.verify }).find(tier => tier.id === 'verify');
-  assert.ok(verify.steps.some(step => step.milestone === 'built'));
 });

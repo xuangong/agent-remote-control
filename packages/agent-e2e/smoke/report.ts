@@ -61,6 +61,11 @@ export function scenarioStatus(invariants: InvariantResult[]): ScenarioStatus {
   return invariants.some(item => item.status === 'passed') ? 'passed' : 'not_exercised';
 }
 
+/** The exit code of a run: 1 when a scenario failed a check (such as a timing budget) or errored, so the release gate's smoke tier fails. */
+export function runExitCode(run: RunReport): 0 | 1 {
+  return run.scenarios.some(scenario => scenario.status === 'failed' || scenario.status === 'errored') ? 1 : 0;
+}
+
 const label: Record<InvariantStatus | ScenarioStatus, string> = { passed: 'PASS', failed: 'FAIL', not_exercised: 'n/e', deferred: 'DEFER', errored: 'ERROR' };
 
 /** A one-page text summary: one line per scenario and one per invariant, failures with their first violations. */

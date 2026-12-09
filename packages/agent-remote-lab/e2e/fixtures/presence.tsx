@@ -60,7 +60,9 @@ for (const section of model.sections) for (const row of section.rows) {
 }
 
 const record = (state: string): PresenceRecord => {
-  if (state === 'online') return { botId: 'b_1', current: { state: 'online', since: NOW - 3_600_000 }, actions: ['release'], history: [{ at: NOW - 3_600_000, from: 'dormant', to: 'online', previousMs: 8 * 3_600_000 }] };
+  // The online bot has answered the person before: its record carries how long they waited for its first word; the others have none.
+  if (state === 'online') return { botId: 'b_1', current: { state: 'online', since: NOW - 3_600_000 }, actions: ['release'], history: [{ at: NOW - 3_600_000, from: 'dormant', to: 'online', previousMs: 8 * 3_600_000 }],
+    firstReply: { medianMs: 3_200, p90Ms: 8_400, lastMs: 2_100, turns: 27 } };
   if (state === 'dormant') return { botId: 'b_1', current: { state: 'dormant', since: NOW - 600_000 }, actions: ['prepare'], history: [{ at: NOW - 600_000, from: 'online', to: 'dormant', previousMs: 45 * 60_000 }, { at: NOW - 3_000_000, to: 'online' }] };
   return { botId: 'b_1', current: { state: 'offline', since: NOW - 120_000, reason: 'open_failed', failure: 'native_unresponsive', abnormal: 'offline', incidentId: 'inc-abc12345', hostId: 'mac' }, actions: ['retry'],
     history: [{ at: NOW - 120_000, from: 'online', to: 'offline', reason: 'open_failed', failure: 'native_unresponsive', hostId: 'mac', previousMs: 3 * 3_600_000, abnormal: 'offline', incidentId: 'inc-abc12345', repeats: 2 },

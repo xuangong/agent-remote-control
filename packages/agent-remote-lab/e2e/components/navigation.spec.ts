@@ -102,13 +102,20 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
 
 test('a keyboard that covers the tab bar leaves the list whole, with the tab bar off the screen', async ({ page }) => {
   test.skip(!phone(page), 'The tab bar is the phone\'s.');
+  // A keyboard is what the browser reports as a shorter visual viewport. The page's own viewport hook reads it, so its later samples
+  // (it samples again for 2.5 s after load and focus) keep the keyboard instead of undoing a mark written by hand.
+  await page.addInitScript(() => {
+    const height = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height')!;
+    Object.defineProperty(VisualViewport.prototype, 'height', { configurable: true, get(this: VisualViewport) {
+      return (window as unknown as { keyboardTop?: number }).keyboardTop ?? height.get!.call(this) as number;
+    } });
+  });
   await page.goto(url());
   await expect(page.locator('.lab-tab-bar')).toBeVisible();
   const listBottom = async () => (await page.locator('.lab-bot-roster').boundingBox())!.y + (await page.locator('.lab-bot-roster').boundingBox())!.height;
   const barTop = (await page.locator('.lab-tab-bar').boundingBox())!.y;
   expect(await listBottom()).toBeLessThanOrEqual(barTop + 1);
-  // What the visual viewport hook does when a keyboard covers the bottom: its measured height and the occluded mark.
-  await page.locator('.lab-bot-workspace').evaluate(node => { node.dataset.viewportOccluded = 'true'; node.style.setProperty('--lab-viewport-height', '440px'); });
+  await page.evaluate(() => { (window as unknown as { keyboardTop?: number }).keyboardTop = 440; window.visualViewport!.dispatchEvent(new Event('resize')); });
   await expect(page.locator('.lab-tab-bar')).toBeHidden();
   expect(await listBottom()).toBeLessThanOrEqual(440 + 1);
 });

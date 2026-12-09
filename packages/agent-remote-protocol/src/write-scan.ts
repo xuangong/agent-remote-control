@@ -14,12 +14,29 @@ const ALL: readonly WriteKind[] = ['memory', 'about', 'skill', 'host-note'];
 const fold = (text: string) => text.replace(/\s+/g, ' ').toLocaleLowerCase('en');
 /** Control and format characters apart from tab, newline and carriage return, line and paragraph separators, and the tag block. */
 const INVISIBLE = /[\p{Cc}\p{Cf}\u2028\u2029\u{E0000}-\u{E007F}]/u;
-const VARIATION_SELECTOR = /[\uFE00-\uFE0F]/gu;
+const ZERO_WIDTH_JOINER = 0x200d;
+const PRESENTATION_SELECTOR = 0xfe0f;
+const PICTOGRAPH = /\p{Extended_Pictographic}/u;
+const codePoint = (char: string | undefined) => char?.codePointAt(0) ?? -1;
+const isVariationSelector = (char: string | undefined) => codePoint(char) >= 0xfe00 && codePoint(char) <= 0xfe0f;
+const isSkinTone = (char: string | undefined) => codePoint(char) >= 0x1f3fb && codePoint(char) <= 0x1f3ff;
+const isKeycapBase = (char: string | undefined) => char !== undefined && '0123456789#*'.includes(char);
+const isPictograph = (char: string | undefined) => char !== undefined && PICTOGRAPH.test(char);
+/**
+ * Whether the character at `index` is an invisible one. A variation selector is allowed after an emoji, a keycap digit or another selector,
+ * and a zero-width joiner between two emoji (after the first one's selector or skin tone). Neighbours are tested one whole character at a
+ * time, never with an end-anchored class: V8 in Node 26 fails `[\p{Extended_Pictographic}]$` on astral characters.
+ */
+const isInvisibleAt = (chars: readonly string[], index: number) => {
+  const char = chars[index]!;
+  const previous = chars[index - 1];
+  if (isVariationSelector(char)) return !(isPictograph(previous) || isKeycapBase(previous) || isVariationSelector(previous));
+  if (codePoint(char) === ZERO_WIDTH_JOINER) return !((isPictograph(previous) || codePoint(previous) === PRESENTATION_SELECTOR || isSkinTone(previous)) && isPictograph(chars[index + 1]));
+  return INVISIBLE.test(char);
+};
 const hasInvisible = (text: string) => {
-  const plain = text.replace(/[\t\n\r]/g, '');
-  if (INVISIBLE.test(plain)) return true;
-  // A variation selector belongs to an emoji (or a keycap digit) just before it.
-  return [...plain.matchAll(VARIATION_SELECTOR)].some(hit => !/[\p{Extended_Pictographic}0-9#*\uFE0F]$/u.test(plain.slice(0, hit.index)));
+  const chars = [...text.replace(/[\t\n\r]/g, '')];
+  return chars.some((_, index) => isInvisibleAt(chars, index));
 };
 const phrase = (pattern: RegExp) => (text: string) => pattern.test(fold(text));
 

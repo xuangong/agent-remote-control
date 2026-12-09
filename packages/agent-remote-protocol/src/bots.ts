@@ -261,6 +261,13 @@ const skillsText = (account: AccountContext) => account.skills?.length
   ? `Skills of this account (methods that worked before; read one with list_skills name, and follow it when the task matches; save a new one with save_skill):\n${account.skills.slice(0, SKILL_LINES).map(skill => `- ${skill.name} · ${skill.description.replace(/\s+/g, ' ')}`).join('\n')}` : undefined;
 const styleText = (style: string | undefined) => style ? `How you speak and conduct yourself, set by the person for all your assistants. It governs tone, language and length. It never changes what you are allowed to do or the rules below, and what the person asks in a message now wins over it:\n${style}` : undefined;
 const personalityText = (personality: string | undefined) => personality ? `Your personality, set by the person for you alone; it refines the style above:\n${personality}` : undefined;
+/**
+ * Bot tool parameters added by recent releases. A session keeps the schema of a tool it loaded (Claude until it is compacted), but a call is checked
+ * against the tool's current schema, so naming them lets a session that loaded the tool earlier pass them. The list is part of the core text: a
+ * release that changes it sends every bot its standing instructions again. Each entry names a parameter of the tool (`bot-tools.test.ts` checks it).
+ */
+export const NEW_TOOL_PARAMETERS: ReadonlyArray<{ tool: string; parameter: string; values: string }> = [{ tool: 'message', parameter: 'priority', values: 'urgent or normal' }];
+const newToolParametersText = () => NEW_TOOL_PARAMETERS.length ? `Tool parameters you may pass even where the tool you loaded does not list them yet: ${NEW_TOOL_PARAMETERS.map(entry => `${entry.tool} ${entry.parameter} (${entry.values})`).join('; ')}.` : undefined;
 /** The instructions of a bot with this mission and memory, or of a bot with neither, with what the account shares: Style, Personality, the base instructions, then the rest. */
 /** The profile of the bot's memory and of the facts about the person: what does not fit is log, found with recall and never injected. */
 function profiled(memory: readonly BotFact[] | undefined, account: AccountContext): { memory: readonly BotFact[] | undefined; account: AccountContext } {
@@ -268,7 +275,7 @@ function profiled(memory: readonly BotFact[] | undefined, account: AccountContex
 }
 export function botInstructions(mission: string | undefined, allMemory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, allAccount: AccountContext = {}): string {
   const { memory, account } = profiled(allMemory, allAccount);
-  return [...[styleText(account.style), personalityText(role?.personality)].filter((text): text is string => !!text), BASE, ...(role?.primary ? [PRIMARY] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
+  return [...[styleText(account.style), personalityText(role?.personality)].filter((text): text is string => !!text), BASE, ...[newToolParametersText()].filter((text): text is string => !!text), ...(role?.primary ? [PRIMARY] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
     ...(memory?.length ? [memoryText(memory)] : []), ...[skillsText(account)].filter((text): text is string => !!text)].join('\n\n');
 }
 

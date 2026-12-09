@@ -182,8 +182,15 @@ describe('a bot\'s memory', () => {
     expect(text).not.toMatch(/read_bot[^.]*sub-session/);
     expect(text).not.toContain('never your own subagents');
     expect(text).not.toContain('temporary bot');
-    // The base text stays short: the answer-first rule of version 24 is its only growth past 6,000 characters.
-    expect(text.length).toBeLessThan(6300);
+    // The base text stays short: the answer-first rule of version 24 is its only growth past 6,000 characters. The line of new tool parameters is not base text.
+    const parameters = text.split('\n\n').find(block => block.startsWith('Tool parameters you may pass')) ?? '';
+    expect(text.length - parameters.length).toBeLessThan(6300);
+  });
+  it('names the tool parameters of recent releases in one line, which a session that loaded its tools earlier may still pass', () => {
+    const lines = botInstructions(undefined).split('\n').filter(line => line.startsWith('Tool parameters you may pass'));
+    expect(lines).toEqual(['Tool parameters you may pass even where the tool you loaded does not list them yet: message priority (urgent or normal).']);
+    // The line is core text: a release that changes the list sends the standing instructions again.
+    expect(coreInstructions(undefined)).toContain(lines[0]);
   });
   it('tells a bot to propose a move off a loaded or flapping Host, how to reach a checkpoint, and how to read its predecessor', () => {
     const text = botInstructions(undefined);

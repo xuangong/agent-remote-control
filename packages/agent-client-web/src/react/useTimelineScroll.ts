@@ -89,7 +89,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     });
   }
 
-  function captureAnchor(): void {
+  /** Takes the reader's line from the screen; `afterRestore` when the line on the screen is the one just restored. */
+  function captureAnchor(afterRestore = false): void {
     const viewport = viewportRef.current;
     if (!viewport || !viewport.clientHeight) return;
     if (following.current) {
@@ -104,6 +105,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     // A long scroll brings rows to the top that the browser renders only in its next frame (content-visibility: auto): the first rendered
     // row is further down and holds no line the reader sees. The line is taken in the next frame, and nothing restores the line from
     // before the scroll meanwhile.
+    // A line just restored (a reopen, a reload) is kept as it is: it is the reader's, and the rows at the top render around it.
+    if (index.unrenderedAtTop && afterRestore && !pendingCapture.current) return;
     if (index.unrenderedAtTop && pendingCapture.current < MAX_CAPTURE_FRAMES) {
       if (!pendingCapture.current) anchor.current = undefined;
       pendingCapture.current++;
@@ -188,7 +191,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     // A position taken near an unrendered row would replace the reader's line with whatever line the approximate scroll shows.
     if (textLineHeld && anchorRestored) captureReadingContinuity(readingOffset(viewport));
     // While the line waits for the rows at the top to render, the frame it waits for takes it.
-    else if (!pendingCapture.current && (following.current || !anchor.current || (anchorRestored && anchorRendered))) captureAnchor();
+    else if (!pendingCapture.current && (following.current || !anchor.current || (anchorRestored && anchorRendered))) captureAnchor(!following.current && !!anchor.current);
     updateLatest(viewport);
   }
   /**

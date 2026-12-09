@@ -220,6 +220,24 @@ describe('useTimelineScroll reading memory', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps a restored line while the rows above it at the top are not rendered yet, through layout changes, on reopen', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
+    positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:6', offset: 30 } });
+    skipped.add(5);
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(570);
+    // A turn above the reader renders taller before the rows at the top do: the reader's line stays.
+    grown = { index: 2, extra: 50 };
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(620);
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:6', offset: 30 });
+    skipped.delete(5);
+    act(() => { frames.splice(0).forEach(callback => callback(0)); root.render(<Surface />); });
+    expect(viewport().scrollTop).toBe(620);
+    vi.restoreAllMocks();
+  });
+
   it('keeps the stored reading line while its row is not rendered yet, and lands on it once the row renders', () => {
     positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:5', offset: -30 } });
     skipped.add(5);

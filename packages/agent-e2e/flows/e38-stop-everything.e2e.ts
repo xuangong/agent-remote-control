@@ -16,7 +16,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await browser?.close(); await stack?.close(); });
 
-type Teams = { teams: Array<{ id: string; task?: { state: string }; inbox?: { botId: string; stops?: Array<{ by: string; requested: { seats: number }; confirmed: { seats: number } }> }; members: Array<{ stopAll?: { at: number } }> }> };
+type Teams = { teams: Array<{ id: string; title: string; task?: { state: string; title?: string }; inbox?: { botId: string; stops?: Array<{ by: string; requested: { seats: number }; confirmed: { seats: number } }> }; members: Array<{ stopAll?: { at: number } }> }> };
 
 it('E38: stopping everything a bot runs reaches its session and its sub-session, is confirmed by their Host, and the bot is told', async () => {
   const { context } = await openPage(browser, stack.origin + '/');
@@ -51,7 +51,7 @@ it('E38: a bot its chief recruited, whose work the person stopped with stop ever
   await team(stack, context);
   await hasTools(stack, 'chief');
   const status = await (await context.request.get(stack.origin + '/auth/status')).json() as { basePath: string };
-  const teams = async () => (await (await context.request.get(`${stack.origin}${status.basePath}v1/remote/teams`)).json()) as Teams & { teams: Array<{ title: string; task?: { title?: string } }> };
+  const teams = async () => (await (await context.request.get(`${stack.origin}${status.basePath}v1/remote/teams`)).json()) as Teams;
 
   expect(await stack.provider.useTool('chief', 'create_bot', { name: 'Scribe', mission: 'Keep the release notes.' })).toMatchObject({ status: 'ready' });
   const scribe = () => stack.provider.known().filter(id => id.includes('-new-')).find(id => stack.provider.given(id)?.instructions?.includes('Keep the release notes.'));

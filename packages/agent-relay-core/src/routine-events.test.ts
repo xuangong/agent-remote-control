@@ -14,7 +14,10 @@ describe('the signing secret', () => {
     expect(sealed).toMatch(/^[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{40,64}\.[A-Za-z0-9_-]{22}$/);
     expect(openSigning(url, sealed)).toBe(signing);
     expect(openSigning('v'.repeat(43), sealed)).toBeUndefined();
-    expect(openSigning(url, sealed.replace(/.$/, sealed.endsWith('A') ? 'B' : 'A'))).toBeUndefined();
+    // The tag's first character carries six bits of its first byte; its last carries padding bits that may not change the bytes.
+    const tagStart = sealed.lastIndexOf('.') + 1;
+    const tampered = sealed.slice(0, tagStart) + (sealed[tagStart] === 'A' ? 'B' : 'A') + sealed.slice(tagStart + 1);
+    expect(openSigning(url, tampered)).toBeUndefined();
   });
 });
 

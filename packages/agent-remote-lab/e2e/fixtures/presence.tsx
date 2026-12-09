@@ -102,7 +102,12 @@ const subagents: AgentChildSession[] = [
 ];
 function Fold() {
   // `?quiet=1`: only work that ended long ago, which the fold does not show at all.
-  const quiet = params.has('quiet'), tasks = quiet ? subSessions.filter(item => item.state === 'ended') : subSessions, agents = quiet ? [] : subagents;
+  // `?idle=1`: the guide's turn ended 20 minutes ago; it is live and holds its context, but does no work.
+  const quiet = params.has('quiet'), idle = params.has('idle');
+  const tasks = quiet ? subSessions.filter(item => item.state === 'ended')
+    : idle ? subSessions.map(item => item.state === 'working' ? { ...item, state: 'idle' as const, result: { outcome: 'finished' as const, text: 'Done.', at: minutesAgo(20) }, updatedAt: minutesAgo(20) } : item)
+    : subSessions;
+  const agents = quiet || idle ? [] : subagents;
   const presence = presenceView({ activity: 'idle', asleep: false, host: hosts.mac!, residency: { resident: true }, delegated: delegatedWork(tasks, agents) }, t);
   const record = (entry: unknown) => { (window as unknown as { presenceActions: unknown[] }).presenceActions.push(entry); };
   return <div className="fixture-page" style={{ maxWidth: 720 }}>

@@ -120,6 +120,17 @@ describe('both kinds of delegated work', () => {
     expect(opened).toEqual(['build docs', 'review']);
   });
 
+  it('shows a live sub-session whose turn ended as idle for how long, never busy, and counts it as no work', async () => {
+    const zh = await render(<LocaleContext.Provider value="zh"><AgentChildSessionList children={[]} subSessions={[task('Atlas 对标分析', 'idle', 10, { result: { outcome: 'finished', text: 'Done.', at: at(10) } })]}
+      collapsible now={now} label="这段会话的子会话和子代理" /></LocaleContext.Provider>);
+    expect(zh.querySelector('summary')!.textContent).toBe('这段会话的子会话和子代理 · 1 个子会话刚结束');
+    await act(async () => zh.querySelector('summary')!.click());
+    const row = zh.querySelector('[data-sub-session-id="Atlas 对标分析"]')!;
+    expect(row.querySelector('.agent-child-status')!.textContent).toBe('空闲 10 min');
+    expect(row.querySelector('.agent-child-status')!.className).not.toContain('running');
+    expect(row.hasAttribute('data-working')).toBe(false);
+  });
+
   it('says it in Chinese, and is absent when nothing works or ended in the last half hour', async () => {
     const zh = await render(<LocaleContext.Provider value="zh"><AgentChildSessionList children={[agent('review', 'running', 1), agent('lint', 'closed', 2), agent('fmt', 'closed', 3)]}
       subSessions={[task('build docs', 'working', 1)]} collapsible now={now} label="这段会话的子会话和子代理" /></LocaleContext.Provider>);

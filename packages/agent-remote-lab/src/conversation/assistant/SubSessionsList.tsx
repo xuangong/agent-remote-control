@@ -1,9 +1,9 @@
 import { useContext, useState, useSyncExternalStore } from 'react';
 import { unopenableSessions } from '../../kernel/ended-work-sessions.js';
 import { errorWords } from '@orchardworks/agent-client';
-import type { TaskView } from '@orchardworks/agent-remote-protocol';
+import { subSessionActivity, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { EarlierChildren, LocaleContext, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
-import { splitChildList } from '@orchardworks/agent-client';
+import { idleFor, splitChildList } from '@orchardworks/agent-client';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
 import { Button, Notice } from '@orchardworks/agent-client-web/primitives';
 import { readableTitle } from '../../kernel/readable-title.js';
@@ -27,12 +27,12 @@ export function SubSessionsList({ subSessions, now = Date.now() }: { subSessions
     try { await directory.act(taskId, 'stop_sub_session'); } catch (reason) { setError(errorWords(reason, t, 'details.subSessionActionFailed')); } finally { setPending(false); }
   }
   const { shown, earlier } = splitChildList(subSessions, item => ({ title: readableTitle(item.title, t('details.untitledSession')), activityAt: item.updatedAt,
-    state: item.state === 'needs_input' ? 'needs_you' : item.state === 'working' || item.state === 'queued' ? 'working' : item.state === 'idle' ? 'idle' : 'ended' }), now);
+    state: subSessionActivity(item) }), now);
   const groups: Array<[string, TaskView[]]> = [
-    [t('state.needsYou'), shown.filter(item => item.state === 'needs_input')],
-    [t('state.working'), shown.filter(item => item.state === 'working' || item.state === 'queued')],
-    [t('details.subSessionsIdle'), shown.filter(item => item.state === 'idle')],
-    [t('details.subSessionsEnded'), shown.filter(item => item.state === 'ended')],
+    [t('state.needsYou'), shown.filter(item => subSessionActivity(item) === 'needs_you')],
+    [t('state.working'), shown.filter(item => subSessionActivity(item) === 'working')],
+    [t('details.subSessionsIdle'), shown.filter(item => subSessionActivity(item) === 'idle')],
+    [t('details.subSessionsEnded'), shown.filter(item => subSessionActivity(item) === 'ended')],
   ];
   // Read through a subscription: an ended sub-session found to have no history says it cannot be opened.
   useSyncExternalStore(unopenableSessions.subscribe, unopenableSessions.version);
@@ -60,11 +60,6 @@ export function SubSessionsList({ subSessions, now = Date.now() }: { subSessions
 }
 
 function stateWords(item: TaskView, t: Translate): string | undefined {
-  if (item.state === 'idle') return t('details.subSessionIdle', { time: idleFor(Date.now() - item.updatedAt) });
+  if (subSessionActivity(item) === 'idle') return t('details.subSessionIdle', { time: idleFor(Date.now() - item.updatedAt) });
   return item.result?.outcome === 'failed' ? t('state.failed') : item.result?.outcome === 'interrupted' ? t('details.subSessionInterrupted') : undefined;
-}
-/** How long a sub-session has been idle, in the unit that reads best. */
-function idleFor(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  return minutes < 60 ? `${minutes} min` : minutes < 24 * 60 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / (24 * 60))} d`;
 }

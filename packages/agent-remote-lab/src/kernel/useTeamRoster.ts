@@ -1,6 +1,6 @@
 // The Team roster the page reads: tasks, rooms and bots' inboxes are Teams on the Relay, and the task directory, rooms and boards show them.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { errorWords, RemoteTeamClient, watchList } from '@orchardworks/agent-client';
+import { errorWords, RemoteTeamClient, watchList, withMessageKey } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { Team } from '@orchardworks/agent-remote-protocol';
 import { workspaceFetch } from './workspace-access.js';
@@ -10,6 +10,8 @@ export interface TeamRefreshPeriods { watchingMs: number; idleMs: number }
 export const TEAM_REFRESH_PERIODS: TeamRefreshPeriods = { watchingMs: 4_000, idleMs: 30_000 };
 /** The periods the roster refreshes at; a page keeps `TEAM_REFRESH_PERIODS`, and a test passes shorter ones instead of waiting them out. */
 export const TeamRefresh = createContext<TeamRefreshPeriods>(TEAM_REFRESH_PERIODS);
+/** A read of the roster that has not answered by then is given up, so a request the browser never settles cannot stop the roster's later refreshes. */
+export const ROSTER_READ_DEADLINE_MS = 45_000;
 
 /** The views that show a bot's board and want the roster followed closely, as an open room does; the count falls back to nothing when they close. */
 let boardViews = 0;
@@ -53,8 +55,11 @@ export function useTeamRoster({ baseUrl, enabled, teams, tasks, publish }: Input
     if (!enabled) return;
     let stopped = false, inFlight = false;
     const load = async () => { if (stopped || inFlight || document.visibilityState === 'hidden') return; inFlight = true;
-      try { await refresh(); }
-      catch (error) { if (!stopped) setLoadError(errorWords(error, t, 'team.team.operationFailed')); } finally { inFlight = false; }
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      // A read given up at its deadline publishes nothing when it answers later: the next read takes a newer generation.
+      const late = new Promise<never>((_, reject) => { deadline = setTimeout(() => { ++generation.current; reject(withMessageKey(new Error('Team service is unavailable.'), 'client.error.teamUnavailable')); }, ROSTER_READ_DEADLINE_MS); });
+      try { await Promise.race([refresh(), late]); }
+      catch (error) { if (!stopped) setLoadError(errorWords(error, t, 'team.team.operationFailed')); } finally { clearTimeout(deadline); inFlight = false; }
     };
     loader.current = load;
     const unwatch = watchList(load);

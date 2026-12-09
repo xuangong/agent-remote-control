@@ -178,6 +178,7 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.delegated.subagentsNeedYou': '{count} 个子代理等你处理',
   'timeline.delegated.subagentsRecent': '{count} 个子代理刚结束',
   'timeline.delegated.queued': '正在启动',
+  'timeline.delegated.idleFor': '空闲 {time}',
   'timeline.subagents': '这段会话的子助手',
   'timeline.history.load': '加载更早的内容',
   'timeline.history.loading': '正在加载更早的内容…',

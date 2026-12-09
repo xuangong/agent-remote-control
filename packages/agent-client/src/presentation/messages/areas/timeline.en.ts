@@ -178,6 +178,7 @@ export const timeline = {
   'timeline.delegated.subagentsNeedYou': { one: '{count} subagent needs you', other: '{count} subagents need you' },
   'timeline.delegated.subagentsRecent': { one: '{count} subagent ended recently', other: '{count} subagents ended recently' },
   'timeline.delegated.queued': 'Starting',
+  'timeline.delegated.idleFor': 'Idle {time}',
   'timeline.subagents': 'Session subagents',
   'timeline.history.load': 'Load earlier activity',
   'timeline.history.loading': 'Loading earlier activity…',

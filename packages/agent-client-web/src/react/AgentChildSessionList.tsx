@@ -1,4 +1,4 @@
-import { errorWords, nativeChildFacts, splitChildList, subSessionFacts, type ChildListFacts } from '@orchardworks/agent-client';
+import { errorWords, nativeChildFacts, idleFor, splitChildList, subSessionFacts, type ChildListFacts } from '@orchardworks/agent-client';
 import { useContext, useRef, useState, type ReactNode } from 'react';
 import type { AgentChildSession, TaskView } from '@orchardworks/agent-remote-protocol';
 import { LocaleContext, useTranslate } from './locale.js';
@@ -89,8 +89,8 @@ export function AgentChildSessionList({ children, childrenFor, label: labelProp,
     const facts = row.facts, time = facts.activityAt === undefined ? undefined : shortTime(facts.activityAt, now, locale);
     const task = row.kind === 'task' ? row.task : undefined, child = row.kind === 'agent' ? row.node.child : undefined;
     const openable = task ? !!onOpenSubSession && (canOpenSubSession?.(task.taskId) ?? true) : !!onOpenChildSession && opening === undefined;
-    const tone = task ? taskTone(task) : child!.status ?? 'unknown';
-    const word = task ? taskStatusWords(task, t) : opening === child!.nativeSessionId ? t('timeline.opening') : child!.status ? t(statusKeys[child!.status]) : t('timeline.child.statusUnavailable');
+    const tone = task ? taskTone(task, facts) : child!.status ?? 'unknown';
+    const word = task ? taskStatusWords(task, facts, now, t) : opening === child!.nativeSessionId ? t('timeline.opening') : child!.status ? t(statusKeys[child!.status]) : t('timeline.child.statusUnavailable');
     return <li key={task ? `task:${task.taskId}` : `agent:${child!.nativeSessionId}`}>
       <Button variant="plain" className="agent-child-session" data-compact="" data-working={facts.state === 'working' || undefined} disabled={!openable}
         {...(task ? { 'data-sub-session-id': task.taskId } : { 'data-child-session-id': child!.nativeSessionId, 'aria-busy': opening === child!.nativeSessionId })}
@@ -145,21 +145,23 @@ const DELEGATED_ROWS = 3;
 /** Needs you, then working, then the recently ended by recency: an idle child ranks as ended. */
 const RANK = { needs_you: 2, working: 1, idle: 0, ended: 0 } as const;
 type DelegatedRow = { kind: 'task'; task: TaskView; facts: ChildListFacts } | { kind: 'agent'; node: ChildNode; facts: ChildListFacts };
-const taskTone = (task: TaskView) => task.state === 'working' || task.state === 'queued' ? 'running' : task.state === 'needs_input' ? 'waiting' : task.result?.outcome === 'failed' ? 'failed' : 'closed';
+/** A sub-session row's tone and words follow the one rule of `subSessionFacts`; a failed result says so, and an idle one says for how long. */
+function taskTone(task: TaskView, facts: ChildListFacts) {
+  return facts.state === 'working' ? 'running' : facts.state === 'needs_you' ? 'waiting' : task.result?.outcome === 'failed' ? 'failed' : 'closed';
+}
+function taskStatusWords(task: TaskView, facts: ChildListFacts, now: number, t: ReturnType<typeof useTranslate>): string {
+  if (task.state === 'queued') return t('timeline.delegated.queued');
+  if (facts.state === 'working') return t('timeline.child.running');
+  if (facts.state === 'needs_you') return t('timeline.child.waiting');
+  if (task.result?.outcome === 'failed') return t('timeline.state.failed');
+  return facts.state === 'idle' ? t('timeline.delegated.idleFor', { time: idleFor(now - task.updatedAt) }) : t('timeline.child.closed');
+}
 /** A row's time: the clock time today, otherwise the date. */
 function shortTime(at: number, now: number, locale: string): string {
   const date = new Date(at), today = new Date(now), tag = locale === 'zh' ? 'zh-CN' : 'en';
   return date.toDateString() === today.toDateString() ? date.toLocaleTimeString(tag, { hour: 'numeric', minute: '2-digit' }) : date.toLocaleDateString(tag, { month: 'numeric', day: 'numeric' });
 }
 
-/** What a sub-session's row says of its state; a failed or interrupted result says so. */
-function taskStatusWords(task: TaskView, t: ReturnType<typeof useTranslate>): string {
-  if (task.state === 'queued') return t('timeline.delegated.queued');
-  if (task.state === 'working') return t('timeline.child.running');
-  if (task.state === 'needs_input') return t('timeline.child.waiting');
-  if (task.result?.outcome === 'failed') return t('timeline.state.failed');
-  return task.state === 'idle' ? t('timeline.child.idle') : t('timeline.child.closed');
-}
 
 interface ChildNode { child: AgentChildSessionView; children: ChildNode[]; total: number; working: number; facts: ChildListFacts }
 /** A branch reads as its busiest member: it needs you or works when any child in it does, and its activity is its latest. */

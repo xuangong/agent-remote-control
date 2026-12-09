@@ -173,6 +173,14 @@ export function taskView(team: Team): TaskView {
     owner: { hostId: main.hostId, providerId: main.providerId, nativeSessionId: main.nativeSessionId ?? team.source.nativeSessionId }, createdAt: item.createdAt, updatedAt: item.updatedAt };
 }
 
+/**
+ * What a sub-session is doing now, the one rule for every reader of a `TaskView`: the page's fold and its count, the bot's presence and halo, and
+ * `get_sub_session_status` (`turn_in_flight` is `working`, `idle_for_ms` is given when `idle`). Queued and held by background work count as working.
+ */
+export type SubSessionActivity = 'working' | 'needs_you' | 'idle' | 'ended';
+export const subSessionActivity = (view: Pick<TaskView, 'state'>): SubSessionActivity =>
+  view.state === 'working' || view.state === 'queued' ? 'working' : view.state === 'needs_input' ? 'needs_you' : view.state === 'idle' ? 'idle' : 'ended';
+
 /** The first words inside the brackets of an input the Relay frames for a bot. */
 const FRAME_HEADS = 'Task|Tasks|Sub-session|Team|Support|Message from|Room|Routine|The person wrote to|The person asks from|Work log since your last turn|Item|Chief|Move|Stopped';
 /** A payload line that would read as a frame is quoted, so only the Relay opens one. */

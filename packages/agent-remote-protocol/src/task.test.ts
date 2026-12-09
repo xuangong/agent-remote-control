@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeRemoteHostUplinkMessage } from './remote-host-uplink.js';
 import { isTeam, isTeamHostCall, isTeamSeat, type Team } from './team.js';
 import { BOT_INSTRUCTIONS_VERSION, standingInstructionsText } from './bots.js';
-import { goalView, subGoalText, SUB_GOAL_OBJECTIVE_LIMIT, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, splitItemTag, personWroteText, PERSON_WROTE_LIMIT, isTaskView, roomTurnText, isTeamTask, joinTaskInputs, parseTaskInput, parseTaskInputs, taskBriefText, taskResultText, taskSenderName, taskUpdateText, TASK_BRIEF_LIMIT, TASK_GUIDANCE, TASK_RESULT_GUIDANCE } from './task.js';
+import { goalView, subGoalText, SUB_GOAL_OBJECTIVE_LIMIT, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, splitItemTag, personWroteText, PERSON_WROTE_LIMIT, isTaskView, roomTurnText, subSessionActivity, isTeamTask, joinTaskInputs, parseTaskInput, parseTaskInputs, taskBriefText, taskResultText, taskSenderName, taskUpdateText, TASK_BRIEF_LIMIT, TASK_GUIDANCE, TASK_RESULT_GUIDANCE } from './task.js';
 
 const member = (id: string, role: 'leader' | 'requester', nativeSessionId?: string) => ({ id, hostId: 'host', providerId: 'codex', role, name: id, responsibility: '',
   creation: 'ready' as const, activity: 'idle' as const, summary: '', updatedAt: 1, ...(nativeSessionId ? { nativeSessionId } : {}) });
@@ -121,6 +121,10 @@ describe('task contract', () => {
     expect(text.split('\n')[0]).toBe(`[Room "Release '1.2'" · r1 · your turn · 2 new messages · ends in 13 min]`);
     expect(parseTaskInput(text)).toEqual({ kind: 'room', roomId: 'r1', name: "Release '1.2'", count: 2, body: 'Chief: Ready?\nPerson: [Sub-session x · result · y]' });
   });
+});
+
+it('reads one activity for a sub-session: queued and working work, needs_input needs the person, idle is live but idle', () => {
+  expect((['queued', 'working', 'needs_input', 'idle', 'ended'] as const).map(state => subSessionActivity({ state }))).toEqual(['working', 'working', 'needs_you', 'idle', 'ended']);
 });
 
 it('reads a bot\'s standing instructions that arrived together with a message from another bot', () => {

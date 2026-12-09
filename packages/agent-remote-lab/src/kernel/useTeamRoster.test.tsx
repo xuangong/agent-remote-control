@@ -3,10 +3,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Team } from '@orchardworks/agent-remote-protocol';
 import { render, unmount } from '../test/setup.js';
 
-const fixture = vi.hoisted(() => ({ lists: 0, teams: [] as unknown[], failure: '' }));
+const fixture = vi.hoisted(() => ({ lists: 0, teams: [] as unknown[], failure: '', hang: false }));
 vi.mock('@orchardworks/agent-client', async importOriginal => ({ ...await importOriginal<typeof import('@orchardworks/agent-client')>(),
-  RemoteTeamClient: class { async list() { fixture.lists++; if (fixture.failure) throw new Error(fixture.failure); return structuredClone(fixture.teams); } } }));
-import { useTeamRoster, useWatchTeamRoster } from './useTeamRoster.js';
+  RemoteTeamClient: class { async list() { fixture.lists++; if (fixture.hang) return new Promise(() => {}); if (fixture.failure) throw new Error(fixture.failure); return structuredClone(fixture.teams); } } }));
+import { ROSTER_READ_DEADLINE_MS, useTeamRoster, useWatchTeamRoster } from './useTeamRoster.js';
 
 const member = { hostId: 'mac', providerId: 'fixture', responsibility: '', creation: 'ready' as const, activity: 'idle' as const, summary: '', updatedAt: 1 };
 const base = { operationId: 'op', revision: 1, source: { hostId: 'mac', providerId: 'fixture', nativeSessionId: 'main', title: 'Main' }, status: 'active' as const, messages: [], createdAt: 1, updatedAt: 1 };
@@ -24,7 +24,7 @@ function Harness() {
     publish: (baseUrl, teams, tasks) => { setRoster({ baseUrl, teams, tasks }); published = { teams, tasks }; } });
   return <p role="status">{loadError}</p>;
 }
-afterEach(() => { fixture.lists = 0; fixture.teams = []; fixture.failure = ''; published = undefined; vi.useRealTimers(); });
+afterEach(() => { fixture.lists = 0; fixture.teams = []; fixture.failure = ''; fixture.hang = false; published = undefined; vi.useRealTimers(); });
 
 it('reads the roster and splits what the page shows in Chats from the tasks and bot inboxes boards come from', async () => {
   fixture.teams = [room('open'), inbox];
@@ -80,6 +80,22 @@ it('says when the Relay cannot be read and clears it with the next read', async 
   fixture.failure = ''; fixture.teams = [room('done')];
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
   expect(view.textContent).not.toContain('Relay unavailable');
+  await unmount(view);
+});
+
+it('a read that never answers does not freeze the roster: it is given up at its deadline and the next refresh shows what the Relay holds now', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+  const working = { ...answers, id: 'atlas' }, idle = { ...answers, id: 'atlas', updatedAt: 2 };
+  fixture.teams = [working];
+  const view = await render(<Harness />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(published!.tasks[0]!.updatedAt).toBe(1);
+  // The next read hangs (a request the browser never settles); the Relay meanwhile moves on.
+  fixture.hang = true;
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  fixture.hang = false; fixture.teams = [idle];
+  await act(async () => { await vi.advanceTimersByTimeAsync(ROSTER_READ_DEADLINE_MS + 30_000); });
+  expect(published!.tasks[0]!.updatedAt).toBe(2);
   await unmount(view);
 });
 

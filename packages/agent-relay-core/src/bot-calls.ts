@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { type ChainAction, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
 import { botLive, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
@@ -222,13 +222,13 @@ export class BotCalls {
     const now = this.broker.ports.now();
     const asked = other ? { providerId: target.providerId, nativeSessionId: target.nativeSessionId ?? fail('That bot has no session yet.') } : call.owner;
     const listed = this.tasks.status(other ? target.hostId : hostId, { owner: asked, ...(call.subSessionIds ? { subSessionIds: call.subSessionIds } : {}) }, team => subSessionId(team.id)).sub_sessions;
-    return { ...(other ? { bot: target.name, readOnly: true } : {}), sub_sessions: listed.map(view => { const id = subSessionId(view.taskId);
+    return { ...(other ? { bot: target.name, readOnly: true } : {}), sub_sessions: listed.map(view => { const id = subSessionId(view.taskId), activity = subSessionActivity(view);
       return { id, name: view.title, lifecycle: view.state === 'queued' ? 'starting' : view.state === 'needs_input' ? 'needs_you' : view.state === 'ended' ? 'ended' : 'live',
-        turn_in_flight: view.state === 'working' || view.state === 'queued', ...(view.result ? { last_terminal_turn_status: view.result.outcome } : {}),
+        turn_in_flight: activity === 'working', ...(view.result ? { last_terminal_turn_status: view.result.outcome } : {}),
         ...(view.lastWork ? { last_work_title: view.lastWork.title } : {}), ...(view.currentStep ? { current_step: view.currentStep } : {}),
         ...(view.result ? { last_result: clip(view.result.text, 300) } : {}), ...(view.waiting?.reason === 'interaction' ? { pending_approval: { summary: view.waiting.text, since_ms: view.waiting.since, waiting_for_ms: Math.max(0, now - view.waiting.since) } } : view.waiting ? { waiting: view.waiting.text } : {}),
         ...(view.goal ? { goal: goalOut(view.goal) } : {}),
-        last_activity_at_ms: view.updatedAt, ...(view.state === 'idle' ? { idle_for_ms: Math.max(0, now - view.updatedAt) } : {}) }; }),
+        last_activity_at_ms: view.updatedAt, ...(activity === 'idle' ? { idle_for_ms: Math.max(0, now - view.updatedAt) } : {}) }; }),
       message: listed.length ? `${listed.length} sub-session${listed.length === 1 ? '' : 's'}.` : other ? `${target.name} has no sub-sessions.` : 'You have no sub-sessions.' };
   }
   /** A bot sets, pauses, resumes or clears the goal of one of its own sub-sessions, from its main session. */

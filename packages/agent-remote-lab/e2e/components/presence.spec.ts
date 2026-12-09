@@ -111,6 +111,24 @@ for (const locale of ['en-US', 'zh-CN'] as const) for (const scheme of ['light',
       expect(await page.evaluate(() => (window as unknown as { presenceActions: unknown[] }).presenceActions)).toEqual([{ subSession: 'docs' }, { subagent: 'review' }]);
     });
 
+    test('a live sub-session whose turn ended reads idle for how long in the fold, and neither the fold nor the header counts it as working', async ({ page }) => {
+      const want = locale === 'en-US'
+        ? { title: "This session's sub-sessions and subagents", count: '1 sub-session ended recently', header: 'Online', word: 'Idle 20 min' }
+        : { title: '这段会话的子会话和子代理', count: '1 个子会话刚结束', header: '在线', word: '空闲 20 min' };
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(`${FIXTURE}?view=fold&idle=1`);
+      await expect(page.locator('[data-case="fold"] .lab-assistant-sentence')).toHaveText(want.header);
+      await expect(page.locator('[data-case="fold"] .orchard-presence-dot')).not.toHaveAttribute('data-halo', '');
+      const details = page.locator(`details[aria-label="${want.title}"]`);
+      await expect(details.locator('[data-delegated-count]')).toHaveText(want.count);
+      await expect(details.locator('summary')).not.toHaveAttribute('data-working', '');
+      await details.locator('summary').click();
+      const row = details.locator('[data-sub-session-id="docs"]');
+      await expect(row.locator('.agent-child-status')).toHaveText(want.word);
+      await expect(row).not.toHaveAttribute('data-working', '');
+      await shoot(page, 'fold-idle');
+    });
+
     test('shows no fold at all when nothing works or ended in the last half hour', async ({ page }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto(`${FIXTURE}?view=fold&quiet=1`);

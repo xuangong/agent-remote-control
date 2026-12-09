@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { FORK_TURNS_LIMIT, isBotMessageResult, isTeamHostCall, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { FORK_TURNS_LIMIT, NEW_TOOL_PARAMETERS, isBotMessageResult, isTeamHostCall, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { BotTools, botToolsGiven, workerToolsIn, WORKER_NAMESPACE } from './bot-tools.js';
 
 // The Relay names the bots' main sessions on this Host with their missions; the stub answers as it would.
@@ -46,6 +46,15 @@ it('offers nothing, and asks nothing, while the Relay has not acknowledged bots'
   expect(f.calls).toEqual([]);
   expect(f.tools.enabled(ref('chief'))).toBe(false);
   await expect(f.tools.namespace(() => ref('chief'), false).tools.find(tool => tool.name === 'list_bots')!.execute({})).rejects.toThrow('Update the Relay to use tasks.');
+});
+
+it('has every new tool parameter the standing instructions name, with the values they name', () => {
+  const tools = fixture([]).tools.namespace(() => ref('chief'), false).tools;
+  for (const entry of NEW_TOOL_PARAMETERS) {
+    const schema = (tools.find(tool => tool.name === entry.tool)?.inputSchema as { properties?: Record<string, { enum?: string[] }> } | undefined)?.properties?.[entry.parameter];
+    expect(schema, `${entry.tool} ${entry.parameter}`).toBeDefined();
+    if (schema?.enum) expect(entry.values).toBe(schema.enum.join(' or '));
+  }
 });
 
 it('counts a listed bots namespace as the tools a session was given, and a deferred one as none', () => {

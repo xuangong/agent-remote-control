@@ -17,7 +17,7 @@ const skipped = new Set<number>();
 let grown: { index: number; extra: number } | undefined;
 const below = (index: number) => grown && index > grown.index ? grown.extra : 0;
 
-function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = identity, rowText = (index: number) => `Message ${index}`, empty = false, entryCount = 10, continuityIdentity, history, firstIndex = 0, onRender, controls }: { scrollOrigin?: 'top' | 'bottom'; controls?: (scroll: ReturnType<typeof useTimelineScroll>) => void; rowKeys?: string; rowText?: (index: number) => string; history?: Parameters<typeof useTimelineScroll>[4]; firstIndex?: number; identity?: string; empty?: boolean; entryCount?: number; continuityIdentity?: string; onRender?: (showLatest: boolean) => void }) {
+function Surface({ markdown = false, scrollOrigin = 'top', identity = 'epoch-one', rowKeys = identity, rowText = (index: number) => `Message ${index}`, empty = false, entryCount = 10, continuityIdentity, history, firstIndex = 0, onRender, controls }: { markdown?: boolean; scrollOrigin?: 'top' | 'bottom'; controls?: (scroll: ReturnType<typeof useTimelineScroll>) => void; rowKeys?: string; rowText?: (index: number) => string; history?: Parameters<typeof useTimelineScroll>[4]; firstIndex?: number; identity?: string; empty?: boolean; entryCount?: number; continuityIdentity?: string; onRender?: (showLatest: boolean) => void }) {
   const scroll = useTimelineScroll(identity, true, positions, continuityIdentity ? { identity: continuityIdentity, positions: followingPositions } : undefined, history, undefined, scrollOrigin);
   controls?.(scroll);
   onRender?.(scroll.showLatest);
@@ -47,7 +47,7 @@ function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = ident
         const top = index * 100 + below(index + firstIndex) - offset;
         return { top, bottom: top + 100 + (grown?.index === index + firstIndex ? grown.extra : 0) } as DOMRect;
       };
-    }}>{rowText(index)}</div>)}</div>
+    }}>{markdown ? <div className="agent-markdown">{rowText(index)}</div> : rowText(index)}</div>)}</div>
   </div>;
 }
 
@@ -271,6 +271,25 @@ describe('useTimelineScroll reading memory', () => {
     grown = { index: 9, extra: 300 };
     act(() => root.render(<Surface />));
     expect(viewport().scrollTop).toBe(1200);
+  });
+
+  it('keeps the reader against the next message when the top message shows only its foot, however tall, and no whole line', () => {
+    // jsdom lays out no text: a message shows no whole line of it. Row 1 shows its last 48 px under the top; row 2 starts on the screen.
+    act(() => root.render(<Surface markdown />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 152;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:2', offset: 48 });
+    // A message whose foot fills the screen, with no message starting on it, keeps the position against itself.
+    grown = { index: 1, extra: 200 };
+    act(() => root.render(<Surface markdown />));
+    act(() => {
+      viewport().scrollTop = 250;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:1', offset: -150 });
   });
 
   it('corrects a drift of a device pixel or more, and leaves less than half of one alone', () => {
@@ -514,7 +533,7 @@ describe('bottom-origin timelines', () => {
     expect(writes).not.toHaveBeenCalled();
   });
 
-  // The timeline scroller has no native scroll anchoring (overflow-anchor: none): every growth is the hook's to absorb.
+  // The hook does not rely on the browser's scroll anchoring (this surface has none): every growth is the hook's to absorb.
   it('keeps a reader at the latest message while the answer at the end streams taller, without corrective writes', () => {
     act(() => root.render(<Surface scrollOrigin="bottom" />));
     const writes = vi.spyOn(viewport(), 'scrollTop', 'set');

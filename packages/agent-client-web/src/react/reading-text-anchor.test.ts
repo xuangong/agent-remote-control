@@ -38,13 +38,13 @@ function entry(paragraphs: { top: number; lines: number }[]) {
   return row;
 }
 
-it('takes the first whole line under the top, not the line the top cuts at the end of a paragraph', () => {
-  // The first paragraph's last line spans -10 to 10: the top cuts it. The next paragraph starts whole at 18.
+it('takes the first line more than half under the top, not a line the top hides half of at the end of a paragraph', () => {
+  // The first paragraph's last line spans -10 to 10: the top hides half of it. The next paragraph starts whole at 18.
   const anchor = captureReadingText(entry([{ top: -50, lines: 3 }, { top: 18, lines: 4 }]), viewport);
   expect(anchor).toMatchObject({ path: [0, 1, 0], character: 0, top: 18 });
 });
 
-it('takes the first whole line of a paragraph the top cuts in its middle', () => {
+it('takes the first line under the top of a paragraph the top cuts at a line boundary', () => {
   const anchor = captureReadingText(entry([{ top: -30, lines: 5 }]), viewport);
   expect(anchor).toMatchObject({ path: [0, 0, 0], character: 20, top: 10 });
 });
@@ -53,4 +53,10 @@ it('counts a line that starts within a device pixel of rounding above the top as
   const anchor = captureReadingText(entry([{ top: -40.6, lines: 4 }]), viewport);
   expect(anchor).toMatchObject({ path: [0, 0, 0], character: 20 });
   expect(anchor!.top).toBeCloseTo(-0.6);
+});
+
+it('takes a line the top cuts by less than half: the reader reads it', () => {
+  // The paragraph's second line spans -5 to 15: a scroll stopped 5 px into it.
+  const anchor = captureReadingText(entry([{ top: -25, lines: 4 }]), viewport);
+  expect(anchor).toMatchObject({ path: [0, 0, 0], character: 10, top: -5 });
 });

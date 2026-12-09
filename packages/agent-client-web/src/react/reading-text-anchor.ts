@@ -1,6 +1,3 @@
-/** How far above the top a line may start and still count as whole: the rounding of a line box to device pixels. */
-const CUT_TOLERANCE = 1;
-
 export interface ReadingTextAnchor {
   path: number[];
   character: number;
@@ -56,17 +53,18 @@ function captureTextIn(root: HTMLElement, entry: HTMLElement, viewport: DOMRect,
 function anchorForText(entry: HTMLElement, node: Node, viewport: DOMRect, range: Range): ReadingTextAnchor | undefined {
   const text = node.textContent;
   if (!text) return;
-  // The reader's line is the first whole line under the top, not one the top cuts: a cut line can end a paragraph, and when the text
-  // wraps again the paragraph's new last lines would stand between it and the line the reader reads.
+  // The reader's line is the first line of which more than half shows under the top. A line the top hides mostly can end a paragraph,
+  // and when the text wraps again the paragraph's new last lines would stand between it and the line the reader reads; a line it cuts
+  // only a little (a scroll that stops a few pixels into a line, a line box rounded to device pixels) is the one the reader reads.
   let start = 0, end = text.length - 1;
   while (start < end) {
     const middle = Math.floor((start + end) / 2);
     const rect = characterBounds(range, node, middle);
-    if (!rect || rect.top < viewport.top - CUT_TOLERANCE) start = middle + 1;
+    if (!rect || mostlyAbove(rect, viewport)) start = middle + 1;
     else end = middle;
   }
   const rect = characterBounds(range, node, start);
-  if (!rect || rect.width <= 0 || rect.height <= 0 || rect.top < viewport.top - CUT_TOLERANCE || rect.top >= viewport.bottom) return;
+  if (!rect || rect.width <= 0 || rect.height <= 0 || mostlyAbove(rect, viewport) || rect.top >= viewport.bottom) return;
   const path: number[] = [];
   for (let child: Node = node; child !== entry;) {
     const parent = child.parentNode;
@@ -93,6 +91,9 @@ export function readingTextTop(entry: HTMLElement, anchor: ReadingTextAnchor): n
   const rect = characterBounds(range, node, anchor.character);
   return rect && rect.height > 0 ? rect.top : undefined;
 }
+
+/** Whether the top hides at least half of a line. */
+const mostlyAbove = (line: DOMRect, viewport: DOMRect): boolean => line.top + line.height / 2 <= viewport.top;
 
 function characterBounds(range: Range, node: Node, character: number): DOMRect | undefined {
   range.setStart(node, character);

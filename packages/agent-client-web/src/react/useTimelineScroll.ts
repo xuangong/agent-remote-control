@@ -5,8 +5,6 @@ import { useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type K
 import { captureReadingText, readingTextTop, type ReadingTextAnchor } from './reading-text-anchor.js';
 import { restoredReading } from './reading-restore.js';
 
-/** How much of the top entry must show for it to be where the reader is: less is only its foot. */
-const FOOT_ONLY = 32;
 /** How many frames the reader's line waits for the rows at the top to render before it is taken from the first rendered row. */
 const MAX_CAPTURE_FRAMES = 10;
 interface ReadingAnchor { key: string; offset: number; text?: ReadingTextAnchor }
@@ -121,13 +119,13 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       captureReadingContinuity();
       return;
     }
-    // The reader is at a line of text, not at a message that only ends under the top: when no text of the top message shows, only its foot, the
-    // line is in the message after it, and that message is what the position is kept against (a message's height depends on how it wraps).
+    // The reader is at a line of text, not at a message that only ends under the top: when no whole line of the top message's text shows,
+    // only its foot (a line the top cuts, its time, its padding, however tall), the reader is at the message after it if that starts on the
+    // screen, and that message is what the position is kept against (a message's height depends on how it wraps).
     let reading: HTMLElement = entry;
     let text = captureReadingText(reading, bounds);
-    for (let next: HTMLElement | undefined; !text && reading.querySelector('.agent-markdown') && reading.getBoundingClientRect().bottom - top < FOOT_ONLY && (next = entryIndex.current.after(reading)) && next.dataset.entryKey;) {
-      reading = next; text = captureReadingText(reading, bounds);
-    }
+    const next = text || !entry.querySelector('.agent-markdown') ? undefined : entryIndex.current.after(entry);
+    if (next?.dataset.entryKey && next.getBoundingClientRect().top < bounds.bottom) { reading = next; text = captureReadingText(next, bounds); }
     anchorRow.current = reading;
     anchor.current = { key: reading.dataset.entryKey!, offset: reading.getBoundingClientRect().top - top, ...(text ? { text } : {}) };
     if (currentIdentity.current !== undefined) positionsRef.current?.set(currentIdentity.current, {

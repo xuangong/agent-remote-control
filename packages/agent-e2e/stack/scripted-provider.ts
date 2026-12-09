@@ -19,7 +19,7 @@
  * `failOpens(id, code)` makes every later open of that session fail with the runtime error `code`, as a CLI that does not answer does; no code lets it open again.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { AgentRuntimeError, type AgentRuntimeErrorCode, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import { AgentRuntimeError, type AgentMessageOptions, type AgentRuntimeErrorCode, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import type { AgentHostDirectory, AgentHostProviderRegistration } from '@orchardworks/agent-remote-controller';
 import { NativeSessionOwnerError, type NativeOwnerIdentity } from '@orchardworks/agent-remote-controller/testing';
 import { ScriptedSession } from '@orchardworks/agent-remote-fixtures';
@@ -311,11 +311,14 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         },
       } : {}),
       ...(options.succession ? { nativeEvidence: evidence(options.succession.workspace) } : {}),
-      sendMessage: (async (text: string) => {
+      sendMessage: (async (text: string, sendOptions?: AgentMessageOptions) => {
         await held;
+        const accept = (disposition: 'started' | 'handled') => { try { sendOptions?.onAcceptance?.({ disposition }); } catch { /* Observers cannot fail the session. */ } };
         sent.push(text);
-        if (options.steer && status === 'running') { steered.push(text); joined.push(text); steerArrived?.(); return; }
+        // As Claude Code and Codex say: input folded into the running turn is handled by it; any other starts a turn.
+        if (options.steer && status === 'running') { steered.push(text); joined.push(text); steerArrived?.(); accept('handled'); return; }
         const steps = options.turns?.(text);
+        accept('started');
         if (steps) { void playTurn(text, steps); return; }
         write('user', text);
         if (options.stream) writeStreamed(answer(text));

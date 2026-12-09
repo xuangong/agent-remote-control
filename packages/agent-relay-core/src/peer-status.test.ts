@@ -66,8 +66,8 @@ describe('peer status', () => {
   });
   it('is held, not unresponsive, while only normal messages wait for an idle bot\'s next turn, and says how long until they go by themselves', () => {
     // Held input is counted as queued but has no oldest deliverable input: it waits by design.
-    expect(peerStatus(facts({ queued: 1, heldUntil: 1_000_000 + 20 * 60_000 }))).toEqual({ state: 'held (normal priority)', leftMs: 20 * 60_000, queued: 1 });
-    expect(peerStatusOut(peerStatus(facts({ queued: 1, heldUntil: 1_000_000 + 20 * 60_000 })))).toEqual({ status: 'held (normal priority)', left: '20 min', queued_input: 1 });
+    expect(peerStatus(facts({ queued: 1, heldUntil: 1_000_000 + 20 * 60_000 }))).toEqual({ state: 'held (not urgent)', leftMs: 20 * 60_000, queued: 1 });
+    expect(peerStatusOut(peerStatus(facts({ queued: 1, heldUntil: 1_000_000 + 20 * 60_000 })))).toEqual({ status: 'held (not urgent)', left: '20 min', queued_input: 1 });
     // Deliverable input that stays unpicked still means the bot does not answer, whatever else is held.
     expect(peerStatus(facts({ queued: 2, oldestQueuedAt: 1_000_000 - NOT_RESPONDING_AFTER_MS, heldUntil: 1_000_000 + 60_000 })).state).toBe('not responding');
     expect(peerStatus(facts({ queued: 1, heldUntil: 1_000_000 + 60_000, activity: 'busy' })).state).toBe('working');

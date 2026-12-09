@@ -473,11 +473,12 @@ export function createHostedRelay(options: HostedRelayOptions) {
           if (outcome.result.status !== 'committed') throw new Error(outcome.result.message ?? 'The bot could not join its group.');
         },
         alertChain: (session, identity) => push.remind(grant.subject, session, identity),
-        setMission: async (groupId, viewId, mission) => {
+        setMission: async (groupId, viewId, change) => {
           const principal = { subject: grant.subject }, current = windows.inspect(principal, groupId);
-          const details = current.bots?.members[viewId] ?? {};
+          const { guidance: was, ...details } = current.bots?.members[viewId] ?? {};
+          const guidance = change.guidance === null ? undefined : change.guidance ?? was;
           const outcome = await windows.mutate(principal, groupId, { operationId: randomUUID(), issuedAt: Date.now(), baseRevision: current.window.revision,
-            operation: { type: 'bot.update', viewId, details: { ...details, mission } } });
+            operation: { type: 'bot.update', viewId, details: { ...details, ...(change.mission !== undefined ? { mission: change.mission } : {}), ...(guidance ? { guidance } : {}) } } });
           if (outcome.result.status !== 'committed') throw new Error(outcome.result.message ?? 'The mission could not be recorded.');
         },
         setMemory: async (groupId, viewId, memory) => {

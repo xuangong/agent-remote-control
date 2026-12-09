@@ -44,14 +44,18 @@ function fixture(places?: HostPlaces, leading: WindowGroup[] = [], withNotes = f
         (target.window.views as unknown[]).push({ id: view.id, placement: 'primary', binding: view.binding });
         target.bots!.members[view.id] = details; placed.push({ groupId, viewId: view.id, details: details as Record<string, unknown> });
       },
-      setMission: async (groupId, viewId, mission) => { groups.find(item => item.window.id === groupId)!.bots!.members[viewId] = { ...groups.find(item => item.window.id === groupId)!.bots!.members[viewId], mission }; } },
+      setMission: async (groupId, viewId, change) => {
+        const members = groups.find(item => item.window.id === groupId)!.bots!.members, { guidance: was, ...details } = members[viewId] ?? {};
+        const guidance = change.guidance === null ? undefined : change.guidance ?? was;
+        members[viewId] = { ...details, ...(change.mission !== undefined ? { mission: change.mission } : {}), ...(guidance ? { guidance } : {}) };
+      } },
   });
   const as = (nativeSessionId: string) => ({ providerId: 'codex', nativeSessionId });
   const task = () => state.find(team => team.task)!;
   const inputs = (team: SavedTeam, to: number) => team.messages.filter(message => message.to === team.members[to]!.id).flatMap(message => parseTaskInputs(message.text) ?? []);
   /** Everything queued so far reached its seat and started its turn. */
   const settle = () => { state = state.map(team => ({ ...team, messages: team.messages.map(message => message.status === 'queued' ? { ...message, status: 'accepted' as const, acceptance: 'started' as const } : message) })); };
-  return { broker, as, task, seats, inputs, placed, settle, noteState, state: () => state, goOffline: () => { offline = true; } };
+  return { broker, as, task, seats, inputs, placed, settle, noteState, groups, state: () => state, goOffline: () => { offline = true; } };
 }
 
 /** Hosts as the Controllers report them; a folder is allowed when it is listed, and a new one is created once. */
@@ -237,7 +241,7 @@ describe('bots calling as their own sessions', () => {
     const f = fixture();
     await f.broker.hostCall('mac', { action: 'bot_message', owner: f.as('tracker'), operationId: 'hi', to: 'Chief', text: 'Hello.' });
     const before = f.state().find(team => team.inbox?.botId === ids.chief)!.messages.length;
-    expect(await f.broker.hostCall('mac', { action: 'update_mission', owner: f.as('chief'), mission: 'Lead the release; review every change first.' })).toEqual({ mission: 'Lead the release; review every change first.' });
+    expect(await f.broker.hostCall('mac', { action: 'update_mission', owner: f.as('chief'), mission: 'Lead the release; review every change first.' })).toMatchObject({ bot: 'Chief', mission: 'Lead the release; review every change first.', mission_check: [expect.objectContaining({ rule: 'missing_part' })] });
     expect((await f.broker.hostCall('mac', { action: 'list_bots', owner: f.as('tracker') }) as { bots: Array<{ name: string; mission?: string }> }).bots).toEqual([expect.objectContaining({ name: 'Chief', mission: 'Lead the release; review every change first.' })]);
     // Its inbox counts the new standing instructions as sent, so the next poll queues nothing.
     expect(f.state().find(team => team.inbox?.botId === ids.chief)!.inbox!.instructions).toBe(instructionsHash('Lead the release; review every change first.'));
@@ -418,5 +422,61 @@ describe('the environment note of a Host, for bots', () => {
     const f = fixture(undefined, [], true);
     await expect(call(f, 'stranger', 'update_host_note', { host: 'studio', text: 'a', why: 'b' })).rejects.toThrow();
     await expect(call(fixture(), 'chief', 'read_host', { host: 'studio' })).rejects.toThrow('not available on this Relay');
+  });
+});
+
+describe('live missions: a chief sets its staff bot\'s mission and guidance (operating model 2.7)', () => {
+  const MISSION = 'Purpose: verify on Linux.\nHow it works: plan in the main session, run tiers in sub-sessions.\nLimits: never weaken a test.';
+  /** The fixture with the tracker recruited by the chief. */
+  const staffed = () => { const f = fixture(); f.groups.at(-1)!.bots!.members.v2!.chief = ids.chief; return f; };
+  const inbox = (f: ReturnType<typeof fixture>, botId: string) => f.state().find(team => team.inbox?.botId === botId)!;
+  const standing = (f: ReturnType<typeof fixture>, botId: string) => inbox(f, botId).messages.filter(message => message.status === 'queued' && /^\[Your standing instructions/.test(message.text));
+
+  it('reaches the staff bot at once: the whole standing text, steered into its running turn, saying who set it and why, and keeps the version', async () => {
+    const f = staffed();
+    const result = await f.broker.hostCall('mac', { action: 'update_mission', owner: f.as('chief'), bot: 'Tracker', mission: MISSION, why: 'It ran every tier itself.' });
+    expect(result).toMatchObject({ bot: 'Tracker', mission: MISSION, delivery: expect.stringContaining('running turn'), mission_check: 'no findings' });
+    const [queued] = standing(f, ids.tracker);
+    expect(queued).toMatchObject({ steer: true });
+    expect(parseTaskInputs(queued!.text)?.[0]).toMatchObject({ kind: 'standing', setBy: { by: 'Chief', why: 'It ran every tier itself.' }, body: expect.stringContaining(MISSION) });
+    expect(inbox(f, ids.tracker).inbox!.missions).toEqual([{ at: expect.any(Number), by: 'Chief', byBot: ids.chief, why: 'It ran every tier itself.', mission: MISSION }]);
+    expect(inbox(f, ids.tracker).inbox!.instructions).toBe(instructionsHash(MISSION));
+  });
+  it('sends only the latest of two quick changes, and adds guidance under its own heading, which an empty guidance removes', async () => {
+    const f = staffed(), set = (extra: Record<string, unknown>) => f.broker.hostCall('mac', { action: 'update_mission', owner: f.as('chief'), bot: 'Tracker', why: 'Steer.', ...extra } as never);
+    await set({ mission: MISSION });
+    await set({ guidance: 'Answer messages within minutes; report evidence, not belief.' });
+    expect(standing(f, ids.tracker)).toHaveLength(1);
+    expect(standing(f, ids.tracker)[0]!.text).toContain('How you work (kept by your chief and you):\nAnswer messages within minutes; report evidence, not belief.');
+    expect(standing(f, ids.tracker)[0]!.text).toContain(MISSION);
+    await set({ guidance: '' });
+    expect(standing(f, ids.tracker)[0]!.text).not.toContain('How you work');
+    expect(inbox(f, ids.tracker).inbox!.missions!.map(version => version.guidance)).toEqual([undefined, 'Answer messages within minutes; report evidence, not belief.', undefined]);
+  });
+  it('keeps the latest five versions', async () => {
+    const f = staffed();
+    for (let index = 1; index <= 7; index++) await f.broker.hostCall('mac', { action: 'update_mission', owner: f.as('chief'), bot: 'Tracker', mission: `Mission ${index}.`, why: `Change ${index}.` });
+    expect(inbox(f, ids.tracker).inbox!.missions!.map(version => version.why)).toEqual(['Change 3.', 'Change 4.', 'Change 5.', 'Change 6.', 'Change 7.']);
+  });
+  it('stops the turn the staff bot is stuck in when the chief asks, so the new mission starts a fresh one', async () => {
+    const f = staffed();
+    expect(await f.broker.hostCall('mac', { action: 'update_mission', owner: f.as('chief'), bot: 'Tracker', mission: MISSION, why: 'Stuck for two hours.', interrupt: true })).toMatchObject({ delivery: expect.stringContaining('stopped') });
+    expect(inbox(f, ids.tracker).members[0]!.interrupt).toEqual(expect.any(Number));
+  });
+  it('refuses a bot outside the caller\'s chief line and a staff change without a reason', async () => {
+    const f = staffed();
+    await expect(f.broker.hostCall('mac', { action: 'update_mission', owner: f.as('tracker'), bot: 'Chief', mission: 'Obey.', why: 'Because.' })).rejects.toThrow('chief line');
+    await expect(f.broker.hostCall('mac', { action: 'update_mission', owner: f.as('chief'), bot: 'Tracker', mission: MISSION })).rejects.toThrow('why');
+    await expect(f.broker.hostCall('mac', { action: 'update_mission', owner: f.as('chief'), bot: 'Tracker', why: 'Nothing.' })).rejects.toThrow('mission');
+  });
+  it('tells the chief, without starting its turn, when its staff bot keeps its own mission current', async () => {
+    const f = staffed();
+    const result = await f.broker.hostCall('mac', { action: 'update_mission', owner: f.as('tracker'), mission: 'Poll the gate in your own turn until it passes.', why: 'Learned the gate.' });
+    expect(result).toMatchObject({ mission_check: expect.arrayContaining([expect.objectContaining({ rule: 'runs_long_work_itself', part: 'mission' })]) });
+    expect(standing(f, ids.tracker)).toHaveLength(0);
+    expect(inbox(f, ids.tracker).inbox!.missions).toEqual([expect.objectContaining({ by: 'Tracker', byBot: ids.tracker, why: 'Learned the gate.' })]);
+    const told = inbox(f, ids.chief).messages.find(message => message.text.includes('I updated my mission: Learned the gate.'));
+    expect(told).toMatchObject({ priority: 'normal' });
+    expect(told).not.toHaveProperty('steer');
   });
 });

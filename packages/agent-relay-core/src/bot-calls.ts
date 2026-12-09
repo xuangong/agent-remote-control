@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
 import { botLive, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
@@ -26,6 +26,7 @@ import { endRoutineSubSessions } from './routines.js';
 import { assertWritable, byRank, forgetIn, rankedIn, recallLimit, rememberIn, type TierList } from './bot-memory.js';
 import { subSessionId } from './chain-scope.js';
 import { cutReply } from './reply-text.js';
+import { checkMission } from './mission-check.js';
 import type { PriorityFacts } from './message-default-priority.js';
 import type { AttachmentStore } from './attachments.js';
 import { chooseHost } from './host-choice.js';
@@ -321,13 +322,57 @@ export class BotCalls {
     return { botId: team.inbox!.botId, status: placed ? 'ready' : 'waiting', ...placeResult(place),
       message: placed ? `Bot "${call.name}" is ready in your group; it reads its mission first and reports in.` : `Bot "${call.name}" is recorded; its session starts when this computer can create it.` };
   }
-  /** A standing bot records a lasting change to how it works in its own mission (bots design 2.3). */
+  /**
+   * A bot sets its own mission and guidance, or a chief those of a bot below it in its chief line (operating model 2.7). Every write is a
+   * version (who, when, why) and is checked (mission-check.ts), which warns and never blocks. A chief's write reaches the bot at once: the
+   * whole standing text, framed with who set it and why, joins its running turn or starts one. The bot's own write is known to it, and its
+   * chief, when that is a bot, is told with a message that waits for its next turn.
+   */
   async updateMission(hostId: string, call: Call<'update_mission'>) {
-    const self = this.main(hostId, call.owner).standing ?? fail('Only a standing bot has a mission.');
+    const caller = this.main(hostId, call.owner), self = caller.standing ?? fail('Only a standing bot has a mission.');
     const setMission = this.ports.setMission ?? fail('Missions cannot be changed on this Relay.');
-    await setMission(self.groupId, self.viewId, call.mission);
-    await this.inboxes.known(self, { mission: call.mission });
-    return { mission: call.mission };
+    if (call.mission === undefined && call.guidance === undefined) fail('Give the whole mission, the guidance (how it works), or both.');
+    let target: Assistant = self;
+    if (call.bot) {
+      const named = this.named(call.bot, caller);
+      if (named !== 'self') {
+        const bot = typeof named === 'object' ? named.standing : undefined;
+        if (!bot || !this.inChiefLine(self.key, bot)) fail('You set your own mission, or that of a bot below you in your chief line; list them with list_bots.');
+        target = bot!;
+      }
+    }
+    const staff = target.key !== self.key, why = call.why?.replace(/\s+/g, ' ').trim().slice(0, MISSION_WHY_LIMIT) || undefined;
+    if (staff && !why) fail('Say in one line why you set its mission (why): the bot and the person read it with the change.');
+    await setMission(target.groupId, target.viewId, { ...(call.mission !== undefined ? { mission: call.mission } : {}), ...(call.guidance !== undefined ? { guidance: call.guidance || null } : {}) });
+    const updated = accountDirectory(this.ports.groups()).find(item => item.key === target.key) ?? target;
+    const findings = [...updated.mission ? checkMission(updated.mission).map(item => ({ ...item, part: 'mission' as const })) : [], ...updated.guidance ? checkMission(updated.guidance, 'guidance').map(item => ({ ...item, part: 'guidance' as const })) : []];
+    const delivered = await this.broker.change(teams => {
+      const now = this.broker.ports.now();
+      const inbox = staff ? this.inboxes.prepare(teams, updated, now, true, { setBy: { by: self.name, ...(why ? { why } : {}) } }) : this.inboxes.open(teams, updated, now);
+      if (!inbox?.inbox) return false;
+      inbox.inbox.missions = [...inbox.inbox.missions ?? [], { at: now, by: self.name, byBot: self.key, ...(why ? { why } : {}), ...(updated.mission ? { mission: updated.mission } : {}), ...(updated.guidance ? { guidance: updated.guidance } : {}) }].slice(-MISSION_VERSIONS_KEPT);
+      // A chief may stop the turn the bot is stuck in, so the new mission starts a fresh one.
+      if (staff && call.interrupt === true) inbox.members[0]!.interrupt = now;
+      inbox.revision++; inbox.updatedAt = now;
+      return staff;
+    });
+    if (!staff) {
+      const written = standingMission(updated.mission, updated.guidance);
+      if (written) await this.inboxes.known(updated, { mission: written });
+      const chief = updated.chief && accountDirectory(this.ports.groups()).find(item => item.key === updated.chief && item.key.startsWith('b_'));
+      if (chief) await this.messages.deliver({ key: self.key, name: self.name }, chief, { operationId: `mission-${randomUUID()}`, priority: 'normal',
+        text: `I updated my ${call.mission !== undefined && call.guidance !== undefined ? 'mission and guidance' : call.mission !== undefined ? 'mission' : 'guidance'}${why ? `: ${why}` : '.'} read_bot shows the versions.` }).catch(() => undefined);
+    }
+    return { bot: updated.name, ...(updated.mission ? { mission: updated.mission } : {}), ...(updated.guidance ? { guidance: updated.guidance } : {}),
+      ...(staff ? { delivery: delivered ? (call.interrupt === true ? 'its running turn is stopped; the new mission starts its next turn' : 'joins its running turn before its next step, or starts a turn if it is idle') : 'held: its inbox is full' } : {}),
+      mission_check: findings.length ? findings : 'no findings' };
+  }
+  /** Whether `bot` is below the bot `chiefKey` in its chief line. */
+  private inChiefLine(chiefKey: string, bot: Assistant): boolean {
+    const directory = accountDirectory(this.ports.groups());
+    let above = bot.chief;
+    for (let depth = 0; above && depth < 64; depth++) { if (above === chiefKey) return true; above = directory.find(item => item.key === above)?.chief; }
+    return false;
   }
   /**
    * A standing bot keeps its own memory, the caller's own and never another bot's: the profile on its record (in every turn), the log and

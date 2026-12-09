@@ -2,6 +2,7 @@ import type { AccountLibrary, BotChain, BotFact, ChainThresholds, UnattendedStat
 import type { WindowGroup, WindowSessionBinding, WindowBotDetails } from '@orchardworks/agent-remote-protocol';
 import type { SavedTeam } from './team-delivery.js';
 import type { AttachmentStore } from './attachments.js';
+import type { MissionChange } from './assistants.js';
 import type { HostRecoverySelection, RevokedHost } from './host-recovery.js';
 import type { BrokerAssociationState } from './succession-associations.js';
 import type { BoundedSuccessionAssociationFreeze, NativePrefixSuccessionAssociationFreeze } from '@orchardworks/agent-remote-protocol';
@@ -142,7 +143,7 @@ export interface HostBrokerOptions {
   /** A chain passed one of the person's thresholds: a needs-you reminder for the chain's first bot, once per identity (bots design 7). */
   alertChain?: (session: { hostId: string; providerId: string; nativeSessionId: string }, identity: string) => void;
   /** Records a standing bot's own lasting change to its mission (bots design 2.3). */
-  setMission?: (groupId: string, viewId: string, mission: string) => Promise<void>;
+  setMission?: (groupId: string, viewId: string, change: MissionChange) => Promise<void>;
   /** Records a standing bot's memory as it stands (bots step 8c). */
   setMemory?: (groupId: string, viewId: string, memory: BotFact[]) => Promise<void>;
   /** Binds a bot's view to another session: its main session after a move to another Host (`bot-migration.md`). */

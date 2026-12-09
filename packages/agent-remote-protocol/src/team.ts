@@ -3,7 +3,7 @@ import { NativeSessionRef } from './session-succession.js';
 import { SkillBody, SkillDescription, SkillFiles, SkillName } from './account-library.js';
 import { Value } from '@sinclair/typebox/value';
 import { HOST_NOTE_LIMIT, HOST_NOTE_WHY_LIMIT } from './host-notes.js';
-import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttachment, BotId, BotFact, BotMission, BotName, BotPersonality, STYLE_LIMIT, Board, BOARD_ITEM_LIMIT, BOARD_PLAN_LIMIT, BoardItem, BoardItemEdit, BoardPlanEdit, Page, PageId, PAGES_PER_BOT } from './bots.js';
+import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttachment, BotId, BotFact, BotGuidance, BotMission, BotName, BotPersonality, STYLE_LIMIT, Board, BOARD_ITEM_LIMIT, BOARD_PLAN_LIMIT, BoardItem, BoardItemEdit, BoardPlanEdit, Page, PageId, PAGES_PER_BOT } from './bots.js';
 import { ChainId, StandingApproval, TurnCause } from './chains.js';
 import { Routine, ROUTINES_PER_BOT, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
@@ -74,8 +74,17 @@ export const TeamMessage = Type.Object({ id, from: id, to: id, text,
    * ack, until another input is queued for the same seat or `NORMAL_HOLD_MS` has passed. Other input has none and is delivered as it always was.
    */
   priority: Type.Optional(enumOf('urgent', 'normal')),
+  /** It joins the receiver's running turn before its next step (steer) where the receiver's agent takes input mid-turn, and starts a turn of an idle one; without it, input waits for the next turn. */
+  steer: Type.Optional(Type.Literal(true)),
 }, object);
 export type TeamMessage = Static<typeof TeamMessage>;
+/** The mission versions a bot's inbox keeps (operating model 2.7). */
+export const MISSION_VERSIONS_KEPT = 5;
+export const MISSION_WHY_LIMIT = 300;
+/** One version of a bot's mission and guidance: who set it (`by`, a name; `byBot`, the bot that did, absent for the person), when, why, and the texts after it. */
+export const MissionVersion = Type.Object({ at: Type.Number(), by: BotName, byBot: Type.Optional(BotId), why: Type.Optional(Type.String({ minLength: 1, maxLength: MISSION_WHY_LIMIT })),
+  mission: Type.Optional(BotMission), guidance: Type.Optional(BotGuidance) }, object);
+export type MissionVersion = Static<typeof MissionVersion>;
 /** How long a normal message waits for the receiver's next turn before it is delivered by itself. */
 export const NORMAL_HOLD_MS = 30 * 60_000;
 /** Urgent messages one sender may send one receiver in an hour; the next is sent as normal. */
@@ -135,6 +144,8 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   routines: Type.Optional(Type.Array(Routine, { maxItems: ROUTINES_PER_BOT })),
   /** The latest stops of everything this bot ran (coordination gaps design 1), oldest first. */
   stops: Type.Optional(Type.Array(BotStop, { maxItems: STOPS_KEPT })),
+  /** The latest versions of its mission and guidance, oldest first (operating model 2.7). */
+  missions: Type.Optional(Type.Array(MissionVersion, { maxItems: MISSION_VERSIONS_KEPT })),
   /** Retired: the quiet timers of an earlier Relay. They are dropped when the state loads. */
   timers: Type.Optional(Type.Array(Type.Unknown())),
   /** The bot's moves between Hosts, oldest first: the chain its main session reads its predecessors through. */
@@ -337,7 +348,9 @@ export const TeamHostCall = Type.Union([
   // A bot's native tool approval is pending, or the person chose "for this chain in this folder" for it: the Host asks whether a standing approval of the turn's chain covers the folder
   // (counting the use), or, with `grant`, records the person's choice. Only the person's recorded choice ever answers.
   Type.Object({ action: Type.Literal('chain_approval'), owner: BotCaller, cause: Type.Optional(TurnCause), cwd: StandingApproval.properties.cwd, grant: Type.Optional(Type.Literal(true)) }, object),
-  Type.Object({ action: Type.Literal('update_mission'), owner: BotCaller, mission: BotMission }, object),
+  // A bot sets its own mission or guidance, or, with `bot`, those of a bot below it in its chief line (operating model 2.7). At least one of mission and guidance.
+  Type.Object({ action: Type.Literal('update_mission'), owner: BotCaller, mission: Type.Optional(BotMission), guidance: Type.Optional(Type.Union([BotGuidance, Type.Literal('')])),
+    bot: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), why: Type.Optional(Type.String({ minLength: 1, maxLength: MISSION_WHY_LIMIT * 2 })), interrupt: Type.Optional(Type.Boolean()) }, object),
   // A bot keeps its own memory, and no one else's: the caller is the only bot a call names. `replace` is the id or the exact text of the fact the new text takes the place of.
   // `tier`: profile, log or note (the default); `days`: how long a note lasts. `recall` searches every tier, the bot's own and, with `about`, the person's.
   Type.Object({ action: Type.Literal('remember'), owner: BotCaller, text: BotFact.properties.text, replace: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), ...memoryWrite }, object),

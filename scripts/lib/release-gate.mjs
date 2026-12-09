@@ -207,3 +207,27 @@ export function receiptProblems(receipts, { head, tree, base }) {
   if (missing.length) problems.push(`No receipt covers ${missing.join(', ')}.`);
   return problems;
 }
+
+/** Below this share of its budget left, a timing that still passes is a warning, so a slow drift shows before it fails. */
+export const HEADROOM_WARNING = 0.1;
+
+/**
+ * The timing budgets a smoke report measured (each scenario's `measurements.budgets`, `{ check, label, valueMs, budgetMs }`), with
+ * `headroom`, the share of the budget left. The budgets are product targets; the gate reports them and never changes them.
+ */
+export function timingBudgets(report) {
+  return (report?.scenarios ?? []).flatMap(scenario => (scenario.measurements?.budgets ?? []).map(({ check, label, valueMs, budgetMs }) => ({
+    scenario: scenario.scenario, check, label, valueMs, budgetMs, headroom: Math.round(((budgetMs - valueMs) / budgetMs) * 1000) / 1000,
+  })));
+}
+
+/** One line per budget, its value next to the budget, and a warning for each with less than `HEADROOM_WARNING` left. */
+export function describeBudgets(budgets) {
+  const name = item => `${item.scenario} ${item.check} (${item.label})`;
+  const percent = share => `${Math.round(share * 1000) / 10}%`;
+  return {
+    lines: budgets.map(item => `  ${name(item)}: ${item.valueMs} ms of ${item.budgetMs} ms, ${percent(item.headroom)} headroom`),
+    warnings: budgets.filter(item => item.headroom < HEADROOM_WARNING)
+      .map(item => `WARNING: ${name(item)} has ${percent(item.headroom)} headroom, under ${percent(HEADROOM_WARNING)}: ${item.valueMs} ms of ${item.budgetMs} ms`),
+  };
+}

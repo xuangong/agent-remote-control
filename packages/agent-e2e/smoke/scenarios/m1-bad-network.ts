@@ -1,8 +1,8 @@
 import { startLatencyProxy } from '../../faults/latency-proxy.mjs';
-import { firstPaintFromDeviceStore, journalSequencesContiguous, messagesSettleOnce, noDuplicateItemKey, noSessionConnectionLabel, type InvariantResult } from '../invariants/index.js';
+import { FIRST_SCREEN_BUDGET_MS, firstPaintFromDeviceStore, journalSequencesContiguous, messagesSettleOnce, noDuplicateItemKey, noSessionConnectionLabel, type InvariantResult } from '../invariants/index.js';
 import { PageProbe, withContext } from '../lib/probe.js';
 import type { Provider } from '../lib/sessions.js';
-import { mergeInvariantResults } from '../report.js';
+import { mergeInvariantResults, type TimingBudget } from '../report.js';
 import type { Scenario } from '../scenario.js';
 
 interface Condition { provider: Provider; rttMs: number; lossRate: number }
@@ -25,7 +25,8 @@ export const badNetwork: Scenario = {
       : [...[50, 300, 1500].flatMap(rttMs => [0.02, 0.1].map(lossRate => ({ provider: 'claude' as const, rttMs, lossRate }))), { provider: 'codex', rttMs: 300, lossRate: 0.02 }];
     const schedule = context.evidence.schedule;
     const results = context.evidence.conditions;
-    const measurements: Record<string, unknown> = Object.assign(context.evidence.measurements, { conditions: [] as unknown[] });
+    const budgets: TimingBudget[] = [];
+    const measurements: Record<string, unknown> = Object.assign(context.evidence.measurements, { conditions: [] as unknown[], budgets });
     const recorder = context.evidence.recorder;
     for (const condition of conditions) {
       const name = label(condition);
@@ -81,6 +82,7 @@ export const badNetwork: Scenario = {
         results.push({ label: name, results: verdicts });
         context.log(`M1: ${name}: first rows on revisit ${condition_.revisit.ms} ms, replied ${condition_.replied}`);
         (measurements.conditions as unknown[]).push({ name, revisit: condition_.revisit, replied: condition_.replied, retransmits: proxy.counts.retransmits, webSocketsCrossed: proxy.counts.webSocketsCrossed });
+        if (condition_.revisit.fromDeviceStore && !condition_.revisit.timedOut) budgets.push({ check: 'first-paint-from-device-store', label: name, valueMs: condition_.revisit.ms, budgetMs: FIRST_SCREEN_BUDGET_MS });
         if (!condition_.revisit.timedOut && proxy.counts.webSocketsCrossed === 0) throw new Error(`No WebSocket crossed the proxy for ${name}; these would not be network results.`);
       } finally { await proxy.close(); }
     }

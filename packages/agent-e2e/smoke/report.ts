@@ -21,6 +21,9 @@ export interface Finding {
   firstViolation?: { message: string; at?: number; step?: ScheduleStep; window?: { from: number; to: number }; detail?: unknown };
 }
 
+/** A timing a scenario measured next to its product budget; a scenario lists them in `measurements.budgets`, and the release gate reports their headroom. */
+export interface TimingBudget { check: string; label: string; valueMs: number; budgetMs: number }
+
 export interface ScenarioReport {
   scenario: string;
   title: string;

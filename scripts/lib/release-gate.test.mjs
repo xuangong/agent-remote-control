@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers } from './release-gate.mjs';
+import { describeBudgets, describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, timingBudgets } from './release-gate.mjs';
 import { readModules } from './test-selection.mjs';
 
 const root = join(import.meta.dirname, '../..');
@@ -199,4 +199,20 @@ test('a receipt that claims a part without a result for its tier is refused', ()
   const linux = receiptOf('chromium', { path: 'linux.json' });
   const missing = { ...linux, tiers: linux.tiers.filter(tier => tier.tier !== 'smoke') };
   assert.deepEqual(receiptProblems([missing, receiptOf('webkit')], at), ['linux.json: covers smoke but has no result for it.']);
+});
+
+test('the timing budgets of a smoke report are listed with their headroom, and a value within 10 percent of its budget is a warning', () => {
+  const report = { scenarios: [
+    { scenario: 'M1', measurements: { budgets: [
+      { check: 'first-paint-from-device-store', label: 'revisit, claude 300 ms 2%', valueMs: 296, budgetMs: 300 },
+      { check: 'first-paint-from-device-store', label: 'revisit, codex 300 ms 2%', valueMs: 120, budgetMs: 300 },
+      { check: 'first-paint-from-device-store', label: 'revisit, codex 50 ms 2%', valueMs: 270, budgetMs: 300 }] } },
+    { scenario: 'M2', measurements: {} }] };
+  const budgets = timingBudgets(report);
+  assert.deepEqual(budgets.map(item => [item.scenario, item.valueMs, item.budgetMs, item.headroom]), [['M1', 296, 300, 0.013], ['M1', 120, 300, 0.6], ['M1', 270, 300, 0.1]]);
+  const { lines, warnings } = describeBudgets(budgets);
+  assert.equal(lines[0], '  M1 first-paint-from-device-store (revisit, claude 300 ms 2%): 296 ms of 300 ms, 1.3% headroom');
+  assert.deepEqual(warnings, ['WARNING: M1 first-paint-from-device-store (revisit, claude 300 ms 2%) has 1.3% headroom, under 10%: 296 ms of 300 ms']);
+  assert.deepEqual(timingBudgets(undefined), []);
+  assert.deepEqual(describeBudgets([]), { lines: [], warnings: [] });
 });

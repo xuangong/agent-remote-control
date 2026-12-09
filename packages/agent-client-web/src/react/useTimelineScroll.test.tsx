@@ -13,6 +13,9 @@ let container: HTMLDivElement;
 let viewportWidth = 400;
 /** Rows the browser has not rendered (content-visibility: auto): each reports its turn's collapsed box, 40 px below its real place. */
 const skipped = new Set<number>();
+/** A row that grew (a streaming answer, a row above the reader that rendered taller): its index and the height it gained. */
+let grown: { index: number; extra: number } | undefined;
+const below = (index: number) => grown && index > grown.index ? grown.extra : 0;
 
 function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = identity, rowText = (index: number) => `Message ${index}`, empty = false, entryCount = 10, continuityIdentity, history, firstIndex = 0, onRender, controls }: { scrollOrigin?: 'top' | 'bottom'; controls?: (scroll: ReturnType<typeof useTimelineScroll>) => void; rowKeys?: string; rowText?: (index: number) => string; history?: Parameters<typeof useTimelineScroll>[4]; firstIndex?: number; identity?: string; empty?: boolean; entryCount?: number; continuityIdentity?: string; onRender?: (showLatest: boolean) => void }) {
   const scroll = useTimelineScroll(identity, true, positions, continuityIdentity ? { identity: continuityIdentity, positions: followingPositions } : undefined, history, undefined, scrollOrigin);
@@ -27,7 +30,7 @@ function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = ident
       clientHeight: { get: () => 100 },
       clientWidth: { get: () => viewportWidth },
       scrollHeight: { get: () => {
-        const height = element.querySelectorAll('[data-entry-key]').length * 100;
+        const height = element.querySelectorAll('[data-entry-key]').length * 100 + (grown?.extra ?? 0);
         top = scrollOrigin === 'bottom' ? Math.max(-Math.max(0, height - 100), Math.min(top, 0)) : Math.max(0, Math.min(top, height - 100));
         return height;
       } },
@@ -41,7 +44,8 @@ function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = ident
       element.getBoundingClientRect = () => {
         const viewport = scroll.viewportRef.current!;
         const offset = viewport.scrollTop + (scrollOrigin === 'bottom' ? Math.max(0, viewport.scrollHeight - viewport.clientHeight) : 0) - (skipped.has(index + firstIndex) ? 40 : 0);
-        return { top: index * 100 - offset, bottom: (index + 1) * 100 - offset } as DOMRect;
+        const top = index * 100 + below(index + firstIndex) - offset;
+        return { top, bottom: top + 100 + (grown?.index === index + firstIndex ? grown.extra : 0) } as DOMRect;
       };
     }}>{rowText(index)}</div>)}</div>
   </div>;
@@ -52,6 +56,7 @@ beforeEach(() => {
   followingPositions.clear();
   skipped.clear();
   viewportWidth = 400;
+  grown = undefined;
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -201,6 +206,28 @@ describe('useTimelineScroll reading memory', () => {
     act(() => root.render(<Surface />));
     expect(viewport().scrollTop).toBe(530);
     expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+  });
+
+  it('keeps the reader\'s row in place when a row above it grows, and follows the end as the last row grows', () => {
+    act(() => root.render(<Surface />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    grown = { index: 2, extra: 200 };
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(730);
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    act(() => root.unmount());
+    root = createRoot(container);
+    positions.clear();
+    grown = undefined;
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(900);
+    grown = { index: 9, extra: 300 };
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(1200);
   });
 
   it('takes a scroll that comes with a width change for the reflow, not the reader, and keeps the reader\'s line', () => {
@@ -398,6 +425,33 @@ describe('bottom-origin timelines', () => {
     act(() => root.render(<Surface scrollOrigin="bottom" entryCount={12} />));
     expect(viewport().scrollTop).toBe(0);
     expect(writes).not.toHaveBeenCalled();
+  });
+
+  // The timeline scroller has no native scroll anchoring (overflow-anchor: none): every growth is the hook's to absorb.
+  it('keeps a reader at the latest message while the answer at the end streams taller, without corrective writes', () => {
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    const writes = vi.spyOn(viewport(), 'scrollTop', 'set');
+    grown = { index: 9, extra: 300 };
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    expect(viewport().scrollTop).toBe(0);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('keeps a reader further back on the same row at the same height while the answer at the end streams taller', () => {
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = -660;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    const before = positions.get('epoch-one')?.anchor;
+    const row = () => container.querySelector<HTMLElement>(`[data-entry-key="${before!.key}"]`)!.getBoundingClientRect().top;
+    const top = row();
+    grown = { index: 9, extra: 300 };
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    expect(viewport().scrollTop).toBe(-960);
+    expect(row()).toBe(top);
+    expect(positions.get('epoch-one')?.anchor).toEqual(before);
   });
 
   it('preserves an earlier reading anchor as the negative scroll range grows', () => {

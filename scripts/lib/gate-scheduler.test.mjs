@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decideNext, DEFAULT_LIMITS, runSchedule, tierCommand, TIER_PROFILES, withWorkerCeilings } from './gate-scheduler.mjs';
+import { decideNext, DEFAULT_LIMITS, parseOverlaps, runSchedule, tierCommand, TIER_PROFILES, withOverlaps, withWorkerCeilings } from './gate-scheduler.mjs';
 import { busyCoresBetween, matchingMiB, parseMeminfo, parseProcessTable, parseVmStat, pressureName, treeMiB } from './machine-state.mjs';
 
 const GIB = 1024;
@@ -85,7 +85,7 @@ test('a tier that fits later is started ahead of one that does not', () => {
 });
 
 /** A virtual clock: timers fire in time order each time every task is waiting. */
-function virtualWorld({ durations, readings = [], codes = {}, memory = {} }) {
+function virtualWorld({ durations, readings = [], codes = {}, memory = {}, milestonesAt = {} }) {
   let time = 0;
   const timers = [];
   const at = (when, fire) => timers.push({ when, fire });
@@ -98,9 +98,10 @@ function virtualWorld({ durations, readings = [], codes = {}, memory = {} }) {
     log: line => log.push(line),
     readMachine: () => ({ ...machine({ availableMiB: 16 * GIB }), ...readings.findLast(([from]) => from <= time)?.[1] }),
     memoryOf: pid => memory[pid] ?? 1 * GIB,
-    launch: spec => {
+    launch: (spec, { workers, milestone } = {}) => {
       const pid = 100 + started.length;
-      started.push({ id: spec.id, at: time });
+      started.push({ id: spec.id, at: time, workers });
+      for (const [name, seconds] of milestonesAt[spec.id] ?? []) at(time + seconds * 1000, () => milestone(name));
       let end;
       const done = new Promise(resolve => { end = () => resolve({ code: codes[spec.id] ?? 0 }); });
       at(time + durations[spec.id] * 1000, end);
@@ -250,4 +251,76 @@ test('a larger machine raises the worker ceilings of the tiers that take workers
   assert.deepEqual(tierCommand(['pnpm', 'test:e2e:flows'], 'e2e-chromium', { workers: 16, profiles: big }), ['pnpm', 'test:e2e:flows', '--fileParallelism', '--maxWorkers=16']);
   assert.throws(() => withWorkerCeilings('verify=4'), /names a tier that takes workers/);
   assert.throws(() => withWorkerCeilings('components=0'), /whole number of at least 1/);
+});
+
+const linuxHost = { availableMiB: 120 * GIB, pressure: 'normal', load1: 0, busyCores: 0, cores: 32 };
+const linuxLimits = { ...DEFAULT_LIMITS, maxCores: 28 };
+const linuxDurations = { verify: 310, components: 524, 'preview-browser': 121, 'e2e-chromium': 68, smoke: 346 };
+const linuxTiers = plan(['verify', 'components', 'preview-browser', 'e2e-chromium', 'smoke']);
+const linuxRun = async overlaps => {
+  const world = virtualWorld({ durations: linuxDurations, milestonesAt: { verify: [['built', 60]] } });
+  const profiles = withOverlaps(withWorkerCeilings('components=8,e2e-chromium=16'), overlaps);
+  const { results } = await world.drive(() => runSchedule({ tiers: linuxTiers, limits: linuxLimits, profiles, ...world.ports, readMachine: () => linuxHost }));
+  return { starts: Object.fromEntries(world.started.map(({ id, at, workers }) => [id, [at / 1000, workers]])), wallSeconds: Math.max(...results.map(result => result.endedMs)) / 1000 };
+};
+
+test('without overlaps the profiles are the defaults: smoke runs alone and last, everything waits for verify', () => {
+  assert.equal(withOverlaps(TIER_PROFILES, []), TIER_PROFILES);
+  assert.equal(TIER_PROFILES.smoke.exclusive, true);
+  assert.deepEqual(parseOverlaps(undefined), []);
+  assert.deepEqual(parseOverlaps('smoke, e2e-workers,verify'), ['smoke', 'e2e-workers', 'verify']);
+  assert.throws(() => parseOverlaps('smoke,components'), /--overlap takes smoke, e2e-workers, verify; got "components"/);
+});
+
+test('a core budget in whole cores replaces the share of the cores', () => {
+  const running = [{ tier: tier('components'), workers: 8, rssMiB: 7 * GIB }];
+  const big = withWorkerCeilings('components=8');
+  // components at 8 workers declares 18 cores; preview needs 3: 60 percent of 32 is 19.2, a budget of 28 leaves 10.
+  assert.match(decideNext({ pending: [tier('preview-browser')], running, milestones: new Set(['verify']), machine: linuxHost, profiles: big }).reason, /needs 3 cores, 1\.2 free/);
+  assert.equal(decideNext({ pending: [tier('preview-browser')], running, milestones: new Set(['verify']), machine: linuxHost, profiles: big, limits: linuxLimits }).start.tier.id, 'preview-browser');
+});
+
+test('with the smoke overlap, smoke starts beside components when the cores fit, and still after verify', () => {
+  const overlapping = withOverlaps(withWorkerCeilings('components=8'), ['smoke']);
+  const running = [{ tier: tier('components'), workers: 8, rssMiB: 7 * GIB }];
+  const decide = overrides => decideNext({ pending: [tier('smoke')], running, milestones: new Set(['verify']), machine: linuxHost, profiles: overlapping, limits: linuxLimits, ...overrides });
+  assert.equal(decide().start.tier.id, 'smoke');
+  assert.match(decide({ milestones: new Set() }).reason, /smoke waits for verify/);
+  assert.match(decide({ limits: DEFAULT_LIMITS }).reason, /smoke waits: needs 7 cores/);
+});
+
+test('with the e2e-workers overlap, e2e beside another tier waits for room for all its workers instead of starting with fewer', () => {
+  const running = [{ tier: tier('components'), workers: 8, rssMiB: 7 * GIB }];
+  const base = withWorkerCeilings('components=8,e2e-chromium=16');
+  const decide = profiles => decideNext({ pending: [tier('e2e-chromium')], running, milestones: new Set(['verify']), machine: linuxHost, profiles, limits: linuxLimits });
+  assert.deepEqual([decide(base).start.tier.id, decide(base).start.workers], ['e2e-chromium', 9]);
+  const whole = decide(withOverlaps(base, ['e2e-workers']));
+  assert.equal(whole.start, null);
+  assert.match(whole.reason, /e2e-chromium waits: needs 16 workers: 17 cores, 10\.0 free/);
+  const alone = decideNext({ pending: [tier('e2e-chromium')], running: [], milestones: new Set(['verify']), machine: linuxHost, profiles: withOverlaps(base, ['e2e-workers']), limits: linuxLimits });
+  assert.equal(alone.start.workers, 16);
+});
+
+test('with the verify overlap, the browser tiers wait for the build inside verify, smoke still waits for the end of verify', () => {
+  const overlapping = withOverlaps(TIER_PROFILES, ['verify']);
+  for (const id of ['components', 'preview-browser', 'e2e-chromium', 'e2e-webkit']) assert.equal(overlapping[id].needs, 'built');
+  assert.equal(overlapping.smoke.needs, 'verify');
+  assert.equal(TIER_PROFILES.components.needs, 'verify');
+});
+
+test('on the Linux host the overlaps take the run from verify, components and smoke in a chain to components beside smoke', async () => {
+  const chained = await linuxRun([]);
+  assert.deepEqual(chained.starts.smoke[0], 834);
+  const overlapped = await linuxRun(['smoke', 'e2e-workers']);
+  assert.deepEqual(overlapped.starts, { verify: [0, 1], components: [310, 8], 'preview-browser': [310, 1], smoke: [310, 1], 'e2e-chromium': [834, 16] });
+  assert.equal(overlapped.wallSeconds, 902);
+  const withVerify = await linuxRun(['smoke', 'e2e-workers', 'verify']);
+  assert.deepEqual(withVerify.starts, { verify: [0, 1], components: [60, 8], 'preview-browser': [310, 1], smoke: [310, 1], 'e2e-chromium': [584, 16] });
+  assert.equal(withVerify.wallSeconds, 656);
+});
+
+test('a tier whose milestone never comes is reported not started', async () => {
+  const world = virtualWorld({ durations: { verify: 10, components: 5 } });
+  const { skipped } = await world.drive(() => runSchedule({ tiers: plan(['verify', 'components']), limits, profiles: { ...profiles, components: { ...profiles.components, needs: 'never' } }, ...world.ports }));
+  assert.deepEqual(skipped, ['components']);
 });

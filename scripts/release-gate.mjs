@@ -1,4 +1,5 @@
-// pnpm gate:release [--base <ref>] [--plan] [--full] [--from <tier>] [--only <tier>,...] [--browsers all|chromium|webkit] [--workers <tier>=N,...] [--serial] [--max-parallel N] [--reserve-gib N]:
+// pnpm gate:release [--base <ref>] [--plan] [--full] [--from <tier>] [--only <tier>,...] [--browsers all|chromium|webkit] [--workers <tier>=N,...]
+//   [--serial] [--max-parallel N] [--reserve-gib N] [--max-cores N] [--overlap smoke,e2e-workers,verify]:
 // the release gate, scoped by what changed since the commit production runs (default base: the newer of the newest controller-v* and
 // relay-deployed-* tags). It prints the plan and runs the tiers; tiers whose measured memory and CPU fit the machine's current state run
 // at the same time (scripts/lib/gate-scheduler.mjs), `--serial` runs them one at a time. After a failure nothing new starts, the running
@@ -6,7 +7,8 @@
 // `--browsers chromium` runs every part that needs no WebKit and leaves the WebKit parts to another machine; `--browsers webkit` runs
 // only those. A passing run writes receipt.json beside its logs; `pnpm release:controller --gate-passed <receipt>,<receipt>` checks that
 // the receipts together cover the plan at the release commit. `--workers components=8,e2e-chromium=16` raises a tier's worker ceiling
-// on a larger machine (the Mac's is two).
+// on a larger machine (the Mac's is two). `--max-cores 28` caps the cores the gate keeps busy in whole cores instead of 60 percent of
+// them, and `--overlap` relaxes orderings for such a machine (scripts/lib/gate-scheduler.mjs `OVERLAPS`); both are off by default.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -14,25 +16,27 @@ import { arch, platform, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { DEFAULT_LIMITS, runSchedule, tierCommand, withWorkerCeilings } from './lib/gate-scheduler.mjs';
+import { DEFAULT_LIMITS, parseOverlaps, runSchedule, tierCommand, withOverlaps, withWorkerCeilings } from './lib/gate-scheduler.mjs';
 import { processTreeMiB, readMachine } from './lib/machine-state.mjs';
-import { describeGate, planGate, releasedBase, scopeTiers, selectTiers } from './lib/release-gate.mjs';
+import { describeGate, planGate, releasedBase, scopeTiers, selectTiers, withOverlapSteps } from './lib/release-gate.mjs';
 import { packageFiles, readModules, workspacePackages } from './lib/test-selection.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const git = (...args) => { const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' }); return result.status === 0 ? result.stdout.trim() : null; };
-const { values } = parseArgs({ options: { base: { type: 'string' }, plan: { type: 'boolean' }, full: { type: 'boolean' }, from: { type: 'string' }, only: { type: 'string' }, serial: { type: 'boolean' }, 'max-parallel': { type: 'string' }, 'reserve-gib': { type: 'string' }, browsers: { type: 'string' }, workers: { type: 'string' } } });
+const { values } = parseArgs({ options: { base: { type: 'string' }, plan: { type: 'boolean' }, full: { type: 'boolean' }, from: { type: 'string' }, only: { type: 'string' }, serial: { type: 'boolean' }, 'max-parallel': { type: 'string' }, 'reserve-gib': { type: 'string' }, browsers: { type: 'string' }, workers: { type: 'string' }, overlap: { type: 'string' }, 'max-cores': { type: 'string' } } });
 
 const limits = { ...DEFAULT_LIMITS };
 if (values['max-parallel']) limits.maxParallel = Number(values['max-parallel']);
 if (values['reserve-gib']) limits.reserveMiB = Number(values['reserve-gib']) * 1024;
+if (values['max-cores']) limits.maxCores = Number(values['max-cores']);
 if (values.serial) limits.maxParallel = 1;
-if (!Number.isInteger(limits.maxParallel) || limits.maxParallel < 1 || !Number.isFinite(limits.reserveMiB)) { console.error('gate:release: --max-parallel needs a whole number of at least 1 and --reserve-gib a number.'); process.exit(1); }
+if (!Number.isInteger(limits.maxParallel) || limits.maxParallel < 1 || !Number.isFinite(limits.reserveMiB) || (limits.maxCores !== undefined && !(limits.maxCores >= 1))) { console.error('gate:release: --max-parallel needs a whole number of at least 1, --reserve-gib a number and --max-cores a number of at least 1.'); process.exit(1); }
 const serial = limits.maxParallel === 1;
 
 // Refuse an unknown tier name before anything is fetched or planned.
-let profiles;
-try { selectTiers({ tiers: [] }, values); scopeTiers([], values.browsers); profiles = withWorkerCeilings(values.workers); } catch (error) { console.error(`gate:release: ${error.message}`); process.exit(1); }
+let profiles, overlaps;
+try { selectTiers({ tiers: [] }, values); scopeTiers([], values.browsers); overlaps = parseOverlaps(values.overlap); profiles = withOverlaps(withWorkerCeilings(values.workers), overlaps); } catch (error) { console.error(`gate:release: ${error.message}`); process.exit(1); }
+if (serial && overlaps.length) { console.error('gate:release: --overlap relaxes how tiers run beside each other; a serial run has none to relax.'); process.exit(1); }
 if (!values.base && !values.full) {
   // Releases create tags on GitHub, so local tags lag; the default base needs the current list.
   const fetched = spawnSync('git', ['fetch', '--tags', 'origin'], { cwd: root, stdio: 'ignore', timeout: 60_000 });
@@ -52,9 +56,12 @@ console.log(describeGate(plan, { base: `${base} (${baseCommit.slice(0, 8)})`, he
 const { run: selected, skipped } = selectTiers(plan, values);
 for (const { tier, why } of skipped) console.log(`  skipped: ${why}  ${tier}`);
 const browsers = values.browsers ?? 'all';
-const { run: tiers, covers, deferred } = scopeTiers(selected, browsers);
+const scoped = scopeTiers(selected, browsers);
+const { covers, deferred } = scoped;
+const tiers = withOverlapSteps(scoped.run, overlaps, { verifyScript: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts.verify });
 if (deferred.length) console.log(`  left to a machine with the other browsers (--browsers ${browsers}): ${deferred.join(', ')}`);
-if (browsers !== 'all') for (const tier of tiers) console.log(`  here ${tier.id.padEnd(16)} ${tier.steps.map(step => step.command.join(' ')).join('; ')}`);
+if (overlaps.length) console.log(`  overlaps: ${overlaps.join(', ')}`);
+if (browsers !== 'all' || overlaps.length) for (const tier of tiers) console.log(`  here ${tier.id.padEnd(16)} ${tier.steps.map(step => step.command.join(' ')).join('; ')}`);
 if (values.plan) process.exit(0);
 if (git('status', '--porcelain', '--untracked-files=no')) console.error('gate:release: uncommitted changes are built, but only committed ones choose the tiers.');
 
@@ -84,7 +91,7 @@ function run({ command, env }, log, deadlineMs, onSpawn) {
 /** The steps of a tier; tiers that support it take the granted workers, and in a parallel run one retry of a failed test. */
 const stepsOf = (tier, workers) => tier.steps.map(step => ({ ...step, command: tierCommand(step.command, tier.id, { workers, retry: !serial, profiles }) }));
 /** Starts a tier: its steps run in order in the background. Returns `{ handle, done }`, `handle.pid` is the process now running. */
-function launch(tier, { workers }) {
+function launch(tier, { workers, milestone }) {
   const logPath = join(logDirectory, `${tier.id}.log`);
   const log = createWriteStream(logPath);
   if (serial) console.log(`\n== ${tier.id}: ${tier.why}`);
@@ -96,6 +103,7 @@ function launch(tier, { workers }) {
     for (const step of stepsOf(tier, workers)) {
       code = await run(step, log, tier.deadlineMs, child => { handle.pid = child.pid; });
       if (code !== 0) break;
+      if (step.milestone) milestone(step.milestone);
     }
     if (tier.id === 'smoke') await run({ command: ['pnpm', 'local', wasRunning ? 'up' : 'down'] }, log, tier.deadlineMs, child => { handle.pid = child.pid; });
     await new Promise(finish => log.end(finish));
@@ -126,10 +134,11 @@ for (const id of notStarted) console.log(`  ${id.padEnd(16)} not started`);
 console.log(`  wall time ${Math.round((Date.now() - started) / 1000)} s; lowest available memory ${(observed.minAvailableMiB / 1024).toFixed(1)} GiB; worst pressure ${observed.worstPressure}`);
 const failed = results.filter(result => result.code !== 0);
 if (failed.length) { console.error(`\nFAILED at ${failed.map(result => result.tier).join(', ')}; logs: ${failed.map(result => logOf(result.tier)).join(', ')}`); process.exit(1); }
+if (notStarted.length) { console.error(`\nFAILED: ${notStarted.join(', ')} never started; no receipt is written.`); process.exit(1); }
 const sha256 = path => existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : null;
 const playwright = (() => { try { return JSON.parse(readFileSync(join(root, 'packages/agent-remote-lab/node_modules/@playwright/test/package.json'), 'utf8')).version; } catch { return null; } })();
 const receipt = {
-  version: 1, commit: head, tree: git('rev-parse', `${head}^{tree}`), dirty: Boolean(git('status', '--porcelain', '--untracked-files=no')), base, baseCommit, plan: plan.tiers.map(tier => tier.id), browsers, covers, deferred,
+  version: 1, commit: head, tree: git('rev-parse', `${head}^{tree}`), dirty: Boolean(git('status', '--porcelain', '--untracked-files=no')), base, baseCommit, plan: plan.tiers.map(tier => tier.id), browsers, covers, deferred, overlaps, maxCores: limits.maxCores ?? null,
   tiers: results.map(result => ({ tier: result.tier, code: result.code, seconds: result.seconds, logSha256: sha256(logOf(result.tier)) })),
   machine: { platform: platform(), release: release(), arch: arch(), node: process.versions.node, playwright }, finishedAt: new Date().toISOString(),
 };

@@ -100,12 +100,24 @@ The Mac runs WebKit; a Linux test Host runs everything else (its Host note has t
 that needs no WebKit: `verify`, `smoke`, `e2e-chromium`, and the Chromium part of `components` (`--project=*chromium*`) and of
 `preview-browser` (the tests whose name does not say `webkit`); `--browsers webkit` runs only the WebKit parts. `--workers
 components=8,e2e-chromium=16` raises a tier's worker ceiling on a larger machine; the room the scheduler measures still decides.
+`--max-cores 28` caps the cores the gate keeps busy in whole cores (the Host's load limit) instead of 60 percent of them. `--overlap`
+relaxes three orderings for such a machine; each is off unless named, and the Mac uses none:
+
+- `smoke` runs beside the other tiers once verify has passed, when its cores fit, instead of alone and last. It then bundles the Relay
+  and the devbox from the package outputs verify built (`build-relay.mjs --no-package-build`) and starts the instance with
+  `pnpm local up --no-build`, because a package build empties the `dist` directories the other tiers read.
+- `e2e-workers`: an e2e tier that would start beside another tier waits for room for all its workers instead of starting with fewer.
+- `verify`: the browser tiers start when the package build inside verify is done and run beside its type check and unit tests. Not
+  in the standard command until a measured run shows the load stays under the limit and verify's process-spawning tests do not flake.
+
 A passing run writes `receipt.json` beside its logs: the commit and its tree, whether the tree had uncommitted changes, the base,
-the planned tiers, the parts it covers and the parts it left, each tier's exit, time and log hash, and the machine with its Node and
-Playwright versions.
+the planned tiers, the parts it covers and the parts it left, the overlaps and core cap it ran with, each tier's exit, time and log
+hash, and the machine with its Node and Playwright versions. A tier that never started fails the run, and the cut refuses a receipt
+that covers a part without a result for its tier.
 
 1. After step b, push the release commit to a branch (`git push origin HEAD:refs/heads/gate/controller-v<version>`), never to `main`.
-2. On the Linux Host, at exactly that commit: `pnpm gate:release --browsers chromium --serial --workers components=8,e2e-chromium=16`.
+2. On the Linux Host, at exactly that commit: `pnpm gate:release --browsers chromium --workers components=8,e2e-chromium=16
+   --max-cores 28 --overlap smoke,e2e-workers`.
 3. On the Mac: `pnpm gate:release --browsers webkit`.
 4. `pnpm release:controller <version> --summary ... --gate-passed linux.json,mac.json` refuses unless each receipt is for HEAD and its
    tree, ran on a clean tree, compares with the current release base, passed every tier it ran, both name the same planned tiers, and

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools, team } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
+import { assistantDetails, detailsTab, showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -20,7 +21,7 @@ afterAll(async () => { await browser?.close(); await stack?.close(); });
 type Teams = { teams: Array<{ inbox?: { botId: string; missions?: Array<{ by: string; why?: string; mission?: string }> } }> };
 
 it('E39: a mission its chief sets joins the staff bot\'s running turn, and the Relay keeps the version on its inbox', async () => {
-  const { context } = await openPage(browser, stack.origin + '/');
+  const { context, page } = await openPage(browser, stack.origin + '/');
   await team(stack, context);
   await hasTools(stack, 'chief');
   const status = await (await context.request.get(stack.origin + '/auth/status')).json() as { basePath: string };
@@ -50,5 +51,18 @@ it('E39: a mission its chief sets joins the staff bot\'s running turn, and the R
   // The Teams the page reads keep the version on Scribe's inbox.
   await expect.poll(async () => (await teams()).teams.find(item => item.inbox?.missions?.length)?.inbox?.missions, { timeout: 20_000 })
     .toEqual([expect.objectContaining({ by: 'Chief', why: 'Readers skim the notes.', mission })]);
+
+  // The page shows the version in Scribe's details, on the Setup tab under Mission.
+  await page.goto(stack.origin + '/?mode=bot');
+  await showsText(page, 'Scribe');
+  await page.locator('.lab-assistant-roster, body').first().getByText('Scribe', { exact: true }).first().click();
+  const title = page.locator('.lab-bot-conversation:visible button.lab-assistant-title').first();
+  await title.waitFor({ timeout: 20_000 });
+  if (await title.getAttribute('aria-expanded') !== 'true') await title.click();
+  await detailsTab(page, 'Setup');
+  const version = assistantDetails(page).locator('li.lab-mission-version').first();
+  await version.waitFor({ timeout: 20_000 });
+  await expect.poll(() => version.innerText()).toContain('Chief');
+  expect(await version.innerText()).toContain('Readers skim the notes.');
   await context.close();
 });

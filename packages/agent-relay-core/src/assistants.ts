@@ -11,6 +11,7 @@ import { plain } from './drafts.js';
 import type { TeamBrokerPorts } from './teams.js';
 import type { BotInboxes } from './inboxes.js';
 import { pushBackQuietRoutines } from './routines.js';
+import { defaultPriority, type PriorityFacts } from './message-default-priority.js';
 const HOUR_MS = 60 * 60_000;
 
 /** What the Team broker lends assistant messages. */
@@ -128,23 +129,24 @@ export class AssistantMessages {
     return this.deliver(from, to, call);
   }
   /** Queues a message from a bot (standing or temporary) in a standing bot's inbox. */
-  async deliver(from: { key: string; name: string }, to: Assistant, call: { operationId: string; text: string; replyTo?: string; final?: boolean; frame?: 'person'; tag?: string; item?: number; ack?: true; priority?: MessagePriority }): Promise<BotMessageResult> {
+  async deliver(from: { key: string; name: string }, to: Assistant, call: { operationId: string; text: string; replyTo?: string; final?: boolean; frame?: 'person'; tag?: string; item?: number; ack?: true; priority?: MessagePriority; defaults?: Omit<PriorityFacts, 'answersRequest'> }): Promise<BotMessageResult> {
     const sent = await this.broker.change(teams => {
       const now = this.broker.ports.now();
       const inbox = this.inboxes.prepare(teams, to, now) ?? fail('Team capacity reached.');
       const recent = inbox.inbox!.recent ??= [];
       const existing = recent.find(item => item.operationId === call.operationId && item.from === from.key);
       if (existing) return { messageId: existing.id, duplicate: true };
-      let hop = 1, root: string | undefined;
+      let hop = 1, root: string | undefined, answersRequest = false;
       if (call.replyTo) {
         // A temporary bot has no inbox: what reached it came as input to its task, so it names no earlier message.
         const own = 'hostId' in from ? this.inboxes.current(teams, from as Assistant)?.inbox?.recent ?? [] : [];
         const parent = own.find(item => item.id === call.replyTo && item.from === to.key) ?? fail('reply_to must name a message this assistant received from them.');
         // The depth is recorded in the chain, not refused (bots design 7).
-        hop = parent.hop + 1; root = parent.root ?? parent.id;
+        hop = parent.hop + 1; root = parent.root ?? parent.id; answersRequest = parent.urgent === true;
       }
       // Urgent starts a turn now; past the hourly limit for this sender it goes as normal, and the result says so. An ack has no priority.
-      let priority = call.ack ? undefined : call.priority, limited = false;
+      // A bot's message that names no priority goes by what it is (message-default-priority.ts).
+      let priority = call.ack ? undefined : call.priority ?? (call.defaults ? defaultPriority({ ...call.defaults, answersRequest }) : undefined), limited = false;
       if (priority === 'urgent' && recent.filter(item => item.from === from.key && item.urgent && item.at !== undefined && now - item.at < HOUR_MS).length >= URGENT_PER_HOUR) { priority = 'normal'; limited = true; }
       const seat = inbox.members[0]!, messageId = `m${digest([inbox.id, from.key, call.operationId]).slice(0, 12)}`;
       const message = { id: digest(['assistant-message', inbox.id, messageId]), from: seat.id, to: seat.id, status: 'queued' as const, createdAt: now, ...(call.ack ? { ack: call.ack } : {}), ...(priority ? { priority } : {}),
@@ -155,13 +157,13 @@ export class AssistantMessages {
       recent.push({ id: messageId, from: from.key, hop, operationId: call.operationId, ...(call.ack ? {} : { at: now }), root: root ?? messageId, ...(call.item !== undefined ? { item: call.item } : {}), ...(priority === 'urgent' ? { urgent: true as const } : {}) });
       if (recent.length > RECENT_KEEP) recent.splice(0, recent.length - RECENT_KEEP);
       inbox.revision++; inbox.updatedAt = now;
-      return { messageId, duplicate: false, limited };
+      return { messageId, duplicate: false, limited, priority };
     });
     if (sent.duplicate) return { outcome: 'duplicate', messageId: sent.messageId };
-    const limit = 'limited' in sent && sent.limited ? { priority: 'normal' as const, reason: `urgent limit: at most ${URGENT_PER_HOUR} urgent messages an hour to one bot; this one waits for its next turn` } : {};
+    const limit = 'limited' in sent && sent.limited ? { reason: `urgent limit: at most ${URGENT_PER_HOUR} urgent messages an hour to one bot; this one waits for its next turn` } : {};
     // Binding a main session where it is never creates anything, so a Host that was offline is asked again with the next message.
     const receiver = await this.inboxes.bind(to);
-    return { messageId: sent.messageId, outcome: receiver?.creation === 'ready' ? 'delivered' : 'held', ...limit };
+    return { messageId: sent.messageId, outcome: receiver?.creation === 'ready' ? 'delivered' : 'held', ...('priority' in sent && sent.priority ? { priority: sent.priority } : {}), ...limit };
   }
   /** Tells a bot something the Relay wrote from the record, between its turns; `key` makes a repeated notice queue once. `held`: it waits for the bot's next input. */
   async notice(to: Assistant, key: unknown[], text: string, held?: true): Promise<void> {

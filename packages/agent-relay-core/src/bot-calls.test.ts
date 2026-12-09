@@ -195,7 +195,7 @@ describe('bots calling as their own sessions', () => {
     expect((await polled('chief')).map(input => 'body' in input ? input.body : '')).toEqual([]);
     const chiefInbox = f.state().find(team => team.inbox?.botId === ids.chief)!;
     expect(chiefInbox.messages.filter(message => message.ack && message.status === 'queued')).toHaveLength(2);
-    await send('r1', 'The branch is cut.');
+    await f.broker.hostCall('mac', { action: 'bot_message', owner: f.as('tracker'), operationId: 'r1', to: 'Chief', text: 'The branch is cut.', priority: 'urgent' });
     expect((await polled('chief')).map(input => 'body' in input ? input.body : '')).toEqual(['Received.', 'Thanks.', 'The branch is cut.']);
   });
 

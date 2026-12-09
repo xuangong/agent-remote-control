@@ -19,13 +19,15 @@ const GIB = 1024;
  * memory and cores. The e2e flows were measured with two workers (about half the time, every flow passing); the components ran in half the time
  * with three workers but one WebKit phone spec failed under a load of 16 (it passes alone), so two are the most asked for. `exclusive` tiers run alone and last: smoke rebuilds the Relay, the devbox and the Workbench
  * for the local instance, so nothing may read those outputs while it runs, and its timing budgets hold only on a quiet machine (beside
- * the components on the Linux Host, the first screen of M1 took 307 to 309 ms against its 300 ms budget).
+ * the components on the Linux Host, the first screen of M1 took 307 to 309 ms against its 300 ms budget); while it runs nothing else
+ * starts. `apart` names tiers that never run at the same time as this one (either side may name the other): beside the components,
+ * the Linux Host's load reached 36.7, the flows got 6 workers and took 144 s against 68 s alone.
  */
 /** Vitest runs the flow files one at a time; each file has its own stack on free ports, so files can run in separate workers. */
 const E2E_WORKER_FLAGS = count => ['--fileParallelism', `--maxWorkers=${count}`];
 export const TIER_PROFILES = {
   verify: { memoryMiB: 3.2 * GIB, cores: 8 },
-  components: { memoryMiB: 2 * GIB, cores: 4, needs: 'verify', workers: { max: 2, extraMemoryMiB: 0.7 * GIB, extraCores: 2, flags: count => ['--workers', String(count)] }, retryFlags: ['--retries', '1'] },
+  components: { memoryMiB: 2 * GIB, cores: 4, needs: 'verify', apart: ['e2e-chromium', 'e2e-webkit'], workers: { max: 2, extraMemoryMiB: 0.7 * GIB, extraCores: 2, flags: count => ['--workers', String(count)] }, retryFlags: ['--retries', '1'] },
   'preview-browser': { memoryMiB: 1.4 * GIB, cores: 3, needs: 'verify' },
   'e2e-chromium': { memoryMiB: 1 * GIB, cores: 2, needs: 'verify', workers: { max: 2, extraMemoryMiB: 0.6 * GIB, extraCores: 1, flags: E2E_WORKER_FLAGS }, retryFlags: ['--retry=1'] },
   'e2e-webkit': { memoryMiB: 1.3 * GIB, cores: 2, needs: 'verify', workers: { max: 2, extraMemoryMiB: 0.6 * GIB, extraCores: 1, flags: E2E_WORKER_FLAGS }, retryFlags: ['--retry=1'] },
@@ -84,10 +86,15 @@ export function decideNext({ pending, running, milestones, machine, limits = DEF
   };
   const numbers = `${gib(machine.availableMiB)} available, ${gib(limits.reserveMiB)} reserved, ${gib(growthMiB)} still to be used by ${running.length} running; ${(machine.busyCores ?? machine.load1).toFixed(1)} of ${machine.cores} cores busy; pressure ${machine.pressure}`;
   const reasons = [];
+  const alone = running.find(entry => profileOf(entry.tier.id, profiles).exclusive);
+  const apart = (a, b) => Boolean(profileOf(a, profiles).apart?.includes(b) || profileOf(b, profiles).apart?.includes(a));
   for (const tier of pending) {
     const profile = profileOf(tier.id, profiles);
+    if (alone) { reasons.push(`${tier.id} waits: ${alone.tier.id} runs alone`); continue; }
     if (profile.needs && !milestones.has(profile.needs)) { reasons.push(`${tier.id} waits for ${profile.needs}`); continue; }
     if (profile.exclusive && (running.length || pending.length > 1)) { reasons.push(`${tier.id} runs alone and last`); continue; }
+    const kept = running.find(entry => apart(tier.id, entry.tier.id));
+    if (kept) { reasons.push(`${tier.id} waits: never beside ${kept.tier.id}`); continue; }
     if (running.length >= limits.maxParallel) { reasons.push(`${tier.id} waits: ${limits.maxParallel} tiers are running`); continue; }
     if (!running.length) {
       if (machine.pressure !== 'normal' && idleMs < limits.idleWaitMs) { reasons.push(`${tier.id} waits for memory pressure to fall`); continue; }

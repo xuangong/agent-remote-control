@@ -233,7 +233,7 @@ test('by default the gate keeps to 60 percent of the cores, so a two-worker comp
   const idle = decide({ limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 16 * GIB, busyCores: 0 }) });
   assert.deepEqual([idle.start.tier.id, idle.start.workers], ['components', 2]);
   const running = [{ tier: tier('components'), workers: 2, rssMiB: 3 * GIB }];
-  assert.match(decide({ pending: [tier('e2e-chromium')], running, limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 16 * GIB, busyCores: 3 }) }).reason, /needs 2 cores, 0\.0 free/);
+  assert.match(decide({ pending: [tier('preview-browser')], running, limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 16 * GIB, busyCores: 3 }) }).reason, /needs 3 cores, 0\.0 free/);
 });
 
 test('a larger machine raises the worker ceilings of the tiers that take workers, and the room still decides', () => {
@@ -263,15 +263,41 @@ test('a core budget in whole cores replaces the share of the cores', () => {
   assert.equal(decideNext({ pending: [tier('preview-browser')], running, milestones: new Set(['verify']), machine: linuxHost, profiles: big, limits: linuxLimits }).start.tier.id, 'preview-browser');
 });
 
-test('on the Linux host the browser tiers run beside components and smoke runs alone at the end, so its timing budgets share the machine with nothing', async () => {
+const overlaps = (a, b) => a.startedMs < b.endedMs && b.startedMs < a.endedMs;
+
+test('on the Linux host preview runs beside components, the flows after them, and smoke alone at the end, so its timing budgets share the machine with nothing', async () => {
   const world = virtualWorld({ durations: { verify: 310, components: 524, 'preview-browser': 121, 'e2e-chromium': 68, smoke: 346 } });
   const { results } = await world.drive(() => runSchedule({ tiers: plan(['verify', 'components', 'preview-browser', 'e2e-chromium', 'smoke']), limits: linuxLimits,
     profiles: withWorkerCeilings('components=8,e2e-chromium=16'), ...world.ports, readMachine: () => linuxHost }));
   assert.deepEqual(Object.fromEntries(world.started.map(({ id, at, workers }) => [id, [at / 1000, workers]])),
-    { verify: [0, 1], components: [310, 8], 'preview-browser': [310, 1], 'e2e-chromium': [310, 6], smoke: [834, 1] });
-  const smoke = results.find(result => result.tier === 'smoke');
-  assert.ok(results.every(result => result === smoke || result.endedMs <= smoke.startedMs));
-  assert.equal(smoke.endedMs / 1000, 1180);
+    { verify: [0, 1], components: [310, 8], 'preview-browser': [310, 1], 'e2e-chromium': [834, 16], smoke: [902, 1] });
+  const byTier = Object.fromEntries(results.map(result => [result.tier, result]));
+  assert.ok(overlaps(byTier.components, byTier['preview-browser']));
+  assert.ok(!overlaps(byTier.components, byTier['e2e-chromium']));
+  assert.ok(results.every(result => result === byTier.smoke || !overlaps(result, byTier.smoke)));
+  assert.equal(byTier.smoke.endedMs / 1000, 1248);
+});
+
+test('the flows never run beside the components, whichever starts first and however much room the machine has', () => {
+  const big = withWorkerCeilings('components=8,e2e-chromium=16');
+  const next = (pending, running) => decideNext({ pending: pending.map(tier), running, milestones: new Set(['verify']), machine: linuxHost, profiles: big, limits: linuxLimits });
+  for (const flows of ['e2e-chromium', 'e2e-webkit']) {
+    const besideComponents = next([flows], [{ tier: tier('components'), workers: 1, rssMiB: GIB }]);
+    assert.equal(besideComponents.start, null);
+    assert.match(besideComponents.reason, new RegExp(`${flows} waits: never beside components`));
+    assert.match(next(['components'], [{ tier: tier(flows), workers: 1, rssMiB: GIB }]).reason, new RegExp(`components waits: never beside ${flows}`));
+  }
+  assert.equal(next(['preview-browser'], [{ tier: tier('components'), workers: 8, rssMiB: 7 * GIB }]).start.tier.id, 'preview-browser');
+  assert.equal(next(['e2e-chromium', 'preview-browser'], [{ tier: tier('components'), workers: 8, rssMiB: 7 * GIB }]).start.tier.id, 'preview-browser');
+});
+
+test('while smoke runs nothing else starts, whatever is pending', () => {
+  const running = [{ tier: tier('smoke'), rssMiB: GIB }];
+  for (const id of ['verify', 'components', 'preview-browser', 'e2e-chromium', 'e2e-webkit']) {
+    const verdict = decideNext({ pending: [tier(id)], running, milestones: new Set(['verify']), machine: linuxHost, limits: linuxLimits });
+    assert.equal(verdict.start, null);
+    assert.match(verdict.reason, new RegExp(`${id} waits: smoke runs alone`));
+  }
 });
 
 test('a tier whose milestone never comes is reported not started', async () => {

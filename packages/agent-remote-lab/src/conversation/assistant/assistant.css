@@ -209,7 +209,8 @@
 .lab-status-chip { display: inline-flex; align-items: center; gap: var(--orchard-space-xs); }
 .lab-status-chip[data-presence="needs_you"] strong, .lab-status-chip[data-presence="working"] strong { color: var(--orchard-link); }
 .lab-status-chip[data-presence="online"] strong { color: var(--orchard-success); }
-.lab-status-reason, .lab-status-since, .lab-status-after, .lab-status-time { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-status-reason, .lab-status-since, .lab-status-after, .lab-status-time, .lab-status-first-reply { color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
+.lab-status-first-reply { margin: var(--orchard-space-xs) 0 0; overflow-wrap: anywhere; }
 .lab-status-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); margin-top: var(--orchard-space-s); }
 .lab-status-step { display: flex; flex-direction: column; align-items: flex-start; gap: var(--orchard-space-xs); padding: var(--orchard-space-s) var(--orchard-inset-card); }
 .lab-status-step-line { display: flex; justify-content: space-between; gap: var(--orchard-space-s); width: 100%; }

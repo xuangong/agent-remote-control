@@ -10,6 +10,7 @@ import { RoutineSchedule } from './routine-schedule.js';
 import { MemoryShelf, MemoryTier, NOTE_DAYS_MAX, RECALL_MAX } from './memory-tiers.js';
 import { BotMove, BOT_MOVES_KEPT, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT } from './bot-migration.js';
 import { TurnUsage } from './unattended.js';
+import { FIRST_REPLY_KEPT, FirstReplyMs } from './first-reply.js';
 import { ReviewAboutWrite, ReviewCount, ReviewLogEntry, ReviewSkillWrite, RecordReview, REVIEW_LOG_KEPT, REVIEW_WRITES } from './review.js';
 import { TaskBrief, ASK_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, WORK_LOG_ANSWER_LIMIT, TaskOwner, TaskWorkspace, AssistantMessageId, ASSISTANT_MESSAGE_LIMIT, ROOM_MINUTES_LIMIT, ROOM_TRANSCRIPT_LIMIT, ROOM_TURN_LIMIT, TaskOutcome, TaskGoalAsk, TaskGoalReport, SUB_GOAL_REASON_LIMIT, TaskTitle, TeamTask, SubSessionFork, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, isTeamTask } from './task.js';
 const object = { additionalProperties: false } as const;
@@ -138,6 +139,8 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   timers: Type.Optional(Type.Array(Type.Unknown())),
   /** The bot's moves between Hosts, oldest first: the chain its main session reads its predecessors through. */
   moves: Type.Optional(Type.Array(BotMove, { maxItems: BOT_MOVES_KEPT })),
+  /** How long the person waited for the main session's first word, per turn they started, oldest first (`first-reply.ts`). */
+  firstReplies: Type.Optional(Type.Array(FirstReplyMs, { maxItems: FIRST_REPLY_KEPT })),
   /** A standing bot another bot created: its seat creates its session, then the Relay places it in its chief's group (bots design 2.2). */
   pending: Type.Optional(Type.Object({ name: BotName, mission: BotMission, chief: BotId, groupId: id, message: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object)) }, object);
 export type TeamInbox = Static<typeof TeamInbox>;
@@ -326,7 +329,9 @@ export const TeamHostCall = Type.Union([
   /** Replaces the Host's environment note; lengths are counted in characters by the Relay, so the wire bound allows two code units each and an over-long note gets its clear refusal instead of a dropped call; the reason is kept in its history beside the writer. Empty text clears the note. */
   Type.Object({ action: Type.Literal('update_host_note'), owner: BotCaller, host: id, text: Type.String({ maxLength: HOST_NOTE_LIMIT * 2 }), why: Type.String({ minLength: 1, maxLength: HOST_NOTE_WHY_LIMIT * 2 }) }, object),
   // A bot's turn ended: its Host counts the turn and its usage in the turn's chain.
-  Type.Object({ action: Type.Literal('chain_turn'), owner: BotCaller, cause: TurnCause, tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage) }, object),
+  Type.Object({ action: Type.Literal('chain_turn'), owner: BotCaller, cause: TurnCause, tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage),
+    /** A turn the person's message started: how long from that message to the bot's first visible text, when it wrote any (`first-reply.ts`). */
+    firstReplyMs: Type.Optional(FirstReplyMs) }, object),
   // A bot's provider reported a usage limit (the CLI's own window), until `resetsAt` when it says: unattended work of that provider waits.
   Type.Object({ action: Type.Literal('provider_limit'), owner: BotCaller, resetsAt: Type.Optional(Type.Integer({ minimum: 0 })) }, object),
   // A bot's native tool approval is pending, or the person chose "for this chain in this folder" for it: the Host asks whether a standing approval of the turn's chain covers the folder

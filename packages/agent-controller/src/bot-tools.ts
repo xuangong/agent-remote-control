@@ -4,7 +4,7 @@ import type { AgentSessionGoal, AgentSessionTool, AgentSessionToolNamespace } fr
 import type { AgentInteractionResponse, MemoryTier, MessagePriority, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
 import { lastTurns } from './turn-reading.js';
-import { HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { FIRST_REPLY_MAX_MS, HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { coreInstructions } from './bot-instructions.js';
 import type { LibrarySkill } from './skill-library.js';
 
@@ -136,7 +136,7 @@ export class BotTools {
     // Only a finished turn counts in a chain and answers anyone.
     if (turn.outcome !== undefined && turn.outcome !== 'finished') return;
     if (this.tools(ref) !== 'tasks' && this.ports.answering?.(ref) !== true) return;
-    void this.ports.request({ action: 'chain_turn', owner, cause: turn.cause, tokens: turn.tokens, ...(turn.costUsd !== undefined ? { costUsd: turn.costUsd } : {}), ...(turn.usage ? { usage: turn.usage } : {}) }).catch(() => undefined);
+    void this.ports.request({ action: 'chain_turn', owner, cause: turn.cause, tokens: turn.tokens, ...(turn.costUsd !== undefined ? { costUsd: turn.costUsd } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.firstReplyMs !== undefined ? { firstReplyMs: Math.min(FIRST_REPLY_MAX_MS, Math.round(turn.firstReplyMs)) } : {}) }).catch(() => undefined);
     if (turn.cause.kind === 'framed' && turn.cause.asked && turn.finalText)
       void this.ports.request({ action: 'bot_answer', owner, text: turn.finalText.slice(0, ASSISTANT_MESSAGE_LIMIT), cause: { kind: 'framed', asked: true } }).catch(() => undefined);
     else if (turn.cause.kind === 'framed' && turn.cause.answers && turn.finalText && this.ports.takesTools?.(ref) === false)
@@ -448,7 +448,7 @@ export class BotTools {
           ...(args.max_runs_per_day !== undefined ? { maxRunsPerDay: args.max_runs_per_day } : {}), ...(args.until_minutes !== undefined ? { untilMinutes: args.until_minutes } : {}), ...cause() }); }),
       tool('list_routines', 'List your routines: name, schedule, next due time, paused, and the last runs of each. bot: the routines of another bot, which only the primary bot reads.', object({ bot: { type: 'string', minLength: 1, maxLength: 300 } }, []),
         args => taskRequest({ action: 'list_routines', owner: caller(), ...(args.bot ? { bot: args.bot } : {}) })),
-      tool('read_usage', 'Read the unattended usage of this account (what routines and goals spent without the person): today and this month for your bot, in tokens and ≈$ (an estimate from the price table), the caps that stand, and the provider usage windows that stand. bot: one other bot by name or id, or "all" for every bot and the account total, which only the primary bot reads. It only reads.', object({ bot: { type: 'string', minLength: 1, maxLength: 300 } }, []),
+      tool('read_usage', 'Read the unattended usage of this account (what routines and goals spent without the person): today and this month for your bot, in tokens and ≈$ (an estimate from the price table), the caps that stand, the provider usage windows that stand, and first_reply: how long the person waited for your first word (median, p90 and last, in seconds, over your latest turns they started). bot: one other bot by name or id, or "all" for every bot and the account total, which only the primary bot reads. It only reads.', object({ bot: { type: 'string', minLength: 1, maxLength: 300 } }, []),
         args => taskRequest({ action: 'read_usage', owner: caller(), ...(args.bot ? { bot: args.bot } : {}) })),
       tool('pause_routine', 'Pause one of your routines (paused true) or resume it (paused false).', object({ name: { type: 'string', minLength: 1, maxLength: 60 }, paused: { type: 'boolean' } }, ['name', 'paused']),
         args => taskRequest({ action: 'pause_routine', owner: caller(), name: args.name, paused: args.paused })),

@@ -129,6 +129,25 @@ describe('the final text of a turn', () => {
     expect(turns).toEqual([{ cause: { kind: 'framed', answers: 'm0123456789ab' }, tokens: 5, tools: 1, finalText: 'Yes, cut at noon.' }, { cause: { kind: 'person', messageId: 'u2' }, tokens: 3, tools: 0 }]);
   });
 
+  it('reports how long the person waited for the first visible text of a turn they started; tool calls are no word, and framed input is not timed', async () => {
+    const { session, turns, settle } = watched();
+    const at = <T extends ProviderObservation>(observation: T, occurredAt: number): T => ({ ...observation, occurredAt });
+    session.push(at(input('Why is the build red?', 'u1'), 10_000));
+    session.push(at(tool(), 11_000));
+    session.push(at(said(''), 11_500));
+    session.push(at(said('Checking the CI log.'), 13_400));
+    session.push(at(said('It is a flaky test.'), 30_000));
+    session.push(completed({ tokenScope: 'turn', totalTokens: 5 }));
+    session.push(at(input(message('m0123456789ab')), 40_000));
+    session.push(at(said('Yes.'), 41_000));
+    session.push(completed({ tokenScope: 'turn', totalTokens: 3 }));
+    session.push(at(input('Thanks.', 'u2'), 50_000));
+    session.push(at(tool(), 51_000));
+    session.push(completed({ tokenScope: 'turn', totalTokens: 2 }));
+    await settle();
+    expect(turns.map(turn => turn.firstReplyMs)).toEqual([3_400, undefined, undefined]);
+  });
+
   it('is the text of the turn the person steered to, so the turn answers nothing', async () => {
     const { session, turns, settle } = watched();
     session.push(input(message('m0123456789ab')));
@@ -137,7 +156,7 @@ describe('the final text of a turn', () => {
     session.push(said('Done.'));
     session.push(completed({ tokenScope: 'turn', totalTokens: 5 }));
     await settle();
-    expect(turns).toEqual([{ cause: { kind: 'person', messageId: 'u1' }, tokens: 5, tools: 0, finalText: 'Done.' }]);
+    expect(turns).toEqual([{ cause: { kind: 'person', messageId: 'u1' }, tokens: 5, tools: 0, firstReplyMs: 0, finalText: 'Done.' }]);
   });
 });
 

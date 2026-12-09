@@ -179,6 +179,8 @@ export const conversation: AreaMessages<typeof english> = {
   'presence.log.now': '现在',
   'presence.log.since': '自 {time} 起',
   'presence.log.recent': '最近的变化',
+  'presence.firstReply': '首次回复：中位 {median}，p90 {p90}',
+  'presence.firstReply.hint': '你发起的最近 {count} 轮里，等到它第一句话的时间。最近一次 {last}。',
   'presence.log.show': '查看状态记录（{count}）',
   'presence.log.hide': '收起状态记录',
   'presence.log.loading': '正在读取状态记录…',

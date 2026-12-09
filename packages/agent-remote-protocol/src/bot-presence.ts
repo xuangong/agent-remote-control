@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { BotMove, BOT_MOVES_KEPT } from './bot-migration.js';
+import { FirstReplySummary } from './first-reply.js';
 
 /**
  * Bot presence: the one state a bot shows like a contact in a chat list, and the record the Relay keeps of how it changed.
@@ -115,5 +116,7 @@ export const PresenceRecord = Type.Object({
   history: Type.Array(PresenceTransition, { maxItems: PRESENCE_HISTORY_LIMIT }),
   /** The bot's moves between Hosts, newest first (`bot-migration.md`): kept with its board, so they outlive a Relay restart. */
   moves: Type.Optional(Type.Array(BotMove, { maxItems: BOT_MOVES_KEPT })),
+  /** How long the person waits for the bot's first word, over the latest turns they started (`first-reply.ts`); absent before the first. */
+  firstReply: Type.Optional(FirstReplySummary),
 }, object);
 export type PresenceRecord = Static<typeof PresenceRecord>;

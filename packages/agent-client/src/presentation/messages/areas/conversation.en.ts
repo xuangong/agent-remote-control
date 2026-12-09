@@ -187,6 +187,8 @@ export const conversation = {
   'presence.log.now': 'Now',
   'presence.log.since': 'Since {time}',
   'presence.log.recent': 'Recent changes',
+  'presence.firstReply': 'First reply: median {median}, p90 {p90}',
+  'presence.firstReply.hint': 'How long you waited for its first word over the last {count} turns you started. The last took {last}.',
   'presence.log.show': 'View status history ({count})',
   'presence.log.hide': 'Hide status history',
   'presence.log.loading': 'Reading the status log…',

@@ -520,7 +520,10 @@ export class BotCalls {
     const caps = (budget: { perDay?: number; perMonth?: number; runsPerDay?: number }) => ({ ...(budget.perDay !== undefined ? { per_day_usd: budget.perDay } : {}), ...(budget.perMonth !== undefined ? { per_month_usd: budget.perMonth } : {}), ...(budget.runsPerDay !== undefined ? { runs_per_day: budget.runsPerDay } : {}) });
     const view = unattended.view(), total = unattended.usageOf();
     return { day: view.day, time_zone: view.timeZone, note: '≈$ is an estimate from the price table (API-equivalent), for unattended work only.',
-      bots: targets.map(bot => { const used = unattended.usageOf(bot.key); return { id: bot.key, name: bot.name, today: day(used.today), month: day(used.month), caps: caps(used.caps), ...(used.paused ? { paused: true } : {}) }; }),
+      bots: targets.map(bot => { const used = unattended.usageOf(bot.key), waited = this.inboxes.firstReply(bot), seconds = (ms: number) => Math.round(ms / 100) / 10;
+        return { id: bot.key, name: bot.name, today: day(used.today), month: day(used.month), caps: caps(used.caps), ...(used.paused ? { paused: true } : {}),
+          // How long the person waited for the bot's first word over its latest turns they started, in seconds.
+          ...(waited ? { first_reply: { median_s: seconds(waited.medianMs), p90_s: seconds(waited.p90Ms), last_s: seconds(waited.lastMs), turns: waited.turns } } : {}) }; }),
       ...(all ? { account: { today: day(total.today), month: day(total.month) } } : {}),
       account_caps: caps(total.caps), ...(total.paused ? { account_paused: true } : {}),
       provider_limits: view.limits.map(item => ({ provider: item.provider, ...(item.resetsAt !== undefined ? { resets_at: item.resetsAt } : {}) })),

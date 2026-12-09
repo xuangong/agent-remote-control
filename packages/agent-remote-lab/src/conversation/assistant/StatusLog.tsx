@@ -68,13 +68,19 @@ export function StatusLog({ log, presence }: { log: StatusLogChoice; presence?: 
   if (!record) return <DetailsBody><p className="lab-details-empty" role="status">{t('presence.log.loading')}</p></DetailsBody>;
   const now = record.current ? wordsOf(record.current) : undefined;
   const placeWords = (place: { hostId: string; providerId: string }) => `${log.hostName?.(place.hostId) ?? place.hostId} (${place.providerId})`;
+  // How long the person waits for the bot's first word: one quiet line, its count and last wait in the hint.
+  const waited = record.firstReply;
+  const firstReply = waited ? <p className="lab-status-first-reply" data-first-reply="" title={t('presence.firstReply.hint', { count: waited.turns, last: spanWords(waited.lastMs, t) })}>
+    {t('presence.firstReply', { median: spanWords(waited.medianMs, t), p90: spanWords(waited.p90Ms, t) })}</p> : null;
   return <div className="lab-status-log" data-state={record.current?.state}>
+    {!record.current && firstReply ? <DetailsBody className="lab-status-now">{firstReply}</DetailsBody> : null}
     {record.current && now ? <DetailsBody className="lab-status-now">
       <p className="lab-status-now-line" data-abnormal={record.current.abnormal ?? undefined}>
         <span className="lab-status-chip" data-presence={record.current.state}><strong>{now.label}</strong></span>
         {now.detail ? <span className="lab-status-reason">{now.detail}</span> : null}
         <span className="lab-status-since">{t('presence.log.since', { time: time(record.current.since) })}</span>
       </p>
+      {firstReply}
       {record.actions.length ? <div className="lab-status-actions">
         {record.actions.map(action => <Button key={action} size="small" disabled={!!pending} title={t(`presence.action.hint.${action}`)} data-presence-action={action} onClick={() => void run(action)}>
           {pending === action ? t('presence.action.pending') : t(`presence.action.${action}`)}</Button>)}

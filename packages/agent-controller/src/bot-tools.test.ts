@@ -127,6 +127,12 @@ describe('the reply a bot\'s ended turn sends', () => {
       { action: 'bot_reply', owner: { providerId: 'codex', nativeSessionId: 'chief' }, text: 'Yes, cut at noon.', cause: asked }]);
   });
 
+  it('carries how long the person waited for the first word of a turn they started, in whole milliseconds', async () => {
+    const person = { kind: 'person' as const, messageId: 'u1' };
+    expect(await ended({ cause: person, tokens: 5, firstReplyMs: 3200.4 }, true)).toEqual([
+      { action: 'chain_turn', owner: { providerId: 'codex', nativeSessionId: 'chief' }, cause: person, tokens: 5, firstReplyMs: 3200 }]);
+  });
+
   it('is never the final text of a bot that has the tools: it answers with message, so its closing words go to no sender', async () => {
     expect((await ended({ cause: asked, tokens: 5, finalText: 'Noted, nothing more to do.' }, true)).map(call => call.action)).toEqual(['chain_turn']);
   });

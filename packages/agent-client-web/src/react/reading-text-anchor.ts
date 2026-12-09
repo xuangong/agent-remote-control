@@ -1,3 +1,6 @@
+/** How far above the top a line may start and still count as whole: the rounding of a line box to device pixels. */
+const CUT_TOLERANCE = 1;
+
 export interface ReadingTextAnchor {
   path: number[];
   character: number;
@@ -14,7 +17,8 @@ export function captureReadingText(entry: HTMLElement, viewport: DOMRect): Readi
     const bounds = markdown.getBoundingClientRect();
     if (bounds.height <= 0 || bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) continue;
     const block = visibleTextBlock(markdown, viewport);
-    const nearby = captureTextIn(block, entry, viewport, range);
+    // The block the top cuts may have no whole line under the top: the line is then in a block after it.
+    const nearby = captureTextIn(block, entry, viewport, range) ?? (block !== markdown ? captureTextIn(markdown, entry, viewport, range) : undefined);
     if (nearby) return nearby;
   }
   return captureTextIn(entry, entry, viewport, range);
@@ -52,15 +56,17 @@ function captureTextIn(root: HTMLElement, entry: HTMLElement, viewport: DOMRect,
 function anchorForText(entry: HTMLElement, node: Node, viewport: DOMRect, range: Range): ReadingTextAnchor | undefined {
   const text = node.textContent;
   if (!text) return;
+  // The reader's line is the first whole line under the top, not one the top cuts: a cut line can end a paragraph, and when the text
+  // wraps again the paragraph's new last lines would stand between it and the line the reader reads.
   let start = 0, end = text.length - 1;
   while (start < end) {
     const middle = Math.floor((start + end) / 2);
     const rect = characterBounds(range, node, middle);
-    if (!rect || rect.bottom <= viewport.top) start = middle + 1;
+    if (!rect || rect.top < viewport.top - CUT_TOLERANCE) start = middle + 1;
     else end = middle;
   }
   const rect = characterBounds(range, node, start);
-  if (!rect || rect.width <= 0 || rect.height <= 0 || rect.bottom <= viewport.top || rect.top >= viewport.bottom) return;
+  if (!rect || rect.width <= 0 || rect.height <= 0 || rect.top < viewport.top - CUT_TOLERANCE || rect.top >= viewport.bottom) return;
   const path: number[] = [];
   for (let child: Node = node; child !== entry;) {
     const parent = child.parentNode;

@@ -140,11 +140,15 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
         if (textLineHeld) anchorRow.current = entry;
         const adjustment = (textTop ?? entry.getBoundingClientRect().top) - viewport.getBoundingClientRect().top
           - (textTop !== undefined ? saved.text!.top : saved.offset);
-        if (Math.abs(adjustment) > 1) {
+        // A drift the screen shows is a device pixel or more; with no native scroll anchoring there is nothing else to take it up.
+        if (Math.round(Math.abs(adjustment) * (window.devicePixelRatio || 1)) >= 1) {
           const target = viewport.scrollTop + adjustment;
           viewport.scrollTop = target;
           // A write past the end of the scroll range is clamped by the browser and leaves the line displaced.
           anchorRestored = Math.abs(viewport.scrollTop - target) <= 1;
+        } else if (adjustment !== 0) {
+          // A drift too small to show is left, but not taken as the reader's line: taken, drifts would add up to one that shows.
+          anchorRestored = false;
         }
       } else if (viewport.querySelector('[data-entry-key]')) {
         // The row the reader was on is gone: a replacement kept only a window that starts after it. The reader lands on the

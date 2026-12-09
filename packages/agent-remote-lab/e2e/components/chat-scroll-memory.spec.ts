@@ -74,9 +74,10 @@ const lineAtTop = (page: Page) => page.locator('[data-workbench-mode="bot"] .lab
     if (text.trim().length > 20) {
       const at = document.createRange(); const length = range!.startContainer.textContent!.length, from = Math.min(range!.startOffset, length - 1);
       at.setStart(range!.startContainer, from); at.setEnd(range!.startContainer, from + 1);
-      // A point between blocks gives WebKit's nearest caret, which can stand above the conversation's top: a line the reader does not see.
+      // The reader's line is the first whole line under the top (within a device pixel's rounding). A point between blocks gives WebKit's
+      // nearest caret, which can stand on a line the top cuts.
       const bounds = at.getBoundingClientRect();
-      if (bounds.height <= 0 || bounds.top < box.top || bounds.bottom > box.bottom) continue;
+      if (bounds.height <= 0 || bounds.top < box.top - 1 || bounds.bottom > box.bottom) continue;
       return { text: text.slice(0, 40), offset: from, top: Math.round(bounds.top - box.top) };
     }
   }

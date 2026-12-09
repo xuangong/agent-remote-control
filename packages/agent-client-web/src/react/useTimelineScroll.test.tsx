@@ -230,6 +230,29 @@ describe('useTimelineScroll reading memory', () => {
     expect(viewport().scrollTop).toBe(1200);
   });
 
+  it('corrects a drift of a device pixel or more, and leaves less than half of one alone', () => {
+    act(() => root.render(<Surface />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    const writes = vi.spyOn(viewport(), 'scrollTop', 'set');
+    grown = { index: 2, extra: 0.3 };
+    act(() => root.render(<Surface />));
+    expect(writes).not.toHaveBeenCalled();
+    grown = { index: 2, extra: 1 };
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(531);
+    for (const ratio of [2, 3]) {
+      vi.stubGlobal('devicePixelRatio', ratio);
+      grown = { index: 2, extra: 1 + 0.6 * (ratio - 1) };
+      act(() => root.render(<Surface />));
+      expect(viewport().scrollTop).toBeCloseTo(530 + grown.extra);
+    }
+    vi.unstubAllGlobals();
+  });
+
   it('takes a scroll that comes with a width change for the reflow, not the reader, and keeps the reader\'s line', () => {
     act(() => root.render(<Surface />));
     act(() => {

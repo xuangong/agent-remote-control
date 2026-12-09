@@ -7,12 +7,9 @@ Component clauses this changes: `bot-messages.md`, `peer-status.md`, `provider-b
 
 ## Why
 
-The problem is not a missing feature. A group of bots does not yet work as a team. Over 2026-12-08 to 12-10 every failure had the
-same shape: a main session did the work itself, and so it could neither hear nor be steered, or work was handed over as steps by a
-sender who could not see the receiver's situation. The model below is one rule set for every bot. The coordinator follows it as
-well; it has no special role.
-
-A **bot** has a **main session**, the one the person and other bots talk to. It also has **workers**: its sub-sessions and the
+The problem is not a missing feature: a group of bots does not yet work as a team. Over 2026-12-08 to 12-10 every failure had one
+shape: a main session did the work itself, so it could neither hear nor be steered, or work was handed over as steps by a sender
+who could not see the receiver's situation. The model is one rule set for every bot, the coordinator included. A **bot** has a **main session**, the one the person and other bots talk to. It also has **workers**: its sub-sessions and the
 native subagents and background commands of those. A **requester** hands a piece of work to a **receiver**, which is a bot or a
 sub-session.
 
@@ -101,13 +98,18 @@ sub-session.
 - **Supporting evidence.** Progress-note noise and announcing conclusions before the evidence came from acting on the latest
   message alone, not on the thread as a whole.
 
-### P8. A recruiter owns its staff's missions
-- A bot that recruits another owns that bot's mission and way of working, not only its tasks, goals and acceptance criteria.
-- When the way of working changes, or a mission goes stale (old names, procedures, a first task long finished), the recruiter
-  rewrites it at once in three parts: **purpose**, **how it works**, **limits**.
+### P8. A chief owns its staff's missions, and missions are live
+- A bot's chief (its recruiter, or a bot above that in the chief line) owns the bot's mission and way of working, not only its
+  tasks, goals and acceptance criteria.
+- When the way of working changes, or a mission goes stale (old names, procedures, a first task long finished), the chief
+  rewrites it at once in three parts: **purpose**, **how it works**, **limits**. The new mission takes effect in the running turn.
+- The bot also keeps its own mission current from experience, and its chief sees every such change.
 - **Evidence.**
   - The azurelinux1 tester's mission still named 栗子 and listed procedures until the owner pointed it out.
-  - No tool let the coordinator change it: it had to ask the tester to apply the text itself.
+  - No tool let the coordinator change it. It could only send the tester a markdown file and ask it to apply it; the owner called
+    that a sham.
+  - The tester then sat 2 hours in one turn with 15 unread messages, still on the old mission, until the coordinator used
+    `stop_all`.
 
 ## 2. Where each principle lands
 
@@ -238,16 +240,21 @@ sub-session.
 - **Progress** goes to `current_step` and the item, never into messages. A message carries only the plan, a question, a change of
   course or the result.
 
-### 2.7 A recruiter updates its staff's missions (P8)
-- **Tool.** `update_mission({ mission, bot?, why })`. Without `bot` it is the caller's own mission, as today. With `bot`, the
-  target must be in the caller's chief line (its staff, or their staff); anything else answers `forbidden`. The whole mission is
-  written, never a patch. `why` is one line and is required for a staff mission.
-- **Saved at once.** The Relay saves the mission and its author, runs the mission check (2.3) and returns the findings. It keeps
-  the last 5 versions with author, time and `why`.
+### 2.7 Live missions: a chief sets its staff's missions, a bot keeps its own (P8; built first)
+- **Tool.** `update_mission({ mission, bot?, why, interrupt? })`. Without `bot` it is the caller's own mission. With `bot`, the
+  target must be in the caller's chief line (its recruiter or a bot above that); anything else answers `forbidden`. The whole
+  mission is written, never a patch. `why` is one line.
+- **Both paths are one record.** The Relay saves the mission with who, when and why, keeps the last 5 versions, and runs the
+  mission check (2.3) on every write, the chief's and the bot's own. Findings return to the writer; on a staff write they also
+  reach the bot, on a self-write its chief.
+- **The chief sees self-updates.** A bot's own `update_mission` sends its chief one not-urgent note ("<bot> updated its mission:
+  why · view") and appears in the chief's `read_bot` with the diff.
 - **Reaching the bot.** The existing standing-update input carries the new mission, framed "[Mission updated by <chief>: why]".
   - **Idle:** it starts a turn.
   - **Busy:** it is steered into the running turn like an urgent message (2.4), so the bot changes course at its next step. A
     provider that does not steer gets it at the start of the next turn.
+  - **Stuck in one step:** when the bot is "busy in main session" (2.5) the tool result says so; `interrupt: true` cancels the
+    running turn so the new mission starts a fresh one (the chief line may already do this with `stop_all`).
   - **Paused or offline:** it waits; the bot reads it first when it resumes. Later updates replace an unread one.
   - New sessions of the bot (sub-sessions, a move) open with the new mission in their standing instructions.
   - The update's receipt (delivered, seen) shows in the chief's `read_bot`, as for a message.
@@ -255,8 +262,7 @@ sub-session.
   - A quiet line in the staff bot's conversation and in the chief's: "Mission updated by OrchardBot 迭代: why · view" /
     "使命已由 OrchardBot 迭代 更新：why · 查看".
   - The bot details panel shows the mission with "edited by … · time", the versions with a diff of each, and a restore action
-    for the person.
-  - The person's own edit in Settings stays as it is; it is recorded as a version too.
+    for the person. The person's own edit in Settings is recorded as a version too.
 - **Instruction.** Base rule 2 (2.1) gains: "You own your staff's missions. When their way of working changes or a mission goes
   stale, rewrite it at once with update_mission (bot), in three parts: purpose, how it works, limits."
 
@@ -286,9 +292,8 @@ These changes are made through missions, notes and the way work is handed over. 
 - **It claims "fixed" only with the evidence linked.**
 
 ### Tester (azurelinux1)
-- **The coordinator rewrites the tester's mission (P8)** in three parts, without 栗子 or procedures, and the tester applies it
-  with `update_mission` until 2.7 lands. Purpose: correct, reproducible verification on Linux and Chromium, the health of the
-  Linux gate and the reasons for its failures. The steps go into the tester's own skills.
+- **The coordinator rewrites the tester's mission (P8)** in three parts, without 栗子 or procedures; it sets it itself with 2.7,
+  built first. Purpose: correct, reproducible verification on Linux and Chromium, and the Linux gate's health.
 - **Each tier or investigation runs in its own sub-session.** The main session only plans, places work, follows it, checks it and
   reports. Messages to it are answered within minutes.
 - **It owns quality.** It finds its own ways to make runs faster, steadier and more trustworthy, records them in its skills and
@@ -301,14 +306,12 @@ These changes are made through missions, notes and the way work is handed over. 
 - **Automatic placement of work** by a model or scheduler. Placement stays the judgement of the bot that owns the goal; `host:
   auto` is unchanged.
 - **Blocking a mission or a brief.** The checks warn and never refuse.
-- **Interrupting a running turn** by a bot's message. Steer joins the turn and never cancels it. Interrupting stays with the person
-  and with a bot's own `send_to_sub_session` `interrupt`.
-- **Steering a sub-session's main input from another bot.** Bots still reach a sub-session only through its owner.
-- **A model-based check of reflection (P7) or of handover quality** in the product. Both are checked through instructions, review
-  and the evaluations in section 5.
-- **Making Linux WebKit equivalent to Safari.** It may stay as an extra Linux tier, but it is never evidence for Safari.
-- **Migration of old messages or receipts.** Old inbox entries load without receipts. Old `normal` messages keep their meaning as
-  not urgent.
+- **Interrupting a running turn** by a bot's message: steer never cancels. Interrupting stays with the person, `stop_all`, a
+  chief's `update_mission` `interrupt`, and a bot's own `send_to_sub_session` `interrupt`.
+- **Another bot steering a sub-session.** Bots reach a sub-session only through its owner.
+- **A model-based check of reflection (P7) or handover quality.** Instructions, review and section 5's evaluations cover them.
+- **Linux WebKit as Safari.** It may stay an extra Linux tier, never evidence for Safari.
+- **Migration.** Old inbox entries load without receipts; old `normal` messages mean not urgent; an old mission is version 1.
 
 ## 5. How each part is tested
 Each test shows observable behaviour. Each new component clause is listed with the test that closes it.
@@ -325,7 +328,7 @@ Each test shows observable behaviour. Each new component clause is listed with t
 | Receipts (2.4) | Unit, relay-core `message-receipts.test.ts`; contract, the previous-state load on both stores | delivered, seen, steered and answered are set from the Host's settle; rejection clears them; the last 3 per sender are shown; old entries load without them |
 | Busy too long (2.5) | Unit, relay-core `peer-status.test.ts` with an injected clock | One step over 2 minutes or one turn over 10 minutes gives "busy in main session"; idle with workers gives "available · N workers running"; the reminder fires once per turn |
 | Background work (2.5) | Component, the bot card on builder states | The counts and "主会话忙 N 分钟" in English and Chinese, at 360 px and on desktop |
-| Staff missions (2.7) | Unit, relay-core `staff-mission.test.ts`; integration, controller `task-worker.test.ts`; component, the details panel | Chief line allowed, others `forbidden`; `why` required; 5 versions kept; idle starts a turn, busy is steered, paused waits and a newer update replaces an unread one; the quiet line and version diff in en and zh |
+| Staff missions (2.7) | Unit, relay-core `staff-mission.test.ts`; integration, controller `task-worker.test.ts`; component, the details panel | Chief line allowed, others `forbidden`; 5 versions with who, when, why; the check runs on staff and self writes; a self-write notifies the chief; idle starts a turn, busy is steered, `interrupt` cancels, paused waits and a newer update replaces an unread one; the quiet line and version diff in en and zh |
 | Handover (2.6) | Unit, relay-core `bot-handover.test.ts` | The warning for a brief without Goal or Done when; the item waits for the receiver's plan; a newer handover supersedes the older one and the frame says so |
 | End to end | E2E flow E39 "steer and receipts" (Chromium, and WebKit on the Mac) | Two scripted bots: A hands B an item while B runs a long scripted turn; B sees it in that turn and answers with its plan; A's `read_bot` shows "seen (running turn)" and B's card shows "busy in main session" |
 | Operating model in practice (P1, P2, P7) | Local/native evaluation by hand, recorded on the item | A real coordinator and the tester take one goal through the model. Pass: the tester's main session never runs a tier, its plan message arrives before work starts, the result links the evidence, and no relay round trip happens |
@@ -339,12 +342,9 @@ through end to end under the new missions.
 - **Added by this design:** sub-session steer, the per-provider fallback, the ending-turn check, the busy status, the mission
   check, staff missions (2.7), the handover shape, reflection.
 
-## 7. Questions for the owner
-1. **Thresholds.** The design uses 2 minutes for one step and 10 minutes for one turn before "busy in main session". Are these
-   right?
-2. **Steering sub-sessions.** `send_to_sub_session` would steer by default (2.4). Do you want that, or should it stay queue by
-   default?
-3. **The receiver's plan.** Should the plan message (2.6) be required, so an item cannot move to `working` without it, or only
-   asked for in the instructions?
-4. **Staff missions.** `why` is required when a chief rewrites a staff bot's mission (2.7). The proposal is to keep it required.
-   Should it be?
+## 7. Open questions and build order
+- **Pending the owner, with the coordinator's recommendation:** (1) busy is 2 min per step and 10 min per turn; (2)
+  `send_to_sub_session` steers by default; (3) the receiver's plan is required before an item counts as `working`; (4) `why`
+  is required on both paths of 2.7 (this design's proposal).
+- **Build order:** (1) live missions, 2.7 with its part of 2.3; (2) steer and receipts, 2.4; (3) busy status, 2.5; (4) the base
+  instructions, 2.1, and mission guidance, 2.2; (5) handover, 2.6; (6) the rest of 2.3.

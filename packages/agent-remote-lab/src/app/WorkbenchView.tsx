@@ -113,6 +113,7 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
   const routineDirectory = useMemo(() => ({ ...tasksDirectory,
     routinesOf: (botId: string) => tasks?.find(team => team.inbox?.botId === botId && team.status === 'active')?.inbox?.routines ?? (tasks?.some(team => team.inbox?.botId === botId) ? [] : undefined),
     reviewOf: (botId: string) => tasks?.find(team => team.inbox?.botId === botId && team.status === 'active')?.inbox?.reviewLog ?? [],
+    missionsOf: (botId: string) => tasks?.find(team => team.inbox?.botId === botId && team.status === 'active')?.inbox?.missions ?? [],
     undoReview: async (botId: string, entry: number) => {
       const result = await chainClient.act({ action: 'review_undo', botId, entry }) as { undone?: boolean };
       updateTaskRoster(baseUrl, (await taskClient.list()).filter(team => !!team.task || !!team.inbox || !!team.ask));

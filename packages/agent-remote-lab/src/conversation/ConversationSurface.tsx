@@ -38,7 +38,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   const detailsHost: AssistantDetailsHost | undefined = providedHost ?? (tileChrome ? { surface: phone ? 'sheet' : 'panel', slot: tileDetailsSlot, open: tileDetailsOpen,
     setOpen: setTileDetailsOpen } : undefined);
   const process = useProcessMode(processAssistant);
-  const mission = processAssistant ? { text: processAssistant.details?.mission ?? '', save: (text: string) => {
+  const mission = processAssistant ? { text: processAssistant.details?.mission ?? '', ...(processAssistant.details?.guidance ? { guidance: processAssistant.details.guidance } : {}), save: (text: string) => {
     const { mission: _previous, ...rest } = processAssistant.details ?? {};
     processAssistant.update(text ? { ...rest, mission: text } : rest);
   } } : undefined;

@@ -11,7 +11,7 @@ import { plain } from './drafts.js';
 import type { TeamBrokerPorts } from './teams.js';
 import type { BotInboxes } from './inboxes.js';
 import { pushBackQuietRoutines } from './routines.js';
-import { defaultPriority, type PriorityFacts } from './message-default-priority.js';
+import { inboxMessageId } from './message-receipts.js';
 const HOUR_MS = 60 * 60_000;
 
 /** What the Team broker lends assistant messages. */
@@ -131,39 +131,41 @@ export class AssistantMessages {
     return this.deliver(from, to, call);
   }
   /** Queues a message from a bot (standing or temporary) in a standing bot's inbox. */
-  async deliver(from: { key: string; name: string }, to: Assistant, call: { operationId: string; text: string; replyTo?: string; final?: boolean; frame?: 'person'; tag?: string; item?: number; ack?: true; priority?: MessagePriority; defaults?: Omit<PriorityFacts, 'answersRequest'> }): Promise<BotMessageResult> {
+  async deliver(from: { key: string; name: string }, to: Assistant, call: { operationId: string; text: string; replyTo?: string; final?: boolean; frame?: 'person'; tag?: string; item?: number; ack?: true; priority?: MessagePriority }): Promise<BotMessageResult> {
     const sent = await this.broker.change(teams => {
       const now = this.broker.ports.now();
       const inbox = this.inboxes.prepare(teams, to, now) ?? fail('Team capacity reached.');
       const recent = inbox.inbox!.recent ??= [];
       const existing = recent.find(item => item.operationId === call.operationId && item.from === from.key);
       if (existing) return { messageId: existing.id, duplicate: true };
-      let hop = 1, root: string | undefined, answersRequest = false;
+      let hop = 1, root: string | undefined;
       if (call.replyTo) {
         // A temporary bot has no inbox: what reached it came as input to its task, so it names no earlier message.
         const own = 'hostId' in from ? this.inboxes.current(teams, from as Assistant)?.inbox?.recent ?? [] : [];
         const parent = own.find(item => item.id === call.replyTo && item.from === to.key) ?? fail('reply_to must name a message this assistant received from them.');
         // The depth is recorded in the chain, not refused (bots design 7).
-        hop = parent.hop + 1; root = parent.root ?? parent.id; answersRequest = parent.urgent === true;
+        hop = parent.hop + 1; root = parent.root ?? parent.id;
       }
-      // Urgent starts a turn now; past the hourly limit for this sender it goes as normal, and the result says so. An ack has no priority.
-      // A bot's message that names no priority goes by what it is (message-default-priority.ts).
-      let priority = call.ack ? undefined : call.priority ?? (call.defaults ? defaultPriority({ ...call.defaults, answersRequest }) : undefined), limited = false;
-      if (priority === 'urgent' && recent.filter(item => item.from === from.key && item.urgent && item.at !== undefined && now - item.at < HOUR_MS).length >= URGENT_PER_HOUR) { priority = 'normal'; limited = true; }
+      // urgent reaches the receiver now, in its running turn; normal waits for its next turn. An ack has no priority; input the Relay frames has none and goes between turns.
+      // The hourly limit catches a runaway loop only (operating model 2.4): a chief's messages to its staff and replies never count, and the
+      // rest count per item, so one exchange about an item cannot demote coordination about another.
+      let priority: MessagePriority | undefined = call.ack ? undefined : call.priority, limited = false;
+      const exempt = to.chief === from.key || call.replyTo !== undefined;
+      if (priority === 'urgent' && !exempt && recent.filter(item => item.from === from.key && item.urgent && item.counted && item.item === call.item && item.at !== undefined && now - item.at < HOUR_MS).length >= URGENT_PER_HOUR) { priority = 'normal'; limited = true; }
       const seat = inbox.members[0]!, messageId = `m${digest([inbox.id, from.key, call.operationId]).slice(0, 12)}`;
-      const message = { id: digest(['assistant-message', inbox.id, messageId]), from: seat.id, to: seat.id, status: 'queued' as const, createdAt: now, ...(call.ack ? { ack: call.ack } : {}), ...(priority ? { priority } : {}),
+      const message = { id: inboxMessageId(inbox.id, messageId), from: seat.id, to: seat.id, status: 'queued' as const, createdAt: now, ...(call.ack ? { ack: call.ack } : {}), ...(priority ? { priority } : {}), ...(priority === 'urgent' ? { steer: true as const } : {}),
         // The person's words to a bot are framed as what they are, from the record; any other text is a bot's message.
         text: call.frame === 'person' ? personWroteText({ bot: from.name, text: call.text }) : assistantMessageText({ messageId, from: from.name, ...(call.replyTo ? { replyTo: call.replyTo, ...(call.final ? { final: true } : {}) } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(priority === 'urgent' ? { urgent: true } : {}), body: call.text }) };
       assertTeamQueueCapacity(inbox, message);
       inbox.messages.push(message); pushBackQuietRoutines(inbox, now);
-      recent.push({ id: messageId, from: from.key, hop, operationId: call.operationId, ...(call.ack ? {} : { at: now }), root: root ?? messageId, ...(call.item !== undefined ? { item: call.item } : {}), ...(priority === 'urgent' ? { urgent: true as const } : {}) });
+      recent.push({ id: messageId, from: from.key, hop, operationId: call.operationId, ...(call.ack ? {} : { at: now }), root: root ?? messageId, ...(call.item !== undefined ? { item: call.item } : {}), ...(priority === 'urgent' ? { urgent: true as const, ...(exempt ? {} : { counted: true as const }) } : {}) });
       if (recent.length > RECENT_KEEP) recent.splice(0, recent.length - RECENT_KEEP);
       inbox.revision++; inbox.updatedAt = now;
       return { messageId, duplicate: false, limited, priority };
     });
     if (sent.duplicate) return { outcome: 'duplicate', messageId: sent.messageId };
-    const limit = 'limited' in sent && sent.limited ? { reason: `urgent limit: at most ${URGENT_PER_HOUR} urgent messages an hour to one bot; this one waits for its next turn` } : {};
     // Binding a main session where it is never creates anything, so a Host that was offline is asked again with the next message.
+    const limit = 'limited' in sent && sent.limited ? { reason: `urgent limit: at most ${URGENT_PER_HOUR} urgent messages an hour to one bot about one item; this one waits for its next turn` } : {};
     const receiver = await this.inboxes.bind(to);
     return { messageId: sent.messageId, outcome: receiver?.creation === 'ready' ? 'delivered' : 'held', ...('priority' in sent && sent.priority ? { priority: sent.priority } : {}), ...limit };
   }

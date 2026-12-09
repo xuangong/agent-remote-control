@@ -70,8 +70,10 @@ export const TeamMessage = Type.Object({ id, from: id, to: id, text,
   /** A bot's acknowledgement (message status `ack`): the Host is not given it until another input is queued for the same seat, and then it arrives with that input. */
   ack: Type.Optional(Type.Literal(true)),
   /**
-   * A bot's message by priority (coordination gaps design 4): `urgent` starts a turn of an idle receiver now and is read first; `normal` is kept back, like an
-   * ack, until another input is queued for the same seat or `NORMAL_HOLD_MS` has passed. Other input has none and is delivered as it always was.
+   * A bot's message by priority (coordination gaps design 4; steer by default, 2026-12-10): `urgent`, the default, reaches the receiver now: it joins
+   * the running turn of a bot's main session before its next step (steer), or starts a turn of an idle one, and is read first. `normal` (the tool's
+   * `not_urgent`) is kept back, like an ack, until another input is queued for the same seat or `NORMAL_HOLD_MS` has passed. Other input has none
+   * and is delivered between turns as it always was.
    */
   priority: Type.Optional(enumOf('urgent', 'normal')),
   /** It joins the receiver's running turn before its next step (steer) where the receiver's agent takes input mid-turn, and starts a turn of an idle one; without it, input waits for the next turn. */
@@ -87,7 +89,7 @@ export const MissionVersion = Type.Object({ at: Type.Number(), by: BotName, byBo
 export type MissionVersion = Static<typeof MissionVersion>;
 /** How long a normal message waits for the receiver's next turn before it is delivered by itself. */
 export const NORMAL_HOLD_MS = 30 * 60_000;
-/** Urgent messages one sender may send one receiver in an hour; the next is sent as normal. */
+/** Urgent messages one sender may send one receiver about one item in an hour; the next is sent as normal. A chief's messages to its staff and replies do not count. */
 export const URGENT_PER_HOUR = 10;
 export const MessagePriority = Type.Union([Type.Literal('urgent'), Type.Literal('normal')]);
 export type MessagePriority = Static<typeof MessagePriority>;
@@ -125,8 +127,12 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
     root: Type.Optional(AssistantMessageId), item: Type.Optional(Type.Integer({ minimum: 1 })),
     /** The work routine signalled it once; it is not a signal again. */
     signalled: Type.Optional(Type.Literal(true)),
-    /** It was sent urgent: the urgent messages of the last hour are counted from these. */
-    urgent: Type.Optional(Type.Literal(true)) }, object), { maxItems: 64 })),
+    /** It was sent urgent (the default); a message without it was sent not urgent, or is an ack. */
+    urgent: Type.Optional(Type.Literal(true)),
+    /** It counts toward the sender's hourly urgent limit: neither a chief's message to its staff nor a reply (operating model 2.4). */
+    counted: Type.Optional(Type.Literal(true)),
+    /** Read receipts: when the bot's Host gave it to the bot's session, and when the session took it in; `steered`: it joined a running turn rather than starting one. */
+    delivered: Type.Optional(Type.Number()), seen: Type.Optional(Type.Number()), steered: Type.Optional(Type.Literal(true)) }, object), { maxItems: 64 })),
   /** The turns of the main session since the last self-review, and the journal of what reviews wrote (the latest thirty). */
   review: Type.Optional(ReviewCount), reviewLog: Type.Optional(Type.Array(ReviewLogEntry, { maxItems: REVIEW_LOG_KEPT })),
   /** The work log: what its answer sessions did elsewhere, oldest first. `logSeen`: the last seq its main session was told of. */
@@ -300,7 +306,7 @@ export const TeamHostCall = Type.Union([
     replyTo: Type.Optional(AssistantMessageId), status: Type.Optional(Type.Union([Type.Literal('progress'), Type.Literal('done'), Type.Literal('failed'), Type.Literal('needs_input'), Type.Literal('ack')])),
     /** In a room: pass this turn instead of speaking. */
     pass: Type.Optional(Type.Boolean()),
-    /** urgent wakes the receiver now, normal waits for its next turn; absent (a Controller before priorities) is urgent. Ignored on an ack. */
+    /** urgent (absent: urgent) reaches the receiver now, in its running turn or by starting one; normal waits for its next turn. Ignored on an ack. */
     priority: Type.Optional(MessagePriority),
     /** Files already uploaded with attachment_finish, which the message carries (bots design 3.4). */
     attachments: Type.Optional(Type.Array(AttachmentId, { minItems: 1, maxItems: ATTACHMENTS_PER_MESSAGE, uniqueItems: true })),

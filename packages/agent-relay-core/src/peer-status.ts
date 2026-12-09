@@ -1,13 +1,13 @@
 /**
  * What a bot sees of another bot before it writes to it: whether the other one can answer now. One pure rule over the facts the
  * Relay holds (its Host, its inbox, the person's pause), so `list_bots` and `read_bot` say the same thing. The first matching state wins:
- * uninstalled, reconnecting, offline (its Host, its provider or its session cannot be reached), paused, waiting on the person, not responding, working, held (normal priority), dormant, available.
+ * uninstalled, reconnecting, offline (its Host, its provider or its session cannot be reached), paused, waiting on the person, not responding, working, held (not urgent), dormant, available.
  *
  * `dormant` is a bot that can be woken but whose runtime is not open on its Host: it answers after a few seconds of preparing. It is told apart from `offline`,
  * which cannot be woken now. `reason` names the cause of `offline` by the same codes the page words (`host_offline`, `host_uninstalled`, `provider_unavailable`, or the code of
  * the failure that stopped the session opening).
  */
-export type PeerState = 'available' | 'working' | 'waiting on the person' | 'paused' | 'reconnecting' | 'offline' | 'uninstalled' | 'not responding' | 'held (normal priority)' | 'dormant';
+export type PeerState = 'available' | 'working' | 'waiting on the person' | 'paused' | 'reconnecting' | 'offline' | 'uninstalled' | 'not responding' | 'held (not urgent)' | 'dormant';
 
 export interface PeerFacts {
   now: number;
@@ -34,7 +34,7 @@ export interface PeerFacts {
   /** Input that reached the Relay for the bot and is not picked up yet, held or not; and when the oldest of the input given to its Host now arrived. */
   queued: number;
   oldestQueuedAt?: number;
-  /** When the first normal message held for the bot's next turn goes by itself, while one is held (coordination gaps design 4). */
+  /** When the first not-urgent message held for the bot's next turn goes by itself, while one is held (coordination gaps design 4). */
   heldUntil?: number;
 }
 export interface PeerStatus { state: PeerState; /** Why the bot is offline. */ reason?: string; /** How long the bot has been in this state, when known. */ forMs?: number; /** How long until held input goes by itself. */ leftMs?: number; queued: number }
@@ -55,7 +55,7 @@ export function peerStatus(facts: PeerFacts): PeerStatus {
   if (facts.waitingOnPerson) return { state: 'waiting on the person', ...since(facts, facts.activitySince), queued };
   if (queued > 0 && facts.activity !== 'busy' && facts.oldestQueuedAt !== undefined && facts.now - facts.oldestQueuedAt >= NOT_RESPONDING_AFTER_MS) return { state: 'not responding', forMs: facts.now - facts.oldestQueuedAt, queued };
   if (facts.activity === 'busy') return { state: 'working', ...since(facts, facts.activitySince), queued };
-  if (facts.heldUntil !== undefined) return { state: 'held (normal priority)', leftMs: Math.max(0, facts.heldUntil - facts.now), queued };
+  if (facts.heldUntil !== undefined) return { state: 'held (not urgent)', leftMs: Math.max(0, facts.heldUntil - facts.now), queued };
   return { state: facts.resident === false ? 'dormant' : 'available', queued };
 }
 

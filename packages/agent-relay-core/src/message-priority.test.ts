@@ -33,7 +33,9 @@ function fixture() {
   const read = () => { state = committed.produce(state, draft => { for (const team of draft) for (const message of team.messages) if (message.status === 'queued') { message.status = 'accepted'; message.acceptance = 'handled'; } }); };
   /** Tracker's inbox exists and holds nothing yet. */
   const ready = async () => { await send('hello', { priority: 'urgent' }); read(); };
-  return { send, say, board, polled, ready, advance: (ms: number) => { now += ms; }, state: () => state };
+  const host = (call: Record<string, unknown>) => broker.hostCall('mac', call as never);
+  const list = () => broker.hostCall('mac', { action: 'list_bots', owner: { providerId: 'claude', nativeSessionId: 'chief' } } as never);
+  return { send, say, board, polled, ready, host, list, advance: (ms: number) => { now += ms; }, state: () => state };
 }
 
 describe('message priority', () => {
@@ -74,35 +76,71 @@ describe('message priority', () => {
   });
 });
 
-describe('a message that names no priority', () => {
-  it('goes normal, says so, and is held, when nothing makes it urgent', async () => {
+describe('a message that names no priority (operating model 2.4: urgent and steered by default)', () => {
+  it('goes urgent, joins the receiver\'s running turn (steer) and is given to the Host at once', async () => {
     const f = fixture(); await f.ready();
-    expect(await f.send('plain')).toMatchObject({ outcome: 'delivered', priority: 'normal' });
-    expect(await f.polled()).toEqual([]);
+    expect(await f.send('plain')).toMatchObject({ outcome: 'delivered', priority: 'urgent' });
+    expect((await f.polled()).some(line => line.startsWith('[Message from Chief'))).toBe(true);
+    const message = f.state().find(team => team.inbox?.botId === ids.tracker)!.messages.find(item => item.text.includes('Message plain.'));
+    expect(message).toMatchObject({ priority: 'urgent', steer: true });
   });
-
-  it('goes urgent from the receiver\'s chief', async () => {
-    const f = fixture();
-    expect(await f.say('chief', 'Runner', 'to-staff')).toMatchObject({ priority: 'urgent' });
+  it('waits for the receiver\'s next turn, without steer, only when the sender marks it normal (the tool\'s not_urgent)', async () => {
+    const f = fixture(); await f.ready();
+    expect(await f.send('fyi', { priority: 'normal' })).toMatchObject({ priority: 'normal' });
+    expect(f.state().find(team => team.inbox?.botId === ids.tracker)!.messages.find(item => item.text.includes('Message fyi.'))).not.toHaveProperty('steer');
   });
-
-  it('goes urgent when it names an item the receiver does, and normal when the item is someone else\'s', async () => {
+  it('gives an ack no priority and no steer, even from the chief', async () => {
     const f = fixture();
-    await f.board([{ title: 'Write the notes', assignee: 'Scribe', status: 'working' }, { title: 'Run the gate', assignee: 'Tracker', status: 'working' }]);
-    expect(await f.say('chief', 'Scribe', 'about-own', { item: 1 })).toMatchObject({ priority: 'urgent' });
-    expect(await f.say('chief', 'Scribe', 'about-other', { item: 2 })).toMatchObject({ priority: 'normal' });
-  });
-
-  it('goes urgent when it answers an urgent message of the receiver, and normal when it answers a normal one', async () => {
-    const f = fixture();
-    const asked = await f.say('chief', 'Scribe', 'request', { priority: 'urgent' }), told = await f.say('chief', 'Scribe', 'fyi', { priority: 'normal' });
-    expect(await f.say('scribe', 'Chief', 'answer', { replyTo: asked.messageId })).toMatchObject({ priority: 'urgent' });
-    expect(await f.say('scribe', 'Chief', 'noted', { replyTo: told.messageId })).toMatchObject({ priority: 'normal' });
-  });
-
-  it('goes urgent when it asks or ends work, and an ack has no priority even from the chief', async () => {
-    const f = fixture();
-    expect(await f.say('scribe', 'Chief', 'question', { status: 'needs_input' })).toMatchObject({ priority: 'urgent' });
     expect(await f.say('chief', 'Runner', 'thanks', { status: 'ack' })).not.toHaveProperty('priority');
+  });
+});
+
+describe('the urgent limit catches runaway loops only (operating model 2.4)', () => {
+  it('never counts a chief\'s messages to its staff', async () => {
+    const f = fixture();
+    for (let n = 0; n <= URGENT_PER_HOUR + 2; n++) expect(await f.say('chief', 'Runner', `c${n}`)).toMatchObject({ priority: 'urgent' });
+  });
+  it('never counts replies', async () => {
+    const f = fixture();
+    for (let n = 0; n <= URGENT_PER_HOUR + 1; n++) {
+      const asked = await f.say('scribe', 'Chief', `q${n}`, { priority: 'normal' });
+      expect(await f.say('chief', 'Scribe', `a${n}`, { replyTo: asked.messageId })).toMatchObject({ priority: 'urgent' });
+    }
+  });
+  it('counts the rest per item, so a busy exchange about one item leaves another urgent', async () => {
+    const f = fixture();
+    // Scribe is not Chief's staff, so Chief's messages to it count.
+    await f.board([{ title: 'Run the gate', assignee: 'Scribe', status: 'working' }, { title: 'Write the notes', assignee: 'Scribe', status: 'working' }]);
+    for (let n = 1; n <= URGENT_PER_HOUR; n++) expect(await f.say('chief', 'Scribe', `g${n}`, { item: 1 })).toMatchObject({ priority: 'urgent' });
+    expect(await f.say('chief', 'Scribe', 'g-over', { item: 1 })).toMatchObject({ priority: 'normal', reason: expect.stringContaining('urgent limit') });
+    expect(await f.say('chief', 'Scribe', 'n1', { item: 2 })).toMatchObject({ priority: 'urgent' });
+  });
+});
+
+describe('read receipts (operating model 2.4)', () => {
+  /** The Host claims and settles one queued message of Tracker's inbox as its session took it. */
+  const take = async (f: ReturnType<typeof fixture>, text: string, acceptance: 'started' | 'queued' | 'handled' | undefined, outcome: 'accepted' | 'rejected' = 'accepted') => {
+    const inbox = f.state().find(team => team.inbox?.botId === ids.tracker)!, message = inbox.messages.find(item => item.text.includes(text))!, memberId = inbox.members[0]!.id;
+    const call = (extra: Record<string, unknown>) => f.host({ teamId: inbox.id, memberId, messageId: message.id, ...extra });
+    await call({ action: 'claim', expectedNativeSessionId: 'tracker' });
+    await call({ action: 'settle', outcome, ...(acceptance ? { acceptance } : {}) });
+  };
+  const mine = async (f: ReturnType<typeof fixture>) => ((await f.list()) as { bots: Array<{ name: string; your_messages?: unknown[] }> }).bots.find(bot => bot.name === 'Tracker')?.your_messages;
+
+  it('show the sender whether its message was delivered, seen inside the running turn or by a new one, and answered', async () => {
+    const f = fixture();
+    const steered = await f.send('s1'), started = await f.send('s2'), queued = await f.send('s3');
+    await take(f, 'Message s1.', 'handled'); await take(f, 'Message s2.', 'started'); await take(f, 'Message s3.', 'queued');
+    await f.say('tracker', 'Chief', 'reply', { replyTo: steered.messageId });
+    expect(await mine(f)).toEqual([
+      { id: steered.messageId, sent: expect.any(String), priority: 'urgent', delivered: expect.any(String), seen: expect.any(String), seen_in: 'running turn', answered: true },
+      { id: started.messageId, sent: expect.any(String), priority: 'urgent', delivered: expect.any(String), seen: expect.any(String), seen_in: 'new turn' },
+      { id: queued.messageId, sent: expect.any(String), priority: 'urgent', delivered: expect.any(String) }]);
+  });
+  it('clear when the Host could not give the message to the session', async () => {
+    const f = fixture();
+    const sent = await f.send('r1');
+    await take(f, 'Message r1.', undefined, 'rejected');
+    expect(await mine(f)).toEqual([{ id: sent.messageId, sent: expect.any(String), priority: 'urgent' }]);
   });
 });

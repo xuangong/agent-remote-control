@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
+import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
 import { botLive, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
 import type { GoalTurn } from './sub-goal.js';
@@ -27,7 +28,6 @@ import { assertWritable, byRank, forgetIn, rankedIn, recallLimit, rememberIn, ty
 import { subSessionId } from './chain-scope.js';
 import { cutReply } from './reply-text.js';
 import { checkMission } from './mission-check.js';
-import type { PriorityFacts } from './message-default-priority.js';
 import type { AttachmentStore } from './attachments.js';
 import { chooseHost } from './host-choice.js';
 import { sessionLines } from './host-place-summary.js';
@@ -52,7 +52,7 @@ const placeResult = (place?: { name: string; cwd: string; chose?: string }) => p
 const fold = (text: string) => text.trim().toLocaleLowerCase('en');
 const running = (team: SavedTeam) => team.status === 'active' && (team.task?.state === 'working' || team.task?.state === 'needs_input');
 export { subSessionId };
-type SendCall = Pick<Call<'bot_message'>, 'owner' | 'operationId' | 'text' | 'status' | 'replyTo' | 'patch' | 'cause' | 'item' | 'priority'> & { tag?: string; final?: boolean; defaults?: Omit<PriorityFacts, 'answersRequest'> };
+type SendCall = Pick<Call<'bot_message'>, 'owner' | 'operationId' | 'text' | 'status' | 'replyTo' | 'patch' | 'cause' | 'item' | 'priority'> & { tag?: string; final?: boolean };
 /** A goal as a bot reads it. */
 const goalOut = (goal: TaskGoalView) => ({ objective: goal.objective, status: goal.status, mechanism: goal.mechanism, iterations: goal.iterations, tokens_used: goal.tokensUsed,
   ...(goal.tokenBudget !== undefined ? { token_budget: goal.tokenBudget } : {}), ...(goal.costCapUsd !== undefined ? { cost_cap_usd: goal.costCapUsd } : {}), ...(goal.lastReason ? { last_reason: goal.lastReason } : {}) });
@@ -702,18 +702,15 @@ export class BotCalls {
     const text = files.length ? `${call.text}\n${attachmentLines(files)}` : call.text;
     // A message with a status to the bot whose board holds an item assigned to the sender is a report on that item; any other message
     // naming an item only tags the exchange with it: an item is assigned by create_bot with the item or by a board write, never by a message.
-    // What the message is, for its priority when the sender names none: the receiver's chief writes, or it is about an item the receiver does.
-    const senderIsChief = to.standing?.chief === from.key;
-    const defaults = (receiverDoesItem: boolean) => ({ ...(call.status ? { status: call.status } : {}), senderIsChief, itemForReceiver: receiverDoesItem });
     const held = call.status !== undefined && call.status !== 'ack' && to.standing ? heldItem(this.board.read(to.standing), from.key, call.item) : undefined;
     if (call.item !== undefined && !held && from.standing) {
       // The item its receiver's board holds for the sender is the one it names; otherwise it names one of its own board.
       const item = (to.standing ? heldItem(this.board.read(to.standing), from.key, call.item) : undefined) ?? this.board.read(from.standing)?.items.find(entry => entry.key === call.item);
       if (!item) return { outcome: 'forbidden', reason: `No item ${call.item} on your board; read it with board.` };
-      return this.route(hostId, from, to, { ...call, text, item: item.key, tag: itemTagText({ key: item.key, title: item.title, from: from.name }), defaults: defaults(item.assignee === to.key) });
+      return this.route(hostId, from, to, { ...call, text, item: item.key, tag: itemTagText({ key: item.key, title: item.title, from: from.name }) });
     }
     const { item: _named, ...plainCall } = call;
-    const result = await this.route(hostId, from, to, { ...plainCall, text, defaults: defaults(false), ...(held ? { item: held.key, tag: itemTagText({ key: held.key, title: held.title, from: from.name }) } : {}) });
+    const result = await this.route(hostId, from, to, { ...plainCall, text, ...(held ? { item: held.key, tag: itemTagText({ key: held.key, title: held.title, from: from.name }) } : {}) });
     // The report is the item's latest, whoever made it; its status follows only when the assignee is the bot created for the item.
     if (held && to.standing && (result.outcome === 'delivered' || result.outcome === 'held')) await this.board.report(to.standing, from.key, held.key, call.status, call.text, false);
     return result;
@@ -728,9 +725,9 @@ export class BotCalls {
     if (from.standing && (answers.length || item !== undefined) && (result.outcome === 'delivered' || result.outcome === 'held')) await this.inboxes.answered(from.standing, answers, to.key, item);
     return result;
   }
-  /** Where a message goes by who sends it to whom, and the outcome. */
+  /** Where a message goes by who sends it to whom, and the outcome. A bot's message is urgent unless its sender marked it not urgent. */
   private async send(_hostId: string, from: Bot, to: Bot, call: SendCall): Promise<BotMessageResult> {
-    return this.messages.deliver(from.standing ?? { key: from.key, name: from.name }, to.standing!, { operationId: call.operationId, text: call.text, ...(call.replyTo ? { replyTo: call.replyTo } : {}), ...(call.final ? { final: true } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(call.item !== undefined ? { item: call.item } : {}), ...(call.status === 'ack' ? { ack: true as const } : call.priority ? { priority: call.priority } : {}), ...(call.defaults ? { defaults: call.defaults } : {}) });
+    return this.messages.deliver(from.standing ?? { key: from.key, name: from.name }, to.standing!, { operationId: call.operationId, text: call.text, ...(call.replyTo ? { replyTo: call.replyTo } : {}), ...(call.final ? { final: true } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(call.item !== undefined ? { item: call.item } : {}), ...(call.status === 'ack' ? { ack: true as const } : { priority: call.priority ?? 'urgent' }) });
   }
   /**
    * A standing bot's turn ended with a final text, and one message from another bot started it (bots design 3.3): the text goes
@@ -763,7 +760,7 @@ export class BotCalls {
     return standing ? { key: standing.key, name: standing.name, standing } : undefined;
   }
   /** Whether a standing bot can answer now: the Relay's facts about its Host, its inbox and the person's pause, as the status a bot reads. */
-  private peer(bot: Assistant) {
+  private peer(bot: Assistant, viewer?: string) {
     const inbox = this.inboxes.current(this.broker.ports.read(), bot), seat = inbox?.members[0], host = this.ports.host?.(bot.hostId) ?? { online: true };
     const residency = bot.providerId && bot.nativeSessionId ? this.ports.residency?.(bot.hostId, bot.providerId, bot.nativeSessionId) : undefined;
     const now = this.broker.ports.now(), forSeat = (messages: readonly TeamMessage[]) => messages.filter(message => message.to === seat?.id && (message.status === 'queued' || message.status === 'dispatching'));
@@ -777,13 +774,14 @@ export class BotCalls {
       paused: inbox?.inbox?.paused === true || this.unattendedPaused(bot.key), waitingOnPerson: inbox?.inbox?.waiting === true, activity: seat?.activity ?? 'unknown', ...(seat ? { activitySince: seat.updatedAt } : {}),
       queued: unpicked.length, ...(given.length ? { oldestQueuedAt: Math.min(...given.map(message => message.createdAt)) } : {}),
       ...(held.length ? { heldUntil: Math.min(...held.map(message => message.createdAt)) + NORMAL_HOLD_MS } : {}) })),
-      ...(presence ? { presence: { state: presence.state, ...(presence.reason ? { reason: presence.reason } : {}), ...(presence.failure ? { failure: presence.failure } : {}) } } : {}) };
+      ...(presence ? { presence: { state: presence.state, ...(presence.reason ? { reason: presence.reason } : {}), ...(presence.failure ? { failure: presence.failure } : {}) } } : {}),
+      ...(() => { const receipts = viewer ? receiptsFrom(inbox?.inbox?.recent, viewer, now) : []; return receipts.length ? { your_messages: receipts } : {}; })() };
   }
   /** The standing bots of the account the caller may message, each with its name, label and mission; a sub-session is never among them. */
   list(hostId: string, call: Call<'list_bots'>) {
     const self = this.caller(hostId, call.owner);
     const standing = accountDirectory(this.ports.groups()).filter(item => item.key.startsWith('b_') && item.key !== self.key && !item.hidden)
-      .map((item): BotListing => ({ id: item.key, name: item.name, ...(item.label ? { label: item.label } : {}), ...(item.mission ? { mission: item.mission } : {}), ...(item.primary ? { primary: true as const } : {}), ...this.peer(item), ...(item.hostId && this.places ? { host: { id: item.hostId, name: this.places.name(item.hostId) } } : {}),
+      .map((item): BotListing => ({ id: item.key, name: item.name, ...(item.label ? { label: item.label } : {}), ...(item.mission ? { mission: item.mission } : {}), ...(item.primary ? { primary: true as const } : {}), ...this.peer(item, self.key), ...(item.hostId && this.places ? { host: { id: item.hostId, name: this.places.name(item.hostId) } } : {}),
         ...(item.hostId === hostId && item.nativeSessionId ? { session: { providerId: item.providerId, nativeSessionId: item.nativeSessionId } } : {}) }));
     // A standing bot also reads where its open board items stand here.
     const open = (self.standing && this.board.read(self.standing)?.items.filter(entry => boardItemOpen(entry.status)).map(summary)) || [];
@@ -838,6 +836,6 @@ export class BotCalls {
     if (!found?.nativeSessionId || found.hostId !== hostId) fail(found ? 'That bot runs on another computer; ask it with message instead.' : NOT_FOUND);
     const current = this.broker.ports.resolveSession(found!.hostId, found!.providerId, found!.nativeSessionId!);
     // Reading another bot also says whether it can answer now.
-    return { providerId: current.providerId, nativeSessionId: current.nativeSessionId, ...(!own && typeof bot === 'object' && bot.standing ? this.peer(bot.standing) : {}) };
+    return { providerId: current.providerId, nativeSessionId: current.nativeSessionId, ...(!own && typeof bot === 'object' && bot.standing ? this.peer(bot.standing, self.key) : {}) };
   }
 }

@@ -7,6 +7,7 @@ import type { AttachmentStore } from './attachments.js';
 import { accountDirectory, AssistantMessages, type AssistantPorts } from './assistants.js';
 import { roomAction, Rooms } from './rooms.js';
 import { BotInboxes } from './inboxes.js';
+import { recordReceipt } from './message-receipts.js';
 import { BotCalls } from './bot-calls.js';
 import { BotMigrations, type MigrationPorts } from './bot-migration.js';
 import { BotAsks } from './bot-asks.js';
@@ -496,7 +497,7 @@ export class TeamBroker {
           if (message.chain) self.chain = { id: message.chain, at: now };
         }
         else { if (call.resolvedTarget && (!message.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(message.resolvedTarget))) fail('Team receipt recipient changed.'); if (message.status !== 'dispatching' && message.status !== 'unknown' && message.status !== call.outcome && !withdrawable(message, call.outcome)) fail('Message is already settled.'); message.status = call.outcome; if (message.acceptance !== 'started' && message.acceptance !== 'handled') message.acceptance = call.acceptance; message.error = call.error; }
-        if (call.action === 'settle') taskSettled(team, message, now);
+        if (call.action === 'settle') { taskSettled(team, message, now); recordReceipt(team, message, now); }
         return message;
       }
       active(team);

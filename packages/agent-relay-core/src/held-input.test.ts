@@ -35,6 +35,12 @@ describe('input kept back for the receiver\'s next turn', () => {
     expect(saved.deliveryReceipts).toEqual([expect.not.objectContaining({ priority: expect.anything() })]);
     expect(Object.keys(saved.deliveryReceipts![0]!)).not.toContain('priority');
   });
+  it('keeps no steer in the receipt of a delivered message, which the receipt schema refuses (E37 got "A Team record is invalid" on 2026-12-10)', () => {
+    const saved = { id: 't', status: 'active', source: { controllerId: 'mac', providerId: 'claude', nativeSessionId: 'main' }, revision: 1, createdAt: 0, updatedAt: 0, members: [], messages: [] } as unknown as SavedTeam;
+    saved.messages = [message({ priority: 'urgent', steer: true, status: 'accepted', acceptance: 'handled' })];
+    compactTeamDeliveries(saved, 1000);
+    expect(Object.keys(saved.deliveryReceipts![0]!)).not.toContain('steer');
+  });
   it('never keeps back what is already on its way', () => {
     const sent = message({ priority: 'normal', status: 'dispatching' });
     expect(given([sent], 1)).toEqual([sent.id]);

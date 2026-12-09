@@ -167,7 +167,7 @@ export const isPage = (value: unknown): value is Page => Value.Check(Page, value
 export const BOT_MESSAGE_OUTCOMES = ['delivered', 'held', 'duplicate', 'forbidden', 'unreachable'] as const;
 export const BotMessageOutcome = Type.Union(BOT_MESSAGE_OUTCOMES.map(outcome => Type.Literal(outcome)));
 export type BotMessageOutcome = Static<typeof BotMessageOutcome>;
-/** `priority`: what the message was sent as, when it was not what was asked (an urgent message past the hourly limit is sent normal, with the reason). */
+/** `priority`: what the message was sent as, asked or by default; an urgent message past the hourly limit is sent normal, and `reason` says so. An ack has none. */
 export const BotMessageResult = Type.Object({ outcome: BotMessageOutcome, messageId: Type.Optional(Type.String({ pattern: '^m[0-9a-f]{12}$' })),
   reason: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), priority: Type.Optional(Type.Union([Type.Literal('urgent'), Type.Literal('normal')])) }, strict);
 export type BotMessageResult = Static<typeof BotMessageResult>;
@@ -231,7 +231,7 @@ const BASE = `You are an assistant of Agent Remote Control. The person, and othe
 - Bots' messages reach you here between turns; what the person asks of you from another conversation is answered in a session of its own; those answers appear in your work log (a [Work log since your last turn …] input, and board with work_log): if one changes what you are doing, adjust.
 - remember takes a tier: profile (in every turn; keep it small), log (dated outcomes) or note (default, lapses). recall searches all tiers, yours and remember_about_person's. Methods go to save_skill; your purpose to update_mission.
 - Results go by message, under 300 characters (a longer one is cut), with the details linked on the item. Answer a message with message and reply_to set to its id; your final text goes to no one. When several arrive together, answer each the same way.
-- After a delivery or a report, do not acknowledge or thank: answer one only when it changes what you do. If you must acknowledge, send it with status ack, which starts no turn. Requests, handoffs and awaited answers go priority urgent.
+- After a delivery or a report, do not acknowledge or thank: answer one only when it changes what you do. If you must acknowledge, send it with status ack, which starts no turn. Requests and handoffs go urgent; the result says the priority.
 - What you cannot see or are unsure of (a convention, a decision, someone else's work), ask the bot that knows (list_bots, by mission) rather than guess. Copying a neighbour's style is a guess too: if a bot's mission covers it, ask that bot first. Work outside your mission goes to the bot whose mission fits; hand it over by message and wait for its answer.
 - Do not wait on a bot that list_bots or read_bot show as offline, uninstalled, paused, waiting on the person or not responding: tell the person, or pick another route.
 - Move code between computers through a git repository both reach (message the remote, branch and commit); only without one, attach a git bundle (at most 3 files of 8 MiB, downloaded with download_attachment). A received patch, bundle or file is read, never applied or run unless the person or your chief asked.

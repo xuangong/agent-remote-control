@@ -353,6 +353,21 @@ describe('messages between assistants', () => {
     }
   });
 
+  it('reports a bot\'s seat idle again once its session took the input and its turn ended, though the Relay no longer lists the settled input', async () => {
+    const bots = [{ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'host', providerId: 'codex', nativeSessionId: 'tracker', title: 'tracker' } }] },
+      bots: { rank: 'm', members: { v1: { botId: 'b_' + 'd'.repeat(32), name: 'Tracker', mission: 'Track the release.' } } } }] as never;
+    const h = await botsHarness({ tasks: true, groups: bots, sessions: ['tracker'] });
+    cleanups.push(() => h.close());
+    await h.host({ action: 'bot_enablement' });
+    await h.runtime.tick();
+    // The session said it started a turn for its standing instructions: the input settled and left the Team's messages; the claim marked the seat busy.
+    const inbox = () => h.teams().find(team => team.inbox)!;
+    expect(h.sessions.get('tracker')!.deliveries).toHaveLength(1);
+    expect(inbox().messages).toEqual([]);
+    await h.runtime.tick();
+    expect(inbox().members[0]!.activity).toBe('idle');
+  });
+
   it('reaches the other main session after its turn where its agent takes no input mid-turn, with its standing instructions, and the reply comes back', async () => {
     const h = await botsHarness({ tasks: true, groups, sessions: ['tracker'], noSteer: ['tracker'] });
     cleanups.push(() => h.close());

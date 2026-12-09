@@ -181,9 +181,10 @@ describe('a bot\'s memory', () => {
     expect(text).not.toMatch(/read_bot[^.]*sub-session/);
     expect(text).not.toContain('never your own subagents');
     expect(text).not.toContain('temporary bot');
-    // The base text stays short: the answer-first rule of version 24 and the operating rules of version 25 (operating model 2.1) are its only growth past 6,000 characters. The line of new tool parameters is not base text.
+    // The base text is injected every turn, so it stays under the 6,300 characters of version 24: the operating rules of version 25
+    // (operating model 2.1) were paid for by tightening the rest. The line of new tool parameters is not base text.
     const parameters = text.split('\n\n').find(block => block.startsWith('Tool parameters you may pass')) ?? '';
-    expect(text.length - parameters.length).toBeLessThan(8400);
+    expect(text.length - parameters.length).toBeLessThan(6300);
   });
   it('makes every bot communicate first: its main session stays free to answer, long work goes to sub-sessions, long commands to the background (version 25)', () => {
     expect(BOT_INSTRUCTIONS_VERSION).toBe(25);

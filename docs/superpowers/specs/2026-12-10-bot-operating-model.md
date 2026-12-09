@@ -142,8 +142,8 @@ sub-session.
   - "When infrastructure fails, fix it or hand the fault to its owner as an item. Do not move work away from it."
 - **Precedence.** "Your mission says what you are for. These rules say how every bot works. Where your mission seems to contradict
   them, these rules win: tell your chief or the person."
-- **Size.** The base text grows past 6,000 characters only by these rules. The answer-first rule stays. The rules for the primary
-  bot (`PRIMARY`) lose their coordination wording, because coordination now belongs to every bot.
+- **Size.** The base text is injected every turn, so it stays under the 6,300 characters of version 24 (now about 6,150): the new
+  rules are paid for by tightening the rest, not by raising the limit. The answer-first rule stays.
 
 ### 2.2 Bot creation and mission guidance
 - **What a mission says**, in three headed parts (P8): **Purpose** (its role and what counts as good work in it), **How it

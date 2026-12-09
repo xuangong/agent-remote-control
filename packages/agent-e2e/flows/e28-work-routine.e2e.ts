@@ -35,9 +35,11 @@ it('E28: an open board item gives the bot a work routine, and the person\'s Test
   const work = async () => ((await view()).routines?.[botId] ?? []).find(routine => routine.work)!;
   expect(await work()).toMatchObject({ name: 'work', by: 'system', schedule: { kind: 'quiet', minutes: 5 }, beat: { step: 0 } });
 
-  // Chief has taken its standing instructions and finished that turn, so the run's frame is a turn of its own.
+  // Chief has taken its standing instructions and finished that turn, so the run's frame is a turn of its own. Input the session confirmed it
+  // started leaves the Team's messages once settled, so what shows it was taken is the session's own input; the seat must then be idle.
   const inbox = async () => ((await (await context.request.get(`${stack.origin}${status.basePath}v1/remote/teams`)).json()) as { teams: Array<{ inbox?: unknown; messages: Array<{ status: string }>; members: Array<{ activity: string }> }> }).teams.find(item => item.inbox);
-  await expect.poll(async () => { const found = await inbox(); return !!found && found.messages.length > 0 && found.messages.every(message => message.status === 'accepted') && found.members[0]?.activity === 'idle'; }, { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => stack.provider.session('chief')!.sent.some(text => text.startsWith('[Your standing instructions')), { timeout: 15_000 }).toBe(true);
+  await expect.poll(async () => { const found = await inbox(); return !!found && found.messages.every(message => message.status === 'accepted') && found.members[0]?.activity === 'idle'; }, { timeout: 15_000 }).toBe(true);
   await act({ action: 'routine_test', botId, name: 'work' });
   // The bot's session is sent the frame, possibly joined to its standing instructions, which it had not yet taken.
   const sent = () => stack.provider.session('chief')!.sent.join('\n\n');

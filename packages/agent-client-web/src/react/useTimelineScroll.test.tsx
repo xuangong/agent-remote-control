@@ -253,6 +253,27 @@ describe('useTimelineScroll reading memory', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps the reader within half a pixel of their line when the browser scrolls in whole pixels', () => {
+    act(() => root.render(<Surface />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    // Linux WebKit keeps scrollTop in whole CSS pixels while rows grow by fractions of one (at three device pixels per CSS pixel).
+    vi.stubGlobal('devicePixelRatio', 3);
+    const native = Object.getOwnPropertyDescriptor(viewport(), 'scrollTop')!;
+    Object.defineProperty(viewport(), 'scrollTop', { configurable: true, get: native.get, set: (value: number) => native.set!.call(viewport(), Math.round(value)) });
+    const row = () => container.querySelector<HTMLElement>('[data-entry-key="epoch-one:6"]')!.getBoundingClientRect().top;
+    const start = row();
+    for (const extra of [0.5, 1.0156, 1.5, 2.0312, 2.53]) {
+      grown = { index: 2, extra };
+      act(() => root.render(<Surface />));
+      expect(Math.abs(row() - start)).toBeLessThanOrEqual(0.5);
+    }
+    vi.unstubAllGlobals();
+  });
+
   it('takes a scroll that comes with a width change for the reflow, not the reader, and keeps the reader\'s line', () => {
     act(() => root.render(<Surface />));
     act(() => {

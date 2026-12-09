@@ -141,11 +141,14 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
         const adjustment = (textTop ?? entry.getBoundingClientRect().top) - viewport.getBoundingClientRect().top
           - (textTop !== undefined ? saved.text!.top : saved.offset);
         // A drift the screen shows is a device pixel or more; with no native scroll anchoring there is nothing else to take it up.
-        if (Math.round(Math.abs(adjustment) * (window.devicePixelRatio || 1)) >= 1) {
+        const ratio = window.devicePixelRatio || 1;
+        if (Math.round(Math.abs(adjustment) * ratio) >= 1) {
           const target = viewport.scrollTop + adjustment;
           viewport.scrollTop = target;
-          // A write past the end of the scroll range is clamped by the browser and leaves the line displaced.
-          anchorRestored = Math.abs(viewport.scrollTop - target) <= 1;
+          // A write past the end of the scroll range is clamped by the browser and leaves the line displaced, and a browser that keeps the
+          // scroll position in whole pixels (Linux WebKit) leaves the fraction: either way the line is kept, not taken from where the write
+          // left it, so the next correction is measured from the line again and the fractions do not add up.
+          anchorRestored = Math.round(Math.abs(viewport.scrollTop - target) * ratio) < 1;
         } else if (adjustment !== 0) {
           // A drift too small to show is left, but not taken as the reader's line: taken, drifts would add up to one that shows.
           anchorRestored = false;

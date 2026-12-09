@@ -58,6 +58,8 @@ export type ScriptedStep =
   | { question: string; options: readonly string[] }
   /** An assistant message. */
   | { reply: string }
+  /** The turn stays running until input steered into it arrives (a provider with `steer`), then answers `Following: <input>`; input that came earlier is taken first. */
+  | { awaitSteer: true }
   /** What the turn used, reported when it completes (cumulative within the turn). */
   | { usage: { inputTokens?: number; cachedInputTokens?: number; cacheCreationInputTokens?: number; outputTokens?: number } };
 
@@ -67,6 +69,10 @@ export interface ScriptedSessionHandle {
   readonly nativeSessionId: string;
   readonly title: string;
   readonly sent: string[];
+  /** The input that joined a turn while it was running (`steer`), as opposed to starting one. */
+  readonly joined: string[];
+  /** Whether a scripted turn is running now. */
+  isRunning(): boolean;
   /** A row the way the running session adds it: the page sees it live and the native history keeps it. */
   write(role: ScriptedRow['role'], text: string): void;
 }
@@ -111,6 +117,8 @@ export interface ScriptedProviderOptions {
   goals?: boolean;
   /** The adapter declares goals a program may set (`sessionGoals`), as Codex does, so a bot's goal on its sessions is kept by the CLI; needs `goals`. */
   nativeGoals?: boolean;
+  /** Sessions take input into a turn that is running (`capabilities.steer`), as Claude Code does: a turn waiting on `awaitSteer` ends with it. */
+  steer?: boolean;
   /** The adapter declares that it keeps a session read-only (`sessionAccess.readOnly`), as Claude Code and Codex do: a bot's self-review needs it. */
   readOnly?: boolean;
   /** The native process a session runs, as a provider that starts one reports it: its pid and whether it is running. Sessions it returns nothing for have no process. */
@@ -189,6 +197,9 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     /** A scripted turn: the rows and state events of a real provider's turn, under one turn id. */
     const pendingApprovals = new Map<string, (response: AgentInteractionResponse) => void>();
     let turnCount = 0, eventCount = 0, status: 'idle' | 'running' = 'idle';
+    /** Input that joined the running turn, and the step waiting for it. */
+    const steered: string[] = [], joined: string[] = [];
+    let steerArrived: (() => void) | undefined;
     const runtimeInfo = () => ({ providerId, sessionId: nativeSessionId, status, ...(options.children?.[nativeSessionId] ? { childSessions: options.children[nativeSessionId]!.map(child => ({ nativeSessionId: child.id, title: child.title, createdAt: new Date(startedAt).toISOString(), status: 'running' as const, observation: 'live' as const })) } : {}), ...(goals.has(nativeSessionId) ? { goal: structuredClone(goals.get(nativeSessionId)!) } : {}), ...(options.model ? { model: options.model } : {}), ...(options.succession ? { cwd: options.succession.workspace } : options.workspaceRoot ? { cwd: startedIn.get(nativeSessionId) ?? options.workspaceRoot } : options.cwd ? { cwd: startedIn.get(nativeSessionId) ?? options.cwd } : {}),
       persistence: { providerId, sessionId: nativeSessionId, opaque: '{}' } });
     const playTurn = async (text: string, steps: ScriptedStep[]) => {
@@ -212,6 +223,11 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         const callId = `${nativeSessionId}:${turnId}:c${index}`;
         if ('reply' in step) message('assistant', step.reply);
         else if ('usage' in step) used = step.usage;
+        else if ('awaitSteer' in step) {
+          while (!steered.length) await new Promise<void>(resolve => { steerArrived = resolve; });
+          const input = steered.shift()!;
+          message('user', input); message('assistant', `Following: ${input}`);
+        }
         else if ('tool' in step) {
           const item = { type: 'tool_call' as const, callId, name: step.tool, detail: toolDetail(step.input) };
           emit({ type: 'timeline', provider: providerId, turnId, item: { ...item, status: 'running', error: null } }, `${callId}:started`, { key: callId });
@@ -272,7 +288,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     });
     const disposeBase = base.dispose.bind(base);
     const session = Object.assign(base, {
-      title: saved.title, sent, write, runtimeInfo: async () => runtimeInfo(),
+      title: saved.title, sent, write, joined, isRunning: () => status === 'running', runtimeInfo: async () => runtimeInfo(),
       /** The Controller lets the runtime go; `releases(id)` counts it. */
       dispose: async () => { released.set(nativeSessionId, (released.get(nativeSessionId) ?? 0) + 1); await disposeBase(); },
       ...(options.goals ? {
@@ -298,6 +314,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       sendMessage: (async (text: string) => {
         await held;
         sent.push(text);
+        if (options.steer && status === 'running') { steered.push(text); joined.push(text); steerArrived?.(); return; }
         const steps = options.turns?.(text);
         if (steps) { void playTurn(text, steps); return; }
         write('user', text);
@@ -313,6 +330,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         resolve(response);
       }) as ScriptedSession['respondToInteraction'],
     });
+    if (options.steer) Object.assign(session, { capabilities: { ...session.capabilities, steer: true } });
     if (options.tools) (session as ScriptedSession & { updateToolNamespaces?(namespaces: readonly { tools: readonly AgentSessionTool[] }[]): Promise<void> }).updateToolNamespaces = async namespaces => {
       given.set(nativeSessionId, { ...given.get(nativeSessionId), tools: namespaces.flatMap(namespace => namespace.tools) });
     };
@@ -388,6 +406,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     /** The running session of this provider, once something has opened it. */
     session: (nativeSessionId: string) => live.get(nativeSessionId),
     known: () => [...known.keys()],
+    /** The rows of a session's native history now, its replies included. */
+    history: (nativeSessionId: string) => [...(known.get(nativeSessionId)?.history ?? [])].flatMap(entry => 'role' in entry ? [entry] : []),
     /** The instructions and tools the Controller gave a session, once it opened or was created with them. */
     given: (nativeSessionId: string) => given.get(nativeSessionId),
     /** Calls one of a session's tools as its model would, and reads the answer. */

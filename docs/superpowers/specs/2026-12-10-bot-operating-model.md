@@ -3,7 +3,7 @@
 Status: draft for the owner's review, 2026-12-10. Board item 39. Nothing is built until the owner approves.
 Extends: [bots design](2026-11-23-bots-design.md), [coordination gaps](2026-12-08-coordination-gaps-design.md) (section 4, urgent
 messages, is changed here), [bot reflection and style](2026-11-30-bot-reflection-and-style-design.md).
-Component clauses this changes: `bot-messages.md`, `peer-status.md`, `provider-behaviour.md`; new: `bot-handover.md`, `mission-check.md`, `staff-missions.md`.
+Component clauses this changes: `bot-messages.md`, `peer-status.md`, `provider-behaviour.md`; new: `bot-handover.md`, `mission-check.md`, `bot-mission.md` (built: 2.7 and the core of 2.3).
 
 ## Why
 

@@ -39,6 +39,7 @@ new file and a row here.
 | Bot messages: priority and the order of input | [bot-messages.md](components/bot-messages.md) |
 | Sub-session results that always arrive | [sub-session-results.md](components/sub-session-results.md) |
 | Stop everything a bot runs | [bot-stop.md](components/bot-stop.md) |
+| Live missions: a chief sets its staff bot's mission and guidance | [bot-mission.md](components/bot-mission.md) |
 | Event routines: sources, signatures and quiet runs | [routine-events.md](components/routine-events.md) |
 
 Every clause now names the tests that prove it (220 clauses on 2026-11-22, without the CLI simulator's). The 43 gaps were closed on 2026-11-21 (each component's "Gaps closed"): 42 by a

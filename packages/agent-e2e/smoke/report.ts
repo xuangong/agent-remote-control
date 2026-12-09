@@ -21,6 +21,9 @@ export interface Finding {
   firstViolation?: { message: string; at?: number; step?: ScheduleStep; window?: { from: number; to: number }; detail?: unknown };
 }
 
+/** A timing a scenario measured next to its product budget; a scenario lists them in `measurements.budgets`, and the release gate reports their headroom. */
+export interface TimingBudget { check: string; label: string; valueMs: number; budgetMs: number }
+
 export interface ScenarioReport {
   scenario: string;
   title: string;
@@ -59,6 +62,11 @@ export interface RunReport {
 export function scenarioStatus(invariants: InvariantResult[]): ScenarioStatus {
   if (invariants.some(item => item.status === 'failed')) return 'failed';
   return invariants.some(item => item.status === 'passed') ? 'passed' : 'not_exercised';
+}
+
+/** The exit code of a run: 1 when a scenario failed a check (such as a timing budget) or errored, so the release gate's smoke tier fails. */
+export function runExitCode(run: RunReport): 0 | 1 {
+  return run.scenarios.some(scenario => scenario.status === 'failed' || scenario.status === 'errored') ? 1 : 0;
 }
 
 const label: Record<InvariantStatus | ScenarioStatus, string> = { passed: 'PASS', failed: 'FAIL', not_exercised: 'n/e', deferred: 'DEFER', errored: 'ERROR' };

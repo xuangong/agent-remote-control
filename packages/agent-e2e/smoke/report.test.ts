@@ -3,10 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { result } from './invariants/types.js';
-import { scenarioStatus, summarize, writeReport, type RunReport, type ScenarioReport } from './report.js';
+import { runExitCode, scenarioStatus, summarize, writeReport, type RunReport, type ScenarioReport } from './report.js';
 
 const scenario = (extra: Partial<ScenarioReport> = {}): ScenarioReport => ({ scenario: 'M1', title: 'Bad network', status: 'passed', seed: 7, startedAt: 'now', durationMs: 61_000, schedule: [], measurements: {}, invariants: [], findings: [], ...extra });
 const run = (scenarios: ScenarioReport[]): RunReport => ({ format: 'arc-smoke-report-1', startedAt: '2026-11-18', mode: 'quick', commit: 'abc123', build: 'clean', node: 'v22', scenarios, sessions: [] });
+
+describe('run exit code', () => {
+  it('is non-zero when a scenario failed a check or errored, zero when every scenario passed, was not exercised or deferred', () => {
+    expect(runExitCode(run([scenario(), scenario({ status: 'not_exercised' }), scenario({ status: 'deferred' })]))).toBe(0);
+    expect(runExitCode(run([scenario(), scenario({ status: 'failed' })]))).toBe(1);
+    expect(runExitCode(run([scenario({ status: 'errored' })]))).toBe(1);
+  });
+});
 
 describe('scenario status', () => {
   it('fails on any failed invariant and is not exercised when nothing was examined', () => {

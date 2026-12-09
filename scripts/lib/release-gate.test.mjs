@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, withOverlapSteps } from './release-gate.mjs';
+import { describeBudgets, describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, timingBudgets } from './release-gate.mjs';
 import { readModules } from './test-selection.mjs';
 
 const root = join(import.meta.dirname, '../..');
@@ -201,29 +201,18 @@ test('a receipt that claims a part without a result for its tier is refused', ()
   assert.deepEqual(receiptProblems([missing, receiptOf('webkit')], at), ['linux.json: covers smoke but has no result for it.']);
 });
 
-const verifyScript = 'pnpm compatibility:check && pnpm arch:check && pnpm -r run build && pnpm typecheck && pnpm test';
-const commandsOf = tier => tier.steps.map(step => step.command.join(' '));
-
-test('without overlaps the tiers keep their steps', () => {
-  const tiers = plan([], true).tiers;
-  assert.equal(withOverlapSteps(tiers, [], { verifyScript }), tiers);
-});
-
-test('the smoke overlap builds only the Relay, the Workbench bundle and the devbox, never the package outputs other tiers read', () => {
-  const smoke = withOverlapSteps(plan([], true).tiers, ['smoke'], { verifyScript }).find(tier => tier.id === 'smoke');
-  assert.deepEqual(commandsOf(smoke), ['node scripts/build-relay.mjs --no-package-build', 'node scripts/build-devbox.mjs', 'pnpm local up --no-build', 'pnpm smoke:quick']);
-  for (const step of smoke.steps) assert.equal(step.env.ARC_LOCAL_JOURNALS, '1');
-});
-
-test('the verify overlap runs the verify script as its own steps and marks the package build as the milestone built', () => {
-  const verify = withOverlapSteps(plan([], true).tiers, ['verify'], { verifyScript }).find(tier => tier.id === 'verify');
-  assert.deepEqual(commandsOf(verify), ['pnpm compatibility:check', 'pnpm arch:check', 'pnpm -r run build', 'pnpm typecheck', 'pnpm test']);
-  assert.deepEqual(verify.steps.map(step => step.milestone), [undefined, undefined, 'built', undefined, undefined]);
-  assert.throws(() => withOverlapSteps(plan([], true).tiers, ['verify'], { verifyScript: 'pnpm build; pnpm test' }), /verify script .* 'pnpm -r run build'/);
-});
-
-test('the verify script of package.json splits into the steps the verify overlap runs', () => {
-  const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  const verify = withOverlapSteps(plan([], true).tiers, ['verify'], { verifyScript: scripts.verify }).find(tier => tier.id === 'verify');
-  assert.ok(verify.steps.some(step => step.milestone === 'built'));
+test('the timing budgets of a smoke report are listed with their headroom, and a value within 10 percent of its budget is a warning', () => {
+  const report = { scenarios: [
+    { scenario: 'M1', measurements: { budgets: [
+      { check: 'first-paint-from-device-store', label: 'revisit, claude 300 ms 2%', valueMs: 296, budgetMs: 300 },
+      { check: 'first-paint-from-device-store', label: 'revisit, codex 300 ms 2%', valueMs: 120, budgetMs: 300 },
+      { check: 'first-paint-from-device-store', label: 'revisit, codex 50 ms 2%', valueMs: 270, budgetMs: 300 }] } },
+    { scenario: 'M2', measurements: {} }] };
+  const budgets = timingBudgets(report);
+  assert.deepEqual(budgets.map(item => [item.scenario, item.valueMs, item.budgetMs, item.headroom]), [['M1', 296, 300, 0.013], ['M1', 120, 300, 0.6], ['M1', 270, 300, 0.1]]);
+  const { lines, warnings } = describeBudgets(budgets);
+  assert.equal(lines[0], '  M1 first-paint-from-device-store (revisit, claude 300 ms 2%): 296 ms of 300 ms, 1.3% headroom');
+  assert.deepEqual(warnings, ['WARNING: M1 first-paint-from-device-store (revisit, claude 300 ms 2%) has 1.3% headroom, under 10%: 296 ms of 300 ms']);
+  assert.deepEqual(timingBudgets(undefined), []);
+  assert.deepEqual(describeBudgets([]), { lines: [], warnings: [] });
 });

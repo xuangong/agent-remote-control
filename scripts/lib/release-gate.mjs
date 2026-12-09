@@ -92,32 +92,6 @@ export function planGate({ changed, files, modules, packages, flowFiles, force =
   return { touched, full: force, wide, tiers: tiers.map(tier => ({ ...tier, steps: tier.steps.map(step => Array.isArray(step) ? { command: step, env: tier.env } : step) })) };
 }
 
-/** The package build inside the verify script; the browser tiers read its outputs. */
-const PACKAGE_BUILD = 'pnpm -r run build';
-/**
- * The steps of the tiers for the overlaps a run asks for (scripts/lib/gate-scheduler.mjs `OVERLAPS`); without any, the tiers unchanged.
- * - `smoke` beside other tiers bundles the Relay and the devbox from the package outputs verify built, then starts the local instance
- *   without building: the package builds empty their dist directories, which the component, preview and flow tiers read.
- * - `verify` runs the root verify script (`verifyScript`, from package.json) as its own steps, so its package build can mark the milestone
- *   `built` the browser tiers then wait for.
- */
-export function withOverlapSteps(tiers, overlaps, { verifyScript }) {
-  if (!overlaps.length) return tiers;
-  return tiers.map(tier => {
-    if (tier.id === 'smoke' && overlaps.includes('smoke')) {
-      const node = script => ({ command: ['node', script], env: SMOKE_ENVIRONMENT });
-      return { ...tier, steps: [{ ...node('scripts/build-relay.mjs'), command: ['node', 'scripts/build-relay.mjs', '--no-package-build'] }, node('scripts/build-devbox.mjs'),
-        { command: pnpm('local', 'up', '--no-build'), env: SMOKE_ENVIRONMENT }, { command: pnpm('smoke:quick'), env: SMOKE_ENVIRONMENT }] };
-    }
-    if (tier.id === 'verify' && overlaps.includes('verify')) {
-      const commands = verifyScript.split('&&').map(part => part.trim());
-      if (!commands.includes(PACKAGE_BUILD) || commands.some(command => /[;|<>$`]/.test(command))) throw new Error(`The verify script must be commands joined by && with '${PACKAGE_BUILD}' among them; got ${JSON.stringify(verifyScript)}.`);
-      return { ...tier, steps: commands.map(command => ({ command: command.split(/\s+/), ...(command === PACKAGE_BUILD ? { milestone: 'built' } : {}) })) };
-    }
-    return tier;
-  });
-}
-
 /** The plan in words, before anything runs. */
 export function describeGate(plan, { base, head }) {
   const lines = [`Release gate: ${base} .. ${head}${plan.full ? ' (--full)' : ''}`];
@@ -232,4 +206,28 @@ export function receiptProblems(receipts, { head, tree, base }) {
   const missing = partsOf(receipts[0].plan ?? []).filter(part => !covered.has(part));
   if (missing.length) problems.push(`No receipt covers ${missing.join(', ')}.`);
   return problems;
+}
+
+/** Below this share of its budget left, a timing that still passes is a warning, so a slow drift shows before it fails. */
+export const HEADROOM_WARNING = 0.1;
+
+/**
+ * The timing budgets a smoke report measured (each scenario's `measurements.budgets`, `{ check, label, valueMs, budgetMs }`), with
+ * `headroom`, the share of the budget left. The budgets are product targets; the gate reports them and never changes them.
+ */
+export function timingBudgets(report) {
+  return (report?.scenarios ?? []).flatMap(scenario => (scenario.measurements?.budgets ?? []).map(({ check, label, valueMs, budgetMs }) => ({
+    scenario: scenario.scenario, check, label, valueMs, budgetMs, headroom: Math.round(((budgetMs - valueMs) / budgetMs) * 1000) / 1000,
+  })));
+}
+
+/** One line per budget, its value next to the budget, and a warning for each with less than `HEADROOM_WARNING` left. */
+export function describeBudgets(budgets) {
+  const name = item => `${item.scenario} ${item.check} (${item.label})`;
+  const percent = share => `${Math.round(share * 1000) / 10}%`;
+  return {
+    lines: budgets.map(item => `  ${name(item)}: ${item.valueMs} ms of ${item.budgetMs} ms, ${percent(item.headroom)} headroom`),
+    warnings: budgets.filter(item => item.headroom < HEADROOM_WARNING)
+      .map(item => `WARNING: ${name(item)} has ${percent(item.headroom)} headroom, under ${percent(HEADROOM_WARNING)}: ${item.valueMs} ms of ${item.budgetMs} ms`),
+  };
 }

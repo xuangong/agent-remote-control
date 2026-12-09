@@ -1,8 +1,11 @@
 import { result, type Frame, type InvariantResult, type PageReport, type Transcript, type Violation } from './types.js';
 import { markers, payloadOf, received, sent } from './wire.js';
 
+/** M1's first screen: the product target for the first rows of a revisit from the device store. */
+export const FIRST_SCREEN_BUDGET_MS = 300;
+
 /** M1: a revisit paints its first rows from the device store within the limit of the document's arrival (the document's own trip takes as long as the network does), whatever the network does. An open that shows no rows at all within its deadline fails too. */
-export function firstPaintFromDeviceStore(page: PageReport, limitMs = 300): InvariantResult {
+export function firstPaintFromDeviceStore(page: PageReport, limitMs = FIRST_SCREEN_BUDGET_MS): InvariantResult {
   const stored = page.paints.filter(paint => paint.fromDeviceStore);
   const violations: Violation[] = stored.filter(paint => paint.ms > limitMs)
     .map(paint => ({ message: `${paint.label}: first rows from the device store took ${paint.ms} ms after the document arrived, over ${limitMs} ms`, detail: paint }));

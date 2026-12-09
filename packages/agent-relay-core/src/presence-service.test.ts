@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BotMove, WindowGroup } from '@orchardworks/agent-remote-protocol';
+import type { BotMove, FirstReplySummary, WindowGroup } from '@orchardworks/agent-remote-protocol';
 import type { Binding, Host } from './broker-types.js';
 import { createPresenceService, PRESENCE_DEBOUNCE_MS, PRESENCE_TICK_MS } from './presence-service.js';
 import { createTeamRoutes } from './team-routes.js';
@@ -9,7 +9,7 @@ const BOT = 'b_' + '1'.repeat(32);
 const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', title: 'main' } }] },
   bots: { rank: 'm', members: { v1: { botId: BOT, name: 'Atlas' } } } }) as unknown as WindowGroup;
 
-function fixture(options: { actions?: boolean; incidents?: boolean; bound?: boolean; moves?: BotMove[] } = {}) {
+function fixture(options: { actions?: boolean; incidents?: boolean; bound?: boolean; moves?: BotMove[]; firstReply?: FirstReplySummary } = {}) {
   let time = 1_000_000;
   const timers = new Map<number, { at: number; run(): void }>(); let nextTimer = 1;
   const states = new Map<string, { providerId: string; nativeSessionId: string; state: string; changedAt: number; resident?: true; openFailure?: string; staleWaiting?: true }>();
@@ -26,6 +26,7 @@ function fixture(options: { actions?: boolean; incidents?: boolean; bound?: bool
     warm: { command: (_host, command) => { commands.push(command); } },
     released: binding => { released.push(binding.agentId); },
     ...(options.moves ? { moves: (botId: string) => botId === BOT ? options.moves : undefined } : {}),
+    ...(options.firstReply ? { firstReply: (botId: string) => botId === BOT ? options.firstReply : undefined } : {}),
     attach: async (target, session) => {
       attached.push({ hostId: target.id, ...session });
       if (attachFailure) throw attachFailure;
@@ -210,6 +211,11 @@ describe('the moves in the status log (bot-migration.md, M16)', () => {
     const move: BotMove = { at: 5, from: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main-0' }, to: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' }, by: 'person' };
     expect(fixture({ moves: [move] }).service.record(BOT)!.moves).toEqual([move]);
     expect(fixture().service.record(BOT)).not.toHaveProperty('moves');
+  });
+  it('gives how long the person waits for the bot\'s first word with its record, and nothing before the first measured turn', () => {
+    const firstReply = { medianMs: 3000, p90Ms: 8000, lastMs: 2000, turns: 12 };
+    expect(fixture({ firstReply }).service.record(BOT)!.firstReply).toEqual(firstReply);
+    expect(fixture().service.record(BOT)).not.toHaveProperty('firstReply');
   });
 });
 

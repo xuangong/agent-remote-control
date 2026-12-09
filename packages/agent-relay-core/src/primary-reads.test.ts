@@ -73,6 +73,24 @@ describe('the primary bot reads every bot\'s routines and goals', () => {
   });
 });
 
+describe('how long the person waits for a bot\'s first word', () => {
+  const turn = (f: ReturnType<typeof fixture>, who: string, index: number, extra: Record<string, unknown>) =>
+    f.call(who, { action: 'chain_turn', cause: { kind: 'person', messageId: `u${index}` }, tokens: 10, ...extra });
+
+  it('keeps the waits of the turns the person started, gives the bot its median, p90 and last in seconds, and the details the same in milliseconds', async () => {
+    const f = fixture();
+    expect((await f.call('tracker', { action: 'read_usage' })).bots[0]).not.toHaveProperty('first_reply');
+    expect(f.broker.firstReply(ids.tracker)).toBeUndefined();
+    for (const [index, ms] of [2000, 3000, 9000, 4000].entries()) await turn(f, 'tracker', index, { firstReplyMs: ms });
+    // A turn without a measured wait (the bot wrote nothing, or input the Relay framed started it) adds nothing.
+    await turn(f, 'tracker', 9, {});
+    await f.call('tracker', { action: 'chain_turn', cause: { kind: 'framed' }, tokens: 1, firstReplyMs: 60_000 });
+    expect(f.broker.firstReply(ids.tracker)).toEqual({ medianMs: 3000, p90Ms: 9000, lastMs: 4000, turns: 4 });
+    expect((await f.call('tracker', { action: 'read_usage' })).bots[0].first_reply).toEqual({ median_s: 3, p90_s: 9, last_s: 4, turns: 4 });
+    expect(f.broker.firstReply(ids.scribe)).toBeUndefined();
+  });
+});
+
 describe('read_usage', () => {
   it('gives a bot its own usage of today and of the month, in ≈$ and tokens, with the caps and the provider windows', async () => {
     const f = fixture();

@@ -1,4 +1,4 @@
-import { PRESENCE_ACTIONS, type BotMove, type PresenceAction, type PresenceRecord, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { PRESENCE_ACTIONS, type BotMove, type FirstReplySummary, type PresenceAction, type PresenceRecord, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { accountDirectory, type Assistant } from './assistants.js';
 import { BrokerError, type Binding, type Host } from './broker-types.js';
 import { isReconnecting } from './host-reconnect.js';
@@ -44,6 +44,8 @@ export interface PresenceServicePorts {
   released?(binding: Binding): void;
   /** The bot's moves between Hosts, newest first, kept with its board (`bot-migration.md`). */
   moves?(botId: string): BotMove[] | undefined;
+  /** How long the person waits for the bot's first word, kept with its inbox (`first-reply.ts`). */
+  firstReply?(botId: string): FirstReplySummary | undefined;
 }
 
 export function createPresenceService(ports: PresenceServicePorts) {
@@ -107,7 +109,7 @@ export function createPresenceService(ports: PresenceServicePorts) {
     return { botId: bot.key, ...(current ? { current: { state: current.state, since: current.since, ...(current.reason ? { reason: current.reason } : {}), ...(current.failure ? { failure: current.failure } : {}),
       ...(current.reasonWords ? { reasonWords: current.reasonWords } : {}), ...(current.hostId ? { hostId: current.hostId } : {}), ...(current.providerId ? { providerId: current.providerId } : {}),
       ...(current.abnormal ? { abnormal: current.abnormal } : {}), ...(current.incidentId ? { incidentId: current.incidentId } : {}) } } : {}), actions: actionsOf(bot), history: ledger.history(bot.key),
-      ...((moves => moves?.length ? { moves } : {})(ports.moves?.(bot.key))) };
+      ...((moves => moves?.length ? { moves } : {})(ports.moves?.(bot.key))), ...((firstReply => firstReply ? { firstReply } : {})(ports.firstReply?.(bot.key))) };
   }
   const botOf = (botId: string) => bots().find(bot => bot.key === botId);
 

@@ -5,7 +5,7 @@
  * appended when it opens (design 5.1).
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { coreInstructions, standingDelta, toldOf, type AccountContext, type BotFact, nativeSessionRefKey, standingInstructionsText, workLogLine, workLogText, WORK_LOG_ANSWER_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, type TeamMember, type WorkLogEntry } from '@orchardworks/agent-remote-protocol';
+import { coreInstructions, firstReplySummary, keepFirstReply, type FirstReplySummary, standingDelta, toldOf, type AccountContext, type BotFact, nativeSessionRefKey, standingInstructionsText, workLogLine, workLogText, WORK_LOG_ANSWER_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, type TeamMember, type WorkLogEntry } from '@orchardworks/agent-remote-protocol';
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import { assistantSeat, type Assistant, type AssistantBrokerPorts, type AssistantPorts } from './assistants.js';
@@ -57,6 +57,17 @@ export class BotInboxes {
     }
     return inbox;
   }
+  /** A turn the person started in the bot's main session ended: how long they waited for its first word joins the latest (`first-reply.ts`). */
+  async firstReplied(bot: Assistant, waitMs: number): Promise<void> {
+    await this.broker.change(teams => {
+      const now = this.broker.ports.now(), inbox = this.open(teams, bot, now);
+      if (!inbox) return;
+      inbox.inbox!.firstReplies = keepFirstReply(inbox.inbox!.firstReplies, waitMs);
+      inbox.revision++; inbox.updatedAt = now;
+    });
+  }
+  /** How long the person waits for the bot's first word, over the latest turns they started; none before the first. */
+  firstReply(bot: Assistant): FirstReplySummary | undefined { return firstReplySummary(this.current(this.broker.ports.read(), bot)?.inbox?.firstReplies); }
   private tell(inbox: SavedTeam, bot: Assistant, now: number, notes: boolean): SavedTeam {
     const box = inbox.inbox!, account = this.account(bot.providerId), hash = instructionsHash(bot.mission, bot, account.style), seat = inbox.members[0]!;
     const queue = (id: string, text: string) => {

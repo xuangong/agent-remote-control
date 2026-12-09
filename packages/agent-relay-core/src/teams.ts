@@ -23,7 +23,7 @@ import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './cha
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, withoutUnsettledApproval, type TaskPorts } from './tasks.js';
-import { estimateCost, routineRunChain, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { estimateCost, type FirstReplySummary, routineRunChain, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
 export interface TeamBrokerPorts {
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
@@ -125,6 +125,11 @@ export class TeamBroker {
       this.reviews = new BotReviews(lent, ports.assistants, this.library, { reviewCaller: (hostId, owner) => this.bots?.reviewCaller(hostId, owner), noteRun: (chain, reason) => this.work!.noteRun(chain, reason), libraryChanged: () => this.libraryChanged() });
       this.rooms.arm(); this.work.arm(); this.asks.arm();
     }
+  }
+  /** How long the person waits for a bot's first word, over the latest turns they started; none before the first, or for no bot. */
+  firstReply(botId: string): FirstReplySummary | undefined {
+    const bot = this.ports.assistants ? accountDirectory(this.ports.assistants.groups()).find(item => item.key === botId) : undefined;
+    return bot && this.inboxes?.firstReply(bot);
   }
   private async change<T>(update: (teams: SavedTeam[]) => T): Promise<T> {
     return this.ports.change(teams => {
@@ -410,7 +415,9 @@ export class TeamBroker {
         const session = this.botSession(bot), day = this.unattended.view().day;
         if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
       }
-      else { const assistant = this.ports.assistants ? accountDirectory(this.ports.assistants.groups()).find(item => item.key === bot && bot.startsWith('b_')) : undefined; if (assistant) await this.work?.countTurn(assistant).catch(() => undefined); }
+      else { const assistant = this.ports.assistants ? accountDirectory(this.ports.assistants.groups()).find(item => item.key === bot && bot.startsWith('b_')) : undefined; if (assistant) await this.work?.countTurn(assistant).catch(() => undefined);
+        // A turn the person started in a bot's main session: how long they waited for its first word (`first-reply.ts`).
+        if (assistant && call.cause.kind === 'person' && call.firstReplyMs !== undefined) await this.inboxes?.firstReplied(assistant, call.firstReplyMs).catch(() => undefined); }
       return { chain: found.id }; }
     if (call.action === 'provider_limit') {
       const bots = this.bots ?? fail(unavailableAssistants), bot = bots.callerKey(hostId, call.owner), provider = `${hostId}/${call.owner.providerId}`;

@@ -201,6 +201,26 @@ test('the Setup tab keeps a one-line personality beside the mission, saved by it
   expect(await changes(page)).toContainEqual({ personality: '' });
 });
 
+test('the Setup tab shows how the bot works and who set each version of its mission, when and why, newest first', async ({ page, isMobile }, testInfo) => {
+  await page.goto(url(page, !!isMobile));
+  const root = scope(page, !!isMobile);
+  await tab(root, 'Setup').click();
+  const mission = root.locator('section', { has: page.getByRole('heading', { name: 'Mission', exact: true }) });
+  await expect(mission).toContainText('How it works');
+  await expect(mission).toContainText('Answer messages at once; run long work in sub-sessions and report the evidence.');
+  const versions = mission.locator('.lab-mission-version');
+  await expect(versions).toHaveCount(2);
+  await expect(versions.first()).toContainText('Chief ·');
+  await expect(versions.first()).toContainText('It ran every tier itself; it plans and delegates now.');
+  await expect(versions.nth(1)).toContainText('Tracker ·');
+  await expect(versions.first().getByText('Keep the 2.0 release on track and tell me when something blocks it.')).toBeHidden();
+  await versions.first().getByText('Show the text').click();
+  await expect(versions.first().getByText('Keep the 2.0 release on track and tell me when something blocks it.')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await versions.first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('mission-versions.png') });
+});
+
 test('the Routines tab keeps the bot\'s self-review: a switch, the model, the last run and a journal whose entries the person undoes', async ({ page, isMobile }, testInfo) => {
   await page.goto(url(page, !!isMobile));
   const root = scope(page, !!isMobile);

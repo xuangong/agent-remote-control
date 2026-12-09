@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
-import { BOT_MISSION_LIMIT, PERSONALITY_LIMIT } from '@orchardworks/agent-remote-protocol';
+import { useContext, useEffect, useState } from 'react';
+import { BOT_MISSION_LIMIT, PERSONALITY_LIMIT, type MissionVersion } from '@orchardworks/agent-remote-protocol';
 import { Field, SaveBar, TextArea, TextInput } from '@orchardworks/agent-client-web/primitives';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { DetailsBody } from './details-kit.js';
 
-/** A bot's mission as the person writes it; saving an empty text clears it. */
-export interface MissionChoice { readonly text: string; save(text: string): void }
+/**
+ * A bot's mission as the person writes it; saving an empty text clears it. guidance: how it works, which its chief or the bot keeps beside the
+ * mission; versions: who set the mission and guidance, when and why, oldest first (operating model 2.7).
+ */
+export interface MissionChoice { readonly text: string; readonly guidance?: string; readonly versions?: readonly MissionVersion[]; save(text: string): void }
 
 /** The bot's personality as the person writes it: one line that refines the account's Style for this bot; an empty text clears it. */
 export type PersonalityChoice = MissionChoice;
@@ -23,7 +26,31 @@ export function MissionEditor({ mission, personality }: { mission: MissionChoice
     <SaveBar dirty={dirty} saved={saved} saveLabel={t('common.save')} savedLabel={t('common.saved')} discardLabel={t('common.discard')}
       onSave={() => { mission.save(draft.trim()); setSaved(true); }} onDiscard={() => setDraft(mission.text)} />
     {personality ? <PersonalityRow personality={personality} /> : null}
+    {mission.guidance ? <Field label={t('details.guidance')} hint={t('details.guidanceHint')}>
+      <p className="lab-details-guidance">{mission.guidance}</p>
+    </Field> : null}
+    {mission.versions?.length ? <MissionVersions versions={mission.versions} /> : null}
   </DetailsBody>;
+}
+
+/** The mission's versions, newest first: who set it, when and why, and the texts it set, folded. */
+function MissionVersions({ versions }: { versions: readonly MissionVersion[] }) {
+  const t = useTranslate();
+  const locale = useContext(LocaleContext);
+  const when = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  return <Field label={t('details.missionVersions')} hint={t('details.missionVersionsHint')}>
+    <ol className="lab-mission-versions">
+      {[...versions].reverse().map(version => <li key={version.at} className="lab-mission-version">
+        <span className="lab-mission-version-head">{t('details.missionVersionBy', { by: version.by, when: when.format(version.at) })}</span>
+        {version.why ? <span className="lab-mission-version-why">{version.why}</span> : null}
+        <details className="lab-mission-version-text">
+          <summary>{t('details.missionVersionShow')}</summary>
+          {version.mission ? <p>{version.mission}</p> : null}
+          {version.guidance ? <p><strong>{t('details.guidance')}</strong>{'\n'}{version.guidance}</p> : null}
+        </details>
+      </li>)}
+    </ol>
+  </Field>;
 }
 
 function PersonalityRow({ personality }: { personality: PersonalityChoice }) {

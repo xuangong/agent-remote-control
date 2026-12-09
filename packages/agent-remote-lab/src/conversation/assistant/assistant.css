@@ -43,6 +43,13 @@
 .lab-details-actions { display: flex; flex-wrap: wrap; gap: var(--orchard-space-s); }
 .lab-details-more { display: flex; flex-direction: column; gap: var(--orchard-gap-field); min-width: 0; overflow-wrap: anywhere; }
 .lab-details-more > p { margin: 0; white-space: pre-wrap; }
+/* A bot's guidance and the versions of its mission (operating model 2.7): who set each, when and why, with the text folded. */
+.lab-details-guidance { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lab-mission-versions { display: flex; flex-direction: column; gap: var(--orchard-space-s); margin: 0; padding: 0; list-style: none; }
+.lab-mission-version { display: flex; flex-direction: column; gap: var(--orchard-space-xs); min-width: 0; overflow-wrap: anywhere; }
+.lab-mission-version + .lab-mission-version { padding-top: var(--orchard-space-s); border-top: 1px solid var(--orchard-separator); }
+.lab-mission-version-head { color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+.lab-mission-version-text > p { margin: var(--orchard-space-xs) 0 0; white-space: pre-wrap; }
 
 /* A list row: the name above its metadata, the row's own chevron or its separate more button at the end. */
 .lab-detail-row { min-width: 0; }

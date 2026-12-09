@@ -592,36 +592,38 @@ describe('recovering', () => {
     };
   }
 
-  async function waitsAfterTwoFailures(secondPushAfterMs: number, sustainedMs: number): Promise<[number, number]> {
+  /**
+   * Two live rows are refused, `secondPushAfterMs` apart. Returns the wait the publisher scheduled when each refusal arrived (every timer
+   * set at that instant other than the response deadline), and checks that it opened again exactly when that wait ended.
+   */
+  async function waitsAfterTwoFailures(secondPushAfterMs: number, sustainedMs: number): Promise<[number[], number[]]> {
+    const responseTimeoutMs = 10_000;
     const relay = scriptedRelay({ onPublish: failsOnce() });
-    const publisher = publisherFor(relay, { batchWindowMs: 1, backoffBaseMs: 100, backoffMaxMs: 10_000, sustainedMs });
+    const publisher = publisherFor(relay, { batchWindowMs: 1, backoffBaseMs: 100, backoffMaxMs: 10_000, sustainedMs, responseTimeoutMs });
     const { session } = await attachSession(publisher, [item('history', 'm1', 'Hello')]);
     await settle(100);
     session.push(item('live', 'a', 'One', { completes: true }));
     await settle(secondPushAfterMs);
     session.push(item('live', 'b', 'Two', { completes: true }));
-    await settle(600);
+    await until(() => relay.refusedAt().length === 2 && relay.opensAt().length === 3, 'two refusals and the reopen after each');
     const opens = relay.opensAt();
     const refused = relay.refusedAt();
-    expect(refused).toHaveLength(2);
-    expect(opens.length).toBeGreaterThanOrEqual(3);
-    return [opens[1]! - refused[0]!, opens[2]! - refused[1]!];
+    const waits = refused.map(at => clock.scheduled.filter(timer => timer.setAt === at && timer.delayMs !== responseTimeoutMs).map(timer => timer.delayMs));
+    expect(waits.map(wait => wait.length)).toEqual([1, 1]);
+    expect(opens.slice(1)).toEqual([refused[0]! + waits[0]![0]!, refused[1]! + waits[1]![0]!]);
+    return [waits[0]!, waits[1]!];
   }
 
   it('starts the backoff over only after the session published for a sustained time', async () => {
     const [first, second] = await waitsAfterTwoFailures(1500, 500);
-    expect(first).toBeGreaterThanOrEqual(100);
-    expect(first).toBeLessThan(150);
-    expect(second).toBeGreaterThanOrEqual(100);
-    expect(second).toBeLessThan(150);
+    expect(first).toEqual([100]);
+    expect(second).toEqual([100]);
   });
 
   it('doubles the backoff when failures follow each other closely', async () => {
     const [first, second] = await waitsAfterTwoFailures(200, 5000);
-    expect(first).toBeGreaterThanOrEqual(100);
-    expect(first).toBeLessThan(150);
-    expect(second).toBeGreaterThanOrEqual(200);
-    expect(second).toBeLessThan(250);
+    expect(first).toEqual([100]);
+    expect(second).toEqual([200]);
   });
 
   it('keeps a head change that arrives while the window is in flight, and publishes it once the session is live', async () => {

@@ -7,6 +7,8 @@ import { restoredReading } from './reading-restore.js';
 
 /** How much of the top entry must show for it to be where the reader is: less is only its foot. */
 const FOOT_ONLY = 32;
+/** How many frames the reader's line waits for the rows at the top to render before it is taken from the first rendered row. */
+const MAX_CAPTURE_FRAMES = 10;
 interface ReadingAnchor { key: string; offset: number; text?: ReadingTextAnchor }
 export interface TimelineReadingPosition { following: boolean; anchor?: ReadingAnchor }
 export type TimelineReadingPositions = Map<string, TimelineReadingPosition>;
@@ -29,6 +31,9 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   const lastScrollTop = useRef(0);
   // The viewport width the rows were last positioned at: a scroll at another width comes from the reflow, not from the reader.
   const positionedWidth = useRef<number>();
+  // Frames the line has waited for rows at the top to render, and the frame it waits for.
+  const pendingCapture = useRef(0);
+  const captureFrame = useRef(0);
   const draggingScrollbar = useRef(false);
   const touchY = useRef<number>();
   const currentIdentity = useRef<string>();
@@ -94,7 +99,19 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     }
     const bounds = viewport.getBoundingClientRect();
     const top = bounds.top;
-    const entry = entryIndex.current.refresh(viewport).at(top);
+    const index = entryIndex.current.refresh(viewport);
+    const entry = index.at(top);
+    // A long scroll brings rows to the top that the browser renders only in its next frame (content-visibility: auto): the first rendered
+    // row is further down and holds no line the reader sees. The line is taken in the next frame, and nothing restores the line from
+    // before the scroll meanwhile.
+    if (index.unrenderedAtTop && pendingCapture.current < MAX_CAPTURE_FRAMES) {
+      if (!pendingCapture.current) anchor.current = undefined;
+      pendingCapture.current++;
+      cancelAnimationFrame(captureFrame.current);
+      captureFrame.current = requestAnimationFrame(() => captureAnchor());
+      return;
+    }
+    pendingCapture.current = 0;
     if (!entry?.dataset.entryKey) {
       // A reconnect can temporarily remove entries before the same epoch returns.
       if (!positionsRef.current) anchor.current = undefined;
@@ -170,7 +187,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     // at the same character, and a wrap that changes and changes back would then end a line away from where it began.
     // A position taken near an unrendered row would replace the reader's line with whatever line the approximate scroll shows.
     if (textLineHeld && anchorRestored) captureReadingContinuity(readingOffset(viewport));
-    else if (following.current || !anchor.current || (anchorRestored && anchorRendered)) captureAnchor();
+    // While the line waits for the rows at the top to render, the frame it waits for takes it.
+    else if (!pendingCapture.current && (following.current || !anchor.current || (anchorRestored && anchorRendered))) captureAnchor();
     updateLatest(viewport);
   }
   /**
@@ -199,6 +217,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       attemptedCursor.current = undefined;
       historyIntent.current = false;
       loading.current = undefined;
+      cancelAnimationFrame(captureFrame.current);
+      pendingCapture.current = 0;
       const restore = restoredReading(positionsRef.current?.get(identity), continuityRef.current?.positions.get(continuityRef.current.identity));
       following.current = restore.following;
       anchor.current = restore.anchor;
@@ -236,7 +256,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     captureAnchor();
   }
 
-  useLayoutEffect(() => () => { loading.current = undefined; currentIdentity.current = undefined; entryIndex.current.dispose(); }, []);
+  useLayoutEffect(() => () => { loading.current = undefined; currentIdentity.current = undefined; entryIndex.current.dispose(); cancelAnimationFrame(captureFrame.current); }, []);
 
   useLayoutEffect(() => {
     const end = () => { draggingScrollbar.current = false; };

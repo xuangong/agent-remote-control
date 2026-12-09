@@ -195,6 +195,31 @@ describe('useTimelineScroll reading memory', () => {
     expect(viewport().scrollTop).toBe(240);
   });
 
+  it('takes the reader\'s line once the rows a scroll brought to the top are rendered, not from a rendered row further down', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
+    act(() => root.render(<Surface />));
+    // A long scroll brings rows the browser has not rendered yet (content-visibility: auto) to the top: in the frame of the scroll
+    // event only the row below them is rendered.
+    skipped.add(5);
+    readEarlier();
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor?.key).not.toBe('epoch-one:6');
+    // A content change before the rows render does not move the reader back to the line before the scroll.
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(530);
+    skipped.delete(5);
+    act(() => { frames.splice(0).forEach(callback => callback(0)); });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(530);
+    vi.restoreAllMocks();
+  });
+
   it('keeps the stored reading line while its row is not rendered yet, and lands on it once the row renders', () => {
     positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:5', offset: -30 } });
     skipped.add(5);

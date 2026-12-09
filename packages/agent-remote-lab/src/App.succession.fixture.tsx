@@ -336,9 +336,9 @@ export async function settleAppEagerly(assertion: () => void, options?: { timeou
 
 /** The handoff chain is the Sessions list of the assistant's details: opens the shown tile's details when they are closed. */
 export async function openSessions(view: HTMLElement): Promise<HTMLElement> {
-  await settleApp(() => expect(visibleQuery(view, '.lab-assistant-sessions') ?? visibleQuery(view, 'button.lab-tile-who')).not.toBeNull());
+  await settleAppEagerly(() => expect(visibleQuery(view, '.lab-assistant-sessions') ?? visibleQuery(view, 'button.lab-tile-who')).not.toBeNull());
   if (!visibleQuery(view, '.lab-assistant-sessions')) await act(async () => visibleQuery<HTMLButtonElement>(view, 'button.lab-tile-who')!.click());
-  await settleApp(() => expect(visibleQuery(view, '.lab-assistant-sessions')).not.toBeNull());
+  await settleAppEagerly(() => expect(visibleQuery(view, '.lab-assistant-sessions')).not.toBeNull());
   return visibleQuery<HTMLElement>(view, '.lab-assistant-sessions')!;
 }
 
@@ -402,7 +402,7 @@ export async function handoffCommandFixture(options: { nativeStatus?: 'idle' | '
   const f = await failureFixture(false, 'B', false, flags, { chain: [], providerId: 'opencode', userScoped: true,
     nativeStatus: options.nativeStatus, successionDescription: description,
     seed(scope, source) { if (options.context === 'child') localStorage.setItem(`agent-remote-opened:${scope}`, JSON.stringify([{ ...source, parentNativeSessionId: 'parent' }])); } });
-  await settleApp(() => { expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.sessionStatus).toBe('ready'); });
+  await settleAppEagerly(() => { expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.sessionStatus).toBe('ready'); });
   return { ...f, get primary() { return primary; } };
 }
 
@@ -444,7 +444,7 @@ export async function windowHandoffFixture(placement: 'primary' | 'dock' | 'floa
     } } : {}),
   };
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, setup);
-  await settleApp(() => { expect(target?.sessionIdentity?.nativeSessionId).toBe('X'); expect(target.sessionStatus).toBe('ready'); });
+  await settleAppEagerly(() => { expect(target?.sessionIdentity?.nativeSessionId).toBe('X'); expect(target.sessionStatus).toBe('ready'); });
   return { ...f, setup, get target() { return target; } };
 }
 

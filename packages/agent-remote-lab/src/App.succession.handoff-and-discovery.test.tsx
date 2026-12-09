@@ -25,7 +25,7 @@ import { readLastSession } from './kernel/conversation-recovery.js';
 import * as starsHooks from './features/sessions/useSessionStars.js';
 import * as attentionHooks from './kernel/useSessionAttention.js';
 import type { FavoritesSnapshot } from './features/sessions/session-stars-client.js';
-import { act, cleanups, committed, failureFixture, handoffCommandFixture, native, saveSessionComposition, setGlobalAskVisible, settleApp, testDeadline, visibleQuery, waitFor } from './App.succession.fixture.js';
+import { act, cleanups, committed, failureFixture, handoffCommandFixture, native, saveSessionComposition, setGlobalAskVisible, settleApp, settleAppEagerly, testDeadline, visibleQuery, waitFor } from './App.succession.fixture.js';
 
 it('does not silently replace an unavailable requested Handoff provider', async () => {
   const f = await handoffCommandFixture();
@@ -33,7 +33,7 @@ it('does not silently replace an unavailable requested Handoff provider', async 
   await act(async () => { try { await f.primary.onExecuteConsoleCommand!('console:handoff', 'missing-provider'); } catch (error) { failure = error; } });
   if (failure) expect(document.querySelector('dialog')).toBeNull();
   else {
-    await settleApp(() => expect(document.querySelector<HTMLSelectElement>('dialog [aria-label="Successor provider"]')?.value).toBe(''));
+    await settleAppEagerly(() => expect(document.querySelector<HTMLSelectElement>('dialog [aria-label="Successor provider"]')?.value).toBe(''));
     expect(document.querySelector<HTMLButtonElement>('dialog button[type="submit"]')?.disabled).toBe(true);
     expect(document.querySelector('dialog')?.textContent).toContain('missing-provider');
   }
@@ -46,7 +46,7 @@ it('opens Handoff while the native session is working and respects the Host bloc
   expect(f.primary.state?.agent?.status).toBe('running');
   expect(f.primary.consoleCommands?.some(command => command.id === 'console:handoff')).toBe(true);
   await act(async () => { await f.primary.onExecuteConsoleCommand!('console:handoff', ''); });
-  await settleApp(() => expect(document.querySelector('dialog')?.textContent).toContain('The source is still working.'));
+  await settleAppEagerly(() => expect(document.querySelector('dialog')?.textContent).toContain('The source is still working.'));
   expect(document.querySelector<HTMLButtonElement>('dialog button[type="submit"]')?.disabled).toBe(true);
   expect(f.requests.some(request => request.url.endsWith('/succession/prepare'))).toBe(false);
   expect(f.frames.some(frame => ['send_message', 'execute_command'].includes(frame.message?.type ?? ''))).toBe(false);
@@ -70,7 +70,7 @@ it('refreshes successor context after Composer delivery without waiting for a na
     return { record: replay.projection.receipt, role: replay.projection.role,
       context: { operationId: replay.projection.receipt.operationId, target: native('B'), state: contextState } };
   } });
-  await settleApp(() => { expect(primary.state?.agent?.id).toBe('agent-B'); expect(primary.pendingFirstInputContext?.state).toBe('pending'); });
+  await settleAppEagerly(() => { expect(primary.state?.agent?.id).toBe('agent-B'); expect(primary.pendingFirstInputContext?.state).toBe('pending'); });
   // The context is read at most once per interval; past that, delivery's refresh reads it at once.
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
   const observed = reads, timeline = structuredClone(primary.state!.timeline);
@@ -81,7 +81,7 @@ it('refreshes successor context after Composer delivery without waiting for a na
     button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); button.click();
   });
   expect([...f.view.querySelectorAll('.agent-composer [role="alert"]')].map(item => item.textContent)).toEqual([]);
-  await settleApp(() => expect(f.frames.filter(frame => frame.message?.type === 'send_message')).toHaveLength(1));
+  await settleAppEagerly(() => expect(f.frames.filter(frame => frame.message?.type === 'send_message')).toHaveLength(1));
   expect(pendingCounts).toContain(1);
   // A pending context is not polled, so only delivery's refresh can read it again.
   await settleApp(() => { expect(primary.pendingFirstInputContext).toBeUndefined(); expect(reads).toBeGreaterThan(observed); });
@@ -120,7 +120,7 @@ it('old desktop A notification still opens concrete A history after B and C conf
   const entry: ProjectedTimelineEntry = { providerId: 'recorded', seqStart: 1, seqEnd: 1, timestamp: 'now', turnId: 'A-turn', resources: [], collapsed: [], sourceSeqRanges: [{ startSeq: 1, endSeq: 1 }],
     item: { type: 'assistant_message', text: 'Original A completion' } };
   const f = await failureFixture(false, 'B', false, '', { chain: [], userScoped: true, timeline: [entry], seed(_scope, original) { source = original; } });
-  await settleApp(() => { expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.state?.timeline.initialized).toBe(true); expect(attention.enabled).toBe(true); });
+  await settleAppEagerly(() => { expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.state?.timeline.initialized).toBe(true); expect(attention.enabled).toBe(true); });
   const locator = structuredClone(source), cursor = { epoch: 'epoch-agent-A', seq: 1 };
   await act(async () => {
     await attention.notifier.observe(source, { connection: 'ready', activity: 'running', cursor: { ...cursor, seq: 0 } });
@@ -133,11 +133,11 @@ it('old desktop A notification still opens concrete A history after B and C conf
   const receipts = localStorage.getItem('agent-remote:notification-receipts');
   for (const replay of [committed(), committed('B', 'C', 3)]) {
     f.chain.push(replay); await act(async () => f.notify(replay));
-    await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe(replay.to.nativeSessionId));
+    await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe(replay.to.nativeSessionId));
   }
   const beforeClick = f.requests.length;
   await act(async () => original.onclick!());
-  await settleApp(() => { expect(succession.binding?.session.nativeSessionId).toBe('A'); expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.state?.timeline.initialized).toBe(true); expect(new URL(window.location.href).searchParams.get('session')).toBe('A'); });
+  await settleAppEagerly(() => { expect(succession.binding?.session.nativeSessionId).toBe('A'); expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.state?.timeline.initialized).toBe(true); expect(new URL(window.location.href).searchParams.get('session')).toBe('A'); });
   expect(opened).toEqual([locator]);
   expect(source).toEqual(locator);
   expect(original.options.tag).toBe(`arc:${receipt}`);
@@ -166,8 +166,8 @@ it.each([false, true])('first complete A-B-C discovery retains the origin owners
       parts: [{ type: 'text', text: 'A local draft' }, { type: 'image', imageId: 'origin-image', label: 'Origin image' }],
       images: { 'origin-image': { imageId: 'origin-image', blob: new Blob(['Origin image bytes'], { type: 'image/png' }), uploadId: 'origin-upload', status: 'pending', progress: 0 } }, nextLabel: 2 });
   } });
-  await settleApp(() => { expect(succession.desired?.slot.owners.text.key).toBe('agent-A'); });
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('C'));
+  await settleAppEagerly(() => { expect(succession.desired?.slot.owners.text.key).toBe('agent-A'); });
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('C'));
   expect(succession.result?.status).toBe('applied');
   expect(visibleQuery(f.view, '[data-testid="prompt-input"]')?.textContent).toContain('A local draft');
   expect(succession.desired?.slot.owners).toEqual({ text: { scope: f.scope, key: 'agent-A' },
@@ -215,7 +215,7 @@ it.each(['confirmed', 'failed'] as const)('reopening current B preserves its %s 
   if (outcome === 'failed') {
     f.setNativeIdentity('B');
     await act(async () => [...f.view.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Retry session')!.click());
-    await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+    await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
     expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual(['B', 'B']);
   }
   expect(f.frames.filter(frame => frame.message && ['send_message', 'execute_command', 'image_upload_begin'].includes(frame.message.type))).toEqual([]);
@@ -227,9 +227,9 @@ it('access suspension keeps hot B ownership and resumes only after authoritative
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = real(...args); return succession; });
   vi.spyOn(workbenchComponents, 'LabWorkbench').mockImplementation(props => { if (props.state?.agent) primary = props; return realWorkbench(props); });
   const f = await failureFixture(false, 'B', false, '', { chain: [] });
-  await settleApp(() => expect(primary.state?.agent?.id).toBe('agent-A'));
+  await settleAppEagerly(() => expect(primary.state?.agent?.id).toBe('agent-A'));
   const next = committed(); f.chain.push(next); await act(async () => f.notify(next));
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   const editor = visibleQuery(f.view, '[data-testid="prompt-input"]'), owners = structuredClone(succession.desired!.slot.owners);
   const oldRecipient = succession.imageRecipient!, oldPrimary = primary;
   const beforeRequests = f.requests.length, beforeFrames = f.frames.length;
@@ -249,12 +249,12 @@ it('access suspension keeps hot B ownership and resumes only after authoritative
   expect(f.frames.slice(beforeFrames).filter(frame => frame.message && ['send_message', 'execute_command', 'image_upload_begin'].includes(frame.message.type))).toEqual([]);
   const release = f.pauseReplay();
   await act(async () => f.setAccessReady(true));
-  await settleApp(() => expect(f.requests.slice(beforeRequests).some(item => item.url.includes('/session-successions'))).toBe(true));
+  await settleAppEagerly(() => expect(f.requests.slice(beforeRequests).some(item => item.url.includes('/session-successions'))).toBe(true));
   expect(succession.isCurrent()).toBe(false); expect(oldRecipient.isCurrent()).toBe(false);
   expect(succession.selected?.nativeSessionId).toBe('B');
   expect(editor?.textContent).toBe('Edited while access paused');
   release();
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   expect(succession.imageRecipient?.isCurrent()).toBe(true); expect(oldRecipient.isCurrent()).toBe(false);
   expect(succession.desired!.slot.owners).toEqual(owners);
   expect(visibleQuery(f.view, '[data-testid="prompt-input"]')).toBe(editor);
@@ -273,7 +273,7 @@ it('newer Favorites progress with the same tree revision recovers missed success
       starredAt: 1, favoriteId: `favorite-${nativeSessionId}`, folderId: null, order: index, available: true, online: true })),
     successionProgress: { version: 1, roles: [{ hostId: 'host', controllerId: 'installation', roleId: 'primary', roleRevision: revision, operationId: `primary-op-${revision}`, status }] } });
   const f = await failureFixture(false, 'B', false, '', { userScoped: true, favorites: snapshot(2) });
-  await settleApp(() => { expect(succession.binding?.session.nativeSessionId).toBe('B'); expect(favorites.ready).toBe(true); });
+  await settleAppEagerly(() => { expect(succession.binding?.session.nativeSessionId).toBe('B'); expect(favorites.ready).toBe(true); });
   const queries = () => f.requests.filter(item => item.url.includes('/session-successions?')).length;
   const before = queries(), editor = visibleQuery(f.view, '[data-testid="prompt-input"]');
   f.chain.push(committed('B', 'C', 3)); f.setFavorites(snapshot(3));
@@ -281,11 +281,11 @@ it('newer Favorites progress with the same tree revision recovers missed success
   try {
     await act(async () => { await favorites.refresh(); });
     expect(favorites.revision).toBe(7); expect(favorites.successionProgress?.roles[0]?.roleRevision).toBe(3);
-    await settleApp(() => expect(queries()).toBeGreaterThan(before));
+    await settleAppEagerly(() => expect(queries()).toBeGreaterThan(before));
     expect(succession.selected?.nativeSessionId).toBe('B');
     expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual(['B']);
   } finally { release(); }
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('C'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('C'));
   expect(visibleQuery(f.view, '[data-testid="prompt-input"]')).toBe(editor);
   expect(editor?.textContent).toBe('A local draft');
   const after = queries();
@@ -306,7 +306,7 @@ it('newer Favorites progress with the same tree revision recovers missed success
 
 it('discovers desired B over HTTP before any A attach, retains its owner on failure and retries only explicitly', async () => {
   const f = await failureFixture();
-  await settleApp(() => { expect(f.view.textContent).toContain('Fixture successor unavailable.'); });
+  await settleAppEagerly(() => { expect(f.view.textContent).toContain('Fixture successor unavailable.'); });
   expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual(['B']);
   expect(visibleQuery(f.view, '[data-testid="prompt-input"]')?.textContent).toBe('A local draft');
   const saved = readCompositionDocument(f.scope);
@@ -322,7 +322,7 @@ it('discovers desired B over HTTP before any A attach, retains its owner on fail
 
 it('uses C when current advances during initial A enrollment after the discovery page reported B', async () => {
   const f = await failureFixture(true);
-  await settleApp(() => { expect(f.view.textContent).toContain('Fixture successor unavailable.'); });
+  await settleAppEagerly(() => { expect(f.view.textContent).toContain('Fixture successor unavailable.'); });
   expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual(['C']);
   expect(new URL(f.requests.find(item => item.url.includes('/session-successions?'))!.url, f.scope).searchParams.get('limit')).toBe('64');
   const saved = readCompositionDocument(f.scope);
@@ -335,7 +335,7 @@ it('uses C when current advances during initial A enrollment after the discovery
 
 it.each([null, 'wrong-native'])('keeps the opaque draft editable and refuses native input for snapshot identity %s', async identity => {
   const f = await failureFixture(false, identity);
-  await settleApp(() => { expect(f.view.textContent).toContain('The native session identity could not be confirmed.'); });
+  await settleAppEagerly(() => { expect(f.view.textContent).toContain('The native session identity could not be confirmed.'); });
   expect(visibleQuery(f.view, '[data-testid="prompt-input"]')?.textContent).toBe('A local draft');
   expect(f.frames.some(frame => frame.message?.type === 'send_message')).toBe(false);
   expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual(['B']);
@@ -352,7 +352,7 @@ it('confirms only B through the real session channel in StrictMode and keeps its
   expect(editor?.textContent).toBe('A local draft');
   await act(async () => { for (const update of f.updates) update('B', 'restoring'); });
   // A restoring runtime says nothing per session (target T5); the view and its editor stay.
-  await settleApp(() => { expect(visibleQuery(f.view, '.lab-primary-conversation [data-testid="prompt-input"]')).toBe(editor); });
+  await settleAppEagerly(() => { expect(visibleQuery(f.view, '.lab-primary-conversation [data-testid="prompt-input"]')).toBe(editor); });
   expect(f.view.textContent).not.toMatch(SESSION_CONNECTION_PATTERN);
   expect(visibleQuery(f.view, '.lab-primary-conversation [data-testid="prompt-input"]')).toBe(editor);
   await act(async () => { for (const update of f.updates) update('B'); });
@@ -363,7 +363,7 @@ it('confirms only B through the real session channel in StrictMode and keeps its
 
 it.each([['&keepOriginal=1', 'B', 'A local draft'], ['&intent=history', 'A', '']])('keeps prompt-edit behavior independent of succession history owners: %s', async (flags, expected, draft) => {
   const f = await failureFixture(false, undefined, false, flags);
-  await settleApp(() => { expect(f.view.textContent).toContain('Fixture successor unavailable.'); });
+  await settleAppEagerly(() => { expect(f.view.textContent).toContain('Fixture successor unavailable.'); });
   expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual([expected]);
   expect(visibleQuery(f.view, '[data-testid="prompt-input"]')?.textContent).toBe(draft);
   const read = readCompositionDocument(f.scope);
@@ -375,7 +375,7 @@ it.each([['&keepOriginal=1', 'B', 'A local draft'], ['&intent=history', 'A', '']
 
 it('treats succession notifications as hints until authorized HTTP recovery completes', async () => {
   const f = await failureFixture(false, 'B');
-  await settleApp(() => { expect(f.view.querySelector('.lab-has-agent')).not.toBeNull(); });
+  await settleAppEagerly(() => { expect(f.view.querySelector('.lab-has-agent')).not.toBeNull(); });
   const release = f.pauseReplay();
   try {
     const before = f.requests.length;
@@ -521,7 +521,7 @@ it('restores a selected Side path and focus while the primary changes from A to 
   await waitFor(() => expect(succession.binding).toBeDefined());
   await waitFor(() => expect(f.view.querySelector('.lab-side-conversation')).not.toBeNull());
   const sideId = succession.document.slots.find(slot => slot.intent.target.native.nativeSessionId === 'S')!.id;
-  await settleApp(() => expect(succession.layoutView()).toMatchObject({ primary: { nativeSessionId: 'B' }, sides: [side], focus: sideId, anchor: sideId }));
+  await settleAppEagerly(() => expect(succession.layoutView()).toMatchObject({ primary: { nativeSessionId: 'B' }, sides: [side], focus: sideId, anchor: sideId }));
   const saved = readCompositionDocument(f.scope);
   if (saved.status !== 'ready') throw new Error('Missing composition.');
   const sideSlot = saved.document.slots.find(slot => slot.owners.text.key === side.agentId)!;
@@ -532,11 +532,11 @@ it('restores a selected Side path and focus while the primary changes from A to 
 
 it('retains an authorized desired B after its replay endpoint becomes unavailable', async () => {
   const f = await failureFixture(false, undefined, false, '', { stateRetryMs: 20 });
-  await settleApp(() => { expect(f.view.textContent).toContain('Fixture successor unavailable.'); });
+  await settleAppEagerly(() => { expect(f.view.textContent).toContain('Fixture successor unavailable.'); });
   f.failReplay('route_not_found');
   f.dropSockets();
   await act(async () => window.dispatchEvent(new Event('online')));
-  await settleApp(() => { expect(f.view.textContent).toContain('Fixture succession route unavailable.'); });
+  await settleAppEagerly(() => { expect(f.view.textContent).toContain('Fixture succession route unavailable.'); });
   expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual(['B']);
   expect(new URL(window.location.href).searchParams.get('session')).toBe('B');
   expect(visibleQuery(f.view, '[data-testid="prompt-input"]')?.textContent).toBe('A local draft');
@@ -550,7 +550,7 @@ it.each(['A', 'B'])('retains a completed old-source creation before rejecting ne
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = realSuccession(...args); return succession; });
   const configure = vi.spyOn(forkActions, 'configureFork').mockRejectedValue(new Error('Unexpected target configuration'));
   const f = await failureFixture(false, 'B', false, '', initial === 'A' ? { chain: [] } : undefined);
-  await settleApp(() => { expect(primary.state?.agent?.id).toBe(`agent-${initial}`); });
+  await settleAppEagerly(() => { expect(primary.state?.agent?.id).toBe(`agent-${initial}`); });
   const oldPrimary = primary, oldRecipient = succession.imageRecipient;
   const release = f.holdCreate();
   let pending!: Promise<unknown>;
@@ -559,7 +559,7 @@ it.each(['A', 'B'])('retains a completed old-source creation before rejecting ne
   const current = initial === 'A' ? 'B' : 'C';
   const next = committed(initial, current, initial === 'A' ? 2 : 3); f.chain.push(next);
   await act(async () => f.notify(next));
-  await settleApp(() => { expect(succession.binding?.session.nativeSessionId).toBe(current); });
+  await settleAppEagerly(() => { expect(succession.binding?.session.nativeSessionId).toBe(current); });
   let result: unknown;
   await act(async () => { release(); result = await pending; });
   expect(result).toBeInstanceOf(Error); expect((result as Error).message).toContain('source session changed');
@@ -588,7 +588,7 @@ it.each(['A', 'B'].flatMap(initial => ['child', 'child-mobile', 'communication',
     item: { type: 'agent_communication', messageId: 'letter', sender: '/root', recipient: '/root/side', text: 'Read the source message.' } };
   const f = await failureFixture(false, 'B', false, '', { providerId,
     chain: initial === 'A' ? [] : [committed('A', 'B', 2, 'primary', providerId)], children: operation === 'child-mobile' ? [] : [child], timeline: operation === 'communication' ? [letter] : [] });
-  await settleApp(() => { expect(primary.state?.agent?.id).toBe(`agent-${initial}`); });
+  await settleAppEagerly(() => { expect(primary.state?.agent?.id).toBe(`agent-${initial}`); });
   const oldPrimary = primary, oldCommunication = communication;
   const create = operation === 'ask';
   let loaded = false, releaseLoad!: () => void;
@@ -613,7 +613,7 @@ it.each(['A', 'B'].flatMap(initial => ['child', 'child-mobile', 'communication',
   const current = initial === 'A' ? 'B' : 'C';
   const next = committed(initial, current, initial === 'A' ? 2 : 3, 'primary', providerId); f.chain.push(next);
   await act(async () => f.notify(next));
-  await settleApp(() => { expect(succession.binding?.session.nativeSessionId).toBe(current); });
+  await settleAppEagerly(() => { expect(succession.binding?.session.nativeSessionId).toBe(current); });
   const layoutBeforeRelease = JSON.stringify(succession.layoutView());
   let result: unknown;
   await act(async () => { release(); result = await pending; });

@@ -28,9 +28,9 @@ it('keeps post-upgrade view preferences and owners when opening the same Window 
   vi.spyOn(askHooks, 'useAskConversations').mockImplementation((...args) => { ask = realAsk(...args); return ask; });
   vi.spyOn(managerComponents, 'ChatSessionManager').mockImplementation(props => { manager = props; return realManager(props); });
   const f = await failureFixture(false, 'B', false, '', { chain: [] });
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
   await act(async () => manager.onOpen({ hostId: 'host', providerId: 'recorded', nativeSessionId: 'D', title: 'Post-upgrade D' }));
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('D'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('D'));
   const windowId = new URL(window.location.href).searchParams.get('window')!;
   const original = structuredClone(succession.desired!.slot), owner = succession.ownerFor(original.id);
   await act(async () => ask.toggle(succession.binding!.session, owner));
@@ -38,7 +38,7 @@ it('keeps post-upgrade view preferences and owners when opening the same Window 
   // The device's process default is chosen in Settings > Assistants, and every tab follows it.
   await act(async () => writeDeviceProcessMode('full'));
   await f.newTab('D', windowId);
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('D'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('D'));
   expect(succession.desired?.slot.id).toBe(original.id);
   expect(succession.desired?.slot.owners).toEqual(original.owners);
   expect(succession.ownerFor(original.id)).toBe(owner);
@@ -60,12 +60,12 @@ it('keeps a synchronized native binding alive while composition replay is pendin
     return nativeSetTimeout(callback, delay, ...args);
   });
   try {
-    await settleApp(() => expect(f.requests.some(request => request.url.endsWith('/attach') && request.body?.nativeSessionId === 'B')).toBe(true));
+    await settleAppEagerly(() => expect(f.requests.some(request => request.url.endsWith('/attach') && request.body?.nativeSessionId === 'B')).toBe(true));
     releaseCurrent = f.holdCurrent();
     const currentRequests = f.requests.filter(request => request.url.includes('/session-successions/current')).length;
     let outcome = 'pending', failure: unknown;
     await act(async () => { void succession.refreshCommitted('primary-op-2').then(() => { outcome = 'confirmed'; }, error => { outcome = 'failed'; failure = error; }); });
-    await settleApp(() => expect(f.requests.filter(request => request.url.includes('/session-successions/current')).length).toBeGreaterThan(currentRequests));
+    await settleAppEagerly(() => expect(f.requests.filter(request => request.url.includes('/session-successions/current')).length).toBeGreaterThan(currentRequests));
     await act(async () => releaseAttach());
     const nativeConnection = () => options.connections.find({ hostId: 'host', providerId: 'recorded', nativeSessionId: 'B' });
     await settleApp(() => {
@@ -108,7 +108,7 @@ it.each(['history', 'control', 'runtime'] as const)('keeps a matching session al
     nativeConnection: phase === 'runtime' ? 'restoring' : 'connected',
   });
   const connection = () => options.connections.find({ hostId: 'host', providerId: 'recorded', nativeSessionId: 'B' });
-  await settleApp(() => expect(connection()?.replica.getState().agent?.runtimeInfo.sessionId).toBe('B'));
+  await settleAppEagerly(() => expect(connection()?.replica.getState().agent?.runtimeInfo.sessionId).toBe('B'));
   const initial = connection()!;
   await act(async () => { await new Promise(resolve => nativeSetTimeout(resolve, 300)); });
   expect(succession.error).toBeUndefined();
@@ -124,7 +124,7 @@ it.each(['history', 'control', 'runtime'] as const)('keeps a matching session al
   await editVisiblePrompt(f.view, 'Keep this draft while recovering');
   expect(f.frames.filter(frame => frame.message && ['send_message', 'interaction_response', 'image_upload_begin'].includes(frame.message.type))).toEqual([]);
   await act(async () => { f.releaseTimeline(); f.releaseAccess(); f.updatesByAgent.get('agent-B')?.('B'); });
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   expect(succession.error).toBeUndefined();
   expect(succession.binding?.client).toBe(initial.client);
   expect(visibleQuery(f.view, '[data-testid="prompt-input"]')?.textContent).toBe('Keep this draft while recovering');
@@ -135,17 +135,34 @@ it('reconnects automatically when the initial snapshot does not arrive before th
   const real = successionHooks.useSessionSuccession;
   let succession!: ReturnType<typeof real>;
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = real(...args); return succession; });
-  const nativeSetTimeout = globalThis.setTimeout;
-  vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, delay, ...args) =>
-    nativeSetTimeout(callback, delay === 15000 ? 150 : delay === 20000 ? 500 : delay, ...args));
+  // The attach (15 s) and synchronization (20 s) deadlines wait on a held clock that the test runs out once the subscription is sent.
+  const nativeSetTimeout = globalThis.setTimeout, nativeClearTimeout = globalThis.clearTimeout;
+  const deadlines = new Map<object, { delay: number; run(): void }>();
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: (...values: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+    if (delay !== 15000 && delay !== 20000) return nativeSetTimeout(callback, delay, ...args);
+    const handle = { ref() { return handle; }, unref() { return handle; }, hasRef: () => false };
+    deadlines.set(handle, { delay, run: () => callback(...args) });
+    return handle;
+  }) as typeof setTimeout);
+  vi.spyOn(globalThis, 'clearTimeout').mockImplementation(handle => {
+    if (handle && typeof handle === 'object' && deadlines.delete(handle)) return;
+    nativeClearTimeout(handle);
+  });
+  const passDeadlines = () => {
+    const due = [...deadlines].sort(([, a], [, b]) => a.delay - b.delay);
+    deadlines.clear();
+    for (const [, deadline] of due) deadline.run();
+  };
   const f = await failureFixture(false, 'B', false, '', { holdSnapshotInitially: true });
-  await settleApp(() => expect(f.frames.some(frame => frame.type === 'subscribe' && frame.agentId === 'agent-B')).toBe(true));
-  await settleApp(() => expect(succession.sessionState.connection).toBe('disconnected'));
+  await settleAppEagerly(() => expect(f.frames.some(frame => frame.type === 'subscribe' && frame.agentId === 'agent-B')).toBe(true));
+  expect(succession.sessionState.connection).not.toBe('disconnected');
+  await act(async () => passDeadlines());
+  await settleAppEagerly(() => expect(succession.sessionState.connection).toBe('disconnected'));
   expect(succession.error).toBeUndefined();
   expect(succession.binding).toBeUndefined();
   expect(succession.sessionState.operations.send_message.allowed).toBe(false);
   await act(async () => f.releaseSnapshot());
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   expect(succession.error).toBeUndefined();
   expect(f.frames.filter(frame => frame.type === 'subscribe' && frame.agentId === 'agent-B').length).toBeGreaterThanOrEqual(2);
   expect(f.requests.filter(request => request.url.endsWith('/attach'))).toHaveLength(1);
@@ -156,7 +173,7 @@ it('clears an identity error as soon as a matching snapshot arrives while histor
   let succession!: ReturnType<typeof real>;
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = real(...args); return succession; });
   const f = await failureFixture(false, 'wrong-native', false, '', { holdTimelineInitially: true });
-  await settleApp(() => expect(succession.error).toBe('The native session identity could not be confirmed.'));
+  await settleAppEagerly(() => expect(succession.error).toBe('The native session identity could not be confirmed.'));
   expect(succession.binding).toBeUndefined();
   expect(succession.sessionState.operations.send_message.allowed).toBe(false);
   await act(async () => f.updatesByAgent.get('agent-B')?.('B'));
@@ -164,7 +181,7 @@ it('clears an identity error as soon as a matching snapshot arrives while histor
   expect(succession.binding).toBeUndefined();
   expect(succession.sessionState.operations.send_message.allowed).toBe(false);
   await act(async () => f.releaseTimeline());
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   expect(f.requests.filter(request => request.url.endsWith('/attach'))).toHaveLength(1);
 });
 
@@ -173,12 +190,12 @@ it('retires a slow attachment when navigating away and ignores its late identity
   let succession!: ReturnType<typeof real>;
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = real(...args); return succession; });
   const f = await failureFixture(false, 'B', false, '', { holdTimelineInitially: true });
-  await settleApp(() => expect(f.updatesByAgent.has('agent-B')).toBe(true));
+  await settleAppEagerly(() => expect(f.updatesByAgent.has('agent-B')).toBe(true));
   expect(succession.binding).toBeUndefined();
   await act(async () => succession.open({ hostId: 'host', providerId: 'recorded', nativeSessionId: 'D', title: 'Other session' }));
-  await settleApp(() => expect(f.updatesByAgent.has('agent-D')).toBe(true));
+  await settleAppEagerly(() => expect(f.updatesByAgent.has('agent-D')).toBe(true));
   await act(async () => { f.updatesByAgent.get('agent-B')?.('wrong-native'); f.releaseTimeline(); });
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('D'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('D'));
   expect(succession.error).toBeUndefined();
   expect(succession.selected?.nativeSessionId).toBe('D');
   expect(f.frames.filter(frame => frame.message && ['send_message', 'interaction_response', 'image_upload_begin'].includes(frame.message.type))).toEqual([]);
@@ -200,11 +217,11 @@ it('follows an Ask native prefix with an execution recipient while preserving th
     const record = store.prepare(referenceForkContext(source), { sourceNativeSessionId: source.nativeSessionId });
     store.bind(record.id, anchor); store.markConfigured(record.id); store.finishCreation(record.id);
   } });
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   const owner = succession.ownerFor(succession.desired!.slot.id);
   await setGlobalAskVisible(f.view, true);
   await act(async () => { await ask.open(undefined, succession.binding!.session, '', false, { associationOwner: owner }); });
-  await settleApp(() => expect(succession.recipientFor(anchor, owner)?.isCurrent()).toBe(true));
+  await settleAppEagerly(() => expect(succession.recipientFor(anchor, owner)?.isCurrent()).toBe(true));
   expect(succession.recipientFor(anchor, owner)?.identity).toContain('agent-Y');
   expect(ask.entryFor(original, owner).record?.target).toEqual(anchor);
   expect(ask.entryFor(original, owner).record?.source).toEqual(original);
@@ -242,19 +259,19 @@ it.each(['A', 'B'].flatMap(initial => ['native preparation', 'selected resources
       return { role: description.role, record: { operationId: String(body.operationId), roleId: 'primary', expectedRevision: description.role.revision,
         from: native(initial), to: native('S'), targetProviderId: 'recorded', preparation: body.preparation as any, phase: 'ready', startedAt: 'now', updatedAt: 'now' } };
     } });
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe(initial));
-  await settleApp(() => expect(f.view.querySelector('.lab-primary-conversation [data-prompt-edit-action]')).not.toBeNull());
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe(initial));
+  await settleAppEagerly(() => expect(f.view.querySelector('.lab-primary-conversation [data-prompt-edit-action]')).not.toBeNull());
   await act(async () => f.view.querySelector<HTMLButtonElement>('.lab-primary-conversation [data-prompt-edit-action]')!.click());
-  await settleApp(() => expect(entered, f.view.textContent ?? '').toBe(true));
+  await settleAppEagerly(() => expect(entered, f.view.textContent ?? '').toBe(true));
   const next = committed(initial, initial === 'A' ? 'B' : 'C', initial === 'A' ? 2 : 3); f.chain.push(next);
   await act(async () => f.notify(next));
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe(next.to!.nativeSessionId));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe(next.to!.nativeSessionId));
   await act(async () => release());
   if (stage === 'native preparation') {
-    await settleApp(() => expect(f.view.textContent).toContain('Details'));
+    await settleAppEagerly(() => expect(f.view.textContent).toContain('Details'));
     await act(async () => [...f.view.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Details')!.click());
   }
-  await settleApp(() => expect(f.view.textContent).toMatch(/no longer ready|connection changed/));
+  await settleAppEagerly(() => expect(f.view.textContent).toMatch(/no longer ready|connection changed/));
   const prepared = f.requests.filter(request => request.url.endsWith('/succession/prepare'));
   expect(prepared).toHaveLength(stage === 'native preparation' ? 1 : 0);
   if (prepared[0]) {
@@ -273,7 +290,7 @@ it('persists adopted Window mappings across reload without changing native owner
   let succession!: ReturnType<typeof real>;
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = real(...args); return succession; });
   const f = await failureFixture(false, 'B');
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   const slotId = succession.desired!.slot.id;
   const owners = structuredClone(succession.desired!.slot.owners);
   const askOwnerId = succession.ownerFor(slotId);
@@ -284,7 +301,7 @@ it('persists adopted Window mappings across reload without changing native owner
     if (read.status === 'ready') expect(read.document.windowBindings).toEqual(expect.arrayContaining([expect.objectContaining({ windowId, viewId: 'main', slotId })]));
   });
   await f.reload();
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   expect(succession.desired!.slot.id).toBe(slotId);
   expect(succession.desired!.slot.owners).toEqual(owners);
   expect(succession.ownerFor(slotId)).toBe(askOwnerId);
@@ -304,23 +321,23 @@ it('restores an open Ask with its original source after rebinding main and openi
     store.bind(record.id, { ...source, nativeSessionId: 'T', agentId: 'agent-T', title: 'Ask for A' });
     store.markConfigured(record.id); store.finishCreation(record.id);
   } });
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
   const sourceA = succession.binding!.session, ownerA = succession.ownerFor(sourceA.viewId);
   await setGlobalAskVisible(f.view, true);
   await act(async () => f.view.querySelector<HTMLButtonElement>('[aria-label="Ask about this session"]')!.click());
-  await settleApp(() => expect(ask.isOpen(sourceA, ownerA)).toBe(true));
-  await settleApp(() => expect(f.view.querySelector('[role="dialog"][aria-label="Ask"] [data-testid="prompt-input"]')).not.toBeNull());
+  await settleAppEagerly(() => expect(ask.isOpen(sourceA, ownerA)).toBe(true));
+  await settleAppEagerly(() => expect(f.view.querySelector('[role="dialog"][aria-label="Ask"] [data-testid="prompt-input"]')).not.toBeNull());
   const windowId = new URL(window.location.href).searchParams.get('window')!;
   await act(async () => manager.onOpen({ hostId: 'host', providerId: 'recorded', nativeSessionId: 'B', title: 'Main B' }));
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   const sourceB = succession.binding!.session, ownerB = succession.ownerFor(sourceB.viewId);
   expect(ask.sharedView(ownerB)).toBeUndefined();
   expect(ask.entryFor(sourceB, ownerB).record?.target?.nativeSessionId).not.toBe('T');
   expect(ask.entryFor(sourceA, ownerA).record?.source.nativeSessionId).toBe('A');
   expect(ask.entryFor(sourceA, ownerA).record?.target?.nativeSessionId).toBe('T');
   await f.newTab('B', windowId);
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
-  await settleApp(() => expect(f.view.querySelectorAll('[role="dialog"][aria-label="Ask"]')).toHaveLength(1));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(f.view.querySelectorAll('[role="dialog"][aria-label="Ask"]')).toHaveLength(1));
   const restoredOwners = succession.document.asks.filter(owner => ask.sharedView(owner.id));
   expect(restoredOwners).toHaveLength(1);
   const restoredSlot = succession.document.slots.find(slot => slot.id === restoredOwners[0]!.sourceSlot)!;
@@ -331,9 +348,9 @@ it('restores an open Ask with its original source after rebinding main and openi
   expect(() => parseComposition(succession.document, f.scope)).not.toThrow();
   await act(async () => f.view.querySelector<HTMLElement>('.lab-primary-conversation')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
   expect(f.view.querySelectorAll('[aria-label="Ask about this session"]')).toHaveLength(1);
-  await settleApp(() => expect(f.view.querySelector<HTMLButtonElement>('[aria-label="Ask about this session"]')!.disabled).toBe(false));
+  await settleAppEagerly(() => expect(f.view.querySelector<HTMLButtonElement>('[aria-label="Ask about this session"]')!.disabled).toBe(false));
   await act(async () => f.view.querySelector<HTMLButtonElement>('[aria-label="Ask about this session"]')!.click());
-  await settleApp(() => expect(ask.entryFor(succession.binding!.session, currentOwner).record?.target?.nativeSessionId).toBe('S'));
+  await settleAppEagerly(() => expect(ask.entryFor(succession.binding!.session, currentOwner).record?.target?.nativeSessionId).toBe('S'));
   expect(f.requests.filter(request => request.url.endsWith('/create')).map(request => request.body?.sourceNativeSessionId)).toEqual(['B']);
   expect(f.view.querySelectorAll('[role="dialog"][aria-label="Ask"]')).toHaveLength(2);
   expect(ask.entryFor(sourceA, restoredOwners[0]!.id).record?.target?.nativeSessionId).toBe('T');
@@ -447,15 +464,15 @@ it('opens the global Ask overlay from the foreground session on a narrow screen'
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, { chain: [], selected: 'X', seed(scope) {
     localStorage.setItem(`agent-remote:recovery:${scope}:shared-window:${document.id}`, JSON.stringify(document));
   } });
-  await settleApp(() => expect(visibleQuery(f.view, '[data-primary-group-id="primary-X"] [data-testid="prompt-input"]')).not.toBeNull());
+  await settleAppEagerly(() => expect(visibleQuery(f.view, '[data-primary-group-id="primary-X"] [data-testid="prompt-input"]')).not.toBeNull());
   expect(f.view.querySelector('[data-primary-group-id="primary-A"]')?.closest('[hidden]')).not.toBeNull();
   await setGlobalAskVisible(f.view, true);
   const trigger = f.view.querySelector<HTMLButtonElement>('[aria-label="Ask about this session"]')!;
   expect(trigger.closest('[hidden], [data-view-id], [data-primary-group-id]')).toBeNull();
   expect(trigger.disabled).toBe(false);
   await act(async () => trigger.click());
-  await settleApp(() => expect(f.requests.filter(request => request.url.endsWith('/create')).map(request => request.body?.sourceNativeSessionId)).toEqual(['X']));
-  await settleApp(() => expect(visibleQuery(f.view, '[role="dialog"][aria-label="Ask"] [data-testid="prompt-input"]')).not.toBeNull());
+  await settleAppEagerly(() => expect(f.requests.filter(request => request.url.endsWith('/create')).map(request => request.body?.sourceNativeSessionId)).toEqual(['X']));
+  await settleAppEagerly(() => expect(visibleQuery(f.view, '[role="dialog"][aria-label="Ask"] [data-testid="prompt-input"]')).not.toBeNull());
   expect(f.view.querySelector('[role="dialog"][aria-label="Ask"]')?.closest('[data-primary-group-id]')).toBeNull();
   expect(f.view.querySelectorAll('[aria-label="Ask about this session"]')).toHaveLength(1);
 }, testDeadline);
@@ -474,11 +491,11 @@ it('keeps both primary conversations mounted with separate drafts and creates an
     }));
   } });
   const group = (id: string) => f.view.querySelector<HTMLElement>(`[data-primary-group-id="${id}"]`);
-  await settleApp(() => expect(group('primary-X')).not.toBeNull());
+  await settleAppEagerly(() => expect(group('primary-X')).not.toBeNull());
   expect(f.view.querySelector('[aria-label="Primary session groups"]')).toBeNull();
   expect(f.view.querySelector('[aria-label="New primary group"]')).toBeNull();
   const a = f.view.querySelector('[data-primary-group-id="primary-A"]');
-  await settleApp(() => expect(f.view.querySelectorAll('.lab-primary-group [data-testid="prompt-input"]')).toHaveLength(2));
+  await settleAppEagerly(() => expect(f.view.querySelectorAll('.lab-primary-group [data-testid="prompt-input"]')).toHaveLength(2));
   const conversations = [...f.view.querySelectorAll<HTMLElement>('.lab-primary-group')];
   expect(conversations.some(pane => pane.querySelector('[data-testid="prompt-input"]')?.textContent === 'A local draft')).toBe(true);
   await settleApp(() => {
@@ -491,7 +508,7 @@ it('keeps both primary conversations mounted with separate drafts and creates an
   expect(conversations[1]!.querySelector('[data-testid="prompt-input"]')?.textContent).toBe('X independent draft');
   expect(group('primary-X')!.closest('[hidden]')).toBeNull();
   await act(async () => { group('primary-X')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
-  await settleApp(() => expect(group('primary-X')!.getAttribute('data-selected')).toBe('true'));
+  await settleAppEagerly(() => expect(group('primary-X')!.getAttribute('data-selected')).toBe('true'));
   if (a) expect(f.view.contains(a)).toBe(true);
   expect(conversations.every(pane => f.view.contains(pane))).toBe(true);
   const add = f.view.querySelector<HTMLButtonElement>('.lab-session-dock-add');
@@ -512,7 +529,7 @@ it('keeps both primary conversations mounted with separate drafts and creates an
     await settleApp(() => expect(pane.querySelector<HTMLButtonElement>('[data-testid="prompt-submit"]')?.disabled).toBe(false));
     await act(async () => { const submit = pane.querySelector<HTMLButtonElement>('[data-testid="prompt-submit"]')!; submit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); submit.click(); });
   }
-  await settleApp(() => expect(f.frames.filter(frame => frame.message?.type === 'send_message')).toHaveLength(2));
+  await settleAppEagerly(() => expect(f.frames.filter(frame => frame.message?.type === 'send_message')).toHaveLength(2));
   expect(f.frames.filter(frame => frame.message?.type === 'send_message').map(frame => frame.message!.payload).map(payload => [payload?.agentId, payload?.text]))
     .toEqual([['agent-A', 'A local draft'], ['agent-X', 'X independent draft']]);
 

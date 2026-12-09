@@ -14,7 +14,7 @@ import * as managerComponents from './features/sessions/ChatSessionManager.js';
 import * as directoryComponents from './features/sessions/SessionDirectory.js';
 import * as favoritesComponents from './features/sessions/SessionFavorites.js';
 import * as windowWorkspaceHooks from './features/windows/useWindowWorkspace.js';
-import { act, expectDockedBeside, failureFixture, native, settleApp, testDeadline } from './App.succession.fixture.js';
+import { act, expectDockedBeside, failureFixture, native, settleApp, settleAppEagerly, testDeadline } from './App.succession.fixture.js';
 
 it.each(['directory', 'directory-open', 'Favorites', 'Track'] as const)('opens a %s session beside the selected bot as a new primary group and keeps every other group', async navigation => {
   if (navigation === 'Favorites') vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('max-width: 1180px'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })));
@@ -39,7 +39,7 @@ it.each(['directory', 'directory-open', 'Favorites', 'Track'] as const)('opens a
     } };
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, setup);
   const x = () => f.view.querySelector<HTMLElement>('[data-primary-group-id="primary-X"]');
-  await settleApp(() => expect(x()).not.toBeNull());
+  await settleAppEagerly(() => expect(x()).not.toBeNull());
   if (navigation === 'Favorites') {
     expect(x()!.hidden).toBe(true);
     await act(async () => f.view.querySelector<HTMLButtonElement>(':is(.lab-launcher, .lab-window-floating, .lab-toolbar-launchers, #lab-context) [aria-label="Groups"]')!.click());
@@ -90,18 +90,18 @@ it('selects another primary group while a native attachment is pending without r
     localStorage.setItem(`agent-remote:recovery:${scope}:shared-window:${document.id}`, JSON.stringify(document));
   } });
   const selectA = () => f.view.querySelector<HTMLElement>('[data-primary-group-id="primary-A"]');
-  await settleApp(() => { expect(selectA()).not.toBeNull(); expect(manager).toBeDefined(); });
+  await settleAppEagerly(() => { expect(selectA()).not.toBeNull(); expect(manager).toBeDefined(); });
   const release = f.holdAttach('D');
   try {
     await act(async () => { manager.onOpen({ ...binding('D'), agentId: 'agent-D' }); });
-    await settleApp(() => expect(f.requests.some(request => request.url.endsWith('/attach') && request.body?.nativeSessionId === 'D')).toBe(true));
+    await settleAppEagerly(() => expect(f.requests.some(request => request.url.endsWith('/attach') && request.body?.nativeSessionId === 'D')).toBe(true));
     expect(JSON.parse(localStorage.getItem(`agent-remote:recovery:${f.scope}:shared-window:${document.id}`)!).window.views
       .find((view: { id: string }) => view.id === 'primary-X')?.binding?.nativeSessionId).toBe('D');
     expect(selectA()!.closest('[hidden]')).toBeNull();
     await act(async () => { selectA()!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
-    await settleApp(() => expect(selectA()?.getAttribute('data-selected')).toBe('true'));
+    await settleAppEagerly(() => expect(selectA()?.getAttribute('data-selected')).toBe('true'));
   } finally { await act(async () => release()); }
-  await settleApp(() => expect(f.frames.some(frame => frame.type === 'subscribe' && frame.agentId === 'agent-D')).toBe(true));
+  await settleAppEagerly(() => expect(f.frames.some(frame => frame.type === 'subscribe' && frame.agentId === 'agent-D')).toBe(true));
   expect(selectA()?.getAttribute('data-selected')).toBe('true');
   await settleApp(() => {
     const saved = JSON.parse(localStorage.getItem(`agent-remote:recovery:${f.scope}:shared-window:${document.id}`)!).window;
@@ -124,9 +124,9 @@ it.each([false, true])('opens the global directory selection in a focused empty 
     localStorage.setItem(`agent-remote:recovery:${scope}:shared-window:${document.id}`, JSON.stringify(document));
   } });
   const dock = () => f.view.querySelector<HTMLElement>('[data-view-id="ordinary-dock"]');
-  await settleApp(() => { expect(dock()).not.toBeNull(); expect(directory).toBeDefined(); });
+  await settleAppEagerly(() => { expect(dock()).not.toBeNull(); expect(directory).toBeDefined(); });
   await act(async () => dock()!.focus());
-  await settleApp(() => expect(dock()?.getAttribute('data-active')).toBe('true'));
+  await settleAppEagerly(() => expect(dock()?.getAttribute('data-active')).toBe('true'));
   await act(async () => directory.onSelect({ ...binding('D'), agentId: 'agent-D' }));
   await settleApp(() => {
     const saved = JSON.parse(localStorage.getItem(`agent-remote:recovery:${f.scope}:shared-window:${document.id}`)!).window;
@@ -180,11 +180,11 @@ it.each([false, true])('keeps the global Ask preference independent of the focus
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, { chain: [], seed(scope) {
     localStorage.setItem(`agent-remote:recovery:${scope}:shared-window:${document.id}`, JSON.stringify(document));
   } });
-  await settleApp(() => expect(f.view.querySelector('[data-view-id="ordinary-dock"]')).not.toBeNull());
+  await settleAppEagerly(() => expect(f.view.querySelector('[data-view-id="ordinary-dock"]')).not.toBeNull());
   expect(f.view.querySelector('[aria-label="Ask about this session"]')).toBeNull();
   await act(async () => f.view.querySelector<HTMLButtonElement>('[aria-label="View options"]')!.click());
   const toggle = () => f.view.querySelector<HTMLInputElement>('[aria-label="Ask view"]');
-  await settleApp(() => expect(toggle()).not.toBeNull());
+  await settleAppEagerly(() => expect(toggle()).not.toBeNull());
   expect(toggle()!.closest('label')?.textContent).toBe('Ask view');
   expect(toggle()!.disabled).toBe(false);
   expect(toggle()!.checked).toBe(false);
@@ -235,13 +235,13 @@ it.each((['dock', 'attached', 'float'] as const).flatMap(placement => [false, tr
     seed(scope: string) { saveTrackedSessions(scope, [{ ...binding('D'), starredAt: 1 }]); } };
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, setup);
   const trigger = () => f.view.querySelector<HTMLButtonElement>('[aria-label="Tracked sessions"]');
-  await settleApp(() => { expect(trigger()).not.toBeNull(); expect(setup.windowDocument.selectedViewId).toBe(selected.id); });
+  await settleAppEagerly(() => { expect(trigger()).not.toBeNull(); expect(setup.windowDocument.selectedViewId).toBe(selected.id); });
   await act(async () => trigger()!.click());
   const row = () => [...f.view.querySelectorAll<HTMLButtonElement>(':is(.lab-tracking-floating, .lab-launcher-track) .lab-session-row')].find(item => item.textContent?.includes('Track D'));
   await settleApp(() => { expect(row()).toBeDefined(); expect(row()!.disabled).toBe(false); });
   await act(async () => row()!.click());
   const openedD = () => setup.windowDocument.views.find(view => view.binding?.nativeSessionId === 'D');
-  await settleApp(() => expect(openedD()).toBeDefined());
+  await settleAppEagerly(() => expect(openedD()).toBeDefined());
   expect(setup.windowDocument.views.find(view => view.id === 'primary-A')?.binding?.nativeSessionId).toBe('A');
   const opened = openedD()!;
   if (empty) {
@@ -275,12 +275,12 @@ it('rejects Track replacement of the selected managed view without changing prim
   const setup = { chain: [] as SessionSuccessionReplay[], userScoped: true, windowDocument: document,
     seed(scope: string) { saveTrackedSessions(scope, [{ ...binding('D'), starredAt: 1 }]); } };
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, setup);
-  await settleApp(() => expect(f.view.querySelector('[aria-label="Tracked sessions"]')).not.toBeNull());
+  await settleAppEagerly(() => expect(f.view.querySelector('[aria-label="Tracked sessions"]')).not.toBeNull());
   await act(async () => f.view.querySelector<HTMLButtonElement>('[aria-label="Tracked sessions"]')!.click());
   const row = () => [...f.view.querySelectorAll<HTMLButtonElement>(':is(.lab-tracking-floating, .lab-launcher-track) .lab-session-row')].find(item => item.textContent?.includes('Managed D'));
   await settleApp(() => { expect(row()).toBeDefined(); expect(row()!.disabled).toBe(false); });
   await act(async () => row()!.click());
-  await settleApp(() => expect(f.view.textContent).toContain('Select an ordinary session view or create an empty view first.'));
+  await settleAppEagerly(() => expect(f.view.textContent).toContain('Select an ordinary session view or create an empty view first.'));
   expect(setup.windowDocument.views.find(view => view.id === 'primary-A')?.binding?.nativeSessionId).toBe('A');
   expect(setup.windowDocument.views.find(view => view.id === managed.id)?.binding?.nativeSessionId).toBe('X');
   expect(setup.windowDocument.selectedViewId).toBe(managed.id);
@@ -305,11 +305,11 @@ it('opens Track beside a dock bot whose replacement is still saving, leaving tha
       if (mutation.operation.type === 'view.bind' && mutation.operation.binding.nativeSessionId === 'Y') { entered = true; await held; }
     } };
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, setup);
-  await settleApp(() => expect(workspace.window?.selectedViewId).toBe('ordinary-dock'));
+  await settleAppEagerly(() => expect(workspace.window?.selectedViewId).toBe('ordinary-dock'));
   let replacement!: Promise<void>;
   await act(async () => { replacement = workspace.operate({ type: 'view.bind', viewId: 'ordinary-dock', binding: binding('Y') }); });
   try {
-    await settleApp(() => expect(entered).toBe(true));
+    await settleAppEagerly(() => expect(entered).toBe(true));
     await act(async () => f.view.querySelector<HTMLButtonElement>('[aria-label="Tracked sessions"]')!.click());
     const row = () => [...f.view.querySelectorAll<HTMLButtonElement>(':is(.lab-tracking-floating, .lab-launcher-track) .lab-session-row')].find(item => item.textContent?.includes('Queued D'));
     await settleApp(() => { expect(row()).toBeDefined(); expect(row()!.disabled).toBe(false); });
@@ -319,7 +319,7 @@ it('opens Track beside a dock bot whose replacement is still saving, leaving tha
     expect(setup.windowDocument.views.find(view => view.id === 'ordinary-dock')?.binding?.nativeSessionId).toBe('X');
   } finally { await act(async () => { release(); await replacement; }); }
   const opened = () => setup.windowDocument.views.find(view => view.binding?.nativeSessionId === 'D');
-  await settleApp(() => expect(opened()).toBeDefined());
+  await settleAppEagerly(() => expect(opened()).toBeDefined());
   expect(setup.windowDocument.views.find(view => view.id === 'ordinary-dock')?.binding?.nativeSessionId).toBe('Y');
   expect(opened()!.placement).toBe('dock');
   expect(setup.windowDocument.views.map(view => view.id)).toEqual(['primary-A', 'ordinary-dock', opened()!.id]);
@@ -345,7 +345,7 @@ it('quotes messages of several turns selected in one session view into another v
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, setup);
   const source = () => f.view.querySelector<HTMLElement>('[data-primary-group-id="primary-A"]')!;
   const entry = (text: string) => [...source().querySelectorAll<HTMLElement>('.agent-timeline-entry')].find(node => node.textContent?.includes(text))!;
-  await settleApp(() => { expect(views.get('Q')?.sessionStatus).toBe('ready'); expect(entry('Third prompt')).toBeDefined(); });
+  await settleAppEagerly(() => { expect(views.get('Q')?.sessionStatus).toBe('ready'); expect(entry('Third prompt')).toBeDefined(); });
   await act(async () => entry('First prompt').querySelector<HTMLButtonElement>('[aria-label="Quote this message"]')!.click());
   await act(async () => entry('Second prompt').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })));
   // Messages outside one range: unselected messages between selected ones separate the excerpt's parts.
@@ -357,7 +357,7 @@ it('quotes messages of several turns selected in one session view into another v
   await act(async () => [...bar()!.querySelectorAll('button')].find(button => button.textContent === 'Quote')!.click());
   await settleApp(() => expect(bar()).toBeNull());
   const chips = () => [...f.view.querySelectorAll('[data-view-id="dock-Q"] .lab-quote-attachments li')];
-  await settleApp(() => expect(chips().map(chip => chip.textContent)).toEqual([`Quote${source().querySelector('.agent-session-title')!.textContent}3 messages×`]));
+  await settleAppEagerly(() => expect(chips().map(chip => chip.textContent)).toEqual([`Quote${source().querySelector('.agent-session-title')!.textContent}3 messages×`]));
   expect(setup.windowDocument.selectedViewId).toBe('dock-Q');
   await act(async () => { await views.get('Q')!.actions!.sendMessage!('Compare these.'); });
   const sent = f.frames.filter(frame => frame.message?.type === 'send_message').map(frame => ({ agentId: frame.agentId, text: String(frame.message!.payload!.text) }));
@@ -382,10 +382,10 @@ it.each(['other Window', 'new session'] as const)('quotes into a session view of
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, setup);
   const source = () => f.view.querySelector<HTMLElement>('[data-primary-group-id="primary-A"]')!;
   const quote = () => source().querySelector<HTMLButtonElement>('[aria-label="Quote this message"]');
-  await settleApp(() => expect(quote()).not.toBeNull());
+  await settleAppEagerly(() => expect(quote()).not.toBeNull());
   await act(async () => quote()!.click());
   const selects = () => source().querySelectorAll<HTMLSelectElement>('.lab-quote-bar select');
-  await settleApp(() => expect([...selects()[0]!.options].map(option => option.textContent)).toEqual(['Quotes (this workbench)', 'Other work']));
+  await settleAppEagerly(() => expect([...selects()[0]!.options].map(option => option.textContent)).toEqual(['Quotes (this workbench)', 'Other work']));
   // This Window has no other view, so only a new session can receive the quote here.
   expect([...selects()[1]!.options].map(option => option.textContent)).toEqual(['New session in this workspace']);
   if (destination === 'other Window') {
@@ -394,15 +394,15 @@ it.each(['other Window', 'new session'] as const)('quotes into a session view of
   }
   await act(async () => [...source().querySelectorAll<HTMLButtonElement>('.lab-quote-bar button')].find(button => button.textContent === 'Quote')!.click());
   if (destination === 'other Window') {
-    await settleApp(() => expect(source().querySelector('.lab-quote-notice')?.textContent).toContain('Quoted into “Session R” in workbench “Other work”.'));
+    await settleAppEagerly(() => expect(source().querySelector('.lab-quote-notice')?.textContent).toContain('Quoted into “Session R” in workbench “Other work”.'));
     expect(readQuotes(f.scope, 'primary-R').map(excerpt => excerpt.segments)).toEqual([[[{ role: 'assistant', text: 'Worth quoting' }]]]);
     expect(f.requests.some(request => request.url.endsWith('/create'))).toBe(false);
   } else {
-    await settleApp(() => expect(setup.windowDocument.views.find(view => view.binding?.nativeSessionId === 'S')?.placement).toBe('dock'));
+    await settleAppEagerly(() => expect(setup.windowDocument.views.find(view => view.binding?.nativeSessionId === 'S')?.placement).toBe('dock'));
     expect(f.requests.find(request => request.url.endsWith('/create'))?.body).toMatchObject({ providerId: 'recorded' });
     const created = setup.windowDocument.views.find(view => view.binding?.nativeSessionId === 'S')!;
     expect(readQuotes(f.scope, created.id)).toHaveLength(1);
-    await settleApp(() => expect(f.view.querySelector(`[data-view-id="${created.id}"] .lab-quote-attachments li`)).not.toBeNull());
+    await settleAppEagerly(() => expect(f.view.querySelector(`[data-view-id="${created.id}"] .lab-quote-attachments li`)).not.toBeNull());
   }
 });
 
@@ -417,15 +417,15 @@ it('selects a managed dock view directly for pointer and focus without first sel
     async beforeWindowMutation(mutation: WindowMutation) { if (mutation.operation.type === 'view.select') selections.push(mutation.operation.viewId); } };
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, setup);
   const input = () => f.view.querySelector<HTMLElement>('[data-view-id="team-leader"] [data-testid="prompt-input"]');
-  await settleApp(() => expect(input()).not.toBeNull());
+  await settleAppEagerly(() => expect(input()).not.toBeNull());
   for (const event of ['pointerdown', 'focusin']) {
     await act(async () => f.view.querySelector<HTMLButtonElement>(':is(.lab-launcher, .lab-window-floating, .lab-toolbar-launchers, #lab-context) [aria-label="Groups"]')!.click());
     await act(async () => f.view.querySelector<HTMLButtonElement>('[data-window-view-id="primary-A"]')!.click());
     await act(async () => f.view.querySelector<HTMLButtonElement>('[aria-label="Close groups"]')!.click());
-    await settleApp(() => expect(setup.windowDocument.selectedViewId).toBe('primary-A'));
+    await settleAppEagerly(() => expect(setup.windowDocument.selectedViewId).toBe('primary-A'));
     selections.length = 0;
     await act(async () => input()!.dispatchEvent(event === 'pointerdown' ? new MouseEvent(event, { bubbles: true }) : new FocusEvent(event, { bubbles: true })));
-    await settleApp(() => { expect(selections).toContain('team-leader'); expect(setup.windowDocument.selectedViewId).toBe('team-leader'); });
+    await settleAppEagerly(() => { expect(selections).toContain('team-leader'); expect(setup.windowDocument.selectedViewId).toBe('team-leader'); });
     expect(selections, event).not.toContain('primary-A');
     expect(setup.windowDocument.selectedPrimaryViewId).toBe('primary-A');
     selections.length = 0;
@@ -447,7 +447,7 @@ it('keeps the selected shared attached child on repeated pointer and focus witho
     async beforeWindowMutation(mutation: WindowMutation) { if (mutation.operation.type === 'view.select') selections.push(mutation.operation.viewId); } };
   const f = await failureFixture(false, 'A', false, `&window=${document.id}`, setup);
   const input = () => f.view.querySelector<HTMLElement>('[data-view-id="dock-root"] .lab-session-family-pane[aria-label="Y"] [data-testid="prompt-input"]');
-  await settleApp(() => { expect(input()).not.toBeNull(); expect(setup.windowDocument.selectedViewId).toBe(child.id); });
+  await settleAppEagerly(() => { expect(input()).not.toBeNull(); expect(setup.windowDocument.selectedViewId).toBe(child.id); });
   for (const event of ['pointerdown', 'focusin', 'pointerdown', 'focusin']) {
     selections.length = 0;
     await act(async () => { input()!.dispatchEvent(event === 'pointerdown' ? new MouseEvent(event, { bubbles: true }) : new FocusEvent(event, { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 30)); });

@@ -29,7 +29,7 @@ it('rejects a retired source after awaiting Ask relations before creating any na
   vi.spyOn(workbenchComponents, 'LabWorkbench').mockImplementation(props => { if (props.state?.agent) primary = props; return realWorkbench(props); });
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = realSuccession(...args); return succession; });
   const f = await failureFixture(false, 'B', false, '', { providerId: 'codex', userScoped: true, holdRelationsInitially: true });
-  await settleApp(() => { expect(primary.state?.agent?.id).toBe('agent-B'); });
+  await settleAppEagerly(() => { expect(primary.state?.agent?.id).toBe('agent-B'); });
   const oldPrimary = primary;
   const release = f.holdRelations(); cleanups.push(release);
   let pending!: Promise<unknown>;
@@ -37,7 +37,7 @@ it('rejects a retired source after awaiting Ask relations before creating any na
   await waitFor(() => expect(f.requests.some(item => item.url.endsWith('/session-relations'))).toBe(true));
   const next = committed('B', 'C', 3, 'primary', 'codex'); f.chain.push(next);
   await act(async () => f.notify(next));
-  await settleApp(() => { expect(succession.binding?.session.nativeSessionId).toBe('C'); });
+  await settleAppEagerly(() => { expect(succession.binding?.session.nativeSessionId).toBe('C'); });
   await act(async () => { release(); await pending; });
   expect(f.requests.filter(item => item.url.endsWith('/create'))).toEqual([]);
   expect(f.frames.filter(frame => frame.message?.type === 'resource_request').map(frame => frame.message?.payload?.agentId)).toEqual([]);
@@ -107,7 +107,7 @@ it.each(['retention failure', 'draft edit'])('retains independent B stores and s
     await act(async () => { consumer.textStore(f.scope).set(source.agentId, 'Edited while Ask retained'); release(); });
     trackedLayouts = structuredClone(succession.document.tracks.map(({ entryId, view }) => ({ entryId, view })));
   } else {
-    await settleApp(() => { expect(succession.error).toContain('needs synchronization'); });
+    await settleAppEagerly(() => { expect(succession.error).toContain('needs synchronization'); });
     expect(consumer.tracking().sessions.map(entry => entry.nativeSessionId)).toEqual(['A', 'B']);
     expect(readTrackedSessions(f.scope).map(entry => entry.nativeSessionId)).toEqual(['A', 'B']);
     expect(succession.document.selectedTrack).toBe(sessionKey(independent));
@@ -126,7 +126,7 @@ it.each(['retention failure', 'draft edit'])('retains independent B stores and s
     blocked = false; release();
     await act(async () => succession.retry());
   }
-  await settleApp(() => { expect(succession.binding?.session.nativeSessionId).toBe('B'); });
+  await settleAppEagerly(() => { expect(succession.binding?.session.nativeSessionId).toBe('B'); });
   expect(succession.error).toBeUndefined();
   const { primary: primaryOwner, independent: independentOwner } = ownersOf();
   expect(primaryOwner).not.toBe(independentOwner);
@@ -156,7 +156,7 @@ it('keeps A outbox, question drafts and reading cursor concrete through B confir
     source = original; outboxKey = `agent-remote:recovery:${scope}:outbox:${sessionKey(source)}`;
     localStorage.setItem(outboxKey, JSON.stringify([{ id: 'saved-A', agentId: 'agent-A', text: 'Unsent A', epoch: 'epoch-agent-A', afterSeq: 0, status: 'failed', operationId: 'original-A-operation', error: 'Original failure' }]));
   } });
-  await settleApp(() => { expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.state?.timeline.initialized).toBe(true); });
+  await settleAppEagerly(() => { expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.state?.timeline.initialized).toBe(true); });
   const question = { answers: { one: { selectedValues: ['web'] } } };
   const readingKey = JSON.stringify(['agent-A', 'epoch-agent-A']);
   await act(async () => { primary.onQuestionDraftChange!('question-A', question); positions.set(readingKey, { following: false, anchor: { key: 'A-message-anchor', offset: 23 } }); });
@@ -164,7 +164,7 @@ it('keeps A outbox, question drafts and reading cursor concrete through B confir
   expect(primary.state?.outgoingMessages).toContainEqual(expect.objectContaining({ id: 'saved-A', agentId: 'agent-A', status: 'failed' }));
   expect(primary.questionDrafts).toEqual({ 'question-A': question });
   const next = committed(); f.chain.push(next); await act(async () => f.notify(next));
-  await settleApp(() => { expect(succession.binding?.session.nativeSessionId).toBe('B'); expect(primary.state?.agent?.id).toBe('agent-B'); });
+  await settleAppEagerly(() => { expect(succession.binding?.session.nativeSessionId).toBe('B'); expect(primary.state?.agent?.id).toBe('agent-B'); });
   expect(primary.state?.outgoingMessages ?? []).toEqual([]); expect(primary.questionDrafts).toEqual({});
   expect(positions.get(readingKey)).toEqual(originalPosition);
   expect(positions.get(JSON.stringify(['agent-B', 'epoch-agent-B']))).not.toEqual(originalPosition);
@@ -174,7 +174,7 @@ it('keeps A outbox, question drafts and reading cursor concrete through B confir
   await expect(oldPrimary.actions.respondToInteraction!('question-A', { kind: 'question', answers: [{ questionId: 'one', selectedValues: ['web'] }] })).rejects.toThrow();
   expect(f.frames.some(frame => ['send_message', 'interaction_response'].includes(frame.message?.type ?? ''))).toBe(false);
   await act(async () => { expect(await open(source, 'history')).toBe(true); });
-  await settleApp(() => { expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.state?.timeline.initialized).toBe(true); });
+  await settleAppEagerly(() => { expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.state?.timeline.initialized).toBe(true); });
   expect(new URL(window.location.href).searchParams.get('intent')).toBe('history');
   expect(primary.questionDrafts).toEqual({ 'question-A': question });
   expect(primary.state?.outgoingMessages).toContainEqual(expect.objectContaining({ id: 'saved-A', agentId: 'agent-A', status: 'failed' }));
@@ -197,7 +197,7 @@ it('keeps A outbox, question drafts and reading cursor concrete through B confir
 
 it.each([['damaged', '{broken'], ['unsupported', JSON.stringify({ version: 99 })], ['capacity', ' '.repeat(1048577)]])('preserves %s composition bytes without attaching the saved predecessor', async (_kind, original) => {
   const f = await failureFixture(false, 'B', false, '', { seed(scope) { sessionStorage.setItem(`agent-remote:recovery:${scope}:composition-v1`, original!); } });
-  await settleApp(() => { expect(f.view.textContent).toContain('Saved session composition is unreadable or unsupported.'); });
+  await settleAppEagerly(() => { expect(f.view.textContent).toContain('Saved session composition is unreadable or unsupported.'); });
   expect(sessionStorage.getItem(`agent-remote:recovery:${f.scope}:composition-v1`)).toBe(original);
   expect(f.requests.filter(item => item.url.endsWith('/attach'))).toEqual([]);
   expect(f.frames.filter(frame => frame.type === 'subscribe')).toEqual([]);
@@ -213,7 +213,7 @@ it('retains desired B and the editable owner when the composition checkpoint can
       set.call(this, key, value);
     });
   } });
-  await settleApp(() => { expect(f.view.textContent).toContain('Session composition needs synchronization'); });
+  await settleAppEagerly(() => { expect(f.view.textContent).toContain('Session composition needs synchronization'); });
   expect(f.requests.filter(item => item.url.endsWith('/attach'))).toEqual([]);
   expect(visibleQuery(f.view, '[data-testid="prompt-input"]')?.textContent).toBe('A local draft');
   expect(new URL(window.location.href).searchParams.get('session')).toBe('B');
@@ -224,18 +224,18 @@ it('permanently retires primary image lifetimes across page resume and same-nati
   let succession!: ReturnType<typeof real>;
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = real(...args); return succession; });
   const f = await failureFixture(false, 'B');
-  await settleApp(() => { expect(succession.imageRecipient?.isCurrent()).toBe(true); });
+  await settleAppEagerly(() => { expect(succession.imageRecipient?.isCurrent()).toBe(true); });
   const beforePage = succession.imageRecipient!;
   await act(async () => window.dispatchEvent(new Event('pagehide')));
   expect(beforePage.isCurrent()).toBe(false);
   await act(async () => window.dispatchEvent(new Event('pageshow')));
-  await settleApp(() => { expect(succession.imageRecipient?.isCurrent()).toBe(true); });
+  await settleAppEagerly(() => { expect(succession.imageRecipient?.isCurrent()).toBe(true); });
   const beforeNative = succession.imageRecipient!;
   expect(beforeNative.lifetime).not.toBe(beforePage.lifetime);
   await act(async () => f.updatesByAgent.get('agent-B')!('B', 'restoring'));
   await settleApp(() => { expect(beforeNative.isCurrent()).toBe(false); });
   await act(async () => f.updatesByAgent.get('agent-B')!('B'));
-  await settleApp(() => { expect(succession.imageRecipient?.isCurrent()).toBe(true); });
+  await settleAppEagerly(() => { expect(succession.imageRecipient?.isCurrent()).toBe(true); });
   expect(beforePage.isCurrent()).toBe(false); expect(beforeNative.isCurrent()).toBe(false);
   expect(succession.imageRecipient!.lifetime).not.toBe(beforeNative.lifetime);
   expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual(['B']);
@@ -244,11 +244,11 @@ it('permanently retires primary image lifetimes across page resume and same-nati
 
 it('reconciles metadata on page resume without retrying an HTTP attachment failure', async () => {
   const f = await failureFixture(false, undefined, false, '', { stateRetryMs: 20 });
-  await settleApp(() => { expect(f.view.textContent).toContain('Retry session'); });
+  await settleAppEagerly(() => { expect(f.view.textContent).toContain('Retry session'); });
   const reads = f.requests.filter(item => item.url.includes('/session-successions')).length;
   f.dropSockets();
   await act(async () => { window.dispatchEvent(new Event('pagehide')); window.dispatchEvent(new Event('pageshow')); });
-  await settleApp(() => { expect(f.requests.filter(item => item.url.includes('/session-successions')).length).toBeGreaterThan(reads); });
+  await settleAppEagerly(() => { expect(f.requests.filter(item => item.url.includes('/session-successions')).length).toBeGreaterThan(reads); });
   expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual(['B']);
   expect(f.view.textContent).toContain('Retry session');
 });
@@ -257,7 +257,7 @@ it('reports a failed attachment once in the workbench with its Retry action', as
   const f = await failureFixture();
   const workbench = f.view.querySelector<HTMLElement>('#lab-workbench')!;
   const description = 'The Host is offline or its connection was interrupted.';
-  await settleApp(() => { expect(workbench.textContent).toContain(description); });
+  await settleAppEagerly(() => { expect(workbench.textContent).toContain(description); });
   expect(workbench.textContent!.split(description).length - 1).toBe(1);
   const notices = workbench.querySelectorAll<HTMLElement>('.lab-session-notice');
   expect(notices).toHaveLength(1);
@@ -284,12 +284,12 @@ it('opens retained B and the role through local view entries without sharing the
     }
     askText.flush();
   } });
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   const originalSlot = succession.desired!.slot.id, originalClient = succession.binding!.client;
   const independent = succession.document.slots.find(slot => slot.owners.text.key === 'agent-B')!;
   const primary = () => visibleQuery(f.view, '.lab-primary-conversation')!;
   const clickView = async (title: string) => {
-    await settleApp(() => expect(primary()?.querySelector('.lab-chat-sessions-heading')).not.toBeNull());
+    await settleAppEagerly(() => expect(primary()?.querySelector('.lab-chat-sessions-heading')).not.toBeNull());
     await act(async () => primary().querySelector<HTMLButtonElement>('.lab-chat-sessions-heading')!.click());
     const row = [...primary().querySelectorAll<HTMLButtonElement>('.lab-chat-session-row')].find(button => button.textContent?.includes(title));
     expect(row).toBeDefined(); expect(row!.disabled).toBe(false);
@@ -303,21 +303,21 @@ it('opens retained B and the role through local view entries without sharing the
   };
   assertAsk('T');
   await clickView('Independent B');
-  await settleApp(() => { expect(succession.desired!.slot.id).toBe(independent.id); expect(succession.isCurrent()).toBe(true); });
+  await settleAppEagerly(() => { expect(succession.desired!.slot.id).toBe(independent.id); expect(succession.isCurrent()).toBe(true); });
   expect(primary().querySelector('[data-testid="prompt-input"]')?.textContent).toBe('Independent B draft'); assertAsk('U');
   expect(succession.document.address).toBe(independent.id); expect(succession.binding!.client).toBe(originalClient);
   await clickView('Retained primary');
-  await settleApp(() => { expect(succession.desired!.slot.id).toBe(originalSlot); expect(succession.isCurrent()).toBe(true); });
+  await settleAppEagerly(() => { expect(succession.desired!.slot.id).toBe(originalSlot); expect(succession.isCurrent()).toBe(true); });
   expect(primary().querySelector('[data-testid="prompt-input"]')?.textContent).toBe('A local draft'); assertAsk('T');
   expect(succession.binding!.client).toBe(originalClient);
   await clickView('Independent B');
-  await settleApp(() => { expect(succession.desired!.slot.id).toBe(independent.id); expect(succession.isCurrent(), succession.error).toBe(true); });
+  await settleAppEagerly(() => { expect(succession.desired!.slot.id).toBe(independent.id); expect(succession.isCurrent(), succession.error).toBe(true); });
   expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual(['B']);
   await act(async () => { f.chain.push(committed('B', 'C', 3)); f.notify(f.chain[1]!); });
-  await settleApp(() => expect(succession.document.roles[0]?.appliedRevision).toBe(3));
+  await settleAppEagerly(() => expect(succession.document.roles[0]?.appliedRevision).toBe(3));
   expect(succession.desired!.slot.id).toBe(independent.id); expect(succession.binding!.session.nativeSessionId).toBe('B'); assertAsk('U');
   await clickView('Retained primary');
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('C'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('C'));
   expect(succession.desired!.slot.id).toBe(originalSlot); assertAsk('T');
   expect(primary().querySelector('[data-testid="prompt-input"]')?.textContent).toBe('A local draft');
   expect(f.requests.filter(item => item.url.endsWith('/attach')).map(item => item.body?.nativeSessionId)).toEqual(['B', 'C']);
@@ -329,7 +329,7 @@ it.each(['missing', 'mismatched'])('rejects an explicit %s view without a native
   let succession!: ReturnType<typeof real>;
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = real(...args); return succession; });
   const f = await failureFixture(false, 'B');
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   const id = kind === 'missing' ? 'missing-slot' : succession.desired!.slot.id;
   await act(async () => { expect(await succession.open({ hostId: 'host', providerId: 'recorded', nativeSessionId: kind === 'missing' ? 'B' : 'D', title: 'Rejected view' }, undefined, undefined, id)).toBe(true); });
   expect(succession.error).toContain('no longer matches'); expect(succession.binding).toBeUndefined();
@@ -344,14 +344,14 @@ it('reselecting an explicitly failed view retains its error until Retry', async 
   let succession!: ReturnType<typeof real>;
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = real(...args); return succession; });
   const f = await failureFixture();
-  await settleApp(() => expect(succession.error).toBe('Fixture successor unavailable.'));
+  await settleAppEagerly(() => expect(succession.error).toBe('Fixture successor unavailable.'));
   const id = succession.desired!.slot.id, target = succession.selected!;
   await act(async () => { expect(await succession.open(target, undefined, undefined, id)).toBe(true); });
   expect(succession.error).toBe('Fixture successor unavailable.');
   expect(f.requests.filter(item => item.url.endsWith('/attach'))).toHaveLength(1);
   f.setNativeIdentity('B');
   await act(async () => succession.retry());
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
   expect(f.requests.filter(item => item.url.endsWith('/attach'))).toHaveLength(2);
 });
 
@@ -364,7 +364,7 @@ it.each([false, true])('restores the legacy Side primary without overriding expl
     localStorage.setItem(`agent-remote-opened:${scope}`, JSON.stringify([source, side]));
     saveSessionComposition(scope, { path: [source, side], focus: sessionKey(side), anchor: sessionKey(source), addressKey: sessionKey(side) });
   } });
-  await settleApp(() => { expect(succession.binding?.session.nativeSessionId).toBe('B'); expect(succession.isCurrent()).toBe(true); });
+  await settleAppEagerly(() => { expect(succession.binding?.session.nativeSessionId).toBe('B'); expect(succession.isCurrent()).toBe(true); });
   expect(succession.desired?.slot.intent.kind).toBe(history ? 'history' : 'role');
   if (!history) expect(succession.desired?.slot.owners.text.key).toBe('agent-A');
 });
@@ -424,17 +424,17 @@ it('reattaches a restored Side to its new runtime binding while preserving the v
     saveSessionComposition(scope, { path: [source, side], focus: sessionKey(side), anchor: sessionKey(source), addressKey: sessionKey(source) });
     const drafts = new DraftStore(scope); drafts.set(side.agentId, 'Side draft before runtime restart'); drafts.flush();
   } });
-  await settleApp(() => expect(succession.layoutView()?.sides[0]?.agentId).toBe('agent-S'));
+  await settleAppEagerly(() => expect(succession.layoutView()?.sides[0]?.agentId).toBe('agent-S'));
   const slot = succession.document.slots.find(value => value.intent.target.native.nativeSessionId === 'S')!;
   const owners = structuredClone(slot.owners), askOwner = succession.ownerFor(slot.id);
   f.rebind('S', 'restarted-side-binding');
   await f.reload();
-  await settleApp(() => expect(succession.layoutView()?.sides[0]?.agentId).toBe('restarted-side-binding'));
+  await settleAppEagerly(() => expect(succession.layoutView()?.sides[0]?.agentId).toBe('restarted-side-binding'));
   const restored = succession.document.slots.find(value => value.id === slot.id)!;
   expect(restored.owners).toEqual(owners); expect(succession.ownerFor(slot.id)).toBe(askOwner);
   expect(restored.metadata?.agentId).toBe('restarted-side-binding');
   expect(f.view.querySelector('.lab-side-conversation [data-testid="prompt-input"]')?.textContent).toBe('Side draft before runtime restart');
-  await settleApp(() => expect(f.frames.filter(frame => frame.type === 'subscribe').map(frame => frame.agentId)).toContain('restarted-side-binding'));
+  await settleAppEagerly(() => expect(f.frames.filter(frame => frame.type === 'subscribe').map(frame => frame.agentId)).toContain('restarted-side-binding'));
   expect(f.frames.filter(frame => frame.message && ['send_message', 'execute_command', 'image_upload_begin'].includes(frame.message.type))).toEqual([]);
 });
 
@@ -450,15 +450,15 @@ it('reopening an attached Side preserves its existing draft owner despite an uno
     store.bind(record.id, side); store.markConfigured(record.id); store.finishCreation(record.id);
     const drafts = new DraftStore(scope); drafts.set(side.agentId, 'Existing Side draft'); drafts.flush();
   } });
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
   const openSide = () => f.view.querySelector<HTMLButtonElement>('.lab-primary-conversation .lab-fork-entry > button')!.click();
   await act(async () => openSide());
-  await settleApp(() => expect(workspace.window?.views.find(view => view.attachedTo)?.binding?.nativeSessionId).toBe('S'));
+  await settleAppEagerly(() => expect(workspace.window?.views.find(view => view.attachedTo)?.binding?.nativeSessionId).toBe('S'));
   const child = workspace.window!.views.find(view => view.attachedTo)!;
   const mapping = () => succession.document.windowBindings!.find(entry => entry.windowId === workspace.window!.id && entry.viewId === child.id)!;
   const originalSlotId = mapping().slotId;
   const originalSlot = succession.document.slots.find(slot => slot.id === originalSlotId)!;
-  await settleApp(() => expect(f.view.querySelector('.lab-side-conversation [data-testid="prompt-input"]')?.textContent).toBe('Existing Side draft'));
+  await settleAppEagerly(() => expect(f.view.querySelector('.lab-side-conversation [data-testid="prompt-input"]')?.textContent).toBe('Existing Side draft'));
   const owners = structuredClone(originalSlot.owners);
   await act(async () => {
     const legacy = createCompositionSlot('legacy-side', side, f.scope);
@@ -495,9 +495,9 @@ it.each(['ordinary', 'Track'] as const)('leaves a focused unlinked Side through 
     recordId = record.id;
     store.bind(record.id, side); store.markConfigured(record.id); store.finishCreation(record.id);
   } });
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
   await act(async () => f.view.querySelector<HTMLButtonElement>('.lab-primary-conversation .lab-fork-entry > button')!.click());
-  await settleApp(() => expect(new URL(window.location.href).searchParams.get('session')).toBe('S'));
+  await settleAppEagerly(() => expect(new URL(window.location.href).searchParams.get('session')).toBe('S'));
   const slot = succession.document.slots.find(value => value.owners.text.key === side.agentId)!;
   const owners = structuredClone(slot.owners), askOwner = succession.ownerFor(slot.id);
   const sharedWindow = new URL(window.location.href).searchParams.has('window');
@@ -519,7 +519,7 @@ it.each(['ordinary', 'Track'] as const)('leaves a focused unlinked Side through 
     else {
       await act(async () => f.view.querySelector<HTMLButtonElement>('[aria-label="Tracked sessions"]')!.click());
       const row = () => [...f.view.querySelectorAll<HTMLButtonElement>(':is(.lab-tracking-floating, .lab-launcher-track) .lab-session-row')].find(row => row.textContent?.includes(session.title));
-      await settleApp(() => expect(row()).toBeDefined());
+      await settleAppEagerly(() => expect(row()).toBeDefined());
       await act(async () => row()!.click());
     }
     await settleApp(() => {
@@ -542,7 +542,7 @@ it.each(['ordinary', 'Track'] as const)('leaves a focused unlinked Side through 
     // S is already a bot of this group, its own folded dock: Track selects and unfolds it instead of opening it again (rule 6).
     await act(async () => f.view.querySelector<HTMLButtonElement>('[aria-label="Tracked sessions"]')!.click());
     const row = () => [...f.view.querySelectorAll<HTMLButtonElement>(':is(.lab-tracking-floating, .lab-launcher-track) .lab-session-row')].find(item => item.textContent?.includes(side.title));
-    await settleApp(() => expect(row()).toBeDefined());
+    await settleAppEagerly(() => expect(row()).toBeDefined());
     await act(async () => row()!.click());
     await settleApp(() => {
       const dock = workspace.window!.views.find(view => view.placement === 'dock' && view.binding?.nativeSessionId === 'S')!;
@@ -584,12 +584,12 @@ it('retries a transient composition import failure through the synchronization b
       originalSet.call(this, key, value);
     });
   } });
-  await settleApp(() => expect(f.view.textContent).toContain('Saved session composition is unreadable or unsupported.'));
+  await settleAppEagerly(() => expect(f.view.textContent).toContain('Saved session composition is unreadable or unsupported.'));
   const failedWrites = importWrites, fallback = succession.document;
   expect(f.requests.filter(request => request.url.endsWith('/attach'))).toHaveLength(0);
   rejectImport = false;
   await act(async () => [...f.view.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Retry synchronization')!.click());
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
   expect(importWrites).toBeGreaterThan(failedWrites);
   expect(succession.document).not.toBe(fallback);
   expect(askDocument).toBe(succession.document);
@@ -602,6 +602,6 @@ it('retries a transient composition import failure through the synchronization b
   expect(visibleQuery(f.view, '[data-testid="prompt-input"]')?.textContent).toBe('A local draft');
   expect(f.frames.filter(frame => frame.message && ['send_message', 'execute_command', 'image_upload_begin'].includes(frame.message.type))).toEqual([]);
   await f.reload();
-  await settleApp(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
+  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('A'));
   expect(succession.desired?.slot.owners.text.key).toBe('agent-A');
 });

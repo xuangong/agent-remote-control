@@ -28,6 +28,14 @@ export type SubSessionId = Static<typeof SubSessionId>;
 export const BOT_MISSION_LIMIT = 4000;
 /** What a bot is for and how it sees its place; its standing instructions after the base instructions. */
 export const BotMission = Type.String({ minLength: 1, maxLength: BOT_MISSION_LIMIT });
+export const BOT_GUIDANCE_LIMIT = 1500;
+/** How a bot works, beside its mission (operating model 2.7): a short standing note its chief or the bot keeps; part of its standing instructions. */
+export const BotGuidance = Type.String({ minLength: 1, maxLength: BOT_GUIDANCE_LIMIT });
+/** The mission as a bot's standing instructions carry it: the mission, then its guidance under its own heading. */
+export function standingMission(mission: string | undefined, guidance: string | undefined): string | undefined {
+  if (!guidance) return mission;
+  return `${mission ?? ''}${mission ? '\n\n' : ''}How you work (kept by your chief and you):\n${guidance}`;
+}
 /** What a bot learned, apart from what it is for: at most this many facts of at most this many characters (bots step 8c). */
 export const BOT_MEMORY_FACTS = 50;
 export const BOT_FACT_LIMIT = 300;
@@ -55,6 +63,7 @@ export const BotRecord = Type.Object({
   label: Type.Optional(BotLabel),
   picture: Type.Optional(BotPicture),
   mission: Type.Optional(BotMission),
+  guidance: Type.Optional(BotGuidance),
   personality: Type.Optional(BotPersonality),
   memory: Type.Optional(BotMemory),
   chief: Type.Union([Type.Object({ kind: Type.Literal('person') }, strict), Type.Object({ kind: Type.Literal('bot'), botId: BotId }, strict)]),
@@ -198,7 +207,7 @@ export function attachmentLines(files: readonly BotAttachment[]): string {
 }
 
 /** The bot details fields that belong to the bot rather than to its place in a group. */
-export const BOT_IDENTITY_FIELDS = ['name', 'label', 'picture', 'mission', 'personality', 'memory'] as const;
+export const BOT_IDENTITY_FIELDS = ['name', 'label', 'picture', 'mission', 'guidance', 'personality', 'memory'] as const;
 type IdentityField = typeof BOT_IDENTITY_FIELDS[number];
 export type BotIdentity = Partial<Pick<BotRecord, IdentityField>>;
 
@@ -279,9 +288,13 @@ export function botInstructions(mission: string | undefined, allMemory?: readonl
     ...(memory?.length ? [memoryText(memory)] : []), ...[skillsText(account)].filter((text): text is string => !!text)].join('\n\n');
 }
 
+/** Who set the mission or guidance that a standing text carries, and why (operating model 2.7). */
+export interface MissionSetter { by: string; why?: string }
+const frameText = (text: string) => text.replace(/[\r\n\]]+/g, ' ').replace(/ · /g, ' - ').trim() || '…';
+const missionSetterText = (setBy: MissionSetter) => ` · set by ${frameText(setBy.by)}${setBy.why ? ` · ${frameText(setBy.why)}` : ''}`;
 /** The message that gives a bot its standing instructions when they change. */
-export function standingInstructionsText(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, account?: AccountContext): string {
-  return `[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}]\n${botInstructions(mission, memory, role, account)}`;
+export function standingInstructionsText(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, account?: AccountContext, setBy?: MissionSetter): string {
+  return `[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}${setBy ? missionSetterText(setBy) : ''}]\n${botInstructions(mission, memory, role, account)}`;
 }
 
 /** The core part of the standing text: everything but the lists that change often (memory, About you, skills). A change of it sends the whole text again. */

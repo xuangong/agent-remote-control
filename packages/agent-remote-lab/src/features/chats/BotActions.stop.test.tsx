@@ -29,7 +29,8 @@ describe('Stop everything in a bot\'s menu', () => {
     await flush();
     const sheet = document.body;
     expect(sheet.textContent).toContain('Stop everything Chief runs?');
-    const staff = [...sheet.querySelectorAll('label')].find(label => label.textContent?.includes('Also stop its staff (1)'))!.querySelector('input')!;
+    const staff = [...sheet.querySelectorAll<HTMLElement>('[role="switch"]')].find(toggle => toggle.textContent?.includes('Also stop its staff (1)'))!;
+    expect(staff.getAttribute('aria-checked')).toBe('false');
     await act(async () => { staff.click(); });
     await act(async () => { ([...sheet.querySelectorAll('button')].find(button => button.textContent === 'Stop everything') as HTMLButtonElement).click(); });
     await flush();

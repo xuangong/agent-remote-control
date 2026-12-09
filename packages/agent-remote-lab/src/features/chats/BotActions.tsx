@@ -8,7 +8,7 @@ import type { BotRow, BotSection } from '../../kernel/bot-roster.js';
 import { rankInPlace } from '../../kernel/assistant-groups.js';
 import type { BotPlace } from '../../kernel/workbench-mode.js';
 import type { MenuEntry } from '../../ui/Menu.js';
-import { Sheet } from '@orchardworks/agent-client-web/primitives';
+import { Sheet, Toggle } from '@orchardworks/agent-client-web/primitives';
 import { Button } from '../../ui/Button.js';
 import { RemoveBotSheet } from './RemoveBotSheet.js';
 
@@ -157,8 +157,8 @@ export function useBotActions({ scope, workspace, onSelect, onError, chains }: {
     : open.kind === 'stop' ? <Sheet open title={t('navigation.botActions.stopTitle', { name })} detent="content" onClose={close}>
       <div className="lab-bot-sheet-form">
         <p className="lab-sheet-note">{t('navigation.botActions.stopNote')}</p>
-        {staffOf(row.details.botId) ? <label className="lab-sheet-check"><input type="checkbox" checked={withStaff} disabled={busy} onChange={event => setWithStaff(event.target.checked)} />
-          {t('navigation.botActions.stopStaff', { count: staffOf(row.details.botId) })}</label> : null}
+        {staffOf(row.details.botId) ? <Toggle checked={withStaff} disabled={busy} onChange={setWithStaff}
+          label={t('navigation.botActions.stopStaff', { count: staffOf(row.details.botId) })} /> : null}
         <div className="lab-sheet-actions">
           <Button disabled={busy} onClick={close}>{t('common.cancel')}</Button>
           <Button variant="destructive" disabled={busy} aria-busy={busy || undefined} onClick={() => void stopAll()}>{t('navigation.botActions.stopConfirm')}</Button>

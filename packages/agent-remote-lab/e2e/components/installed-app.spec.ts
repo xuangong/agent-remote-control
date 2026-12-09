@@ -22,7 +22,9 @@ test('opens standalone as Orchard, with the light ground as its launch colour', 
   const lifecycle = await installed(page);
   await page.goto('/');
   // WebKit deletes a site's storage after seven days without a visit unless the app asked to keep it: the installed app asks once at start.
-  await expect.poll(() => lifecycle.persistRequests()).toBe(1);
+  // Linux WebKit has no StorageManager, so there the app has nothing to ask.
+  const canKeep = await page.evaluate(() => typeof navigator.storage?.persist === 'function');
+  await expect.poll(() => lifecycle.persistRequests()).toBe(canKeep ? 1 : 0);
   await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
   await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'Orchard');
   await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'default');

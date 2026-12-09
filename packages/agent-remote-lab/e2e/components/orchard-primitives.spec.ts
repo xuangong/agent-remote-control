@@ -104,9 +104,13 @@ test.describe('motion', () => {
       const png = (await avatar.screenshot({ animations: 'disabled' })).toString('base64');
       // Pixels that differ from the corner's background colour (the shape and its eyes, the same eyes in each shape).
       painted[shape] = await page.evaluate(async source => {
-        const image = new Image();
-        image.src = `data:image/png;base64,${source}`;
-        await image.decode();
+        // Linux WebKit rejects decode() for every image; the load event still gives the pixels.
+        const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const element = new Image();
+          element.onload = () => resolve(element);
+          element.onerror = () => reject(new Error('The screenshot did not load.'));
+          element.src = `data:image/png;base64,${source}`;
+        });
         const canvas = document.createElement('canvas');
         canvas.width = image.width; canvas.height = image.height;
         const context = canvas.getContext('2d')!;
@@ -129,7 +133,14 @@ test.describe('motion', () => {
     const lifecycle = await installLifecycle(page);
     await open(page, 'theme=light&motion=on');
     const lively = () => page.locator('.orchard-avatar[data-lively]').count();
-    const running = await lively();
+    // An avatar counts as on screen until the IntersectionObserver first reports; only the ones in the viewport stay lively after that.
+    // An observer of the test's own reports in the same rendering update as the page's, so the count is taken after that report.
+    await page.evaluate(() => new Promise<void>(resolve => {
+      const observer = new IntersectionObserver(() => { observer.disconnect(); requestAnimationFrame(() => resolve()); });
+      for (const avatar of document.querySelectorAll('.orchard-avatar')) observer.observe(avatar);
+    }));
+    let running = await lively();
+    await expect.poll(async () => { const now = await lively(); const settled = now === running; running = now; return settled; }, { intervals: [300] }).toBe(true);
     expect(running).toBeGreaterThan(0);
     await lifecycle.hide();
     await expect.poll(lively).toBe(0);

@@ -2,13 +2,25 @@
 // paints from the device store before any frame arrives and then catches up; a journal replacement keeps the reader's place (the S4
 // reading-anchor finding); older history loads when the reader reaches the top (the Codex older-history finding); one failed fetch of the
 // application chunk does not leave the page empty (O27).
-import type { Browser } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { actAsLocalUser, startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { launchBrowser, openPage, openPageIn, resetWindows, rowTexts } from './browser.js';
 import { composerOf, holdsText, numberedHistory, rowOffset, send, showsText, timelineScroll, waitForEntries, waitForKeptConversation } from './page.js';
 
 let stack: Stack; let browser: Browser;
+/**
+ * Reads upwards with the wheel until a row stands 100 to 500 px below the top. A step can move the row further than the window is wide
+ * (a wheel step on Linux WebKit together with older rows arriving above), so a row that went past the window is wheeled back down.
+ */
+async function readUpTo(page: Page, text: string) {
+  await expect.poll(async () => {
+    const offset = await rowOffset(page, text);
+    if (offset !== undefined && offset > 100 && offset < 500) return true;
+    await page.mouse.wheel(0, offset !== undefined && offset >= 500 ? 150 : -250);
+    return false;
+  }, { timeout: 20_000, interval: 100 }).toBe(true);
+}
 beforeAll(async () => {
   stack = await startStack({
     providerId: 'codex', displayName: 'Codex CLI',
@@ -87,7 +99,7 @@ it('E3: the reader keeps their line when a row arrives and when the connection d
   await page.waitForFunction(() => document.body.innerText.includes('Row 60 '));
   await timelineScroll(page).hover();
   // Read upwards until Row 30 is in view, and take it as the place to keep.
-  await expect.poll(async () => { await page.mouse.wheel(0, -250); const offset = await rowOffset(page, 'Row 30 padding'); return offset !== undefined && offset > 100 && offset < 500; }, { timeout: 20_000, interval: 100 }).toBe(true);
+  await readUpTo(page, 'Row 30 padding');
   await page.waitForTimeout(300);
   const before = (await rowOffset(page, 'Row 30 padding'))!;
   const running = stack.provider.session('replaced');
@@ -112,7 +124,7 @@ it('E3: with smart reading off, the reader keeps their line through a Controller
     const { context, page } = await openPage(browser, legacy.sessionUrl('replaced'));
     await page.waitForFunction(() => document.body.innerText.includes('Row 60 '));
     await timelineScroll(page).hover();
-    await expect.poll(async () => { await page.mouse.wheel(0, -250); const offset = await rowOffset(page, 'Row 30 padding'); return offset !== undefined && offset > 100 && offset < 500; }, { timeout: 20_000, interval: 100 }).toBe(true);
+    await readUpTo(page, 'Row 30 padding');
     await page.waitForTimeout(300);
     const before = (await rowOffset(page, 'Row 30 padding'))!;
     await legacy.stopController();
@@ -158,7 +170,7 @@ it('E3: the reader keeps their line when a Controller restart replaces the journ
   const { context, page } = await openPage(browser, stack.sessionUrl('rewritten'));
   await page.waitForFunction(() => document.body.innerText.includes('Row 60 '));
   await timelineScroll(page).hover();
-  await expect.poll(async () => { await page.mouse.wheel(0, -250); const offset = await rowOffset(page, 'Row 30 padding'); return offset !== undefined && offset > 100 && offset < 500; }, { timeout: 20_000, interval: 100 }).toBe(true);
+  await readUpTo(page, 'Row 30 padding');
   await page.waitForTimeout(300);
   const before = (await rowOffset(page, 'Row 30 padding'))!;
   // The native history now holds a different row 10 and one more row at the end; the rows between keep their keys.

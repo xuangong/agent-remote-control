@@ -74,7 +74,9 @@ it('E13b: the installed app asks to keep its storage, and after the operating sy
   const installed: PageOptions = { ...phone, lifecycle: { standalone: true } };
   const { context, page, lifecycle } = await openPage(browser, stack.sessionUrl('installed'), installed);
   await showsText(page, 'Installed is ready');
-  expect(await lifecycle.persistRequests()).toBe(1);
+  // Linux WebKit has no StorageManager, so there the app has nothing to ask.
+  const asks = await page.evaluate(() => typeof navigator.storage?.persist === 'function') ? 1 : 0;
+  expect(await lifecycle.persistRequests()).toBe(asks);
   await waitForKeptConversation(page, 'Installed is ready');
   await stack.stopController();
   try {
@@ -83,7 +85,7 @@ it('E13b: the installed app asks to keep its storage, and after the operating sy
     await lifecycle.kill();
     // The home screen opens the app at its start URL, on the list of assistants: this person's one assistant says its computer is away.
     const { page: again, lifecycle: relaunched } = await openPageIn(context, stack.origin + '/', installed);
-    expect(await relaunched.persistRequests()).toBe(1);
+    expect(await relaunched.persistRequests()).toBe(asks);
     // Within the Relay's reconnect grace the computer is reconnecting; after it, offline.
     await again.locator('[data-bot-place]', { hasText: /E2E Host is (offline|reconnecting)/ }).click();
     await showsRow(again, 'Installed is ready');

@@ -9,12 +9,14 @@ import { AgentOperationRefusedError, type AgentSession, type AgentSessionGoal, t
 import { accountUsage, type SessionUsage, type UsageParts } from '../session-usage.js';
 import { worktreeAllows } from './worktree-defaults.js';
 import { watchBackground, type BackgroundWatch, type BackgroundWatchPorts } from './background-watch.js';
+import { FirstWordClock } from './first-word.js';
 
 const fail = (message: string): never => { throw new Error(message); };
 
 /** An ended turn: what started it, how it ended (finished unless it failed or was canceled), what it cost, and the last text the session wrote in it. */
 export interface TurnReport { cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted';
   /** Tool calls the turn made. */ tools?: number;
+  /** A finished turn the person's message started: how long they waited for its first visible text (`first-word.ts`). */ firstReplyMs?: number;
   /** Where the CLI's own goal stands at the end of the turn, when it keeps one. */ goal?: TaskGoalReport;
   /** Background work the agent still counts at the end of a finished turn (coordination gaps design 5). */ background?: number }
 
@@ -100,6 +102,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
   // The tool calls of the turn (one count for each call, whatever its status changes), apart from the reports a sub-session makes to its bot.
   let calls = new Set<string>();
   let final = '', writing = false, writingId: string | undefined, directory: string | undefined;
+  const firstWord = new FirstWordClock();
   // The requests a chain choice was added to, as the adapter reported them: the choice itself is never sent to the adapter.
   const offered = new Map<string, ToolApproval>();
   const folder = async (): Promise<string | undefined> => directory ??= (await session.runtimeInfo().catch(() => undefined))?.cwd;
@@ -139,9 +142,10 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             input = true;
             const cause = inputCause(event.item);
             causes.set(ref, cause); final = ''; writing = false;
-            if (cause.kind === 'person') written({ messageId: cause.messageId, text: event.item.text.trim() });
+            if (cause.kind === 'person') { written({ messageId: cause.messageId, text: event.item.text.trim() }); firstWord.personWrote(item.occurredAt); }
           }
           if (event.type === 'timeline' && event.item.type === 'assistant_message') {
+            firstWord.wrote(item.occurredAt, event.item.text);
             if (!writing || event.item.messageId !== undefined && writingId !== undefined && event.item.messageId !== writingId) final = '';
             final += event.item.text; writing = true; writingId = event.item.messageId;
           } else if (event.type === 'timeline' && event.item.type !== 'reasoning' && event.item.type !== 'user_message') writing = false;
@@ -149,7 +153,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
           if (event.type === 'usage_updated') accountUsage(usage, event.usage, false);
           if (event.type === 'turn_failed' || event.type === 'turn_canceled') {
             const cause = causeOfTurn(), text = (event.type === 'turn_failed' ? final.trim() || event.error : final.trim() || event.reason).trim();
-            final = ''; writing = false;
+            final = ''; writing = false; firstWord.take();
             const tools = calls.size; calls = new Set(); input = false;
             if (cause) report({ cause, tokens: 0, tools, outcome: event.type === 'turn_failed' ? 'failed' : 'interrupted', ...(text ? { finalText: text } : {}) });
           }
@@ -161,10 +165,10 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             counted = { tokens: usage.tokens, costUsd: usage.costUsd ?? 0 };
             const info = cause ? await session.runtimeInfo().catch(() => undefined) : undefined, model = info?.model, goal = info?.goal ? goalReport(info.goal) : undefined;
             const tools = calls.size; calls = new Set();
-            const finalText = final.trim();
+            const finalText = final.trim(), waited = firstWord.take(), firstReplyMs = cause?.kind === 'person' ? waited : undefined;
             final = ''; writing = false; input = false;
             const left = cause && background ? await pending().catch(() => undefined) : undefined;
-            if (cause) report({ cause, tokens, tools, ...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) });
+            if (cause) report({ cause, tokens, tools, ...(firstReplyMs !== undefined ? { firstReplyMs } : {}),...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) });
             if (left && background) {
               watch?.stop();
               watch = watchBackground({ pending, ended: kind => { watch = undefined; background.ended(kind); }, now: () => Date.now(), setTimeout: (run, ms) => { const handle = setTimeout(run, ms); handle.unref?.(); return handle; },

@@ -162,8 +162,18 @@ describe('a bot\'s memory', () => {
     for (const part of ['profile', 'recall', 'tier']) expect(text).toContain(part);
   });
 
-  it('teaches the coordinating habits of version 23 in a short text', () => {
-    expect(BOT_INSTRUCTIONS_VERSION).toBe(23);
+  it('tells a front-line bot to answer the person first in one line, then act, then sum up, and where it reads how long they waited (version 24)', () => {
+    expect(BOT_INSTRUCTIONS_VERSION).toBe(24);
+    const lines = botInstructions(undefined).split('\n'), rule = lines.find(line => line.startsWith('- Answer first.'));
+    expect(rule).toBeDefined();
+    for (const part of ['your main session', 'the person writes', 'one short line', 'before any tool call', 'in your own words', 'Not in your sub-sessions', 'read_usage', 'first_reply']) expect(rule).toContain(part);
+    // It comes right after the coordinating rule and before anything else, so it governs every turn.
+    expect(lines[lines.indexOf(rule!) - 1]).toMatch(/^- You coordinate\./);
+    // The answer session's own instructions say it is not the main session, so the rule stays with the main session.
+    expect(rule!.length).toBeLessThan(400);
+  });
+
+  it('teaches the coordinating habits of version 24 in a short text', () => {
     const text = botInstructions(undefined);
     for (const habit of ['read your ledger first', 'update_board', 'remember', 'remember_about_person', 'save_skill', 'update_mission', 'under 300 characters', 'git bundle', 'between turns', 'ask the bot that knows (list_bots, by mission) rather than guess', 'Copying a neighbour\'s style is a guess too: if a bot\'s mission covers it, ask that bot first.', 'Do not start work no one asked for.', 'Stay on your Host unless the work needs a CLI it lacks', 'host "auto"', 'never an overloaded one', 'list_hosts', 'new_folder', 'Say why you chose it in the item\'s brief.', 'goes to the bot whose mission fits', 'Do not ask your staff or sub-sessions for progress', 'create_sub_session', 'send_to_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'only on your own sub-sessions, for work that should keep going until a condition holds', 'tracked_task_keys', 'Eight live at most', 'read_sub_session', 'Your own in-turn subagents (the Task tool and the like) are fine for a quick lookup inside a turn', 'do not acknowledge or thank', 'status ack', 'Answer a message with message and reply_to set to its id; your final text goes to no one.']) expect(text).toContain(habit);
     // Sub-sessions are the way to hand work off; a bot's own subagents are no longer forbidden.
@@ -172,7 +182,8 @@ describe('a bot\'s memory', () => {
     expect(text).not.toMatch(/read_bot[^.]*sub-session/);
     expect(text).not.toContain('never your own subagents');
     expect(text).not.toContain('temporary bot');
-    expect(text.length).toBeLessThan(6000);
+    // The base text stays short: the answer-first rule of version 24 is its only growth past 6,000 characters.
+    expect(text.length).toBeLessThan(6300);
   });
   it('tells a bot to propose a move off a loaded or flapping Host, how to reach a checkpoint, and how to read its predecessor', () => {
     const text = botInstructions(undefined);

@@ -21,6 +21,7 @@ export * from './vscode-tunnel.js';
 export * from './session-channel.js';
 export * from './session-states.js';
 export * from './bot-presence.js';
+export * from './first-reply.js';
 export * from './bot-migration.js';
 export * from './move-readiness.js';
 export * from './session-reads.js';

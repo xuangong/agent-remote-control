@@ -82,6 +82,9 @@ it('opens a root-mounted React Vite app with isolated login, manifest, API, navi
   const failures: string[] = []; const errors: string[] = [];
   page.on('response', r => { if (r.status() >= 400) failures.push(r.url() + ': ' + r.status()); });
   page.on('pageerror', error => errors.push(error.message));
+  // Vite broadcasts an update only to connected clients and never replays it, so a change must follow the document's HMR handshake.
+  let hmrConnected = false;
+  page.on('websocket', socket => socket.on('framereceived', frame => { if (String(frame.payload).includes('"type":"connected"')) hmrConnected = true; }));
   await page.goto(f.url); await page.getByText('Open tunnel', { exact: true }).click();
   const frame = page.frameLocator('iframe');
   try { await frame.locator('h1').waitFor(); } catch (error) { console.error({ errors, failures, body: await page.locator('body').innerText(), message: await page.locator('body').getAttribute('data-error') }); throw error; }
@@ -94,9 +97,12 @@ it('opens a root-mounted React Vite app with isolated login, manifest, API, navi
   expect(cookies.every(cookie => !cookie.includes('arc_'))).toBe(true);
   await frame.getByText('Docs', { exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.agent-preview-mapped-address')?.textContent?.endsWith('/docs?q=1'));
+  // Back reloads the tunnel document, which opens a new HMR socket.
+  hmrConnected = false;
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('.agent-preview-mapped-address')?.textContent?.includes('/docs'));
   await frame.locator('h1').waitFor();
+  await expect.poll(() => hmrConnected, { timeout: 10000 }).toBe(true);
   await writeFile(join(root, 'payload.js'), 'export default "HMR confirmed";');
   await page.frames()[1]!.waitForFunction(() => document.querySelector('h1')?.textContent === 'HMR confirmed');
   const manifest = await page.frames()[1]!.evaluate(async () => (await fetch('/manifest.json', { credentials: 'include' })).status);

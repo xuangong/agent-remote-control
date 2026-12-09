@@ -132,7 +132,7 @@ it('E15: a bot hands an item of its board to another bot, which reads the item n
     .toMatchObject({ report: 'Main is green.', status: 'working' });
   // The chief retitles it; the one who holds it is told, written from the record, with its next input: the retitle alone wakes no one.
   await stack.provider.useTool('chief', 'update_board', { items: [{ key: 1, version: 3, title: 'Watch main' }] });
-  await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Is main red yet?', item: 1 });
+  await stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Is main red yet?', item: 1 });
   // The assignment reached it with the first message, joined in one input; the retitle came with the second.
   await expect.poll(() => stack.provider.session('tracker')!.sent.find(text => text.includes('[Item "Watch main" changed · retitled to "Watch main"]')), { timeout: 20_000 }).toContain('Is main red yet?');
   expect(stack.provider.session('tracker')!.sent.join('\n')).toContain('[Item 1 "Watch the build" changed · assigned to you · brief: Tell me when main is red.]');
@@ -216,9 +216,9 @@ it('E15: a chief lists the Hosts, starts a sub-session in a new folder of anothe
     expect(await stack.provider.useTool('chief', 'create_bot', { name: 'Shopkeeper', mission: 'Keep the shop API.', host: studio.hostId, cwd: folder, item: written.items[0]!.key })).toMatchObject({ host: 'Studio', folder });
     const taken = await stack.provider.useTool('chief', 'board', {}) as { items: Array<{ links: unknown[] }> };
     expect(taken.items.at(-1)!.links).toEqual([{ kind: 'sub_session', value: (created as { sub_session_id: string }).sub_session_id }, { kind: 'bot', value: 'Shopkeeper' }]);
-    // A folder that already exists is refused as the outcome, and no second bot starts.
+    // A folder that already exists is refused as the outcome, and nothing starts beyond the sub-session and the bot created above.
     await expect(stack.provider.useTool('chief', 'create_sub_session', { name: 'Again', prompt: 'Build it again.', host: studio.hostId, new_folder: { name: 'shop-api' } })).rejects.toThrow('already exists');
-    expect(workers()).toHaveLength(1);
+    expect(workers()).toHaveLength(2);
     await context.close();
   } finally { await studio.close(); }
 });

@@ -4,7 +4,7 @@ const selector = '[data-entry-key]';
  * Whether an entry has a place on the screen. The entries of a turn the browser has not rendered (content-visibility: auto, a turn far from
  * the viewport) all report the turn's collapsed box, so none of them is a line a reader can be on.
  */
-const rendered = (entry: HTMLElement): boolean => typeof entry.checkVisibility !== 'function' || entry.checkVisibility({ contentVisibilityAuto: true });
+export const rendered = (entry: HTMLElement): boolean => typeof entry.checkVisibility !== 'function' || entry.checkVisibility({ contentVisibilityAuto: true });
 
 /** Index only rendered entries; geometry is read lazily so reflow cannot stale it. */
 export class TimelineEntryIndex {

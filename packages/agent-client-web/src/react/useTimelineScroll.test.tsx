@@ -9,6 +9,10 @@ const positions: TimelineReadingPositions = new Map();
 const followingPositions = new Map<string, { following: boolean; scrollTop?: number }>();
 let root: Root;
 let container: HTMLDivElement;
+/** The viewport's width: a change is a reflow of every row. */
+let viewportWidth = 400;
+/** Rows the browser has not rendered (content-visibility: auto): each reports its turn's collapsed box, 40 px below its real place. */
+const skipped = new Set<number>();
 
 function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = identity, rowText = (index: number) => `Message ${index}`, empty = false, entryCount = 10, continuityIdentity, history, firstIndex = 0, onRender, controls }: { scrollOrigin?: 'top' | 'bottom'; controls?: (scroll: ReturnType<typeof useTimelineScroll>) => void; rowKeys?: string; rowText?: (index: number) => string; history?: Parameters<typeof useTimelineScroll>[4]; firstIndex?: number; identity?: string; empty?: boolean; entryCount?: number; continuityIdentity?: string; onRender?: (showLatest: boolean) => void }) {
   const scroll = useTimelineScroll(identity, true, positions, continuityIdentity ? { identity: continuityIdentity, positions: followingPositions } : undefined, history, undefined, scrollOrigin);
@@ -21,6 +25,7 @@ function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = ident
     let top = 0;
     Object.defineProperties(element, {
       clientHeight: { get: () => 100 },
+      clientWidth: { get: () => viewportWidth },
       scrollHeight: { get: () => {
         const height = element.querySelectorAll('[data-entry-key]').length * 100;
         top = scrollOrigin === 'bottom' ? Math.max(-Math.max(0, height - 100), Math.min(top, 0)) : Math.max(0, Math.min(top, height - 100));
@@ -31,9 +36,11 @@ function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = ident
     element.getBoundingClientRect = () => ({ top: 0, bottom: 100 } as DOMRect);
   }}>
     <div ref={scroll.contentRef}>{empty ? null : Array.from({ length: entryCount }, (_, index) => <div key={`${rowKeys}:${index + firstIndex}`} data-entry-key={`${rowKeys}:${index + firstIndex}`} ref={(element) => {
-      if (element) element.getBoundingClientRect = () => {
+      if (!element) return;
+      element.checkVisibility = () => !skipped.has(index + firstIndex);
+      element.getBoundingClientRect = () => {
         const viewport = scroll.viewportRef.current!;
-        const offset = viewport.scrollTop + (scrollOrigin === 'bottom' ? Math.max(0, viewport.scrollHeight - viewport.clientHeight) : 0);
+        const offset = viewport.scrollTop + (scrollOrigin === 'bottom' ? Math.max(0, viewport.scrollHeight - viewport.clientHeight) : 0) - (skipped.has(index + firstIndex) ? 40 : 0);
         return { top: index * 100 - offset, bottom: (index + 1) * 100 - offset } as DOMRect;
       };
     }}>{rowText(index)}</div>)}</div>
@@ -43,6 +50,8 @@ function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = ident
 beforeEach(() => {
   positions.clear();
   followingPositions.clear();
+  skipped.clear();
+  viewportWidth = 400;
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -179,6 +188,43 @@ describe('useTimelineScroll reading memory', () => {
     root = createRoot(container);
     act(() => root.render(<Surface />));
     expect(viewport().scrollTop).toBe(240);
+  });
+
+  it('keeps the stored reading line while its row is not rendered yet, and lands on it once the row renders', () => {
+    positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:5', offset: -30 } });
+    skipped.add(5);
+    act(() => root.render(<Surface />));
+    // The collapsed box puts the row only near the reader's place; the place the reader stored is still the one to restore.
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    skipped.delete(5);
+    // The rendered turn resizes the content, which positions the rows again.
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(530);
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+  });
+
+  it('takes a scroll that comes with a width change for the reflow, not the reader, and keeps the reader\'s line', () => {
+    act(() => root.render(<Surface />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    // The window narrows; the browser's own scroll anchoring moves the scroll before the resize reaches the page.
+    viewportWidth = 320;
+    act(() => {
+      viewport().scrollTop = 560;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(viewport().scrollTop).toBe(530);
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    // The reader's own scroll at the new width moves the line again.
+    act(() => {
+      viewport().scrollTop = 520;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -20 });
   });
 
   it('keeps the anchor through an empty reconnect view and follows a new epoch by default', () => {

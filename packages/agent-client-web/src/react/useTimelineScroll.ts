@@ -1,5 +1,5 @@
 import { errorWords } from '@orchardworks/agent-client';
-import { TimelineEntryIndex } from './timeline-entry-index.js';
+import { rendered, TimelineEntryIndex } from './timeline-entry-index.js';
 import { useTranslate } from './locale.js';
 import { useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type TouchEvent, type WheelEvent } from 'react';
 import { captureReadingText, readingTextTop, type ReadingTextAnchor } from './reading-text-anchor.js';
@@ -27,6 +27,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   const anchorRow = useRef<HTMLElement>();
   const expectedScroll = useRef<number>();
   const lastScrollTop = useRef(0);
+  // The viewport width the rows were last positioned at: a scroll at another width comes from the reflow, not from the reader.
+  const positionedWidth = useRef<number>();
   const draggingScrollbar = useRef(false);
   const touchY = useRef<number>();
   const currentIdentity = useRef<string>();
@@ -117,8 +119,10 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   function updatePosition(): void {
     let anchorRestored = true;
     let textLineHeld = false;
+    let anchorRendered = true;
     const viewport = viewportRef.current;
     if (!viewport || !isVisible.current || !viewport.clientHeight) return;
+    positionedWidth.current = viewport.clientWidth;
     if (following.current) {
       const bottom = scrollOrigin === 'bottom' ? 0 : Math.max(0, viewport.scrollHeight - viewport.clientHeight);
       // Native bottom bounce can exceed the scroll range; let it settle without corrective writes.
@@ -127,6 +131,10 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       const saved = anchor.current;
       const entry = entryIndex.current.refresh(viewport).get(saved.key) ?? renamedAnchorRow(viewport);
       if (entry) {
+        // A row of a turn the browser has not rendered (content-visibility: auto, as after a reload or a reopen) reports the turn's
+        // collapsed box and has no text to measure (WebKit does not lay it out for a query): the scroll below only brings it near, and the
+        // reader's line is restored once the turn renders and resizes the content.
+        anchorRendered = rendered(entry);
         const textTop = saved.text ? readingTextTop(entry, saved.text) : undefined;
         textLineHeld = textTop !== undefined && entry.dataset.entryKey === saved.key;
         if (textLineHeld) anchorRow.current = entry;
@@ -153,8 +161,9 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     // the scroll range) leaves the line displaced, and taking that for the new line would keep the displacement.
     // A text line that was found again stays the reader's line: taking it anew from the reflowed text would name the line that now starts
     // at the same character, and a wrap that changes and changes back would then end a line away from where it began.
+    // A position taken near an unrendered row would replace the reader's line with whatever line the approximate scroll shows.
     if (textLineHeld && anchorRestored) captureReadingContinuity(readingOffset(viewport));
-    else if (following.current || !anchor.current || anchorRestored) captureAnchor();
+    else if (following.current || !anchor.current || (anchorRestored && anchorRendered)) captureAnchor();
     updateLatest(viewport);
   }
   /**
@@ -236,6 +245,12 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     const viewport = viewportRef.current;
     if (!viewport || !isVisible.current || !viewport.clientHeight) return;
     if (expectedScroll.current !== undefined && Math.abs(viewport.scrollTop - expectedScroll.current) < 1) return;
+    // The text rewraps at a new width (a rotation, a narrower window) and the browser's own scroll anchoring can move the scroll before
+    // the resize reaches the page: that scroll keeps an element, not the reader's line, so the line is restored instead of taken anew.
+    if (!following.current && positionedWidth.current !== undefined && viewport.clientWidth !== positionedWidth.current) {
+      updateRef.current();
+      return;
+    }
     if (following.current) {
       // Browser focus and viewport resizing can scroll without a reading gesture.
       if (!draggingScrollbar.current || viewport.scrollTop >= lastScrollTop.current) {

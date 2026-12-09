@@ -100,10 +100,7 @@ const sameLine = (page: Page, before: { text: string; offset: number; top: numbe
   return now !== undefined && Math.abs(now - before.top) <= Math.ceil(await textLine(page)) + 1;
 }, { timeout: 8000 }).toBe(true);
 
-test('opens a chat at the same line of text after a reload with the text wrapped differently', async ({ page, browserName }) => {
-  // On Linux WebKit at phone width the reload lands about ten lines from the reader's character in a quarter to all of the runs, and
-  // caretRangeFromPoint names a character above the conversation's top; macOS WebKit and Chromium keep the line. Not yet explained.
-  test.skip(browserName === 'webkit' && process.platform === 'linux' && (page.viewportSize()?.width ?? 1440) <= 760, 'Linux WebKit at phone width: open, macOS WebKit covers this.');
+test('opens a chat at the same line of text after a reload with the text wrapped differently', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(url);
   const { scroller, open, place } = await chats(page);
@@ -123,10 +120,7 @@ test('opens a chat at the same line of text after a reload with the text wrapped
   expect((await again.place()).latest).toBe(false);
 });
 
-test('keeps the line a reader is on when the window narrows and the text wraps again', async ({ page, browserName }) => {
-  // Linux WebKit applies CSS scroll anchoring (`overflow-anchor: auto`) to the reflow before the timeline restores the reader's character,
-  // and the timeline then keeps the line two lines lower. macOS WebKit and Chromium keep it; Linux WebKit is no browser the app ships to.
-  test.skip(browserName === 'webkit' && process.platform === 'linux', 'Linux WebKit anchors the reflow natively; macOS WebKit covers this.');
+test('keeps the line a reader is on when the window narrows and the text wraps again', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(url);
   const { scroller, open, place } = await chats(page);

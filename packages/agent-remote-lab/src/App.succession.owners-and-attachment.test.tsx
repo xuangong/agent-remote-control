@@ -369,47 +369,58 @@ it.each([false, true])('restores the legacy Side primary without overriding expl
   if (!history) expect(succession.desired?.slot.owners.text.key).toBe('agent-A');
 });
 
-it.each(['B', 'D'])('restores the selected Window owner while a new %s Window keeps independent owners', async selected => {
+/** A Window whose independent B view is open and selected beside the primary conversation. */
+async function selectedIndependentWindow() {
   const real = successionHooks.useSessionSuccession, realManager = managerComponents.ChatSessionManager;
-  let succession!: ReturnType<typeof real>, manager!: ComponentProps<typeof realManager>;
-  vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = real(...args); return succession; });
-  vi.spyOn(managerComponents, 'ChatSessionManager').mockImplementation(props => { manager = props; return realManager(props); });
+  const seen = {} as { succession: ReturnType<typeof real>; manager: ComponentProps<typeof realManager> };
+  vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { seen.succession = real(...args); return seen.succession; });
+  vi.spyOn(managerComponents, 'ChatSessionManager').mockImplementation(props => { seen.manager = props; return realManager(props); });
   const f = await failureFixture(false, 'B', false, '', { seed(scope, source) {
     const independent = { ...source, nativeSessionId: 'B', agentId: 'agent-B', title: 'Independent B' };
     localStorage.setItem(`agent-remote-opened:${scope}`, JSON.stringify([source, independent]));
     saveSessionComposition(scope, { path: [source, independent], focus: sessionKey(independent), anchor: sessionKey(source), addressKey: sessionKey(independent) });
     const draft = new DraftStore(scope); draft.set(independent.agentId, 'Independent B draft'); draft.flush();
   } });
-  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe('B'));
-  const slot = succession.document.slots.find(value => value.owners.text.key === 'agent-B')!;
-  const primarySlot = succession.desired!.slot.id, owners = structuredClone(slot.owners), askOwner = succession.ownerFor(slot.id);
-  await act(async () => manager.onOpenView!({ slotId: slot.id, session: { hostId: 'host', providerId: 'recorded', nativeSessionId: 'B', title: 'Independent B' } }));
-  await settleAppEagerly(() => expect(succession.document.focus).toBe(slot.id));
-  const originalUrl = window.location.href, windowId = new URL(originalUrl).searchParams.get('window');
+  await settleAppEagerly(() => expect(seen.succession.binding?.session.nativeSessionId).toBe('B'));
+  const slot = seen.succession.document.slots.find(value => value.owners.text.key === 'agent-B')!;
+  const primarySlot = seen.succession.desired!.slot.id, owners = structuredClone(slot.owners), askOwner = seen.succession.ownerFor(slot.id);
+  await act(async () => seen.manager.onOpenView!({ slotId: slot.id, session: { hostId: 'host', providerId: 'recorded', nativeSessionId: 'B', title: 'Independent B' } }));
+  await settleAppEagerly(() => expect(seen.succession.document.focus).toBe(slot.id));
   const sideDraft = () => f.view.querySelector('.lab-side-conversation [data-testid="prompt-input"]')?.textContent;
   expect(sideDraft()).toBe('Independent B draft');
   expect(readCompositionDocument(f.scope)).toMatchObject({ status: 'ready', document: { address: slot.id } });
+  return { f, seen, slot, primarySlot, owners, askOwner, sideDraft };
+}
+
+it('restores the selected Window owner and its draft after a reload', async () => {
+  const { f, seen, slot, owners, askOwner, sideDraft } = await selectedIndependentWindow();
   await f.reload();
-  await settleAppEagerly(() => { expect(succession.document.focus).toBe(slot.id); expect(sideDraft()).toBe('Independent B draft'); });
-  expect(succession.document.slots.find(value => value.id === slot.id)?.owners).toEqual(owners);
-  expect(succession.ownerFor(slot.id)).toBe(askOwner);
+  await settleAppEagerly(() => { expect(seen.succession.document.focus).toBe(slot.id); expect(sideDraft()).toBe('Independent B draft'); });
+  expect(seen.succession.document.slots.find(value => value.id === slot.id)?.owners).toEqual(owners);
+  expect(seen.succession.ownerFor(slot.id)).toBe(askOwner);
+});
+
+it.each(['B', 'D'])('a new %s Window keeps independent owners, and the selected Window owner is restored on return', async selected => {
+  const { f, seen, slot, primarySlot, owners, askOwner, sideDraft } = await selectedIndependentWindow();
+  const succession = () => seen.succession, manager = () => seen.manager;
+  const originalUrl = window.location.href, windowId = new URL(originalUrl).searchParams.get('window');
   await act(async () => f.view.querySelector<HTMLButtonElement>(':is(.lab-launcher, .lab-window-floating, .lab-toolbar-launchers, #lab-context) button[aria-label="Groups"]')!.click());
   const createWindow = [...f.view.querySelectorAll<HTMLButtonElement>('.lab-window-panel button')].find(button => button.textContent === 'New group')!;
   expect(createWindow).toBeDefined();
   await act(async () => createWindow.click());
   await chooseFreeWorkbench();
   await settleAppEagerly(() => expect(new URL(window.location.href).searchParams.get('window')).not.toBe(windowId));
-  await act(async () => manager.onOpen({ hostId: 'host', providerId: 'recorded', nativeSessionId: selected, title: `Independent ${selected}` }));
-  await settleAppEagerly(() => expect(succession.binding?.session.nativeSessionId).toBe(selected));
+  await act(async () => manager().onOpen({ hostId: 'host', providerId: 'recorded', nativeSessionId: selected, title: `Independent ${selected}` }));
+  await settleAppEagerly(() => expect(succession().binding?.session.nativeSessionId).toBe(selected));
   expect(new URL(window.location.href).searchParams.get('window')).not.toBe(windowId);
-  expect(succession.desired?.slot.id).not.toBe(slot.id); expect(succession.desired?.slot.id).not.toBe(primarySlot);
-  expect(succession.desired?.slot.owners.text).not.toEqual(owners.text);
+  expect(succession().desired?.slot.id).not.toBe(slot.id); expect(succession().desired?.slot.id).not.toBe(primarySlot);
+  expect(succession().desired?.slot.owners.text).not.toEqual(owners.text);
   window.history.replaceState(null, '', originalUrl);
   await f.reload();
-  await settleAppEagerly(() => { expect(succession.document.focus).toBe(slot.id); expect(sideDraft()).toBe('Independent B draft'); });
-  expect(succession.ownerFor(slot.id)).toBe(askOwner);
-  await act(async () => manager.onOpen({ hostId: 'host', providerId: 'recorded', nativeSessionId: 'B', title: 'Ordinary B' }));
-  await settleAppEagerly(() => expect(succession.document.focus).toBe(primarySlot));
+  await settleAppEagerly(() => { expect(succession().document.focus).toBe(slot.id); expect(sideDraft()).toBe('Independent B draft'); });
+  expect(succession().ownerFor(slot.id)).toBe(askOwner);
+  await act(async () => manager().onOpen({ hostId: 'host', providerId: 'recorded', nativeSessionId: 'B', title: 'Ordinary B' }));
+  await settleAppEagerly(() => expect(succession().document.focus).toBe(primarySlot));
   expect(f.view.querySelector('.lab-primary-conversation [data-testid="prompt-input"]')?.textContent).toBe('A local draft');
 });
 

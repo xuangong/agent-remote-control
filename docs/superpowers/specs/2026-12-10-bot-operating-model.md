@@ -346,3 +346,5 @@ through end to end under the new missions.
    default?
 3. **The receiver's plan.** Should the plan message (2.6) be required, so an item cannot move to `working` without it, or only
    asked for in the instructions?
+4. **Staff missions.** `why` is required when a chief rewrites a staff bot's mission (2.7). The proposal is to keep it required.
+   Should it be?

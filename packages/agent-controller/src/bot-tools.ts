@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { TurnCauses, ChainChoiceRefused, type ChainApprovals, type PersonInput, type TurnReport } from './session-core/chain-turns.js';
 import type { AgentSessionGoal, AgentSessionTool, AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
+import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 import type { AgentInteractionResponse, MemoryTier, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
 import { lastTurns } from './turn-reading.js';
@@ -177,7 +178,12 @@ export class BotTools {
       covers: async cwd => ((await call(cwd)) as { allowed?: unknown })?.allowed === true,
       grant: async cwd => {
         let result: unknown;
-        try { result = await call(cwd, true); } catch { throw new ChainChoiceRefused('chain_approval_unreachable', 'The Relay did not answer, so the choice could not be recorded.'); }
+        try { result = await call(cwd, true); }
+        catch (error) {
+          // A Relay that answered with an error status was reached: the person reads its reason. Only no answer at all is "did not answer".
+          if (error instanceof TeamRequestRefused) throw new ChainChoiceRefused('chain_approval_relay_refused', error.message.trim().slice(0, 300) || 'The Relay could not record the choice.');
+          throw new ChainChoiceRefused('chain_approval_unreachable', 'The Relay did not answer, so the choice could not be recorded.');
+        }
         const refused = (result as { refused?: { code?: unknown; reason?: unknown } } | undefined)?.refused;
         if (refused) throw new ChainChoiceRefused(typeof refused.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(refused.code) ? refused.code : 'chain_approval_refused',
           typeof refused.reason === 'string' && refused.reason ? refused.reason.slice(0, 300) : 'The choice for this chain could not be recorded.');

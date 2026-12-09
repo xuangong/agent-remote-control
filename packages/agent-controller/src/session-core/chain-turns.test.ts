@@ -1,6 +1,7 @@
 import type { ProviderObservation, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { assistantMessageText, joinTaskInputs, nativeSessionRefKey, standingInstructionsText } from '@orchardworks/agent-remote-protocol';
 import { describe, expect, it } from 'vitest';
+import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 
 import { boundary, ScriptedSession } from '../test-utils/journal-scripted-session.js';
 import { BotTools } from '../bot-tools.js';
@@ -282,6 +283,9 @@ describe('a choice for the chain that cannot be recorded', () => {
     ['the Relay refuses it', () => ({ refused: { code: 'chain_approval_limit', reason: 'This chain already holds the most standing approvals; revoke one first.' } }), 'chain_approval_limit', 'This chain already holds the most standing approvals; revoke one first.', true],
     ['the Relay finds no chain', () => ({ refused: { code: 'chain_unknown', reason: 'This turn belongs to no chain yet, so there is nothing to allow for.' } }), 'chain_unknown', 'This turn belongs to no chain yet, so there is nothing to allow for.', false],
     ['the Relay does not answer', () => { throw new Error('socket hang up at 10.0.0.2'); }, 'chain_approval_unreachable', 'The Relay did not answer, so the choice could not be recorded.', false],
+    ['the Relay does not answer in time', () => { throw new Error('Team request timed out; query its operation before retrying.'); }, 'chain_approval_unreachable', 'The Relay did not answer, so the choice could not be recorded.', false],
+    ['the Relay answers with an error', () => { throw new TeamRequestRefused(409, 'Invalid chains.'); }, 'chain_approval_relay_refused', 'Invalid chains.', false],
+    ['the Relay fails with a server error and no words', () => { throw new TeamRequestRefused(500, ''); }, 'chain_approval_relay_refused', 'The Relay could not record the choice.', false],
   ])('refuses with its code and a reason when %s, leaves the request answerable, and notes it without content', async (_name, grant, code, reason, chainFound) => {
     const f = bot(grant);
     f.session.push(runtime('/repo')); f.session.push(input('Fix it.', 'u1')); f.session.push(requested(request('r1')));

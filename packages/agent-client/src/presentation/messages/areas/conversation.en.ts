@@ -67,6 +67,7 @@ export const conversation = {
   'approval.refused.chain_stopped': 'You stopped this chain, so the choice would not apply. Nothing changed; you can choose again.',
   'approval.refused.chain_approval_limit': 'This chain already has the most standing allowances. Nothing changed; you can choose again.',
   'approval.refused.chain_approval_unreachable': 'The Relay did not answer, so the choice was not recorded. Nothing changed; you can choose again.',
+  'approval.refused.chain_approval_relay_refused': 'The Relay refused the choice: {reason} Nothing changed; you can choose again.',
   'approval.refused.chain_folder_unknown': 'The folder of this session is unknown, so the choice was not recorded. Nothing changed; you can choose again.',
   'approval.refused.chain_approval_refused': 'The choice for this chain was not recorded. Nothing changed; you can choose again.',
   'approval.notNow': 'Not now',

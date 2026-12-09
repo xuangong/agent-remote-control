@@ -62,6 +62,7 @@ export const conversation: AreaMessages<typeof english> = {
   'approval.refused.chain_stopped': '你已经停止了这条协作链，这个选择不会起作用。没有生效，可以重新选择。',
   'approval.refused.chain_approval_limit': '这条协作链的长期允许已经到上限。没有生效，可以重新选择。',
   'approval.refused.chain_approval_unreachable': '中继没有回应，这个选择没有记下。没有生效，可以重新选择。',
+  'approval.refused.chain_approval_relay_refused': '中继拒绝了这个选择：{reason} 没有生效，可以重新选择。',
   'approval.refused.chain_folder_unknown': '不知道这个会话所在的文件夹，这个选择没有记下。没有生效，可以重新选择。',
   'approval.refused.chain_approval_refused': '为这条协作链所作的选择没有记下。没有生效，可以重新选择。',
   'approval.notNow': '先别',

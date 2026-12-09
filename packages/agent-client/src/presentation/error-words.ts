@@ -57,5 +57,10 @@ export function approvalRefusalCode(error: unknown): ChainApprovalRefusal | unde
 /** What a refused choice for a chain tells the person: why, and that nothing happened and they can choose again. */
 export function approvalRefusalWords(error: unknown, t: Translate): string | undefined {
   const code = approvalRefusalCode(error);
+  if (code === 'chain_approval_relay_refused') {
+    // The Relay was reached and refused: its own reason, which the Controller passed on as the refusal's message.
+    const reason = (error as { message?: unknown }).message;
+    return t('approval.refused.chain_approval_relay_refused', { reason: typeof reason === 'string' && reason.trim() ? reason.trim() : '—' });
+  }
   return code ? t(`approval.refused.${code}`) : undefined;
 }

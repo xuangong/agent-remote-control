@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { createAgentRemoteRelay } from '../relay.js';
-import { createRemoteHostUplinkClient, type RemoteHostUplinkClientOptions } from './remote-host-uplink-client.js';
+import { createRemoteHostUplinkClient, TeamRequestRefused, type RemoteHostUplinkClientOptions } from './remote-host-uplink-client.js';
 
 it.each([true, false])('routes create through the trusted existing callback only with acknowledged v2=%s', async acknowledged => {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -211,6 +211,21 @@ it.each([true, false])('negotiates Team transport without breaking older Relay r
   closeables.push(()=>client.close());await client.ready;expect(endpoint).toContain('team=1');expect(registration).not.toHaveProperty('teamManagement');
   if(supported){expect(await client.teamRequest({action:'poll'})).toEqual([]);expect(requests).toBe(1);}
   else {await expect(client.teamRequest({action:'poll'})).rejects.toThrow('unavailable');expect(requests).toBe(0);}
+});
+it('rejects a Team request the Relay answered with an error status as refused, with its status and words', async () => {
+  const server = new WebSocketServer({host:'127.0.0.1',port:0}); await new Promise<void>(resolve=>server.once('listening',resolve));
+  closeables.push(()=>new Promise<void>(resolve=>{for(const socket of server.clients)socket.terminate();server.close(()=>resolve());}));
+  server.on('connection',socket=>{socket.on('message',data=>{
+    const message=JSON.parse(data.toString());
+    if(message.type==='register')socket.send(JSON.stringify({uplinkVersion:2,type:'registered',hostId:'host',heartbeat:{intervalMs:30000,timeoutMs:10000},teamManagement:true}));
+    if(message.type==='team_request')socket.send(JSON.stringify({uplinkVersion:2,type:'team_response',requestId:message.requestId,status:409,body:JSON.stringify({error:'Invalid chains.'})}));
+  });});
+  const relay=createAgentRemoteRelay({providers:[]});closeables.push(()=>relay.close());
+  const client=createRemoteHostUplinkClient({relay,installationId:'host',name:'Host',remoteKey:'key',providers:[],teamManagement:true,url:`ws://127.0.0.1:${(server.address() as {port:number}).port}/ws/remote-host`,resolveSession:()=>undefined,control:()=>({status:404,body:'{}'})});
+  closeables.push(()=>client.close());await client.ready;
+  const refused = await client.teamRequest({action:'poll'}).catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(TeamRequestRefused);
+  expect(refused).toMatchObject({ status: 409, message: 'Invalid chains.' });
 });
 it.each([true, false])('advertises Host status reads and answers one from the Relay (served=%s)', async served => {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });

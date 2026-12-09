@@ -160,6 +160,10 @@ const connectWebSocket = (endpoint: URL, init: UplinkSocketInit): UplinkSocket =
 
 /** Host calls only a Relay that acknowledged bots understands. */
 const taskActions = new Set<string>(['create_task', 'task_status', 'report_task', 'bot_enablement']);
+/** The Relay answered a Team request with an error status: it was reached and refused the call, in its own words. */
+export class TeamRequestRefused extends Error {
+  constructor(readonly status: number, message: string) { super(message); this.name = 'TeamRequestRefused'; }
+}
 
 export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOptions): RemoteHostUplinkClient {
   validateConfiguration(options);
@@ -478,7 +482,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
       if (decoded.value.type === 'team_response') {
         const pending = teamPending.get(decoded.value.requestId);
         if (pending) { teamPending.delete(decoded.value.requestId); clearTimeout(pending.timer);
-          try { const value = JSON.parse(decoded.value.body); if (decoded.value.status >= 400) pending.reject(new Error(value.error ?? 'Team request failed.')); else pending.resolve(value); }
+          try { const value = JSON.parse(decoded.value.body); if (decoded.value.status >= 400) pending.reject(new TeamRequestRefused(decoded.value.status, typeof value?.error === 'string' ? value.error : 'Team request failed.')); else pending.resolve(value); }
           catch { pending.reject(new Error('Invalid Team response.')); }
         }
         return;

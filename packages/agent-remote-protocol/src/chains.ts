@@ -35,7 +35,7 @@ export const SUB_SESSION_APPROVAL_POLICY = 'sub-session-folder';
 /** Whether a policy of a tool approval is the chain choice, in either form. */
 export const isChainApprovalPolicy = (policyId: string | undefined): boolean => policyId === CHAIN_APPROVAL_POLICY || policyId === SUB_SESSION_APPROVAL_POLICY;
 /** Why the choice for a chain is refused without effect: the codes of the refusal, which the page tells the person in their words. */
-export const CHAIN_APPROVAL_REFUSALS = ['chain_unknown', 'not_a_bot_session', 'chain_stopped', 'chain_approval_limit', 'chain_approval_unreachable', 'chain_folder_unknown', 'chain_approval_refused'] as const;
+export const CHAIN_APPROVAL_REFUSALS = ['chain_unknown', 'not_a_bot_session', 'chain_stopped', 'chain_approval_limit', 'chain_approval_unreachable', 'chain_approval_relay_refused', 'chain_folder_unknown', 'chain_approval_refused'] as const;
 export type ChainApprovalRefusal = typeof CHAIN_APPROVAL_REFUSALS[number];
 
 /**

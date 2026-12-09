@@ -68,6 +68,12 @@ describe('words of a refused choice for a chain', () => {
     expect(approvalRefusalWords(error, en)).toBe(english);
     expect(approvalRefusalWords(error, zh)).toBe(chinese);
   });
+  it('gives the Relay\'s own reason when the Relay refused the choice, and that nothing happened, in both languages', () => {
+    const error = new RemoteOperationError('chain_approval_relay_refused', 'Invalid chains.', false);
+    expect(approvalRefusalWords(error, en)).toBe('The Relay refused the choice: Invalid chains. Nothing changed; you can choose again.');
+    expect(approvalRefusalWords(error, zh)).toBe('中继拒绝了这个选择：Invalid chains. 没有生效，可以重新选择。');
+    expect(approvalRefusalWords(new RemoteOperationError('chain_approval_unreachable', 'x', false), zh)).toBe('中继没有回应，这个选择没有记下。没有生效，可以重新选择。');
+  });
   it('is nothing for any other error, so those keep their own words', () => {
     expect(approvalRefusalWords(new RemoteOperationError('operation_rejected', 'x', false), en)).toBeUndefined();
     expect(approvalRefusalWords(new Error('plain'), en)).toBeUndefined();

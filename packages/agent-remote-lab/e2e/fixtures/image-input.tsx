@@ -7,13 +7,6 @@ import { replicaState } from '../../src/test/fixtures.js';
 import '../../src/session-view-styles';
 
 const scope = new ReadingPositions('image-browser-fixture');
-// Linux WebKit rejects HTMLImageElement.decode() for every image it loads; its load event still reports the size.
-function loaded(image: HTMLImageElement): Promise<void> {
-  return image.decode().catch(() => image.complete && image.naturalWidth > 0 ? undefined : new Promise<void>((resolve, reject) => {
-    image.addEventListener('load', () => resolve(), { once: true });
-    image.addEventListener('error', () => reject(new Error('The image did not load.')), { once: true });
-  }));
-}
 const recipientLifetime = {};
 function Fixture() {
   const uploadDelay = Number(new URLSearchParams(location.search).get('uploadDelay') ?? 100);
@@ -43,7 +36,7 @@ function Fixture() {
         const image = new Image();
         const url = URL.createObjectURL(file);
         try {
-          image.src = url; await loaded(image);
+          image.src = url; await image.decode();
           return { attachmentId: uploadId, sha256, byteLength: file.size, mediaType: 'image/png', imageDimensions: { width: image.naturalWidth, height: image.naturalHeight } };
         } finally { URL.revokeObjectURL(url); }
       },

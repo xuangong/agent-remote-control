@@ -74,10 +74,7 @@ test('back from the details and from another chat, the reader is on the same mes
   if (phone) await expect(scroller).toHaveCount(1);
 });
 
-test('the chats under the one on screen stay mounted, up to three, and a chat released from them opens at its stored place', async ({ page, browserName }) => {
-  // On Linux WebKit at phone width a released chat sometimes opens away from its stored place (the same open question as the reload in
-  // chat-scroll-memory.spec.ts); macOS WebKit and Chromium keep it.
-  test.skip(browserName === 'webkit' && process.platform === 'linux' && (page.viewportSize()?.width ?? 1440) <= 760, 'Linux WebKit at phone width: open, macOS WebKit covers this.');
+test('the chats under the one on screen stay mounted, up to three, and a chat released from them opens at its stored place', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(url);
   const { bot, open, at, reading } = await chats(page);
@@ -130,7 +127,7 @@ test('a conversation left at its latest message stays pinned to it while message
 });
 
 /** The conversation's and the list's geometry on every frame, while `action` runs. */
-async function frames(page: Page, action: () => Promise<unknown>, settleMs = 700) {
+async function frames(page: Page, action: () => Promise<unknown>) {
   await page.evaluate(() => {
     const conversation = document.querySelector<HTMLElement>('.lab-bot-conversation')!, list = document.querySelector<HTMLElement>('.lab-bot-roster')!;
     const scrim = document.querySelector<HTMLElement>('.lab-bot-scrim');
@@ -145,7 +142,7 @@ async function frames(page: Page, action: () => Promise<unknown>, settleMs = 700
     requestAnimationFrame(tick);
   });
   await action();
-  await page.waitForTimeout(settleMs);
+  await page.waitForTimeout(700);
   return page.evaluate(() => { const w = window as unknown as { __frames: { t: number; left: number; listShown: boolean; listLeft: number; scrim: number; conversationShown: boolean }[]; __watching: boolean }; w.__watching = false; return w.__frames; });
 }
 
@@ -155,12 +152,9 @@ test.describe('on a phone', () => {
   test('a chat slides over the list and Back slides it away: both layers move, the list shifts and dims', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto(url);
-    // The slide runs off the main thread, and a chat's first render can hold the page's frames for a quarter second (Linux WebKit):
-    // a slide that long stays in view of the frames sampled around it.
-    await page.addStyleTag({ content: ':root:root { --orchard-duration-pop: 1200ms; }' });
     const { bot, open } = await chats(page);
     const width = page.viewportSize()!.width;
-    const pushed = await frames(page, () => bot.locator('[data-bot-place]').first().click(), 1600);
+    const pushed = await frames(page, () => bot.locator('[data-bot-place]').first().click());
     // Mid-push: the chat is part way across, and the list is still on screen under it, shifted left and dimmed.
     const midPush = pushed.filter(frame => frame.left > 1 && frame.left < width - 1 && frame.conversationShown);
     expect(midPush.length).toBeGreaterThan(2);
@@ -170,7 +164,7 @@ test.describe('on a phone', () => {
     // At rest the chat is alone: the list is not displayed and nothing is dimmed or shifted.
     await expect(bot.locator('.lab-bot-roster')).toBeHidden();
     expect(Math.abs(pushed.at(-1)!.left)).toBeLessThan(1);
-    const popped = await frames(page, () => bot.getByRole('button', { name: 'Back to chats' }).first().click(), 1600);
+    const popped = await frames(page, () => bot.getByRole('button', { name: 'Back to chats' }).first().click());
     const midPop = popped.filter(frame => frame.left > 1 && frame.left < width - 1 && frame.conversationShown);
     expect(midPop.length).toBeGreaterThan(2);
     expect(midPop.every(frame => frame.listShown)).toBe(true);

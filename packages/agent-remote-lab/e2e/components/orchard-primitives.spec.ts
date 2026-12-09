@@ -104,13 +104,9 @@ test.describe('motion', () => {
       const png = (await avatar.screenshot({ animations: 'disabled' })).toString('base64');
       // Pixels that differ from the corner's background colour (the shape and its eyes, the same eyes in each shape).
       painted[shape] = await page.evaluate(async source => {
-        // Linux WebKit rejects decode() for every image; the load event still gives the pixels.
-        const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const element = new Image();
-          element.onload = () => resolve(element);
-          element.onerror = () => reject(new Error('The screenshot did not load.'));
-          element.src = `data:image/png;base64,${source}`;
-        });
+        const image = new Image();
+        image.src = `data:image/png;base64,${source}`;
+        await image.decode();
         const canvas = document.createElement('canvas');
         canvas.width = image.width; canvas.height = image.height;
         const context = canvas.getContext('2d')!;

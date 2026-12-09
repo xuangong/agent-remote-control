@@ -86,9 +86,13 @@ export function virtualClock(start = 1_000_000) {
   let now = start;
   let nextId = 0;
   const timers = new Map<number, { at: number; callback: () => void }>();
+  /** Every timer ever set: when it was set and its delay. */
+  const scheduled: Array<{ setAt: number; delayMs: number }> = [];
   const clock = {
     now: (): number => now,
+    scheduled,
     setTimeout(callback: () => void, delayMs: number): unknown {
+      scheduled.push({ setAt: now, delayMs });
       const id = ++nextId;
       timers.set(id, { at: now + Math.max(0, delayMs), callback });
       return id;
@@ -115,20 +119,47 @@ export type VirtualClock = ReturnType<typeof virtualClock>;
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
+/** SHA-256 digests in flight. They resolve on a worker thread after real time, so the virtual clock must not move while one runs. */
+const digestsInFlight = new Set<Promise<unknown>>();
+let digestsTracked = false;
+function trackDigests(): void {
+  if (digestsTracked) return;
+  digestsTracked = true;
+  const subtle = globalThis.crypto.subtle;
+  type Digest = typeof subtle.digest;
+  const digest = subtle.digest.bind(subtle);
+  subtle.digest = ((algorithm: Parameters<Digest>[0], data: Parameters<Digest>[1]) => {
+    const running = digest(algorithm, data);
+    digestsInFlight.add(running);
+    running.then(() => digestsInFlight.delete(running), () => digestsInFlight.delete(running));
+    return running;
+  }) as Digest;
+}
+
+/** Runs the event loop until no digest is in flight and the work that follows them has had its turns. */
+async function quiesce(): Promise<void> {
+  do {
+    if (digestsInFlight.size > 0) await Promise.allSettled([...digestsInFlight]);
+    for (let at = 0; at < 3; at += 1) await tick();
+  } while (digestsInFlight.size > 0);
+}
+
 /**
- * Lets work that runs on the event loop (digests, the loopback's hand-offs) finish while the clock moves a step at a time.
- * `until` polls a condition; `settle` lets a stretch of virtual time pass. Neither waits on the wall clock.
+ * Lets work that runs on the event loop (digests, the loopback's hand-offs) finish before the clock moves each step.
+ * `until` polls a condition; `settle` lets a stretch of virtual time pass. Neither waits on the wall clock, and neither moves
+ * the clock while a digest is still running, so a timer is always scheduled at the virtual time its cause happened.
  */
 export function driver(clock: VirtualClock, stepMs = 5) {
+  trackDigests();
   return {
     async settle(ms = 30): Promise<void> {
-      for (let spent = 0; spent < ms; spent += stepMs) { for (let at = 0; at < 3; at += 1) await tick(); clock.advance(stepMs); }
-      for (let at = 0; at < 3; at += 1) await tick();
+      for (let spent = 0; spent < ms; spent += stepMs) { await quiesce(); clock.advance(stepMs); }
+      await quiesce();
     },
     async until(check: () => boolean | Promise<boolean>, label: string, virtualMs = 20_000): Promise<void> {
       for (let spent = 0; spent <= virtualMs; spent += stepMs) {
+        await quiesce();
         if (await check()) return;
-        await tick();
         clock.advance(stepMs);
       }
       throw new Error(`Timed out waiting for ${label}.`);

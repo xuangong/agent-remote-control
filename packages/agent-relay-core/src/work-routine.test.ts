@@ -128,8 +128,10 @@ describe('the stale-item signal', () => {
     expect(await f.wake('Again.')).toEqual({ woke: false });
     const message = f.queued();
     expect(message).toHaveLength(1);
-    expect(message[0]!.text.split('\n')).toHaveLength(4);
+    expect(message[0]!.text.split('\n')).toHaveLength(5);
     expect(message[0]!.text).toContain('Signal: item 1 "Release notes" working');
+    // The facts of the item it names, so the woken turn starts from them instead of rereading its board.
+    expect(message[0]!.text).toContain('- item 1 "Release notes" · working · by you · updated 5 min ago');
     expect(message[0]!.text).toContain('Triage: Nobody is on the release notes.');
     expect(message[0]!.text).not.toContain('read your board');
     expect(message[0]!.chain).toBe(f.work().runs[0]!.chain);
@@ -151,6 +153,7 @@ describe('the stale-item signal', () => {
     expect(g.subs()).toEqual([]);
     expect(g.wakes()).toEqual([expect.objectContaining({ kind: 'routine', name: 'work', detail: 'woke', quiet: true })]);
     expect(g.queued().at(-1)!.text).toContain('Signal: item 1 "Release notes" working');
+    expect(g.queued().at(-1)!.text).toContain('- item 1 "Release notes" · working · by you');
     expect(g.work().runs[0]).toMatchObject({ outcome: 'woke', state: 'waiting' });
   });
 });

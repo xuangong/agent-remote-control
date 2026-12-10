@@ -317,9 +317,17 @@ export function workLogText(input: { lines: readonly string[]; total: number }):
 export const QUIET_GUIDANCE = 'Nothing has reached you for a while. Look at your open work: read your board, read your staff with read_bot and your sub-sessions with get_sub_session_status (stop those you will not use again), update your board, and act or wait as the work needs. A quiet check that changes nothing needs no message.';
 /** The work routine woke the bot: the Relay found a signal on its board, in its sub-sessions or in its messages. */
 export const WAKE_GUIDANCE = 'This is all the Relay knows; nothing else is claimed to have changed. Act on it and update your board, or say why nothing is needed.';
-/** What the main session reads when the work routine wakes it: the signal as the Relay found it and, when a triage ran, its reason. Short on purpose. */
-export function workWakeText(input: { signal: string; reason?: string }): string {
-  return ['[Routine "work" · woke]', quoteFrames(`Signal: ${heading(input.signal)}`), ...(input.reason ? [quoteFrames(`Triage: ${heading(input.reason)}`)] : []), WAKE_GUIDANCE].join('\n');
+/** The most fact lines a wake carries, and how long each may be. */
+export const WAKE_FACTS_LIMIT = 5;
+export const WAKE_FACT_CHARS = 140;
+/**
+ * What the main session reads when the work routine wakes it: the signal as the Relay found it, when a triage ran its reason, and the facts the Relay
+ * holds about what the signal names (an item's status, assignee and latest report; a result's first words), so the woken turn starts from them and
+ * need not reread its board. Short on purpose: the woken session's context is the cost of the wake.
+ */
+export function workWakeText(input: { signal: string; reason?: string; facts?: readonly string[] }): string {
+  const facts = (input.facts ?? []).slice(0, WAKE_FACTS_LIMIT).map(fact => quoteFrames(`- ${cut(heading(fact), WAKE_FACT_CHARS)}`));
+  return ['[Routine "work" · woke]', quoteFrames(`Signal: ${heading(input.signal)}`), ...(input.reason ? [quoteFrames(`Triage: ${heading(input.reason)}`)] : []), ...facts, WAKE_GUIDANCE].join('\n');
 }
 /** What the main session reads when an event run of a routine wakes it (coordination gaps design 6): the run's reason and its finding, as data. */
 export function eventWakeText(input: { name: string; run: number; reason: string; text?: string }): string {

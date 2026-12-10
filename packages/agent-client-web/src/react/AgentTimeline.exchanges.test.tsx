@@ -29,7 +29,7 @@ function conversation(): AgentReplicaState {
   timeline: { ...base.timeline, epoch: 'e', initialized: true, entries: rows.entries, nextSeq: rows.entries.length + 1 } };
 }
 function directory(read = vi.fn(async (_botId: string, query?: { with?: string }): Promise<BotThread> => ({ botId: me, ...(query?.with ? { with: query.with } : {}), messages: [asked, answer] }))): TaskDirectory {
-  return { canOpen: () => false, open: () => {}, owned: () => [], botThreads: { read }, botFace: botId => botId === press ? { name: 'Press Officer' } : botId === me ? { name: 'OrchardBot' } : undefined,
+  return { canOpen: () => false, open: () => {}, owned: () => [], act: async () => {}, botThreads: { read }, botFace: botId => botId === press ? { name: 'Press Officer' } : botId === me ? { name: 'OrchardBot' } : undefined,
     bots: () => [{ botId: press, name: 'Press Officer' }] };
 }
 async function show(list = directory()) {
@@ -85,7 +85,10 @@ it('keeps the frames as markers when the Relay cannot answer, and the send call 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const container = await show(directory(vi.fn(async () => { throw new Error('offline'); })));
   expect(markers(container).map(item => item.dataset.exchangeDirection)).toEqual(['in']);
-  expect(container.querySelector('.agent-work-line')).not.toBeNull();
+  // The send call the Relay could not account for stays a step of the work: the work line counts one more step than where the Relay recorded it.
+  const unaccounted = container.querySelector('.agent-work-line')!.textContent;
+  const accounted = (await show()).querySelector('.agent-work-line')!.textContent;
+  expect(unaccounted).not.toBe(accounted);
 });
 
 it('changes nothing in a conversation that is no bot\'s', async () => {

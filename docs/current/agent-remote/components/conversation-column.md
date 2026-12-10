@@ -53,6 +53,8 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 | Clause | Mutation | Test that fails |
 |---|---|---|
 | V4 | events never folded (`activityBlocks` finds no event) | `activity-runs.test.ts`, `AgentTimeline.activity.test.tsx` |
+| V15 | a turn that answered joins a run of marker lines (`quiet` ignored for exchange turns) | `activity-runs.test.ts` (2 tests) |
+| V15 | a send call leaves the work though the Relay recorded none (`recorded >= calls` dropped) | `AgentTimeline.exchanges.test.tsx` |
 | V9 | the top message kept by its pixel offset when only its foot shows (`FOOT_ONLY = 0`) | `chat-scroll-memory.spec.ts` rewrap and narrow tests on Chromium |
 | V13 | `conversationSync` never reports behind (`behind = false`) | `conversation-sync.test.ts`, `SessionWorkbench.sync.test.tsx`, `conversation-sync.spec.ts` header, offline and request tests |
 | V13 | a syncing conversation leaves its requests answerable (`waiting` ignores `syncing`) | `InteractionPanel.test.tsx`, `AgentTimeline.turns.test.tsx` |

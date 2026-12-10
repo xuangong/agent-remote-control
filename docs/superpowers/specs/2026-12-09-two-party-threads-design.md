@@ -1,30 +1,26 @@
 # Two-party threads: conversations between bots, sub-sessions and subagents
 
-Status: design, 2026-12-09, board item 32. Not built. Mockups: `assets/2026-12-09-two-party-threads/` (`mockup.html`, and its PNGs).
+Status: design 2026-12-09, board item 32; built 2026-12-10 on `feat/two-party-threads` for messages between bots (see the decision below). Mockups: `assets/2026-12-09-two-party-threads/` (`mockup.html`, and its PNGs).
 Inputs: the owner's Grok-app screenshots (2026-12-09), [Orchard IM design](2026-11-20-orchard-im-experience-design.md),
 [bots design](2026-11-23-bots-design.md) 3.1–3.5, [conversation column](../../current/agent-remote/components/conversation-column.md) V4/V12/V14,
 [timeline turns](../../current/agent-remote/components/timeline-turns.md), [bot presence](../../current/agent-remote/components/bot-presence.md) P16/P17.
 
-**Correction, 2026-12-10, before building: section 4 is wrong for messages a bot sends.** A `tool_call` item holds only `name`,
-`detail` and `result`, never the call's arguments. The `message` call's `to` and `text` are therefore not in the sender's timeline. Its result is
-`{ outcome, messageId, reason?, priority? }`. The Relay's inbox `recent` keeps ids and receipts (`delivered`, `seen`, `steered`, `answered`),
-but no text. The page therefore cannot name the receiver of an outbound marker, or show what was sent, from the bot's own timeline.
+**Correction and decision, 2026-12-10.** The first version of section 4 said no new protocol read was needed. That was wrong for messages a
+bot sends. A `tool_call` item holds only `name`, `detail` and `result`, never the call's arguments, so the `message` call's `to` and `text` never
+reach the sender's timeline. Before this change, the Relay's inbox `recent` kept ids and receipts but no text. The owner decided that the Relay is the
+source of truth for messages between bots. One public read returns the thread for a pair of bots, paged, newest last. It feeds both the
+marker lines and the thread view, and the client never parses tool-call arguments. Section 4 says how this is built.
 
-Inbound messages, sub-sessions and subagents are unaffected:
-- inbound messages are framed with sender and text;
-- a sub-session's brief is the first frame of its own timeline, its results are frames in the owner's timeline, and its id and title come from the Teams;
-- a subagent's description is in `detail`, its prompt is in its child transcript, and its result is in `result`.
+Built in this step:
+- markers and threads for messages between bots;
+- the avatar's sub-session and subagent kinds;
+- the 0.3.47 steer and read receipts: "joined the running turn" / "插入正在进行的一轮", and seen in the running turn.
 
-Ways to close the gap, for a decision:
-- **(a)** The page reads both bots' timelines. `message` results gain `to: { botId, name }`, a small protocol and Relay change. The thread
-  takes our side from the receiver's `[Message from us · m…]` frames. The cost is a second timeline to load and page per thread.
-- **(b)** The Relay keeps each message's text (300 characters or less) on the receiver's `recent` entry, which already holds 64 at most,
-  so about 20 KB per inbox. It serves `GET /v1/remote/bots/<a>/thread?with=<b>`, which merges both inboxes and returns the receipts 0.3.47 added:
-  delivered, seen in the running turn or a new turn, answered. `message` results gain `to`. Older history comes from the timeline's inbound frames.
-  This is the only way the thread can show read receipts, because the page sees no receipts today.
-- **(c)** Adapters project the arguments of the bot tools into `detail`. This changes the protocol for six adapters. Not recommended.
+Not built yet (open):
+- markers for rooms, sub-session briefs and results, and subagent calls;
+- the kinds on the delegated-work fold's rows.
 
-0.3.47 also changes the wording. A `· urgent` (steered) inbound message gets a chip, "joined the running turn" / "插入正在进行的一轮".
+Room turns and sub-session cards render as before.
 
 ## 0. The problem and the shape of the answer
 
@@ -208,27 +204,26 @@ same target mechanism as `timeline.letter.goTo`. Trace keeps the raw frames, gui
 
 ## 4. Where the data comes from
 
-**No new protocol read for this step.** Both directions of every exchange this bot takes part in are already in its own timeline:
-- what it sent: the `message` and sub-session tool calls, with arguments and results (`messageId`, `outcome`, `sub_session_id`);
-- what it received: the frames the Relay wrote from the message record (`[Message from X · m… · reply to m…]`, room turns,
-  sub-session updates). The Controller writes them from records, never from model text (bots design 3.5), so they can be trusted for identity.
+**The Relay is the source; one new public read.** A bot's timeline never holds the words it sent, because tool-call arguments are not
+projected. So the Relay keeps them.
 
-`exchangeEvents` extracts them, and `twoPartyThread(entries, counterpart)` orders and pairs them. Both are pure, and the timeline and
-the thread share them. Other data comes from what the page holds already:
-- names and avatars: bot names and pictures from the Window groups (`accountAssistants`, `BotPicture`);
-- sub-session titles and states: the Relay's Teams (`taskView`, `delegated-work.ts`);
-- subagent descriptions and states: the child list (`children.ts`, `child-transcript.ts`).
+- **Record** (`bot-messages.md` B9). The receiver's inbox entry of each bot message (`TeamInbox.recent`, 64 kept) gains `said`. It holds the
+  words cut at 600 characters (`BOT_SAID_LIMIT`), when it was sent, `replyTo`, `final` and `status` (`ack` for an acknowledgement). These sit beside
+  the 0.3.47 receipts (`delivered`, `seen`, `steered`, `answered`). That is at most about 40 KB per inbox. The person's words to a chief are not kept.
+  State saved before this loads unchanged, because the field is optional, and those messages are simply absent from threads.
+- **Read** (B10). `GET /v1/remote/bots/<botId>/messages[?with=<botId>][&before=<cursor>][&limit=<n>]` is owner only and answers a `BotThread`
+  (`agent-remote-protocol/src/bot-thread.ts`). It holds the bot's messages with one bot, or with every bot, oldest first: at most 64 of the newest
+  before the cursor, each with its receipts, and a `before` cursor while older ones remain. A malformed query is 400.
+- **Fixture.** `BOT_THREAD_VECTORS` (`agent-remote-protocol/testing`) is read by the protocol's schema test, the Relay's read and the page's client.
+- **Placing markers** (`agent-client` `exchanges.ts`, X1–X6). Inbound messages sit where their frames are. Outbound messages sit in the turn whose
+  time span holds their `at`. The page reads the bot's thread with every bot (one page of 64) and reads it again, at most once a second, when the
+  timeline gains rows. A frame whose message the Relay no longer keeps still makes a marker. A turn's completed `message` calls leave its work
+  only when the Relay recorded at least as many sends in it.
+- **Names and avatars** come from the Window groups (`TaskDirectory.botFace`).
 
-What this deliberately does not show, and when a read would be needed:
-- **Exchanges this bot did not take part in** (X with Y). They are not threads of this conversation. They show in X's conversation.
-- **A counterpart's text that is not in our timeline yet.** A held message, or one cut at 300 characters with a `read_bot` pointer,
-  shows as it reached us. The thread never fetches the other side's session.
-- **A whole thread without paging the timeline.** If threads grow long enough that paging hurts, a Relay read
-  `GET /v1/remote/bots/<a>/messages?with=<b>&before=<cursor>`, served from the message records the Relay already keeps for delivery,
-  is the follow-up. It would be an open item, not part of this step.
-
-Inbox frames that combine several deliveries in one input (bots design 3.2) are split by `parseTaskInputs` as today. Each delivery is
-its own event.
+Not shown:
+- Exchanges this bot did not take part in.
+- Messages older than the 64 an inbox keeps. The thread says "Start of the messages the Relay keeps".
 
 ## 5. Identities for sub-sessions and subagents
 

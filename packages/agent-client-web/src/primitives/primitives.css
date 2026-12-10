@@ -516,6 +516,10 @@ button.orchard-button.orchard-button, button.orchard-disclosure-button.orchard-d
 }
 .orchard-marker-line-text { display: inline-flex; align-items: center; gap: var(--orchard-space-xs); min-width: 0; white-space: nowrap; }
 .orchard-marker-line-text b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--orchard-text); }
+/* The verb never gives way; the name and the notes after it do, each with an ellipsis. */
+.orchard-marker-line-text > span:first-child { flex-shrink: 0; }
+.orchard-marker-line-text > span:not(:first-child) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.orchard-marker-line-text > .orchard-avatar { flex-shrink: 0; }
 .orchard-marker-line-chevron { flex: none; fill: none; stroke: var(--orchard-ink-faint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .orchard-marker-line-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--orchard-brand); }
 .orchard-marker-line.orchard-marker-line[data-unread] b { font-weight: 600; color: var(--orchard-text-strong); }

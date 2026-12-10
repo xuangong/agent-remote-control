@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools as hasToolsOf, inputs as inputsOf, team as teamOf } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { showsText } from './page.js';
+import { holdsText, showsText } from './page.js';
 
 const RESTARTED = 'The Controller on this computer restarted', BOT_RESTARTED = '[Controller restarted · ';
 let stack: Stack; let browser: Browser;
@@ -86,7 +86,8 @@ it('E41: a sub-session whose turn a Controller restart ended while it waited on 
 it('E41: a standing bot whose own background work a Controller restart ended is woken with what ended, and its chief hears it from the bot', async () => {
   const { context, page } = await openPage(browser, stack.sessionUrl('chief'));
   await teamOf(stack, context);
-  await showsText(page, 'Chief is ready.');
+  // The first case left a long conversation, so the page opens at its end, far below this first reply: the page holds it, unrendered.
+  await holdsText(page, 'Chief is ready.');
   await hasToolsOf(stack, 'chief');
   const before = workers().length;
   expect(await stack.provider.useTool('chief', 'create_bot', { name: 'Runner', mission: 'Keep the soak runs.' })).toMatchObject({ status: 'ready' });

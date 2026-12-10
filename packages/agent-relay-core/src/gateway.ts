@@ -124,7 +124,9 @@ export function createHostedRelay(options: HostedRelayOptions) {
   type DraftFeed = { snapshot: boolean; revisions: Map<string, number> };
   /** What a channel was last sent of each outbox entry, encoded. */
   type OutboxFeed = { snapshot: boolean; entries: Map<string, string> };
-  const browserChannels = new Map<RelaySocket, { subject: string; expiresAt(): number; migrations?: Set<string>; titles?: Map<string, string>; successions?: Set<string>; states?: StateFeed; reads?: ReadFeed; drafts?: DraftFeed; outbox?: OutboxFeed }>();
+  /** What a channel was last sent of each group of its account: its revision. */
+  type GroupFeed = { snapshot: boolean; revisions: Map<string, number> };
+  const browserChannels = new Map<RelaySocket, { subject: string; expiresAt(): number; migrations?: Set<string>; titles?: Map<string, string>; successions?: Set<string>; states?: StateFeed; reads?: ReadFeed; drafts?: DraftFeed; outbox?: OutboxFeed; groups?: GroupFeed }>();
   const userStreamCount = (subject: string) => [...tenants.values()].reduce((sum, owned) => sum + owned.broker.activeStreamCount(subject), 0);
   const preemption = createStreamPreemption(userStreamCount, USER_STREAM_LIMIT);
   const scheduler = options.scheduler ?? createTimerRelayScheduler();
@@ -221,6 +223,22 @@ export function createHostedRelay(options: HostedRelayOptions) {
     if (frame.status !== 'ok') return;
     feed.snapshot = false; feed.entries = encoded;
     try { socket.send(frame.json); } catch { socket.close(1011, 'Outbox delivery failed'); }
+  }
+  /**
+   * Shares the account's group catalog: every group's revision in a snapshot, then the groups whose revision advanced and the ones deleted,
+   * so a page reads its catalog again when a bot joins or leaves a group it does not have open.
+   */
+  function publishGroups(socket: RelaySocket, channel: { subject: string; groups?: GroupFeed }) {
+    const feed = channel.groups;
+    if (!feed || socket.readyState !== 1) return;
+    const current = windows.revisions(channel.subject);
+    const changed = [...current].filter(([id, revision]) => feed.snapshot || feed.revisions.get(id) !== revision).map(([id, revision]) => ({ id, revision }));
+    const removed = feed.snapshot ? [] : [...feed.revisions.keys()].filter(id => !current.has(id));
+    if (!feed.snapshot && !changed.length && !removed.length) return;
+    const frame = encodeSessionChannelServerMessage({ protocolVersion: PROTOCOL_VERSION, type: 'window_groups', ...(feed.snapshot ? { snapshot: true as const } : {}), groups: changed, ...(removed.length ? { removed } : {}) });
+    if (frame.status !== 'ok') return;
+    feed.snapshot = false; feed.revisions = current;
+    try { socket.send(frame.json); } catch { socket.close(1011, 'Group catalog delivery failed'); }
   }
   /** The session states an account may see, each Host once, as its channels share them. */
   function visibleStates(subject: string): ReminderState[] {
@@ -379,7 +397,7 @@ export function createHostedRelay(options: HostedRelayOptions) {
   }
   function published() {
     enforceChannels();
-    for (const [socket, channel] of browserChannels) { publishMigrations(socket, channel); publishTitles(socket, channel); publishSuccessions(socket, channel); publishStates(socket, channel); publishReads(socket, channel); publishDrafts(socket, channel); publishOutbox(socket, channel); }
+    for (const [socket, channel] of browserChannels) { publishMigrations(socket, channel); publishTitles(socket, channel); publishSuccessions(socket, channel); publishStates(socket, channel); publishReads(socket, channel); publishDrafts(socket, channel); publishOutbox(socket, channel); publishGroups(socket, channel); }
     for (const owned of tenants.values()) owned.broker.enforceExpiry();
     void previewAccess.enforce(); void subdomainAccess?.enforce();
     if (initialized && !refreshing) queueSchedule();
@@ -1123,7 +1141,8 @@ export function createHostedRelay(options: HostedRelayOptions) {
           ...(['1', '2'].includes(route.searchParams.get('states') ?? '') ? { states: { snapshot: true, facts: route.searchParams.get('states') === '2', hosts: new Map<string, string>(), entries: new Map<string, string>() } } : {}),
           ...(route.searchParams.get('reads') === '1' ? { reads: { snapshot: true, positions: new Map<string, number>() } } : {}),
           ...(route.searchParams.get('drafts') === '1' ? { drafts: { snapshot: true, revisions: new Map<string, number>() } } : {}),
-          ...(route.searchParams.get('outbox') === '1' ? { outbox: { snapshot: true, entries: new Map<string, string>() } } : {}) });
+          ...(route.searchParams.get('outbox') === '1' ? { outbox: { snapshot: true, entries: new Map<string, string>() } } : {}),
+          ...(route.searchParams.get('groups') === '1' ? { groups: { snapshot: true, revisions: new Map<string, number>() } } : {}) });
         socket.onClose(() => { browserChannels.delete(socket); queueSchedule(); });
         queueSchedule();
         // Clients that report which subscriptions are in use let the account's least recently used streams go first.
@@ -1159,6 +1178,7 @@ export function createHostedRelay(options: HostedRelayOptions) {
         publishReads(socket, browserChannels.get(socket)!);
         publishDrafts(socket, browserChannels.get(socket)!);
         publishOutbox(socket, browserChannels.get(socket)!);
+        publishGroups(socket, browserChannels.get(socket)!);
       } };
     }
     const destination = routeTenant(route.pathname, grant.subject) ?? owned;

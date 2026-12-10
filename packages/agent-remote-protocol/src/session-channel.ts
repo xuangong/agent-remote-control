@@ -4,6 +4,7 @@ import { SessionStateHost, SessionStateRef, SessionStateUpdate, SESSION_STATE_LI
 import { SessionRead, SessionReadsSince, SESSION_READ_LIMIT } from './session-reads.js';
 import { SessionDraft, SESSION_DRAFT_LIMIT } from './session-drafts.js';
 import { OutboxEntry, OUTBOX_HOST_LIMIT, OUTBOX_LIMIT } from './session-outbox.js';
+import { WorkspaceWindow } from './window-workspace.js';
 import { type Static, Type } from '@sinclair/typebox';
 import { ClientMessage, IncompatibleProtocolVersionErrorMessage, NegotiateRequest, ServerMessage } from './messages.js';
 import { ProtocolVersionSchema } from './version.js';
@@ -28,6 +29,12 @@ export const SessionTitleUpdate = Strict({ hostId: Type.String({ minLength: 1, m
   nativeSessionId: Type.String({ minLength: 1, maxLength: 4096 }), title: Type.String({ minLength: 1, maxLength: 512 }), revision: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }) });
 export type SessionTitleUpdate = Static<typeof SessionTitleUpdate>;
 
+/** The most groups a window_groups frame lists: the Relay's Window capacity. */
+export const WINDOW_GROUPS_FRAME_LIMIT = 10000;
+/** A group of the account's catalog as the window_groups feed names it: its id and its revision, which advances on every change a page reads. */
+export const WindowGroupRevision = Strict({ id: WorkspaceWindow.properties.id, revision: WorkspaceWindow.properties.revision });
+export type WindowGroupRevision = Static<typeof WindowGroupRevision>;
+
 export const SessionChannelServerMessage = Type.Union([
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('session_succession_committed'), succession: SessionSuccessionReplay }),
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('session_title_updated'), session: SessionTitleUpdate }),
@@ -46,6 +53,10 @@ export const SessionChannelServerMessage = Type.Union([
   // changed and the IDs of the ones that left it (delivered or cancelled).
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('session_outbox'), snapshot: Type.Optional(Type.Literal(true)),
     entries: Type.Array(OutboxEntry, { maxItems: OUTBOX_LIMIT }), removed: Type.Optional(Type.Array(OutboxEntry.properties.id, { maxItems: OUTBOX_HOST_LIMIT })) }),
+  // Only on channels that requested groups. A snapshot names every group of the account; other frames the groups that changed (a bot
+  // joined or left, a rename, a new layout) and the IDs of the ones deleted, so a page reads its catalog again.
+  Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('window_groups'), snapshot: Type.Optional(Type.Literal(true)),
+    groups: Type.Array(WindowGroupRevision, { maxItems: WINDOW_GROUPS_FRAME_LIMIT }), removed: Type.Optional(Type.Array(WorkspaceWindow.properties.id, { maxItems: WINDOW_GROUPS_FRAME_LIMIT })) }),
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('ready'), successions: Type.Optional(Type.Literal(1)), preemption: Type.Optional(Type.Literal(1)) }),
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('message'), subscriptionId: SubscriptionId, message: Type.Union([ServerMessage, IncompatibleProtocolVersionErrorMessage]) }),
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('closed'), subscriptionId: SubscriptionId, code: Type.Integer(), reason: Type.String() }),

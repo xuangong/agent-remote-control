@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { errorWords } from '@orchardworks/agent-client';
+import { errorWords, type WindowGroupRevisionsView } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { botViews, hasBotAppearance, isBotView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import type { BotPlace } from '../kernel/workbench-mode.js';
@@ -9,7 +9,20 @@ import type { GroupHandle, useWindowWorkspace } from '../features/windows/useWin
 
 type Workspace = ReturnType<typeof useWindowWorkspace>;
 type Succession = Pick<ReturnType<typeof useSessionSuccession>, 'document' | 'ensureWindowView' | 'save' | 'refresh' | 'discovering'>;
-export function useBotWorkspace(workspace: Workspace, succession: Succession, place: BotPlace | undefined, enabled: boolean, canRead = enabled) {
+/** The Relay's group revisions as they change (the transport's `watchWindowGroups`). */
+export type WatchWindowGroups = (listener: (groups: WindowGroupRevisionsView) => void) => () => void;
+/** Whether the catalog the page holds is behind the Relay's: a group it lacks or holds at an older revision, or one the Relay no longer has. */
+export function catalogBehind(groups: readonly WindowGroup[], relay: WindowGroupRevisionsView): boolean {
+  if (!relay.loaded) return false;
+  const held = new Map(groups.map(group => [group.window.id, group.window.revision]));
+  for (const [id, revision] of relay.revisions) if ((held.get(id) ?? -1) < revision) return true;
+  return [...held.keys()].some(id => !relay.revisions.has(id));
+}
+/**
+ * The selected bot's group, kept live, and the catalog the roster draws, read on load and on focus and again whenever the Relay says a group
+ * changed (`watchGroups`), so a bot recruited or moved while the page is open appears without a reload.
+ */
+export function useBotWorkspace(workspace: Workspace, succession: Succession, place: BotPlace | undefined, enabled: boolean, canRead = enabled, watchGroups?: WatchWindowGroups) {
   const t = useTranslate();
   const latest = useRef({ workspace, succession, enabled, t }); latest.current = { workspace, succession, enabled, t };
   const words = (error: unknown) => errorWords(error, latest.current.t, 'navigation.botWorkspace.failed');
@@ -61,8 +74,9 @@ export function useBotWorkspace(workspace: Workspace, succession: Succession, pl
       if (active && runtime.active && selectedId) { runtime.errors.set(selectedId, words(error)); runtime.emit(); }
     }); };
     refreshCatalog(); addEventListener('focus', refreshCatalog);
-    return () => { active = false; removeEventListener('focus', refreshCatalog); };
-  }, [runtime, enabled]);
+    const stopFollowing = watchGroups?.(groups => { if (catalogBehind(latest.current.workspace.groups, groups)) refreshCatalog(); });
+    return () => { active = false; removeEventListener('focus', refreshCatalog); stopFollowing?.(); };
+  }, [runtime, enabled, watchGroups]);
   const handle = enabled && !deleted && selectedId ? runtime.leases.get(selectedId)?.handle : undefined;
   // Until the Relay's copy is leased, or with no Relay to ask, the group the device has stored is shown read-only.
   const group = handle?.getGroup() ?? (canRead && selectedId && !deleted ? workspace.readGroup(selectedId) : undefined);

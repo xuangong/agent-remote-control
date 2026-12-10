@@ -24,7 +24,8 @@ export function useDocksAndBotSelection(scope: Pick<AppInputs & SessionSuccessio
 
   // Docking a view in the open Window shows the docks again, and so does closing its last dock; switching Windows keeps the choice.
 
-  const selectedBot = useBotWorkspace(windowWorkspace, succession, navigation.place, activated && accessReady && !windowMode, canRead && !windowMode);
+  const watchGroups = useMemo(() => transport?.watchWindowGroups?.bind(transport), [transport]);
+  const selectedBot = useBotWorkspace(windowWorkspace, succession, navigation.place, activated && accessReady && !windowMode, canRead && !windowMode, watchGroups);
 
   const botPresentation = useMemo(() => ({ recovering: false, confirmed: undefined as { groupId: string; viewId: string; slotId: string; bindingKey: string } | undefined }), [baseUrl, transport]);
 

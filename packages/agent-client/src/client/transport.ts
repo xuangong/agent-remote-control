@@ -117,6 +117,8 @@ export interface RemoteAgentTransport {
   saveSessionDraft?(session: import('./session-states.js').SessionStateRef, text: string): Promise<import('@orchardworks/agent-remote-protocol').SessionDraft>;
   /** The account's outbox: messages waiting for offline Hosts. The listener receives the current view at once and on each change. */
   watchSessionOutbox?(listener: (outbox: import('./session-outbox.js').SessionOutboxView) => void): () => void;
+  /** The revision of every group of the account's catalog; the listener receives the current view at once and whenever a group changes, joins or leaves. */
+  watchWindowGroups?(listener: (groups: import('./window-group-revisions.js').WindowGroupRevisionsView) => void): () => void;
   /** Leaves a message for a session whose Host is offline; its Controller delivers it when it returns. */
   queueMessage?(session: import('./session-states.js').SessionStateRef, text: string): Promise<import('@orchardworks/agent-remote-protocol').OutboxEntry>;
   /** Takes a waiting message back before its Host's Controller claims it. */

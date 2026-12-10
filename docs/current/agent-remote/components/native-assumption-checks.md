@@ -3,7 +3,7 @@ Module: one check per CLI, by hand or nightly: `pnpm test:native:codex` (`agent-
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 6 | 0 | 0 | 0 |
+| 7 | 1 | 1 | 0 |
 
 ## Clauses
 - N1. A recording names the CLI and the version that made it (`"cli"` header, required by `pnpm fixtures:check`); the check fails while the installed CLI is another version.
@@ -12,6 +12,7 @@ Module: one check per CLI, by hand or nightly: `pnpm test:native:codex` (`agent-
 - N4. Each declared field the check can provoke holds on the installed CLI: the probe and the refusal of a second writer, typed; the echoed input id, live and read again; every error text the adapter matches as words, and whether the CLI now gives it a structured code.
 - N6. A goal as the person sets it (`/goal`) is what the adapter reads: Claude Code's `goal_status` transcript rows (set, each check with its reason, met, cleared) against a scripted goal evaluator, and the goal restored when the session is opened again; Codex's `thread/goal/*` (statuses, seconds, set, edit, pause, resume, clear, `get` on a reopened thread) against a scripted model that never finishes the goal. (`native-goal.local.test.ts` of each adapter, part of `pnpm test:native:claude` and `pnpm test:native:codex`.)
 - N5. A normal turn sends no event of a kind the adapter does not know (gap 10); a new one is listed with its meaning, or reported.
+- N7. Claude Code says when a background command starts and ends (`background_tasks_changed`), and the adapter counts it while it runs and not after: the check runs a `run_in_background` Bash against the scripted model and prints, with the CLI version, which signals arrived. A command that ran in the foreground fails the precondition with the version; the cause found on 2026-12-11 was `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` in the settings of the Claude Code session that ran the tests, which the fixture now clears. A real-CLI test whose case needs background work (`steered-turn-end.local.test.ts`) fails its precondition with the CLI version. (`native-assumptions.local.test.ts` > "says when a background command starts and ends…".)
 
 Run on 2026-11-22 on this machine:
 

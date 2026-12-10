@@ -92,7 +92,9 @@ export async function nativeFixture(handler: (body: any, response: ServerRespons
     env: { CLAUDE_CONFIG_DIR: home, ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`, ANTHROPIC_API_KEY: 'local-claude-test',
       ANTHROPIC_AUTH_TOKEN: undefined, CLAUDE_CODE_OAUTH_TOKEN: undefined, CLAUDE_CODE_USE_BEDROCK: undefined,
       CLAUDE_CODE_USE_VERTEX: undefined, CLAUDE_CODE_USE_FOUNDRY: undefined, DISABLE_NON_ESSENTIAL_TRAFFIC: '1',
-      DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } },
+      DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+      // A Claude Code session that runs the tests passes on its own settings' environment; background commands are part of what the tests check.
+      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: undefined } },
     async close() { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve()));
       await rm(home, { recursive: true, force: true }); await rm(cwd, { recursive: true, force: true }); } };
 }

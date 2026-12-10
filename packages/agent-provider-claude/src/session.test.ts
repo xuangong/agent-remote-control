@@ -47,7 +47,7 @@ describe('stopping background work', () => {
   it('asks Claude Code to stop each background task it runs, by id, and none of its housekeeping', async () => {
     const native = runtime();
     const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
-    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b1', tasks: [{ id: 'task-1' }, { id: 'watch', ambient: true }, { id: 'task-2' }] });
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b1', tasks: [{ task_id: 'task-1' }, { task_id: 'watch', ambient: true }, { task_id: 'task-2' }] });
     await expect.poll(async () => (await session.stopBackground()).tasks).toBe(2);
     expect(native.stopped).toEqual(expect.arrayContaining(['task-1', 'task-2']));
     expect(native.stopped).not.toContain('watch');
@@ -76,7 +76,7 @@ describe('a turn Claude Code starts itself', () => {
     const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
     const output = session.observe()[Symbol.asyncIterator]();
     await session.sendMessage('Run the check in the background.');
-    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b1', tasks: [{ id: 'task-1' }] });
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b1', tasks: [{ task_id: 'task-1' }] });
     native.push({ type: 'result', subtype: 'success', is_error: false, session_id: 'native', uuid: 'r1', usage: {} });
     await nextEvent(output, 'turn_completed');
     expect((await session.runtimeInfo()).status).toBe('idle');

@@ -36,6 +36,8 @@ export type ClaudeQuery = AsyncIterable<SDKMessage> & Pick<Query, 'initializatio
 };
 /** Native capabilities that make input during a turn observable and stoppable. */
 const STEER_CAPABILITIES = ['msg_lifecycle_v1', 'interrupt_cancel_queued_v1'] as const;
+/** How many answered inputs a session remembers, so a repeated result for one ends no later turn. */
+const OWN_INPUTS_KEPT = 64;
 const READ_ONLY_PERMISSIONS = 'This session is read-only; its permissions cannot change.';
 export interface ClaudeSessionOptions {
   executable?: string;
@@ -99,6 +101,14 @@ export class ClaudeAgentSession implements AgentSession {
   private readonly sourceId = randomUUID();
   private readonly usage = new ClaudeUsage();
   private readonly resultIds = new Set<string>();
+  /**
+   * The inputs of ours whose turn a result already ended (newest last, at most `OWN_INPUTS_KEPT`). Claude Code ends each turn with one result naming the
+   * input that started it: ours, input steered into it, or input it queued itself (the notification of a background command the earlier process left,
+   * which a resumed process runs before or with ours). A result for an input of ours ends the running turn once; a second one for it ends none.
+   */
+  private readonly answered: string[] = [];
+  /** The input that started the running turn is still in Claude Code's queue behind input it runs first: a result now ends that input's turn, not ours. */
+  private turnQueued = false;
   private readonly timeout: number;
   private sequence = 0;
   /** When this process last wrote to the native session. */
@@ -327,8 +337,20 @@ export class ClaudeAgentSession implements AgentSession {
     this.beginTurn(message);
   }
 
+  /** Whether a result ends no turn here: it repeats the end of an input of ours already answered, or ends a turn Claude Code ran before ours started. */
+  private endsNoTurn(userMessageUuid: string | undefined): boolean {
+    if (userMessageUuid && this.answered.includes(userMessageUuid)) return true;
+    return this.turnQueued && userMessageUuid !== this.turnId;
+  }
+  private noteAnswered(userMessageUuid: string | undefined): void {
+    if (!userMessageUuid) return;
+    this.answered.push(userMessageUuid);
+    if (this.answered.length > OWN_INPUTS_KEPT) this.answered.splice(0, this.answered.length - OWN_INPUTS_KEPT);
+  }
+
   private beginTurn(message: SDKUserMessage & { uuid: ReturnType<typeof randomUUID> }): void {
     this.turnId = message.uuid;
+    this.turnQueued = false;
     // A new turn asks the model again; the limit stands only if Claude Code reports it again.
     this.usageLimit = undefined;
     this.inputDispatched = true;
@@ -353,6 +375,7 @@ export class ClaudeAgentSession implements AgentSession {
     const resultOnly = message.type === 'result' && !message.user_message_uuid && !this.resultIds.has(message.uuid);
     if (!replies && !resultOnly) return;
     this.turnId = randomUUID();
+    this.turnQueued = false;
     this.usageLimit = undefined;
     this.usage.startTurn();
     this.status = 'running';
@@ -386,6 +409,8 @@ export class ClaudeAgentSession implements AgentSession {
   }
 
   private noteCommandLifecycle(commandUuid: string, state: string): void {
+    // The input that started our turn waits in Claude Code's queue behind input it queued itself, until it starts.
+    if (commandUuid === this.turnId && !this.steering.has(commandUuid)) { if (state === 'queued') this.turnQueued = true; else if (state === 'started') this.turnQueued = false; }
     const steered = this.steering.get(commandUuid);
     if (!steered) return;
     if (state === 'queued') this.acceptSteered(steered, 'queued');
@@ -807,7 +832,8 @@ export class ClaudeAgentSession implements AgentSession {
         if (message.type === 'result') {
           if (this.resultIds.has(message.uuid)) continue;
           this.resultIds.add(message.uuid);
-          if (message.user_message_uuid && message.user_message_uuid !== this.turnId) continue;
+          if (this.endsNoTurn(message.user_message_uuid)) continue;
+          if (this.turnId) this.noteAnswered(message.user_message_uuid);
         }
         // The records a goal's turn leaves, and the end of the turn, are where the transcript gained a check of the goal; a turn's end reports it with the status.
         if (this.mayHaveChangedGoal(message) && await this.goals.refresh() && (message.type !== 'result' || !this.turnId)) this.runtimeUpdated();

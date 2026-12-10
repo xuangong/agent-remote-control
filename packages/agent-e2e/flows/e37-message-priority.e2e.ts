@@ -35,6 +35,10 @@ it('E37: a bot\'s message joins the receiver\'s running turn by default and its 
   expect(asked).toMatchObject({ priority: 'urgent' });
   await expect.poll(() => stack.provider.session('tracker')?.joined.some(text => text.includes('Is the build green?')), { timeout: 20_000 }).toBe(true);
   await expect.poll(() => stack.provider.session('tracker')?.isRunning(), { timeout: 20_000 }).toBe(false);
+  // The turn that took the steered message ended, and the Relay no longer shows Tracker working (item 52).
+  const presence = async () => ((await stack.provider.useTool('chief', 'list_bots', {})) as { bots: Array<{ name: string; presence?: { state: string } }> }).bots.find(bot => bot.name === 'Tracker')?.presence?.state;
+  await expect.poll(presence, { timeout: 20_000 }).not.toBe('working');
+  expect(await presence()).toBeDefined();
   expect(await stack.provider.useTool('tracker', 'message', { to: 'Chief', text: 'Green.', reply_to: asked.messageId })).toMatchObject({ priority: 'urgent' });
   await expect.poll(() => messages('chief').at(-1), { timeout: 20_000 }).toMatchObject({ from: 'Tracker', urgent: true, body: 'Green.' });
   const receipt = async () => ((await stack.provider.useTool('chief', 'list_bots', {})) as Listing).bots.find(bot => bot.name === 'Tracker')?.your_messages?.find(item => item.id === asked.messageId);

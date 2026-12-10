@@ -64,6 +64,24 @@ describe('a sub-session and its bot', () => {
     expect(h.team(taskOf(h).id).task).toMatchObject({ state: 'working', lastWork: { title: 'Compress' } });
   });
 
+  it('gives more work to a working sub-session inside its running turn by default, and after the turn with delivery queue', async () => {
+    const h = await harness();
+    await h.host(createSub);
+    const worker = h.created[0]!;
+    await h.runtime.tick();
+    h.busy(worker.id, true);
+    const tools = new BotTools({ request: call => h.host(call), tasks: () => true, title: async () => 'Chief' }).namespace(() => h.ref('codex', 'worker'), false).tools;
+    const given = (text: string) => h.sessions.get(worker.id)!.deliveries.filter(delivery => delivery.text.includes(text));
+    await tool(tools, 'send_to_sub_session').execute({ sub_session_id: 'Collect logs', message: 'Only the last hour.', title: 'Narrow' });
+    await tool(tools, 'send_to_sub_session').execute({ sub_session_id: 'Collect logs', message: 'Then compress them.', title: 'Compress', delivery: 'queue' });
+    await h.runtime.tick();
+    expect(given('Only the last hour.')).toEqual([{ delivery: 'immediate', text: expect.any(String) }]);
+    expect(given('Then compress them.')).toEqual([]);
+    h.busy(worker.id, false);
+    await h.runtime.tick();
+    expect(given('Then compress them.')).toHaveLength(1);
+  });
+
   it('gives the session its tools as one namespace where the provider takes one, so reporting needs no approval', async () => {
     const h = await harness(true);
     await h.host(createSub);

@@ -261,14 +261,18 @@ export class TaskGroups {
     const wanted = call.subSessionIds ? mine.filter(team => call.subSessionIds!.includes(ids(team))) : mine;
     return { sub_sessions: wanted.map(taskView).sort((a, b) => b.updatedAt - a.updatedAt) };
   }
-  /** More work for a sub-session of the caller: it is delivered between turns; `interrupt` stops the running turn first. */
+  /**
+   * More work for a sub-session of the caller (operating model 2.4): by default it joins the running turn before its next step (steer), or
+   * starts a turn of an idle one; `queue` waits for the turn to end; `interrupt` stops the running turn first.
+   */
   send(hostId: string, call: Pick<SendCall, 'owner' | 'operationId' | 'text' | 'title' | 'delivery'> & { teamId: string; item?: TeamTask['item'] }, tag?: string): Promise<{ taskId: string; state: TeamTask['state'] }> {
     return this.ownerChange(hostId, call, (team, item, now) => {
       if (!live(item.state)) fail('This sub-session has ended. Start a new one for more work.');
       const main = owner(team), worker = team.members[0]!;
       const before = team.messages.length;
-      enqueue(team, main, worker, ['sub-work', team.id, call.operationId], taskUpdateText({ taskId: team.id, kind: 'message', label: main.name, body: call.text, ...(tag ? { tag } : tagOf(team, main.name)) }), now);
+      const work = enqueue(team, main, worker, ['sub-work', team.id, call.operationId], taskUpdateText({ taskId: team.id, kind: 'message', label: main.name, body: call.text, ...(tag ? { tag } : tagOf(team, main.name)) }), now);
       if (team.messages.length === before) return { taskId: team.id, state: item.state };
+      if ((call.delivery ?? 'steer') === 'steer') work.steer = true;
       if (call.delivery === 'interrupt') worker.interrupt = now;
       if (call.item) item.item = call.item;
       item.lastWork = { title: call.title.slice(0, 120), at: now }; delete item.currentStep;

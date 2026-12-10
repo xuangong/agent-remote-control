@@ -189,7 +189,7 @@ describe('session channel transport', () => {
     const activity = connect(harness.transport, 'a', true);
     await settled();
     expect(harness.frames).toHaveLength(3);
-    expect(harness.urls.sort()).toEqual(['/base/v1/session-channel?observation=activity&migrations=1&titles=1&preemption=1&states=2&reads=1&drafts=1&outbox=1', '/base/v1/session-channel?observation=session&migrations=1&titles=1&preemption=1']);
+    expect(harness.urls.sort()).toEqual(['/base/v1/session-channel?observation=activity&migrations=1&titles=1&preemption=1&states=2&reads=1&drafts=1&outbox=1&groups=1', '/base/v1/session-channel?observation=session&migrations=1&titles=1&preemption=1']);
     const subscriptions = harness.frames.map(({ frame }) => frame);
     expect(subscriptions.map((frame) => frame.type)).toEqual(['subscribe', 'subscribe', 'subscribe']);
     const firstId = subscriptions.find((frame) => frame.agentId === 'a' && !frame.message.observation).subscriptionId;

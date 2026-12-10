@@ -5,6 +5,27 @@ Inputs: the owner's Grok-app screenshots (2026-12-09), [Orchard IM design](2026-
 [bots design](2026-11-23-bots-design.md) 3.1–3.5, [conversation column](../../current/agent-remote/components/conversation-column.md) V4/V12/V14,
 [timeline turns](../../current/agent-remote/components/timeline-turns.md), [bot presence](../../current/agent-remote/components/bot-presence.md) P16/P17.
 
+**Correction, 2026-12-10, before building: section 4 is wrong for messages a bot sends.** A `tool_call` item holds only `name`,
+`detail` and `result`, never the call's arguments. The `message` call's `to` and `text` are therefore not in the sender's timeline. Its result is
+`{ outcome, messageId, reason?, priority? }`. The Relay's inbox `recent` keeps ids and receipts (`delivered`, `seen`, `steered`, `answered`),
+but no text. The page therefore cannot name the receiver of an outbound marker, or show what was sent, from the bot's own timeline.
+
+Inbound messages, sub-sessions and subagents are unaffected:
+- inbound messages are framed with sender and text;
+- a sub-session's brief is the first frame of its own timeline, its results are frames in the owner's timeline, and its id and title come from the Teams;
+- a subagent's description is in `detail`, its prompt is in its child transcript, and its result is in `result`.
+
+Ways to close the gap, for a decision:
+- **(a)** The page reads both bots' timelines. `message` results gain `to: { botId, name }`, a small protocol and Relay change. The thread
+  takes our side from the receiver's `[Message from us · m…]` frames. The cost is a second timeline to load and page per thread.
+- **(b)** The Relay keeps each message's text (300 characters or less) on the receiver's `recent` entry, which already holds 64 at most,
+  so about 20 KB per inbox. It serves `GET /v1/remote/bots/<a>/thread?with=<b>`, which merges both inboxes and returns the receipts 0.3.47 added:
+  delivered, seen in the running turn or a new turn, answered. `message` results gain `to`. Older history comes from the timeline's inbound frames.
+  This is the only way the thread can show read receipts, because the page sees no receipts today.
+- **(c)** Adapters project the arguments of the bot tools into `detail`. This changes the protocol for six adapters. Not recommended.
+
+0.3.47 also changes the wording. A `· urgent` (steered) inbound message gets a chip, "joined the running turn" / "插入正在进行的一轮".
+
 ## 0. The problem and the shape of the answer
 
 Today a bot's conversation carries everything its exchanges with others produce:

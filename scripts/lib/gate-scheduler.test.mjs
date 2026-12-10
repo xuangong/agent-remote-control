@@ -236,17 +236,17 @@ test('by default the gate keeps to 60 percent of the cores, so a two-worker comp
   assert.match(decide({ pending: [tier('preview-browser')], running, limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 16 * GIB, busyCores: 3 }) }).reason, /needs 3 cores, 0\.0 free/);
 });
 
-test('the Chromium flows never start with one worker beside another tier, and alone they always get two', () => {
+for (const flows of ['e2e-chromium', 'e2e-webkit']) test(`${flows} never starts with one worker beside another tier, and alone it always gets two`, () => {
   const defaults = { ...DEFAULT_LIMITS, reserveMiB: 2 * GIB };
   const running = [{ tier: tier('preview-browser'), workers: 1, rssMiB: 1.4 * GIB }];
-  // Room for the flows' one worker (1 GiB, 2 cores) but not for a second (0.6 GiB, 1 core more).
-  const tight = decide({ pending: [tier('e2e-chromium')], running, limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 6.2 * GIB, busyCores: 3.7 }) });
+  // Room for the flows' one worker but not for a second.
+  const tight = decide({ pending: [tier(flows)], running, limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 6.2 * GIB, busyCores: 3.7 }) });
   assert.equal(tight.start, null);
-  assert.match(tight.reason, /e2e-chromium waits: needs room for 2 workers/);
-  const roomy = decide({ pending: [tier('e2e-chromium')], running, limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 8 * GIB, busyCores: 1 }) });
-  assert.deepEqual([roomy.start.tier.id, roomy.start.workers], ['e2e-chromium', 2]);
-  const alone = decide({ pending: [tier('e2e-chromium')], limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 2.5 * GIB, busyCores: 5 }) });
-  assert.deepEqual([alone.start.tier.id, alone.start.workers], ['e2e-chromium', 2]);
+  assert.match(tight.reason, new RegExp(`${flows} waits: needs room for 2 workers`));
+  const roomy = decide({ pending: [tier(flows)], running, limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 8 * GIB, busyCores: 1 }) });
+  assert.deepEqual([roomy.start.tier.id, roomy.start.workers], [flows, 2]);
+  const alone = decide({ pending: [tier(flows)], limits: defaults, profiles: TIER_PROFILES, machine: machine({ availableMiB: 2.5 * GIB, busyCores: 5 }) });
+  assert.deepEqual([alone.start.tier.id, alone.start.workers], [flows, 2]);
 });
 
 test('a larger machine raises the worker ceilings of the tiers that take workers, and the room still decides', () => {

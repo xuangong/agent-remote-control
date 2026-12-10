@@ -1,6 +1,6 @@
 {
   "name": "@orchardworks/agent-remote-controller",
-  "version": "0.3.47",
+  "version": "0.3.48",
   "private": true,
   "type": "module",
   "bin": {

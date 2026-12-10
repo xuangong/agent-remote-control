@@ -46,11 +46,19 @@ const withoutResult = (outcome: TaskOutcome) => outcome === 'failed' ? 'The turn
 const inbound = (team: Team, memberId: string) => team.messages.some(message => message.to === memberId
   && (message.status === 'queued' && !message.ack || message.status === 'dispatching' || message.status === 'unknown'));
 /** Queues an input; its id makes a repeated call queue it once. A person-started sub-session stays beside its conversation: nothing it says reaches its owner. */
+/** Whether the message of this key was queued or delivered already: still among the messages, or kept as a receipt once settled. */
+function sent(team: SavedTeam, key: unknown[]): boolean {
+  const id = digest(key);
+  return team.messages.some(message => message.id === id) || !!team.deliveryReceipts?.some(receipt => receipt.id === id);
+}
+/** Queues a message once per key: a key already queued or delivered (a receipt) queues nothing again. */
 function enqueue(team: SavedTeam, from: TeamMember, to: TeamMember, key: unknown[], text: string, now: number, ack?: true): TeamMessage {
   const id = digest(key);
   if (team.task?.startedBy === 'person' && to.id === owner(team).id) return { id, from: from.id, to: to.id, text, status: 'canceled' as const, createdAt: now };
   const existing = team.messages.find(message => message.id === id);
   if (existing) return existing;
+  const receipt = team.deliveryReceipts?.find(item => item.id === id);
+  if (receipt) return { id, from: receipt.from, to: receipt.to, text, status: receipt.status, createdAt: receipt.createdAt };
   const message = { id, from: from.id, to: to.id, text, status: 'queued' as const, createdAt: now, ...(ack ? { ack } : {}) };
   assertTeamQueueCapacity(team, message);
   team.messages.push(message);
@@ -271,8 +279,8 @@ export class TaskGroups {
       const main = owner(team), worker = team.members[0]!;
       // A call is a duplicate by its operation id: its message is still queued, or was delivered and kept as a receipt. Never by a count of
       // messages, which compaction shrinks.
-      const key = ['sub-work', team.id, call.operationId], id = digest(key);
-      if (team.messages.some(message => message.id === id) || team.deliveryReceipts?.some(receipt => receipt.id === id)) return { taskId: team.id, state: item.state, duplicate: true };
+      const key = ['sub-work', team.id, call.operationId];
+      if (sent(team, key)) return { taskId: team.id, state: item.state, duplicate: true };
       const work = enqueue(team, main, worker, key, taskUpdateText({ taskId: team.id, kind: 'message', label: main.name, body: call.text, ...(tag ? { tag } : tagOf(team, main.name)) }), now);
       if ((call.delivery ?? 'steer') === 'steer') work.steer = true;
       if (call.delivery === 'interrupt') worker.interrupt = now;
@@ -389,8 +397,10 @@ export class TaskGroups {
   /** The person wrote to the session directly: its bot is told, and what the session waited for may have arrived. */
   tell(hostId: string, call: Pick<TellCall, 'teamId' | 'memberId' | 'operationId' | 'text'>): Promise<{ taskId: string; state: TeamTask['state'] }> {
     return this.workerChange(hostId, call, (team, self, item, now) => {
-      if (!live(item.state)) return { taskId: team.id, state: item.state };
-      enqueue(team, self, owner(team), ['sub-told', team.id, call.operationId], taskUpdateText({ taskId: team.id, kind: 'told', label: item.title, body: clip(call.text) }), now);
+      // What the person wrote is told once, by its operation id, whether its message still waits or was delivered and kept as a receipt.
+      const key = ['sub-told', team.id, call.operationId];
+      if (!live(item.state) || sent(team, key)) return { taskId: team.id, state: item.state };
+      enqueue(team, self, owner(team), key, taskUpdateText({ taskId: team.id, kind: 'told', label: item.title, body: clip(call.text) }), now);
       if (item.state === 'idle') { item.state = 'working'; touch(team, item, now); }
       else resume(team, item, now);
       return { taskId: team.id, state: item.state };

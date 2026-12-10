@@ -285,6 +285,72 @@ describe('Claude input during an active turn', () => {
     } finally { await session.dispose(); }
   });
 
+  it('ends a turn whose result names steered input folded into it', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    const output = session.observe()[Symbol.asyncIterator]();
+    try {
+      await session.sendMessage('First');
+      const first = (await native.nextInput()).value;
+      await session.sendMessage('Busy prompt');
+      const steered = (await native.nextInput()).value;
+      native.push(lifecycle(steered.uuid, 'queued'));
+      native.push(lifecycle(steered.uuid, 'started'));
+      native.push(result(steered.uuid));
+      expect(await nextEvent(output, 'turn_completed')).toMatchObject({ turnId: first.uuid });
+      expect((await session.runtimeInfo()).status).toBe('idle');
+    } finally { await session.dispose(); }
+  });
+
+  it('ends a turn whose result names input the native runtime queued itself and ran with ours (a background task\'s notification)', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    const output = session.observe()[Symbol.asyncIterator]();
+    try {
+      await session.sendMessage('[Controller restarted · …]');
+      const input = (await native.nextInput()).value;
+      native.push(result('task-notification-row'));
+      expect(await nextEvent(output, 'turn_completed')).toMatchObject({ turnId: input.uuid });
+      expect((await session.runtimeInfo()).status).toBe('idle');
+    } finally { await session.dispose(); }
+  });
+
+  it('after a resume, keeps the turn of our input running through the turn Claude Code runs first for a background command the earlier process left', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    const events = collect(session);
+    try {
+      await session.sendMessage('Does the sleep still run?');
+      const input = (await native.nextInput()).value;
+      native.push(lifecycle(input.uuid, 'queued'));
+      native.push({ type: 'result', subtype: 'success', is_error: false, session_id: 'native', uuid: 'notification-result', usage: {} });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect((await session.runtimeInfo()).status).toBe('running');
+      native.push(lifecycle(input.uuid, 'started'));
+      native.push(result(input.uuid));
+      await expect.poll(() => events.filter(event => event.type === 'turn_completed')).toEqual([expect.objectContaining({ turnId: input.uuid })]);
+      expect((await session.runtimeInfo()).status).toBe('idle');
+    } finally { await session.dispose(); }
+  });
+
+  it('ends no turn with a second result for an input of ours whose turn already ended', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    const output = session.observe()[Symbol.asyncIterator]();
+    try {
+      await session.sendMessage('First');
+      const first = (await native.nextInput()).value;
+      native.push(result(first.uuid));
+      await nextEvent(output, 'turn_completed');
+      await session.sendMessage('Second');
+      const second = (await native.nextInput()).value;
+      native.push({ ...result(first.uuid), uuid: 'late-result-for-first' });
+      native.push(result(second.uuid));
+      expect(await nextEvent(output, 'turn_completed')).toMatchObject({ turnId: second.uuid });
+      expect((await session.runtimeInfo()).status).toBe('idle');
+    } finally { await session.dispose(); }
+  });
+
   it('runs a message as the next turn when the native runtime starts it after the turn ends', async () => {
     const native = runtime();
     const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });

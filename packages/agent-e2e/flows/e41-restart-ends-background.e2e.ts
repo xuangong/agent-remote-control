@@ -102,7 +102,7 @@ it('E41: a standing bot whose own background work a Controller restart ended is 
 
   await expect.poll(() => inputsOf(stack, runner).filter(input => input.kind === 'restarted'), { timeout: 30_000 })
     .toEqual([expect.objectContaining({ body: expect.stringContaining('your 2 background tasks (background commands, monitors, subagents) ended with its earlier run') })]);
-  await expect.poll(() => inputsOf(stack, 'chief').filter(input => input.kind === 'assistant' && input.from === 'Runner').map(input => input.body), { timeout: 30_000 })
+  await expect.poll(() => inputsOf(stack, 'chief').flatMap(input => input.kind === 'assistant' && input.from === 'Runner' ? [input.body] : []), { timeout: 30_000 })
     .toEqual([expect.stringContaining('2 background tasks of mine ended with its earlier run. I was told to resume.')]);
   // It resumed in a turn of its own and is not held as working once that turn ended.
   await expect.poll(() => stack.provider.history(runner).some(row => row.text === 'Resumed the nightly soak.'), { timeout: 30_000 }).toBe(true);

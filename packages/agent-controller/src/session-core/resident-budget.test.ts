@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GIB, linuxMemoryFacts, macMemoryFacts, memoryPressure, planResidentRelease, releaseOrder, residentCap, type ResidentRuntime } from './resident-budget.js';
+import { GIB, linuxMemoryFacts, macMemoryFacts, memoryPressure, planResidentRelease, releaseOrder, residentBusy, residentCap, type ResidentRuntime } from './resident-budget.js';
 
 const MIB = 1024 ** 2;
 const calm = { total: 16 * GIB, available: 8 * GIB, swap: { total: 2 * GIB, used: 0 }, compressed: GIB };
@@ -49,6 +49,15 @@ describe('which runtimes give way (B3)', () => {
   it('never takes a working or waiting runtime, or one being attached or released', () => {
     const order = releaseOrder([runtime('working', 0, { busy: true }), runtime('attaching', 0, { kept: true }), runtime('warm-busy', 0, { busy: true, warmRank: 3 }), runtime('idle', 9)]);
     expect(order.map(item => item.key)).toEqual(['idle']);
+  });
+  it('counts an idle runtime whose CLI still runs work between turns as busy, so its background commands and subagents are never ended for room', () => {
+    expect(residentBusy({ state: 'idle', quiet: false })).toBe(true);
+    expect(residentBusy({ state: 'running', quiet: true })).toBe(true);
+    expect(residentBusy({ state: 'waiting', quiet: undefined })).toBe(true);
+    expect(residentBusy({ state: 'idle', quiet: true })).toBe(false);
+    expect(residentBusy({ state: 'idle', quiet: undefined })).toBe(false);
+    const plan = planResidentRelease({ runtimes: [runtime('background', 0, { busy: residentBusy({ state: 'idle', quiet: false }) }), runtime('idle', 9)], cap: 1, memory: { total: 16 * GIB, available: GIB } });
+    expect(plan.release.map(item => item.key)).toEqual(['idle']);
   });
 });
 

@@ -9,7 +9,8 @@
  *   over `PRESSURE.swapShare` (50%) of the swap in use, once it is at least `PRESSURE.swapMinBytes` (512 MiB); the compressor holding over
  *   `PRESSURE.compressorShare` (25%) of the installed memory. A figure the platform does not give is no pressure.
  * - B3 Release order: idle runtimes that are not warm members, least recently used first; then idle warm members, lowest rank first. A busy runtime
- *   (a running turn or a pending interaction) is never released, and nor is one the caller marks `kept` (an attach or release in progress).
+ *   (a running turn, a pending interaction, or work its CLI still runs between turns: background commands, monitors, subagents) is never released,
+ *   and nor is one the caller marks `kept` (an attach or release in progress). Releasing a runtime ends its CLI's process group, and with it that work.
  * - B3a A runtime in use (a page shows it, or something holds it) is counted but never chosen, under pressure too: releasing it took the
  *   session from the person mid-conversation (2026-12-07).
  * - B4 Each pass releases what exceeds the cap (`budget`), and, under pressure, one more (`pressure`), so a Host under pressure gives back
@@ -38,7 +39,7 @@ export interface MemoryFacts {
 
 export interface ResidentRuntime {
   key: string;
-  /** A turn runs, or an interaction waits for the person. */
+  /** A turn runs, an interaction waits for the person, or work the CLI started still runs between turns (`residentBusy`). */
   busy: boolean;
   /** An attach or a release of it is under way; it is counted but never chosen. */
   kept?: boolean;
@@ -56,6 +57,14 @@ export interface ResidentPlan {
   pressure: PressureReason[];
   release: Array<{ key: string; reason: ResidentReleaseReason }>;
   hold: boolean;
+}
+
+/**
+ * B3: whether a runtime is busy. `state` is the session's live state; `quiet` is what its provider says of the runtime between turns, false while work it
+ * started runs (Claude Code's background tasks and subagents), undefined when the provider does not say.
+ */
+export function residentBusy(facts: { state: string | undefined; quiet: boolean | undefined }): boolean {
+  return facts.state === 'running' || facts.state === 'waiting' || facts.quiet === false;
 }
 
 /** B1. */

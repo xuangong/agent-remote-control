@@ -3,3 +3,4 @@ export { ASSISTANT_NAME_VECTORS, type AssistantNameVector } from './testing/assi
 export { ASSISTANT_REMINDER_VECTORS, SESSION_REMINDER_VECTORS } from './testing/reminders.vectors.js';
 export { BOT_PRESENCE_VECTORS, type BotPresenceVector } from './testing/bot-presence.vectors.js';
 export { MOVE_REFUSAL_VECTORS, type MoveRefusalVector } from './testing/bot-migration.vectors.js';
+export { BOT_THREAD_VECTORS, THREAD_BOTS, type BotThreadVector } from './testing/bot-thread.vectors.js';

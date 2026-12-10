@@ -7,6 +7,7 @@ import { BrokerError, type Host } from './broker-types.js';
 import { type Access } from './access.js';
 import { type BrokerState } from './broker-state.js';
 import type { PresenceService } from './presence-service.js';
+import { botThread } from './bot-thread.js';
 
 /**
  * Team, chain and audit routes of the account.
@@ -17,6 +18,8 @@ import type { PresenceService } from './presence-service.js';
  * - Bot moves (owner only, `bot-migration.md`): `GET /v1/remote/bots/<botId>/move` answers the bot's `MoveStatus`, `GET …/move/check?hostId&providerId&cwd` the target folder's `MoveReadiness`; `POST` with a `MoveTarget` starts a move (or confirms the
  *   bot's proposal to that Host) and answers the status after it; a refusal is 409 with its `MoveRefusal` code, an unknown bot 404.
  * - Bot presence (owner only): `GET /v1/remote/bots/<botId>/presence` answers the bot's `PresenceRecord`; `POST .../presence/actions` takes `{ action: prepare | retry | release }` and answers the record after it (404 for a bot not on the account, 409 for an action that does not apply now, a release of a bot that is working or waiting for the person (`presence_busy`) or a computer that is not connected, 501 for a Controller that does not take commands).
+ * - Bot messages (owner only, two-party threads): `GET /v1/remote/bots/<botId>/messages[?with=<botId>][&before=<cursor>][&limit=<n>]` answers a `BotThread` read
+ *   from the inboxes' records (`bot-thread.ts`); a malformed query is 400, a bot without messages an empty thread.
  * - Every read and change goes through the Team broker; a route only authorizes (owner or a subject with access to the Host) and translates the broker's errors to HTTP statuses.
  *
  * Ports: access, brokerState, teams. It keeps no state of its own beyond what is said above.
@@ -80,6 +83,17 @@ export function createTeamRoutes(ports: TeamRoutesPorts): RouteGroup {
       const input = await readBody(request); requireOwner(principal(context));
       if (!isPresenceActionRequest(input)) throw new BrokerError(400, 'invalid_request', 'An action is prepare, retry or release.');
       return json(200, await presence.act(botId, input.action));
+    }
+    // What a bot and other bots said to each other, from their inboxes (owner only, two-party threads).
+    const botMessages = /^\/v1\/remote\/bots\/(b_[a-zA-Z0-9]{1,64})\/messages$/.exec(url.pathname);
+    if (botMessages) {
+      requireOwner(subject);
+      if (request.method !== 'GET') return json(405, { error: 'Method is not allowed.' });
+      const other = url.searchParams.get('with') ?? undefined, before = url.searchParams.get('before') ?? undefined, limit = url.searchParams.get('limit');
+      if ((other !== undefined && !/^b_[a-zA-Z0-9]{1,64}$/.test(other)) || (before !== undefined && !/^[0-9]{1,16}\.m[0-9a-f]{12}$/.test(before)) || (limit !== null && !/^[0-9]{1,3}$/.test(limit)))
+        throw new BrokerError(400, 'invalid_request', 'with is a bot id, before a cursor of an earlier page, limit a number.');
+      const inboxes = brokerState.teams.flatMap(team => team.inbox ? [{ botId: team.inbox.botId, ...(team.inbox.recent ? { recent: team.inbox.recent } : {}) }] : []);
+      return json(200, botThread(inboxes, { botId: botMessages[1]!, ...(other ? { with: other } : {}), ...(before ? { before } : {}), ...(limit !== null ? { limit: Number(limit) } : {}) }));
     }
     // Moving a bot to another Host (owner only, `bot-migration.md`): GET reads the move, POST starts one or confirms the bot's proposal.
     const botMove = /^\/v1\/remote\/bots\/(b_[a-zA-Z0-9]{1,64})\/move(\/check)?$/.exec(url.pathname);

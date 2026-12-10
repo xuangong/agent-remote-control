@@ -72,3 +72,17 @@ it('gives a message written while a reply streams a key of its own, so the reply
   expect([...items.values()].map(types => [...new Set(types)])).toEqual([['user_message'], ['assistant_message'], ['user_message'], ['assistant_message']]);
   await provider.registration.directory.close(); await reading;
 });
+
+it('counts the background work a turn left running, which a new runtime of the session no longer has', async () => {
+  const provider = scriptedProvider({ background: true, sessions: { s1: { title: 'One', history: [] } }, turns: () => [{ reply: 'Started.' }, { background: 2 }] });
+  type Counted = { sendMessage(text: string): Promise<void>; isRunning(): boolean; nativeEvidence?: { availability(): { status: string }; inspectReadiness(): Promise<{ activeChildren: number }> } };
+  const session = await provider.registration.directory.open('s1') as unknown as Counted;
+  expect(session.nativeEvidence?.availability().status).toBe('unavailable');
+  expect((await session.nativeEvidence!.inspectReadiness()).activeChildren).toBe(0);
+  await session.sendMessage('run it');
+  await expect.poll(() => session.isRunning()).toBe(false);
+  expect((await session.nativeEvidence!.inspectReadiness()).activeChildren).toBe(2);
+  const reopened = await provider.registration.directory.open('s1') as unknown as Counted;
+  expect((await reopened.nativeEvidence!.inspectReadiness()).activeChildren).toBe(0);
+  await provider.registration.directory.close();
+});

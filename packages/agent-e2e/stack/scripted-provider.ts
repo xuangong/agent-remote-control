@@ -60,6 +60,8 @@ export type ScriptedStep =
   | { reply: string }
   /** The turn stays running until input steered into it arrives (a provider with `steer`), then answers `Following: <input>`; input that came earlier is taken first. */
   | { awaitSteer: true }
+  /** Background work the turn starts and leaves running (needs `background`): the session counts `tasks` of it until its runtime ends. */
+  | { background: number }
   /** What the turn used, reported when it completes (cumulative within the turn). */
   | { usage: { inputTokens?: number; cachedInputTokens?: number; cacheCreationInputTokens?: number; outputTokens?: number } };
 
@@ -121,6 +123,11 @@ export interface ScriptedProviderOptions {
   steer?: boolean;
   /** The adapter declares that it keeps a session read-only (`sessionAccess.readOnly`), as Claude Code and Codex do: a bot's self-review needs it. */
   readOnly?: boolean;
+  /**
+   * Sessions count the background work a turn left running (`{ background: n }`), as Claude Code counts its background commands, monitors and subagents
+   * (`activeChildren`). The count lives with the session's runtime: a Controller restart, which ends the runtime, ends that work too.
+   */
+  background?: boolean;
   /** The native process a session runs, as a provider that starts one reports it: its pid and whether it is running. Sessions it returns nothing for have no process. */
   nativeProcess?(nativeSessionId: string): { pid: number; alive: boolean; ageMs?: number } | undefined;
 }
@@ -196,7 +203,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     };
     /** A scripted turn: the rows and state events of a real provider's turn, under one turn id. */
     const pendingApprovals = new Map<string, (response: AgentInteractionResponse) => void>();
-    let turnCount = 0, eventCount = 0, status: 'idle' | 'running' = 'idle';
+    let turnCount = 0, eventCount = 0, status: 'idle' | 'running' = 'idle', backgroundTasks = 0;
     /** Input that joined the running turn, and the step waiting for it. */
     const steered: string[] = [], joined: string[] = [];
     let steerArrived: (() => void) | undefined;
@@ -223,6 +230,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         const callId = `${nativeSessionId}:${turnId}:c${index}`;
         if ('reply' in step) message('assistant', step.reply);
         else if ('usage' in step) used = step.usage;
+        else if ('background' in step) backgroundTasks = step.background;
         else if ('awaitSteer' in step) {
           while (!steered.length) await new Promise<void>(resolve => { steerArrived = resolve; });
           const input = steered.shift()!;
@@ -286,6 +294,13 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         inputId: witness.inputId, nativeInputId: witness.inputId, cwd: workspace, authority: witness.authority, witnessSha256: sha256(serializeAgentPreparedTextInput(witness)),
         contentSha256: witness.content.sha256, nativeSelectionsSha256: sha256(JSON.stringify(witness.selections)) } }),
     });
+    /** Only the count of background work: this evidence takes no input, so succession never uses it. */
+    const backgroundCount = (): AgentSessionNativeEvidence => {
+      const unsupported = (): never => { throw new Error('The scripted session only counts its background work.'); };
+      return { availability: () => ({ status: 'unavailable', code: 'native_evidence_unsupported', reason: 'The scripted session only counts its background work.' }),
+        inspectReadiness: async () => ({ cwd: options.cwd ?? '', idle: status === 'idle', pendingInputs: 0, pendingInteractions: 0, activeChildren: backgroundTasks }),
+        prepareInput: async () => unsupported(), dispatchInput: async () => unsupported(), inspectInput: async () => unsupported(), captureValidity: unsupported, isCurrent: () => false };
+    };
     const disposeBase = base.dispose.bind(base);
     const session = Object.assign(base, {
       title: saved.title, sent, write, joined, isRunning: () => status === 'running', runtimeInfo: async () => runtimeInfo(),
@@ -310,7 +325,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
           else if (current) reportGoal({ ...current, status: request.kind === 'pause' ? 'paused' : 'active', updatedAt: Date.now() });
         },
       } : {}),
-      ...(options.succession ? { nativeEvidence: evidence(options.succession.workspace) } : {}),
+      ...(options.succession ? { nativeEvidence: evidence(options.succession.workspace) } : options.background ? { nativeEvidence: backgroundCount() } : {}),
       sendMessage: (async (text: string) => {
         await held;
         sent.push(text);

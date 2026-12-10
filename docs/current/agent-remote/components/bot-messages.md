@@ -17,7 +17,7 @@ Module: `agent-remote-protocol/src/team.ts` (`TeamMessage.priority` and `steer`,
 
 - B7. A delivered message's receipt keeps no priority and no steer (like its chain and ack), so a Team holding one stays valid. (Tests: relay-core `held-input.test.ts` > "keeps no priority in the receipt…", "keeps no steer in the receipt…"; flow E38 answered 409 before this on 2026-12-09, and E37 "A Team record is invalid" on 2026-12-10.)
 - B9. The Relay keeps what a bot said. The receiver's inbox entry of each bot's message holds its words, cut at 600 characters (`BOT_SAID_LIMIT`), when it was sent, what it answers and its status, which is `ack` for an acknowledgement. The entry sits beside the receipts, so the inbox keeps its latest 64. The person's words to a bot are not kept there. (Tests: relay-core `bot-thread.test.ts` > "the Relay keeps what bots said", "what a message keeps of its words".)
-- B10. `GET /v1/remote/bots/<botId>/messages[?with=<botId>][&before=<cursor>][&limit=<n>]` (owner only) answers a `BotThread`: the bot's messages with one bot, or with every bot, oldest first, at most 64 of the newest before the cursor, each with its receipts, and a cursor while older ones remain. Both ends read the same fixture (`BOT_THREAD_VECTORS`). A malformed query is 400. (Tests: protocol `bot-thread.test.ts`, relay-core `bot-thread.test.ts`, agent-client `bot-thread-client.test.ts`.)
+- B10. `GET /v1/remote/bots/<botId>/messages[?with=<botId>][&before=<cursor>][&limit=<n>]` (owner only) answers a `BotThread`: the bot's messages with one bot, or with every bot, oldest first, at most 64 of the newest before the cursor, each with its receipts, and a cursor while older ones remain. Both ends read the same fixture (`BOT_THREAD_VECTORS`). A malformed query is 400. (Tests: protocol `bot-thread.test.ts`, relay-core `bot-thread.test.ts`, agent-client `bot-thread-client.test.ts`; flow E42.)
 
 E2E: `packages/agent-e2e/flows/e37-message-priority.e2e.ts` (E37).
 
@@ -34,4 +34,4 @@ E2E: `packages/agent-e2e/flows/e37-message-priority.e2e.ts` (E37).
 | B7 | relay-core `held-input.test.ts`, E37, E38 |
 | B8 | relay-core `message-priority.test.ts`, E37 |
 | B9 | relay-core `bot-thread.test.ts` |
-| B10 | protocol `bot-thread.test.ts`, relay-core `bot-thread.test.ts`, agent-client `bot-thread-client.test.ts` |
+| B10 | protocol `bot-thread.test.ts`, relay-core `bot-thread.test.ts`, agent-client `bot-thread-client.test.ts`, E42 |

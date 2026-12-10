@@ -13,12 +13,12 @@ function stubSpawn() {
   return { calls, spawn };
 }
 
-test('on macOS the display and idle sleep are held for the life of the run', () => {
+test('on macOS a sleeping display is woken, and display and idle sleep are held for the life of the run', () => {
   const { calls, spawn } = stubSpawn();
   const child = keepDisplayAwake({ pid: 4242, platform: 'darwin', spawn });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].command, 'caffeinate');
-  assert.deepEqual(calls[0].args, ['-d', '-i', '-w', '4242']);
+  assert.deepEqual(calls[0].args, ['-d', '-i', '-u', '-w', '4242']);
   assert.equal(calls[0].options.stdio, 'ignore');
   assert.equal(child, calls[0].child);
   assert.equal(child.unrefed, true, 'the assertion never keeps the run alive');

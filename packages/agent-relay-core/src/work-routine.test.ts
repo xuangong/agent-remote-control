@@ -128,8 +128,10 @@ describe('the stale-item signal', () => {
     expect(await f.wake('Again.')).toEqual({ woke: false });
     const message = f.queued();
     expect(message).toHaveLength(1);
-    expect(message[0]!.text.split('\n')).toHaveLength(4);
+    expect(message[0]!.text.split('\n')).toHaveLength(5);
     expect(message[0]!.text).toContain('Signal: item 1 "Release notes" working');
+    // The facts of the item it names, so the woken turn starts from them instead of rereading its board.
+    expect(message[0]!.text).toContain('- item 1 "Release notes" · working · by you · updated 5 min ago');
     expect(message[0]!.text).toContain('Triage: Nobody is on the release notes.');
     expect(message[0]!.text).not.toContain('read your board');
     expect(message[0]!.chain).toBe(f.work().runs[0]!.chain);
@@ -151,6 +153,7 @@ describe('the stale-item signal', () => {
     expect(g.subs()).toEqual([]);
     expect(g.wakes()).toEqual([expect.objectContaining({ kind: 'routine', name: 'work', detail: 'woke', quiet: true })]);
     expect(g.queued().at(-1)!.text).toContain('Signal: item 1 "Release notes" working');
+    expect(g.queued().at(-1)!.text).toContain('- item 1 "Release notes" · working · by you');
     expect(g.work().runs[0]).toMatchObject({ outcome: 'woke', state: 'waiting' });
   });
 });
@@ -193,6 +196,28 @@ describe('a bot that holds the most live sub-sessions it may', () => {
     expect(f.triages()).toHaveLength(1);
     expect(f.work().runs[0]).toMatchObject({ outcome: 'triage', state: 'running' });
     await expect(f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 's10', name: 'One more', prompt: 'Wait.' } as never)).rejects.toThrow('You already have 8 live');
+  });
+});
+
+describe('an item a triage judged as needing nothing (2026-12-10: item 27 triaged seven times in three hours, runs 306-313)', () => {
+  it('starts no second triage while it stays as it is, and starts one when it changes', async () => {
+    const f = fixture(); await f.board(working);
+    await f.tick(5 * MIN); await f.endTriage();
+    for (let check = 0; check < 4; check++) await f.tick(f.work().schedule.kind === 'quiet' ? (f.work().schedule as { minutes: number }).minutes * MIN : 5 * MIN);
+    expect(f.triages()).toHaveLength(1);
+    expect(f.work().runs.map(run => run.outcome)).toEqual(['triage', 'skipped', 'skipped', 'skipped', 'skipped']);
+    await f.board([{ key: 1, version: 1, title: 'Release notes, again' }]);
+    await f.tick(5 * MIN);
+    expect(f.triages()).toHaveLength(2);
+  });
+  it('is judged again when its triage failed before deciding', async () => {
+    const f = fixture(); await f.board(working);
+    await f.tick(5 * MIN);
+    const team = f.triages().at(-1)!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id, outcome: 'failed', text: 'The Host did not confirm.' } as never);
+    expect(f.work().runs[0]).toMatchObject({ state: 'failed' });
+    await f.tick(10 * MIN);
+    expect(f.triages()).toHaveLength(2);
   });
 });
 

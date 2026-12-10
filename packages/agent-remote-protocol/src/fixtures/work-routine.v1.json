@@ -1,6 +1,6 @@
 {
   "routine": { "id": "work", "name": "work", "schedule": { "kind": "quiet", "minutes": 40 }, "by": "system", "work": true, "anchor": 1, "dueAt": 2400001,
-    "beat": { "watch": "0123456789abcdef", "step": 3, "checkedAt": 1200000, "wokeAt": 600000 },
+    "beat": { "watch": "0123456789abcdef", "step": 3, "checkedAt": 1200000, "wokeAt": 600000, "judged": [{ "key": 1, "at": 900000, "run": 3 }] },
     "usage": [{ "day": "2026-12-02", "usd": 0.0187, "tokens": 41000, "runs": 2 }],
     "runCount": 3,
     "runs": [
@@ -15,6 +15,7 @@
     { "hostCall": { "action": "wake_main", "owner": { "providerId": "claude", "nativeSessionId": "triage-session" }, "reason": "x", "extra": true } },
     { "routine": { "beat": { "watch": "short", "step": 0 } } },
     { "routine": { "beat": { "watch": "0123456789abcdef", "step": 11 } } },
+    { "routine": { "beat": { "watch": "0123456789abcdef", "step": 0, "judged": [{ "key": 1, "at": 900000 }] } } },
     { "routine": { "usage": [{ "day": "today", "usd": 0, "tokens": 0, "runs": 0 }] } }
   ]
 }

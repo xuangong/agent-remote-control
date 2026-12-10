@@ -10,7 +10,7 @@
  * A due time that finds the run working is skipped. A routine with its own daily limit stops there.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { WORK_BASE_MINUTES, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { WORK_BASE_MINUTES, WORK_JUDGED_LIMIT, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { assertTeamQueueCapacity, pendingTeamMessage, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
@@ -71,11 +71,18 @@ const signedSource = (schedule: RoutineSchedule) => schedule.kind === 'event' &&
 /** What a call to an event routine's address carries besides its body: GitHub's event and signature, or a signed call's signature and timestamp. */
 export interface HookCall { github?: string; hubSignature?: string; signature?: string; timestamp?: string }
 
+/** A triage that failed before deciding gives back the items its run named: they are signals again at the next check. */
+function unjudge(routine: Routine, run: number): void {
+  const kept = routine.beat?.judged?.filter(entry => entry.run !== run);
+  if (!routine.beat || kept?.length === routine.beat.judged?.length) return;
+  if (kept?.length) routine.beat.judged = kept; else delete routine.beat.judged;
+}
 /** The work routine starts counting again from the floor: the board changed, a message reached the bot, or a run woke it. */
 function restartWork(box: NonNullable<SavedTeam['inbox']>, routine: Routine, now: number, watch = routine.beat?.watch ?? boardWatch(box.board)): void {
   const floor = workFloor(box.board?.items ?? []);
   routine.schedule = { kind: 'quiet', minutes: floor };
-  routine.beat = { watch, step: 0, ...(routine.beat?.checkedAt !== undefined ? { checkedAt: routine.beat.checkedAt } : {}), ...(routine.beat?.wokeAt !== undefined ? { wokeAt: routine.beat.wokeAt } : {}) };
+  routine.beat = { watch, step: 0, ...(routine.beat?.checkedAt !== undefined ? { checkedAt: routine.beat.checkedAt } : {}), ...(routine.beat?.wokeAt !== undefined ? { wokeAt: routine.beat.wokeAt } : {}),
+    ...(routine.beat?.judged?.length ? { judged: routine.beat.judged } : {}) };
   routine.dueAt = now + floor * 60_000;
 }
 /** Every message queued for the bot pushes its quiet routines back to a full interval from now; the work routine's backoff starts over. */
@@ -293,6 +300,7 @@ export class BotRoutines {
         const run = routine.runs.find(item => item.chain === chainId);
         if (!run) continue;
         if (run.state !== 'done' && run.state !== 'failed') { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
+        if (run.state === 'failed' && run.outcome === 'triage') unjudge(routine, run.n);
         if (used && routine.work) routine.usage = addUsage(routine.usage, dayKey(now, this.zone(routine)), { usd: used.usd, tokens: used.tokens });
         if (used) { run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags; }
         team.revision++; team.updatedAt = now;
@@ -351,7 +359,8 @@ export class BotRoutines {
       const taken = (message: { to: string; createdAt: number; status: string; acceptance?: string }) => message.to === requester?.id && message.createdAt >= result.at && message.status === 'accepted' && (message.acceptance === 'started' || message.acceptance === 'handled');
       return [{ name: task.title, resultAt: result.at, seen: team.messages.some(taken) || (team.deliveryReceipts ?? []).some(taken) }];
     });
-    return { now, intervalMs, checkedAt: box.routines?.find(routine => routine.work)?.beat?.checkedAt ?? 0, wokeAt: box.routines?.find(routine => routine.work)?.beat?.wokeAt ?? 0, items: this.itemsAtWork(inbox, teams), subSessions,
+    const beat = box.routines?.find(routine => routine.work)?.beat;
+    return { now, intervalMs, checkedAt: beat?.checkedAt ?? 0, wokeAt: beat?.wokeAt ?? 0, items: this.itemsAtWork(inbox, teams), ...(beat?.judged ? { judged: beat.judged } : {}), subSessions,
       messages: (box.recent ?? []).map(entry => ({ id: entry.id, from: this.options.nameOf?.(entry.from) ?? entry.from, at: entry.at, hop: entry.hop,
         ...(entry.root ? { root: entry.root } : {}), ...(entry.item !== undefined ? { item: entry.item } : {}), ...(entry.answered ? { answered: true } : {}), ...(entry.signalled ? { signalled: true } : {}) })) };
   }
@@ -380,12 +389,23 @@ export class BotRoutines {
     const seat = inbox.members[0]!;
     return this.options.startSub !== undefined && this.options.review?.available(seat.hostId, seat.providerId) === true;
   }
+  /**
+   * The facts a wake carries about the items its run named (the beat marks them with the run): status, assignee, age and latest report, so the woken
+   * turn starts from them instead of rereading its board.
+   */
+  private wakeFacts(inbox: SavedTeam, teams: readonly SavedTeam[], routine: Routine, run: RoutineRun, now: number): string[] {
+    const keys = new Set((routine.beat?.judged ?? []).filter(entry => entry.run === run.n).map(entry => entry.key)), box = inbox.inbox!;
+    const who = (assignee: string) => assignee === 'self' || assignee === box.botId ? 'you'
+      : assignee.startsWith('s_') ? `sub-session "${teams.find(team => team.task && subSessionId(team.id) === assignee)?.task?.title ?? assignee}"` : this.options.nameOf?.(assignee) ?? assignee;
+    return (box.board?.items ?? []).filter(item => keys.has(item.key)).map(item => [`item ${item.key} "${item.title.replace(/"/g, "'")}"`, item.status, `by ${who(item.assignee)}`,
+      `updated ${Math.max(1, Math.round((now - item.updatedAt) / 60_000))} min ago`, ...(item.report ? [`latest report: ${item.report}`] : [])].join(' · '));
+  }
   /** The text a run delivers, written from the record. */
   private frame(inbox: SavedTeam, teams: readonly SavedTeam[], routine: Routine, run: RoutineRun, now: number): string {
     if (routine.review && this.options.review) return this.options.review.prompt(inbox, this.lastReview.get(inbox.id));
     if (routine.work) {
       const signal = run.signal ?? 'started by hand';
-      if (run.outcome !== 'triage') return workWakeText({ signal });
+      if (run.outcome !== 'triage') return workWakeText({ signal, facts: this.wakeFacts(inbox, teams, routine, run, now) });
       return triagePrompt({ bot: inbox.title, signal, now, items: this.itemsAtWork(inbox, teams).map(item => ({ key: item.key, title: item.title, status: item.status, ...(item.report ? { report: item.report } : {}), updatedAt: item.updatedAt, ...('activity' in item && item.activity ? { activity: item.activity } : {}) })) });
     }
     const seat = inbox.members[0]!, zone = this.zone(routine), quiet = routine.schedule.kind === 'quiet';
@@ -442,17 +462,17 @@ export class BotRoutines {
         const reason = (error instanceof Error ? error.message : 'could not start').slice(0, 100);
         // A Host that is away keeps the run waiting: it is tried again, and the due times that pass meanwhile count as missed.
         const away = /offline|unavailable|not connected/i.test(reason);
-        await this.changeRun(item.chain, (run, now) => { if (away) run.tried = now; else { delete run.tried; delete run.payloads; run.state = 'failed'; run.endedAt = now; run.reason = reason; } });
+        await this.changeRun(item.chain, (run, now, routine) => { if (away) run.tried = now; else { delete run.tried; delete run.payloads; run.state = 'failed'; run.endedAt = now; run.reason = reason; if (run.outcome === 'triage') unjudge(routine, run.n); } });
       }
     }
   }
   /** Changes one run, found by its chain. */
-  private async changeRun(chain: string, update: (run: RoutineRun, now: number) => void): Promise<void> {
+  private async changeRun(chain: string, update: (run: RoutineRun, now: number, routine: Routine) => void): Promise<void> {
     await this.broker.change(teams => {
       const now = this.broker.ports.now();
       for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
         const run = routine.runs.find(candidate => candidate.chain === chain);
-        if (run) { update(run, now); team.revision++; team.updatedAt = now; }
+        if (run) { update(run, now, routine); team.revision++; team.updatedAt = now; }
       }
     });
     this.arm();
@@ -501,6 +521,10 @@ export class BotRoutines {
     const named = new Set(signals.flatMap(signal => signal.messageId ? [signal.messageId] : []));
     for (const entry of box.recent ?? []) if (named.has(entry.id)) entry.signalled = true;
     next();
+    // An item is a signal once until it changes: the run about to start marks it with when it had last changed, and a run that fails before deciding gives it back.
+    const open = new Set((box.board?.items ?? []).filter(item => boardItemOpen(item.status)).map(item => item.key)), items = signals.flatMap(signal => signal.item ? [signal.item] : []);
+    const judged = [...(beat.judged ?? []).filter(entry => open.has(entry.key) && !items.some(item => item.key === entry.key)), ...items.map(item => ({ ...item, run: routine.runCount + 1 }))].slice(-WORK_JUDGED_LIMIT);
+    if (judged.length) beat.judged = judged; else delete beat.judged;
     const run = this.queue(inbox, teams, routine, now, now, 'schedule', 0, started, undefined, signals);
     // The bot itself was asked (the provider cannot run a triage): that run woke somebody.
     if (run.outcome === 'woke') { beat.step = 0; beat.wokeAt = now; next(); }
@@ -511,7 +535,7 @@ export class BotRoutines {
       const box = inbox.inbox!, routine = box.routines?.find(item => (item.work || item.schedule.kind === 'event') && item.runs.some(run => run.chain === chain)), run = routine?.runs.find(item => item.chain === chain);
       if (!routine || !run || run.outcome === 'woke') return { woke: false };
       // A work check wakes the bot with its signal; an event run with its reason and finding, read first (urgent).
-      const text = routine.work ? workWakeText({ signal: run.signal ?? 'a check', reason }) : eventWakeText({ name: routine.name, run: run.n, reason, ...(finding ? { text: finding } : {}) });
+      const text = routine.work ? workWakeText({ signal: run.signal ?? 'a check', reason, facts: this.wakeFacts(inbox, this.broker.ports.read(), routine, run, now) }) : eventWakeText({ name: routine.name, run: run.n, reason, ...(finding ? { text: finding } : {}) });
       const seat = inbox.members[0]!, message = { id: digest(['wake', inbox.id, chain]), from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now, chain, priority: 'urgent' as const };
       assertTeamQueueCapacity(inbox, message);
       inbox.messages.push(message);

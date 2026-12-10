@@ -77,6 +77,8 @@ export const routines: AreaMessages<typeof english> = {
   'routines.outcome.woke': '已唤醒机器人',
   'routines.reason.no_signal': '没有需要查看的变化',
   'routines.work.cost': '费用：今天 {today} · 本月 {month}',
+  'routines.work.cap': '此机器人无人值守工作的每日上限：{cap}',
+  'routines.work.noCap': '没有每日上限：无人值守工作不受限制（在“无人值守工作”里设置）',
   'routines.work.hint': '中继先查看你的任务板，没有变化就什么也不启动。有变化时先做一次低成本检查，再决定是否唤醒机器人。',
   'routines.when.quiet': '安静 {minutes} 分钟后',
   'routines.when.every': '每 {minutes} 分钟',

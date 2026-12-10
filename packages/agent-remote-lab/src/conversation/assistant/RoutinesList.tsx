@@ -13,6 +13,8 @@ export interface RoutinesChoice {
   readonly routines: readonly Routine[];
   /** The person's time zone, where times are read and shown. */
   readonly zone: string;
+  /** The ≈$ a day this bot's unattended work may cost (its own cap, else the account's); absent: no cap is set. */
+  readonly dayCap?: number;
   /** Why no unattended start happens now (paused, budget, provider limit, absence), for the next-run line. */
   readonly hold?: string;
   /** The models this bot's provider offers; a routine's model is one of them. Absent: the provider lists none, and the field is free text. */
@@ -111,7 +113,7 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
           <div className="lab-routine-head"><strong className="lab-routine-name" title={routine.name}>{routine.name}</strong>
             <Badge tone={routine.paused ? 'neutral' : 'success'} label={t(routine.paused ? 'routines.next.paused' : 'routines.status.active')} /></div>
           <p className="lab-routine-when">{routine.paused ? when(routine) : `${when(routine)} · ${nextRunWords(routine, now, choice.zone, locale, t, choice.hold)}`}</p>
-          {routine.work ? <WorkCost routine={routine} zone={choice.zone} /> : null}
+          {routine.work ? <WorkCost routine={routine} zone={choice.zone} {...(choice.dayCap !== undefined ? { cap: choice.dayCap } : {})} /> : null}
           {last ? <p className="lab-routine-last"><span className="lab-routine-dot" data-tone={runTone(last)} aria-hidden="true" />{runWords(last, choice.zone, locale, t)}</p> : null}
           {routine.schedule.kind === 'event' ? <p className="lab-routine-warning">{t('routines.hook.warning', { where: t(routine.workspace === 'same' ? 'routines.hook.writes' : 'routines.hook.readonly') })}{routine.events?.length ? ` · ${t('routines.hook.waiting', { count: routine.events.length })}` : ''}</p> : null}
           {address ? <div className="lab-routine-address" role="group" aria-label={t('routines.hook.url')}>
@@ -136,11 +138,18 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
   </div>;
 }
 
-/** What the work routine says of itself and its cost: how it decides, and what its runs cost today and this month, from recorded usage. */
-function WorkCost({ routine, zone }: { routine: Routine; zone: string }) {
+/** The share of a day's cap past which the cap line warns. */
+const CAP_WARNING_SHARE = 0.8;
+/**
+ * What the work routine says of itself and its cost: how it decides, what its runs cost today and this month, from recorded usage, and the daily cap
+ * that stops it, warning near the cap or when there is none.
+ */
+function WorkCost({ routine, zone, cap }: { routine: Routine; zone: string; cap?: number }) {
   const t = useTranslate(), locale = useContext(LocaleContext), totals = workUsageTotals(routine.usage, dayKey(Date.now(), zone));
+  const tone = cap === undefined || totals.today.usd >= cap * CAP_WARNING_SHARE ? 'warning' : 'neutral';
   return <>
     <p className="lab-routine-cost" data-work-cost>{t('routines.work.cost', { today: costWords(totals.today.usd, locale), month: costWords(totals.month.usd, locale) })}</p>
+    <p className="lab-routine-cap" data-work-cap data-tone={tone}>{cap === undefined ? t('routines.work.noCap') : t('routines.work.cap', { cap: costWords(cap, locale) })}</p>
     <p className="lab-routine-hint">{t('routines.work.hint')}</p>
   </>;
 }

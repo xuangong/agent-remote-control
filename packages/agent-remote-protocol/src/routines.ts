@@ -30,6 +30,8 @@ export const WORK_BASE_MINUTES = 5;
 export const WORK_WAITING_MINUTES = 30;
 export const WORK_MAX_MINUTES = 120;
 export const WORK_USAGE_DAYS = 35;
+/** The most items the heartbeat remembers as named: a board's open items. */
+export const WORK_JUDGED_LIMIT = 50;
 /** What a work run did: nothing (no signal), a triage that woke nobody, or woke the bot's main session. */
 export const WorkOutcome = Type.Union([Type.Literal('skipped'), Type.Literal('triage'), Type.Literal('woke')]);
 export type WorkOutcome = Static<typeof WorkOutcome>;
@@ -78,8 +80,12 @@ export const Routine = Type.Object({
   events: Type.Optional(Type.Array(Type.String({ maxLength: HOOK_EVENT_CHARS }), { maxItems: HOOK_BATCH_LIMIT })), eventsDropped: Type.Optional(Type.Integer({ minimum: 1 })), lastEventAt: Type.Optional(time),
   /** Where an event routine's sub-session works: read only unless the person allows changes. */
   workspace: Type.Optional(Type.Literal('same')),
-  /** The work routine's heartbeat: a digest of the board as the last check saw it, the runs since that woke nobody, when a signal last started a run, and when a run last woke the main session. */
-  beat: Type.Optional(Type.Object({ watch: Type.String({ pattern: '^[0-9a-f]{16}$' }), step: Type.Integer({ minimum: 0, maximum: 10 }), checkedAt: Type.Optional(time), wokeAt: Type.Optional(time) }, strict)),
+  /**
+   * The work routine's heartbeat: a digest of the board as the last check saw it, the runs since that woke nobody, when a signal last started a run, when a
+   * run last woke the main session, and the items a check named (with when each had last changed and the run that named it), which are no signal again until they change.
+   */
+  beat: Type.Optional(Type.Object({ watch: Type.String({ pattern: '^[0-9a-f]{16}$' }), step: Type.Integer({ minimum: 0, maximum: 10 }), checkedAt: Type.Optional(time), wokeAt: Type.Optional(time),
+    judged: Type.Optional(Type.Array(Type.Object({ key: Type.Integer({ minimum: 1 }), at: time, run: Type.Integer({ minimum: 1 }) }, strict), { maxItems: WORK_JUDGED_LIMIT })) }, strict)),
   /** What the routine's runs cost by local day (the latest WORK_USAGE_DAYS), from recorded usage and the price table. */
   usage: Type.Optional(Type.Array(Type.Object({ day: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }), usd: Type.Number({ minimum: 0 }), tokens: count, runs: count }, strict), { maxItems: WORK_USAGE_DAYS })),
   anchor: time, dueAt: Type.Optional(time), endsAt: Type.Optional(time), missed: Type.Optional(Type.Integer({ minimum: 1 })),

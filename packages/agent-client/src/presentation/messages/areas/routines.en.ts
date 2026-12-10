@@ -77,6 +77,8 @@ export const routines = {
   'routines.outcome.woke': 'woke the bot',
   'routines.reason.no_signal': 'nothing to look at',
   'routines.work.cost': 'Cost: today {today} · this month {month}',
+  'routines.work.cap': 'Daily cap for this bot\'s unattended work: {cap}',
+  'routines.work.noCap': 'No daily cap: unattended work is not limited (set one under Unattended work)',
   'routines.work.hint': 'The Relay looks at your board first and starts nothing when nothing changed. A cheap check decides whether to wake the bot.',
   'routines.when.quiet': 'After {minutes} min of quiet',
   'routines.when.every': 'Every {minutes} min',

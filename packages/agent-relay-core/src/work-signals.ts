@@ -6,8 +6,13 @@
 import { createHash } from 'node:crypto';
 import { WORK_BASE_MINUTES, WORK_WAITING_MINUTES, boardItemOpen, quoteFrames, type Board, type BoardStatus } from '@orchardworks/agent-remote-protocol';
 
-/** `messageId`: the message a message signal stands for, which the run marks so that it signals once. */
-export interface WorkSignal { kind: 'item' | 'sub_session' | 'message'; line: string; messageId?: string }
+/**
+ * `messageId`: the message a message signal stands for, which the run marks so that it signals once. `item`: the item a stale-item signal
+ * stands for and when it last changed (any field, report or result), which the run marks so that it signals once until it changes.
+ */
+export interface WorkSignal { kind: 'item' | 'sub_session' | 'message'; line: string; messageId?: string; item?: JudgedItem }
+/** An item a check already named, with when it had last changed. */
+export interface JudgedItem { key: number; at: number }
 export interface WorkFacts {
   now: number;
   /** The interval that just passed: how long an item, a result or a message may stand before it is a signal. */
@@ -17,6 +22,11 @@ export interface WorkFacts {
   /** When a run last woke the main session: an item that has not changed since had its chance, and is not a signal again. */
   wokeAt: number;
   items: ReadonlyArray<{ key: number; title: string; status: BoardStatus; updatedAt: number; activity?: AssigneeActivity }>;
+  /**
+   * The items an earlier check named, with when each had last changed: one is not a signal again until it changes. Its assignee's other work is
+   * no change of the item: a bot assignee's every turn would otherwise name it again.
+   */
+  judged?: readonly JudgedItem[];
   /** The bot's own sub-sessions that are idle with a result (or were ended by the person): when the result came, and whether its message reached the main session. */
   subSessions: ReadonlyArray<{ name: string; resultAt: number; seen: boolean }>;
   /**
@@ -51,7 +61,8 @@ export function workSignals(facts: WorkFacts): WorkSignal[] {
   for (const item of facts.items) {
     if (!boardItemOpen(item.status) || item.status === 'waiting' || item.updatedAt <= facts.wokeAt || now - item.updatedAt < intervalMs) continue;
     if (atWork(item.activity, now - intervalMs)) continue;
-    signals.push({ kind: 'item', line: `item ${item.key} "${plain(item.title, 40)}" ${item.status}, no update for ${minutes(now - item.updatedAt)} min` });
+    if (facts.judged?.some(judged => judged.key === item.key && judged.at >= item.updatedAt)) continue;
+    signals.push({ kind: 'item', line: `item ${item.key} "${plain(item.title, 40)}" ${item.status}, no update for ${minutes(now - item.updatedAt)} min`, item: { key: item.key, at: item.updatedAt } });
   }
   for (const sub of facts.subSessions) {
     if (sub.seen || sub.resultAt <= checkedAt || now - sub.resultAt < intervalMs) continue;

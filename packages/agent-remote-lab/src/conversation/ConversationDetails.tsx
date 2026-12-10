@@ -56,7 +56,8 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   const botPaused = !!(botId && account?.settings.bots?.[botId]?.paused);
   const models = state?.agent?.runtimeInfo.settings?.find(setting => setting.id === 'model' && setting.category === 'model')?.options.map(option => ({ value: option.value, label: option.label }));
   const hold = account?.settings.paused ? 'paused' : account?.absent ? 'absence' : botPaused ? 'bot_paused' : account?.tripped.some(item => item.scope === 'account' || item.scope === botId) ? 'budget' : undefined;
-  const routines: RoutinesChoice | undefined = routinesOf && directory?.routineAct && botId ? { routines: routinesOf, zone: account?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, ...(hold ? { hold } : {}), botPaused, ...(models?.length ? { models } : {}),
+  const dayCap = botId ? account?.settings.bots?.[botId]?.budget?.perDay ?? account?.settings.budget?.perDay : undefined;
+  const routines: RoutinesChoice | undefined = routinesOf && directory?.routineAct && botId ? { routines: routinesOf, zone: account?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, ...(hold ? { hold } : {}), ...(dayCap !== undefined ? { dayCap } : {}), botPaused, ...(models?.length ? { models } : {}),
     ...(directory?.setUnattended ? { pauseBot: async (paused: boolean) => { await directory.setUnattended!({ bots: { [botId]: { paused } } }); reloadAccount(); } } : {}),
     ...(directory.hookUrl ? { hookUrl: directory.hookUrl } : {}),
     save: async spec => hookOf(await directory.routineAct!({ action: 'routine_set', botId, ...spec })),

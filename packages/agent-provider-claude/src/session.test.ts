@@ -343,6 +343,25 @@ describe('Claude input during an active turn', () => {
     } finally { await session.dispose(); }
   });
 
+  it('ends a turn Claude Code started itself (a background task woke it) when steered input folded into it names the result (item 57)', async () => {
+    // 2026-12-10 19:01: a release sub-session woken by a task notification took its bot's message into that turn; the result named the message, the
+    // turn was never seen to end, and 15 minutes later the turn watchdog released the runtime and ended the gate it ran in the background.
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    const events = collect(session);
+    try {
+      native.push({ type: 'assistant', session_id: 'native', uuid: 'wake-1', parent_tool_use_id: null, message: { id: 'wake-1', role: 'assistant', model: 'claude', content: [{ type: 'text', text: 'Reading the gate log.' }], stop_reason: 'tool_use', usage: {} } });
+      await expect.poll(async () => (await session.runtimeInfo()).status).toBe('running');
+      await session.sendMessage('The Chromium half passed.');
+      const steered = (await native.nextInput()).value;
+      native.push(lifecycle(steered.uuid, 'queued'));
+      native.push(lifecycle(steered.uuid, 'started'));
+      native.push(result(steered.uuid));
+      await expect.poll(() => events.filter(event => event.type === 'turn_completed')).toHaveLength(1);
+      expect((await session.runtimeInfo()).status).toBe('idle');
+    } finally { await session.dispose(); }
+  });
+
   it('ends no turn with a second result for an input of ours whose turn already ended', async () => {
     const native = runtime();
     const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });

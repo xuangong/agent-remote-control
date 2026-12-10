@@ -93,6 +93,8 @@ export interface BotRosterOptions {
   residency?(session: BotSessionRef): { resident: boolean; openFailure?: string } | undefined;
   /** How many sub-sessions a bot session started are working now, from the Relay's Teams; a routine's run is not one. */
   workingSubSessions?(session: BotSessionRef): number;
+  /** The minutes a bot's main session has been in its turn, when it is busy too long (operating model 2.5). */
+  mainSessionBusy?(session: BotSessionRef): number | undefined;
   /** Whether a Host offers a provider (found and switched on), and its name; undefined when the Host's providers are not known. */
   provider?(hostId: string, providerId: string): { name: string; available: boolean } | undefined;
   /** The words of the reader's locale for the assistants' sentences; English by default. */
@@ -179,7 +181,8 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
       const assistant = assistantStatus({ activity, ...(host ? { host } : {}), asleep: !!details.asleep, waitingToSend: waiting, ...(reply ? { replyPreview: reply.preview } : {}) }, options.t);
       const presenceFacts: BotPresenceFacts = { activity, ...(host ? { host } : {}), asleep: !!details.asleep,
         ...(options.provider?.(session.hostId, session.providerId) ? { provider: options.provider(session.hostId, session.providerId)! } : {}),
-        ...(options.residency?.(session) ? { residency: options.residency(session)! } : {}), ...(delegated.subSessions + delegated.subagents ? { delegated } : {}) };
+        ...(options.residency?.(session) ? { residency: options.residency(session)! } : {}), ...(delegated.subSessions + delegated.subagents ? { delegated } : {}),
+        ...(options.mainSessionBusy?.(session) !== undefined ? { busyMinutes: options.mainSessionBusy(session)! } : {}) };
       const presence = botPresence(presenceFacts);
       return { groupId: group.window.id, viewId: view.id, binding: view.binding, name: names.view(group.window.id, view.id), session, details, activity, assistant,
         presenceFacts, ...(presence ? { presence } : {}),

@@ -42,6 +42,8 @@ async function fixture(role: 'requester' | 'leader') {
       return { release() { retained.set(id, retained.get(id)! - 1); }, agent: {
         agentId: id, snapshot: () => ({ payload: { status: 'idle', activeTurn: null, pendingInteractions: [], runtimeInfo: { cwd: root }, capabilities: { sendMessage: true } } }),
         async sendMessage() { deliveries.push(id); if (failSend) throw new Error('Native receipt lost'); return { disposition: 'started' }; },
+        // Every session the Host leases can be watched; this one says nothing.
+        subscribe: () => () => {},
       } as unknown as SessionWireAgent };
     },
     async execute(_agent, _op, dispatch) { if (frozen) throw new AgentOperationRejectedError('frozen', 'Recipient frozen'); await dispatch.beforeDispatch?.(); return dispatch.dispatch(); },

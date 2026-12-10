@@ -63,6 +63,7 @@ export const timeline = {
   'timeline.personWrote': 'The person wrote to {bot}',
   'timeline.itemChanged': 'Item "{title}" changed',
   'timeline.chiefChanged': 'Chief changed',
+  'timeline.busyMainSession': 'Main session busy: {turn} min in this turn, {step} min in this step',
   'timeline.stopped': 'Stopped by {by}',
   'timeline.itemTag': 'Item {key} · {title}',
   'timeline.itemKey': 'Item {key}',

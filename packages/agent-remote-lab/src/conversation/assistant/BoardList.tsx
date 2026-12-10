@@ -134,7 +134,7 @@ function ItemRow({ node, choice, ownerName, save, pending, depth }: Omit<TreePro
       <span className="lab-board-title">{item.title}</span>
       <IconButton className="lab-board-toggle" icon="chevron-down" label={t('details.boardMore', { title: item.title })} aria-expanded={open} onClick={() => setOpen(value => !value)} />
     </div>
-    <div className="lab-board-state"><Badge tone={STATUS_TONE[item.status]} label={t(`details.boardStatus.${item.status}`)}  className="lab-board-status" />
+    <div className="lab-board-state"><Badge tone={STATUS_TONE[item.status]} label={item.awaitingPlan ? t('details.boardAwaitingPlan') : t(`details.boardStatus.${item.status}`)}  className="lab-board-status" />
       <span className="lab-board-meta">{t('details.boardAssignee', { name: doerName })} · {replyTime(item.updatedAt, undefined, dateLocale(locale), t)}</span></div>
     {item.links.length ? <ul className="lab-board-links" aria-label={t('details.boardLinks')}>{item.links.map((link, index) => <li key={index}><code>{link.kind}: {link.kind === 'bot' ? choice.name(link.value) : link.value}</code></li>)}</ul> : null}
     {item.result ? <p className="lab-board-text">{t('details.boardResult', { text: item.result })}</p> : null}

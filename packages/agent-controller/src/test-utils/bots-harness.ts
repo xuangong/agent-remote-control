@@ -15,7 +15,9 @@ import type { SessionCreation } from '../role-session-creation.js';
 /** A Relay Team broker with bots and a Controller Team runtime over fake native sessions. */
 export async function botsHarness(options: { /** The timeline entries the main session's history serves. */ timeline?: unknown[]; /** A session's goal request throws this. */ failGoal?: string; groups?: WindowGroup[]; sessions?: string[]; tasks?: boolean; toolNamespaces?: boolean; failCreate?: (creation: SessionCreation) => boolean;
   /** Sees each Relay call from the Controller, which forward completes. */
-  intercept?: (call: TeamHostCall, forward: (call: TeamHostCall) => Promise<unknown>) => Promise<unknown> } = {}) {
+  intercept?: (call: TeamHostCall, forward: (call: TeamHostCall) => Promise<unknown>) => Promise<unknown>;
+  /** Sessions whose agent takes no input inside a running turn. */
+  noSteer?: string[] } = {}) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'bots-'))), cache = createOperationCache();
   // The worker works in a git repository with one commit.
   const git = (...args: string[]) => execFileSync('git', ['-C', directory, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim();
@@ -25,7 +27,7 @@ export async function botsHarness(options: { /** The timeline entries the main s
   const sessions = new Map<string, { payload: AgentSnapshotPayload; deliveries: Array<{ text: string; delivery: AgentMessageOptions['delivery'] }> }>();
   const session = (id: string, providerId = 'codex') => {
     const payload: AgentSnapshotPayload = { id, providerId, status: 'idle', createdAt: '2026-10-29', updatedAt: '2026-10-29', activeTurn: null, pendingInteractions: [],
-      capabilities: { history: false, sendMessage: true, steer: true, queueMessage: true, cancel: false, readResource: false, interactions: { question: false, toolApproval: false, planApproval: false } },
+      capabilities: { history: false, sendMessage: true, steer: !options.noSteer?.includes(id), queueMessage: true, cancel: false, readResource: false, interactions: { question: false, toolApproval: false, planApproval: false } },
       runtimeInfo: { providerId, sessionId: id, status: 'idle', cwd: directory, connection: { state: 'connected' } } };
     sessions.set(id, { payload, deliveries: [] });
   };

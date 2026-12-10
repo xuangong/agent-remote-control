@@ -124,6 +124,8 @@ it('E15: a bot hands an item of its board to another bot, which reads the item n
   expect(written.items).toEqual([{ key: 1, version: 1 }]);
   // The item is assigned by a board write; the message only names it.
   await stack.provider.useTool('chief', 'update_board', { items: [{ key: 1, version: 1, assignee: 'Tracker', status: 'working', brief: 'Tell me when main is red.' }] });
+  // Handed over, it waits for Tracker's plan (operating model 2.6); Tracker's first word on it below makes it working.
+  expect((await stack.provider.useTool('chief', 'board', {}) as { items: Array<{ status: string; awaitingPlan?: string }> }).items[0]).toMatchObject({ status: 'waiting', awaitingPlan: 'working' });
   expect(await stack.provider.useTool('chief', 'message', { priority: 'urgent', to: 'Tracker', text: 'Tell me when main is red.', item: 1 })).toMatchObject({ outcome: 'delivered' });
   await expect.poll(() => inputs('tracker').filter(input => input.kind === 'assistant').at(-1), { timeout: 20_000 })
     .toMatchObject({ from: 'Chief', body: '[Item 1 "Watch the build" · from Chief]\nTell me when main is red.' });

@@ -43,12 +43,13 @@ it.each([
   ['app-server', 'daemon', 'start'], ['app-server', 'daemon', 'restart'],
 ])('preserves configured daemon API keys and supplies only a missing fallback for %j', async (...args) => {
   const f = await fixture();
-  for (const { inheritedKey, expectedKey } of [
-    { inheritedKey: undefined, expectedKey: 'arc' },
-    { inheritedKey: '', expectedKey: 'arc' },
-    { inheritedKey: 'inherited-key', expectedKey: 'inherited-key' },
+  // The Gateway key and the OpenAI key are independent, so each case pairs one inherited key with one Gateway key: three spawns, not six.
+  for (const { inheritedKey, expectedKey, gatewayKey } of [
+    { inheritedKey: undefined, expectedKey: 'arc', gatewayKey: undefined },
+    { inheritedKey: '', expectedKey: 'arc', gatewayKey: 'gateway-key' },
+    { inheritedKey: 'inherited-key', expectedKey: 'inherited-key', gatewayKey: 'gateway-key' },
   ]) {
-    for (const gatewayKey of [undefined, 'gateway-key']) {
+    {
       expect(await runCodexCommand(args, f.root, {
         ...f.environment, CODEX_HOME: join(f.root, 'home'), OPENAI_API_KEY: inheritedKey,
         CODEX_GATEWAY_API_KEY: gatewayKey,

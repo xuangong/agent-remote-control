@@ -162,33 +162,63 @@ describe('a bot\'s memory', () => {
     for (const part of ['profile', 'recall', 'tier']) expect(text).toContain(part);
   });
 
-  it('tells a front-line bot to answer the person first in one line, then act, then sum up, and where it reads how long they waited (version 24)', () => {
-    expect(BOT_INSTRUCTIONS_VERSION).toBe(24);
+  it('tells a front-line bot to answer the person first in one line, then act, then sum up, and where it reads how long they waited', () => {
     const lines = botInstructions(undefined).split('\n'), rule = lines.find(line => line.startsWith('- Answer first.'));
     expect(rule).toBeDefined();
     for (const part of ['your main session', 'the person writes', 'one short line', 'before any tool call', 'in your own words', 'Not in your sub-sessions', 'read_usage', 'first_reply']) expect(rule).toContain(part);
-    // It comes right after the coordinating rule and before anything else, so it governs every turn.
-    expect(lines[lines.indexOf(rule!) - 1]).toMatch(/^- You coordinate\./);
+    // It comes right after the four operating rules (operating model 2.1), so it governs every turn.
+    expect(lines[lines.indexOf(rule!) - 1]).toMatch(/^- Reflect before you act\./);
     // The answer session's own instructions say it is not the main session, so the rule stays with the main session.
     expect(rule!.length).toBeLessThan(400);
   });
 
-  it('teaches the coordinating habits of version 24 in a short text', () => {
+  it('teaches the coordinating habits in a short text', () => {
     const text = botInstructions(undefined);
-    for (const habit of ['read your ledger first', 'update_board', 'remember', 'remember_about_person', 'save_skill', 'update_mission', 'under 300 characters', 'git bundle', 'between turns', 'ask the bot that knows (list_bots, by mission) rather than guess', 'Copying a neighbour\'s style is a guess too: if a bot\'s mission covers it, ask that bot first.', 'Do not start work no one asked for.', 'Stay on your Host unless the work needs a CLI it lacks', 'host "auto"', 'never an overloaded one', 'list_hosts', 'new_folder', 'Say why you chose it in the item\'s brief.', 'goes to the bot whose mission fits', 'Do not ask your staff or sub-sessions for progress', 'create_sub_session', 'send_to_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'only on your own sub-sessions, for work that should keep going until a condition holds', 'tracked_task_keys', 'Eight live at most', 'read_sub_session', 'Your own in-turn subagents (the Task tool and the like) are fine for a quick lookup inside a turn', 'do not acknowledge or thank', 'status ack', 'Answer a message with message and reply_to set to its id; your final text goes to no one.']) expect(text).toContain(habit);
+    for (const habit of ['read your ledger first', 'update_board', 'remember', 'remember_about_person', 'save_skill', 'update_mission', 'under 300 characters', 'git bundle', 'inside a running turn', 'ask the bot that knows (list_bots, by mission) rather than guess', 'Copying a neighbour\'s style is a guess too: if a bot\'s mission covers it, ask that bot first.', 'Do not start work no one asked for.', 'Stay on your Host unless the work needs a CLI it lacks', 'host "auto"', 'never an overloaded one', 'list_hosts', 'new_folder', 'Say why you chose it in the item\'s brief.', 'goes to the bot whose mission fits', 'Do not ask your staff or sub-sessions for progress', 'create_sub_session', 'send_to_sub_session', 'stop_sub_session', 'set_sub_session_goal', 'only on your own sub-sessions, for work that should keep going until a condition holds', 'tracked_task_keys', 'Eight live at most', 'read_sub_session', 'Your own in-turn subagents (the Task tool and the like) are fine for a quick lookup inside a turn', 'do not acknowledge or thank', 'status ack', 'Answer a message with message and reply_to set to its id; your final text goes to no one.']) expect(text).toContain(habit);
     // Sub-sessions are the way to hand work off; a bot's own subagents are no longer forbidden.
     // A sub-session is read with its own tool; read_bot reads bots only.
     expect(text).toMatch(/read what one did with read_sub_session/);
     expect(text).not.toMatch(/read_bot[^.]*sub-session/);
     expect(text).not.toContain('never your own subagents');
     expect(text).not.toContain('temporary bot');
-    // The base text stays short: the answer-first rule of version 24 is its only growth past 6,000 characters. The line of new tool parameters is not base text.
+    // The base text is injected every turn, so it stays under the 6,300 characters of version 24: the operating rules of version 25
+    // (operating model 2.1) were paid for by tightening the rest. The line of new tool parameters is not base text.
     const parameters = text.split('\n\n').find(block => block.startsWith('Tool parameters you may pass')) ?? '';
     expect(text.length - parameters.length).toBeLessThan(6300);
   });
+  it('makes every bot communicate first: its main session stays free to answer, long work goes to sub-sessions, long commands to the background (version 25)', () => {
+    expect(BOT_INSTRUCTIONS_VERSION).toBe(25);
+    const lines = botInstructions(undefined).split('\n'), rule = lines.find(line => line.startsWith('- Communicate first.'));
+    expect(rule).toBeDefined();
+    for (const part of ['main session must always be free to answer', 'keep its turns short', 'Long work (test runs, builds, investigations)', 'goes to a sub-session (create_sub_session)', 'in the background, so messages reach you between its steps']) expect(rule).toContain(part);
+    // It is the rule of every bot, not of a coordinator alone.
+    expect(botInstructions(undefined)).not.toContain('- You coordinate.');
+  });
+  it('opens with the four operating rules in order, every bot\'s, and lets them win over a mission that contradicts them (operating model 2.1)', () => {
+    const lines = botInstructions('Purpose: test.').split('\n');
+    const at = (start: string) => lines.findIndex(line => line.startsWith(start));
+    const order = ['- Communicate first.', '- Manage and own the result.', '- Hand over goals, never steps.', '- Reflect before you act.'].map(at);
+    expect(order.every(index => index > 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[1]! - order[0]!).toBe(1); expect(order[3]! - order[0]!).toBe(3);
+    const text = lines.join('\n');
+    for (const part of ['You do not run test tiers, builds or investigations in your main session.', 'report the evidence, not your belief', 'You own your staff\'s missions', 'purpose, how it works, limits',
+      'give the goal, the acceptance criteria, the evidence you expect and the constraints', 'restate the goal and your plan in one message before you start', 'place it in the conversation so far',
+      'never change, loosen or skip a test so it passes elsewhere', 'do not move work away from it', 'Where yours seems to contradict them, these rules win']) expect(text).toContain(part);
+    // The precedence rule comes before the mission it governs.
+    expect(text.indexOf('these rules win')).toBeLessThan(text.indexOf('Purpose: test.'));
+  });
+  it('tells a bot that messages reach it inside a running turn and to mark one not urgent only when it is independent and can wait (version 25)', () => {
+    const text = botInstructions(undefined);
+    expect(text).toContain('Bots\' messages reach you here at once, inside a running turn before your next step: if one changes your work, change course now; one marked not urgent waits for your next turn.');
+    expect(text).toContain('Messages reach the receiver now; mark one priority not_urgent only when it is independent of the receiver\'s current work and can wait.');
+    expect(text).toContain('list_bots and read_bot show whether yours were delivered, seen and answered; do not resend one that was seen.');
+    expect(text).not.toContain('Requests and handoffs go urgent');
+    expect(text).not.toContain('between turns;');
+  });
   it('names the tool parameters of recent releases in one line, which a session that loaded its tools earlier may still pass', () => {
     const lines = botInstructions(undefined).split('\n').filter(line => line.startsWith('Tool parameters you may pass'));
-    expect(lines).toEqual(['Tool parameters you may pass even where the tool you loaded does not list them yet: message priority (urgent or normal).']);
+    expect(lines).toEqual(['Tool parameters you may pass even where the tool you loaded does not list them yet: message priority (urgent or not_urgent).']);
     // The line is core text: a release that changes the list sends the standing instructions again.
     expect(coreInstructions(undefined)).toContain(lines[0]);
   });

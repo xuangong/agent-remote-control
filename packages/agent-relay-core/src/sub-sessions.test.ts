@@ -192,12 +192,23 @@ describe('sub-sessions of a bot', () => {
     expect((await status()).map(entry => entry.name)).toEqual(['Collect logs']);
   });
 
+  it('makes the items it was handed working once it reports its plan, the first communicate_update, which becomes their report', async () => {
+    const f = fixture();
+    await f.call(f.as('chief'), 'update_board', { items: [{ title: 'Collect logs' }, { title: 'Review', status: 'waiting' }] });
+    await f.start('Collect logs', { trackedTaskKeys: [1, 2] });
+    const items = async () => ((await f.call(f.as('chief'), 'board')) as { items: Array<Record<string, any>> }).items;
+    expect((await items()).map(item => [item.status, item.awaitingPlan])).toEqual([['waiting', 'working'], ['waiting', 'waiting']]);
+    await f.call(f.worker(), 'sub_update', { currentStep: 'Plan: read the last hour of logs, then compress.' });
+    expect((await items()).map(item => [item.status, item.awaitingPlan, item.report])).toEqual([['working', undefined, 'Plan: read the last hour of logs, then compress.'], ['waiting', undefined, 'Plan: read the last hour of logs, then compress.']]);
+  });
+
   it('writes the items it owns on its bot\'s board and no other, and its result becomes their latest report', async () => {
     const f = fixture();
     await f.call(f.as('chief'), 'update_board', { items: [{ title: 'Collect logs', brief: 'All of them.' }, { title: 'Review' }] });
     const { sub_session_id: id } = await f.start('Collect logs', { trackedTaskKeys: [1] }) as { sub_session_id: string };
     const board = async () => (await f.call(f.as('chief'), 'board')) as { items: Array<Record<string, any>> };
-    expect((await board()).items[0]).toMatchObject({ assignee: id, status: 'working', links: [{ kind: 'sub_session', value: id }] });
+    // Handed over, it waits for the sub-session's plan (operating model 2.6).
+    expect((await board()).items[0]).toMatchObject({ assignee: id, status: 'waiting', awaitingPlan: 'working', links: [{ kind: 'sub_session', value: id }] });
     // The sub-session reads the whole board and writes the status of its own item, without naming a version.
     expect(((await f.call(f.worker(), 'board')).items as unknown[]).length).toBe(2);
     await f.call(f.worker(), 'update_board', { items: [{ key: 1, status: 'waiting', links: [{ kind: 'branch', value: 'logs' }] }] });

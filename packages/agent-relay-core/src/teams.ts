@@ -7,6 +7,8 @@ import type { AttachmentStore } from './attachments.js';
 import { accountDirectory, AssistantMessages, type AssistantPorts } from './assistants.js';
 import { roomAction, Rooms } from './rooms.js';
 import { BotInboxes } from './inboxes.js';
+import { recordReceipt } from './message-receipts.js';
+import { recordActivity } from './main-session-busy.js';
 import { BotCalls } from './bot-calls.js';
 import { BotMigrations, type MigrationPorts } from './bot-migration.js';
 import { BotAsks } from './bot-asks.js';
@@ -472,6 +474,7 @@ export class TeamBroker {
         if (team.task) { self.activity = call.activity; taskPresence(team, self, before, call.interaction, now); if (before !== call.activity) self.updatedAt = now; return team.status; }
         // A bot's session waits on the person while an interaction is pending; the other bots read it.
         if (team.inbox && !!team.inbox.waiting !== !!call.interaction) { if (call.interaction) team.inbox.waiting = true; else delete team.inbox.waiting; self.updatedAt = now; }
+        recordActivity(team, self, call.activity, now, call.stepForMs);
         if (self.activity === call.activity) return team.status; self.activity = call.activity; self.updatedAt = now; return team.status;
       }
       if (call.action === 'settle' || call.action === 'claim') {
@@ -491,12 +494,12 @@ export class TeamBroker {
           const target = this.resolveRecipientFromAnchor(self);
           if (call.expectedNativeSessionId === undefined ? target.nativeSessionId !== self.nativeSessionId : call.expectedNativeSessionId !== target.nativeSessionId) fail('Team recipient moved or does not match the claim.');
           this.ports.assertRecipient?.(target);
-          message.resolvedTarget = structuredClone(target); message.status = 'dispatching'; self.activity = 'busy';
+          message.resolvedTarget = structuredClone(target); message.status = 'dispatching'; if (self.activity !== 'busy') { delete self.busySince; recordActivity(team, self, 'busy', now); } self.activity = 'busy';
           // The session now works in this message's chain (bots design 7).
           if (message.chain) self.chain = { id: message.chain, at: now };
         }
         else { if (call.resolvedTarget && (!message.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(message.resolvedTarget))) fail('Team receipt recipient changed.'); if (message.status !== 'dispatching' && message.status !== 'unknown' && message.status !== call.outcome && !withdrawable(message, call.outcome)) fail('Message is already settled.'); message.status = call.outcome; if (message.acceptance !== 'started' && message.acceptance !== 'handled') message.acceptance = call.acceptance; message.error = call.error; }
-        if (call.action === 'settle') taskSettled(team, message, now);
+        if (call.action === 'settle') { taskSettled(team, message, now); recordReceipt(team, message, now); }
         return message;
       }
       active(team);

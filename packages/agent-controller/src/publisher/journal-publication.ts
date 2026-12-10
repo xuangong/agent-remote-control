@@ -47,11 +47,13 @@ export interface PublisherLimits {
   gapReadsMax: number;
   /** Bytes in flight across every session of the connection: the uplink buffers a bounded number and refuses a send past it. */
   inFlightBytes: number;
+  /** The bytes one message may carry (`MESSAGE_BUDGET_BYTES`); tests lower it so a window of a few items stays small. */
+  messageBudgetBytes: number;
 }
 
 export const DEFAULT_PUBLISHER_LIMITS: PublisherLimits = {
   batchWindowMs: 50, responseTimeoutMs: 30_000, backoffBaseMs: 250, backoffMaxMs: 30_000, sustainedMs: 60_000, heldEventsMax: 10_000, gapReadsMax: 8,
-  inFlightBytes: 16 * 1024 * 1024,
+  inFlightBytes: 16 * 1024 * 1024, messageBudgetBytes: MESSAGE_BUDGET_BYTES,
 };
 
 export interface PublicationContext {
@@ -232,7 +234,7 @@ export class SessionPublication {
         if (token !== this.cycle || this.phase !== 'live') return;
         const op: PublishOp = { op: 'head', head: { snapshot: { ...snapshot, pendingInteractions: [], activeTurn: null, status: snapshot.status === 'waiting' || snapshot.status === 'running' ? 'idle' : snapshot.status }, observedAt: this.context.now() } };
         const bytes = entryBytes(op);
-        if (bytes !== undefined) for (const chunk of chunkOps([{ op, bytes }])) await this.publish(token, chunk);
+        if (bytes !== undefined) for (const chunk of chunkOps([{ op, bytes }], this.limits.messageBudgetBytes)) await this.publish(token, chunk);
       } finally { resolve(); }
     }));
     await Promise.race([published, expired]);
@@ -345,14 +347,14 @@ export class SessionPublication {
     const lastSeq = subscription.rows[subscription.rows.length - 1]?.seq ?? 0;
     let rows = subscription.rows;
     let timeline = this.sendable(rows);
-    let window = await windowOp(timeline, this.options.order);
+    let window = await windowOp(timeline, this.options.order, this.limits.messageBudgetBytes);
     // An empty window replaces the journal with nothing: while native history may hold older pages, they are read first.
     for (let reads = 0; window.count === 0 && reads < this.limits.gapReadsMax && this.source.hasOlderHistory(); reads += 1) {
       await this.source.loadOlderHistory();
       this.check(token);
       rows = this.source.timelineRows().filter(row => row.seq <= lastSeq);
       timeline = this.sendable(rows);
-      window = await windowOp(timeline, this.options.order);
+      window = await windowOp(timeline, this.options.order, this.limits.messageBudgetBytes);
     }
     this.check(token);
     for (const key of window.refused) this.skip(key);
@@ -366,7 +368,7 @@ export class SessionPublication {
     }
     const ops = [...(sendWindow ? [window.op] : []), ...outcomeOps(items), ...rebindOps(items), this.takeHead()];
     try {
-      for (const chunk of chunkOps(ops)) await this.publish(token, chunk);
+      for (const chunk of chunkOps(ops, this.limits.messageBudgetBytes)) await this.publish(token, chunk);
     } catch (error) {
       // Only the window grows the journal while it opens, so a quota refusal now is the window's.
       if (offered !== undefined && error instanceof Refused && error.reason === 'quota_exceeded') this.refusedWindow = offered;
@@ -584,7 +586,7 @@ export class SessionPublication {
       const head = this.headDirty ? this.takeHead() : undefined;
       const ops = await this.materialize(queued);
       if (head) ops.push(head);
-      for (const chunk of chunkOps(ops)) await this.publish(token, chunk);
+      for (const chunk of chunkOps(ops, this.limits.messageBudgetBytes)) await this.publish(token, chunk);
     }
   }
 
@@ -673,9 +675,9 @@ export class SessionPublication {
     const { accepted, refused } = await sizedItems(take, digestOf);
     for (const key of refused) this.skip(key);
     const ops: SizedOp[] = [];
-    for (const block of blocksOf(accepted).reverse()) {
+    for (const block of blocksOf(accepted, this.limits.messageBudgetBytes).reverse()) {
       const op: PublishOp = { op: 'prepend', items: block };
-      ops.push({ op, bytes: entryBytes(op) ?? MESSAGE_BUDGET_BYTES });
+      ops.push({ op, bytes: entryBytes(op) ?? this.limits.messageBudgetBytes });
     }
     await this.inLane(token, async () => {
       // One prepend to a message: a Relay that refuses one for its quota applies nothing of it, so the numbering stays where it was.
@@ -693,7 +695,7 @@ export class SessionPublication {
       if (!ended) {
         // What settled after the items were read arrived as a rebind or an outcome before the journal held them, which passes them over.
         const restated = groupItems(accepted.flatMap(({ item }) => this.source.itemRows(item.row.itemKey)));
-        for (const chunk of chunkOps([...outcomeOps(restated), ...rebindOps(restated)])) await this.publish(token, chunk);
+        for (const chunk of chunkOps([...outcomeOps(restated), ...rebindOps(restated)], this.limits.messageBudgetBytes)) await this.publish(token, chunk);
       }
       this.check(token);
       this.context.send({ uplinkVersion: REMOTE_HOST_UPLINK_VERSION, type: 'journal_older_done', requestId: request.requestId, sessionKey: this.options.sessionKey,
@@ -718,7 +720,7 @@ export class SessionPublication {
     let bytes = 0;
     for (const sized of accepted) {
       if (sized.item.digest === undefined) continue;
-      if (fitting.length > 0 && bytes + sized.bytes > MESSAGE_BUDGET_BYTES) break;
+      if (fitting.length > 0 && bytes + sized.bytes > this.limits.messageBudgetBytes) break;
       fitting.push({ row: sized.item.row, digest: sized.item.digest });
       bytes += sized.bytes;
     }

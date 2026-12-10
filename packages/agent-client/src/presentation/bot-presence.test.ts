@@ -44,6 +44,13 @@ describe('presenceWords', () => {
     expect(presenceWords(presence(state), zh, names)).toEqual({ label: chinese });
   });
 
+  it('says how long a working bot\'s main session has been busy past its limit, and nothing more within it (operating model 2.5)', () => {
+    const busy = botPresence({ activity: 'running', asleep: false, busyMinutes: 12 })!;
+    expect(presenceWords(busy, en, names)).toEqual({ label: 'Working', detail: 'Main session busy 12 min' });
+    expect(presenceWords(busy, zh, names)).toEqual({ label: '忙碌', detail: '主会话忙 12 分钟' });
+    expect(presenceWords(botPresence({ activity: 'running', asleep: false })!, zh, names)).toEqual({ label: '忙碌' });
+  });
+
   it('says reconnecting with its own word during the grace, offline after it', () => {
     expect(presenceWords(presence('offline', { reason: 'reconnecting' }), zh, names)).toEqual({ label: '重新连接中', detail: 'Mac mini正在重新连接' });
     expect(presenceWords(presence('offline', { reason: 'host_offline' }), zh, names)).toEqual({ label: '离线', detail: 'Mac mini离线' });

@@ -118,7 +118,7 @@ export class TeamRuntime implements SessionRole {
   private records: LocalSeat[] = [];
   private persistence: Promise<unknown> = Promise.resolve();
   private creations = new Map<string, Promise<TeamMember>>();
-  private leases = new Map<string, { target: NativeSessionRef; lease: RemoteHostSessionLease; unsubscribe?: () => void }>();
+  private leases = new Map<string, { target: NativeSessionRef; lease: RemoteHostSessionLease; unsubscribe?: () => void; stepAt?: number }>();
   private ticking = false;
   private closed = false;
   /** Recipients with a claim request in flight, before its receipt is durable. */
@@ -449,6 +449,8 @@ export class TeamRuntime implements SessionRole {
           if (!held) {
             const lease = await this.access.acquire(target.providerId, target.nativeSessionId); held = { target, lease };
             if (record.seat.task && member.role === 'leader') { const seat = record; held.unsubscribe = lease.agent.subscribe(event => this.observeWorkerInput(seat, event)); }
+            // A bot's main session: the last thing it did starts its current step, which the Relay reads for a main session busy too long.
+            else if (record.seat.inbox) { const watched = held; watched.unsubscribe = lease.agent.subscribe(() => { watched.stepAt = Date.now(); }); }
             this.leases.set(leaseKey, held);
           }
           this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
@@ -472,7 +474,8 @@ export class TeamRuntime implements SessionRole {
           }
           this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
           const interaction = working ? pendingInteraction(lease) : undefined;
-          if (!dispatched) await this.request({ action: 'presence', teamId: team.id, memberId: member.id, activity: idle(lease) ? 'idle' : 'busy', ...(interaction ? { interaction } : {}) });
+          const busy = !idle(lease), stepForMs = busy && record.seat.inbox ? Math.max(0, Date.now() - (held.stepAt ?? Date.now())) : undefined;
+          if (!dispatched) await this.request({ action: 'presence', teamId: team.id, memberId: member.id, activity: busy ? 'busy' : 'idle', ...(interaction ? { interaction } : {}), ...(stepForMs === undefined ? {} : { stepForMs }) });
         } catch { /* Pending records remain durable; next poll retries reads and receipts, never uncertain effects. */ }
       }
       for (const batch of updates.values()) {

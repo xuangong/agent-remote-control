@@ -64,6 +64,24 @@ describe('a sub-session and its bot', () => {
     expect(h.team(taskOf(h).id).task).toMatchObject({ state: 'working', lastWork: { title: 'Compress' } });
   });
 
+  it('gives more work to a working sub-session inside its running turn by default, and after the turn with delivery queue', async () => {
+    const h = await harness();
+    await h.host(createSub);
+    const worker = h.created[0]!;
+    await h.runtime.tick();
+    h.busy(worker.id, true);
+    const tools = new BotTools({ request: call => h.host(call), tasks: () => true, title: async () => 'Chief' }).namespace(() => h.ref('codex', 'worker'), false).tools;
+    const given = (text: string) => h.sessions.get(worker.id)!.deliveries.filter(delivery => delivery.text.includes(text));
+    await tool(tools, 'send_to_sub_session').execute({ sub_session_id: 'Collect logs', message: 'Only the last hour.', title: 'Narrow' });
+    await tool(tools, 'send_to_sub_session').execute({ sub_session_id: 'Collect logs', message: 'Then compress them.', title: 'Compress', delivery: 'queue' });
+    await h.runtime.tick();
+    expect(given('Only the last hour.')).toEqual([{ delivery: 'immediate', text: expect.any(String) }]);
+    expect(given('Then compress them.')).toEqual([]);
+    h.busy(worker.id, false);
+    await h.runtime.tick();
+    expect(given('Then compress them.')).toHaveLength(1);
+  });
+
   it('gives the session its tools as one namespace where the provider takes one, so reporting needs no approval', async () => {
     const h = await harness(true);
     await h.host(createSub);
@@ -337,8 +355,60 @@ describe('messages between assistants', () => {
     expect(steered).toEqual([{ delivery: 'immediate', text: expect.stringMatching(/^\[Your standing instructions · v\d+ · set by Chief · It ran every tier itself\.\]\n[\s\S]*Purpose: verify on Linux\.$/) }]);
   });
 
-  it('reaches the other main session between its turns, after its task updates, and the reply comes back', async () => {
-    const h = await botsHarness({ tasks: true, groups, sessions: ['tracker'] });
+  it('gives a bot\'s message inside the receiver\'s running turn by default, and after the turn ends where its agent takes no input mid-turn', async () => {
+    for (const noSteer of [[], ['tracker']]) {
+      const h = await botsHarness({ tasks: true, groups, sessions: ['tracker'], noSteer });
+      cleanups.push(() => h.close());
+      h.busy('tracker', true);
+      const tools = new BotTools({ request: call => h.host(call), tasks: () => true, title: async () => 'Chief' }).namespace(() => h.ref('codex', 'worker'), false).tools;
+      await tool(tools, 'message').execute({ to: 'Tracker', text: 'Use the release branch.' });
+      await h.runtime.tick();
+      const given = () => h.sessions.get('tracker')!.deliveries.filter(delivery => delivery.text.includes('Use the release branch.'));
+      expect(given()).toHaveLength(noSteer.length ? 0 : 1);
+      h.busy('tracker', false);
+      await h.runtime.tick();
+      expect(given()).toEqual([{ delivery: 'immediate', text: expect.stringContaining('Use the release branch.') }]);
+    }
+  });
+
+  it('reports how long a bot\'s busy main session has been in its current step, so the Relay knows when it is busy too long, and clears it when idle', async () => {
+    const bots = [{ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'host', providerId: 'codex', nativeSessionId: 'tracker', title: 'tracker' } }] },
+      bots: { rank: 'm', members: { v1: { botId: 'b_' + 'd'.repeat(32), name: 'Tracker', mission: 'Track the release.' } } } }] as never;
+    const steps: Array<number | undefined> = [];
+    const h = await botsHarness({ tasks: true, groups: bots, sessions: ['tracker'], intercept: (call, forward) => { if (call.action === 'presence') steps.push('stepForMs' in call ? call.stepForMs : undefined); return forward(call); } });
+    cleanups.push(() => h.close());
+    await h.host({ action: 'bot_enablement' });
+    await h.runtime.tick();
+    h.busy('tracker', true);
+    steps.length = 0;
+    await h.runtime.tick();
+    expect(steps).toEqual([expect.any(Number)]);
+    const seat = () => h.teams().find(team => team.inbox)!.members[0]!;
+    expect(seat()).toMatchObject({ activity: 'busy', busySince: expect.any(Number), stepSince: expect.any(Number) });
+    h.busy('tracker', false);
+    await h.runtime.tick();
+    expect(steps.at(-1)).toBeUndefined();
+    expect(seat().activity).toBe('idle');
+    expect(seat().busySince).toBeUndefined();
+  });
+
+  it('reports a bot\'s seat idle again once its session took the input and its turn ended, though the Relay no longer lists the settled input', async () => {
+    const bots = [{ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'host', providerId: 'codex', nativeSessionId: 'tracker', title: 'tracker' } }] },
+      bots: { rank: 'm', members: { v1: { botId: 'b_' + 'd'.repeat(32), name: 'Tracker', mission: 'Track the release.' } } } }] as never;
+    const h = await botsHarness({ tasks: true, groups: bots, sessions: ['tracker'] });
+    cleanups.push(() => h.close());
+    await h.host({ action: 'bot_enablement' });
+    await h.runtime.tick();
+    // The session said it started a turn for its standing instructions: the input settled and left the Team's messages; the claim marked the seat busy.
+    const inbox = () => h.teams().find(team => team.inbox)!;
+    expect(h.sessions.get('tracker')!.deliveries).toHaveLength(1);
+    expect(inbox().messages).toEqual([]);
+    await h.runtime.tick();
+    expect(inbox().members[0]!.activity).toBe('idle');
+  });
+
+  it('reaches the other main session after its turn where its agent takes no input mid-turn, with its standing instructions, and the reply comes back', async () => {
+    const h = await botsHarness({ tasks: true, groups, sessions: ['tracker'], noSteer: ['tracker'] });
     cleanups.push(() => h.close());
     const chief = new BotTools({ request: call => h.host(call), tasks: () => true, title: async () => 'Chief' });
     const tracker = new BotTools({ request: call => h.host(call), tasks: () => true, title: async () => 'Tracker' });
@@ -352,12 +422,12 @@ describe('messages between assistants', () => {
     const sent = JSON.parse(await tool(tools(chief, 'worker'), 'message').execute({ to: 'Tracker', text: 'Is the branch cut?' }) as string);
     expect(sent).toMatchObject({ outcome: 'delivered' });
     await h.runtime.tick();
-    // A message never steers or queues into a running turn.
+    // This agent takes no input mid-turn, and the CLI's own queue is never used.
     expect(h.sessions.get('tracker')!.deliveries).toEqual([]);
     h.busy('tracker', false);
     await h.runtime.tick();
     // The first message brings the receiver's standing instructions along, in the same input.
-    expect(h.sessions.get('tracker')!.deliveries.map(delivery => [delivery.delivery, parseTaskInputs(delivery.text)?.map(input => input.kind === 'standing' ? input.kind : input)])).toEqual([['immediate', ['standing', { kind: 'assistant', messageId: sent.messageId, from: 'Chief', body: 'Is the branch cut?' }]]]);
+    expect(h.sessions.get('tracker')!.deliveries.map(delivery => [delivery.delivery, parseTaskInputs(delivery.text)?.map(input => input.kind === 'standing' ? input.kind : input)])).toEqual([['immediate', ['standing', { kind: 'assistant', messageId: sent.messageId, from: 'Chief', urgent: true, body: 'Is the branch cut?' }]]]);
     await tool(tools(tracker, 'tracker'), 'message').execute({ to: 'Chief', text: 'Yes.', reply_to: sent.messageId });
     await h.runtime.tick();
     expect(parseTaskInputs(h.sessions.get('worker')!.deliveries[0]!.text)?.filter(input => input.kind !== 'standing')).toEqual([expect.objectContaining({ kind: 'assistant', from: 'Tracker', replyTo: sent.messageId, body: 'Yes.' })]);
@@ -385,7 +455,7 @@ describe('messages between assistants', () => {
     expect(parseTaskInputs(h.sessions.get('tracker')!.deliveries[0]!.text)?.map(input => input.kind === 'assistant' ? input.body : input.kind)).toEqual(expect.arrayContaining(['Thanks, noted.', 'Is the branch cut?']));
   });
 
-  it('starts no turn for a normal message; an urgent one starts the receiver\'s turn, read before the normal one that waited', async () => {
+  it('starts no turn for a not-urgent message; an urgent one starts the receiver\'s turn, read before the one that waited', async () => {
     const h = await botsHarness({ tasks: true, groups, sessions: ['tracker'] });
     cleanups.push(() => h.close());
     const chief = new BotTools({ request: call => h.host(call), tasks: () => true, title: async () => 'Chief' });
@@ -395,8 +465,8 @@ describe('messages between assistants', () => {
     await tool(tools, 'message').execute({ to: 'Tracker', text: 'Hello.', priority: 'urgent' });
     await h.runtime.tick();
     for (const id of ['worker', 'tracker']) h.sessions.get(id)!.deliveries.length = 0;
-    // The default is normal: Tracker, idle, is given nothing.
-    expect(JSON.parse(await tool(tools, 'message').execute({ to: 'Tracker', text: 'The nightly run started.' }) as string)).toMatchObject({ outcome: 'delivered' });
+    // Marked not urgent: Tracker, idle, is given nothing, and the result says so in the tool's words.
+    expect(JSON.parse(await tool(tools, 'message').execute({ to: 'Tracker', text: 'The nightly run started.', priority: 'not_urgent' }) as string)).toMatchObject({ outcome: 'delivered', priority: 'not_urgent' });
     await h.runtime.tick(); await h.runtime.tick();
     expect(h.sessions.get('tracker')!.deliveries).toEqual([]);
     await tool(tools, 'message').execute({ to: 'Tracker', text: 'Stop the deploy.', priority: 'urgent' });

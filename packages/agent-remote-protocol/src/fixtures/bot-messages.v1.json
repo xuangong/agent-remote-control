@@ -175,6 +175,18 @@
         "delivery": "interrupt"
       },
       {
+        "action": "send_to_sub_session",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "subSessionId": "s_11111111111111111111111111111111",
+        "operationId": "op-narrow",
+        "text": "Only the last hour.",
+        "title": "Narrow",
+        "delivery": "steer"
+      },
+      {
         "action": "get_sub_session_status",
         "owner": {
           "providerId": "claude",
@@ -631,7 +643,7 @@
         "operationId": "op",
         "text": "x",
         "title": "t",
-        "delivery": "steer"
+        "delivery": "later"
       },
       {
         "action": "stop_bot",

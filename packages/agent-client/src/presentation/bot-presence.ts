@@ -29,6 +29,8 @@ export interface BotPresenceFacts {
   readonly needsYou?: boolean;
   /** The bot's sub-sessions working and its native subagents running, when the page knows them. */
   readonly delegated?: DelegatedWork;
+  /** Its main session has been busy too long (operating model 2.5): the minutes of its turn. */
+  readonly busyMinutes?: number;
 }
 
 export interface BotPresence {
@@ -40,6 +42,8 @@ export interface BotPresence {
   readonly delegated?: DelegatedWork;
   /** The Resting mark, beside the presence. */
   readonly asleep: boolean;
+  /** Only on `working`: its main session has been in this turn this many minutes, past the limit of a main session. */
+  readonly busyMinutes?: number;
 }
 
 /** The facts as the shared rule reads them. */
@@ -52,7 +56,7 @@ export function presenceFactsOf(facts: Omit<BotPresenceFacts, 'asleep'>): Presen
 
 export function botPresence(facts: BotPresenceFacts): BotPresence | undefined {
   const derived = derivePresence(presenceFactsOf(facts));
-  return derived && { ...derived, asleep: facts.asleep };
+  return derived && { ...derived, asleep: facts.asleep, ...(derived.state === 'working' && facts.busyMinutes !== undefined ? { busyMinutes: facts.busyMinutes } : {}) };
 }
 
 const STATE_WORDS: Readonly<Record<PresenceState, MessageKey>> = {
@@ -76,6 +80,7 @@ export interface PresenceWords {
 export function presenceWords(presence: BotPresence, t: Translate = translator('en'), names: PresenceNames = {}): PresenceWords {
   const params = { host: names.host ?? t('presence.thisComputer'), provider: names.provider ?? t('presence.theAgent') };
   if (presence.state === 'online' && presence.delegated) return { label: t('presence.online'), detail: delegatedWords(presence.delegated, t) };
+  if (presence.state === 'working' && presence.busyMinutes !== undefined) return { label: t('presence.working'), detail: t('presence.busyMain', { minutes: presence.busyMinutes }) };
   if (presence.state !== 'offline' || !presence.reason) return { label: t(STATE_WORDS[presence.state]) };
   if (presence.reason === 'reconnecting') return { label: t('presence.reconnecting'), detail: t(REASON_WORDS.reconnecting, params) };
   if (presence.reason !== 'open_failed') return { label: t('presence.offline'), detail: t(REASON_WORDS[presence.reason], params) };

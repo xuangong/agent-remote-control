@@ -139,6 +139,7 @@ export const conversation: AreaMessages<typeof english> = {
 
   // 助手在线状态：在线、休眠、忙碌、举手、离线（`bot-presence.ts`）。
   'presence.needsYou': '举手',
+  'presence.busyMain': '主会话忙 {minutes} 分钟',
   'presence.working': '忙碌',
   'presence.online': '在线',
   'presence.dormant': '休眠',

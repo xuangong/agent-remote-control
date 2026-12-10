@@ -5,7 +5,20 @@ import type { BoardItem, Team, TeamTask, WindowGroup } from '@orchardworks/agent
 import { TaskDirectoryContext } from '@orchardworks/agent-client-web/react';
 import { render } from '../../test/setup.js';
 import { SubSessionsList } from '../../conversation/assistant/SubSessionsList.js';
-import { bringBackText, taskDirectory, workingSubSessions } from './task-directory.js';
+import { bringBackText, mainSessionBusyMinutes, taskDirectory, workingSubSessions } from './task-directory.js';
+
+describe('a bot\'s main session busy too long, as its card reads it (operating model 2.5)', () => {
+  const session = { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' }, now = 60 * 60_000;
+  const inbox = (seat: Record<string, unknown>) => [{ id: 't', status: 'active', inbox: { botId: 'b_' + '1'.repeat(32) }, messages: [],
+    members: [{ ...session, id: 'm', creation: 'ready', ...seat }] }] as unknown as Team[];
+  it('gives the minutes of the turn once past a limit, and nothing within the limits, while idle, or for another session', () => {
+    expect(mainSessionBusyMinutes(inbox({ activity: 'busy', busySince: now - 12 * 60_000, stepSince: now - 10_000 }), session, now)).toBe(12);
+    expect(mainSessionBusyMinutes(inbox({ activity: 'busy', busySince: now - 4 * 60_000, stepSince: now - 3 * 60_000 }), session, now)).toBe(4);
+    expect(mainSessionBusyMinutes(inbox({ activity: 'busy', busySince: now - 4 * 60_000, stepSince: now - 10_000 }), session, now)).toBeUndefined();
+    expect(mainSessionBusyMinutes(inbox({ activity: 'idle' }), session, now)).toBeUndefined();
+    expect(mainSessionBusyMinutes(inbox({ activity: 'busy', busySince: 0 }), { ...session, nativeSessionId: 'other' }, now)).toBeUndefined();
+  });
+});
 import { translator } from '@orchardworks/agent-client';
 
 function taskTeam(id: string, task: Partial<TeamTask>, worker: { ready?: boolean; owner?: string } = {}): Team {

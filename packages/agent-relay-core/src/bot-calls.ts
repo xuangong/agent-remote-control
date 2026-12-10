@@ -777,6 +777,7 @@ export class BotCalls {
       ...(bot.providerId && bot.nativeSessionId && this.ports.providerAvailable?.(bot.hostId, bot.providerId) === false ? { providerUnavailable: true } : {}),
       ...(residency ? { resident: residency.resident, ...(residency.openFailure ? { openFailure: residency.openFailure } : {}) } : {}),
       paused: inbox?.inbox?.paused === true || this.unattendedPaused(bot.key), waitingOnPerson: inbox?.inbox?.waiting === true, activity: seat?.activity ?? 'unknown', ...(seat ? { activitySince: seat.updatedAt } : {}),
+      ...(seat?.busySince !== undefined ? { busySince: seat.busySince } : {}), ...(seat?.stepSince !== undefined ? { stepSince: seat.stepSince } : {}),
       queued: unpicked.length, ...(given.length ? { oldestQueuedAt: Math.min(...given.map(message => message.createdAt)) } : {}),
       ...(held.length ? { heldUntil: Math.min(...held.map(message => message.createdAt)) + NORMAL_HOLD_MS } : {}) })),
       ...(presence ? { presence: { state: presence.state, ...(presence.reason ? { reason: presence.reason } : {}), ...(presence.failure ? { failure: presence.failure } : {}) } } : {}),

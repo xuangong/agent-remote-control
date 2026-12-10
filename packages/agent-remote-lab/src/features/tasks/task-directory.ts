@@ -1,4 +1,4 @@
-import { routineRunChain, taskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
+import { mainSessionBusy, routineRunChain, taskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
 import type { PageView, SideCard, TaskDirectory } from '@orchardworks/agent-client-web/react';
 import { delegatedWork, type Translate } from '@orchardworks/agent-client';
 
@@ -33,6 +33,18 @@ const subSessionsOf = (tasks: readonly Team[] | undefined, owner: { hostId?: str
 /** How many sub-sessions a bot session started are working now (queued included), from the Relay's Teams: the delegated work its presence shows. */
 export const workingSubSessions = (tasks: readonly Team[] | undefined, owner: { hostId: string; providerId: string; nativeSessionId: string }): number =>
   delegatedWork(subSessionsOf(tasks, owner).map(taskView), []).subSessions;
+
+/**
+ * The minutes a bot's main session has been in its turn when it is busy too long (operating model 2.5: one step over 2 min or one turn
+ * over 10), from its inbox seat in the Relay's Teams; undefined otherwise.
+ */
+export function mainSessionBusyMinutes(tasks: readonly Team[] | undefined, session: { hostId: string; providerId: string; nativeSessionId: string }, now: number): number | undefined {
+  const seat = (tasks ?? []).find(team => team.inbox && team.status === 'active' && team.members[0]?.hostId === session.hostId && team.members[0].providerId === session.providerId
+    && team.members[0].nativeSessionId === session.nativeSessionId)?.members[0];
+  if (seat?.activity !== 'busy' || seat.busySince === undefined) return undefined;
+  const busy = mainSessionBusy({ now, busySince: seat.busySince, ...(seat.stepSince === undefined ? {} : { stepSince: seat.stepSince }) });
+  return busy && Math.max(1, Math.floor(busy.turnMs / 60_000));
+}
 
 /** What a side's answer says when the person brings it back into the conversation: their own words, quoting the answer. */
 export const bringBackText = (card: SideCard, t: Translate): string => `${t('timeline.side.quote', { title: card.title })}\n\n${card.summary.split('\n').map(line => `> ${line}`).join('\n')}`;

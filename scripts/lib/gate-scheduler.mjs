@@ -31,7 +31,8 @@ export const TIER_PROFILES = {
   'preview-browser': { memoryMiB: 1.4 * GIB, cores: 3, needs: 'verify' },
   // The Chromium flows hold the Chromium-only bot flows too: one worker takes longer than the tier's 600 s deadline, so the tier starts only with two.
   'e2e-chromium': { memoryMiB: 1 * GIB, cores: 2, needs: 'verify', workers: { min: 2, max: 2, extraMemoryMiB: 0.6 * GIB, extraCores: 1, flags: E2E_WORKER_FLAGS }, retryFlags: ['--retry=1'] },
-  'e2e-webkit': { memoryMiB: 1.3 * GIB, cores: 2, needs: 'verify', workers: { max: 2, extraMemoryMiB: 0.6 * GIB, extraCores: 1, flags: E2E_WORKER_FLAGS }, retryFlags: ['--retry=1'] },
+  // The WebKit flows (116 tests in 0.3.47) also outgrow the deadline with one worker: 623 s beside the preview tier on the Mac.
+  'e2e-webkit': { memoryMiB: 1.3 * GIB, cores: 2, needs: 'verify', workers: { min: 2, max: 2, extraMemoryMiB: 0.6 * GIB, extraCores: 1, flags: E2E_WORKER_FLAGS }, retryFlags: ['--retry=1'] },
   smoke: { memoryMiB: 1 * GIB, cores: 7, needs: 'verify', exclusive: true },
 };
 /** A tier without a measured profile is assumed heavy, so it never overlaps blindly. */

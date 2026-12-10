@@ -66,6 +66,8 @@ it('opens the read-only thread with the other bot, both sides oldest first with 
   const inbound = () => markers(container)[1]!.querySelector<HTMLButtonElement>('button')!;
   expect(inbound().hasAttribute('data-unread')).toBe(true);
   await act(async () => { inbound().click(); await vi.advanceTimersByTimeAsync(0); });
+  // The thread view loads on the tap, in its own chunk.
+  for (let tries = 0; tries < 20 && !document.querySelector('.agent-thread-message'); tries++) await act(async () => { await import('./exchanges/TwoPartyThread.js'); await vi.advanceTimersByTimeAsync(10); });
   expect(read).toHaveBeenCalledWith(me, { with: press });
   const thread = document.querySelector<HTMLElement>('.agent-thread')!;
   expect(thread.dataset.threadWith).toBe(press);

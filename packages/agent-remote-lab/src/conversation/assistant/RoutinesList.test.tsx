@@ -67,6 +67,19 @@ describe('a bot\'s routines in its details', () => {
     expect(lines[1]).toContain('checked, nothing needed · ≈ $0.002');
     expect(lines[2]).toContain('skipped: nothing to look at');
   });
+  it('shows the daily cap beside the work routine\'s cost, warns near it, and warns when no cap is set (2026-12-10: $4.5k in a day with none)', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const work = (usd: number) => routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 5 }, usage: [{ day: today, usd, tokens: 1, runs: 1 }], runs: [] });
+    const capped = await render(<RoutinesList choice={choice([work(2)], { dayCap: 20 }).value} />);
+    const cap = capped.querySelector('[data-work-cap]')!;
+    expect(cap.textContent).toBe('Daily cap for this bot\'s unattended work: ≈ $20');
+    expect(cap.getAttribute('data-tone')).toBe('neutral');
+    const near = await render(<RoutinesList choice={choice([work(17)], { dayCap: 20 }).value} />);
+    expect(near.querySelector('[data-work-cap]')!.getAttribute('data-tone')).toBe('warning');
+    const none = await render(<RoutinesList choice={choice([work(2)]).value} />);
+    expect(none.querySelector('[data-work-cap]')!.textContent).toBe('No daily cap: unattended work is not limited (set one under Unattended work)');
+    expect(none.querySelector('[data-work-cap]')!.getAttribute('data-tone')).toBe('warning');
+  });
   it('says the work routine is idle once every item is finished', async () => {
     const container = await render(<RoutinesList choice={choice([routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 5 }, runs: [] })].map(item => { const { dueAt: _due, ...rest } = item; return rest; })).value} />);
     expect(container.querySelector('li[data-routine="work"] .lab-routine-when')!.textContent).toContain('Idle: no open items');

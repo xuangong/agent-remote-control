@@ -344,6 +344,34 @@ export class TaskGroups {
       return { taskId: team.id, state: item.state };
     });
   }
+  /**
+   * The sub-session's Controller restarted and the session runs no turn in the new run (sub-session results R8). What the Relay still holds as running ended
+   * with the earlier run: a turn (it took its input and no end came, or it waited on an approval) and the background work its last turn left. The session is
+   * told what ended and to resume, its bot gets the notice as a result, and nothing is held as running any more. Anything else changes nothing.
+   */
+  restarted(hostId: string, call: Worker & { at: number }): Promise<{ taskId: string; state: TeamTask['state'] }> {
+    return this.workerChange(hostId, call, (team, self, item, now) => {
+      if (!live(item.state)) return { taskId: team.id, state: item.state };
+      const approval = item.state === 'needs_input' && item.waiting?.reason === 'interaction' ? item.waiting : undefined;
+      const turn = !!approval || item.state === 'working' && !inbound(team, self.id), tasks = item.background?.tasks ?? 0;
+      if (!turn && !tasks) return { taskId: team.id, state: item.state };
+      const when = new Date(call.at).toISOString().replace(/:\d\d\.\d+Z$/, 'Z');
+      const background = tasks ? `${tasks === 1 ? '1 background task' : `${tasks} background tasks`} (background commands, monitors, subagents)` : '';
+      const what = [turn ? 'running turn' : '', background].filter(Boolean).join(' and ');
+      const earlier = turn ? item.reportedSummary ?? '' : (item.result?.text ?? '').replace(/^\[[^\]\n]*still running; the result follows when they end\]\n?/, '');
+      if (approval) { approvalCleared(team, self, item, approval, now); delete item.waiting; }
+      delete item.background; delete item.reportedSummary; delete item.currentStep;
+      // A self-review, a work triage, an event run and a person's own side are not woken: they end silently or wait for the person.
+      const told = !item.review && !item.triage && !item.quiet && item.startedBy !== 'person';
+      item.result = { outcome: 'interrupted', text: `[Its ${what} ended when the Controller on its computer restarted (running again since ${when})${told ? '; it was told to resume' : ''}]\n${earlier}`.trim().slice(0, TASK_SUMMARY_LIMIT), at: now };
+      if (told) enqueue(team, owner(team), self, ['sub-restarted', team.id, call.at], taskUpdateText({ taskId: team.id, kind: 'message', label: 'the Relay',
+        body: `The Controller on this computer restarted (running again since ${when}). Your ${what} ended with its earlier run and did not finish. Check what it completed (files, logs, commits), start again what is still needed, and report your result with communicate_update (final_summary).` }), now);
+      item.state = inbound(team, self.id) ? 'working' : 'idle';
+      touch(team, item, now);
+      if (!item.review && !item.triage && !item.quiet) enqueue(team, self, owner(team), ['sub-restarted-result', team.id, call.at], resultText(team), now);
+      return { taskId: team.id, state: item.state };
+    });
+  }
   /** Tells a sub-session something the Relay wrote from the record; one that ended is not told. `held`: it waits for the session's next input. */
   notice(teamId: string, key: unknown[], text: string, held?: true): Promise<void> {
     return this.broker.change(teams => {

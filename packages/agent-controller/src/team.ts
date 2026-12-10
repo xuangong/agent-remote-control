@@ -128,6 +128,10 @@ export class TeamRuntime implements SessionRole {
   /** Counts seat bindings, so a group restored while its archive was being confirmed keeps its new seats. */
   private bindings = 0;
   private readonly boundAt = new Map<string, number>();
+  /** When this Controller run started: what an earlier run ran ended by then. */
+  private readonly startedAt = Date.now();
+  /** The sub-sessions an earlier run of this Controller kept, which the Relay has not yet been told this run runs nothing of (sub-session results R8). */
+  private readonly unconfirmed = new Set<string>();
   private readonly timer: ReturnType<typeof setInterval>;
   constructor(private readonly directory: string, private readonly access: TeamRuntimeAccess, private readonly request: (call: TeamHostCall) => Promise<unknown>, tickMs = 3000) {
     this.ready = this.restore();
@@ -156,6 +160,7 @@ export class TeamRuntime implements SessionRole {
     for (const record of this.records) {
       if (record.creation === 'dispatching') record.creation = 'unknown';
       for (const receipt of Object.values(record.receipts)) if (receipt.status === 'dispatching') { receipt.status = 'unknown'; receipt.error = 'Controller restarted after dispatch began. Inspect the session before resolving.'; }
+      if (record.creation === 'ready' && record.seat.task && record.seat.member.role === 'leader') this.unconfirmed.add(`${record.seat.teamId}:${record.seat.member.id}`);
     }
   }
   private async save() {
@@ -453,6 +458,7 @@ export class TeamRuntime implements SessionRole {
           }
           this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
           retained.add(leaseKey); const lease = held.lease;
+          if (this.unconfirmed.has(leaseKey)) await this.confirmRestart(leaseKey, team, member.id, lease);
           if (record.seat.task && member.role === 'leader') await this.syncGoal(record, team, lease).catch(() => undefined);
           // A task worker that was just given input may not show its turn yet: its presence waits for the next poll, so an ended turn is never inferred from it.
           let dispatched = false;
@@ -653,6 +659,19 @@ export class TeamRuntime implements SessionRole {
       return;
     }
     record.goalApplied = { revision, ...(desired ?? {}) }; await this.save();
+  }
+  /**
+   * The first look of this run at a sub-session an earlier run kept (sub-session results R8). Stopping or updating the Controller ends every CLI of that
+   * run with its turn and background work (native process lifecycle L13), so what the Relay still holds as running of it is gone: once the session is open
+   * and idle here, before anything is delivered to it, the Relay is told, and it tells the session and its bot. A turn running here (a runtime that
+   * survives a restart, such as the managed OpenCode server's) reports its own end. A failed report is retried on the next poll before any delivery.
+   */
+  private async confirmRestart(key: string, team: Team, memberId: string, lease: RemoteHostSessionLease): Promise<void> {
+    const item = team.task, state = lease.agent.snapshot().payload;
+    if (!item || item.state === 'ended' || state.activeTurn !== null) { this.unconfirmed.delete(key); return; }
+    if (!idle(lease)) return;
+    if (item.background || item.state === 'working' || item.waiting?.reason === 'interaction') await this.request({ action: 'sub_restarted', teamId: team.id, memberId, at: this.startedAt });
+    this.unconfirmed.delete(key);
   }
   private async interrupt(record: LocalSeat, at: number): Promise<void> {
     const target = this.access.sessionRouting.resolve(this.anchor(record.seat)).target;

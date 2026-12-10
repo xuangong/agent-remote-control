@@ -17,7 +17,7 @@ export interface PlanEdit { text: string; why: string; version?: number }
 /** A line the Relay queues for a bot, written from the record; `key` makes a repeated notice queue once. `held`: it waits for the receiver's next input. */
 export interface ItemNotice { to: string; text: string; key: unknown[]; held?: true }
 export interface Overwrite { field: BoardField | 'plan'; was: unknown; by: Writer }
-export interface ItemResult { key: number; version: number; overwrote?: Overwrite[] }
+export interface ItemResult { key: number; version: number; overwrote?: Overwrite[]; /** It waits for its receiver's plan, so a status of working was kept at waiting. */ awaitingPlan?: true }
 export interface BoardWrite { items: ItemResult[]; plan?: { version: number; overwrote?: Overwrite[] }; notices: ItemNotice[] }
 
 /** Items finished for a week are dropped, and the oldest finished ones beyond the board's size. */
@@ -91,6 +91,16 @@ function notices(board: string, before: Pick<BoardItem, 'title' | 'assignee' | '
   return out;
 }
 const snapshot = (item: BoardItem) => ({ title: item.title, assignee: item.assignee, status: item.status, brief: item.brief });
+/**
+ * The receiver's plan is required (operating model 2.6): an item handed to another bot or a sub-session waits for the receiver's plan,
+ * and until it arrives it is waiting, never working. Kept after every write that can hand an item over or set its status.
+ */
+function holdForPlan(item: BoardItem, handedOver: boolean, statusWritten: boolean): void {
+  if (item.assignee === 'self' || !boardItemOpen(item.status)) { delete item.awaitingPlan; return; }
+  // What the item becomes once the plan arrives: what its writer set now, or what it was meant to be when it was handed over.
+  if (handedOver || item.awaitingPlan && statusWritten) item.awaitingPlan = item.status === 'waiting' ? 'waiting' : 'working';
+  if (item.awaitingPlan) item.status = 'waiting';
+}
 
 /**
  * Writes items and the plan of one board in a change. `own`: the writer is a sub-session of the board's bot, which writes the status, links
@@ -112,6 +122,7 @@ export function writeBoard(box: TeamInbox, edits: readonly ItemEdit[] | undefine
       const item: BoardItem = { key, title, status: 'open', assignee: 'self', links: [], version: 1, changedAt: {}, updatedBy: by, updatedAt: now };
       board.items.push(item);
       apply(item, { ...edit, version: undefined }, by, now);
+      holdForPlan(item, item.assignee !== 'self', true);
       // The item is one write whatever fields it had.
       item.version = 1; item.changedAt = {};
       written.push({ key, version: 1 }); told.push(...notices(owner, undefined, item, by));
@@ -129,7 +140,8 @@ export function writeBoard(box: TeamInbox, edits: readonly ItemEdit[] | undefine
     // An item that moves to another assignee leaves the old one's place behind, unless the write sets the links itself.
     const moving = edit.assignee !== undefined && edit.assignee !== item.assignee && edit.links === undefined;
     apply(item, moving ? { ...edit, links: item.links.filter(link => !PLACE_KINDS.has(link.kind)) } : edit, by, now);
-    written.push({ key: item.key, version: item.version, ...(overwrote.length ? { overwrote } : {}) });
+    holdForPlan(item, before.assignee !== item.assignee && item.assignee !== 'self', edit.status !== undefined);
+    written.push({ key: item.key, version: item.version, ...(overwrote.length ? { overwrote } : {}), ...(item.awaitingPlan ? { awaitingPlan: true as const } : {}) });
     told.push(...notices(owner, before, item, by));
   }
   let planned: BoardWrite['plan'];
@@ -158,6 +170,7 @@ export function assignItem(box: TeamInbox, key: number, assignee: string, brief:
   const edit: ItemEdit = { assignee, ...moved || !item.brief ? { brief: brief.slice(0, BOARD_BRIEF_LIMIT) } : {}, ...item.status === 'open' ? { status: 'working' as const } : {}, ...same(links, item.links) ? {} : { links } };
   if (moved) delete item.report;
   apply(item, edit, by, now);
+  holdForPlan(item, moved && assignee !== 'self', false);
   return before.assignee !== 'self' && moved ? [{ to: before.assignee, text: itemChangedText({ title: item.title, what: NO_LONGER_YOURS }), key: ['item-notice', box.botId, key, item.version, before.assignee] }] : [];
 }
 /** The open item an assignee holds: the one named, or the only one it holds. */
@@ -176,8 +189,11 @@ export function reportItem(box: TeamInbox, assignee: string, key: number | undef
   const item = heldItem(boardOf(box, now), assignee, key);
   if (!item) return undefined;
   item.report = `${status === 'failed' ? 'Failed: ' : ''}${text}`.slice(0, 300);
-  const next = worker && status ? reported[status] : undefined;
-  const changed = next ? apply(item, { status: next.status, ...next.result ? { result: text.slice(0, 300) } : {} }, assignee, now) : [];
+  // The assignee's first word on the item is its plan: the item now counts as working.
+  const planned = item.awaitingPlan;
+  delete item.awaitingPlan;
+  const next = worker && status ? reported[status] : planned && planned !== item.status ? { status: planned } : undefined;
+  const changed = next ? apply(item, { status: next.status, ...'result' in next && next.result ? { result: text.slice(0, 300) } : {} }, assignee, now) : [];
   // The report is a write of its own when it changes nothing else.
   if (!changed.length) { item.version++; item.updatedBy = assignee; item.updatedAt = now; }
   return item;
@@ -212,6 +228,11 @@ export class BotBoard {
   /** A sub-session's result is the latest report of every open item it owns; the status stays with its owner to change. */
   reportOwned(bot: Assistant, owner: string, text: string): Promise<void> {
     return this.change(bot, (box, now) => { for (const item of boardOf(box, now).items.filter(entry => entry.assignee === owner && boardItemOpen(entry.status))) reportItem(box, owner, item.key, undefined, text, false, now); });
+  }
+  /** The assignee of an item that waits for its plan wrote about it (a message naming it, or a sub-session's update): that is its plan. */
+  async planned(bot: Assistant, assignee: string, key: number | undefined, text: string): Promise<void> {
+    if (!heldItem(this.read(bot), assignee, key)?.awaitingPlan) return;
+    await this.change(bot, (box, now) => { reportItem(box, assignee, key, undefined, text, false, now); });
   }
   report(bot: Assistant, assignee: string, key: number | undefined, status: string | undefined, text: string, worker: boolean): Promise<void> {
     return this.change(bot, (box, now) => { reportItem(box, assignee, key, status, text, worker, now); });

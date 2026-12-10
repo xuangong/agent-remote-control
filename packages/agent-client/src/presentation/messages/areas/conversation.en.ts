@@ -280,6 +280,7 @@ export const conversation = {
   'details.boardStatus.open': 'Open',
   'details.boardStatus.working': 'Working',
   'details.boardStatus.waiting': 'Waiting',
+  'details.boardAwaitingPlan': 'Waiting for the receiver\'s plan',
   'details.boardStatus.done': 'Done',
   'details.boardStatus.cancelled': 'Cancelled',
   'details.boardPlan': 'Plan',

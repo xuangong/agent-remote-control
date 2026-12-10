@@ -274,6 +274,9 @@ export class BotCalls {
   async subUpdate(hostId: string, call: Call<'sub_update'>) {
     const self = this.caller(hostId, call.owner), team = self.task ?? fail('Only a sub-session reports with communicate_update.');
     await this.tasks.update(hostId, { teamId: team.id, memberId: team.members[0]!.id, ...(call.currentStep ? { currentStep: call.currentStep } : {}), ...(call.finalSummary ? { finalSummary: call.finalSummary } : {}) });
+    // A sub-session's first report on the items it was handed is its plan (operating model 2.6).
+    const owner = this.ownerOf(self)?.standing, id = subSessionId(team.id), text = call.finalSummary ?? call.currentStep;
+    if (owner && text) for (const item of this.board.read(owner)?.items.filter(entry => entry.assignee === id && entry.awaitingPlan) ?? []) await this.board.planned(owner, id, item.key, clip(text, 300));
     return { message: 'Recorded.' };
   }
   /** A sub-session's turn ended: its Host reports how and with what text; its bot reads the result, and the items it owns carry it as their latest report. */
@@ -723,6 +726,8 @@ export class BotCalls {
     // A message about a board item answers what the receiver sent the sender about it (coordination gaps design 2, rule e); an ack answers nothing.
     const item = call.status === 'ack' ? undefined : call.item;
     if (from.standing && (answers.length || item !== undefined) && (result.outcome === 'delivered' || result.outcome === 'held')) await this.inboxes.answered(from.standing, answers, to.key, item);
+    // The receiver of a handed-over item answers with its plan: its first message about the item (operating model 2.6).
+    if (to.standing && call.status !== 'ack' && (result.outcome === 'delivered' || result.outcome === 'held')) await this.board.planned(to.standing, from.key, call.item, call.text.slice(0, 300));
     return result;
   }
   /** Where a message goes by who sends it to whom, and the outcome. A bot's message is urgent unless its sender marked it not urgent. */

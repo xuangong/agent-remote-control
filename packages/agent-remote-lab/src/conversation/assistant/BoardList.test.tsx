@@ -46,6 +46,11 @@ describe('the board in a bot\'s details', () => {
     item(4, { title: 'Dropped idea', status: 'cancelled', closedAt: 6 })],
   { text: 'Ship the release first.', version: 3, changes: [{ at: 900, by: 'person', why: 'You asked for speed.' }, { at: 800, by: id(1), why: 'The build broke.' }] });
 
+  it('says an item handed over waits for the receiver\'s plan, and shows its status once the plan arrived', async () => {
+    const container = await render(<BoardList choice={choice(board([item(1, { status: 'waiting', assignee: id(2), awaitingPlan: 'working' }), item(2, { status: 'waiting', assignee: id(2) })]))} />);
+    expect(row(container, 1).querySelector('.lab-board-status')!.textContent).toBe('Waiting for the receiver\'s plan');
+    expect(row(container, 2).querySelector('.lab-board-status')!.textContent).toBe('Waiting');
+  });
   it('shows the plan note with its changes, then open items as a tree with status, assignee, links, result and latest report, and finished ones under Done', async () => {
     const container = await render(<BoardList choice={choice(rich)} />);
     const plan = container.querySelector('[data-board-plan]')!;

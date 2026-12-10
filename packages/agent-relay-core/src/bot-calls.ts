@@ -210,13 +210,12 @@ export class BotCalls {
     if (team.task!.state === 'ended') return { sub_session_id: subSessionId(team.id), delivered_as: 'unreachable', message: 'This sub-session has ended. Start a new one for more work.' };
     const items = (call.trackedTaskKeys ?? []).map(key => this.ownItem(self, key));
     const first = items[0];
-    const before = team.messages.length;
     const result = await this.tasks.send(hostId, { owner: call.owner, teamId: team.id, operationId: call.operationId, text: call.text, title: call.title, ...(call.delivery ? { delivery: call.delivery } : {}),
       ...(first ? { item: { board: self.key, key: first.key, title: first.title } } : {}) }, first ? itemTagText({ key: first.key, title: first.title, from: self.name }) : undefined);
     const id = subSessionId(team.id);
     for (const item of items) await this.notify(await this.board.assign(standing, item.key, id, call.text.slice(0, BOARD_BRIEF_LIMIT), self.key, [{ kind: 'sub_session', value: id }]));
     const after = this.broker.ports.read().find(item => item.id === team.id)!;
-    const delivered = after.messages.length === before ? 'duplicate' : after.members[0]!.creation === 'ready' ? 'delivered' : 'held';
+    const delivered = result.duplicate ? 'duplicate' : after.members[0]!.creation === 'ready' ? 'delivered' : 'held';
     return { sub_session_id: id, delivered_as: delivered, status: result.state, message: delivered === 'duplicate' ? 'That work was already sent.' : 'The sub-session gets it between its turns.' };
   }
   /** The caller's sub-sessions with how each stands: lifecycle, whether a turn runs, the last work and result, and for how long it has been idle. */

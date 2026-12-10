@@ -119,6 +119,47 @@ describe('sub-sessions of a bot', () => {
     expect(await f.start('One more')).toMatchObject({ status: 'working' });
   });
 
+  it('tells new work from a repeated call by its operation id, though the delivered work was compacted out of the Team meanwhile (E15, 2026-12-10)', async () => {
+    const f = fixture();
+    const { sub_session_id: id } = await f.start() as { sub_session_id: string };
+    f.settle();
+    const send = (operationId: string) => f.call(f.as('chief'), 'send_to_sub_session', { subSessionId: id, operationId, text: `Work ${operationId}.`, title: operationId });
+    // Its first work and this one were taken: the next change compacts them into receipts, and the Team's message count drops.
+    expect(await send('one')).toMatchObject({ delivered_as: 'delivered' });
+    f.settle();
+    const queued = f.sub().messages.length;
+    expect(await send('two')).toMatchObject({ delivered_as: 'delivered' });
+    expect(f.sub().messages.length).toBeLessThanOrEqual(queued);
+    expect(f.inputs(f.sub(), 0).at(-1)).toMatchObject({ kind: 'message', body: 'Work two.' });
+    // The same operation again is a duplicate, also once its message is only a receipt, and is not sent twice.
+    f.settle();
+    await send('three');
+    expect(await send('one')).toMatchObject({ delivered_as: 'duplicate' });
+    expect(await send('three')).toMatchObject({ delivered_as: 'duplicate' });
+  });
+
+  it('tells its bot what the person wrote to it once per operation, also after that message was delivered and compacted into a receipt', async () => {
+    const f = fixture();
+    await f.start();
+    f.settle();
+    const told = (operationId: string, text: string) => f.broker.hostCall('mac', { action: 'sub_told', teamId: f.sub().id, memberId: f.sub().members[0]!.id, operationId, text } as never);
+    const tolds = () => f.sub().messages.filter(message => message.to === f.sub().members[1]!.id && parseTaskInputs(message.text)?.[0]?.kind === 'told');
+    await told('p1', 'Use the release branch.');
+    expect(tolds()).toHaveLength(1);
+    const first = tolds()[0]!.id;
+    // The bot took it; the next change compacts it into a receipt. The same operation again tells nothing; a new one does.
+    f.settle();
+    await told('p2', 'Also tag it.');
+    expect(f.sub().messages.some(message => message.id === first)).toBe(false);
+    expect(f.sub().deliveryReceipts?.some(receipt => receipt.id === first)).toBe(true);
+    f.settle();
+    await told('p1', 'Use the release branch.');
+    await told('p2', 'Also tag it.');
+    expect(tolds().filter(message => message.status === 'queued')).toEqual([]);
+    await told('p3', 'And push it.');
+    expect(tolds().filter(message => message.status === 'queued').map(message => parseTaskInputs(message.text)?.[0])).toEqual([expect.objectContaining({ kind: 'told', body: 'And push it.' })]);
+  });
+
   it('gives the same sub-session more work as input, keeping its record, and says when it has ended', async () => {
     const f = fixture();
     const { sub_session_id: id } = await f.start() as { sub_session_id: string };

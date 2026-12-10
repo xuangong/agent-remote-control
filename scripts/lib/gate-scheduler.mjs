@@ -29,7 +29,8 @@ export const TIER_PROFILES = {
   verify: { memoryMiB: 3.2 * GIB, cores: 8 },
   components: { memoryMiB: 2 * GIB, cores: 4, needs: 'verify', apart: ['e2e-chromium', 'e2e-webkit'], workers: { max: 2, extraMemoryMiB: 0.7 * GIB, extraCores: 2, flags: count => ['--workers', String(count)] }, retryFlags: ['--retries', '1'] },
   'preview-browser': { memoryMiB: 1.4 * GIB, cores: 3, needs: 'verify' },
-  'e2e-chromium': { memoryMiB: 1 * GIB, cores: 2, needs: 'verify', workers: { max: 2, extraMemoryMiB: 0.6 * GIB, extraCores: 1, flags: E2E_WORKER_FLAGS }, retryFlags: ['--retry=1'] },
+  // The Chromium flows hold the Chromium-only bot flows too: one worker takes longer than the tier's 600 s deadline, so the tier starts only with two.
+  'e2e-chromium': { memoryMiB: 1 * GIB, cores: 2, needs: 'verify', workers: { min: 2, max: 2, extraMemoryMiB: 0.6 * GIB, extraCores: 1, flags: E2E_WORKER_FLAGS }, retryFlags: ['--retry=1'] },
   'e2e-webkit': { memoryMiB: 1.3 * GIB, cores: 2, needs: 'verify', workers: { max: 2, extraMemoryMiB: 0.6 * GIB, extraCores: 1, flags: E2E_WORKER_FLAGS }, retryFlags: ['--retry=1'] },
   smoke: { memoryMiB: 1 * GIB, cores: 7, needs: 'verify', exclusive: true },
 };
@@ -54,15 +55,16 @@ export const DEFAULT_LIMITS = {
   idleWaitMs: 2 * 60_000,
 };
 
-/** The most Playwright workers of a tier that fit in the headroom, at least one. */
+/** The most Playwright workers of a tier that fit in the headroom, down to its minimum (`workers.min`, else one); 0 when not even that fits. */
 function workersThatFit(profile, room) {
   const spec = profile.workers;
   if (!spec) return 1;
-  for (let workers = spec.max; workers > 1; workers--) {
+  const least = spec.min ?? 1;
+  for (let workers = spec.max; workers > 1 && workers >= least; workers--) {
     const extra = workers - 1;
     if (profile.memoryMiB + extra * spec.extraMemoryMiB <= room.memoryMiB && profile.cores + extra * spec.extraCores <= room.cores) return workers;
   }
-  return 1;
+  return least > 1 ? 0 : 1;
 }
 
 const gib = mib => `${(mib / GIB).toFixed(1)} GiB`;
@@ -98,12 +100,16 @@ export function decideNext({ pending, running, milestones, machine, limits = DEF
     if (running.length >= limits.maxParallel) { reasons.push(`${tier.id} waits: ${limits.maxParallel} tiers are running`); continue; }
     if (!running.length) {
       if (machine.pressure !== 'normal' && idleMs < limits.idleWaitMs) { reasons.push(`${tier.id} waits for memory pressure to fall`); continue; }
-      return { start: { tier, workers: workersThatFit(profile, { memoryMiB: Math.max(room.memoryMiB, profile.memoryMiB), cores: coreBudget }) }, reason: `${tier.id} starts, nothing else running (${numbers})` };
+      // Alone, a tier always starts, with at least its minimum of workers.
+      const workers = Math.max(profile.workers?.min ?? 1, workersThatFit(profile, { memoryMiB: Math.max(room.memoryMiB, profile.memoryMiB), cores: coreBudget }));
+      return { start: { tier, workers }, reason: `${tier.id} starts, nothing else running (${numbers})` };
     }
     if (machine.pressure !== 'normal') { reasons.push(`${tier.id} waits: memory pressure is ${machine.pressure}`); continue; }
     if (room.memoryMiB < profile.memoryMiB) { reasons.push(`${tier.id} waits: needs ${gib(profile.memoryMiB)}, ${gib(Math.max(0, room.memoryMiB))} free to use`); continue; }
     if (room.cores < profile.cores) { reasons.push(`${tier.id} waits: needs ${profile.cores} cores, ${Math.max(0, room.cores).toFixed(1)} free`); continue; }
-    return { start: { tier, workers: workersThatFit(profile, room) }, reason: `${tier.id} starts (${numbers}; needs ${gib(profile.memoryMiB)}, ${profile.cores} cores)` };
+    const workers = workersThatFit(profile, room);
+    if (!workers) { reasons.push(`${tier.id} waits: needs room for ${profile.workers.min} workers`); continue; }
+    return { start: { tier, workers }, reason: `${tier.id} starts (${numbers}; needs ${gib(profile.memoryMiB)}, ${profile.cores} cores)` };
   }
   return { start: null, reason: reasons.length ? `${reasons.join('; ')} (${numbers})` : 'nothing pending' };
 }

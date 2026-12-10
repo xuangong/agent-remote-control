@@ -13,7 +13,7 @@
  * returns to the session as the owner `alice`. The Controller is paired through an invitation made as that owner.
  */
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { startOnFreePort } from './free-port.js';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createAgentHost, planUninstall, runUninstall, tellRelayUninstalled, type AgentHost, type UninstallPorts } from '@orchardworks/agent-remote-controller';
@@ -71,18 +71,8 @@ export interface StackOptions extends Omit<ScriptedProviderOptions, 'succession'
   incidents?: boolean;
 }
 
-async function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => { const { port } = probe.address() as { port: number }; probe.close(() => resolvePort(port)); });
-  });
-}
-
 export async function startStack(options: StackOptions = {}) {
   const state = await mkdtemp(join(tmpdir(), 'arc-e2e-stack-'));
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
   const workspace = await realpath(await mkdtemp(join(state, 'workspace-')));
   const successor = options.succession ? { workspace, ...(options.succession.beforeCreate ? { beforeCreate: options.succession.beforeCreate } : {}) } : undefined;
   const provider = scriptedProvider({ ...options, succession: successor, ...(options.workspaces ? { workspaceRoot: workspace } : {}), ...(options.tools ? { cwd: workspace } : {}) });
@@ -90,12 +80,24 @@ export async function startStack(options: StackOptions = {}) {
   const webDist = options.webDist ?? WORKBENCH_DIST;
   const update = options.controllerUpdate;
   const controllerReleases = update ? { latest: async () => update.release, version: async () => update.release } : undefined;
-  const relayOptions = { origin, stateDir: join(state, 'relay'), webDist, journals: true, ...(options.journalLimits ? { journalLimits: options.journalLimits } : {}), ...(controllerReleases ? { controllerReleases } : {}),
-    ...(options.pushServices ? { pushServices: options.pushServices } : {}) };
-  const gateway = options.signIn ? await createSignInGateway({ origin, webDist, ...(options.signIn.automaticSignIn ? { automaticSignIn: true } : {}),
-    ...(controllerReleases ? { controllerReleases } : {}) }) : undefined;
-  const startRelay = async () => { const started = gateway ? await gateway.createRelay() : await createDevboxServer(relayOptions); await started.listen(port, '127.0.0.1'); return started; };
-  let relay = await startRelay();
+  // The Relay's origin names its port, so the port is chosen before the Relay is built; the real bind decides whether it is still free,
+  // and a port another process took meanwhile is given up for the next one (free-port.ts).
+  const build = async (port: number) => {
+    const origin = `http://127.0.0.1:${port}`;
+    const relayOptions = { origin, stateDir: join(state, 'relay'), webDist, journals: true, ...(options.journalLimits ? { journalLimits: options.journalLimits } : {}), ...(controllerReleases ? { controllerReleases } : {}),
+      ...(options.pushServices ? { pushServices: options.pushServices } : {}) };
+    const gateway = options.signIn ? await createSignInGateway({ origin, webDist, ...(options.signIn.automaticSignIn ? { automaticSignIn: true } : {}),
+      ...(controllerReleases ? { controllerReleases } : {}) }) : undefined;
+    const startRelay = async () => {
+      const started = gateway ? await gateway.createRelay() : await createDevboxServer(relayOptions);
+      try { await started.listen(port, '127.0.0.1'); } catch (error) { await started.close().catch(() => undefined); throw error; }
+      return started;
+    };
+    try { return { origin, gateway, startRelay, relay: await startRelay() }; } catch (error) { await gateway?.close(); throw error; }
+  };
+  const { port, started: built } = await startOnFreePort(build);
+  const { origin, gateway, startRelay } = built;
+  let relay = built.relay;
   let connection = gateway ? await gateway.invitation() : await (relay as Awaited<ReturnType<typeof createDevboxServer>>).getConnection();
   let controller: AgentHost | undefined;
   const installationId = options.installationId ?? 'e2e-controller';

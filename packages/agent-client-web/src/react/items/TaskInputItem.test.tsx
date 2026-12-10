@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { expect, it } from 'vitest';
-import { BOT_INSTRUCTIONS_VERSION, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
+import { BOT_INSTRUCTIONS_VERSION, busyNoteText, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
 import { TaskDirectoryContext } from '../TaskDirectory.js';
 import { render } from '../../test/setup.js';
 import { UserMessageItem } from './MessageItem.js';
@@ -155,4 +155,11 @@ it('names the item an assignment serves in the folded line, and off the text, fo
   const brief = await render(<UserMessageItem item={message(taskBriefText({ taskId: 't1', from: 'Chief', title: 'Regression', brief: 'Run it.', tag }))} />);
   expect(brief.querySelector('.agent-task-input .agent-task-item')?.textContent).toBe('Item 7 · Run the regression');
   expect(brief.querySelector('.agent-task-input')?.textContent).not.toContain('[Item');
+});
+
+it('shows the note that a bot\'s own main session is busy too long as one quiet line, never the person\'s bubble (operating model 2.5)', async () => {
+  const container = await render(<UserMessageItem item={message(busyNoteText({ turnMs: 12 * 60_000, stepMs: 3 * 60_000, over: 'both' }))} />);
+  expect(container.querySelector('[data-busy-turn="12"]')?.textContent).toBe('Main session busy: 12 min in this turn, 3 min in this step');
+  expect(container.textContent).not.toContain('create_sub_session');
+  expect(container.querySelector('.agent-message-user')).toBeNull();
 });

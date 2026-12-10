@@ -371,6 +371,27 @@ describe('messages between assistants', () => {
     }
   });
 
+  it('reports how long a bot\'s busy main session has been in its current step, so the Relay knows when it is busy too long, and clears it when idle', async () => {
+    const bots = [{ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'host', providerId: 'codex', nativeSessionId: 'tracker', title: 'tracker' } }] },
+      bots: { rank: 'm', members: { v1: { botId: 'b_' + 'd'.repeat(32), name: 'Tracker', mission: 'Track the release.' } } } }] as never;
+    const steps: Array<number | undefined> = [];
+    const h = await botsHarness({ tasks: true, groups: bots, sessions: ['tracker'], intercept: (call, forward) => { if (call.action === 'presence') steps.push('stepForMs' in call ? call.stepForMs : undefined); return forward(call); } });
+    cleanups.push(() => h.close());
+    await h.host({ action: 'bot_enablement' });
+    await h.runtime.tick();
+    h.busy('tracker', true);
+    steps.length = 0;
+    await h.runtime.tick();
+    expect(steps).toEqual([expect.any(Number)]);
+    const seat = () => h.teams().find(team => team.inbox)!.members[0]!;
+    expect(seat()).toMatchObject({ activity: 'busy', busySince: expect.any(Number), stepSince: expect.any(Number) });
+    h.busy('tracker', false);
+    await h.runtime.tick();
+    expect(steps.at(-1)).toBeUndefined();
+    expect(seat().activity).toBe('idle');
+    expect(seat().busySince).toBeUndefined();
+  });
+
   it('reports a bot\'s seat idle again once its session took the input and its turn ended, though the Relay no longer lists the settled input', async () => {
     const bots = [{ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'host', providerId: 'codex', nativeSessionId: 'tracker', title: 'tracker' } }] },
       bots: { rank: 'm', members: { v1: { botId: 'b_' + 'd'.repeat(32), name: 'Tracker', mission: 'Track the release.' } } } }] as never;

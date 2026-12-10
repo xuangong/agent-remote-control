@@ -5,7 +5,7 @@ import { botViews, windowPrimaryViewId } from '@orchardworks/agent-remote-protoc
 import { useOtherSessions, type OtherSessionSource } from '../features/chats/useOtherSessions.js';
 import { projectBotRoster, type BotRosterOptions } from '../kernel/bot-roster.js';
 import { endedWorkSessions } from '../kernel/ended-work-sessions.js';
-import { workingSubSessions } from '../features/tasks/task-directory.js';
+import { mainSessionBusyMinutes, workingSubSessions } from '../features/tasks/task-directory.js';
 import { anythingHiddenInChats } from '../kernel/hidden-in-chats.js';
 import { assistantReminders, type Reminder } from '../kernel/assistant-groups.js';
 import { sharedReminders } from '../features/chats/bot-attention.js';
@@ -196,6 +196,7 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     status: session => sessionActivity(session, tracking.liveObservations, shared.states), host: hostFacts(shared), t,
     residency: session => shared.states?.residency(session), provider: providerFacts,
     workingSubSessions: session => workingSubSessions(teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined, session),
+    mainSessionBusy: session => mainSessionBusyMinutes(teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined, session, Date.now()),
     current: currentBotSession, earlier: earlierBotSessions, reply: session => shared.states?.reply(session) ?? lastReply(session), unread: (session, replyAt) => !!shared.reads?.unread(session, replyAt),
     draft: session => shared.drafts?.draft(session)?.text, waiting: session => (shared.outbox?.entries(session).length ?? 0) > 0,
     activityAt: session => latestOf(shared.states?.state(session).updatedAt, (shared.states?.reply(session) ?? lastReply(session))?.replyAt) });

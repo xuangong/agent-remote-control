@@ -147,6 +147,7 @@ export const conversation = {
 
   // Bot presence: online, dormant, working, needs you, offline (`bot-presence.ts`).
   'presence.needsYou': 'Needs you',
+  'presence.busyMain': 'Main session busy {minutes} min',
   'presence.working': 'Working',
   'presence.online': 'Online',
   'presence.dormant': 'Dormant',

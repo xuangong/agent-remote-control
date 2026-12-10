@@ -29,8 +29,8 @@ function fixture() {
   const call = (who: string, action: Record<string, unknown>) => broker.hostCall('mac', { ...action, owner: as(who) } as never) as Promise<any>;
   const peer = async (id: string, from = 'chief') => ((await call(from, { action: 'list_bots' })).bots as Array<Record<string, unknown>>).find(bot => bot.id === id)!;
   const inbox = (botId: string) => state.find(team => team.inbox?.botId === botId)!;
-  const presence = (botId: string, activity: 'idle' | 'busy', interaction?: string) => { const team = inbox(botId);
-    return broker.hostCall('mac', { action: 'presence', teamId: team.id, memberId: team.members[0]!.id, activity, ...(interaction ? { interaction } : {}) } as never); };
+  const presence = (botId: string, activity: 'idle' | 'busy', interaction?: string, stepForMs?: number) => { const team = inbox(botId);
+    return broker.hostCall('mac', { action: 'presence', teamId: team.id, memberId: team.members[0]!.id, activity, ...(interaction ? { interaction } : {}), ...(stepForMs === undefined ? {} : { stepForMs }) } as never); };
   let sent = 0;
   const say = (to: string) => call('chief', { action: 'bot_message', operationId: `op-${++sent}`, to, text: 'Hello.' });
   return { recorded, residency, providers, broker, call, peer, inbox, presence, say, advance: (ms: number) => { now += ms; }, goOffline: (host: string) => { offline.set(host, now); }, uninstall: (host: string) => { uninstalled.set(host, now); }, state: () => state };
@@ -89,8 +89,29 @@ describe('peer status in list_bots', () => {
 
   it('shows a running turn with how long it has run', async () => {
     const f = fixture();
-    await f.say('Tracker'); await f.presence(ids.tracker, 'busy'); f.advance(125_000);
-    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'working', for: '2 min', queued_input: 2 });
+    await f.say('Tracker'); await f.presence(ids.tracker, 'busy'); f.advance(100_000);
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'working', for: '1 min', queued_input: 2 });
+  });
+
+  it('shows a main session busy too long, one step over 2 min or one turn over 10 min, and tells the bot once in that turn (operating model 2.5)', async () => {
+    const f = fixture();
+    const notes = () => f.inbox(ids.tracker).messages.filter(message => message.text.startsWith('[Busy in main session'));
+    await f.say('Tracker'); await f.presence(ids.tracker, 'busy', undefined, 0);
+    // Steps that keep moving: the turn is long only after 10 min.
+    for (let minute = 1; minute <= 9; minute++) { f.advance(60_000); await f.presence(ids.tracker, 'busy', undefined, 30_000); }
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'working' });
+    expect(notes()).toEqual([]);
+    f.advance(61_000); await f.presence(ids.tracker, 'busy', undefined, 30_000);
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'busy in main session', for: '10 min', step: '30 s' });
+    expect(notes()).toEqual([expect.objectContaining({ steer: true, text: expect.stringContaining('[Busy in main session · 10 min in this turn · 1 min in this step]') })]);
+    // Once per turn: the next report says nothing again; a new turn may be told again.
+    f.advance(60_000); await f.presence(ids.tracker, 'busy', undefined, 90_000);
+    expect(notes()).toHaveLength(1);
+    await f.presence(ids.tracker, 'idle');
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: expect.not.stringMatching(/busy/) });
+    await f.presence(ids.tracker, 'busy', undefined, 0); f.advance(130_000); await f.presence(ids.tracker, 'busy', undefined, 130_000);
+    expect(await f.peer(ids.tracker)).toMatchObject({ status: 'busy in main session', step: '2 min' });
+    expect(notes()).toHaveLength(2);
   });
 
   it('shows a pending approval as waiting on the person, until it is answered', async () => {

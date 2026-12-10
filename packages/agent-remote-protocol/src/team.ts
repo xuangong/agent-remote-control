@@ -45,6 +45,8 @@ export const TeamMember = Type.Object({
   chain: Type.Optional(Type.Object({ id: ChainId, at: Type.Number() }, object)),
   /** The person stopped what this member's session runs: its Host stops a running turn once for each value. */
   interrupt: Type.Optional(Type.Number()),
+  /** While its session is busy: when the turn started, and when its current step did (main-session-busy.ts). */
+  busySince: Type.Optional(Type.Number()), stepSince: Type.Optional(Type.Number()),
   /**
    * Stop everything (coordination gaps design 1): its Host stops the session's background work once for each `at`, and its running turn too unless
    * `turn` is false (a bot that stops itself keeps the turn it asked in), then reports what it stopped with `stop_report`.
@@ -150,6 +152,8 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   routines: Type.Optional(Type.Array(Routine, { maxItems: ROUTINES_PER_BOT })),
   /** The latest stops of everything this bot ran (coordination gaps design 1), oldest first. */
   stops: Type.Optional(Type.Array(BotStop, { maxItems: STOPS_KEPT })),
+  /** The turn (its `busySince`) the bot was last told its main session was busy too long: once per turn. */
+  busyNoted: Type.Optional(Type.Number()),
   /** The latest versions of its mission and guidance, oldest first (operating model 2.7). */
   missions: Type.Optional(Type.Array(MissionVersion, { maxItems: MISSION_VERSIONS_KEPT })),
   /** Retired: the quiet timers of an earlier Relay. They are dropped when the state loads. */
@@ -231,7 +235,9 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('read'), teamId: id, memberId: id }, object),
   Type.Object({ action: Type.Literal('presence'), teamId: id, memberId: id, activity: enumOf('idle', 'busy', 'unknown'),
     // A task worker's pending native interaction, which only the person answers.
-    interaction: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_TOLD_LIMIT })) }, object),
+    interaction: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_TOLD_LIMIT })),
+    // While busy: how long since the session last did anything, the length of its current step so far.
+    stepForMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 7 * 24 * 60 * 60_000 })) }, object),
   Type.Object({ action: Type.Literal('claim'), teamId: id, memberId: id, messageId: id, expectedNativeSessionId: Type.Optional(NativeSessionRef.properties.nativeSessionId) }, object),
   Type.Object({ action: Type.Literal('settle'), teamId: id, memberId: id, messageId: id, resolvedTarget: Type.Optional(NativeSessionRef), outcome: enumOf('accepted', 'rejected', 'unknown'), acceptance: Type.Optional(enumOf('started', 'queued', 'handled')), error: Type.Optional(short) }, object),
   // The calling Host's sessions that are bots, with their missions: they get the bots' tools and standing instructions.

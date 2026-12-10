@@ -63,6 +63,7 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.personWrote': '用户给 {bot} 发了消息',
   'timeline.itemChanged': '事项“{title}”有变化',
   'timeline.chiefChanged': '主管有变化',
+  'timeline.busyMainSession': '主会话忙：本回合 {turn} 分钟，这一步 {step} 分钟',
   'timeline.stopped': '已由 {by} 停止',
   'timeline.itemTag': '事项 {key} · {title}',
   'timeline.itemKey': '事项 {key}',

@@ -389,6 +389,14 @@ export function stoppedText(input: { by: string; turns: number; subSessions: num
     ...count(input.messages, 'message withdrawn', 'messages withdrawn')].join(', ') || 'nothing was running';
   return `[Stopped · by ${heading(input.by)} · ${what}${input.reason ? ` · ${heading(input.reason).replace(/\]/g, ')')}` : ''}]`;
 }
+/**
+ * What a bot's main session reads after a Controller restart ended its running turn or the background work its last turn left (sub-session results R9):
+ * when the Controller runs again and what ended. It starts a turn, so the bot resumes.
+ */
+export function restartedText(input: { since: string; turn: boolean; background: number }): string {
+  const work = [input.turn ? 'running turn' : '', input.background ? `${input.background === 1 ? '1 background task' : `${input.background} background tasks`} (background commands, monitors, subagents)` : ''].filter(Boolean).join(' and ');
+  return `[Controller restarted · running again since ${heading(input.since)} · your ${work || 'work'} ended with its earlier run; check what it completed, start again what is still needed and tell whoever waits on it]`;
+}
 /** Takes the line that names a board item off the start of a message body, as `itemTagText` wrote it, and says which item it was. */
 export function splitItemTag(body: string): { item?: { key: number; title: string; from: string }; body: string } {
   const [first, ...rest] = body.split('\n'), tag = itemTagFrame.exec(first ?? '');
@@ -402,6 +410,7 @@ const workLogFrame = /^\[Work log since your last turn · (\d+) new\]$/;
 const itemChangedFrame = /^\[Item (?:(\d+) )?"([^"]+)" changed · (.+)\]$/;
 const chiefChangedFrame = /^\[Chief changed · (.+)\]$/;
 const stoppedFrame = /^\[Stopped · by (.+?) · (.+)\]$/;
+const restartedFrame = /^\[Controller restarted · running again since (.+?) · (.+)\]$/;
 const itemTagFrame = /^\[Item (\d+) "([^"]+)" · from (.+)\]$/;
 const personWroteFrame = /^\[The person wrote to ([^\]]+)\] (.+)$/;
 const roomFrame = /^\[Room "(.+)" · (\S+) · your turn · (\d+) new messages? · ends in (\d+) min\]$/;
@@ -429,7 +438,8 @@ export type TaskInput =
   | { kind: 'chief_changed'; body: string }
   | { kind: 'stopped'; by: string; body: string }
   /** Its own main session has been busy too long (operating model 2.5): once per turn. */
-  | { kind: 'busy'; turnMinutes: number; stepMinutes: number };
+  | { kind: 'busy'; turnMinutes: number; stepMinutes: number }
+  | { kind: 'restarted'; since: string; body: string };
 const wordKinds = new Map(Object.entries(kindWords).map(([kind, word]) => [word, kind as TaskInputKind]));
 const framePattern = new RegExp(`^\\[Sub-session (\\S+) · (${Object.values(kindWords).join('|')}) · (.+)\\]$`);
 /** Reads one brief or update the Relay framed; any other text, or a frame without its closing guidance, is not a task input. */
@@ -446,6 +456,8 @@ function parseOne(lines: string[]): TaskInput | undefined {
   if (busy) return lines.length === 2 && lines[1] === BUSY_GUIDANCE ? { kind: 'busy', turnMinutes: Number(busy[1]), stepMinutes: Number(busy[2]) } : undefined;
   const stopped = stoppedFrame.exec(lines[0] ?? '');
   if (stopped) return lines.length === 1 ? { kind: 'stopped', by: stopped[1]!, body: stopped[2]! } : undefined;
+  const restarted = restartedFrame.exec(lines[0] ?? '');
+  if (restarted) return lines.length === 1 ? { kind: 'restarted', since: restarted[1]!, body: restarted[2]! } : undefined;
   const log = workLogFrame.exec(lines[0] ?? '');
   if (log) return lines.length >= 3 && lines.at(-1) === WORK_LOG_GUIDANCE ? { kind: 'work_log', count: Number(log[1]), body: lines.slice(1, -1).join('\n') } : undefined;
   const ask = askFrame.exec(lines[0] ?? '');
@@ -474,7 +486,7 @@ function parseOne(lines: string[]): TaskInput | undefined {
 export const joinTaskInputs = (texts: readonly string[]): string => texts.join('\n\n');
 /** Reads one or several task inputs the Relay framed and the Controller joined; anything else is not task input. */
 export function parseTaskInputs(text: string): TaskInput[] | undefined {
-  const lines = text.split('\n'), starts = lines.flatMap((line, index) => (framePattern.test(line) || assistantFrame.test(line) || roomFrame.test(line) || standingFrame.test(line) || routineFrame.test(line) || personWroteFrame.test(line) || askFrame.test(line) || workLogFrame.test(line) || itemChangedFrame.test(line) || chiefChangedFrame.test(line) || stoppedFrame.test(line) || busyFrame.test(line)) && (index === 0 || lines[index - 1] === '') ? [index] : []);
+  const lines = text.split('\n'), starts = lines.flatMap((line, index) => (framePattern.test(line) || assistantFrame.test(line) || roomFrame.test(line) || standingFrame.test(line) || routineFrame.test(line) || personWroteFrame.test(line) || askFrame.test(line) || workLogFrame.test(line) || itemChangedFrame.test(line) || chiefChangedFrame.test(line) || stoppedFrame.test(line) || busyFrame.test(line) || restartedFrame.test(line)) && (index === 0 || lines[index - 1] === '') ? [index] : []);
   if (starts[0] !== 0) return undefined;
   const inputs: TaskInput[] = [];
   for (const [position, start] of starts.entries()) {

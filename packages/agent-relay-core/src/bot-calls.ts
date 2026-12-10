@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
@@ -534,6 +534,21 @@ export class BotCalls {
       return stopped;
     });
     return { bots, note: 'Each Host confirms what it stopped; the bot\'s record shows the confirmed counts.' };
+  }
+  /**
+   * A Controller restart ended a standing bot's running turn, or the background work its last turn left (sub-session results R9). The bot is woken with what
+   * ended and since when, so it resumes; its chief, if a bot, is told by a message from it. A restart is told once; a sub-session reports with `sub_restarted`.
+   */
+  async restarted(hostId: string, call: Call<'bot_restarted'>) {
+    const self = this.main(hostId, call.owner), bot = self.standing ?? fail('Only a standing bot is told of a restart; a sub-session reports with sub_restarted.');
+    if (!call.turn && call.background === 0) return { told: false };
+    const since = new Date(call.at).toISOString().replace(/:\d\d\.\d+Z$/, 'Z');
+    await this.messages.notice(bot, ['restarted', bot.key, call.at], restartedText({ since, turn: call.turn, background: call.background }));
+    const work = [call.turn ? 'my running turn' : '', call.background ? `${call.background === 1 ? '1 background task' : `${call.background} background tasks`} of mine` : ''].filter(Boolean).join(' and ');
+    const chief = bot.chief ? accountDirectory(this.ports.groups()).find(item => item.key === bot.chief && item.key.startsWith('b_')) : undefined;
+    if (chief) await this.messages.deliver({ key: bot.key, name: bot.name }, chief, { operationId: `restarted-${call.at}`, priority: 'normal',
+      text: `The Controller on my computer restarted (running again since ${since}); ${work} ended with its earlier run. I was told to resume.` }).catch(() => undefined);
+    return { told: true };
   }
   /** A Host did what a member's stop asked. */
   async stopReport(call: Call<'stop_report'>) {

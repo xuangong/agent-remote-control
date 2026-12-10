@@ -301,6 +301,9 @@ export const TeamHostCall = Type.Union([
   // The Controller restarted (it runs again since `at`, its own clock) and a sub-session it kept from its earlier run has no turn running now: a turn
   // or background work the Relay still holds as running ended with that run. Sent once per sub-session per run.
   Type.Object({ action: Type.Literal('sub_restarted'), teamId: id, memberId: id, at: Type.Integer({ minimum: 0 }) }, object),
+  // The Controller restarted (it runs again since `at`, its own clock) and a bot's main session ran a turn, or had background work its last turn left,
+  // in the earlier run: that work ended with the run. Sent once per session per restart; the Relay wakes the bot with what ended and tells its chief.
+  Type.Object({ action: Type.Literal('bot_restarted'), owner: BotCaller, at: Type.Integer({ minimum: 0 }), turn: Type.Boolean(), background: Type.Integer({ minimum: 0, maximum: 1000 }) }, object),
   // The person wrote to a sub-session directly: its Host says so.
   Type.Object({ action: Type.Literal('sub_told'), teamId: id, memberId: id, operationId: id, text: Type.String({ minLength: 1, maxLength: TASK_TOLD_LIMIT }) }, object),
   // Every bot's own calls, made as its main session (bots design 5.1). A bot creates standing bots: its recruits.

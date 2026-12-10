@@ -42,7 +42,10 @@ import { botFiles } from './bot-files.js';
 import { createControllerPreviews } from './previews.js';
 import { createVscodeTunnelManager, type VscodeTunnelOptions } from './vscode-tunnel.js';
 import { createOperationCache, OperationCacheError } from '@orchardworks/agent-session-runtime';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { atomicWriteFile } from '@orchardworks/agent-platform';
+import { WorkInFlight } from './session-core/work-in-flight.js';
 import { randomUUID } from 'node:crypto';
 import { resolveAgentProviderBehaviour, type AgentSession, type AgentSessionConfig, type AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
 import { type HostEnvironment } from '@orchardworks/agent-remote-protocol';
@@ -598,7 +601,12 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     const lease = await automationAccess.acquire(ref.providerId, ref.nativeSessionId);
     try { return lease.agent.snapshot().payload.runtimeInfo.cwd; } finally { lease.release(); }
   };
-  const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), ownWorktree: ref => team?.ownWorktree(ref),
+  // Bots' main-session work that a restart would end, kept beside the Team seats (sub-session results R9).
+  const workFile = options.team ? join(options.team.stateDirectory, 'work-in-flight.json') : undefined;
+  const workInFlight = workFile ? new WorkInFlight({ read: () => readFile(workFile, 'utf8').catch(error => { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }),
+    write: async text => { await mkdir(options.team!.stateDirectory, { recursive: true, mode: 0o700 }); await atomicWriteFile(workFile, text); } }) : undefined;
+  const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(workInFlight ? { work: workInFlight } : {}),
+    running: ref => { const binding = sessions.byNative(ref.providerId, ref.nativeSessionId), live = binding && liveAgent(binding.agentId); return !!live && live.snapshot().payload.activeTurn !== null; }, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), ownWorktree: ref => team?.ownWorktree(ref),
     approvalRefused: ({ ref, ...note }) => { options.onApprovalRefused?.(note); observability?.captureApprovalRefused(ref, note); },
     takesTools: ref => {
       const binding = sessions.byNative(ref.providerId, ref.nativeSessionId);

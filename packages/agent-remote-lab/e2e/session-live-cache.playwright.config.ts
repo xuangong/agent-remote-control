@@ -6,7 +6,7 @@ const origin = `http://127.0.0.1:${webPort}`;
 export default defineConfig({
   testDir: '.', testMatch: 'session-live-cache.browser.ts', workers: 1, timeout: 30000, globalTimeout: 120000,
   expect: { timeout: 10000 },
-  use: { baseURL: origin, trace: 'retain-on-failure',
+  use: { baseURL: origin, trace: { mode: 'retain-on-failure', screenshots: false },
     ...(process.env.AGENT_REMOTE_TEST_BROWSER_WS ? { connectOptions: { wsEndpoint: process.env.AGENT_REMOTE_TEST_BROWSER_WS, exposeNetwork: '<loopback>' } } : {}) },
   projects: [{ name: 'webkit-iphone', use: { ...devices['iPhone 13'], browserName: 'webkit' } }],
   webServer: [

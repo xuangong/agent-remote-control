@@ -17,6 +17,7 @@ import { arch, platform, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { keepDisplayAwake } from './lib/display-awake.mjs';
 import { DEFAULT_LIMITS, runSchedule, tierCommand, withWorkerCeilings } from './lib/gate-scheduler.mjs';
 import { processTreeMiB, readMachine } from './lib/machine-state.mjs';
 import { describeBudgets, describeGate, planGate, releasedBase, scopeTiers, selectTiers, timingBudgets } from './lib/release-gate.mjs';
@@ -60,6 +61,8 @@ const { run: tiers, covers, deferred } = scopeTiers(selected, browsers);
 if (deferred.length) console.log(`  left to a machine with the other browsers (--browsers ${browsers}): ${deferred.join(', ')}`);
 if (browsers !== 'all') for (const tier of tiers) console.log(`  here ${tier.id.padEnd(16)} ${tier.steps.map(step => step.command.join(' ')).join('; ')}`);
 if (values.plan) process.exit(0);
+// The whole gate holds the display awake on macOS, between tiers too (scripts/lib/display-awake.mjs).
+keepDisplayAwake();
 if (git('status', '--porcelain', '--untracked-files=no')) console.error('gate:release: uncommitted changes are built, but only committed ones choose the tiers.');
 
 

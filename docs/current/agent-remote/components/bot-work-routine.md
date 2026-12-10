@@ -3,7 +3,7 @@ Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pu
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 23 | 2 | 23 | 0 |
+| 27 | 2 | 27 | 0 |
 
 ## Purpose
 - W1. A standing bot with open board items has one system routine `work` (quiet, by the Relay). When it is due the Relay decides without a model whether anything needs the bot. It wakes nothing and starts nothing unless a concrete signal stands. (Tests: `work-routine.test.ts`.)
@@ -49,7 +49,25 @@ Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pu
 
 - W23. An open item whose assignee is at work is not stale. The assignee may be a sub-session that works, holds background work or has a busy session, or a bot whose session is in a turn. It also counts as at work when it did something within the interval: a step, a report, a turn, or a board write such as a commit link. In the triage's board, a report followed by later work is shown superseded: "latest report (superseded: its assignee is working again)". Found 2026-12-08: two wakes, 5 minutes apart, for item 29 "working, no update for 5 min, latest report 'Interrupted by the user'", while its sub-session was in a turn, pushing commits. (Tests: `work-signals.test.ts` > "an item whose assignee is at work…"; `work-routine.test.ts` > "an item whose assignee is at work", which fails when the rule is removed.)
 
-## Page## Page
+## Cost of a wake (2026-12-10, item 45)
+Measured on the coordinator's work routine and its Claude transcript:
+- A triage costs $0.04-0.12 (about 34k tokens on Haiku). Runs 306-312 triaged the same stale item 27 seven times in three hours.
+- A wake costs what the woken session's context costs. Run 313's chain (7 turns, 11.4M tokens, ≈$15.32) matches the coordinator's transcript: each turn rewrote its 860k-token context into the cache (1.7M cache-write tokens for the first three calls), because the next input came after the 5-minute cache had expired.
+- The daily tally ($2355, $4531, $1323 on 12-07 to 12-09) was mostly not spent. The coordinator's whole transcript priced at the shipped rates came to about $140, $107 and $144 on those days. Claude Code restores a session's `modelUsage` and `total_cost_usd` when it resumes it, so the first result of each new process held every earlier turn's usage. The Controller counted a new runtime's first total whole. The coordinator's runtime was ended and resumed 116 times on 12-08.
+
+- W24. A resumed Claude process reports usage without the totals its session restored. The first result's totals, less that turn's own `usage`, are the restored part, left out of every later report of the process. The restored cost is left out too: the first turn of a resumed process reports no cost of its own, since the native result does not tell it apart. A clear that empties the totals drops what was restored. (Tests: `agent-provider-claude/src/usage.test.ts` > "leaves out the totals a resumed process restored…", "counts a fresh process from its first total…"; the assumption: `usage-reset.native.local.test.ts` > "restores the session totals on resume…", in `pnpm test:native:claude`.)
+- W25. A stale item a check named is not a signal again until it changes (any field, report or result: its `updatedAt`). Its assignee's other work is not a change of the item: a bot assignee's every turn would otherwise name it again. The beat keeps the named items (`judged`: key, when the item last changed, the run), only for open items. A triage that fails before deciding gives its items back. (Tests: `work-signals.test.ts` > "is not a signal again once a check named it…"; `work-routine.test.ts` > "an item a triage judged as needing nothing".)
+- W26. A wake carries, after the signal and the triage's reason, one line for each item its run named, at most five of 140 characters: the key and title, the status, the assignee ("you", a sub-session's title or a bot's name), the age and the latest report. The woken turn starts from them and need not reread its board. (Tests: protocol `work-routine.test.ts` > "the facts a wake carries"; `work-routine.test.ts` > "wakes the main session with one short message…", "wakes the bot directly…".)
+- W27. Under its cost, the work routine shows the bot's daily cap for unattended work (its own, else the account's). The line turns to warning colour at 80 % of the cap. With no cap it says so in warning colour and where to set one. (Tests: `RoutinesList.test.tsx` > "shows the daily cap beside the work routine's cost…".)
+
+### Bounding the coordinator's context (proposal)
+The woken turn's cost is the size of the main session's context. One turn after the cache expired costs about context × $3.75/M to write the cache again, plus reads for each tool call: about $3.2 at 860k tokens and $0.75 at 200k. Claude Code compacts only near its window, which is 1M for Opus 5.5. Two parts belong to the product:
+1. Compaction at a threshold. A bot's main session on Claude runs with `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (the Claude Code 2.1.335 setting, in tokens) at 200k. The Controller sets it in the environment of the bot's runtime only, never in the person's own sessions. A wake then reads at most about 200k tokens. Not built yet: the adapter has no per-session environment, and the threshold needs a native check that compaction keeps the bot's standing instructions and board.
+2. A handoff at a larger bound, when compaction is not enough: the bot starts a fresh main session that reads its predecessor's board, plan and memory. The bots' succession and migration (`bot-migration.md`) already move a bot to a new session; the trigger would be a context size the Controller reports (`contextWindowUsedTokens`).
+
+Open: the Codex, Copilot and pi adapters report `session` totals. Whether a resumed thread's first report includes its past was not checked. If it does, the same over-count applies to them, and their adapters need what W24 does.
+
+## Page
 - W17. The Routines tab shows the work routine with its next check and interval, its runs (outcome `skipped`, `triage` or `woke`, reason, ≈ cost) and the cost today and this month, in English and Chinese at 280, 360, 440 px and on a phone. (Tests: `bot-details-panel.spec.ts`, `RoutinesList.test.tsx`.)
 - W20. A routine's runs show only under their routine, in the Routines tab's run history; the bot's 子会话 (Sub-sessions) list never lists them, working or ended, so frequent runs cannot crowd the bot's real sub-sessions, and they are not the bot's delegated work in its presence (`bot-presence.md`, P16). (Tests: `task-directory.test.tsx` > "keeps a routine's runs out of its bot's sub-sessions", "counts the sub-sessions working for a bot session".)
 
@@ -80,3 +98,7 @@ Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never
 | W21 | `work-routine.test.ts` |
 | W22 | `work-signals.test.ts`, `work-routine.test.ts` |
 | W23 | `work-signals.test.ts`, `work-routine.test.ts` |
+| W24 | `usage.test.ts` (claude), `usage-reset.native.local.test.ts` |
+| W25 | `work-signals.test.ts`, `work-routine.test.ts` |
+| W26 | `work-routine.test.ts` (protocol), `work-routine.test.ts` |
+| W27 | `RoutinesList.test.tsx` |

@@ -31,7 +31,7 @@ open
 ```
 
 <!-- open-items:start (generated from the item files by scripts/open-items.mjs; pnpm postmerge writes it on main) -->
-10 open, 5 partly closed and 58 closed.
+11 open, 5 partly closed and 58 closed.
 
 | # | Item | Found in | Owner step | Status |
 |---|---|---|---|---|
@@ -108,4 +108,5 @@ open
 | [O71](O71.md) | Rooms live in the Teams panel and are opened only by an assistant | M4 of the [assistant tasks plan](../plans/2026-11-23-assistant-tasks-plan.md) (2026-11-23) | step 3 of the [bots plan](../plans/2026-11-23-fold-into-assistants-plan.md) | open |
 | [O73](O73.md) | The exclusion of unattended turns from the review count has no test of its own | the build of bot reflection (2026-11-30) | the reflection follow-up of the [reflection design](../specs/2026-11-30-bot-reflection-and-style-design.md) | open |
 | [O74](O74.md) | Review sub-sessions list under a bot's Sub-sessions | the local check of bot reflection (2026-12-01) | the reflection follow-up of the [reflection design](../specs/2026-11-30-bot-reflection-and-style-design.md) | open |
+| [O75](O75.md) | Two-party threads for rooms, sub-sessions and subagents | board item 32, the build of two-party threads (2026-12-10, `feat/two-party-threads`) | item 32, its next piece | open |
 <!-- open-items:end -->

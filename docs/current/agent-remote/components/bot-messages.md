@@ -3,7 +3,7 @@ Module: `agent-remote-protocol/src/team.ts` (`TeamMessage.priority` and `steer`,
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 10 | 0 | 10 | 0 |
+| 12 | 0 | 12 | 0 |
 
 - B1. `message` takes `priority: urgent | not_urgent` (on the wire `urgent | normal`). A bot's message is urgent unless its sender marks it not urgent; an ack has no priority and never starts a turn. The result says the priority in the tool's words. (Tests: relay-core `message-priority.test.ts` > "a message that names no priority"; controller `task-worker.test.ts` > "starts no turn for a not-urgent message…"; flow E37.)
 - B2. An urgent message is marked `steer`: the Host gives it to the receiver's main session inside its running turn, before the turn's next step, where the agent takes input mid-turn, and it starts a turn of an idle one. It never interrupts the turn. Its frame ends `· urgent`. (Tests: relay-core `message-priority.test.ts` > "goes urgent, joins the receiver's running turn…"; controller `task-worker.test.ts` > "gives a bot's message inside the receiver's running turn by default…"; flow E37.)
@@ -16,6 +16,8 @@ Module: `agent-remote-protocol/src/team.ts` (`TeamMessage.priority` and `steer`,
 - B6. A Claude session keeps sending the schema of a tool it loaded until its conversation is compacted, across a live tool change and a Controller update (Claude Code records the definitions it sent). A call is checked against the server's current schema, so a parameter the recorded schema lacks still reaches the tool. A new parameter therefore never carries a rule a stale session must follow: B1 makes a message urgent without it. The standing instructions name the parameters of recent releases in one line (`NEW_TOOL_PARAMETERS`), part of the core text, so a release that adds one sends them again and a stale session knows it may pass it; each entry is a parameter of the tool. Sessions are never compacted or restarted for it. (Tests: claude `tool-schema-refresh.local.test.ts`, a native assumption; protocol `bots.test.ts` > "names the tool parameters of recent releases…"; controller `bot-tools.test.ts` > "has every new tool parameter…".)
 
 - B7. A delivered message's receipt keeps no priority and no steer (like its chain and ack), so a Team holding one stays valid. (Tests: relay-core `held-input.test.ts` > "keeps no priority in the receipt…", "keeps no steer in the receipt…"; flow E38 answered 409 before this on 2026-12-09, and E37 "A Team record is invalid" on 2026-12-10.)
+- B9. The Relay keeps what a bot said. The receiver's inbox entry of each bot's message holds its words, cut at 600 characters (`BOT_SAID_LIMIT`), when it was sent, what it answers and its status, which is `ack` for an acknowledgement. The entry sits beside the receipts, so the inbox keeps its latest 64. The person's words to a bot are not kept there. (Tests: relay-core `bot-thread.test.ts` > "the Relay keeps what bots said", "what a message keeps of its words".)
+- B10. `GET /v1/remote/bots/<botId>/messages[?with=<botId>][&before=<cursor>][&limit=<n>]` (owner only) answers a `BotThread`: the bot's messages with one bot, or with every bot, oldest first, at most 64 of the newest before the cursor, each with its receipts, and a cursor while older ones remain. Both ends read the same fixture (`BOT_THREAD_VECTORS`). A malformed query is 400. (Tests: protocol `bot-thread.test.ts`, relay-core `bot-thread.test.ts`, agent-client `bot-thread-client.test.ts`; flow E42.)
 
 E2E: `packages/agent-e2e/flows/e37-message-priority.e2e.ts` (E37).
 
@@ -31,3 +33,5 @@ E2E: `packages/agent-e2e/flows/e37-message-priority.e2e.ts` (E37).
 | B6 | claude `tool-schema-refresh.local.test.ts` (native), protocol `bots.test.ts`, controller `bot-tools.test.ts` |
 | B7 | relay-core `held-input.test.ts`, E37, E38 |
 | B8 | relay-core `message-priority.test.ts`, E37 |
+| B9 | relay-core `bot-thread.test.ts` |
+| B10 | protocol `bot-thread.test.ts`, relay-core `bot-thread.test.ts`, agent-client `bot-thread-client.test.ts`, E42 |

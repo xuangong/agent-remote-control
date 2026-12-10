@@ -38,6 +38,9 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   const detailsHost: AssistantDetailsHost | undefined = providedHost ?? (tileChrome ? { surface: phone ? 'sheet' : 'panel', slot: tileDetailsSlot, open: tileDetailsOpen,
     setOpen: setTileDetailsOpen } : undefined);
   const process = useProcessMode(processAssistant);
+  // A bot's conversation shows its exchanges with other bots as marker lines: the timeline is told which bot it is.
+  const assistantBotId = processAssistant?.details?.botId;
+  const timelineAssistant = useMemo(() => assistant && assistantBotId ? { ...assistant, botId: assistantBotId } : assistant, [assistant, assistantBotId]);
   const mission = processAssistant ? { text: processAssistant.details?.mission ?? '', ...(processAssistant.details?.guidance ? { guidance: processAssistant.details.guidance } : {}), save: (text: string) => {
     const { mission: _previous, ...rest } = processAssistant.details ?? {};
     processAssistant.update(text ? { ...rest, mission: text } : rest);
@@ -118,7 +121,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
       visible={visible} readingPositions={readingPositions} actions={actions} revealEntry={revealEntry}
       notice={timelineNotice} hasTarget={hasTarget} runtimeMutationDisabled={runtimeMutationDisabled} syncing={sync !== undefined && sync !== 'preparing'}
       onInspectEntry={onInspectEntry} onOpenChildSession={onOpenChildSession} childrenFor={childrenFor} resolveSessionLink={resolveSessionLink}
-      questionDrafts={questionDrafts} onQuestionDraftChange={onQuestionDraftChange} entrySelection={entrySelection} timelineStart={timelineStart} timelineEnd={timelineEnd} loadingNotice={loadingNotice} assistant={assistant}
+      questionDrafts={questionDrafts} onQuestionDraftChange={onQuestionDraftChange} entrySelection={entrySelection} timelineStart={timelineStart} timelineEnd={timelineEnd} loadingNotice={loadingNotice} assistant={timelineAssistant}
       onQuote={quotable ? quoteMessage : undefined} /></OpeningReplyContext.Provider>
     {headingMode === 'toolbar' && timelineToolsTarget ? createPortal(<SessionHeadingActionsPresentationContext.Provider value="inline">{workspaceLink}{sessionManager}{viewOptions}{toggle}</SessionHeadingActionsPresentationContext.Provider>, timelineToolsTarget) : null}
     <ConversationComposer composerStatus={composerStatus} composerContext={composerContext} composerNotice={composerNotice} authenticationNotice={authenticationNotice} reauthenticate={reauthenticate}

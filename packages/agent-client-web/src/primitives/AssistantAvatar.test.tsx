@@ -117,3 +117,19 @@ it('is hidden from assistive technology unless a label names it', async () => {
   expect(avatar(named).getAttribute('aria-label')).toBe('Chief');
   expect(avatar(named).hasAttribute('aria-hidden')).toBe(false);
 });
+
+it('draws a sub-session filled lightly and outlined and a subagent outlined only, each with its badge from 20 px, and a bot unchanged', async () => {
+  const body = (container: HTMLElement) => container.querySelector<SVGPathElement>('.orchard-avatar-body')!.style;
+  const bot = await render(<AssistantAvatar id="A1" size={24} />);
+  expect([avatar(bot).dataset.kind, body(bot).stroke, bot.querySelector('.orchard-avatar-badge')]).toEqual([undefined, '', null]);
+  const sub = await render(<AssistantAvatar id="A1" size={24} kind="sub_session" />);
+  expect(avatar(sub).dataset.kind).toBe('sub_session');
+  expect(body(sub).fill).toContain('color-mix');
+  expect(body(sub).stroke).toBe(body(bot).fill);
+  expect(sub.querySelector('.orchard-avatar-badge')?.getAttribute('data-badge')).toBe('sub_session');
+  const agent = await render(<AssistantAvatar id="A1" size={24} kind="subagent" />);
+  expect([body(agent).fill, body(agent).stroke]).toEqual(['none', body(bot).fill]);
+  expect(agent.querySelector('.orchard-avatar-badge')?.getAttribute('data-badge')).toBe('subagent');
+  const small = await render(<AssistantAvatar id="A1" size={16} kind="subagent" />);
+  expect(small.querySelector('.orchard-avatar-badge')).toBeNull();
+});

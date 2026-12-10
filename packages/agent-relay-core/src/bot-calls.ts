@@ -749,7 +749,7 @@ export class BotCalls {
   }
   /** Where a message goes by who sends it to whom, and the outcome. A bot's message is urgent unless its sender marked it not urgent. */
   private async send(_hostId: string, from: Bot, to: Bot, call: SendCall): Promise<BotMessageResult> {
-    return this.messages.deliver(from.standing ?? { key: from.key, name: from.name }, to.standing!, { operationId: call.operationId, text: call.text, ...(call.replyTo ? { replyTo: call.replyTo } : {}), ...(call.final ? { final: true } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(call.item !== undefined ? { item: call.item } : {}), ...(call.status === 'ack' ? { ack: true as const } : { priority: call.priority ?? 'urgent' }) });
+    return this.messages.deliver(from.standing ?? { key: from.key, name: from.name }, to.standing!, { operationId: call.operationId, text: call.text, ...(call.replyTo ? { replyTo: call.replyTo } : {}), ...(call.final ? { final: true } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(call.item !== undefined ? { item: call.item } : {}), ...(call.status === 'ack' ? { ack: true as const } : { priority: call.priority ?? 'urgent', ...(call.status ? { status: call.status } : {}) }) });
   }
   /**
    * A standing bot's turn ended with a final text, and one message from another bot started it (bots design 3.3): the text goes

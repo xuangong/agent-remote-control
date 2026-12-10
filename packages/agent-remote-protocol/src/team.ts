@@ -5,6 +5,7 @@ import { Value } from '@sinclair/typebox/value';
 import { HOST_NOTE_LIMIT, HOST_NOTE_WHY_LIMIT } from './host-notes.js';
 import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttachment, BotId, BotFact, BotGuidance, BotMission, BotName, BotPersonality, STYLE_LIMIT, Board, BOARD_ITEM_LIMIT, BOARD_PLAN_LIMIT, BoardItem, BoardItemEdit, BoardPlanEdit, Page, PageId, PAGES_PER_BOT } from './bots.js';
 import { ChainId, StandingApproval, TurnCause } from './chains.js';
+import { BotSaid } from './bot-thread.js';
 import { Routine, ROUTINES_PER_BOT, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
 import { MemoryShelf, MemoryTier, NOTE_DAYS_MAX, RECALL_MAX } from './memory-tiers.js';
@@ -134,7 +135,9 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
     /** It counts toward the sender's hourly urgent limit: neither a chief's message to its staff nor a reply (operating model 2.4). */
     counted: Type.Optional(Type.Literal(true)),
     /** Read receipts: when the bot's Host gave it to the bot's session, and when the session took it in; `steered`: it joined a running turn rather than starting one. */
-    delivered: Type.Optional(Type.Number()), seen: Type.Optional(Type.Number()), steered: Type.Optional(Type.Literal(true)) }, object), { maxItems: 64 })),
+    delivered: Type.Optional(Type.Number()), seen: Type.Optional(Type.Number()), steered: Type.Optional(Type.Literal(true)),
+    /** What the sender said, for the two-party thread (`bot-thread.ts`); a message the person wrote to a bot, and one of an earlier Relay, has none. */
+    said: Type.Optional(BotSaid) }, object), { maxItems: 64 })),
   /** The turns of the main session since the last self-review, and the journal of what reviews wrote (the latest thirty). */
   review: Type.Optional(ReviewCount), reviewLog: Type.Optional(Type.Array(ReviewLogEntry, { maxItems: REVIEW_LOG_KEPT })),
   /** The work log: what its answer sessions did elsewhere, oldest first. `logSeen`: the last seq its main session was told of. */

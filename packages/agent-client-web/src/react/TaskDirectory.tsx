@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { BotPicture, Board, BoardItem, BoardItemEdit, BoardPlanEdit, BoardWriteResult, ChainAction, MoveReadiness, MoveStatus, MoveTarget, MissionVersion, PresenceAction, PresenceRecord, ReviewLogEntry, Routine, TaskView, UnattendedView } from '@orchardworks/agent-remote-protocol';
+import type { BotPicture, BotThread, Board, BoardItem, BoardItemEdit, BoardPlanEdit, BoardWriteResult, ChainAction, MoveReadiness, MoveStatus, MoveTarget, MissionVersion, PresenceAction, PresenceRecord, ReviewLogEntry, Routine, TaskView, UnattendedView } from '@orchardworks/agent-remote-protocol';
 
 /** One thing the person asked a bot from a conversation (a mention) and what it answered, if it has. */
 /** `avatarId` and `picture` draw the answering bot as the roster does (its view id, or its stored picture); without them the avatar comes from `botId`. */
@@ -71,6 +71,10 @@ export interface TaskDirectory {
   primary?(botId: string): { readonly current: boolean; readonly eligible: boolean };
   /** The person marks a standing bot as primary (replacing the one before), or clears the mark. */
   setPrimary?(botId: string, primary: boolean): Promise<void>;
+  /** What bots said to each other, as the Relay records it (two-party threads): the marker lines of a bot's conversation and the thread view read it. */
+  botThreads?: { read(botId: string, query?: { with?: string; before?: string; limit?: number }): Promise<BotThread> };
+  /** How a standing bot looks where the page draws it: its name, and its avatar as the roster draws it (its view id, or its stored picture). */
+  botFace?(botId: string): { readonly name: string; readonly avatarId?: string; readonly picture?: BotPicture } | undefined;
   /** The standing bots of the account, which a mention can ask (bots plan 8d). */
   bots?(): readonly { botId: string; name: string }[];
   /** The person asks a bot from a conversation: the bot answers in its answer session for that conversation, and nothing reaches the conversation's own session. */

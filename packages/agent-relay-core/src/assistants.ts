@@ -11,6 +11,8 @@ import { plain } from './drafts.js';
 import type { TeamBrokerPorts } from './teams.js';
 import type { BotInboxes } from './inboxes.js';
 import { pushBackQuietRoutines } from './routines.js';
+import { saidOf } from './bot-thread.js';
+import type { BotMessageStatus } from '@orchardworks/agent-remote-protocol';
 import { inboxMessageId } from './message-receipts.js';
 const HOUR_MS = 60 * 60_000;
 
@@ -131,7 +133,7 @@ export class AssistantMessages {
     return this.deliver(from, to, call);
   }
   /** Queues a message from a bot (standing or temporary) in a standing bot's inbox. */
-  async deliver(from: { key: string; name: string }, to: Assistant, call: { operationId: string; text: string; replyTo?: string; final?: boolean; frame?: 'person'; tag?: string; item?: number; ack?: true; priority?: MessagePriority }): Promise<BotMessageResult> {
+  async deliver(from: { key: string; name: string }, to: Assistant, call: { operationId: string; text: string; replyTo?: string; final?: boolean; frame?: 'person'; tag?: string; item?: number; ack?: true; priority?: MessagePriority; status?: BotMessageStatus }): Promise<BotMessageResult> {
     const sent = await this.broker.change(teams => {
       const now = this.broker.ports.now();
       const inbox = this.inboxes.prepare(teams, to, now) ?? fail('Team capacity reached.');
@@ -158,7 +160,9 @@ export class AssistantMessages {
         text: call.frame === 'person' ? personWroteText({ bot: from.name, text: call.text }) : assistantMessageText({ messageId, from: from.name, ...(call.replyTo ? { replyTo: call.replyTo, ...(call.final ? { final: true } : {}) } : {}), ...(call.tag ? { tag: call.tag } : {}), ...(priority === 'urgent' ? { urgent: true } : {}), body: call.text }) };
       assertTeamQueueCapacity(inbox, message);
       inbox.messages.push(message); pushBackQuietRoutines(inbox, now);
-      recent.push({ id: messageId, from: from.key, hop, operationId: call.operationId, ...(call.ack ? {} : { at: now }), root: root ?? messageId, ...(call.item !== undefined ? { item: call.item } : {}), ...(priority === 'urgent' ? { urgent: true as const, ...(exempt ? {} : { counted: true as const }) } : {}) });
+      recent.push({ id: messageId, from: from.key, hop, operationId: call.operationId, ...(call.ack ? {} : { at: now }), root: root ?? messageId, ...(call.item !== undefined ? { item: call.item } : {}), ...(priority === 'urgent' ? { urgent: true as const, ...(exempt ? {} : { counted: true as const }) } : {}),
+        // A bot's words are kept for the two-party thread (`bot-thread.ts`): the Relay is the only place that holds what a bot sent. The person's words to a bot are not a bot's.
+        ...(call.frame === 'person' ? {} : { said: saidOf(call, now) }) });
       if (recent.length > RECENT_KEEP) recent.splice(0, recent.length - RECENT_KEEP);
       inbox.revision++; inbox.updatedAt = now;
       return { messageId, duplicate: false, limited, priority };

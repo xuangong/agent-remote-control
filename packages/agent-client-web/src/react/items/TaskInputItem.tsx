@@ -14,28 +14,31 @@ import { useTaskDirectory } from '../TaskDirectory.js';
  */
 /** Inside an expanded Activity run its entries show their events plainly: the run is the fold. */
 export const ActivityRunContext = createContext(false);
+/** Other bots' messages show as marker lines of the bot's conversation (two-party threads): an entry then leaves them out. */
+export const ExchangeMarkersShown = createContext(false);
 
 /**
  * The lines an entry's task inputs fold into: standing instructions, routines, the work log, item and chief changes and other assistants'
  * messages (one line per sender). The rest of an entry's inputs (cards, a room's turn, what the person wrote or was asked) stay visible.
  */
-export function foldedEventCount(inputs: readonly TaskInput[]): number {
+export function foldedEventCount(inputs: readonly TaskInput[], exchanges = false): number {
   const senders = new Set<string>();
   let count = 0;
   for (const input of inputs) {
-    if (input.kind === 'assistant') senders.add(input.from);
+    if (input.kind === 'assistant') { if (!exchanges) senders.add(input.from); }
     else if (input.kind === 'standing' || input.kind === 'routine' || input.kind === 'work_log' || input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'busy' || input.kind === 'restarted') count++;
   }
   return count + senders.size;
 }
 /** Whether every input of an entry is a bookkeeping event: such an entry can join a run of them. */
-export const onlyFoldedEvents = (inputs: readonly TaskInput[]): boolean => inputs.length > 0 && inputs.every(input => input.kind === 'assistant' || input.kind === 'standing' || input.kind === 'routine' || input.kind === 'work_log' || input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'busy' || input.kind === 'restarted');
+export const onlyFoldedEvents = (inputs: readonly TaskInput[], exchanges = false): boolean => inputs.length > 0 && inputs.every(input => (input.kind === 'assistant' && !exchanges) || input.kind === 'standing' || input.kind === 'routine' || input.kind === 'work_log' || input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'busy' || input.kind === 'restarted');
 
 export function TaskInputItem({ inputs, resourceContext }: { readonly inputs: readonly TaskInput[]; readonly resourceContext?: MarkdownResourceContext }) {
   const t = useTranslate();
-  // Other assistants' messages fold into one line per sender; task updates are cards.
+  const markers = useContext(ExchangeMarkersShown);
+  // Other assistants' messages fold into one line per sender, unless marker lines show them; task updates are cards.
   const messages = new Map<string, AssistantInput[]>();
-  for (const input of inputs) if (input.kind === 'assistant') messages.set(input.from, [...messages.get(input.from) ?? [], input]);
+  for (const input of inputs) if (input.kind === 'assistant' && !markers) messages.set(input.from, [...messages.get(input.from) ?? [], input]);
   const rooms = inputs.filter((input): input is RoomInput => input.kind === 'room');
   const standing = inputs.filter((input): input is StandingInput => input.kind === 'standing');
   const routines = inputs.filter((input): input is RoutineInput => input.kind === 'routine');

@@ -1,5 +1,5 @@
 /** The Orchard primitives: React components styled by primitives.css on --orchard-* tokens only. */
-export { AssistantAvatar } from './AssistantAvatar.js';
+export { AssistantAvatar, type AvatarKind } from './AssistantAvatar.js';
 export { PresenceDot, type PresenceDotState } from './PresenceDot.js';
 export { OrchardMark } from './OrchardMark.js';
 export { Wordmark } from './Wordmark.js';
@@ -13,6 +13,7 @@ export { WorkSummaryLine } from './WorkSummaryLine.js';
 export { ApprovalCard } from './ApprovalCard.js';
 export { SessionChangeLine } from './SessionChangeLine.js';
 export { Sheet } from './Sheet.js';
+export { MarkerLine } from './MarkerLine.js';
 export { SegmentedControl, type SegmentedActivation } from './SegmentedControl.js';
 export { FloatingPanel } from './FloatingPanel.js';
 export { Button, type ButtonVariant, type ButtonSize } from './Button.js';

@@ -265,19 +265,21 @@ export class TaskGroups {
    * More work for a sub-session of the caller (operating model 2.4): by default it joins the running turn before its next step (steer), or
    * starts a turn of an idle one; `queue` waits for the turn to end; `interrupt` stops the running turn first.
    */
-  send(hostId: string, call: Pick<SendCall, 'owner' | 'operationId' | 'text' | 'title' | 'delivery'> & { teamId: string; item?: TeamTask['item'] }, tag?: string): Promise<{ taskId: string; state: TeamTask['state'] }> {
+  send(hostId: string, call: Pick<SendCall, 'owner' | 'operationId' | 'text' | 'title' | 'delivery'> & { teamId: string; item?: TeamTask['item'] }, tag?: string): Promise<{ taskId: string; state: TeamTask['state']; duplicate: boolean }> {
     return this.ownerChange(hostId, call, (team, item, now) => {
       if (!live(item.state)) fail('This sub-session has ended. Start a new one for more work.');
       const main = owner(team), worker = team.members[0]!;
-      const before = team.messages.length;
-      const work = enqueue(team, main, worker, ['sub-work', team.id, call.operationId], taskUpdateText({ taskId: team.id, kind: 'message', label: main.name, body: call.text, ...(tag ? { tag } : tagOf(team, main.name)) }), now);
-      if (team.messages.length === before) return { taskId: team.id, state: item.state };
+      // A call is a duplicate by its operation id: its message is still queued, or was delivered and kept as a receipt. Never by a count of
+      // messages, which compaction shrinks.
+      const key = ['sub-work', team.id, call.operationId], id = digest(key);
+      if (team.messages.some(message => message.id === id) || team.deliveryReceipts?.some(receipt => receipt.id === id)) return { taskId: team.id, state: item.state, duplicate: true };
+      const work = enqueue(team, main, worker, key, taskUpdateText({ taskId: team.id, kind: 'message', label: main.name, body: call.text, ...(tag ? { tag } : tagOf(team, main.name)) }), now);
       if ((call.delivery ?? 'steer') === 'steer') work.steer = true;
       if (call.delivery === 'interrupt') worker.interrupt = now;
       if (call.item) item.item = call.item;
       item.lastWork = { title: call.title.slice(0, 120), at: now }; delete item.currentStep;
       resume(team, item, now);
-      return { taskId: team.id, state: item.state };
+      return { taskId: team.id, state: item.state, duplicate: false };
     });
   }
   /** A bot (or the person) ends a sub-session. */

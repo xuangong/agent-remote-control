@@ -119,6 +119,25 @@ describe('sub-sessions of a bot', () => {
     expect(await f.start('One more')).toMatchObject({ status: 'working' });
   });
 
+  it('tells new work from a repeated call by its operation id, though the delivered work was compacted out of the Team meanwhile (E15, 2026-12-10)', async () => {
+    const f = fixture();
+    const { sub_session_id: id } = await f.start() as { sub_session_id: string };
+    f.settle();
+    const send = (operationId: string) => f.call(f.as('chief'), 'send_to_sub_session', { subSessionId: id, operationId, text: `Work ${operationId}.`, title: operationId });
+    // Its first work and this one were taken: the next change compacts them into receipts, and the Team's message count drops.
+    expect(await send('one')).toMatchObject({ delivered_as: 'delivered' });
+    f.settle();
+    const queued = f.sub().messages.length;
+    expect(await send('two')).toMatchObject({ delivered_as: 'delivered' });
+    expect(f.sub().messages.length).toBeLessThanOrEqual(queued);
+    expect(f.inputs(f.sub(), 0).at(-1)).toMatchObject({ kind: 'message', body: 'Work two.' });
+    // The same operation again is a duplicate, also once its message is only a receipt, and is not sent twice.
+    f.settle();
+    await send('three');
+    expect(await send('one')).toMatchObject({ delivered_as: 'duplicate' });
+    expect(await send('three')).toMatchObject({ delivered_as: 'duplicate' });
+  });
+
   it('gives the same sub-session more work as input, keeping its record, and says when it has ended', async () => {
     const f = fixture();
     const { sub_session_id: id } = await f.start() as { sub_session_id: string };

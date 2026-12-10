@@ -105,6 +105,20 @@ describe('the bots that hold an item', () => {
     await expect(f.call('chief', { action: 'create_sub_session', operationId: 'op2', name: 'Other', prompt: 'x', trackedTaskKeys: [7] })).rejects.toThrow('No item 7');
   });
 
+  it('gives a new sub-session its own prompt as its task: an item\'s earlier brief is only context before it, and the prompt becomes the item\'s brief (2026-12-10: "Release 0.3.47" answered item 39\'s stale brief)', async () => {
+    const f = fixture();
+    await write(f, [{ title: 'Operating model', brief: 'Restore the tag check or say why it is unneeded.' }, { title: 'Ledger fix', brief: 'Fix the ledger.' }]);
+    await f.call('chief', { action: 'create_sub_session', operationId: 'op', name: 'Release 0.3.47', prompt: 'Cut release 0.3.47 with items 1 and 2.', trackedTaskKeys: [1, 2] });
+    const brief = (f.inputs(f.task())[0] as { brief: string }).brief;
+    // The task is the prompt, and it comes last; each earlier brief is marked as context the task supersedes.
+    expect(brief.trimEnd().endsWith('Cut release 0.3.47 with items 1 and 2.')).toBe(true);
+    expect(brief).toContain('Earlier brief of item 1 "Operating model" (context only; your task follows): Restore the tag check or say why it is unneeded.');
+    expect(brief).toContain('Earlier brief of item 2 "Ledger fix" (context only; your task follows): Fix the ledger.');
+    expect(brief.indexOf('Restore the tag check')).toBeLessThan(brief.indexOf('Cut release 0.3.47'));
+    // The items now carry the new task as their brief.
+    expect([f.item(1).brief, f.item(2).brief]).toEqual(['Cut release 0.3.47 with items 1 and 2.', 'Cut release 0.3.47 with items 1 and 2.']);
+  });
+
   it('takes the result of each turn of its sub-session as the latest report of the item, and leaves the status to its owner', async () => {
     const f = fixture();
     await write(f, [{ title: 'Run the regression' }]);

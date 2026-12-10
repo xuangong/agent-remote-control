@@ -187,14 +187,16 @@ export class BotCalls {
     const items = (call.trackedTaskKeys ?? []).map(key => this.ownItem(self, key));
     const place = await this.chosenPlace(hostId, call);
     const first = items[0];
-    // What the first item says to do reaches the sub-session in its first input, after the prompt.
-    const prompt = [call.prompt, first?.brief].filter((part, index, parts): part is string => !!part && parts.indexOf(part) === index).join('\n\n');
+    // The prompt is the sub-session's task. What the items it takes up said before is context only: it comes first, marked as such, and
+    // the task comes last, so a stale brief is never read as the work to do. The prompt then becomes the items' brief.
+    const context = items.flatMap(item => item.brief && item.brief !== call.prompt ? [`Earlier brief of item ${item.key} "${item.title}" (context only; your task follows): ${item.brief}`] : []);
+    const prompt = [...context, call.prompt].join('\n\n');
     const created = await this.tasks.create(hostId, { owner: call.owner, operationId: call.operationId, name: call.name, prompt,
       ...(first ? { item: { board: self.key, key: first.key, title: first.title } } : {}),
       ...(call.workspace ? { workspace: call.workspace } : {}), ...(call.commit ? { commit: call.commit } : {}), ...(call.provider ? { provider: call.provider } : {}), ...(call.model ? { model: call.model } : {}), ...(call.fork ? { fork: call.fork } : {}), ...(call.goal ? { goal: call.goal } : {}) },
     place ? { where: { hostId: place.hostId, cwd: place.cwd } } : {});
     const id = subSessionId(created.taskId);
-    for (const item of items) await this.notify(await this.board.assign(standing, item.key, id, (item.brief ?? prompt).slice(0, BOARD_BRIEF_LIMIT), self.key, [...placeLinks(place), { kind: 'sub_session', value: id }]));
+    for (const item of items) await this.notify(await this.board.assign(standing, item.key, id, call.prompt.slice(0, BOARD_BRIEF_LIMIT), self.key, [...placeLinks(place), { kind: 'sub_session', value: id }]));
     return { sub_session_id: id, status: created.state, message: created.message.replace(/^Sub-session \S+/, `Sub-session "${call.name}"`) + (call.fork ? ` It starts with the last ${call.fork.turns} turn${call.fork.turns === 1 ? '' : 's'} of your conversation${call.fork.shortened ? ' (some long messages were shortened)' : ''}.` : ''), ...placeResult(place) };
   }
   /** The sub-session of the caller that an id or a name means. */

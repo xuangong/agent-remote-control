@@ -270,6 +270,7 @@ export const conversation: AreaMessages<typeof english> = {
   'details.boardStatus.open': '待办',
   'details.boardStatus.working': '进行中',
   'details.boardStatus.waiting': '等待中',
+  'details.boardAwaitingPlan': '等待对方的计划',
   'details.boardStatus.done': '已完成',
   'details.boardStatus.cancelled': '已取消',
   'details.boardPlan': '计划',

@@ -109,6 +109,11 @@ export const BoardItem = Type.Object({
   links: Type.Array(BoardLink, { maxItems: BOARD_LINK_LIMIT }),
   brief: Type.Optional(Type.String({ minLength: 1, maxLength: BOARD_BRIEF_LIMIT })),
   report: Type.Optional(reportText),
+  /**
+   * Handed over and waiting for the receiver's plan (operating model 2.6): the item reads waiting until the plan arrives, and then takes
+   * this status, the one its writer gave it (working, or waiting when the writer meant it to wait).
+   */
+  awaitingPlan: Type.Optional(Type.Union([Type.Literal('working'), Type.Literal('waiting')])),
   result: Type.Optional(reportText),
   version: Type.Integer({ minimum: 1 }),
   changedAt: Type.Record(Type.String({ maxLength: 16 }), Type.Integer({ minimum: 1 }), { maxProperties: BOARD_FIELDS.length }),

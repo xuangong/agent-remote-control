@@ -98,7 +98,8 @@ describe('the bots that hold an item', () => {
     const f = fixture();
     await write(f, [{ title: 'Run the regression' }]);
     const created = await f.call('chief', { action: 'create_sub_session', operationId: 'op', name: 'Regression', prompt: 'Run the suite on the branch.', trackedTaskKeys: [1] });
-    expect(f.item(1)).toMatchObject({ assignee: subSessionId(f.task().id), status: 'working', brief: 'Run the suite on the branch.', links: [{ kind: 'sub_session', value: subSessionId(f.task().id) }] });
+    // Handed over, it waits for the sub-session's plan (operating model 2.6).
+    expect(f.item(1)).toMatchObject({ assignee: subSessionId(f.task().id), status: 'waiting', awaitingPlan: 'working', brief: 'Run the suite on the branch.', links: [{ kind: 'sub_session', value: subSessionId(f.task().id) }] });
     expect(created.sub_session_id).toBe(subSessionId(f.task().id));
     expect(f.inputs(f.task())[0]).toMatchObject({ kind: 'brief', brief: expect.stringContaining('[Item 1 "Run the regression" · from ') });
     await expect(f.call('chief', { action: 'create_sub_session', operationId: 'op2', name: 'Other', prompt: 'x', trackedTaskKeys: [7] })).rejects.toThrow('No item 7');
@@ -118,8 +119,10 @@ describe('the bots that hold an item', () => {
     const f = fixture();
     await write(f, [{ title: 'Run the regression' }, { title: 'Other' }]);
     await f.call('chief', { action: 'create_sub_session', operationId: 'op', name: 'Regression', prompt: 'Run it.', trackedTaskKeys: [1] });
+    // Before its plan, a status of working stays waiting, and the result says why.
     const written = await f.call('worker-1', { action: 'update_board', items: [{ key: 1, status: 'working', links: [{ kind: 'pr', value: '#12' }], result: 'Two suites left.' }] });
-    expect(written.items).toEqual([{ key: 1, version: 3 }]);
+    expect(written.items).toEqual([{ key: 1, version: 3, awaitingPlan: true }]);
+    expect(f.item(1)).toMatchObject({ status: 'waiting' });
     expect(f.item(1)).toMatchObject({ links: [{ kind: 'sub_session', value: subSessionId(f.task().id) }, { kind: 'pr', value: '#12' }].slice(1), result: 'Two suites left.', updatedBy: subSessionId(f.task().id) });
     await expect(f.call('worker-1', { action: 'update_board', items: [{ key: 2, status: 'done' }] })).rejects.toThrow('writes the items it owns');
     await expect(f.call('worker-1', { action: 'update_board', items: [{ key: 1, title: 'Mine now' }] })).rejects.toThrow('only the status, links and result');
@@ -138,7 +141,7 @@ describe('the bots that hold an item', () => {
     expect(frames).toEqual([expect.objectContaining({ from: 'Chief', body: '[Item 1 "Track the build" · from Chief]\nWatch the build on main.' })]);
     // The item is assigned by the board write that gives it to the staff bot.
     await hand(f, 1, 'Watch the build on main.');
-    expect(f.item(1)).toMatchObject({ assignee: ids.tracker, status: 'working', brief: 'Watch the build on main.' });
+    expect(f.item(1)).toMatchObject({ assignee: ids.tracker, status: 'waiting', awaitingPlan: 'working', brief: 'Watch the build on main.' });
     // The staff bot reports the item as the only one it holds; the chief's item keeps its status and has no result.
     await f.say('tracker', 'Chief', 'Build is red on main.', { status: 'done' });
     expect(f.item(1)).toMatchObject({ report: 'Build is red on main.', status: 'working', updatedBy: ids.tracker });
@@ -226,13 +229,17 @@ describe('the bots that hold an item', () => {
     expect(f.item(1)).toMatchObject({ assignee: 'self', version: 1 });
   });
 
-  it('lets an assignee name the item it was assigned on its chief\'s board in a message, tagging the exchange without writing that board', async () => {
+  it('lets an assignee name the item it was assigned on its chief\'s board in a message: its first one is its plan, which makes the item working, and later ones leave the board alone', async () => {
     const f = fixture();
     await write(f, [{ title: 'Track the build' }, { title: 'Track the deploy' }]);
     await hand(f, 2, 'Watch the deploy.');
+    expect(f.item(2)).toMatchObject({ status: 'waiting', awaitingPlan: 'working' });
+    expect(await f.say('tracker', 'Chief', 'Plan: watch each deploy step, report red at once.', { item: 2 })).toMatchObject({ outcome: 'delivered' });
+    expect(f.texts(f.inbox(ids.chief)).at(-1)).toContain('[Item 2 "Track the deploy" · from Tracker]');
+    expect(f.item(2)).toMatchObject({ status: 'working', report: 'Plan: watch each deploy step, report red at once.' });
+    expect(f.item(2).awaitingPlan).toBeUndefined();
     const before = f.board();
     expect(await f.say('tracker', 'Chief', 'Question about the deploy.', { item: 2 })).toMatchObject({ outcome: 'delivered' });
-    expect(f.texts(f.inbox(ids.chief)).at(-1)).toContain('[Item 2 "Track the deploy" · from Tracker]');
     expect(f.board()).toEqual(before);
     // An item neither on its own board nor assigned to it is still refused.
     await expect(f.say('tracker', 'Chief', 'x', { item: 1 })).resolves.toMatchObject({ outcome: 'forbidden', reason: expect.stringContaining('No item 1 on your board') });
@@ -256,7 +263,7 @@ describe('the person\'s edits of a board', () => {
     await write(f, [{ title: 'Track the build' }]);
     await hand(f, 1, 'Watch the build.');
     const result = await edit(f, { items: [{ key: 1, version: f.item(1).version, title: 'Track main', brief: 'Main only.' }] });
-    expect(result.items).toEqual([{ key: 1, version: f.item(1).version }]);
+    expect(result.items).toEqual([{ key: 1, version: f.item(1).version, awaitingPlan: true }]);
     expect(f.item(1)).toMatchObject({ title: 'Track main', brief: 'Main only.', updatedBy: 'person' });
     expect(told(f)).toEqual(['[Item 1 "Track the build" changed · assigned to you · brief: Watch the build.]', '[Item "Track main" changed · retitled to "Track main"; brief changed]']);
     // Cancelling is told too; writing what is there tells no one again.

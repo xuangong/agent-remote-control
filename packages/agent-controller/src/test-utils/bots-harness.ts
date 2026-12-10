@@ -83,9 +83,10 @@ export async function botsHarness(options: { /** The timeline entries the main s
   };
   const state = await realpath(await mkdtemp(join(tmpdir(), 'bots-state-')));
   const forward = (call: TeamHostCall) => broker.hostCall('host', call);
-  runtime = new TeamRuntime(join(state, 'team'), access, call => options.intercept ? options.intercept(call, forward) : forward(call), 1_000_000);
+  const start = () => new TeamRuntime(join(state, 'team'), access, call => options.intercept ? options.intercept(call, forward) : forward(call), 1_000_000);
+  runtime = start();
   return {
-    directory, commit, git, broker, runtime, sessions, created, acquired, released, cancelled, stoppedBackground, ended, ref, goalRequests, overlays,
+    directory, commit, git, broker, get runtime() { return runtime; }, sessions, created, acquired, released, cancelled, stoppedBackground, ended, ref, goalRequests, overlays,
     team: (id: string): Team => structuredClone(teams.find(team => team.id === id)!) as Team,
     teams: (): Team[] => structuredClone(teams) as Team[],
     host: (call: TeamHostCall) => broker.hostCall('host', call) as Promise<any>,
@@ -96,6 +97,12 @@ export async function botsHarness(options: { /** The timeline entries the main s
     /** Input someone typed into a session, as its provider streams it. */
     userMessage(id: string, text: string, messageId: string) {
       for (const listener of listeners.get(id) ?? []) listener({ type: 'agent_stream', agentId: id, event: { type: 'timeline', item: { type: 'user_message', text, messageId } } as never, delivery: 'live', timestamp: new Date().toISOString() });
+    },
+    /** The Controller stops and starts again on the same state: its native sessions come back idle, with no turn and no background work. */
+    async restart() {
+      await runtime.close();
+      for (const id of sessions.keys()) { const payload = sessions.get(id)!.payload; payload.status = 'idle'; payload.activeTurn = null; payload.pendingInteractions = []; payload.runtimeInfo.status = 'idle'; }
+      runtime = start(); await runtime.ready;
     },
     busy(id: string, active: boolean) {
       const payload = sessions.get(id)!.payload;

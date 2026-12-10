@@ -225,6 +225,12 @@
         "text": "Skip the docs."
       },
       {
+        "action": "sub_restarted",
+        "teamId": "team",
+        "memberId": "worker",
+        "at": 1796900000000
+      },
+      {
         "action": "read_sub_session",
         "owner": {
           "providerId": "claude",
@@ -436,6 +442,11 @@
         "memberId": "worker",
         "outcome": "cancelled",
         "text": "x"
+      },
+      {
+        "action": "sub_restarted",
+        "teamId": "team",
+        "memberId": "worker"
       },
       {
         "action": "bot_reply",

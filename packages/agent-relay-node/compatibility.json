@@ -196,7 +196,7 @@
         "packages/codex-daemon-client/tsconfig.test.json",
         "packages/codex-daemon-client/vitest.config.ts"
       ],
-      "digest": "sha256:a24a69d2941ef597519612e379bbf4bab6476c80af928966a9f01a9957b3820b"
+      "digest": "sha256:60bac06407da63e0f92b9cf792b1a045a12006bd36519d7e489734a99c551bb9"
     }
   },
   "providers": [

@@ -1,9 +1,10 @@
-import { createElement, useCallback, useMemo, useState, type ReactNode } from 'react';
+import { createElement, lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { inboundFrames, isBotMessageTool, timelineEntryKey, turnExchanges, type ExchangeMarker, type Turn, type TurnExchanges } from '@orchardworks/agent-client';
 import type { ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 import { useTaskDirectory } from '../TaskDirectory.js';
 import type { ExchangeScope } from './ExchangeMarkers.js';
-import { TwoPartyThread } from './TwoPartyThread.js';
+// The thread view opens only on a tap: it loads then, outside the App chunk.
+const TwoPartyThread = lazy(() => import('./TwoPartyThread.js').then(module => ({ default: module.TwoPartyThread })));
 import { useBotMessages, useThreadSeen } from './use-bot-messages.js';
 
 const sentCalls = (turn: Turn) => turn.work.filter(step => step.entries.length === 1 && step.entries[0]!.item.type === 'tool_call'
@@ -47,7 +48,7 @@ export function useTimelineExchanges(turns: readonly Turn[], entries: readonly P
     if (target) onInspectEntry(timelineEntryKey(target));
     return !!target;
   }, [entries, messages, botId, onInspectEntry]);
-  const thread: ReactNode = on && open ? createElement(TwoPartyThread, { key: open.botId, me: botId!, them: open.botId, names: { me: botName, them: open.name }, reader: reader!,
-    revision: entries.length, onClose: () => setOpen(undefined), ...(onInspectEntry ? { onShowInTrace: locate } : {}) }) : null;
+  const thread: ReactNode = on && open ? createElement(Suspense, { fallback: null }, createElement(TwoPartyThread, { key: open.botId, me: botId!, them: open.botId, names: { me: botName, them: open.name }, reader: reader!,
+    revision: entries.length, onClose: () => setOpen(undefined), ...(onInspectEntry ? { onShowInTrace: locate } : {}) })) : null;
   return { turns: shown, exchanges: placed, scope, thread, on };
 }

@@ -63,16 +63,22 @@ test('real cross-tab locks route pending and completion to the session tab and d
   await background.evaluate(f => f.notifier.dispose());
 });
 
+// WebKit can show another tab's ledger write to this tab only after the receipts lock has passed here; one race in a few dozen
+// showed it twice, so the test races many transitions.
 test('simultaneous activity in two session tabs produces a single notification', async ({ page, context, isMobile }) => {
   test.skip(isMobile, 'Desktop notifications');
   const first = await setup(page, true);
   const otherPage = await context.newPage();
   const second = await setup(otherPage, true);
-  const emit = (fixture: typeof first, activity: 'running' | 'waiting', seq: number) => fixture.evaluate((f, { session, activity, seq }) =>
-    f.notifier.observe(session, { connection: 'ready', activity, cursor: { epoch: 'race', seq } }), { session, activity, seq });
-  await Promise.all([emit(first, 'running', 1), emit(second, 'running', 1)]);
-  await Promise.all([emit(first, 'waiting', 2), emit(second, 'waiting', 2)]);
-  expect((await first.evaluate(f => f.notices.length)) + (await second.evaluate(f => f.notices.length))).toBe(1);
+  const transitions = 100;
+  const emit = (fixture: typeof first, activity: 'running' | 'waiting', round: number) => fixture.evaluate((f, { session, activity, round }) =>
+    f.notifier.observe(session, { connection: 'ready', activity, cursor: { epoch: `race-${round}`, seq: activity === 'running' ? 1 : 2 } }), { session, activity, round });
+  // Both tabs see each transition at the same moment, as two tabs of one session do.
+  for (let round = 0; round < transitions; round++) {
+    await Promise.all([emit(first, 'running', round), emit(second, 'running', round)]);
+    await Promise.all([emit(first, 'waiting', round), emit(second, 'waiting', round)]);
+  }
+  expect((await first.evaluate(f => f.notices.length)) + (await second.evaluate(f => f.notices.length))).toBe(transitions);
   await first.evaluate(f => f.notifier.dispose());
   await second.evaluate(f => f.notifier.dispose());
   await otherPage.close();

@@ -10,6 +10,8 @@ export type ReminderRule = (key: string, reminder: Reminder) => boolean;
 interface NotificationClickScope { mode: WorkbenchMode; lifetime: object }
 interface DeliveredNotification { key: string; admission?: symbol; clickScope: NotificationClickScope }
 const ledgerKey = 'agent-remote:notification-receipts';
+/** How many shown reminders a page keeps claiming; the persisted ledger answers for older ones. */
+const heldClaimLimit = 256;
 
 async function fingerprint(value: string): Promise<string> {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
@@ -22,6 +24,7 @@ export class SessionAttentionNotifications {
   private readonly displayed = new Set<string>();
   private readonly routes = new Map<string, () => void>();
   private readonly notifications = new Map<Notification, DeliveredNotification>();
+  private readonly claims: (() => void)[] = [];
   private readonly defaultClickScope: NotificationClickScope = { mode: 'bot', lifetime: {} };
   private eligible: Map<string, symbol> | undefined;
   private disposed = false;
@@ -108,8 +111,12 @@ export class SessionAttentionNotifications {
     if (!this.enabled() || !this.admits(key, reminder) || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     try {
       const id = crypto.subtle ? await fingerprint(identity) : identity;
-      const deliver = () => {
+      const claim = `arc:notification-shown:${id}`;
+      const deliver = async () => {
         if (!this.accepts(key, admission) || !this.enabled() || this.clickScope().lifetime !== clickScope.lifetime || Notification.permission !== 'granted') return;
+        // Another page's ledger write can reach this page's storage after the receipts lock has passed here (WebKit), so the page
+        // that shows a reminder also holds a lock named by it, which every page of this browser sees at once.
+        if (dedupe && navigator.locks && (await navigator.locks.query()).held?.some(lock => lock.name === claim)) return;
         let receipts: string[] = [];
         try {
           const stored: unknown = JSON.parse(localStorage.getItem(ledgerKey) ?? '[]');
@@ -128,6 +135,7 @@ export class SessionAttentionNotifications {
         };
         // Only opaque, bounded deduplication receipts are persisted; never message contents.
         if (dedupe && crypto.subtle) try { localStorage.setItem(ledgerKey, JSON.stringify([...receipts, id].slice(-256))); } catch { /* Tag fallback. */ }
+        if (dedupe && navigator.locks) await this.holdClaim(claim);
       };
       const once = () => navigator.locks ? navigator.locks.request('arc:notification-receipts', deliver) : deliver();
       if (this.displayed.has(key) || !navigator.locks || !crypto.subtle) await once();
@@ -138,8 +146,20 @@ export class SessionAttentionNotifications {
     } catch { /* Denial or unavailable platform delivery must never interrupt the session. */ }
   }
 
+  /** Holds the claim on a shown reminder until it is among the oldest past the limit or the notifier is disposed; resolves once granted. */
+  private holdClaim(name: string): Promise<void> {
+    return new Promise<void>(granted => {
+      void navigator.locks.request(name, () => new Promise<void>(release => {
+        this.claims.push(release);
+        while (this.claims.length > heldClaimLimit) this.claims.shift()!();
+        granted();
+      }));
+    });
+  }
+
   dispose(): void {
     this.disposed = true;
+    for (const release of this.claims.splice(0)) release();
     for (const release of this.routes.values()) release();
     this.routes.clear(); this.observations.clear();
     for (const notification of this.notifications.keys()) notification.close();

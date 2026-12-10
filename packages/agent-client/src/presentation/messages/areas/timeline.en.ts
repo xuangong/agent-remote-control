@@ -439,7 +439,7 @@ export const timeline = {
   'timeline.exchange.waiting': 'waiting for a reply',
   'timeline.exchange.steered': 'joined the running turn',
   'timeline.exchange.more': { one: 'and 1 more conversation', other: 'and {count} more conversations' },
-  'timeline.exchange.open': '{label}. Opens the conversation.',
+  'timeline.exchange.label': 'Messages with other bots',
   'timeline.thread.title': '{them} and {me}',
   'timeline.thread.count': { one: '1 message', other: '{count} messages' },
   'timeline.thread.readOnly': 'Read-only',

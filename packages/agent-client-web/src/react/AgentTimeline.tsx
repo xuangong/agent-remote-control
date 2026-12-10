@@ -32,6 +32,9 @@ import { AnswerLines } from './items/AnswerLines.js';
 import { SideCards } from './items/SideCards.js';
 import { useTaskDirectory, type SideCard } from './TaskDirectory.js';
 import { dayLineLabel, errorWords, foldTurns, startsDayLine, timelineEntryKey, workDisclosure, type AgentReplicaState, type ProcessMode, type Turn } from '@orchardworks/agent-client';
+import { ExchangeMarkersShown } from './items/TaskInputItem.js';
+import { ExchangeMarkers, ExchangeScopeContext } from './exchanges/ExchangeMarkers.js';
+import { useTimelineExchanges } from './exchanges/use-timeline-exchanges.js';
 
 export type AgentTimelineState = AgentReplicaState;
 
@@ -66,7 +69,8 @@ export interface AgentTimelineProps {
   /** How much of each turn's work shows (section 4.2 of the I3 plan); the host's ProcessModeContext, Concise, when it says nothing. */
   readonly processMode?: ProcessMode;
   /** Who answers: the name the live line uses and the avatar at the foot of the answers. A host without one shows "Assistant" and no avatar. */
-  readonly assistant?: { readonly name: string; readonly avatar?: ReactNode };
+  /** `botId`: the conversation is this bot's, and its exchanges with other bots show as marker lines that open their two-party threads. */
+  readonly assistant?: { readonly name: string; readonly avatar?: ReactNode; readonly botId?: string };
   readonly onOpenChildSession?: (child: AgentChildSessionView) => void | Promise<void>;
   readonly historyLoading?: boolean;
   readonly historyError?: string;
@@ -167,9 +171,11 @@ export function AgentTimeline({
     const key = timelineEntryKey(entry);
     return key === searchEntryKey || key === inspectedEntryKey;
   }) } : turn), [folded, lettersVisible, searchEntryKey, inspectedEntryKey]);
-  const turns = useStableTurns(shownTurns);
+  // A bot's exchanges with other bots show as marker lines; the message calls they stand for leave its work (two-party threads).
+  const exchangeView = useTimelineExchanges(shownTurns, state.timeline.entries, assistant?.botId, assistant?.name || t('conversation.assistant'), onInspectEntry ? inspectEntry : undefined);
+  const turns = useStableTurns(exchangeView.turns);
   const placement = useMemo(() => turnPlacement(turns), [turns]);
-  const blocks = useMemo(() => activityBlocks(turns, new Set([searchEntryKey, inspectedEntryKey].filter((key): key is string => key !== undefined))), [turns, searchEntryKey, inspectedEntryKey]);
+  const blocks = useMemo(() => activityBlocks(turns, new Set([searchEntryKey, inspectedEntryKey].filter((key): key is string => key !== undefined)), exchangeView.exchanges), [turns, searchEntryKey, inspectedEntryKey, exchangeView.exchanges]);
   // The reader's own toggle of a turn's work line holds until the mode changes.
   const readerScope = JSON.stringify([state.agent?.id, processMode]);
   const revealRequest = JSON.stringify([searchEntryKey, searchRequestId, inspectedEntryKey, inspectedRequestId]);
@@ -299,6 +305,7 @@ export function AgentTimeline({
       onLoadOlder={onLoadOlder}
     /> : timelineStart ?? null}
 
+    <ExchangeScopeContext.Provider value={exchangeView.scope}><ExchangeMarkersShown.Provider value={exchangeView.on}>
     <ProcessModeContext.Provider value={processMode}><BubbleAvatarContext.Provider value={assistant?.avatar}><div className="agent-timeline-entries" aria-live="polite" data-process-mode={processMode}
       data-revealing={searchEntryKey !== undefined || inspectedEntryKey !== undefined || undefined}>
       {turns.length === 0 && outgoing.length === 0
@@ -320,17 +327,31 @@ export function AgentTimeline({
                   {sidesIn?.during[turn]?.length ? <SideCards cards={sidesIn.during[turn]!} agentId={agentId} /> : null}</Fragment>)}
               </Fragment>;
             }
+            if (block.kind === 'exchanges') {
+              const separator = block.turns.map(turn => separators[turn]).find(Boolean);
+              return <Fragment key={block.key}>
+                {block.turns[0] === 0 && askedIn?.before.length ? <AnswerLines lines={askedIn.before} /> : null}
+                {block.turns[0] === 0 && sidesIn?.before.length ? <SideCards cards={sidesIn.before} agentId={agentId} /> : null}
+                {separator ? <div className="agent-day-separator" role="separator" aria-label={separator.label}><time dateTime={separator.timestamp}>{separator.label}</time></div> : null}
+                <ExchangeMarkers markers={block.markers} />
+                {block.turns.map(turn => <Fragment key={turn}>
+                  {turn === turns.length - 1 ? <>{pending}{liveInTurn ? live : null}</> : null}
+                  {askedIn?.during[turn]?.length ? <AnswerLines lines={askedIn.during[turn]!} /> : null}
+                  {sidesIn?.during[turn]?.length ? <SideCards cards={sidesIn.during[turn]!} agentId={agentId} /> : null}</Fragment>)}
+              </Fragment>;
+            }
             const { index } = block, turn = turns[index]!;
             const disclosure = disclosures[index]!;
-            // A turn that follows an Activity line gives its day line to that line.
-            const ledByActivity = block.hidePrompt;
+            const exchanges = exchangeView.exchanges?.[index];
+            // A turn that follows an Activity line gives its day line to that line; one led by marker lines keeps it.
+            const ledByActivity = block.hidePrompt && !exchanges?.promptIsExchange;
             return <Fragment key={turn.key}>
               {index === 0 && askedIn?.before.length ? <AnswerLines lines={askedIn.before} /> : null}
               {index === 0 && sidesIn?.before.length ? <SideCards cards={sidesIn.before} agentId={agentId} /> : null}
               <TimelineTurn turn={turn} disclosure={disclosure} separator={ledByActivity ? undefined : separators[index]} hidePrompt={block.hidePrompt}
                 onToggle={toggleTurn} renderEntry={renderEntry} groups={notices}
                 promptEditable={!!turn.prompt && editablePrompts.has(turn.prompt)} latest={index === turns.length - 1}
-                after={index === turns.length - 1 ? <>{pending}{liveInTurn ? live : null}</> : undefined} />
+                after={index === turns.length - 1 ? <>{pending}{liveInTurn ? live : null}</> : undefined} {...(exchanges ? { exchanges } : {})} />
               {askedIn?.during[index]?.length ? <AnswerLines lines={askedIn.during[index]!} /> : null}
               {sidesIn?.during[index]?.length ? <SideCards cards={sidesIn.during[index]!} agentId={agentId} /> : null}
             </Fragment>;
@@ -342,6 +363,8 @@ export function AgentTimeline({
       {live && !liveInTurn ? live : null}
       {timelineEnd ?? null}
     </div></BubbleAvatarContext.Provider></ProcessModeContext.Provider>
+    </ExchangeMarkersShown.Provider></ExchangeScopeContext.Provider>
+    {exchangeView.thread}
 
     <AgentChildSessionList childrenFor={childrenFor} key={identity} children={children} collapsible onOpenChildSession={onOpenChildSession}
       {...(subSessions ? { subSessions, label: t('timeline.delegated.label'), onOpenSubSession: (taskId: string) => directory!.open(taskId), canOpenSubSession: (taskId: string) => directory!.canOpen(taskId) } : { label: t('timeline.subagents') })} />

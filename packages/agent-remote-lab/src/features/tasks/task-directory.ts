@@ -93,6 +93,8 @@ export function taskDirectory(tasks: readonly Team[] | undefined, open: (worker:
     primary: botId => { const bot = standing().find(item => item.botId === botId); return { current: !!bot?.primary, eligible: !!bot && !bot.chief }; },
     ...(setPrimary ? { setPrimary } : {}),
     bots: () => standing().map(({ botId, name }) => ({ botId, name })),
+    // A bot as the roster draws it: its name, and its avatar from its view id or its stored picture.
+    botFace: botId => { const bot = standing().find(item => item.botId === botId); return bot ? { name: bot.name, avatarId: bot.viewId, ...(bot.picture ? { picture: bot.picture } : {}) } : undefined; },
     ...(ask ? { ask } : {}),
     ...(bringBack ? { bringBack } : {}),
     // The sides asked from a conversation that have reported; their results never reach it as input.

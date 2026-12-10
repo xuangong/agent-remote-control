@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import type { ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
-import { timelineEntryKey, workSummary, type Turn, type WorkDisclosure, type WorkStep } from '@orchardworks/agent-client';
+import { timelineEntryKey, workSummary, type Turn, type TurnExchanges, type WorkDisclosure, type WorkStep } from '@orchardworks/agent-client';
+import { ExchangeMarkers } from './exchanges/ExchangeMarkers.js';
 import { WorkSummaryLine } from '../primitives/WorkSummaryLine.js';
 import { BackgroundActivityGroup } from './BackgroundActivityGroup.js';
 import { RuntimeNoticeGroup, type RuntimeNoticePresentation } from './RuntimeNoticeGroup.js';
@@ -43,6 +44,8 @@ interface TimelineTurnProps {
   separator?: { readonly label: string; readonly timestamp: string };
   /** The turn's message is bookkeeping already shown in the Activity line before the turn. */
   hidePrompt?: boolean;
+  /** Its exchanges with other bots as marker lines: those that opened it lead it, those it sent stand before its answer. */
+  exchanges?: TurnExchanges;
   /** What follows the turn's own rows: requests waiting for the person and the live line, on the last turn. */
   after?: ReactNode;
 }
@@ -53,10 +56,10 @@ function sameTurn(previous: TimelineTurnProps, next: TimelineTurnProps): boolean
     && previous.disclosure.line === next.disclosure.line && previous.disclosure.steps === next.disclosure.steps
     && previous.hidePrompt === next.hidePrompt && previous.separator?.label === next.separator?.label && previous.separator?.timestamp === next.separator?.timestamp
     && previous.onToggle === next.onToggle && previous.renderEntry === next.renderEntry && previous.groups === next.groups
-    && previous.after === next.after;
+    && previous.after === next.after && previous.exchanges === next.exchanges;
 }
 
-export const TimelineTurn = memo(function TimelineTurn({ turn, disclosure, onToggle, renderEntry, promptEditable, latest, groups, separator, hidePrompt, after }: TimelineTurnProps) {
+export const TimelineTurn = memo(function TimelineTurn({ turn, disclosure, onToggle, renderEntry, promptEditable, latest, groups, separator, hidePrompt, after, exchanges }: TimelineTurnProps) {
   const t = useTranslate();
   const receipts = turn.work.filter(step => step.kind === 'interaction_receipt');
   const steps = turn.work.filter(step => step.kind !== 'interaction_receipt');
@@ -66,6 +69,7 @@ export const TimelineTurn = memo(function TimelineTurn({ turn, disclosure, onTog
       <time dateTime={separator.timestamp}>{separator.label}</time>
     </div> : null}
     {turn.prompt && !hidePrompt ? renderEntry(row(turn.prompt), { editable: promptEditable }) : null}
+    {exchanges?.lead.length ? <ExchangeMarkers markers={exchanges.lead} /> : null}
     {steps.length ? <WorkSummaryLine className="agent-work-line" summary={summary.text} open={disclosure.line === 'open'} onToggle={() => onToggle(turn.key, disclosure.line === 'open')}
       note={summary.failed ? t('work.failed', { count: summary.failed }) : undefined}>
       <TimelineStepLevel.Provider value={disclosure.steps}>
@@ -75,6 +79,7 @@ export const TimelineTurn = memo(function TimelineTurn({ turn, disclosure, onTog
       </TimelineStepLevel.Provider>
     </WorkSummaryLine> : null}
     {receipts.map(step => renderEntry(row(step.entries[0]!)))}
+    {exchanges?.tail.length ? <ExchangeMarkers markers={exchanges.tail} /> : null}
     {turn.answer.map((entry, index) => renderEntry({ ...row(entry), messageGroup: stackPosition(index, turn.answer.length) },
       { foot: index === turn.answer.length - 1 ? latest ? 'avatar' : 'still' : 'space' }))}
     {turn.letters.map(entry => renderEntry(row(entry)))}

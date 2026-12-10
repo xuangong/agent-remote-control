@@ -438,7 +438,7 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.exchange.waiting': '等回复',
   'timeline.exchange.steered': '插入正在进行的一轮',
   'timeline.exchange.more': { one: '另有 1 段对话', other: '另有 {count} 段对话' },
-  'timeline.exchange.open': '{label}。打开对话。',
+  'timeline.exchange.label': '与其他机器人的消息',
   'timeline.thread.title': '{them} 与 {me}',
   'timeline.thread.count': { one: '1 条消息', other: '{count} 条消息' },
   'timeline.thread.readOnly': '只读',

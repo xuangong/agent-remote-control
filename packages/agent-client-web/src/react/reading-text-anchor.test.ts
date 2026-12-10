@@ -11,6 +11,11 @@ const original = Range.prototype.getClientRects;
 
 beforeEach(() => {
   Range.prototype.getClientRects = function (this: Range) {
+    // A range over a paragraph's contents: one rect per line.
+    if (this.startContainer.nodeType === Node.ELEMENT_NODE) {
+      const text = this.startContainer.firstChild!;
+      return Array.from({ length: text.textContent!.length / PER_LINE }, (_, line) => rectOf(lineTops.get(text)! + line * LINE, LINE)) as unknown as DOMRectList;
+    }
     const top = lineTops.get(this.startContainer)! + Math.floor(this.startOffset / PER_LINE) * LINE;
     return [{ ...rectOf(top, LINE), width: 8 }] as unknown as DOMRectList;
   };
@@ -59,4 +64,10 @@ it('takes a line the top cuts by less than half: the reader reads it', () => {
   // The paragraph's second line spans -5 to 15: a scroll stopped 5 px into it.
   const anchor = captureReadingText(entry([{ top: -25, lines: 4 }]), viewport);
   expect(anchor).toMatchObject({ path: [0, 0, 0], character: 10, top: -5 });
+});
+
+it('takes the line after a line the top cuts by a little when that line ends its paragraph', () => {
+  // The first paragraph's last line spans -4 to 16: mostly shown, but a rewrap would put the paragraph's new lines below it.
+  const anchor = captureReadingText(entry([{ top: -44, lines: 3 }, { top: 24, lines: 2 }]), viewport);
+  expect(anchor).toMatchObject({ path: [0, 1, 0], character: 0, top: 24 });
 });

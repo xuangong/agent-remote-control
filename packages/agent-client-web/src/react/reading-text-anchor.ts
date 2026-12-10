@@ -53,9 +53,9 @@ function captureTextIn(root: HTMLElement, entry: HTMLElement, viewport: DOMRect,
 function anchorForText(entry: HTMLElement, node: Node, viewport: DOMRect, range: Range): ReadingTextAnchor | undefined {
   const text = node.textContent;
   if (!text) return;
-  // The reader's line is the first line of which more than half shows under the top. A line the top hides mostly can end a paragraph,
-  // and when the text wraps again the paragraph's new last lines would stand between it and the line the reader reads; a line it cuts
-  // only a little (a scroll that stops a few pixels into a line, a line box rounded to device pixels) is the one the reader reads.
+  // The reader's line is the first line of which more than half shows under the top: a line cut only a little (a scroll that stops a few
+  // pixels into it) is the one the reader reads. A cut line that ends a paragraph is not: when the text wraps again the paragraph's new
+  // last lines would stand between it and the line the reader reads.
   let start = 0, end = text.length - 1;
   while (start < end) {
     const middle = Math.floor((start + end) / 2);
@@ -65,6 +65,8 @@ function anchorForText(entry: HTMLElement, node: Node, viewport: DOMRect, range:
   }
   const rect = characterBounds(range, node, start);
   if (!rect || rect.width <= 0 || rect.height <= 0 || mostlyAbove(rect, viewport) || rect.top >= viewport.bottom) return;
+  // A cut line that ends its paragraph is not the reader's: the line is in the text after it.
+  if (rect.top < viewport.top - LINE_ROUNDING && endsParagraph(node, rect, entry, range)) return;
   const path: number[] = [];
   for (let child: Node = node; child !== entry;) {
     const parent = child.parentNode;
@@ -92,6 +94,19 @@ export function readingTextTop(entry: HTMLElement, anchor: ReadingTextAnchor): n
   return rect && rect.height > 0 ? rect.top : undefined;
 }
 
+/** Whether the line at `line` is the last line of the paragraph (the nearest block around the text) that holds `node`. */
+function endsParagraph(node: Node, line: DOMRect, entry: HTMLElement, range: Range): boolean {
+  let block = node.parentElement;
+  while (block && block !== entry && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
+  if (!block) return false;
+  range.selectNodeContents(block);
+  const lines = range.getClientRects();
+  const last = lines[lines.length - 1];
+  return !!last && last.top < line.bottom - LINE_ROUNDING;
+}
+
+/** How far a line may stand above the top and still be whole: the rounding of a line box to device pixels. */
+const LINE_ROUNDING = 1;
 /** Whether the top hides at least half of a line. */
 const mostlyAbove = (line: DOMRect, viewport: DOMRect): boolean => line.top + line.height / 2 <= viewport.top;
 

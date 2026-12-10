@@ -36,7 +36,7 @@ it('sees the end of the first turn after a resume that runs with the notificatio
     await first.sendMessage('Start the background sleep.');
     await expect.poll(() => firstEvents.some(event => event.type === 'turn_completed'), { timeout: 30_000 }).toBe(true);
     // The background command runs when the process ends, so the resumed process has a notification to queue for it.
-    await expect.poll(() => first.nativeState().quiet, { timeout: 10_000 }).toBe(false);
+    await expect.poll(() => first.nativeState().quiet, { timeout: 10_000, message: `precondition: Claude Code ${version} gave no sign of the background command the first turn started (native-assumptions.local.test.ts > "says when a background command starts and ends…" names what it sends)` }).toBe(false);
     // The process ends with its background command, as a Controller restart ends it.
     await first.dispose(); await firstPump;
 

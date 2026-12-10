@@ -21,6 +21,18 @@ describe('the stale-item signal', () => {
     expect(workSignals({ ...base, wokeAt: now - 3 * MIN, items: [item(1, 'working', 20)] })).toEqual([]);
     expect(workSignals({ ...base, wokeAt: now - 30 * MIN, items: [item(1, 'working', 20)] })).toHaveLength(1);
   });
+  // 2026-12-10: item 27 "working, no update for N min" was triaged seven times in three hours (runs 306-313) while nothing about it changed.
+  it('is not a signal again once a check named it, until the item changes; its assignee\'s other work is no change of it', () => {
+    const stale = item(1, 'working', 60), judged = [{ key: 1, at: stale.updatedAt }];
+    expect(workSignals({ ...base, judged, items: [stale] })).toEqual([]);
+    expect(workSignals({ ...base, judged, items: [{ ...stale, activity: { working: false, at: now - 20 * MIN } }] })).toEqual([]);
+    expect(workSignals({ ...base, judged, items: [{ ...stale, updatedAt: now - 30 * MIN }] })).toHaveLength(1);
+    expect(workSignals({ ...base, judged, items: [item(2, 'working', 60)] })).toHaveLength(1);
+  });
+  it('carries the item and when it last changed, so the run can mark it', () => {
+    const [signal] = workSignals({ ...base, items: [item(1, 'working', 60)] });
+    expect(signal).toMatchObject({ kind: 'item', item: { key: 1, at: now - 60 * MIN } });
+  });
   it('widens with the interval: an item idle for 8 minutes is stale at 5 and not at 10', () => {
     expect(workSignals({ ...base, items: [item(1, 'working', 8)] })).toHaveLength(1);
     expect(workSignals({ ...base, intervalMs: 10 * MIN, items: [item(1, 'working', 8)] })).toEqual([]);

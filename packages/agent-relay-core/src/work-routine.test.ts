@@ -196,6 +196,28 @@ describe('a bot that holds the most live sub-sessions it may', () => {
   });
 });
 
+describe('an item a triage judged as needing nothing (2026-12-10: item 27 triaged seven times in three hours, runs 306-313)', () => {
+  it('starts no second triage while it stays as it is, and starts one when it changes', async () => {
+    const f = fixture(); await f.board(working);
+    await f.tick(5 * MIN); await f.endTriage();
+    for (let check = 0; check < 4; check++) await f.tick(f.work().schedule.kind === 'quiet' ? (f.work().schedule as { minutes: number }).minutes * MIN : 5 * MIN);
+    expect(f.triages()).toHaveLength(1);
+    expect(f.work().runs.map(run => run.outcome)).toEqual(['triage', 'skipped', 'skipped', 'skipped', 'skipped']);
+    await f.board([{ key: 1, version: 1, title: 'Release notes, again' }]);
+    await f.tick(5 * MIN);
+    expect(f.triages()).toHaveLength(2);
+  });
+  it('is judged again when its triage failed before deciding', async () => {
+    const f = fixture(); await f.board(working);
+    await f.tick(5 * MIN);
+    const team = f.triages().at(-1)!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id, outcome: 'failed', text: 'The Host did not confirm.' } as never);
+    expect(f.work().runs[0]).toMatchObject({ state: 'failed' });
+    await f.tick(10 * MIN);
+    expect(f.triages()).toHaveLength(2);
+  });
+});
+
 describe('an item the bot was woken for', () => {
   it('is not a signal again while it stays as it is, and the backoff after the wake starts at the floor', async () => {
     const f = fixture({ readOnly: false }); await f.board(working);

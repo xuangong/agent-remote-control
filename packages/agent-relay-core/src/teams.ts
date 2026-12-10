@@ -400,6 +400,7 @@ export class TeamBroker {
     if (call.action === 'sub_told') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).tell(hostId, call); }
     if (call.action === 'stop_all') return (this.bots ?? fail(unavailableAssistants)).stopAll(hostId, call);
     if (call.action === 'stop_report') { assertCurrent(); return (this.bots ?? fail(unavailableAssistants)).stopReport(call); }
+    if (call.action === 'bot_restarted') return (this.bots ?? fail(unavailableAssistants)).restarted(hostId, call);
     if (call.action === 'sub_background') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).backgroundEnded(hostId, call); }
     if (call.action === 'sub_restarted') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).restarted(hostId, call); }
     if (call.action === 'create_bot') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.create(hostId, call)); }

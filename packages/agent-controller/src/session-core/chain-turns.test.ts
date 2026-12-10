@@ -337,13 +337,13 @@ describe('a turn the agent started itself, and background work at a turn\'s end 
   function withBackground(count: { value: number }) {
     const session = new ScriptedSession('fake', 'native', [boundary()]);
     (session as unknown as { nativeEvidence: unknown }).nativeEvidence = { inspectReadiness: async () => ({ cwd: '/', idle: true, pendingInputs: 0, pendingInteractions: 0, activeChildren: count.value }) };
-    const causes = new TurnCauses(), turns: TurnReport[] = [], ended: string[] = [];
+    const causes = new TurnCauses(), turns: TurnReport[] = [], ended: string[] = [], starts: number[] = [];
     let now = 0; const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
     const ports = { now: () => now, setTimeout: (run: () => void, ms: number) => { timers.set(++next, { at: now + ms, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
-    void (async () => { for await (const _ of watchChainTurns(session, ref, causes, turn => turns.push(turn), () => {}, undefined, () => {}, { ended: kind => ended.push(kind), ports }).observe()) { /* drained */ } })();
+    void (async () => { for await (const _ of watchChainTurns(session, ref, causes, turn => turns.push(turn), () => {}, undefined, () => {}, { ended: kind => ended.push(kind), started: () => starts.push(now), ports }).observe()) { /* drained */ } })();
     const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
     const advance = async (ms: number) => { now += ms; for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } await settle(); };
-    return { session, turns, ended, settle, advance, timers };
+    return { session, turns, ended, starts, settle, advance, timers };
   }
 
   it('reports a turn without input with the framed cause of the last input, answering no message again', async () => {
@@ -375,7 +375,7 @@ describe('a turn the agent started itself, and background work at a turn\'s end 
 
   it('stops watching when the agent starts a turn itself, and reports no background when none runs', async () => {
     const count = { value: 1 };
-    const { session, turns, ended, settle, advance, timers } = withBackground(count);
+    const { session, turns, ended, starts, settle, advance, timers } = withBackground(count);
     session.push(input('Start it.', 'u1'));
     session.push(completed({ tokenScope: 'turn', totalTokens: 5 }));
     await settle();
@@ -383,6 +383,8 @@ describe('a turn the agent started itself, and background work at a turn\'s end 
     session.push(started());
     await settle();
     expect(timers.size).toBe(0);
+    // The start is told, so a bot's main session records the turn a restart would end (R9).
+    expect(starts).toHaveLength(1);
     session.push(completed({ tokenScope: 'turn', totalTokens: 1 }));
     await advance(10 * 60_000);
     expect(ended).toEqual([]);

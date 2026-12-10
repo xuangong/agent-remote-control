@@ -90,7 +90,7 @@ export interface PersonInput { messageId: string; text: string }
 
 /** Passes a session's stream through, noting the cause of each input, reporting each ended turn with its usage, and each input the person typed. */
 export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, causes: TurnCauses, report: (turn: TurnReport) => void, written: (input: PersonInput) => void = () => {}, approvals?: ChainApprovals, limited: (resetsAt?: number) => void = () => {},
-  background?: { ended(kind: 'quiet' | 'expired'): void; ports?: Pick<BackgroundWatchPorts, 'now' | 'setTimeout' | 'clearTimeout'> }): AgentSession {
+  background?: { ended(kind: 'quiet' | 'expired'): void; /** A turn started. */ started?(): void; ports?: Pick<BackgroundWatchPorts, 'now' | 'setTimeout' | 'clearTimeout'> }): AgentSession {
   const usage: SessionUsage = { tokens: 0 };
   // Whether input reached the session since the last turn ended: a turn without it is one the agent started itself (a background task woke it), which
   // answers no one's message again. A watch runs after a finished turn that left background work running, until a turn starts.
@@ -137,7 +137,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
               autoAnswer = () => { void approvals.covers(cwd).then(covered => covered ? approvals.allow(request.requestId) : undefined).catch(() => undefined); };
             }
           }
-          if (event.type === 'turn_started') { watch?.stop(); watch = undefined; }
+          if (event.type === 'turn_started') { watch?.stop(); watch = undefined; background?.started?.(); }
           if (event.type === 'timeline' && event.item.type === 'user_message' && !event.item.withdrawn && event.item.text.trim()) {
             input = true;
             const cause = inputCause(event.item);

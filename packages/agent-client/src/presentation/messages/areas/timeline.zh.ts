@@ -65,6 +65,7 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.chiefChanged': '主管有变化',
   'timeline.busyMainSession': '主会话忙：本回合 {turn} 分钟，这一步 {step} 分钟',
   'timeline.stopped': '已由 {by} 停止',
+  'timeline.restarted': 'Controller 已于 {since} 重启 · 工作已中断',
   'timeline.itemTag': '事项 {key} · {title}',
   'timeline.itemKey': '事项 {key}',
   'timeline.personAsks': '用户从 {from} 提问',

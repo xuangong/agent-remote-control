@@ -193,7 +193,7 @@ export function createAttachment(ctx: SessionCoreContext) {
         // A bot's turns, and what started each, count in their chains (bots design 7).
         const support = ctx.workerSupport;
         const watched = support ? watchChainTurns(timed, attached, support.causes, turn => support.turnEnded(attached, turn), input => support.personWrote(attached, input), support.approvalsFor(attached), resetsAt => support.providerLimited(attached, resetsAt),
-          { ended: kind => support.backgroundEnded(attached, kind) }) : timed;
+          { ended: kind => support.backgroundEnded(attached, kind), started: () => support.turnStarted(attached) }) : timed;
         const noted = sessionRefs && parentNativeSessionId === undefined ? withReferenceNotes(watched, {
           pending: () => pendingReferenceNote({ providerId, nativeSessionId }, sessionRefs),
           delivered: revision => sessionRefs.store.markDelivered({ providerId, nativeSessionId }, revision),

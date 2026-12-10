@@ -65,6 +65,7 @@ export const timeline = {
   'timeline.chiefChanged': 'Chief changed',
   'timeline.busyMainSession': 'Main session busy: {turn} min in this turn, {step} min in this step',
   'timeline.stopped': 'Stopped by {by}',
+  'timeline.restarted': 'Controller restarted at {since} · work ended',
   'timeline.itemTag': 'Item {key} · {title}',
   'timeline.itemKey': 'Item {key}',
   'timeline.personAsks': 'The person asks from {from}',

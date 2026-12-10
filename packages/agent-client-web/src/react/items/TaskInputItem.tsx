@@ -24,12 +24,12 @@ export function foldedEventCount(inputs: readonly TaskInput[]): number {
   let count = 0;
   for (const input of inputs) {
     if (input.kind === 'assistant') senders.add(input.from);
-    else if (input.kind === 'standing' || input.kind === 'routine' || input.kind === 'work_log' || input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'busy') count++;
+    else if (input.kind === 'standing' || input.kind === 'routine' || input.kind === 'work_log' || input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'busy' || input.kind === 'restarted') count++;
   }
   return count + senders.size;
 }
 /** Whether every input of an entry is a bookkeeping event: such an entry can join a run of them. */
-export const onlyFoldedEvents = (inputs: readonly TaskInput[]): boolean => inputs.length > 0 && inputs.every(input => input.kind === 'assistant' || input.kind === 'standing' || input.kind === 'routine' || input.kind === 'work_log' || input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'busy');
+export const onlyFoldedEvents = (inputs: readonly TaskInput[]): boolean => inputs.length > 0 && inputs.every(input => input.kind === 'assistant' || input.kind === 'standing' || input.kind === 'routine' || input.kind === 'work_log' || input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'busy' || input.kind === 'restarted');
 
 export function TaskInputItem({ inputs, resourceContext }: { readonly inputs: readonly TaskInput[]; readonly resourceContext?: MarkdownResourceContext }) {
   const t = useTranslate();
@@ -42,7 +42,7 @@ export function TaskInputItem({ inputs, resourceContext }: { readonly inputs: re
   const wrote = inputs.filter((input): input is PersonWroteInput => input.kind === 'person_wrote');
   const logged = inputs.filter((input): input is WorkLogInput => input.kind === 'work_log');
   const asked = inputs.filter((input): input is AskInput => input.kind === 'ask');
-  const changes = inputs.filter((input): input is ItemChangedInput | ChiefChangedInput | StoppedInput => input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped');
+  const changes = inputs.filter((input): input is ItemChangedInput | ChiefChangedInput | StoppedInput | RestartedInput => input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'restarted');
   const busy = inputs.filter((input): input is BusyInput => input.kind === 'busy');
   // Bookkeeping events (standing instructions, routines, the work log, item and chief changes, other assistants' messages) are one line each;
   // two or more in one entry fold into one Activity line. A run of such entries across turns folds in the timeline (ActivityRun) and shows
@@ -55,14 +55,14 @@ export function TaskInputItem({ inputs, resourceContext }: { readonly inputs: re
     ...logged.map((input, index) => <details key={`log:${index}`} className="agent-assistant-messages" data-work-log-new={input.count}>
       <summary>{t('timeline.workLog', { count: input.count })}</summary><MarkdownContent markdown={input.body} resourceContext={resourceContext} /></details>),
     ...changes.map((change, index) => <details key={`change:${index}`} className="agent-assistant-messages" data-item-change={change.kind}>
-      <summary>{change.kind === 'item_changed' ? t('timeline.itemChanged', { title: change.title }) : change.kind === 'stopped' ? t('timeline.stopped', { by: change.by }) : t('timeline.chiefChanged')}</summary>
+      <summary>{change.kind === 'item_changed' ? t('timeline.itemChanged', { title: change.title }) : change.kind === 'stopped' ? t('timeline.stopped', { by: change.by }) : change.kind === 'restarted' ? t('timeline.restarted', { since: change.since }) : t('timeline.chiefChanged')}</summary>
       <MarkdownContent markdown={change.kind === 'item_changed' ? change.what : change.body} resourceContext={resourceContext} /></details>),
     ...busy.map((input, index) => <p key={`busy:${index}`} className="agent-assistant-messages" data-busy-turn={input.turnMinutes}>{t('timeline.busyMainSession', { turn: input.turnMinutes, step: input.stepMinutes })}</p>),
     ...routines.map((routine, index) => <details key={`routine:${index}`} className="agent-assistant-messages" data-routine={routine.name}>
       <summary>{t(routine.quiet ? 'timeline.routineQuiet' : 'timeline.routineDue', { name: routine.name })}</summary>{routine.body ? <MarkdownContent markdown={routine.body} resourceContext={resourceContext} /> : null}</details>),
   ];
   return <div className="agent-timeline-item agent-task-inputs">
-    {inputs.map((input, index) => input.kind === 'assistant' || input.kind === 'room' || input.kind === 'standing' || input.kind === 'routine' || input.kind === 'person_wrote' || input.kind === 'ask' || input.kind === 'work_log' || input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'busy' ? null : <TaskInputCard key={`${input.taskId}:${index}`} input={input} resourceContext={resourceContext} />)}
+    {inputs.map((input, index) => input.kind === 'assistant' || input.kind === 'room' || input.kind === 'standing' || input.kind === 'routine' || input.kind === 'person_wrote' || input.kind === 'ask' || input.kind === 'work_log' || input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'busy' || input.kind === 'restarted' ? null : <TaskInputCard key={`${input.taskId}:${index}`} input={input} resourceContext={resourceContext} />)}
     {events.length > 1 && !plain ? <ActivityGroup summary={t('timeline.activity.events', { count: events.length })}>{events.map((event, index) => <li key={index}>{event}</li>)}</ActivityGroup> : events}
     {rooms.map(room => <details key={room.roomId} className="agent-assistant-messages" data-room-id={room.roomId}>
       <summary>{t('timeline.roomTurn', { name: room.name, count: room.count })}</summary><MarkdownContent markdown={room.body} resourceContext={resourceContext} /></details>)}
@@ -83,6 +83,7 @@ type ItemChangedInput = Extract<TaskInput, { kind: 'item_changed' }>;
 type ChiefChangedInput = Extract<TaskInput, { kind: 'chief_changed' }>;
 type StoppedInput = Extract<TaskInput, { kind: 'stopped' }>;
 type BusyInput = Extract<TaskInput, { kind: 'busy' }>;
+type RestartedInput = Extract<TaskInput, { kind: 'restarted' }>;
 
 /** Messages from another assistant: one quiet line that opens to the messages. */
 function AssistantMessages({ from, items, resourceContext }: { readonly from: string; readonly items: readonly AssistantInput[]; readonly resourceContext?: MarkdownResourceContext }) {
@@ -94,7 +95,7 @@ function AssistantMessages({ from, items, resourceContext }: { readonly from: st
   </details>;
 }
 
-function TaskInputCard({ input, resourceContext }: { readonly input: Exclude<TaskInput, AssistantInput | RoomInput | StandingInput | RoutineInput | PersonWroteInput | AskInput | WorkLogInput | ItemChangedInput | ChiefChangedInput | StoppedInput | BusyInput>; readonly resourceContext?: MarkdownResourceContext }) {
+function TaskInputCard({ input, resourceContext }: { readonly input: Exclude<TaskInput, AssistantInput | RoomInput | StandingInput | RoutineInput | PersonWroteInput | AskInput | WorkLogInput | ItemChangedInput | ChiefChangedInput | StoppedInput | BusyInput | RestartedInput>; readonly resourceContext?: MarkdownResourceContext }) {
   const t = useTranslate();
   const directory = useTaskDirectory();
   const kicker = input.kind === 'brief' ? t('timeline.sub.brief', { from: input.from }) : input.kind === 'message' ? t('timeline.sub.message', { from: input.from })

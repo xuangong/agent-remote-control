@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { expect, it } from 'vitest';
-import { BOT_INSTRUCTIONS_VERSION, busyNoteText, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
+import { BOT_INSTRUCTIONS_VERSION, busyNoteText, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, restartedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
 import { TaskDirectoryContext } from '../TaskDirectory.js';
 import { render } from '../../test/setup.js';
 import { UserMessageItem } from './MessageItem.js';
@@ -132,6 +132,14 @@ it('shows a stop of everything the bot ran as one quiet line naming who stopped 
   const line = container.querySelector('details[data-item-change="stopped"]')!;
   expect(line.querySelector('summary')?.textContent).toBe('Stopped by the person');
   expect(line.textContent).toContain('1 turn, 2 sub-sessions, 3 messages withdrawn · Wrong branch.');
+  expect(container.querySelector('.agent-message-user')).toBeNull();
+});
+
+it('shows the notice of a Controller restart as one line saying since when, with what ended beneath (sub-session results R9)', async () => {
+  const container = await render(<UserMessageItem item={message(restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 1 }))} />);
+  const line = container.querySelector('details[data-item-change="restarted"]')!;
+  expect(line.querySelector('summary')?.textContent).toBe('Controller restarted at 2026-12-10T11:00Z · work ended');
+  expect(line.textContent).toContain('your running turn and 1 background task');
   expect(container.querySelector('.agent-message-user')).toBeNull();
 });
 

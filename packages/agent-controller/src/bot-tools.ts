@@ -7,6 +7,7 @@ import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
 import { lastTurns } from './turn-reading.js';
 import { FIRST_REPLY_MAX_MS, HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { coreInstructions } from './bot-instructions.js';
+import type { WorkInFlight } from './session-core/work-in-flight.js';
 import type { LibrarySkill } from './skill-library.js';
 
 /** The local files of attachments: one a bot sends, and one it downloads. */
@@ -52,6 +53,10 @@ export interface BotToolsPorts {
   patch?(ref: NativeSessionRef): Promise<string | undefined>;
   /** Places the account's library skills where this Host's native CLIs load them; called when the library changes. */
   library?(skills: readonly LibrarySkill[]): Promise<void>;
+  /** The record of bots' main-session work a restart would end (sub-session results R9); without it no restart is reported. */
+  work?: WorkInFlight;
+  /** Whether a turn of the session runs in this run now: such a session's work outlived the restart and reports its own end. */
+  running?(ref: NativeSessionRef): boolean;
 }
 /** Which tools a session has: none, or every bot's tools. */
 export type WorkerTools = 'none' | 'tasks';
@@ -127,6 +132,7 @@ export class BotTools {
    */
   turnEnded(ref: NativeSessionRef, turn: TurnReport): void {
     const owner = { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId };
+    void this.ports.work?.turnEnded(ref, this.mainBot(ref) ? turn.background : 0);
     // A sub-session's turn ended: the Relay takes how it ended and its final text (the summary it reported, if any, wins there).
     const seat = this.ports.workerSeat?.(ref);
     if (seat) void (async () => {
@@ -152,8 +158,39 @@ export class BotTools {
    * deliver its result, or tells its bot (coordination gaps design 5). Any other session has no one to tell.
    */
   backgroundEnded(ref: NativeSessionRef, ended: 'quiet' | 'expired'): void {
+    void this.ports.work?.backgroundEnded(ref);
     const seat = this.ports.workerSeat?.(ref);
     if (seat) void this.ports.request({ action: 'sub_background', ...seat, ended }).catch(() => undefined);
+  }
+  /** A turn of the session started: a bot's main session records it, so a restart that ends it is reported. */
+  turnStarted(ref: NativeSessionRef): void {
+    if (this.mainBot(ref)) void this.ports.work?.turnStarted(ref);
+  }
+  /** A bot's main session: not a sub-session's seat, which the Team runtime reports itself (R8). */
+  private mainBot(ref: NativeSessionRef): boolean { return this.tools(ref) === 'tasks' && !this.ports.workerSeat?.(ref); }
+  private reporting = false;
+  /**
+   * Tells the Relay what earlier runs of this Controller ended for bots' main sessions (sub-session results R9), once the bots are known. A report for a
+   * session that is no bot now is dropped; one whose turn runs though this run started none outlived the restart and is dropped; one the Relay refused stays for the
+   * next read.
+   */
+  private async reportRestarts(controllerId: string): Promise<void> {
+    const work = this.ports.work;
+    if (!work || this.reporting) return;
+    this.reporting = true;
+    try {
+      await work.ready;
+      for (const report of work.pending()) {
+        const ref = { ...report.ref, controllerId };
+        if (this.tools(ref) !== 'tasks' || this.ports.workerSeat?.(ref)) { await work.done(report); continue; }
+        // A turn runs that this run did not start: the earlier run's work outlived the restart (a runtime that survives one) and reports its own end.
+        if (this.ports.running?.(ref) && !work.startedHere(ref)) { await work.done(report); continue; }
+        try {
+          await this.ports.request({ action: 'bot_restarted', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, at: report.at, turn: report.turn, background: report.background });
+          await work.done(report);
+        } catch { /* The Relay did not take it: the next read of the bots sends it again. */ }
+      }
+    } finally { this.reporting = false; }
   }
   /** The session's provider reported a usage limit: the Relay holds unattended work of this provider until it resets. */
   providerLimited(ref: NativeSessionRef, resetsAt?: number): void {
@@ -247,6 +284,7 @@ export class BotTools {
     const share = readShare(value.library), shared = JSON.stringify(share ?? null) !== JSON.stringify(this.share ?? null);
     const changed = shared || bots.size !== this.bots.size || [...bots].some(([key, bot]) => JSON.stringify(this.bots.get(key)) !== JSON.stringify(bot));
     this.bots = bots; this.share = share; this.loadedOnce = true;
+    void this.reportRestarts(controllerId).catch(() => undefined);
     await this.placeLibrary(share).catch(() => undefined);
     if (changed) for (const listener of this.listeners) { try { listener(); } catch { /* Listeners cannot stop enablement. */ } }
   }

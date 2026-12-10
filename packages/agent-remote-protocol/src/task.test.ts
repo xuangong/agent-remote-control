@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeRemoteHostUplinkMessage } from './remote-host-uplink.js';
 import { isTeam, isTeamHostCall, isTeamSeat, type Team } from './team.js';
 import { BOT_INSTRUCTIONS_VERSION, standingInstructionsText } from './bots.js';
-import { goalView, subGoalText, SUB_GOAL_OBJECTIVE_LIMIT, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, splitItemTag, personWroteText, PERSON_WROTE_LIMIT, isTaskView, roomTurnText, subSessionActivity, isTeamTask, joinTaskInputs, parseTaskInput, parseTaskInputs, taskBriefText, taskResultText, taskSenderName, taskUpdateText, TASK_BRIEF_LIMIT, TASK_GUIDANCE, TASK_RESULT_GUIDANCE } from './task.js';
+import { goalView, subGoalText, SUB_GOAL_OBJECTIVE_LIMIT, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, splitItemTag, personWroteText, PERSON_WROTE_LIMIT, restartedText, isTaskView, roomTurnText, subSessionActivity, isTeamTask, joinTaskInputs, parseTaskInput, parseTaskInputs, taskBriefText, taskResultText, taskSenderName, taskUpdateText, TASK_BRIEF_LIMIT, TASK_GUIDANCE, TASK_RESULT_GUIDANCE } from './task.js';
 
 const member = (id: string, role: 'leader' | 'requester', nativeSessionId?: string) => ({ id, hostId: 'host', providerId: 'codex', role, name: id, responsibility: '',
   creation: 'ready' as const, activity: 'idle' as const, summary: '', updatedAt: 1, ...(nativeSessionId ? { nativeSessionId } : {}) });
@@ -192,4 +192,13 @@ describe('the goal of a sub-session', () => {
     for (const call of [{ action: 'sub_session_goal', owner, subSessionId: 'sub', op: 'wipe' }, { action: 'sub_session_goal', owner, subSessionId: 'sub', op: 'set', goal: { objective: '  ' } },
       { action: 'sub_goal_update', owner, status: 'active', reason: 'x' }, { action: 'sub_goal_update', owner, status: 'blocked' }]) expect(isTeamHostCall(call), JSON.stringify(call)).toBe(false);
   });
+});
+
+it('reads the notice of a Controller restart as an input of its own, which says what ended and since when', () => {
+  const text = restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 2 });
+  expect(text).toContain('your running turn and 2 background tasks (background commands, monitors, subagents) ended with its earlier run');
+  expect(parseTaskInputs(text)).toEqual([{ kind: 'restarted', since: '2026-12-10T11:00Z', body: expect.stringContaining('ended with its earlier run') }]);
+  expect(parseTaskInputs(joinTaskInputs([text, chiefChangedText({ to: 'bot', bot: 'Tracker', from: 'Chief', chief: 'Lead' })]))!.map(input => input.kind)).toEqual(['restarted', 'chief_changed']);
+  expect(parseTaskInputs(restartedText({ since: '12:00]x', turn: false, background: 1 }))).toEqual([{ kind: 'restarted', since: '12:00 x', body: expect.stringContaining('your 1 background task') }]);
+  expect(parseTaskInputs(`${text}\nmore`)).toBeUndefined();
 });

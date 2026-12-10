@@ -90,6 +90,22 @@ describe('the reconciler (P1, P2)', () => {
     expect(h.registry.list().map(entry => entry.pid)).toEqual([502]);
     expect(h.logged).toEqual([{ event: 'native_process_reconciled', pid: 501, why: 'untracked', outcome: 'terminated' }]);
   });
+  it('says when the first pass, which ends what an earlier run left writing, is over (P4)', async () => {
+    let table!: (rows: ReconcileRow[]) => void;
+    const registry = createNativeProcessRegistry(), ended: number[] = [];
+    const reconciler = createNativeReconciler({ controllerPid: CONTROLLER, marker: mine, registry, now: () => NOW, graceMs: GRACE,
+      rows: () => new Promise(resolve => { table = resolve; }), markers: async () => new Map([[601, formatLaunchMarker(earlier)]]),
+      end: async pid => { ended.push(pid); return 'terminated'; }, schedule: () => () => {} });
+    await reconciler.earlierRunEnded();
+    reconciler.start();
+    let over = false;
+    void reconciler.earlierRunEnded().then(() => { over = true; });
+    await Promise.resolve();
+    expect(over).toBe(false);
+    table([{ pid: 601, ppid: 1, started: 0 }]);
+    await reconciler.earlierRunEnded();
+    expect(ended).toEqual([601]);
+  });
   it('leaves no child of this run when the Controller stops, registered or not, and nothing of another Controller', async () => {
     const h = harness([{ pid: 501, ppid: CONTROLLER, started: NOW }, { pid: 502, ppid: CONTROLLER, started: NOW }, { pid: 503, ppid: CONTROLLER, started: NOW }, { pid: 504, ppid: CONTROLLER, started: NOW }],
       { 501: mine, 502: mine, 503: other });

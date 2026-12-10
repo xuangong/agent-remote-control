@@ -3,7 +3,7 @@ Module: `packages/agent-controller/src/native-processes/` (`registry.ts`, `launc
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 16 | 16 | 16 | 0 |
+| 17 | 17 | 17 | 0 |
 
 On 2026-12-07 the owner's 16 GB Mac had 31 Claude processes resident (about 4.2 GB): 20 idle tracked runtimes that Claude's idle rule never released, 8 work triages that never ended, and an orphan resume the Controller no longer tracked. Swap reached 1.5 of 2 GB and jetsam killed 3,612 daemons. The owner's rule: no process that is not needed.
 
@@ -27,6 +27,7 @@ On 2026-12-07 the owner's 16 GB Mac had 31 Claude processes resident (about 4.2 
 - L11. Every minute, and once at start, the reconciler compares the process table and the markers of the Controller's children and of parentless processes with the registry (`reconcile.ts`, Q1 to Q4): a child of this run that carries its marker, is unregistered and has run 10 minutes is ended (`untracked`); a parentless process with this Controller's marker from an earlier run is ended at once, and one from this run once it is unregistered past the grace (`orphan`); a process without the marker, with another Controller's marker, or the Controller itself is never touched. Registry entries whose process is gone are dropped. Each case is counted and logged (`native_process_reconciled`).
 - L12. Ending a process is SIGTERM to its process group, then SIGKILL after 3 s (G1, G2); a session CLI leads its own group, so what it started ends with it.
 - L13. When the Controller stops or updates, after the providers dispose their sessions, every child of this run that carries its marker is ended by group, registered or not, and counted `restart`; nothing survives as an orphan. A Controller that died without stopping leaves orphans that the next run's first pass ends (L11).
+- L13a. A session open waits for the first pass (at most 10 s), so a CLI an earlier run left writing is ended before the session's writers are read and is never refused as a terminal outside the Controller (`native_session_owned`). Smoke M2 found it: a page reattached 2 s after a killed Controller came back and was refused until the person took control.
 - L14. The managed OpenCode server is kept across an update on purpose, so its work survives: the new Controller adopts it and lists it as `server` with its supervisor. It carries no launch marker, so reconciliation never ends it; `opencode server stop` does.
 
 ## Visibility
@@ -48,6 +49,7 @@ On 2026-12-07 the owner's 16 GB Mac had 31 Claude processes resident (about 4.2 
 | L11 | `native-processes.test.ts` > "reconciliation (Q1 to Q4)", "the reconciler (P1, P2)"; process `native-lifecycle.process.test.ts` > "ends an untracked child that carries this run's launch marker..." |
 | L12 | `native-processes.test.ts` > "ending a process group (G1, G2)" |
 | L13 | `native-processes.test.ts` > "leaves no child of this run when the Controller stops..."; process `native-lifecycle.process.test.ts` (the stop at its end) |
+| L13a | `native-processes.test.ts` > "says when the first pass, which ends what an earlier run left writing, is over (P4)"; `host-earlier-run.test.ts` |
 | L14 | `native-processes.test.ts` > "the registry" (servers left to their own registration); the OpenCode server carries no marker (`opencode-server.ts` spawns with the sanitized environment) |
 | L15 | `MachineStatusPanel.test.tsx` > "the native processes the Controller keeps" (all three); protocol `MachineResident` |
 | L16 | `native-processes.test.ts` > "counts releases by reason" |

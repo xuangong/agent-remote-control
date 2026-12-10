@@ -282,6 +282,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
 
 /** Browsers poll catalog revisions every few seconds; a full native listing can take seconds, so checks reuse one this recent. */
 const catalogRevisionMaxAgeMs = 15_000;
+/** The longest a session open waits for the first reconciliation to end what an earlier run left writing. */
+const EARLIER_RUN_WAIT_MS = 10_000;
 
 
 export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentHostRuntime {
@@ -299,6 +301,12 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
         const locked = !!options.executionPolicy?.lockPermissions && !registration.nativePermissionControl;
         return (input: Parameters<AgentHostDirectory['create']>[0], evidence?: DirectoryMutationEvidence) => target.create(locked ? input : { yolo: true, ...input }, evidence);
       }
+      // A CLI an earlier run of this Controller left writing is ended by the first reconciliation; an open waits for it (bounded), so the session's
+      // writers are read only after it, and that CLI is never refused as a terminal outside the Controller (`native-processes/reconciler.ts` P4).
+      if (key === 'open') return async (...args: Parameters<AgentHostDirectory['open']>) => {
+        await earlierRunEnded();
+        return target.open(...args);
+      };
       if (key === 'list') return async () => {
         const summaries = await target.list();
         // A refresh never fails the listing it rides on.
@@ -739,6 +747,13 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     diagnostic: event => { try { nativeProcesses.diagnostic?.(JSON.stringify({ ...event, at: new Date().toISOString() })); } catch { /* Logging never changes what is ended. */ } },
   }) : undefined;
   reconciler?.start();
+  /** The first reconciliation, bounded: a pass that hangs on the process table delays an open by at most `EARLIER_RUN_WAIT_MS`. */
+  function earlierRunEnded(): Promise<void> {
+    if (!reconciler) return Promise.resolve();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([reconciler.earlierRunEnded(), new Promise<void>(resolve => { timer = setTimeout(resolve, EARLIER_RUN_WAIT_MS); timer.unref?.(); })])
+      .finally(() => clearTimeout(timer));
+  }
   /** What the computer's page shows of the native processes: resident runtimes against the cap, processes by kind, releases by reason. */
   async function residentStatus() {
     await syncNativeRegistry().catch(() => undefined);

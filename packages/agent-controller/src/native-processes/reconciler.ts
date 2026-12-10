@@ -12,6 +12,8 @@ import type { NativeProcessRegistry } from './registry.js';
  * - P2 `endChildren` ends every child of this run that carries its marker, each with SIGTERM then SIGKILL on its group, and counts them as `restart`
  *   releases: what a stop or an update leaves behind is nothing.
  * - P3 `start` runs a pass at once (an earlier run's orphans go first) and then every `RECONCILE_INTERVAL_MS`; `close` stops it.
+ * - P4 `earlierRunEnded` resolves once that first pass is over (at once before `start`, and whether the pass ended anything or failed), so a session
+ *   open that waits for it never finds a CLI an earlier run left writing and takes it for a terminal outside the Controller.
  *
  * Ports: the table, the markers, the end of one process, the registry, the clock, the diagnostic line and the timer.
  */
@@ -33,6 +35,7 @@ export function createNativeReconciler(ports: NativeReconcilerPorts) {
   const counts: ReconcileCounts = { untracked: 0, orphan: 0, gone: 0, passes: 0 };
   let running: Promise<void> | undefined;
   let cancel: (() => void) | undefined;
+  let firstPass: Promise<void> = Promise.resolve();
   const log = (event: Parameters<NonNullable<NativeReconcilerPorts['diagnostic']>>[0]) => { try { ports.diagnostic?.(event); } catch { /* Logging never changes what is ended. */ } };
 
   async function once(): Promise<void> {
@@ -67,9 +70,10 @@ export function createNativeReconciler(ports: NativeReconcilerPorts) {
       return ended;
     },
     counts: (): ReconcileCounts => ({ ...counts }),
+    earlierRunEnded: (): Promise<void> => firstPass,
     start(): void {
       if (cancel) return;
-      void pass();
+      firstPass = pass();
       const schedule = ports.schedule ?? ((run, ms) => { const timer = setInterval(run, ms); timer.unref?.(); return () => clearInterval(timer); });
       cancel = schedule(() => { void pass(); }, RECONCILE_INTERVAL_MS);
     },

@@ -4,7 +4,7 @@ const selector = '[data-entry-key]';
  * Whether an entry has a place on the screen. The entries of a turn the browser has not rendered (content-visibility: auto, a turn far from
  * the viewport) all report the turn's collapsed box, so none of them is a line a reader can be on.
  */
-const rendered = (entry: HTMLElement): boolean => typeof entry.checkVisibility !== 'function' || entry.checkVisibility({ contentVisibilityAuto: true });
+export const rendered = (entry: HTMLElement): boolean => typeof entry.checkVisibility !== 'function' || entry.checkVisibility({ contentVisibilityAuto: true });
 
 /** Index only rendered entries; geometry is read lazily so reflow cannot stale it. */
 export class TimelineEntryIndex {
@@ -14,6 +14,8 @@ export class TimelineEntryIndex {
   private entries: HTMLElement[] = [];
   private keys = new Map<string, HTMLElement>();
   private current = 0;
+  /** Whether the last `at` passed over rows not rendered yet at the top: the row it returned is below the line the reader sees. */
+  unrenderedAtTop = false;
 
   refresh(root: HTMLElement): this {
     if (this.root !== root) {
@@ -39,6 +41,7 @@ export class TimelineEntryIndex {
   }
   get(key: string): HTMLElement | undefined { return this.keys.get(key); }
   at(top: number): HTMLElement | undefined {
+    this.unrenderedAtTop = false;
     for (const index of [this.current, this.current - 1, this.current + 1]) {
       const entry = this.entries[index];
       if (!entry) continue;
@@ -52,7 +55,7 @@ export class TimelineEntryIndex {
       if (this.entries[middle]!.getBoundingClientRect().bottom > top) high = middle;
       else low = middle + 1;
     }
-    while (low < this.entries.length && !rendered(this.entries[low]!)) low++;
+    while (low < this.entries.length && !rendered(this.entries[low]!)) { low++; this.unrenderedAtTop = true; }
     this.current = Math.min(low, Math.max(0, this.entries.length - 1));
     return this.entries[low];
   }

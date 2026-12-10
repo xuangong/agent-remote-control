@@ -1,12 +1,12 @@
 import { errorWords } from '@orchardworks/agent-client';
-import { TimelineEntryIndex } from './timeline-entry-index.js';
+import { rendered, TimelineEntryIndex } from './timeline-entry-index.js';
 import { useTranslate } from './locale.js';
 import { useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type TouchEvent, type WheelEvent } from 'react';
 import { captureReadingText, readingTextTop, type ReadingTextAnchor } from './reading-text-anchor.js';
 import { restoredReading } from './reading-restore.js';
 
-/** How much of the top entry must show for it to be where the reader is: less is only its foot. */
-const FOOT_ONLY = 32;
+/** How many frames the reader's line waits for the rows at the top to render before it is taken from the first rendered row. */
+const MAX_CAPTURE_FRAMES = 10;
 interface ReadingAnchor { key: string; offset: number; text?: ReadingTextAnchor }
 export interface TimelineReadingPosition { following: boolean; anchor?: ReadingAnchor }
 export type TimelineReadingPositions = Map<string, TimelineReadingPosition>;
@@ -27,6 +27,11 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   const anchorRow = useRef<HTMLElement>();
   const expectedScroll = useRef<number>();
   const lastScrollTop = useRef(0);
+  // The viewport width the rows were last positioned at: a scroll at another width comes from the reflow, not from the reader.
+  const positionedWidth = useRef<number>();
+  // Frames the line has waited for rows at the top to render, and the frame it waits for.
+  const pendingCapture = useRef(0);
+  const captureFrame = useRef(0);
   const draggingScrollbar = useRef(false);
   const touchY = useRef<number>();
   const currentIdentity = useRef<string>();
@@ -82,7 +87,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     });
   }
 
-  function captureAnchor(): void {
+  /** Takes the reader's line from the screen; `afterRestore` when the line on the screen is the one just restored. */
+  function captureAnchor(afterRestore = false): void {
     const viewport = viewportRef.current;
     if (!viewport || !viewport.clientHeight) return;
     if (following.current) {
@@ -92,20 +98,34 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     }
     const bounds = viewport.getBoundingClientRect();
     const top = bounds.top;
-    const entry = entryIndex.current.refresh(viewport).at(top);
+    const index = entryIndex.current.refresh(viewport);
+    const entry = index.at(top);
+    // A long scroll brings rows to the top that the browser renders only in its next frame (content-visibility: auto): the first rendered
+    // row is further down and holds no line the reader sees. The line is taken in the next frame, and nothing restores the line from
+    // before the scroll meanwhile.
+    // A line just restored (a reopen, a reload) is kept as it is: it is the reader's, and the rows at the top render around it.
+    if (index.unrenderedAtTop && afterRestore && !pendingCapture.current) return;
+    if (index.unrenderedAtTop && pendingCapture.current < MAX_CAPTURE_FRAMES) {
+      if (!pendingCapture.current) anchor.current = undefined;
+      pendingCapture.current++;
+      cancelAnimationFrame(captureFrame.current);
+      captureFrame.current = requestAnimationFrame(() => captureAnchor());
+      return;
+    }
+    pendingCapture.current = 0;
     if (!entry?.dataset.entryKey) {
       // A reconnect can temporarily remove entries before the same epoch returns.
       if (!positionsRef.current) anchor.current = undefined;
       captureReadingContinuity();
       return;
     }
-    // The reader is at a line of text, not at a message that only ends under the top: when no text of the top message shows, only its foot, the
-    // line is in the message after it, and that message is what the position is kept against (a message's height depends on how it wraps).
+    // The reader is at a line of text, not at a message that only ends under the top: when no whole line of the top message's text shows,
+    // only its foot (a line the top cuts, its time, its padding, however tall), the reader is at the message after it if that starts on the
+    // screen, and that message is what the position is kept against (a message's height depends on how it wraps).
     let reading: HTMLElement = entry;
     let text = captureReadingText(reading, bounds);
-    for (let next: HTMLElement | undefined; !text && reading.querySelector('.agent-markdown') && reading.getBoundingClientRect().bottom - top < FOOT_ONLY && (next = entryIndex.current.after(reading)) && next.dataset.entryKey;) {
-      reading = next; text = captureReadingText(reading, bounds);
-    }
+    const next = text || !entry.querySelector('.agent-markdown') ? undefined : entryIndex.current.after(entry);
+    if (next?.dataset.entryKey && next.getBoundingClientRect().top < bounds.bottom) { reading = next; text = captureReadingText(next, bounds); }
     anchorRow.current = reading;
     anchor.current = { key: reading.dataset.entryKey!, offset: reading.getBoundingClientRect().top - top, ...(text ? { text } : {}) };
     if (currentIdentity.current !== undefined) positionsRef.current?.set(currentIdentity.current, {
@@ -117,8 +137,10 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   function updatePosition(): void {
     let anchorRestored = true;
     let textLineHeld = false;
+    let anchorRendered = true;
     const viewport = viewportRef.current;
     if (!viewport || !isVisible.current || !viewport.clientHeight) return;
+    positionedWidth.current = viewport.clientWidth;
     if (following.current) {
       const bottom = scrollOrigin === 'bottom' ? 0 : Math.max(0, viewport.scrollHeight - viewport.clientHeight);
       // Native bottom bounce can exceed the scroll range; let it settle without corrective writes.
@@ -127,16 +149,27 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       const saved = anchor.current;
       const entry = entryIndex.current.refresh(viewport).get(saved.key) ?? renamedAnchorRow(viewport);
       if (entry) {
+        // A row of a turn the browser has not rendered (content-visibility: auto, as after a reload or a reopen) reports the turn's
+        // collapsed box and has no text to measure (WebKit does not lay it out for a query): the scroll below only brings it near, and the
+        // reader's line is restored once the turn renders and resizes the content.
+        anchorRendered = rendered(entry);
         const textTop = saved.text ? readingTextTop(entry, saved.text) : undefined;
         textLineHeld = textTop !== undefined && entry.dataset.entryKey === saved.key;
         if (textLineHeld) anchorRow.current = entry;
         const adjustment = (textTop ?? entry.getBoundingClientRect().top) - viewport.getBoundingClientRect().top
           - (textTop !== undefined ? saved.text!.top : saved.offset);
-        if (Math.abs(adjustment) > 1) {
+        // A drift the screen shows is a device pixel or more; with no native scroll anchoring there is nothing else to take it up.
+        const ratio = window.devicePixelRatio || 1;
+        if (Math.round(Math.abs(adjustment) * ratio) >= 1) {
           const target = viewport.scrollTop + adjustment;
           viewport.scrollTop = target;
-          // A write past the end of the scroll range is clamped by the browser and leaves the line displaced.
-          anchorRestored = Math.abs(viewport.scrollTop - target) <= 1;
+          // A write past the end of the scroll range is clamped by the browser and leaves the line displaced, and a browser that keeps the
+          // scroll position in whole pixels (Linux WebKit) leaves the fraction: either way the line is kept, not taken from where the write
+          // left it, so the next correction is measured from the line again and the fractions do not add up.
+          anchorRestored = Math.round(Math.abs(viewport.scrollTop - target) * ratio) < 1;
+        } else if (adjustment !== 0) {
+          // A drift too small to show is left, but not taken as the reader's line: taken, drifts would add up to one that shows.
+          anchorRestored = false;
         }
       } else if (viewport.querySelector('[data-entry-key]')) {
         // The row the reader was on is gone: a replacement kept only a window that starts after it. The reader lands on the
@@ -153,8 +186,10 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     // the scroll range) leaves the line displaced, and taking that for the new line would keep the displacement.
     // A text line that was found again stays the reader's line: taking it anew from the reflowed text would name the line that now starts
     // at the same character, and a wrap that changes and changes back would then end a line away from where it began.
+    // A position taken near an unrendered row would replace the reader's line with whatever line the approximate scroll shows.
     if (textLineHeld && anchorRestored) captureReadingContinuity(readingOffset(viewport));
-    else if (following.current || !anchor.current || anchorRestored) captureAnchor();
+    // While the line waits for the rows at the top to render, the frame it waits for takes it.
+    else if (!pendingCapture.current && (following.current || !anchor.current || (anchorRestored && anchorRendered))) captureAnchor(!following.current && !!anchor.current);
     updateLatest(viewport);
   }
   /**
@@ -183,6 +218,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       attemptedCursor.current = undefined;
       historyIntent.current = false;
       loading.current = undefined;
+      cancelAnimationFrame(captureFrame.current);
+      pendingCapture.current = 0;
       const restore = restoredReading(positionsRef.current?.get(identity), continuityRef.current?.positions.get(continuityRef.current.identity));
       following.current = restore.following;
       anchor.current = restore.anchor;
@@ -220,7 +257,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     captureAnchor();
   }
 
-  useLayoutEffect(() => () => { loading.current = undefined; currentIdentity.current = undefined; entryIndex.current.dispose(); }, []);
+  useLayoutEffect(() => () => { loading.current = undefined; currentIdentity.current = undefined; entryIndex.current.dispose(); cancelAnimationFrame(captureFrame.current); }, []);
 
   useLayoutEffect(() => {
     const end = () => { draggingScrollbar.current = false; };
@@ -236,6 +273,12 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     const viewport = viewportRef.current;
     if (!viewport || !isVisible.current || !viewport.clientHeight) return;
     if (expectedScroll.current !== undefined && Math.abs(viewport.scrollTop - expectedScroll.current) < 1) return;
+    // The text rewraps at a new width (a rotation, a narrower window) and the browser's own scroll anchoring can move the scroll before
+    // the resize reaches the page: that scroll keeps an element, not the reader's line, so the line is restored instead of taken anew.
+    if (!following.current && positionedWidth.current !== undefined && viewport.clientWidth !== positionedWidth.current) {
+      updateRef.current();
+      return;
+    }
     if (following.current) {
       // Browser focus and viewport resizing can scroll without a reading gesture.
       if (!draggingScrollbar.current || viewport.scrollTop >= lastScrollTop.current) {

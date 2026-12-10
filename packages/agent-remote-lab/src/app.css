@@ -429,7 +429,12 @@ textarea {
 
 .lab-workbench-heading h2 { margin: 1px 0 0; color: var(--obs-text); font-size: var(--orchard-type-body-size); font-weight: 650; line-height: 1.3; }
 .lab-timeline-stage { position: relative; min-height: 0; display: flex; flex-direction: column; }
-.lab-timeline-scroll { display: flex; flex-direction: column-reverse; flex: 1; min-height: 0; padding: 6px clamp(12px, 2cqw, 24px) 12px; overflow-y: auto; overflow-anchor: auto; overscroll-behavior-y: contain; background: var(--orchard-surface); }
+/* The reading position is the timeline's own (useTimelineScroll). Column-reverse keeps the latest message at zero by layout. The browser's
+   scroll anchoring may keep only the content's start (no element inside it is a candidate): a live message at the end then needs no scroll
+   write, which in Chromium would end a touch fling's scroll early, and anchoring never keeps a row in place of the reader's line, as WebKit's
+   choice of a row did after a rewrap. Every other move of the line (a row above it growing, a rewrap) the timeline restores before paint. */
+.lab-timeline-scroll { display: flex; flex-direction: column-reverse; flex: 1; min-height: 0; padding: 6px clamp(12px, 2cqw, 24px) 12px; overflow-y: auto; overscroll-behavior-y: contain; background: var(--orchard-surface); }
+.lab-conversation-content * { overflow-anchor: none; }
 /* --lab-search-inset: room above the oldest entry while the floating search panel shows a result (SessionWorkbench). */
 .lab-conversation-content { flex: none; width: 100%; min-height: 100%; max-width: 900px; margin-inline: auto; padding-top: var(--lab-search-inset, 0px); }
 /* The pill floats 8 px above the composer, centred. It adds no height to the timeline, so showing it moves no line the reader is on. */

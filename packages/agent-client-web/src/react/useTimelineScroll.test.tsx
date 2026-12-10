@@ -9,8 +9,15 @@ const positions: TimelineReadingPositions = new Map();
 const followingPositions = new Map<string, { following: boolean; scrollTop?: number }>();
 let root: Root;
 let container: HTMLDivElement;
+/** The viewport's width: a change is a reflow of every row. */
+let viewportWidth = 400;
+/** Rows the browser has not rendered (content-visibility: auto): each reports its turn's collapsed box, 40 px below its real place. */
+const skipped = new Set<number>();
+/** A row that grew (a streaming answer, a row above the reader that rendered taller): its index and the height it gained. */
+let grown: { index: number; extra: number } | undefined;
+const below = (index: number) => grown && index > grown.index ? grown.extra : 0;
 
-function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = identity, rowText = (index: number) => `Message ${index}`, empty = false, entryCount = 10, continuityIdentity, history, firstIndex = 0, onRender, controls }: { scrollOrigin?: 'top' | 'bottom'; controls?: (scroll: ReturnType<typeof useTimelineScroll>) => void; rowKeys?: string; rowText?: (index: number) => string; history?: Parameters<typeof useTimelineScroll>[4]; firstIndex?: number; identity?: string; empty?: boolean; entryCount?: number; continuityIdentity?: string; onRender?: (showLatest: boolean) => void }) {
+function Surface({ markdown = false, scrollOrigin = 'top', identity = 'epoch-one', rowKeys = identity, rowText = (index: number) => `Message ${index}`, empty = false, entryCount = 10, continuityIdentity, history, firstIndex = 0, onRender, controls }: { markdown?: boolean; scrollOrigin?: 'top' | 'bottom'; controls?: (scroll: ReturnType<typeof useTimelineScroll>) => void; rowKeys?: string; rowText?: (index: number) => string; history?: Parameters<typeof useTimelineScroll>[4]; firstIndex?: number; identity?: string; empty?: boolean; entryCount?: number; continuityIdentity?: string; onRender?: (showLatest: boolean) => void }) {
   const scroll = useTimelineScroll(identity, true, positions, continuityIdentity ? { identity: continuityIdentity, positions: followingPositions } : undefined, history, undefined, scrollOrigin);
   controls?.(scroll);
   onRender?.(scroll.showLatest);
@@ -21,8 +28,9 @@ function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = ident
     let top = 0;
     Object.defineProperties(element, {
       clientHeight: { get: () => 100 },
+      clientWidth: { get: () => viewportWidth },
       scrollHeight: { get: () => {
-        const height = element.querySelectorAll('[data-entry-key]').length * 100;
+        const height = element.querySelectorAll('[data-entry-key]').length * 100 + (grown?.extra ?? 0);
         top = scrollOrigin === 'bottom' ? Math.max(-Math.max(0, height - 100), Math.min(top, 0)) : Math.max(0, Math.min(top, height - 100));
         return height;
       } },
@@ -31,18 +39,24 @@ function Surface({ scrollOrigin = 'top', identity = 'epoch-one', rowKeys = ident
     element.getBoundingClientRect = () => ({ top: 0, bottom: 100 } as DOMRect);
   }}>
     <div ref={scroll.contentRef}>{empty ? null : Array.from({ length: entryCount }, (_, index) => <div key={`${rowKeys}:${index + firstIndex}`} data-entry-key={`${rowKeys}:${index + firstIndex}`} ref={(element) => {
-      if (element) element.getBoundingClientRect = () => {
+      if (!element) return;
+      element.checkVisibility = () => !skipped.has(index + firstIndex);
+      element.getBoundingClientRect = () => {
         const viewport = scroll.viewportRef.current!;
-        const offset = viewport.scrollTop + (scrollOrigin === 'bottom' ? Math.max(0, viewport.scrollHeight - viewport.clientHeight) : 0);
-        return { top: index * 100 - offset, bottom: (index + 1) * 100 - offset } as DOMRect;
+        const offset = viewport.scrollTop + (scrollOrigin === 'bottom' ? Math.max(0, viewport.scrollHeight - viewport.clientHeight) : 0) - (skipped.has(index + firstIndex) ? 40 : 0);
+        const top = index * 100 + below(index + firstIndex) - offset;
+        return { top, bottom: top + 100 + (grown?.index === index + firstIndex ? grown.extra : 0) } as DOMRect;
       };
-    }}>{rowText(index)}</div>)}</div>
+    }}>{markdown ? <div className="agent-markdown">{rowText(index)}</div> : rowText(index)}</div>)}</div>
   </div>;
 }
 
 beforeEach(() => {
   positions.clear();
   followingPositions.clear();
+  skipped.clear();
+  viewportWidth = 400;
+  grown = undefined;
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -179,6 +193,171 @@ describe('useTimelineScroll reading memory', () => {
     root = createRoot(container);
     act(() => root.render(<Surface />));
     expect(viewport().scrollTop).toBe(240);
+  });
+
+  it('takes the reader\'s line once the rows a scroll brought to the top are rendered, not from a rendered row further down', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
+    act(() => root.render(<Surface />));
+    // A long scroll brings rows the browser has not rendered yet (content-visibility: auto) to the top: in the frame of the scroll
+    // event only the row below them is rendered.
+    skipped.add(5);
+    readEarlier();
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor?.key).not.toBe('epoch-one:6');
+    // A content change before the rows render does not move the reader back to the line before the scroll.
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(530);
+    skipped.delete(5);
+    act(() => { frames.splice(0).forEach(callback => callback(0)); });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(530);
+    vi.restoreAllMocks();
+  });
+
+  it('keeps a restored line while the rows above it at the top are not rendered yet, through layout changes, on reopen', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
+    positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:6', offset: 30 } });
+    skipped.add(5);
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(570);
+    // A turn above the reader renders taller before the rows at the top do: the reader's line stays.
+    grown = { index: 2, extra: 50 };
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(620);
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:6', offset: 30 });
+    skipped.delete(5);
+    act(() => { frames.splice(0).forEach(callback => callback(0)); root.render(<Surface />); });
+    expect(viewport().scrollTop).toBe(620);
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the stored reading line while its row is not rendered yet, and lands on it once the row renders', () => {
+    positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:5', offset: -30 } });
+    skipped.add(5);
+    act(() => root.render(<Surface />));
+    // The collapsed box puts the row only near the reader's place; the place the reader stored is still the one to restore.
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    skipped.delete(5);
+    // The rendered turn resizes the content, which positions the rows again.
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(530);
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+  });
+
+  it('keeps the reader\'s row in place when a row above it grows, and follows the end as the last row grows', () => {
+    act(() => root.render(<Surface />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    grown = { index: 2, extra: 200 };
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(730);
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    act(() => root.unmount());
+    root = createRoot(container);
+    positions.clear();
+    grown = undefined;
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(900);
+    grown = { index: 9, extra: 300 };
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(1200);
+  });
+
+  it('keeps the reader against the next message when the top message shows only its foot, however tall, and no whole line', () => {
+    // jsdom lays out no text: a message shows no whole line of it. Row 1 shows its last 48 px under the top; row 2 starts on the screen.
+    act(() => root.render(<Surface markdown />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 152;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:2', offset: 48 });
+    // A message whose foot fills the screen, with no message starting on it, keeps the position against itself.
+    grown = { index: 1, extra: 200 };
+    act(() => root.render(<Surface markdown />));
+    act(() => {
+      viewport().scrollTop = 250;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:1', offset: -150 });
+  });
+
+  it('corrects a drift of a device pixel or more, and leaves less than half of one alone', () => {
+    act(() => root.render(<Surface />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    const writes = vi.spyOn(viewport(), 'scrollTop', 'set');
+    grown = { index: 2, extra: 0.3 };
+    act(() => root.render(<Surface />));
+    expect(writes).not.toHaveBeenCalled();
+    grown = { index: 2, extra: 1 };
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(531);
+    for (const ratio of [2, 3]) {
+      vi.stubGlobal('devicePixelRatio', ratio);
+      grown = { index: 2, extra: 1 + 0.6 * (ratio - 1) };
+      act(() => root.render(<Surface />));
+      expect(viewport().scrollTop).toBeCloseTo(530 + grown.extra);
+    }
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the reader within half a pixel of their line when the browser scrolls in whole pixels', () => {
+    act(() => root.render(<Surface />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    // Linux WebKit keeps scrollTop in whole CSS pixels while rows grow by fractions of one (at three device pixels per CSS pixel).
+    vi.stubGlobal('devicePixelRatio', 3);
+    const native = Object.getOwnPropertyDescriptor(viewport(), 'scrollTop')!;
+    Object.defineProperty(viewport(), 'scrollTop', { configurable: true, get: native.get, set: (value: number) => native.set!.call(viewport(), Math.round(value)) });
+    const row = () => container.querySelector<HTMLElement>('[data-entry-key="epoch-one:6"]')!.getBoundingClientRect().top;
+    const start = row();
+    for (const extra of [0.5, 1.0156, 1.5, 2.0312, 2.53]) {
+      grown = { index: 2, extra };
+      act(() => root.render(<Surface />));
+      expect(Math.abs(row() - start)).toBeLessThanOrEqual(0.5);
+    }
+    vi.unstubAllGlobals();
+  });
+
+  it('takes a scroll that comes with a width change for the reflow, not the reader, and keeps the reader\'s line', () => {
+    act(() => root.render(<Surface />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    // The window narrows; the browser's own scroll anchoring moves the scroll before the resize reaches the page.
+    viewportWidth = 320;
+    act(() => {
+      viewport().scrollTop = 560;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(viewport().scrollTop).toBe(530);
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    // The reader's own scroll at the new width moves the line again.
+    act(() => {
+      viewport().scrollTop = 520;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -20 });
   });
 
   it('keeps the anchor through an empty reconnect view and follows a new epoch by default', () => {
@@ -352,6 +531,33 @@ describe('bottom-origin timelines', () => {
     act(() => root.render(<Surface scrollOrigin="bottom" entryCount={12} />));
     expect(viewport().scrollTop).toBe(0);
     expect(writes).not.toHaveBeenCalled();
+  });
+
+  // The hook does not rely on the browser's scroll anchoring (this surface has none): every growth is the hook's to absorb.
+  it('keeps a reader at the latest message while the answer at the end streams taller, without corrective writes', () => {
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    const writes = vi.spyOn(viewport(), 'scrollTop', 'set');
+    grown = { index: 9, extra: 300 };
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    expect(viewport().scrollTop).toBe(0);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('keeps a reader further back on the same row at the same height while the answer at the end streams taller', () => {
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = -660;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    const before = positions.get('epoch-one')?.anchor;
+    const row = () => container.querySelector<HTMLElement>(`[data-entry-key="${before!.key}"]`)!.getBoundingClientRect().top;
+    const top = row();
+    grown = { index: 9, extra: 300 };
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    expect(viewport().scrollTop).toBe(-960);
+    expect(row()).toBe(top);
+    expect(positions.get('epoch-one')?.anchor).toEqual(before);
   });
 
   it('preserves an earlier reading anchor as the negative scroll range grows', () => {

@@ -30,6 +30,7 @@ new file and a row here.
 | CLI simulator (test support) | [cli-simulator.md](components/cli-simulator.md) |
 | Provider conformance kit | [provider-conformance-kit.md](components/provider-conformance-kit.md) |
 | Native assumption checks | [native-assumption-checks.md](components/native-assumption-checks.md) |
+| Test routing: browser runs on the Mac (test support) | [test-routing.md](components/test-routing.md) |
 | Navigation stack of Bot mode | [navigation-stack.md](components/navigation-stack.md) |
 | Bot workbench | [bot-workbench.md](components/bot-workbench.md) |
 | Coordination notices: approvals and board items | [coordination-notices.md](components/coordination-notices.md) |

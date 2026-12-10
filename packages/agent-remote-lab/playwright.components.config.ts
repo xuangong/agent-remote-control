@@ -52,7 +52,8 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${webPort}`,
     launchOptions: browserExecutable ? { executablePath: browserExecutable } : undefined,
-    trace: 'retain-on-failure',
+    // DOM snapshots only: screenshots leak kernel memory in WebKit on a sleeping Mac display (components/test-routing.md).
+    trace: { mode: 'retain-on-failure', screenshots: false },
   },
   projects,
   webServer: {

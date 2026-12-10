@@ -55,6 +55,16 @@ describe('stopping background work', () => {
     await expect.poll(async () => (await session.stopBackground()).tasks).toBe(0);
     await session.dispose();
   });
+  it('is not quiet between turns while background tasks run, so nothing releases its runtime and ends them', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    await expect.poll(() => session.nativeState().quiet).toBe(true);
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b1', tasks: [{ id: 'task-1' }, { id: 'watch', ambient: true }] });
+    await expect.poll(() => session.nativeState().quiet).toBe(false);
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b2', tasks: [{ id: 'watch', ambient: true }] });
+    await expect.poll(() => session.nativeState().quiet).toBe(true);
+    await session.dispose();
+  });
 });
 
 describe('a turn Claude Code starts itself', () => {

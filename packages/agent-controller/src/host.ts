@@ -23,6 +23,7 @@ import { createShownSessions } from './session-core/shown-sessions.js';
 import { createOpenFailures } from './session-core/open-failures.js';
 import { createWarmKeeper, parseWarmMembers } from './session-core/warm-keeper.js';
 import { createResidentKeeper } from './session-core/resident-keeper.js';
+import { residentBusy } from './session-core/resident-budget.js';
 import { createNativeProcessRegistry } from './native-processes/registry.js';
 import { createNativeReconciler } from './native-processes/reconciler.js';
 import { formatLaunchMarker } from './native-processes/launch-marker.js';
@@ -683,11 +684,16 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   // The ranked keep-warm set the Relay sends keeps its members resident ahead of the person (`session-core/warm-keeper.ts`).
   let relayConnected = false;
   const warmBinding = (member: { providerId: string; nativeSessionId: string }) => sessions.byNative(member.providerId, member.nativeSessionId);
+  /** Whether the provider says nothing runs in a runtime between turns: false while work its CLI started runs (background tasks, subagents). */
+  const nativeQuiet = (binding: { providerId: string; nativeSessionId: string }): boolean | undefined => {
+    const directory = providers.get(binding.providerId)?.directory;
+    return directory?.canReleaseSession ? directory.canReleaseSession(binding.nativeSessionId) : undefined;
+  };
   const warmKeeper = createWarmKeeper({
     now: () => Date.now(),
     usable: () => relayConnected && !admission.closed,
     resident: member => { const binding = warmBinding(member); return !!binding && !!liveAgent(binding.agentId); },
-    busy: member => { const binding = warmBinding(member); const agent = binding && liveAgent(binding.agentId); const state = agent ? liveSessionState(agent.handoffAdmissionState()) : undefined; return state === 'running' || state === 'waiting'; },
+    busy: member => { const binding = warmBinding(member); const agent = binding && liveAgent(binding.agentId); return !!binding && residentBusy({ state: agent ? liveSessionState(agent.handoffAdmissionState()) : undefined, quiet: nativeQuiet(binding) }); },
     attach: async member => {
       if (options.providerEnabled?.(member.providerId) === false) throw new Error('The provider is disabled.');
       await tracked(project(member.providerId, warmBinding(member)?.agentId ?? member.agentId, member.nativeSessionId));
@@ -713,7 +719,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     runtimes: () => sessions.live().filter(({ binding }) => !binding.parentNativeSessionId).map(({ binding, agent }) => {
       const state = liveSessionState(agent.handoffAdmissionState()), key = `${binding.providerId}:${binding.nativeSessionId}`, rank = warmKeeper.rank(key);
       // A runtime a page shows or something holds is the one the person or a bot is using: the budget never takes it.
-      return { key: binding.agentId, busy: state === 'running' || state === 'waiting', ...(idle.isReleasing(binding.agentId) ? { kept: true } : {}), ...(idle.hasDemand(binding.agentId) ? { inUse: true } : {}),
+      return { key: binding.agentId, busy: residentBusy({ state, quiet: nativeQuiet(binding) }), ...(idle.isReleasing(binding.agentId) ? { kept: true } : {}), ...(idle.hasDemand(binding.agentId) ? { inUse: true } : {}),
         ...(rank === undefined ? {} : { warmRank: rank }), lastUsedAt: idle.lastUsed(binding.agentId) ?? performance.now() };
     }),
     async release(agentId, reason, warm) {

@@ -14,6 +14,6 @@ it('declares that Claude Code forks a transcript two writers use, that only a re
     input: { identity: 'echoes_client_id' },
     limits: { signal: 'event' },
     liveOnly: ['interaction', 'synthetic_output'],
-    verifiedVersion: '2.1.319',
+    verifiedVersion: '2.1.335',
   });
 });

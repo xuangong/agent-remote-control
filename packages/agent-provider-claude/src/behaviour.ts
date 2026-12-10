@@ -2,7 +2,7 @@ import type { AgentProviderBehaviour } from '@orchardworks/agent-provider-sdk';
 
 /**
  * What Claude Code does, as the Provider SDK's behaviour contract states it (`agent-provider-sdk/src/behaviour.ts`). Facts come from the
- * S6a recordings (Claude Code 2.1.319) and smoke M6; a value marked "assumed" waits for a native check.
+ * S6a recordings (recorded again on Claude Code 2.1.335) and smoke M6; a value marked "assumed" waits for a native check.
  */
 export const claudeBehaviour = {
   // Claude Code coordinates no writers: a resident session never sees a terminal's turn, and two turns at once fork the transcript
@@ -21,5 +21,5 @@ export const claudeBehaviour = {
   // required sandbox cannot run fails the open `native_sandbox_unavailable` (`sandbox-refusal.ts`).
   failures: { runtime: ['native_usage_limited', 'native_exited', 'native_sandbox_unavailable'], inUse: [] },
   liveOnly: ['interaction', 'synthetic_output'],
-  verifiedVersion: '2.1.319',
+  verifiedVersion: '2.1.335',
 } as const satisfies AgentProviderBehaviour;

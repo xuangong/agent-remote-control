@@ -57,7 +57,7 @@ describe(`the installed Claude Code (${installed ?? 'no version'}) against the d
     } finally { await provider.dispose(); await fixture.close(); }
   }, 90_000);
 
-  it('says when a background command starts and ends, by the level or by the start and the notification, so the adapter counts it (item 54)', async () => {
+  it('says when a background command starts and ends (background_tasks_changed), so the adapter counts it while it runs (item 54)', async () => {
     let call = 0;
     const fixture = await nativeFixture((_body, response) => {
       call++;
@@ -86,8 +86,8 @@ describe(`the installed Claude Code (${installed ?? 'no version'}) against the d
       const busy = !session.nativeState().quiet, seen = signals();
       // The facts of this version, for the record of the run.
       console.log(`Claude Code ${installed}: background command signals ${JSON.stringify(seen)}`);
-      expect(seen.result, `Claude Code ${installed} ran the command in the foreground: run_in_background was not honoured, so there is no background work to count`).toBe(true);
-      expect(busy, `Claude Code ${installed} sent ${JSON.stringify(seen)} for a running background command, and the adapter counts none: background tracking (busy state, restart notices, budget protection) is lost`).toBe(true);
+      expect(seen.result, `precondition: Claude Code ${installed} ran the command in the foreground, so there is no background work to count (is CLAUDE_CODE_DISABLE_BACKGROUND_TASKS set in its settings or environment?)`).toBe(true);
+      expect(seen.level && busy, `Claude Code ${installed} sent ${JSON.stringify(seen)} for a running background command and the adapter counts none: background tracking (busy state, restart notices, budget protection) is lost`).toBe(true);
       await expect.poll(() => session.nativeState().quiet, { timeout: 30_000, message: `Claude Code ${installed}: the adapter still counts the background command after it ended (${JSON.stringify(signals())})` }).toBe(true);
     } finally { await session.dispose(); await fixture.close(); }
   }, 90_000);

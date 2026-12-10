@@ -8,7 +8,6 @@ import type { AgentCapabilities, AgentInputAcceptance, AgentInputPart, AgentInte
   AgentSessionHostAccess, AgentSessionToolNamespace, AgentStreamEvent, AgentNativeValidityToken, AgentPromptEditEvidence, ProviderItemIdentity, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { IMAGE_INPUT_CAPABILITIES, validateSessionSetting, type AgentSessionSetting } from '@orchardworks/agent-provider-sdk';
 import { Channel, deadline, DeadlineError } from './channel.js';
-import { BackgroundTasks } from './background-tasks.js';
 import { ClaudeInteractions } from './interactions.js';
 import { ClaudeUsage } from './usage.js';
 import { ClaudeImageRegistry } from './images.js';
@@ -120,8 +119,8 @@ export class ClaudeAgentSession implements AgentSession {
    */
   private readonly records: string[];
   private readonly recordSet: Set<string>;
-  /** The background tasks Claude Code runs now, not counting its own housekeeping (ambient) ones (`background-tasks.ts`). */
-  private readonly background = new BackgroundTasks();
+  /** The ids of the background tasks Claude Code runs now, not counting its own housekeeping (ambient) ones: its level `background_tasks_changed`. */
+  private backgroundIds: string[] = [];
   /**
    * The plan's usage limit as Claude Code reports it: a `rate_limit_event` whose status is `rejected` stops turns until `resetsAt`, which
    * Claude Code gives in seconds since the epoch (Agent SDK 0.3.247 `SDKRateLimitInfo`; the CLI compares `resetsAt*1000` with its clock).
@@ -193,7 +192,7 @@ export class ClaudeAgentSession implements AgentSession {
       ended => this.interactions.withdraw(request => request.agentId === ended.agentId || ended.toolCalls.has(request.toolCallId), 'The subagent that asked has ended.'));
     this.nativeEvidence = new ClaudeNativeEvidence({ id: config.sessionId, cwd: config.cwd ?? process.cwd(), options,
       open: () => !this.disposed && !this.failure, mutable: () => this.nativeModelConfirmed && !this.changingSetting && !this.preparingMessage,
-      counts: () => ({ pendingInteractions: this.interactions?.size ?? 0, activeChildren: Math.max(this.background.count, this.children.descriptors().filter(child => child.status === 'running' || child.status === 'waiting').length), pendingInput: this.inputPending() }),
+      counts: () => ({ pendingInteractions: this.interactions?.size ?? 0, activeChildren: this.children.descriptors().filter(child => child.status === 'running' || child.status === 'waiting').length, pendingInput: this.inputPending() }),
       selections: () => ({ model: this.config.model ?? 'default', reasoningEffort: this.appliedEffort === undefined ? this.config.reasoningEffort ?? 'default' : this.appliedEffort ?? 'default',
         ...(this.config.systemPrompt !== undefined ? { system: this.config.systemPrompt } : {}),
         providerOptions: JSON.stringify({ permissionMode: this.permissionMode, planning: this.planning, ...(this.config.instructions ? { instructions: this.config.instructions } : {}) }) }),
@@ -481,7 +480,7 @@ export class ClaudeAgentSession implements AgentSession {
   /** Stops every background task Claude Code runs for this session (a background command, a backgrounded subagent, a monitor), by its id. */
   async stopBackground(): Promise<{ tasks: number }> {
     this.requireOpen();
-    const ids = this.background.ids();
+    const ids = [...this.backgroundIds];
     const stop = (this.native as { stopTask?: (id: string) => Promise<void> }).stopTask;
     if (!stop) return { tasks: 0 };
     let stopped = 0;
@@ -681,7 +680,7 @@ export class ClaudeAgentSession implements AgentSession {
    * what deciding by content that something else wrote to the transcript, and releasing the session for it, must know.
    */
   nativeState(): { quiet: boolean; writtenAt: number; records: readonly string[] } {
-    const quiet = !this.disposed && !this.failure && this.status === 'idle' && !this.turnId && this.steering.size === 0 && this.interactions.size === 0 && this.background.count === 0
+    const quiet = !this.disposed && !this.failure && this.status === 'idle' && !this.turnId && this.steering.size === 0 && this.interactions.size === 0 && this.backgroundIds.length === 0
       && !this.changingSetting && !this.preparingMessage && !this.children.descriptors().some(child => child.status === 'running' || child.status === 'waiting');
     return { quiet, writtenAt: this.lastWriteAt, records: [...this.records] };
   }
@@ -808,7 +807,8 @@ export class ClaudeAgentSession implements AgentSession {
         if (this.disposed) break;
         this.lastWriteAt = Date.now();
         if (!this.known(message, 'live')) continue;
-        this.background.observe(message as never);
+        if (message.type === 'system' && message.subtype === 'background_tasks_changed')
+          this.backgroundIds = message.tasks.flatMap(task => task.ambient ? [] : [task.task_id]);
         if (message.type === 'rate_limit_event') { this.noteRateLimit(message.rate_limit_info); continue; }
         if (message.session_id && message.session_id !== this.config.sessionId) throw new Error('Claude returned a different native session identity.');
         const lifecycle = message as { type: string; command_uuid?: unknown; state?: unknown };

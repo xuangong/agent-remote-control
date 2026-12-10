@@ -57,20 +57,6 @@ describe('stopping background work', () => {
   });
 });
 
-describe('background tasks without a level (item 54)', () => {
-  it('reads them from their start and end when Claude Code sends no level, keeps the runtime busy, and stops them by id', async () => {
-    const native = runtime();
-    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
-    native.push({ type: 'system', subtype: 'task_started', session_id: 'native', uuid: 's1', task_id: 'bg-1', tool_use_id: 'toolu_1', is_backgrounded: true, task_type: 'local_bash', description: 'sleep' });
-    await expect.poll(() => session.nativeState().quiet).toBe(false);
-    await expect.poll(async () => (await session.stopBackground()).tasks).toBe(1);
-    expect(native.stopped).toEqual(['bg-1']);
-    native.push({ type: 'system', subtype: 'task_notification', session_id: 'native', uuid: 'n1', task_id: 'bg-1', status: 'stopped', output_file: '/tmp/out', summary: 'stopped' });
-    await expect.poll(() => session.nativeState().quiet).toBe(true);
-    await session.dispose();
-  });
-});
-
 describe('a turn Claude Code starts itself', () => {
   // After a turn ends with a background command still running, Claude Code wakes the session itself when the command finishes (a user row the stream
   // never shows, origin task-notification). Its reply and result are a turn like any other, so a sub-session's result reaches its bot.

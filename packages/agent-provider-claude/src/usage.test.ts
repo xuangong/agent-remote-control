@@ -100,6 +100,30 @@ it('preserves zero snapshots and starts resumed query accounting from its own na
   });
 });
 
+// Claude Code 2.1.335 restores a session's totals on resume: the first result of a resumed process carries every earlier process's usage
+// beside this turn's own (`usage`). Measured 2026-12-10: a resumed one-word turn reported modelUsage input 4, output 6 while its own usage was 2 and 3.
+it('leaves out the totals a resumed process restored, so its first turn counts only its own usage', () => {
+  const resumed = new ClaudeUsage();
+  const first = { usage: { input_tokens: 2, cache_read_input_tokens: 14706, cache_creation_input_tokens: 7558, output_tokens: 3 }, total_cost_usd: 900,
+    modelUsage: { root: model(400_002, 200_003, 500_014_706, 90_007_558) } };
+  expect(resumed.result(first, 'root')).toEqual({ tokenScope: 'runtime', inputTokens: 2, outputTokens: 3, cachedInputTokens: 14706, cacheCreationInputTokens: 7558, totalTokens: 22269 });
+  // Later turns of the same process add to that: the restored totals stay out, and so does the restored cost.
+  resumed.startTurn();
+  expect(resumed.result({ usage: { input_tokens: 4, output_tokens: 178 }, total_cost_usd: 900.5, modelUsage: { root: model(400_006, 200_181, 500_059_276, 90_007_878) } }, 'root')).toEqual({
+    tokenScope: 'runtime', inputTokens: 6, outputTokens: 181, cachedInputTokens: 59276, cacheCreationInputTokens: 7878, totalTokens: 67341, totalCostUsd: 0.5,
+  });
+});
+
+it('counts a fresh process from its first total, and starts over when a clear empties the restored totals', () => {
+  const fresh = new ClaudeUsage();
+  expect(fresh.result({ usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, total_cost_usd: 0.2, modelUsage: { root: model(10, 5) } }, 'root'))
+    .toMatchObject({ totalTokens: 15, totalCostUsd: 0.2 });
+  const resumed = new ClaudeUsage();
+  resumed.result({ usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, total_cost_usd: 50, modelUsage: { root: model(1000, 500) } }, 'root');
+  expect(resumed.result({ subtype: 'success', is_error: false, modelUsage: {}, total_cost_usd: 0 }, 'root')).toMatchObject({ totalTokens: 0, totalCostUsd: 0 });
+  expect(resumed.result({ modelUsage: { root: model(2, 1) }, total_cost_usd: 0.5 }, 'root')).toMatchObject({ totalTokens: 3, totalCostUsd: 0.5 });
+});
+
 it('accepts a successful empty native model ledger as a clear reset, without inventing an initial zero', () => {
   const usage = new ClaudeUsage();
   expect(usage.result({}, 'root')).toEqual({});

@@ -240,6 +240,8 @@ describe('the bots that hold an item', () => {
     expect(f.item(2).awaitingPlan).toBeUndefined();
     const before = f.board();
     expect(await f.say('tracker', 'Chief', 'Question about the deploy.', { item: 2 })).toMatchObject({ outcome: 'delivered' });
+    // A later message is tagged with the item too, and writes nothing on the board.
+    expect(f.texts(f.inbox(ids.chief)).at(-1)).toContain('[Item 2 "Track the deploy" · from Tracker]\nQuestion about the deploy.');
     expect(f.board()).toEqual(before);
     // An item neither on its own board nor assigned to it is still refused.
     await expect(f.say('tracker', 'Chief', 'x', { item: 1 })).resolves.toMatchObject({ outcome: 'forbidden', reason: expect.stringContaining('No item 1 on your board') });

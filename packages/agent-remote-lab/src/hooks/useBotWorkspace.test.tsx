@@ -7,11 +7,13 @@ import { ensureWindowCompositionSlot } from '../kernel/window-composition.js';
 import { WindowWorkspaceStore } from '../kernel/window-workspace-store.js';
 import type { GroupHandle } from '../features/windows/useWindowWorkspace.js';
 import { useWindowWorkspace } from '../features/windows/useWindowWorkspace.js';
-import { useBotWorkspace } from './useBotWorkspace.js';
+import { catalogBehind, useBotWorkspace, type WatchWindowGroups } from './useBotWorkspace.js';
+import type { WindowGroupRevisionsView } from '@orchardworks/agent-client';
 import type { BotPlace } from '../kernel/workbench-mode.js';
 
 let root: Root | undefined;
-afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); history.replaceState(null, '', '/'); });
+let watchGroups: WatchWindowGroups | undefined;
+afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; watchGroups = undefined; vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); history.replaceState(null, '', '/'); });
 const binding = { hostId: 'h', providerId: 'p', nativeSessionId: 'a', title: 'A' };
 const group = (id: string): WindowGroup => ({ window: { schemaVersion: 3, id, revision: 0, title: id, selectedPrimaryViewId: 'main', selectedViewId: 'main', views: [createWindowView('main', binding, 'primary')] }, bots: { rank: 'm', members: {} }, presentation: { window: false } });
 async function mount(initial: BotPlace = { kind: 'bot', groupId: 'section', viewId: 'main' }, acquireOverride?: (id: string) => Promise<GroupHandle>) {
@@ -19,7 +21,7 @@ async function mount(initial: BotPlace = { kind: 'bot', groupId: 'section', view
   localStorage.setItem(`agent-remote:recovery:${scope}:shared-window:section`, JSON.stringify(section));
   let place = initial, enabled = true, current!: ReturnType<typeof useBotWorkspace>, workspace!: ReturnType<typeof useWindowWorkspace>;
   const succession = { document, discovering: false, ensureWindowView: vi.fn((id: string, view: string, b: typeof binding) => ensureWindowCompositionSlot(document, id, view, b)), save: vi.fn(), refresh: vi.fn(async () => {}) };
-  function Harness() { workspace = useWindowWorkspace(scope, false, true, document); current = useBotWorkspace(acquireOverride ? { ...workspace, acquireGroup: acquireOverride } : workspace, succession, place, enabled); return null; }
+  function Harness() { workspace = useWindowWorkspace(scope, false, true, document); current = useBotWorkspace(acquireOverride ? { ...workspace, acquireGroup: acquireOverride } : workspace, succession, place, enabled, enabled, watchGroups); return null; }
   root = createRoot(globalThis.document.createElement('div')); await act(async () => root!.render(<StrictMode><Harness /></StrictMode>));
   return { read: () => current, workspace: () => workspace, succession, section, render: async (next = place, active = enabled) => { place = next; enabled = active; await act(async () => root!.render(<StrictMode><Harness /></StrictMode>)); } };
 }
@@ -71,6 +73,27 @@ it('retries a failed selected group acquisition without changing the Window', as
 it('refreshes the section catalog when Bot mode enters or receives focus', async () => {
   const harness = await mount(); const added = group('added'); localStorage.setItem('agent-remote:recovery:bot-test:shared-window:added', JSON.stringify(added));
   await act(async () => dispatchEvent(new Event('focus'))); expect(harness.workspace().groups.some(group => group.window.id === 'added')).toBe(true);
+});
+it('reads the catalog again when the Relay says a group changed, so a bot recruited while the page is open appears without focus or reload', async () => {
+  const listeners = new Set<(groups: WindowGroupRevisionsView) => void>();
+  watchGroups = listener => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+  const harness = await mount();
+  const relay = (revisions: Array<[string, number]>) => act(async () => { for (const listener of listeners) listener({ loaded: true, revisions: new Map(revisions) }); });
+  const recruited = group('team'); localStorage.setItem('agent-remote:recovery:bot-test:shared-window:team', JSON.stringify(recruited));
+  await relay([['section', 0], ['team', 0]]);
+  expect(harness.workspace().groups.map(group => group.window.id)).toContain('team');
+  await harness.render(undefined, false);
+  expect(listeners.size).toBe(0);
+});
+it('counts the catalog behind for a group it lacks or holds at an older revision, or one the Relay deleted, and never before the first snapshot', () => {
+  const held = [group('section'), { ...group('team'), window: { ...group('team').window, revision: 2 } }];
+  const relay = (loaded: boolean, revisions: Array<[string, number]>) => catalogBehind(held, { loaded, revisions: new Map(revisions) });
+  expect(relay(true, [['section', 0], ['team', 2]])).toBe(false);
+  expect(relay(true, [['section', 0], ['team', 1]])).toBe(false);
+  expect(relay(true, [['section', 0], ['team', 3]])).toBe(true);
+  expect(relay(true, [['section', 0], ['team', 2], ['new', 0]])).toBe(true);
+  expect(relay(true, [['team', 2]])).toBe(true);
+  expect(relay(false, [])).toBe(false);
 });
 it('does not apply a discovered old successor after the current group source changed', async () => {
   const harness = await mount(); const slot = harness.read().slot!; const checkpoint = handoff(harness.succession.document, slot, 'pending');

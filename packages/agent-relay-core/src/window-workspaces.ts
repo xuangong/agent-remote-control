@@ -192,6 +192,10 @@ export function createWindowWorkspaces(state: RelayState, canReadSession: (subje
     return { result: structuredClone(receipt!.result), ...(row.window ? { window: structuredClone(row.window) } : {}) };
   }
   return {
+    /** The revision of each group of an account, read without copying them: the catalog feed compares them on every commit. */
+    revisions(subject: string): Map<string, number> {
+      return new Map((state.read().workspaceWindows ?? []).filter(row => row.subject === subject && !row.deleted && row.window).map(row => [row.id, row.window!.revision]));
+    },
     list(principal: WindowPrincipal) {
       if (principal.authorize?.() === false) fail(401, 'unauthorized', 'Authorization is unavailable.');
       const groups = (state.read().workspaceWindows ?? []).filter(row => row.subject === principal.subject && !row.deleted).map(row => structuredClone(shown(state.read(), row)));

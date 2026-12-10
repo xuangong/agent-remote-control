@@ -60,3 +60,14 @@ it('round trips native title updates and bounds their identity and revision', ()
     expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('session_title_updated', { session: invalid }))).status).toBe('rejected');
   }
 });
+
+it('round trips the groups feed, a snapshot and a change with deletions, and refuses a group without its revision', () => {
+  for (const message of [frame('window_groups', { snapshot: true, groups: [{ id: 'release', revision: 3 }] }), frame('window_groups', { groups: [{ id: 'release', revision: 4 }], removed: ['archive'] })]) {
+    const encoded = protocol.encodeSessionChannelServerMessage(message as never);
+    expect(encoded.status).toBe('ok');
+    if (encoded.status === 'ok') expect(protocol.decodeSessionChannelServerMessage(encoded.json)).toEqual({ status: 'ok', value: message });
+  }
+  for (const groups of [[{ id: 'release' }], [{ id: '', revision: 1 }], [{ id: 'release', revision: -1 }], [{ id: 'release', revision: 1, title: 'Release' }]]) {
+    expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('window_groups', { groups }))).status).toBe('rejected');
+  }
+});

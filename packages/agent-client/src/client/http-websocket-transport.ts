@@ -28,6 +28,7 @@ import { SessionStateStore, type SessionStateRef, type SessionStatesView } from 
 import { SessionReadStore, type SessionReadsView } from './session-reads.js';
 import { SessionDraftStore, type SessionDraftsView } from './session-drafts.js';
 import { SessionOutboxStore, type SessionOutboxView } from './session-outbox.js';
+import { WindowGroupRevisionsStore, type WindowGroupRevisionsView } from './window-group-revisions.js';
 import { RemoteOperationError } from './transport.js';
 import type {
   RemoteAgentTransport,
@@ -175,6 +176,16 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
     this.sessionDrafts.accept(draft);
     return draft;
   }
+  private readonly windowGroups = new WindowGroupRevisionsStore();
+  /**
+   * The revision of every group of the account's catalog; the listener receives the current view at once and again whenever a group changes,
+   * joins or leaves, so a page reads its catalog again. Keeps the activity channel open while watched.
+   */
+  watchWindowGroups(listener: (groups: WindowGroupRevisionsView) => void): () => void {
+    if (!this.sessionChannels) { listener(this.windowGroups.view()); return () => {}; }
+    const unsubscribe = this.windowGroups.subscribe(listener), stopWatching = this.sessionChannels.watchStates();
+    return () => { unsubscribe(); stopWatching(); };
+  }
   private readonly sessionOutbox = new SessionOutboxStore();
   /** The account's outbox; the listener receives the current view at once and on each change. Keeps the activity channel open while watched. */
   watchSessionOutbox(listener: (outbox: SessionOutboxView) => void): () => void {
@@ -257,8 +268,9 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
         },
         onSessionDrafts: frame => this.sessionDrafts.apply(frame),
         onSessionOutbox: frame => this.sessionOutbox.apply(frame),
+        onWindowGroups: frame => this.windowGroups.apply(frame),
         // Only the activity channel carries shared session states, so a page receives them once.
-        createSocket: (mode) => this.createWebSocket(this.websocketUrl(`v1/session-channel?observation=${mode}&migrations=1&titles=1&preemption=1${dependencies.sessionSuccessions ? '&successions=1' : ''}${mode === 'activity' ? '&states=2&reads=1&drafts=1&outbox=1' : ''}`)),
+        createSocket: (mode) => this.createWebSocket(this.websocketUrl(`v1/session-channel?observation=${mode}&migrations=1&titles=1&preemption=1${dependencies.sessionSuccessions ? '&successions=1' : ''}${mode === 'activity' ? '&states=2&reads=1&drafts=1&outbox=1&groups=1' : ''}`)),
         connectDirect: (agentId, listener) => this.connectDirect(agentId, listener),
         observe: (observation) => this.observe(observation),
         diagnostic: (diagnostic) => this.diagnostic(diagnostic),
@@ -384,6 +396,7 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
     this.sessionReads.dispose();
     this.sessionDrafts.dispose();
     this.sessionOutbox.dispose();
+    this.windowGroups.dispose();
   }
 
   private connectDirect(agentId: string, listener: RemoteTransportListener): RemoteConnection {

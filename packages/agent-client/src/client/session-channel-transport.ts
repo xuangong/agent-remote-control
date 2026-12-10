@@ -29,6 +29,7 @@ interface Dependencies {
   onSessionReads?(frame: Extract<import('@orchardworks/agent-remote-protocol').SessionChannelServerMessage, { type: 'session_reads' }>): void;
   onSessionDrafts?(frame: Extract<import('@orchardworks/agent-remote-protocol').SessionChannelServerMessage, { type: 'session_drafts' }>): void;
   onSessionOutbox?(frame: Extract<import('@orchardworks/agent-remote-protocol').SessionChannelServerMessage, { type: 'session_outbox' }>): void;
+  onWindowGroups?(frame: Extract<import('@orchardworks/agent-remote-protocol').SessionChannelServerMessage, { type: 'window_groups' }>): void;
   createSocket(mode: Mode): WebSocketLike;
   connectDirect(agentId: string, listener: RemoteTransportListener): RemoteConnection;
   observe(observation: RemoteProtocolObservation): void;
@@ -333,6 +334,7 @@ export class SessionChannelPool {
       if (frame.type === 'session_reads') { if (channel.ready) this.dependencies.onSessionReads?.(frame); return; }
       if (frame.type === 'session_drafts') { if (channel.ready) this.dependencies.onSessionDrafts?.(frame); return; }
       if (frame.type === 'session_outbox') { if (channel.ready) this.dependencies.onSessionOutbox?.(frame); return; }
+      if (frame.type === 'window_groups') { if (channel.ready) this.dependencies.onWindowGroups?.(frame); return; }
       if (frame.type === 'session_migrated') { this.dependencies.onMigration?.(frame.migration); return; }
       if (frame.type === 'ready' && !channel.ready) {
         channel.ready = true;

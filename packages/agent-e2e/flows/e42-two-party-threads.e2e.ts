@@ -12,7 +12,8 @@ import { showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
-  stack = await startStack({ teams: true, tools: true,
+  // Chief forwards Tracker's answer in its own words, as a bot does; the scripted session would otherwise echo the frame back as its answer.
+  stack = await startStack({ teams: true, tools: true, turns: text => text.includes('[Message from Tracker') ? [{ reply: 'Tracker says the build is green.' }] : undefined,
     sessions: { chief: { title: 'Chief', history: [{ role: 'user', text: 'Plan the release.' }, { role: 'assistant', text: 'Chief is ready.' }] },
       tracker: { title: 'Tracker', history: [{ role: 'user', text: 'Track the build.' }, { role: 'assistant', text: 'Tracker is ready.' }] } } });
   browser = await launchBrowser();
@@ -28,7 +29,8 @@ async function botIds(context: BrowserContext): Promise<Record<string, string>> 
 }
 
 it('E42: the Relay serves the thread of two bots with its receipts, and the bot\'s conversation shows it as marker lines that open the read-only thread', async () => {
-  const { context, page } = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+  // The workbench opens the group's sessions, so the Controller reads them as bots and gives them their tools; Bot mode comes after.
+  const { context, page } = await openPage(browser, stack.origin + '/', { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   await team(stack, context);
   await hasTools(stack, 'chief');
   await hasTools(stack, 'tracker');

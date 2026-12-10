@@ -433,8 +433,10 @@ export const timeline = {
   'timeline.storage.retired': 'Resource storage owner retired.',
   'timeline.storage.limit': 'Resource draft storage limit reached.',
   // Exchanges with other bots: the marker lines and the two-party thread. {name} is where the other bot's avatar and name sit.
-  'timeline.exchange.to': { one: 'Message to {name}', other: '{count} messages to {name}' },
-  'timeline.exchange.from': { one: 'Message from {name}', other: '{count} messages from {name}' },
+  'timeline.exchange.to': 'Message to {name}',
+  'timeline.exchange.toMany': '{count} messages to {name}',
+  'timeline.exchange.from': 'Message from {name}',
+  'timeline.exchange.fromMany': '{count} messages from {name}',
   'timeline.exchange.both': '{count} messages with {name}',
   'timeline.exchange.waiting': 'waiting for a reply',
   'timeline.exchange.steered': 'joined the running turn',

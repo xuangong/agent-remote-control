@@ -524,9 +524,9 @@ button.orchard-button.orchard-button, button.orchard-disclosure-button.orchard-d
 .orchard-marker-line-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--orchard-brand); }
 .orchard-marker-line.orchard-marker-line[data-unread] b { font-weight: 600; color: var(--orchard-text-strong); }
 .orchard-marker-line.orchard-marker-line[data-tone="warning"], .orchard-marker-line.orchard-marker-line[data-tone="warning"] b { color: var(--orchard-warning); }
-.orchard-marker-line.orchard-marker-line[data-current] { background: var(--orchard-fill-strong); }
-.orchard-marker-line.orchard-marker-line:active { background: var(--orchard-fill-strong); }
-@media (hover: hover) { .orchard-marker-line.orchard-marker-line:hover { background: var(--orchard-fill-strong); } }
+.orchard-marker-line.orchard-marker-line[data-current] { background: var(--orchard-fill); box-shadow: inset 0 0 0 1px var(--orchard-separator); }
+.orchard-marker-line.orchard-marker-line:active { background: var(--orchard-fill); }
+@media (hover: hover) { .orchard-marker-line.orchard-marker-line:hover { background: var(--orchard-fill); } }
 @media (pointer: coarse) { .orchard-marker-line.orchard-marker-line { min-height: 44px; } }
 .orchard-marker-line.orchard-marker-line:focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: 2px; }
 @media (forced-colors: active) {

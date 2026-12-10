@@ -7,9 +7,8 @@ import { TimelineRows } from '@orchardworks/agent-client/testing';
 import { assistantMessageText, type BotThread, type BotThreadMessage } from '@orchardworks/agent-remote-protocol';
 import { AgentTimeline, LocaleContext, ProcessModeContext, TaskDirectoryContext, browserLocale, type TaskDirectory } from '@orchardworks/agent-client-web/react';
 import { AssistantAvatar, MotionProvider } from '@orchardworks/agent-client-web/primitives';
-import '@orchardworks/agent-client-web/theme.css';
-import '@orchardworks/agent-client-web/styles.css';
-import '@orchardworks/agent-client-web/primitives.css';
+// The product's cascade, so the conversation's canvas follows the theme as it does in the app.
+import '../../src/session-view-styles';
 
 const zh = browserLocale() === 'zh';
 const me = 'b_' + 'a'.repeat(32), press = 'b_' + 'b'.repeat(32), design = 'b_' + 'c'.repeat(32), qa = 'b_' + 'd'.repeat(32), legal = 'b_' + 'e'.repeat(32);
@@ -61,7 +60,7 @@ const kinds = <section className="fixture-kinds" aria-label="Avatar kinds" style
 </section>;
 createRoot(document.getElementById('root')!).render(
   <MotionProvider><LocaleContext.Provider value={browserLocale()}><TaskDirectoryContext.Provider value={directory}><ProcessModeContext.Provider value="concise">
-    <main style={{ minHeight: '100vh', background: 'var(--orchard-ground)', color: 'var(--orchard-text)' }} aria-label="Conversation">
+    <main className="lab-session-view" style={{ minHeight: '100vh', background: 'var(--orchard-ground)', color: 'var(--orchard-text)' }} aria-label="Conversation">
       {view === 'kinds' ? kinds : <div style={{ maxWidth: 640, margin: '0 auto' }}>
         <AgentTimeline state={{ ...state, timeline: { ...state.timeline, epoch: 'two-party', initialized: true, entries: rows.entries } }} assistant={{ name: 'OrchardBot', botId: me }} onInspectEntry={key => { (window as unknown as { traced?: string }).traced = key; }} />
       </div>}

@@ -28,7 +28,9 @@ export function BotFace({ botId, size }: { readonly botId: string; readonly size
 function MarkerWords({ marker }: { readonly marker: ExchangeMarker }) {
   const t = useTranslate();
   const words = marker.direction === 'both' ? t('timeline.exchange.both', { count: marker.count, name: NAME })
-    : t(marker.direction === 'out' ? 'timeline.exchange.to' : 'timeline.exchange.from', { count: marker.count, name: NAME });
+    // One message and several are different words, also in Chinese, whose plural rules have no "one".
+    : marker.count === 1 ? t(marker.direction === 'out' ? 'timeline.exchange.to' : 'timeline.exchange.from', { name: NAME })
+    : t(marker.direction === 'out' ? 'timeline.exchange.toMany' : 'timeline.exchange.fromMany', { count: marker.count, name: NAME });
   const [before = '', after = ''] = words.split(NAME);
   const known = !marker.botId.startsWith('name:');
   // The spaces between the parts are for the words read aloud and copied; the line's gap spaces them on screen.

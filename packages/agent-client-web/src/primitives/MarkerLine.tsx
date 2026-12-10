@@ -3,7 +3,7 @@ import { rootClass } from './classes.js';
 
 /**
  * A quiet centred line in a conversation that stands for something kept elsewhere (an exchange with another bot) and opens it. Footnote type
- * in the secondary grey, a chevron at its end; a pressed or hovered line sits on a fill capsule, and `current` keeps the stronger capsule while what
+ * in the secondary grey, a chevron at its end; a pressed or hovered line sits on a fill capsule (the secondary grey stays AA on it), and `current` keeps an outlined capsule while what
  * it opens is on screen. `tone="warning"` draws it in the caution colour. Its hit area reaches 44 px on a coarse pointer.
  */
 export function MarkerLine({ children, current = false, unread = false, tone, className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {

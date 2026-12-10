@@ -348,7 +348,8 @@ export class BotCalls {
     if (staff && !why) fail('Say in one line why you set its mission (why): the bot and the person read it with the change.');
     await setMission(target.groupId, target.viewId, { ...(call.mission !== undefined ? { mission: call.mission } : {}), ...(call.guidance !== undefined ? { guidance: call.guidance || null } : {}) });
     const updated = accountDirectory(this.ports.groups()).find(item => item.key === target.key) ?? target;
-    const findings = [...updated.mission ? checkMission(updated.mission).map(item => ({ ...item, part: 'mission' as const })) : [], ...updated.guidance ? checkMission(updated.guidance, 'guidance').map(item => ({ ...item, part: 'guidance' as const })) : []];
+    // The mission and its guidance are read together: the guidance is the mission's "how it works".
+    const findings = checkMission(updated.mission, updated.guidance);
     const delivered = await this.broker.change(teams => {
       const now = this.broker.ports.now();
       const inbox = staff ? this.inboxes.prepare(teams, updated, now, true, { setBy: { by: self.name, ...(why ? { why } : {}) } }) : this.inboxes.open(teams, updated, now);

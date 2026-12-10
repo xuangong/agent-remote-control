@@ -343,8 +343,8 @@ Section 3 is checked by the coordinator's report to the owner: azurelinux1's ses
   check, staff missions (2.7), the handover shape, reflection.
 
 ## 7. Open questions and build order
-- **Pending the owner, with the coordinator's recommendation:** (1) busy is 2 min per step and 10 min per turn; (2)
-  `send_to_sub_session` steers by default; (3) the receiver's plan is required before an item counts as `working`; (4) `why`
-  is required on both paths of 2.7 (this design's proposal).
+- **Decided by the coordinator for the owner, 2026-12-10, built in slice 3:** (1) busy is 2 min per step and 10 min per turn;
+  (2) `send_to_sub_session` steers by default; (3) the receiver's plan is required before an item counts as `working`; (4) `why`
+  is required on a staff write. Each is easy to change later.
 - **Build order:** (1) live missions, 2.7 with its part of 2.3; (2) steer and receipts, 2.4; (3) busy status, 2.5; (4) the base
   instructions, 2.1, and mission guidance, 2.2; (5) handover, 2.6; (6) the rest of 2.3.

@@ -25,22 +25,34 @@ const HEADINGS: ReadonlyArray<RegExp> = [/\bpurpose\b|目的|职责/i, /\bhow (?
 
 const excerptOf = (line: string) => { const text = line.replace(/\s+/g, ' ').trim(); return text.length > 120 ? `${text.slice(0, 119)}…` : text; };
 
+/** A line that forbids: the commands it names are limits, not steps. */
+const forbids = (line: string) => NEGATION.test(line) || /^\s*(?:limits?|限制|边界)\b/i.test(line);
+
 /**
- * The findings for a mission, or for a guidance note (`part: 'guidance'`, which is how-it-works only and is not asked for the three
- * parts). Each rule reports once, with the first line it matched.
+ * The findings for a bot's mission and its guidance, read together (the guidance is how the bot works). Each rule reports once, with the
+ * first line it matched, and says which part the line is in. The three parts are looked for across both: a guidance note is the
+ * "how it works" part when the mission leaves it out.
  */
-export function checkMission(text: string, part: 'mission' | 'guidance' = 'mission'): MissionFinding[] {
-  const lines = text.split(/\r?\n/).filter(line => line.trim());
-  const findings: MissionFinding[] = [];
-  const add = (rule: MissionRule, line: string) => { if (!findings.some(item => item.rule === rule)) findings.push({ rule, excerpt: excerptOf(line), advice: ADVICE[rule] }); };
-  for (const line of lines) {
-    if (LONG_WORK.some(pattern => pattern.test(line)) && !NEGATION.test(line)) add('runs_long_work_itself', line);
-    if (WEAKEN.test(line) && VERIFY.test(line) && !NEGATION.test(line)) add('weakens_verification', line);
-    if (/safari/i.test(line) && /\b(?:docker|linux) ?webkit\b/i.test(line) && !NEGATION.test(line)) add('other_platform', line);
-    if (COMMAND.test(line)) add('procedure', line);
+export function checkMission(mission: string | undefined, guidance?: string): Array<MissionFinding & { part: 'mission' | 'guidance' }> {
+  const parts = [...mission ? [{ part: 'mission' as const, lines: mission.split(/\r?\n/).filter(line => line.trim()) }] : [],
+    ...guidance ? [{ part: 'guidance' as const, lines: guidance.split(/\r?\n/).filter(line => line.trim()) }] : []];
+  const findings: Array<MissionFinding & { part: 'mission' | 'guidance' }> = [];
+  const add = (rule: MissionRule, part: 'mission' | 'guidance', line: string) => { if (!findings.some(item => item.rule === rule)) findings.push({ rule, part, excerpt: excerptOf(line), advice: ADVICE[rule] }); };
+  for (const { part, lines } of parts) {
+    for (const line of lines) {
+      if (LONG_WORK.some(pattern => pattern.test(line)) && !NEGATION.test(line)) add('runs_long_work_itself', part, line);
+      if (WEAKEN.test(line) && VERIFY.test(line) && !NEGATION.test(line)) add('weakens_verification', part, line);
+      if (/safari/i.test(line) && /\b(?:docker|linux) ?webkit\b/i.test(line) && !NEGATION.test(line)) add('other_platform', part, line);
+      if (COMMAND.test(line) && !forbids(line)) add('procedure', part, line);
+    }
+    const steps = lines.filter(line => STEP.test(line));
+    if (steps.length >= 3) add('procedure', part, steps[0]!);
   }
-  const steps = lines.filter(line => STEP.test(line));
-  if (steps.length >= 3) add('procedure', steps[0]!);
-  if (part === 'mission' && !HEADINGS.every(pattern => lines.some(line => pattern.test(line)))) add('missing_part', lines[0] ?? '');
+  const mine = parts.find(item => item.part === 'mission');
+  if (mine) {
+    const all = parts.flatMap(item => item.lines), howFromGuidance = parts.some(item => item.part === 'guidance');
+    const has = (pattern: RegExp, index: number) => all.some(line => pattern.test(line)) || index === 1 && howFromGuidance;
+    if (!HEADINGS.every(has)) add('missing_part', 'mission', mine.lines[0] ?? '');
+  }
   return findings;
 }

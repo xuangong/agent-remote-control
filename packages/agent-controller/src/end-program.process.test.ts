@@ -1,6 +1,7 @@
 // Real processes: two stubs that ignore the polite signal are one program (they share an executable name no other process has), a third with another name is a bystander. Ending the program
 // asks, waits out the grace, then stops both by force; the bystander is never signalled. Every signal goes through a guard that refuses any pid this test did not start.
 import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +23,9 @@ const until = async (done: () => boolean, ms = 5000) => { for (const end = Date.
 async function startOrphans(directory: string, name: string, count: number, ignoreTerm: boolean): Promise<number[]> {
   const executable = join(directory, name);
   await symlink(process.execPath, executable);
-  const script = ignoreTerm ? "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)" : 'setInterval(()=>{},1000)';
+  // Each stub marks itself ready only after its handler is in place, so no signal can reach a stub that has not started its script yet.
+  const ready = `require('fs').writeFileSync('${directory}/ready-'+process.pid,'')`;
+  const script = `${ignoreTerm ? "process.on('SIGTERM',()=>{});" : ''}${ready};setInterval(()=>{},1000)`;
   const starts = Array.from({ length: count }, () => `"${executable}" -e "${script}" </dev/null >/dev/null 2>&1 & echo $!`).join('; ');
   const shell = spawn('/bin/sh', ['-c', starts], { stdio: ['ignore', 'pipe', 'ignore'] });
   let output = '';
@@ -30,6 +33,7 @@ async function startOrphans(directory: string, name: string, count: number, igno
   await new Promise(resolve => shell.once('close', resolve));
   const pids = output.split('\n').filter(Boolean).map(Number);
   cleanup.push(() => { for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch { /* Already gone. */ } });
+  await until(() => pids.every(pid => existsSync(join(directory, `ready-${pid}`))));
   return pids;
 }
 

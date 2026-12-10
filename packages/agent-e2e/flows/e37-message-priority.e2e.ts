@@ -27,7 +27,9 @@ it('E37: a bot\'s message joins the receiver\'s running turn by default and its 
   const messages = (id: string) => inputs(stack, id).filter((input): input is Extract<typeof input, { kind: 'assistant' }> => input.kind === 'assistant');
 
   // Tracker is in a turn that keeps running; Chief's request, which names no priority, joins it.
-  await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Watch the build.', priority: 'urgent', operationId: 'e37-watch' });
+  // A message that names no priority is urgent: it reaches Tracker, idle, at once, starts its turn, and its frame says urgent.
+  expect(await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Watch the build.', operationId: 'e37-watch' })).toMatchObject({ priority: 'urgent' });
+  await expect.poll(() => messages('tracker').at(-1), { timeout: 20_000 }).toMatchObject({ from: 'Chief', urgent: true, body: 'Watch the build.' });
   await expect.poll(() => stack.provider.session('tracker')?.isRunning(), { timeout: 20_000 }).toBe(true);
   const asked = await stack.provider.useTool('chief', 'message', { to: 'Tracker', text: 'Is the build green?' }) as { messageId: string; priority?: string };
   expect(asked).toMatchObject({ priority: 'urgent' });

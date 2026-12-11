@@ -10,12 +10,13 @@ const namespace = (subject: string) => createHash('sha256').update(JSON.stringif
 /** The stored hash of the browser token `token-<index>`. */
 const hashOf = (index: number) => createHash('sha256').update(`token-${index}`).digest('hex');
 
-/** A Relay with `count` signed-in browser sessions of alice, a store that counts commits, and an authority that answers per continuation. */
-function relayWithSessions(count: number, answer: (continuation: string) => Awaited<ReturnType<HostedAuthenticationProvider['renew']>>) {
-  const now = Date.now(), sessionExpiresAt = now + 3_600_000;
-  const initial = emptyRelayState(auth);
-  initial.sessions = Array.from({ length: count }, (_, index) => ({ hash: hashOf(index), sessionExpiresAt, authorityConfirmedAt: now - 1000,
-    grant: { subject: 'alice', namespace: namespace('alice'), ticket: 'ticket', nonce: 'n'.repeat(43), continuation: `continuation-${index}`, expiresAt: now + 60_000, sessionExpiresAt } }));
+type Answer = Awaited<ReturnType<HostedAuthenticationProvider['renew']>>;
+const active = (): Answer => ({ status: 'active', subject: 'alice', validUntil: Date.now() + 120_000, expiresAt: Date.now() + 3_600_000 });
+/** A request of the browser holding `token-<index>`. */
+const browser = (index: number) => new Request(auth.origin + '/v1/windows', { headers: { cookie: `${gatewayCookieName(auth.origin, 'session')}=token-${index}` } });
+
+/** A Relay over `initial` with a store that keeps every commit, and an authority that answers per continuation. */
+function relayOver(initial: HostedRelayState, answer: (continuation: string) => Answer | Promise<Answer>) {
   const commits: HostedRelayState[] = [];
   const state = createRelayState(auth, { initial, async commit(value) { commits.push(value); } }, () => {}, () => {});
   const asked: string[] = [];
@@ -23,7 +24,23 @@ function relayWithSessions(count: number, answer: (continuation: string) => Awai
     persistent: () => true, legacy: () => undefined, userStatus: async () => ({ status: 'denied' }),
     renew: async grant => { asked.push(grant.continuation!); return answer(grant.continuation!); },
   };
-  return { state, commits, asked, sessions: createHostedSessions(auth, state, true, provider), now };
+  return { state, commits, asked, sessions: createHostedSessions(auth, state, true, provider) };
+}
+/** A Relay with `count` signed-in browser sessions of alice (`session-<index>`), a store that counts commits, and an authority that answers per continuation. */
+function relayWithSessions(count: number, answer: (continuation: string) => Answer | Promise<Answer>) {
+  const now = Date.now(), sessionExpiresAt = now + 3_600_000;
+  const initial = emptyRelayState(auth);
+  initial.sessions = Array.from({ length: count }, (_, index) => ({ hash: hashOf(index), id: `session-${index}`, sessionExpiresAt, authorityConfirmedAt: now - 1000,
+    grant: { subject: 'alice', namespace: namespace('alice'), ticket: 'ticket', nonce: 'n'.repeat(43), continuation: `continuation-${index}`, expiresAt: now + 60_000, sessionExpiresAt } }));
+  return { ...relayOver(initial, answer), initial, now };
+}
+/** An authority whose answers wait until `answer()`; `asked` resolves once it has been asked `count` times. */
+function heldAuthority(count: number) {
+  let release!: () => void, reached!: () => void;
+  const released = new Promise<void>(resolve => { release = resolve; });
+  const asked = new Promise<void>(resolve => { reached = resolve; });
+  let calls = 0;
+  return { asked, answer: release, renew: async (): Promise<Answer> => { if (++calls === count) reached(); await released; return active(); } };
 }
 
 it('renews every signed-in session with one commit for the group, not one commit per session', async () => {
@@ -79,4 +96,36 @@ it('a request whose session is being renewed waits for its group and gets the an
   expect(asked).toHaveLength(4);
   // The group's commit, and the request's own record of when the browser was last seen.
   expect(commits.length).toBeLessThanOrEqual(2);
+});
+
+it('a Relay that stops after the authority answered but before the group was committed asks again after its restart, and the browser stays signed in', async () => {
+  const held = heldAuthority(3);
+  const first = relayWithSessions(3, held.renew);
+  const round = first.sessions.refreshAll();
+  await held.asked;
+  // The Relay stops while the answers are on their way: nothing of the group is committed.
+  first.sessions.close(); await first.state.close();
+  held.answer();
+  await round;
+  expect(first.commits).toHaveLength(0);
+  // It starts again from what it saved, which still holds every session, and the lease is confirmed again before it is trusted.
+  const restarted = relayOver(first.initial, active);
+  const result = await restarted.sessions.authenticate(browser(1));
+  expect(restarted.asked).toEqual(['continuation-1']);
+  expect(result.grant?.subject).toBe('alice');
+  expect(restarted.state.read().sessions).toHaveLength(3);
+});
+
+it('a session revoked while its group waits for the authority stays revoked: the renewal does not bring it back', async () => {
+  const held = heldAuthority(3);
+  const { sessions, state } = relayWithSessions(3, held.renew);
+  const round = sessions.refreshAll();
+  await held.asked;
+  expect(await sessions.revoke('alice', 'session-1', browser(0))).toMatchObject({ found: true, current: false });
+  held.answer();
+  await round;
+  expect(state.read().sessions.map(record => record.id)).toEqual(['session-0', 'session-2']);
+  expect(await sessions.authenticate(browser(1))).toEqual({});
+  // The others were renewed by the group.
+  expect(state.read().sessions.every(record => record.authorityConfirmedAt! >= Date.now() - 1000)).toBe(true);
 });

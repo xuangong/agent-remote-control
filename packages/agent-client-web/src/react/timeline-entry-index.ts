@@ -59,6 +59,11 @@ export class TimelineEntryIndex {
     this.current = Math.min(low, Math.max(0, this.entries.length - 1));
     return this.entries[low];
   }
+  /** The entry after `entry` in the timeline, rendered or not (a row that just arrived renders in a later frame). */
+  next(entry: HTMLElement): HTMLElement | undefined {
+    const index = this.entries.indexOf(entry);
+    return index < 0 ? undefined : this.entries[index + 1];
+  }
   /** The rendered entry after `entry` in the timeline, if there is one. */
   after(entry: HTMLElement): HTMLElement | undefined {
     for (let index = this.entries.indexOf(entry) + 1; index > 0 && index < this.entries.length; index++) if (rendered(this.entries[index]!)) return this.entries[index];

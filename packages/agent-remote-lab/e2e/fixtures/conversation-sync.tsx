@@ -1,6 +1,7 @@
 // A conversation opened from this device's saved copy while the Relay's newer turns have not arrived, in Bot mode's real layout.
 // `window.syncing.arrive(n)` is the Relay's answer: it confirms the saved rows and adds n newer turns, as the connection's first `after` page does.
 // ?saved=N sets the number of saved turns (default 14). ?request=1 puts a request that the saved copy held in the conversation.
+// ?reading=1 keeps the reading position as the app does, in this tab's storage, so that a reload reopens the conversation.
 // `window.syncing.prepare(on)` is the Controller starting (or having started) the session's runtime. ?host=offline says the computer is not connected.
 // The words follow the browser's language; the network follows the page (`context.setOffline`).
 import { useSyncExternalStore } from 'react';
@@ -14,6 +15,7 @@ import { AssistantAvatar, MotionProvider } from '@orchardworks/agent-client-web/
 import { deviceChoices } from '../../src/kernel/device-choices.js';
 import { LabWorkbench } from '../../src/conversation/LabWorkbench.js';
 import { ToastProvider } from '../../src/kernel/Toast.js';
+import { ReadingPositions, RecoveryScope } from '../../src/kernel/conversation-recovery.js';
 import '../../src/session-view-styles';
 import { BotFixture } from './assistant-layouts.js';
 
@@ -55,6 +57,8 @@ const shown = (): AgentReplicaState => {
   return held.to;
 };
 
+const readingPositions = params.get('reading') === '1' ? new ReadingPositions('conversation-sync') : undefined;
+
 let arrived = 0;
 Object.assign(window, {
   replica,
@@ -90,5 +94,5 @@ function Conversation({ headingMode, ...props }: Parameters<Parameters<typeof Bo
 }
 
 createRoot(document.getElementById('root')!).render(<LocaleProvider language={deviceChoices().language}><MotionProvider><ToastProvider>
-  <BotFixture conversation={props => <Conversation {...props} />} />
+  <RecoveryScope.Provider value={readingPositions}><BotFixture conversation={props => <Conversation {...props} />} /></RecoveryScope.Provider>
 </ToastProvider></MotionProvider></LocaleProvider>);

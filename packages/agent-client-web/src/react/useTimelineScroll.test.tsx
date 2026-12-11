@@ -17,8 +17,8 @@ const skipped = new Set<number>();
 let grown: { index: number; extra: number } | undefined;
 const below = (index: number) => grown && index > grown.index ? grown.extra : 0;
 
-function Surface({ markdown = false, scrollOrigin = 'top', identity = 'epoch-one', rowKeys = identity, rowText = (index: number) => `Message ${index}`, empty = false, entryCount = 10, continuityIdentity, history, firstIndex = 0, onRender, controls }: { markdown?: boolean; scrollOrigin?: 'top' | 'bottom'; controls?: (scroll: ReturnType<typeof useTimelineScroll>) => void; rowKeys?: string; rowText?: (index: number) => string; history?: Parameters<typeof useTimelineScroll>[4]; firstIndex?: number; identity?: string; empty?: boolean; entryCount?: number; continuityIdentity?: string; onRender?: (showLatest: boolean) => void }) {
-  const scroll = useTimelineScroll(identity, true, positions, continuityIdentity ? { identity: continuityIdentity, positions: followingPositions } : undefined, history, undefined, scrollOrigin);
+function Surface({ markdown = false, scrollOrigin = 'top', identity = 'epoch-one', rowKeys = identity, rowText = (index: number) => `Message ${index}`, empty = false, entryCount = 10, continuityIdentity, history, firstIndex = 0, onRender, controls, latest = `${rowKeys}:${firstIndex + entryCount - 1}`, settling = false }: { latest?: string; settling?: boolean; markdown?: boolean; scrollOrigin?: 'top' | 'bottom'; controls?: (scroll: ReturnType<typeof useTimelineScroll>) => void; rowKeys?: string; rowText?: (index: number) => string; history?: Parameters<typeof useTimelineScroll>[4]; firstIndex?: number; identity?: string; empty?: boolean; entryCount?: number; continuityIdentity?: string; onRender?: (showLatest: boolean) => void }) {
+  const scroll = useTimelineScroll(identity, true, positions, continuityIdentity ? { identity: continuityIdentity, positions: followingPositions } : undefined, history, undefined, scrollOrigin, empty ? undefined : latest, settling);
   controls?.(scroll);
   onRender?.(scroll.showLatest);
   return <div onTouchStart={scroll.onTouchStart} onTouchMove={scroll.onTouchMove} onWheel={scroll.onWheel} onScroll={scroll.onScroll} ref={(element) => {
@@ -195,6 +195,82 @@ describe('useTimelineScroll reading memory', () => {
     expect(viewport().scrollTop).toBe(240);
   });
 
+  describe.each(['top', 'bottom'] as const)('opening a conversation (%s origin)', (scrollOrigin) => {
+    const end = scrollOrigin === 'top' ? (count: number) => count * 100 - 100 : () => 0;
+    const at = (top: number) => scrollOrigin === 'top' ? top : top - 900;
+    function reopen(props: Parameters<typeof Surface>[0] = {}) {
+      act(() => root.unmount());
+      root = createRoot(container);
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} {...props} />));
+    }
+    function readBack(count = 10) {
+      act(() => {
+        viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+        viewport().scrollTop = scrollOrigin === 'top' ? 240 : 240 - (count * 100 - 100);
+        viewport().dispatchEvent(new Event('scroll'));
+      });
+    }
+
+    it('opens at the latest message when messages arrived since the reader left further back, and offers the first unread', () => {
+      let controls!: ReturnType<typeof useTimelineScroll>;
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} />));
+      readBack();
+      reopen({ entryCount: 12, controls: value => { controls = value; } });
+      expect(viewport().scrollTop).toBe(end(12));
+      expect(controls.showLatest).toBe(false);
+      expect(controls.firstUnread).toBe('epoch-one:10');
+      act(() => { controls.revealFirstUnread(); });
+      expect(controls.firstUnread).toBeUndefined();
+      expect(viewport().scrollTop).toBe(scrollOrigin === 'top' ? 988 : -112);
+    });
+
+    it('returns a reader who scrolled up on purpose to their place when nothing new arrived', () => {
+      let controls!: ReturnType<typeof useTimelineScroll>;
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} />));
+      readBack();
+      reopen({ controls: value => { controls = value; } });
+      expect(viewport().scrollTop).toBe(at(240));
+      expect(controls.firstUnread).toBeUndefined();
+    });
+
+    it('reopens at the latest a reader who left at the bottom, though a gesture there paused following and the last answer grew', () => {
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} />));
+      act(() => {
+        viewport().dispatchEvent(Object.assign(new Event('touchstart', { bubbles: true }), { touches: [{ clientY: 100 }] }));
+        viewport().dispatchEvent(Object.assign(new Event('touchmove', { bubbles: true }), { touches: [{ clientY: 103 }] }));
+      });
+      grown = { index: 9, extra: 200 };
+      reopen();
+      expect(viewport().scrollTop).toBe(scrollOrigin === 'top' ? 1100 : 0);
+    });
+
+    it('moves to the latest when the saved copy it opened from syncs newer messages before the reader moves', () => {
+      let controls!: ReturnType<typeof useTimelineScroll>;
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} />));
+      readBack();
+      reopen({ settling: true });
+      expect(viewport().scrollTop).toBe(at(240));
+      // The page that confirms the copy brings the newer messages with it.
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} entryCount={12} controls={value => { controls = value; }} />));
+      expect(viewport().scrollTop).toBe(end(12));
+      expect(controls.showLatest).toBe(false);
+      expect(controls.firstUnread).toBe('epoch-one:10');
+    });
+
+    it('keeps a reader who moved since opening, or whose copy was confirmed, on their row when newer messages arrive', () => {
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} />));
+      readBack();
+      reopen({ settling: true });
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} />));
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} entryCount={12} />));
+      expect(viewport().scrollTop).toBe(scrollOrigin === 'top' ? 240 : 240 - 1100);
+      reopen({ entryCount: 12, settling: true });
+      readBack(12);
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} settling entryCount={14} />));
+      expect(viewport().scrollTop).toBe(scrollOrigin === 'top' ? 240 : 240 - 1300);
+    });
+  });
+
   it('takes the reader\'s line once the rows a scroll brought to the top are rendered, not from a rendered row further down', () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
@@ -223,7 +299,7 @@ describe('useTimelineScroll reading memory', () => {
   it('keeps a restored line while the rows above it at the top are not rendered yet, through layout changes, on reopen', () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
-    positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:6', offset: 30 } });
+    positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:6', offset: 30 }, latest: 'epoch-one:9' });
     skipped.add(5);
     act(() => root.render(<Surface />));
     expect(viewport().scrollTop).toBe(570);
@@ -239,7 +315,7 @@ describe('useTimelineScroll reading memory', () => {
   });
 
   it('keeps the stored reading line while its row is not rendered yet, and lands on it once the row renders', () => {
-    positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:5', offset: -30 } });
+    positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:5', offset: -30 }, latest: 'epoch-one:9' });
     skipped.add(5);
     act(() => root.render(<Surface />));
     // The collapsed box puts the row only near the reader's place; the place the reader stored is still the one to restore.

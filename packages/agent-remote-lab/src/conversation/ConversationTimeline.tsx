@@ -3,7 +3,7 @@
 import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@orchardworks/agent-client-web/primitives';
-import { sessionNoticeWords, type SessionNotice } from '@orchardworks/agent-client';
+import { sessionNoticeWords, timelineEntryKey, type SessionNotice } from '@orchardworks/agent-client';
 import { AgentTimeline, ConversationPins, ProcessModeContext, TimelineLettersVisible, TimelineSearch, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionTimelineTools } from './SessionTimelineTools.js';
 import { useTimelineScroll } from './useTimelineScroll.js';
@@ -49,8 +49,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
   const lettersVisible = useContext(TimelineLettersVisible);
   useLayoutEffect(() => { setSearchSelection(undefined); }, [lettersVisible]);
   const contentRevision = useMemo(() => ({}), [state, display, lettersVisible, notice, questionDrafts, childrenFor]);
+  const lastEntry = state?.timeline.entries.at(-1);
   const scroll = useTimelineScroll(JSON.stringify([state?.agent?.id]), visible, readingPositions, undefined,
-    actions.loadOlder ? { hasOlder: state?.timeline.hasOlder === true, cursor: state?.timeline.entries[0]?.seqStart.toString(), load: actions.loadOlder } : undefined, contentRevision, 'bottom');
+    actions.loadOlder ? { hasOlder: state?.timeline.hasOlder === true, cursor: state?.timeline.entries[0]?.seqStart.toString(), load: actions.loadOlder } : undefined, contentRevision, 'bottom',
+    lastEntry ? timelineEntryKey(lastEntry) : undefined, syncing);
   // A message's context menu: Copy with its formatting, Quote into the composer, Resend a message not sent.
   const messageMenu = useMessageMenu({ state, ...(onQuote ? { onQuote } : {}), ...(actions.retryMessage && !readOnly ? { onResend: actions.retryMessage } : {}) });
   const consumedReveal = useRef<string>();
@@ -120,6 +122,9 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
       {searchTriggerTarget && searchButton ? createPortal(searchButton, searchTriggerTarget) : null}
       {/* The goal and the team page pin above the scrolling timeline, in the column's flow: the timeline scrolls below them. */}
       {state ? <ConversationPins state={state} {...(!readOnly && sessionStatus === 'ready' && actions.executeCommand ? { onGoalAction: actions.executeCommand } : {})} /> : null}
+      {/* Opened at the latest because messages arrived while the reader was away: a quiet way up to the first of them. */}
+      {scroll.firstUnread ? <div className="lab-first-unread-row"><Button className="lab-first-unread" variant="secondary" size="small" onClick={scroll.revealFirstUnread}>
+        <span aria-hidden="true">↑</span> {t('composer.view.firstUnread')}</Button></div> : null}
       <div className="lab-timeline-scroll" data-testid="timeline" ref={scroll.viewportRef} tabIndex={0} onScroll={scroll.onScroll} onWheel={scroll.onWheel} onPointerDown={scroll.onPointerDown}
         onKeyDown={event => { messageMenu.events.onKeyDown(event); if (!event.defaultPrevented) scroll.onKeyDown(event); }} onContextMenu={messageMenu.events.onContextMenu} onPointerDownCapture={messageMenu.events.onPointerDownCapture}
         onFocus={scroll.onFocus} onTouchStart={scroll.onTouchStart} onTouchMove={scroll.onTouchMove}>

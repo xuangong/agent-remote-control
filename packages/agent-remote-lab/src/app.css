@@ -439,9 +439,13 @@ textarea {
 .lab-conversation-content { flex: none; width: 100%; min-height: 100%; max-width: 900px; margin-inline: auto; padding-top: var(--lab-search-inset, 0px); }
 /* The pill floats 8 px above the composer, centred. It adds no height to the timeline, so showing it moves no line the reader is on. */
 .lab-latest-row { position: absolute; z-index: 6; inset-inline: 0; bottom: var(--orchard-space-s); display: flex; justify-content: center; pointer-events: none; }
-.lab-latest-row > * { pointer-events: auto; box-shadow: 0 3px 12px color-mix(in oklab, var(--ui-shadow-ink) 14%, transparent); }
+.lab-latest-row > *, .lab-first-unread-row > * { pointer-events: auto; box-shadow: 0 3px 12px color-mix(in oklab, var(--ui-shadow-ink) 14%, transparent); }
 .lab-back-to-latest { gap: var(--orchard-space-xs); border-radius: var(--orchard-radius-pill); }
 .lab-latest-count { min-width: 18px; padding: 0 var(--orchard-space-xs); border-radius: var(--orchard-radius-pill); color: var(--orchard-on-brand); background: var(--orchard-brand); font-size: var(--orchard-type-caption-size); font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+/* In the flow just above the scrolling timeline, below any pinned banner, with no height of its own. */
+.lab-first-unread-row { position: relative; z-index: 6; height: 0; display: flex; justify-content: center; pointer-events: none; }
+.lab-first-unread-row > * { position: absolute; top: var(--orchard-space-s); }
+.lab-first-unread { gap: var(--orchard-space-xs); border-radius: var(--orchard-radius-pill); color: var(--orchard-text-secondary); }
 .agent-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .lab-empty-state {

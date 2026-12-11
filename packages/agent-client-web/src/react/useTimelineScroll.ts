@@ -8,7 +8,8 @@ import { restoredReading } from './reading-restore.js';
 /** How many frames the reader's line waits for the rows at the top to render before it is taken from the first rendered row. */
 const MAX_CAPTURE_FRAMES = 10;
 interface ReadingAnchor { key: string; offset: number; text?: ReadingTextAnchor }
-export interface TimelineReadingPosition { following: boolean; anchor?: ReadingAnchor }
+/** `latest`: the latest message the reader had below them when they left further back; absent when they left at the latest. */
+export interface TimelineReadingPosition { following: boolean; anchor?: ReadingAnchor; latest?: string }
 export type TimelineReadingPositions = Map<string, TimelineReadingPosition>;
 export interface TimelineReadingContinuityPosition { following: boolean; scrollTop?: number }
 export type TimelineReadingContinuityPositions = Map<string, TimelineReadingContinuityPosition>;
@@ -16,7 +17,17 @@ export interface TimelineReadingContinuity { identity: string; positions: Timeli
 
 interface TimelineHistoryLoading { hasOlder: boolean; cursor?: string; load(): void | Promise<void> }
 
-export function useTimelineScroll(identity: string, visible = true, positions?: TimelineReadingPositions, continuity?: TimelineReadingContinuity, history?: TimelineHistoryLoading, contentRevision: unknown = Symbol(), scrollOrigin: 'top' | 'bottom' = 'top') {
+/** Keys that scroll the timeline when it has focus. */
+const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
+/** The distance from the end within which the reader is at the latest message: no "Back to latest" shows, and a reopen lands at the latest. */
+const LATEST_DISTANCE = 64;
+
+/**
+ * `latest`: the key of the conversation's latest message. `settling`: the rows shown are a saved copy that the Relay has not confirmed
+ * yet, so newer messages may still arrive as part of opening.
+ */
+export function useTimelineScroll(identity: string, visible = true, positions?: TimelineReadingPositions, continuity?: TimelineReadingContinuity, history?: TimelineHistoryLoading, contentRevision: unknown = Symbol(), scrollOrigin: 'top' | 'bottom' = 'top', latest?: string, settling = false) {
   const t = useTranslate();
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -42,6 +53,19 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   continuityRef.current = continuity;
   const isVisible = useRef(visible);
   isVisible.current = visible;
+  const latestRef = useRef(latest);
+  latestRef.current = latest;
+  const settlingRef = useRef(settling);
+  settlingRef.current = settling;
+  // A place restored on opening, waiting to be checked against the latest message once rows show: the latest the reader had below them.
+  const restoreCheck = useRef<string>();
+  // While a saved copy settles and the reader has not moved since their place was restored: the latest message they had below them.
+  // A newer message arriving in that time arrived while they were away.
+  const openedAt = useRef<string>();
+  // The latest message the reader had seen when the conversation opened at the latest because newer ones had arrived.
+  const unreadAfter = useRef<string>();
+  const [firstUnread, setFirstUnread] = useState<{ identity: string; key: string }>();
+  const firstUnreadKey = useRef<string>();
   const [showLatest, setShowLatest] = useState(false);
   const latestVisible = useRef(false);
   const historyRef = useRef(history);
@@ -71,7 +95,9 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   }
 
   function updateLatest(viewport: HTMLDivElement): void {
-    const next = !following.current && bottomDistance(viewport) > 64;
+    const distance = bottomDistance(viewport);
+    if (firstUnreadKey.current !== undefined && (distance <= LATEST_DISTANCE ? false : passedFirstUnread(viewport))) offerFirstUnreadKey(undefined);
+    const next = !following.current && distance > LATEST_DISTANCE;
     if (latestVisible.current === next) return;
     latestVisible.current = next;
     setShowLatest(next);
@@ -128,8 +154,10 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     if (next?.dataset.entryKey && next.getBoundingClientRect().top < bounds.bottom) { reading = next; text = captureReadingText(next, bounds); }
     anchorRow.current = reading;
     anchor.current = { key: reading.dataset.entryKey!, offset: reading.getBoundingClientRect().top - top, ...(text ? { text } : {}) };
+    // A reader within reach of the end left at the latest message, whatever paused following there.
+    const below = bottomDistance(viewport) > LATEST_DISTANCE ? latestRef.current : undefined;
     if (currentIdentity.current !== undefined) positionsRef.current?.set(currentIdentity.current, {
-      following: following.current, anchor: anchor.current,
+      following: following.current, anchor: anchor.current, ...(below !== undefined ? { latest: below } : {}),
     });
     captureReadingContinuity(readingOffset(viewport));
   }
@@ -141,6 +169,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     const viewport = viewportRef.current;
     if (!viewport || !isVisible.current || !viewport.clientHeight) return;
     positionedWidth.current = viewport.clientWidth;
+    checkArrivals();
     if (following.current) {
       const bottom = scrollOrigin === 'bottom' ? 0 : Math.max(0, viewport.scrollHeight - viewport.clientHeight);
       // Native bottom bounce can exceed the scroll range; let it settle without corrective writes.
@@ -187,11 +216,78 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     // A text line that was found again stays the reader's line: taking it anew from the reflowed text would name the line that now starts
     // at the same character, and a wrap that changes and changes back would then end a line away from where it began.
     // A position taken near an unrendered row would replace the reader's line with whatever line the approximate scroll shows.
+    if (unreadAfter.current !== undefined) offerFirstUnread(viewport);
+    keepLatestBelow();
     if (textLineHeld && anchorRestored) captureReadingContinuity(readingOffset(viewport));
     // While the line waits for the rows at the top to render, the frame it waits for takes it.
     else if (!pendingCapture.current && (following.current || !anchor.current || (anchorRestored && anchorRendered))) captureAnchor(!following.current && !!anchor.current);
     updateLatest(viewport);
   }
+  /**
+   * Opening lands on the latest message unless nothing arrived since the reader left further back: a restored place is checked against
+   * the latest message once rows show, and while a saved copy settles, a newer message that arrives before the reader moves sends them
+   * to the latest too.
+   */
+  function checkArrivals(): void {
+    const current = latestRef.current;
+    if (current === undefined) return;
+    if (restoreCheck.current !== undefined) {
+      const left = restoreCheck.current;
+      restoreCheck.current = undefined;
+      if (left !== current) return openAtLatest(left);
+      if (settlingRef.current) openedAt.current = left;
+      return;
+    }
+    // The page that confirms the saved copy brings the newer messages with it: they are part of opening too.
+    if (openedAt.current === undefined) return;
+    if (openedAt.current !== current) openAtLatest(openedAt.current);
+    else if (!settlingRef.current) openedAt.current = undefined;
+  }
+
+  function openAtLatest(left: string): void {
+    openedAt.current = undefined;
+    following.current = true;
+    anchor.current = undefined;
+    anchorRow.current = undefined;
+    unreadAfter.current = left;
+  }
+
+  /** The first message after the one the reader had seen, offered as a quiet way up when the opening put it above the screen. */
+  function offerFirstUnread(viewport: HTMLDivElement): void {
+    const seen = entryIndex.current.refresh(viewport).get(unreadAfter.current!);
+    unreadAfter.current = undefined;
+    const next = seen ? entryIndex.current.next(seen) : undefined;
+    if (next?.dataset.entryKey && next.getBoundingClientRect().top < viewport.getBoundingClientRect().top) offerFirstUnreadKey(next.dataset.entryKey);
+  }
+
+  function offerFirstUnreadKey(key: string | undefined): void {
+    firstUnreadKey.current = key;
+    setFirstUnread(key !== undefined && currentIdentity.current !== undefined ? { identity: currentIdentity.current, key } : undefined);
+  }
+
+  /** The reader scrolled up to the first unread message: it shows at or below the top. */
+  function passedFirstUnread(viewport: HTMLDivElement): boolean {
+    const row = entryIndex.current.refresh(viewport).get(firstUnreadKey.current!);
+    return !row || row.getBoundingClientRect().top >= viewport.getBoundingClientRect().top;
+  }
+
+  /** A message that arrives while the reader is here, further back, is one they were present for: the saved place names it. */
+  function keepLatestBelow(): void {
+    const key = currentIdentity.current;
+    const saved = key !== undefined ? positionsRef.current?.get(key) : undefined;
+    if (!following.current && saved?.latest !== undefined && latestRef.current !== undefined && saved.latest !== latestRef.current) {
+      positionsRef.current!.set(key!, { ...saved, latest: latestRef.current });
+    }
+  }
+
+  /**
+   * The reader moved: an arrival no longer counts as part of opening. Only the reader's input says so (a wheel, a touch, a scroll key,
+   * the scrollbar), never a scroll event: the page's own restore and the browser's layout scroll too, by amounts a browser rounds.
+   */
+  function readerMoved(): void {
+    openedAt.current = undefined;
+  }
+
   /**
    * The reader's row under a new key. A session served by the Controller has rows without item keys; once its journal serves it (smart
    * reading turned on, or the journal ready after the page opened) the same rows come with their item keys and every row key changes.
@@ -223,6 +319,10 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       const restore = restoredReading(positionsRef.current?.get(identity), continuityRef.current?.positions.get(continuityRef.current.identity));
       following.current = restore.following;
       anchor.current = restore.anchor;
+      restoreCheck.current = restore.latest;
+      openedAt.current = undefined;
+      unreadAfter.current = undefined;
+      firstUnreadKey.current = undefined;
       anchorRow.current = undefined;
       pendingScrollTop.current = restore.scrollTop;
       expectedScroll.current = undefined;
@@ -251,6 +351,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   function pauseFollowing(): void {
     const viewport = viewportRef.current;
     if (!viewport) return;
+    readerMoved();
     following.current = false;
     expectedScroll.current = undefined;
     lastScrollTop.current = viewport.scrollTop;
@@ -298,6 +399,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   }, [scrollOrigin]);
 
   function scrollToLatest(): void {
+    readerMoved();
     draggingScrollbar.current = false;
     historyIntent.current = false;
     following.current = true;
@@ -348,10 +450,19 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   function onPointerDown(event: PointerEvent<HTMLDivElement>): void {
     const viewport = event.currentTarget;
     if (event.pointerType !== 'mouse' || event.target !== viewport || event.clientX < viewport.getBoundingClientRect().right - 16) return;
+    readerMoved();
     draggingScrollbar.current = true;
   }
 
+  /** Takes the reader up to the first message that arrived while they were away. */
+  function revealFirstUnread(): void {
+    const key = firstUnreadKey.current;
+    offerFirstUnreadKey(undefined);
+    if (key) revealEntry(key, 'start');
+  }
+
   function onWheel(event: WheelEvent<HTMLDivElement>): void {
+    readerMoved();
     if (event.deltaY < 0) {
       historyIntent.current = true;
       if (following.current) pauseFollowing();
@@ -361,12 +472,14 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (scrollKeys.has(event.key)) readerMoved();
     const movesUp = ['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey && event.target === event.currentTarget);
     if (movesUp) { historyIntent.current = true; pauseFollowing(); prefetchHistory(); }
   }
 
   function onTouchMove(event: TouchEvent<HTMLDivElement>): void {
     if (event.defaultPrevented) return;
+    readerMoved();
     const y = event.touches[0]?.clientY;
     if (y !== undefined && touchY.current !== undefined && y > touchY.current) {
       historyIntent.current = true;
@@ -386,6 +499,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
 
   return {
     viewportRef, contentRef, onScroll, showLatest, scrollToLatest, revealEntry, loadOlder,
+    firstUnread: firstUnread?.identity === identity ? firstUnread.key : undefined, revealFirstUnread,
     historyLoading: historyState?.identity === identity && historyState.pending,
     historyError: historyState?.identity === identity ? historyState.error : undefined,
     onWheel, onPointerDown, onKeyDown, onFocus,

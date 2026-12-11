@@ -189,7 +189,8 @@ export const client = {
   'client.view.attachTimeout': 'The browser stopped waiting for the session to open. The Host may still be opening it.',
   'client.view.referencesUnavailable': 'References are unavailable.',
   'client.view.favoritesFailed': 'Favorites could not be updated. Try again.',
-  'client.view.favoritesInvalid': 'The favorites response is invalid.',
+  'client.view.favoritesInvalid': 'The favorites response is invalid ({field}).',
+  'client.view.favoritesUnreadable': 'Favorites could not be loaded. Try again.',
 
   'client.fork.changedBeforeSend': 'The conversation changed before this action could be sent. Return to its original session to retry.',
   'client.fork.contextUnavailable': 'The fork context is unavailable.',

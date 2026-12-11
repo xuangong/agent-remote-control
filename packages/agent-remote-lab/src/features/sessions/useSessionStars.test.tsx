@@ -2,7 +2,7 @@ import { act, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { render } from '../../test/setup.js';
 import { useSessionStars, type SessionStars } from './useSessionStars.js';
-import { SessionStarsClient } from './session-stars-client.js';
+import { FavoritesUnreadable, SessionStarsClient } from './session-stars-client.js';
 import { FavoritesList, FavoritesMenu } from './SessionFavorites.js';
 import type { SessionTracking } from './useSessionTracking.js';
 const star = { hostId: 'host', providerId: 'codex', nativeSessionId: 'native', title: 'Research', starredAt: 1, favoriteId: 's', folderId: null, order: 0, available: true, online: true };
@@ -91,4 +91,16 @@ it('retains the visible favorites tree while authorization is being restored', a
   await act(async () => pause());
   expect(view.textContent).toContain('Research');
   expect(await favorites.change({ type: 'remove-session', session: star })).toBe(false);
+});
+it('reads the tree again after a change whose answer was cut off, without sending the change twice', async () => {
+  const snapshot = vi.spyOn(SessionStarsClient.prototype, 'snapshot').mockResolvedValue({ revision: 1, folders: [], stars: [] });
+  const command = vi.spyOn(SessionStarsClient.prototype, 'command').mockRejectedValue(new FavoritesUnreadable());
+  let favorites!: SessionStars;
+  function Fixture() { favorites = useSessionStars('http://localhost/u/alice/', true); return null; }
+  await render(<Fixture />);
+  snapshot.mockResolvedValue({ revision: 2, folders: [], stars: [star] });
+  await act(async () => { await favorites.toggle(star); });
+  expect(command).toHaveBeenCalledOnce();
+  expect(favorites.stars).toEqual([star]);
+  expect(favorites.error).toBe('The favorite change could not be confirmed. Refresh and try again.');
 });

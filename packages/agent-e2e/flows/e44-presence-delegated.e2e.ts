@@ -1,4 +1,4 @@
-// E43, a bot whose own runtime sleeps while its sub-session works (`bot-presence.md` P16, P19), through the real page, Relay and Controller with a scripted provider.
+// E44, a bot whose own runtime sleeps while its sub-session works (`bot-presence.md` P16, P19), through the real page, Relay and Controller with a scripted provider.
 // In its own turn Chief starts a sub-session that works a slow turn: Chief's dot wears the halo of that work within seconds of that turn ending. The owner then lets Chief sleep while the sub-session
 // works: Chief stays online with that work, never dormant, on the Relay's record and on the page's dot. Within seconds of the sub-session's turn ending Chief is
 // dormant again, without its halo, until its result wakes it.
@@ -52,7 +52,7 @@ async function settlesOn(context: BrowserContext, page: Page, id: string, name: 
   return Date.now() - started;
 }
 
-it('E43: a bot whose runtime sleeps is online with its sub-session\'s work while that works, within seconds, and dormant again within seconds of its end', async () => {
+it('E44: a bot whose runtime sleeps is online with its sub-session\'s work while that works, within seconds, and dormant again within seconds of its end', async () => {
   const { context, page } = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   await team(stack, context);
   await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
@@ -110,6 +110,6 @@ it('E43: a bot whose runtime sleeps is online with its sub-session\'s work while
   // Its result then wakes Chief to take it.
   stack.provider.slowResume(0);
   await expect.poll(async () => ['online', 'working'].includes(await stateOf(context, chief)), { timeout: WAKE_DELAY_MS + 20_000, interval: 100 }).toBe(true);
-  process.stderr.write(`E43 presence delays: sub-session known after its bot's turn → halo ${startDelay} ms; its turn ended → dormant ${endDelay} ms\n`);
+  process.stderr.write(`E44 presence delays: sub-session known after its bot's turn → halo ${startDelay} ms; its turn ended → dormant ${endDelay} ms\n`);
   await context.close();
 }, 150_000);

@@ -16,6 +16,8 @@ import { showsText } from './page.js';
 const SLOW_TURN_MS = 30_000;
 /** The most a presence may lag a real change: the Controller's state report (2 s), the Relay's refresh and the page's push, with room for a loaded machine. */
 const PROMPT_MS = 8_000;
+/** How long Chief's runtime must stay closed after a release before the flow counts it released. */
+const RELEASE_SETTLED_MS = 3_000;
 /** How long opening Chief takes at the end, so it reads dormant between its sub-session's end and its result waking it. */
 const WAKE_DELAY_MS = 15_000;
 let stack: Stack; let browser: Browser;
@@ -79,16 +81,21 @@ it('E44: a bot whose runtime sleeps is online with its sub-session\'s work while
   await page.locator('.lab-bot-row:visible', { hasText: 'Tracker' }).first().click();
 
   // The owner lets Chief sleep while its sub-session works: Chief stays online with that work, on the Relay and on the page, never dormant.
-  // Right after a sub-session starts, its acknowledgement may still open Chief once more: the owner asks again until Chief's runtime stays closed.
+  // Right after a sub-session starts, its acknowledgement may still open Chief once more, and an open already under way when the owner releases Chief
+  // makes it resident again after the release: the owner asks again until Chief's runtime has stayed closed for a few seconds.
+  let closedSince: number | undefined;
   await expect.poll(async () => {
     const record = await presence(context, chief);
     if (record.actions.includes('release')) {
+      closedSince = undefined;
       const release = await context.request.post(`${await basePath(context)}v1/remote/bots/${chief}/presence/actions`, { headers: { origin: stack.origin }, data: { action: 'release' } });
       expect(release.status(), await release.text()).toBe(200);
-      await page.waitForTimeout(2_000);
+      return 'released just now';
     }
-    return (await presence(context, chief)).actions;
-  }, { timeout: 20_000, interval: 100 }).toEqual(['prepare']);
+    if (record.actions.join() !== 'prepare') { closedSince = undefined; return record.actions.join(); }
+    closedSince ??= Date.now();
+    return Date.now() - closedSince >= RELEASE_SETTLED_MS ? 'stays closed' : 'closed';
+  }, { timeout: 30_000, interval: 250 }).toBe('stays closed');
   const released = Date.now();
   const sampled: string[] = [];
   for (let i = 0; i < 4; i++) { sampled.push(`${await stateOf(context, chief)}|${await dot(page, 'Chief').getAttribute('data-presence')}|${await dot(page, 'Chief').getAttribute('data-halo')}`); await page.waitForTimeout(1_000); }
@@ -98,14 +105,21 @@ it('E44: a bot whose runtime sleeps is online with its sub-session\'s work while
   // result wakes it. Opening Chief is made slow here so the moment between the two lasts long enough to read.
   stack.provider.slowResume(WAKE_DELAY_MS);
   const worker = stack.provider.known().filter(id => id.includes('-new-')).at(-1)!;
-  await expect.poll(() => stack.provider.history(worker).some(entry => entry.role === 'assistant' && entry.text.includes('Done slowly.')), { timeout: SLOW_TURN_MS + 20_000, interval: 100 }).toBe(true);
+  // The last moment the turn was seen still running: a transition up to then happened while the sub-session worked.
+  let stillWorking = Date.now();
+  await expect.poll(() => {
+    const checked = Date.now();
+    const done = stack.provider.history(worker).some(entry => entry.role === 'assistant' && entry.text.includes('Done slowly.'));
+    if (!done) stillWorking = checked;
+    return done;
+  }, { timeout: SLOW_TURN_MS + 20_000, interval: 100 }).toBe(true);
   const ended = Date.now();
   const endDelay = await settlesOn(context, page, chief, 'Chief', 'dormant', PROMPT_MS);
   expect(await dot(page, 'Chief').getAttribute('data-halo')).toBeNull();
   expect(await dot(page, 'Chief').getAttribute('aria-label')).not.toContain('sub-session');
-  // From the release until the sub-session's turn ended Chief never read as dormant: the release while its sub-session worked changed nothing.
+  // From the release until the sub-session's turn was last seen running Chief never read as dormant: the release while its sub-session worked changed nothing.
   const history = (await presence(context, chief)).history;
-  expect(history.filter(step => step.at >= released && step.at <= ended && step.to === 'dormant')).toEqual([]);
+  expect(history.filter(step => step.at >= released && step.at <= stillWorking && step.to === 'dormant')).toEqual([]);
   expect(history[0]).toMatchObject({ from: 'online', to: 'dormant' });
   // Its result then wakes Chief to take it.
   stack.provider.slowResume(0);

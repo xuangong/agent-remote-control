@@ -22,6 +22,12 @@ const place = (scroller: Locator) => scroller.evaluate(node => {
   return { key: row?.dataset.entryKey, offset: Math.round((row?.getBoundingClientRect().top ?? 0) - top), latest: Math.abs(node.scrollTop) < 2 };
 });
 const settle = (scroller: Locator) => scroller.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+/** Waits until the scroll stops moving (a key scrolls smoothly over several frames). */
+const still = (scroller: Locator) => scroller.evaluate(node => new Promise<void>(done => {
+  let last = node.scrollTop, quiet = 0;
+  const frame = () => { quiet = node.scrollTop === last ? quiet + 1 : 0; last = node.scrollTop; if (quiet >= 10) done(); else requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
+}));
 const readBack = (scroller: Locator) => scroller.evaluate(node => new Promise<void>(settled => {
   node.addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(() => settled())), { once: true });
   node.dispatchEvent(new WheelEvent('wheel', { deltaY: -700, bubbles: true, cancelable: true }));
@@ -80,6 +86,39 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       expect(Math.abs(now.offset - before.offset)).toBeLessThanOrEqual(2);
       await expect(bot.getByRole('button', { name: words.firstUnread })).toHaveCount(0);
     });
+
+    // Once the reader moves while the copy settles, newer turns arrive below them as in V13: they keep their place and get the pill.
+    const movesDuringOpening = {
+      'a scroll key': async (scroller: Locator) => {
+        await scroller.focus();
+        await scroller.press('ArrowDown');
+      },
+      'a drag of the scrollbar': (scroller: Locator) => scroller.evaluate(node => new Promise<void>(settled => {
+        const bounds = node.getBoundingClientRect();
+        node.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true, clientX: bounds.right - 4, clientY: bounds.top + bounds.height / 2 }));
+        node.addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(() => settled())), { once: true });
+        node.scrollBy({ top: -300, behavior: 'instant' });
+        window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse' }));
+      })),
+    };
+    for (const [input, move] of Object.entries(movesDuringOpening)) {
+      test(`a reader who moves by ${input} while it opens keeps their place when newer turns arrive`, async ({ page }) => {
+        await leave(page, true);
+        const { bot, scroller } = await open(page, 16);
+        await settle(scroller);
+        expect((await place(scroller)).latest).toBe(false);
+        await move(scroller);
+        await still(scroller);
+        const moved = await place(scroller);
+        expect(moved.latest).toBe(false);
+        await arrive(page, 3);
+        await expect(bot.getByRole('button', { name: words.latest })).toBeVisible();
+        const now = await place(scroller);
+        expect(now).toMatchObject({ key: moved.key, latest: false });
+        expect(Math.abs(now.offset - moved.offset)).toBeLessThanOrEqual(2);
+        await expect(bot.getByRole('button', { name: words.firstUnread })).toHaveCount(0);
+      });
+    }
 
     test('a reader who left at the latest message reopens at the latest, also when newer ones arrive while it opens', async ({ page }) => {
       await leave(page, false);

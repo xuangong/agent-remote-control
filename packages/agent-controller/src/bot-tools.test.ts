@@ -315,10 +315,16 @@ describe('reading a sub-session and reading a bot', () => {
     const answers: unknown[] = [{ providerId: 'codex', nativeSessionId: 'worker-1', status: 'waiting on the person', for: '4 min', queued_input: 1 }, { providerId: 'codex', nativeSessionId: 'worker-1' }];
     const tools = new BotTools({ request: async () => answers.shift() as never, tasks: () => true, read: async () => page }).namespace(() => ref('main'), false).tools;
     const read = async () => JSON.parse(await named(tools, 'read_bot').execute({ bot: 'Tracker', unread: false }) as string);
+    const conversation = { epoch: 'e', lines: [
+      { seq: 1, at: '2026-12-11T05:01:00Z', turn: 't1', person: 'ask 1' }, { seq: 2, at: '2026-12-11T05:02:00Z', agent: 'answer 2' },
+      { seq: 3, at: '2026-12-11T05:03:00Z', turn: 't2', person: 'ask 3' }, { seq: 4, at: '2026-12-11T05:04:00Z', agent: 'answer 4' },
+    ], older: { epoch: 'e', seq: 1 }, hasOlder: false };
     const first = await read();
-    expect(Object.keys(first).slice(0, 3)).toEqual(['status', 'for', 'queued_input']);
-    expect(first).toMatchObject({ status: 'waiting on the person', for: '4 min', queued_input: 1, epoch: 'e' });
-    expect(Object.keys(await read())[0]).toBe('epoch');
+    expect(first).toEqual({ status: 'waiting on the person', for: '4 min', queued_input: 1, ...conversation });
+    expect(Object.keys(first)).toEqual(['status', 'for', 'queued_input', 'epoch', 'lines', 'older', 'hasOlder']);
+    const second = await read();
+    expect(second).toEqual(conversation);
+    expect(Object.keys(second)).toEqual(['epoch', 'lines', 'older', 'hasOlder']);
   });
 
   it('is offered with the other sub-session tools, and to no session that is not a bot', async () => {

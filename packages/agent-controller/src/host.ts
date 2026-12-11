@@ -640,13 +640,10 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     },
     readOnly: providerId => !!providers.get(providerId)?.adapter.descriptor.sessionAccess?.readOnly,
     patch: async (ref): Promise<string | undefined> => team?.patchFor(ref),
-    read: async (ref, before) => {
+    read: async (ref, request) => {
       const lease = await automationAccess.acquire(ref.providerId, ref.nativeSessionId);
-      try {
-        const page = (await lease.agent.fetchTimeline({ requestId: randomUUID(), agentId: lease.agent.agentId, direction: before ? 'before' : 'tail', limit: 20, ...(before ? { cursor: before } : {}) })).payload;
-        let remaining = 48000; const entries = page.entries.filter(entry => { remaining -= JSON.stringify(entry).length; return remaining >= 0; });
-        return { ...page, entries, truncated: entries.length !== page.entries.length };
-      } finally { lease.release(); }
+      try { return (await lease.agent.fetchTimeline({ requestId: randomUUID(), agentId: lease.agent.agentId, ...request })).payload; }
+      finally { lease.release(); }
     } }) : undefined;
   workerSupport?.onChange(() => { void successionWiring.applyWorkerTools().catch(() => undefined); });
   const workerSupportTimer = workerSupport ? setInterval(() => { if (!admission.closed) void workerSupport.refresh(automationAccess.controllerId).catch(() => undefined); }, options.team?.tickMs ?? 3000) : undefined;

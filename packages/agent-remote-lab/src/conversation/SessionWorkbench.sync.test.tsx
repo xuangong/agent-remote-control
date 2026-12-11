@@ -7,6 +7,7 @@ import { replicaState } from '../test/fixtures.js';
 import { SessionWorkbench } from './ConversationSurface.js';
 import { AssistantDetailsHostContext } from './assistant/details-host.js';
 import { ToastProvider } from '../kernel/Toast.js';
+import { deviceSyncTrace } from '../kernel/device-sync-trace.js';
 
 const approval: AgentInteractionRequest = { kind: 'tool_approval', requestId: 'write', toolCallId: 'call', toolName: 'Write', summary: 'Allow Write?',
   detail: { type: 'write', filePath: '/w/notes.md' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
@@ -48,4 +49,10 @@ it('reports the saved-history wording while the device is offline, and syncing o
   online.mockReturnValue(true);
   await act(async () => { window.dispatchEvent(new Event('online')); });
   expect(reports.at(-1)).toBe('syncing');
+});
+
+it('records its Syncing on this device, by stage, for Trace and the Replica Inspector', async () => {
+  const agentId = 'agent-sync-trace';
+  await mount({ ...withRequest({ restoredFromDevice: true }), agent: { ...replicaState.agent!, id: agentId } }, []);
+  expect(deviceSyncTrace.episodes(agentId)).toEqual([{ startedAt: expect.any(Number), steps: [{ stage: 'first_page', at: expect.any(Number) }] }]);
 });

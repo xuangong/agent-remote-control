@@ -1,5 +1,6 @@
 import type { AgentReplicaState, RemoteSessionStatus, Translate } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { SyncEpisodes } from './SyncEpisodes.js';
 
 export function ReplicaInspector({ state, sessionStatus, providerName }: { state?: AgentReplicaState; sessionStatus: RemoteSessionStatus; providerName?: string }) {
   const t = useTranslate();
@@ -45,6 +46,7 @@ export function ReplicaInspector({ state, sessionStatus, providerName }: { state
     <div className="lab-capabilities"><span>{t('diagnostics.inspector.capabilities')}</span><ul>
       {capabilityRows.map(([label, supported]) => <li key={label}>{label} {supported ? t('diagnostics.inspector.available') : t('diagnostics.inspector.unavailable')}</li>)}
     </ul></div>
+    <SyncEpisodes agentId={snapshot?.id} />
     <section className="lab-inspector-group" aria-label={t('diagnostics.inspector.clientDiagnostics')}>
       <h3>{t('diagnostics.inspector.clientDiagnostics')}</h3>
       {state?.diagnostics.length ? state.diagnostics.map((diagnostic, index) => <p key={`${diagnostic.code}-${index}`}>

@@ -13,7 +13,9 @@ it('shows the bot\'s items and links an owner to its tile', async () => {
   const open = vi.fn();
   const container = await render(<TaskDirectoryContext.Provider value={directory()}><WorkbenchLedger botId="b1" canOpenOwner={id => id === 's_1'} onOpenOwner={open} /></TaskDirectoryContext.Provider>);
   expect(container.querySelector('aside')!.getAttribute('aria-label')).toBe('Ledger');
-  expect(container.textContent).toContain('Fix the build');
+  // The list loads with its own chunk; until then the ledger shows its loading state.
+  await vi.waitFor(() => expect(container.textContent).toContain('Fix the build'));
+  expect(container.querySelector('[data-ledger-loading]')).toBeNull();
   const toggle = container.querySelector<HTMLButtonElement>('.lab-board-toggle')!;
   await act(async () => toggle.click());
   const owner = [...container.querySelectorAll('button')].find(button => /Open Research/.test(button.getAttribute('aria-label') ?? button.textContent ?? ''));

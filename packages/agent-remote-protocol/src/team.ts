@@ -293,8 +293,10 @@ export const TeamHostCall = Type.Union([
     finalSummary: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })) }, object),
   // A sub-session's turn ended: its Host sends the outcome and the final text, never the model.
   Type.Object({ action: Type.Literal('sub_turn_end'), teamId: id, memberId: id, outcome: TaskOutcome, text: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })),
-    /** What the turn used, which a routine's run in this sub-session is priced by. */
+    /** What the turn used: it counts in the chain the turn belongs to (a routine's run in this sub-session is priced by it). */
     tokens: Type.Optional(Type.Integer({ minimum: 0 })), usage: Type.Optional(TurnUsage),
+    /** What started the turn: the person's own words put it in their chain, framed input in the chain of the work the sub-session was handed. */
+    cause: Type.Optional(TurnCause),
     /** How many tool calls the turn made (a goal that makes none is not moving), and, where the CLI keeps its own goal, where that goal stands now. */
     tools: Type.Optional(Type.Integer({ minimum: 0 })), goal: Type.Optional(TaskGoalReport),
     /** Background work it started still runs at the turn's end (coordination gaps design 5): how many, as the agent counts them. */

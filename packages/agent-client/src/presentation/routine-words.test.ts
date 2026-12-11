@@ -49,6 +49,9 @@ describe('the next run and the runs in words', () => {
     expect(runWords(run({ outcome: 'triage', usd: 0.0021 }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · checked, nothing needed · ≈ $0.002');
     expect(runWords(run({ outcome: 'woke', state: 'running' }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · woke the bot · working');
     expect(runWords(run({ outcome: 'woke', usd: 0.5 }), 'UTC', 'zh', zh)).toContain('已唤醒机器人');
+    // What the wake led to is its own figure beside the run's own cost.
+    expect(runWords(run({ outcome: 'woke', usd: 0.0021, followOn: { turns: 20, tokens: 21_500_000, usd: 22.76 } }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · woke the bot · ≈ $0.002 · follow-on work ≈ $23');
+    expect(runWords(run({ outcome: 'woke', usd: 0.0021, followOn: { turns: 20, tokens: 21_500_000, usd: 22.76 } }), 'UTC', 'zh', zh)).toContain('后续工作 ≈ $23');
     expect(runWords(run({ state: 'skipped', outcome: 'skipped', reason: 'no signal' }), 'UTC', 'zh', zh)).toContain('没有需要查看的变化');
   });
 });

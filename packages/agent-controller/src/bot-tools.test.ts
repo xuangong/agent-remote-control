@@ -165,7 +165,7 @@ describe('the end of a sub-session\'s turn', () => {
     workerSeat: candidate => candidate.nativeSessionId === 'worker' ? seat : undefined, ...(patch ? { patch: async () => patch } : {}) });
   const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
-  it('is sent as a call the Host makes with no tool: how it ended and its final text, kept to the size a result keeps', async () => {
+  it('is sent as a call the Host makes with no tool: how it ended, what started it (so its usage counts in that chain) and its final text, kept to the size a result keeps', async () => {
     const calls: TeamHostCall[] = [], tools = workerTools(calls);
     tools.turnEnded(ref('worker'), turn('Two notes written.'));
     tools.turnEnded(ref('worker'), turn('x'.repeat(5000)));
@@ -173,10 +173,10 @@ describe('the end of a sub-session\'s turn', () => {
     tools.turnEnded(ref('worker'), turn(undefined, 'interrupted'));
     await flush();
     expect(calls).toEqual([
-      { action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, text: 'Two notes written.' },
-      { action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, text: `${'x'.repeat(3999)}…` },
-      { action: 'sub_turn_end', ...seat, outcome: 'failed', tokens: 5, text: 'The runner is offline.' },
-      { action: 'sub_turn_end', ...seat, outcome: 'interrupted', tokens: 5 }]);
+      { action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, cause: { kind: 'framed' }, text: 'Two notes written.' },
+      { action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, cause: { kind: 'framed' }, text: `${'x'.repeat(3999)}…` },
+      { action: 'sub_turn_end', ...seat, outcome: 'failed', tokens: 5, cause: { kind: 'framed' }, text: 'The runner is offline.' },
+      { action: 'sub_turn_end', ...seat, outcome: 'interrupted', tokens: 5, cause: { kind: 'framed' } }]);
   });
 
   it('carries the patch of a worktree session after its text, and is sent for no session that is not a sub-session\'s', async () => {
@@ -184,7 +184,7 @@ describe('the end of a sub-session\'s turn', () => {
     tools.turnEnded(ref('worker'), turn('Changed a.txt.'));
     tools.turnEnded(ref('plain'), turn('Done.'));
     await flush();
-    expect(calls).toEqual([{ action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, text: 'Changed a.txt.\n\nPatch (apply with git apply): /tmp/x.patch' }]);
+    expect(calls).toEqual([{ action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, cause: { kind: 'framed' }, text: 'Changed a.txt.\n\nPatch (apply with git apply): /tmp/x.patch' }]);
   });
 
   it('counts only a finished turn in a chain: a failed or interrupted one reports nothing else', async () => {
@@ -464,8 +464,8 @@ describe('what the end of a sub-session\'s turn carries for its goal', () => {
     tools.turnEnded(ref('worker'), { cause: { kind: 'framed' }, tokens: 5, tools: 0, goal: { status: 'active', iterations: 2, tokensUsed: 900, lastReason: 'two fail' } });
     tools.turnEnded(ref('worker'), { cause: { kind: 'framed' }, tokens: 5 });
     await flush();
-    expect(calls).toEqual([{ action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, tools: 0, goal: { status: 'active', iterations: 2, tokensUsed: 900, lastReason: 'two fail' } },
-      { action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5 }]);
+    expect(calls).toEqual([{ action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, cause: { kind: 'framed' }, tools: 0, goal: { status: 'active', iterations: 2, tokensUsed: 900, lastReason: 'two fail' } },
+      { action: 'sub_turn_end', ...seat, outcome: 'finished', tokens: 5, cause: { kind: 'framed' } }]);
   });
 });
 

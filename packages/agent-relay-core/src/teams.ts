@@ -318,6 +318,26 @@ export class TeamBroker {
     return { used: { ...(call.tools !== undefined ? { tools: call.tools } : {}), tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd }, ...(halted ? { halt: { status: halted.status, reason: halted.reason } } : {}) };
   }
   /**
+   * A sub-session's turn outside a goal and outside a routine's own run belongs to the chain that handed the sub-session its work (or the
+   * person's chain, when they wrote to it): it counts there, in the unattended budget when that chain is unattended, and as follow-on work of
+   * the routine run that chain is.
+   */
+  private async subTurnInChain(hostId: string, team: SavedTeam, call: Extract<TeamHostCall, { action: 'sub_turn_end' }>): Promise<void> {
+    const worker = team.members[0]!, seat = team.members[1]!;
+    if (!this.bots || !worker.nativeSessionId || (!call.tokens && !call.usage)) return;
+    let bot: string | undefined;
+    try { bot = this.bots.callerKey(seat.hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' }); } catch { return; }
+    const found = this.chains.known(this.ports.read(), { hostId: worker.hostId, providerId: worker.providerId, nativeSessionId: worker.nativeSessionId }, call.cause ?? { kind: 'framed' });
+    if (!found) return;
+    const estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings()), tokens = estimate.tokens || call.tokens || 0;
+    await this.chains.record(chainScope(found.id), { cause: found.cause, bot }, { tokens, estimatedUsd: estimate.usd });
+    if (!this.chains.unattended(found.id)) return;
+    await this.unattended.record(bot, estimate, call.usage?.model);
+    await this.work?.turnEnded(found.id, { tokens, usd: estimate.usd, flags: estimate.flags }, 'finished', undefined, true);
+    const session = this.botSession(bot), day = this.unattended.view().day;
+    if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
+  }
+  /**
    * Whether a standing approval covers tool use in this folder: one of the turn's chain, or one the caller holds as a sub-session,
    * whatever chain its turn belongs to. A chain the person stopped answers nothing; a caller that is no bot is covered by nothing.
    */
@@ -395,6 +415,7 @@ export class TeamBroker {
         // The sub-session did its one piece of work: it ends, so a routine that runs often does not fill the bot's sub-sessions.
         await this.change(teams => { const own = find(teams, call.teamId); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), own.task?.review || own.task?.triage || own.task?.quiet ? 'chain' : 'person'); }).catch(() => undefined);
       }
+      else if (team?.task && !team.task.goal) await this.subTurnInChain(hostId, team, call).catch(() => undefined);
       return result;
     }
     if (call.action === 'sub_told') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).tell(hostId, call); }
@@ -415,7 +436,9 @@ export class TeamBroker {
       // What a chain began without the person costs the account's unattended budget; a cap reached tells the person once.
       if (this.chains.unattended(found.id)) {
         await this.unattended.record(bot, estimate, call.usage?.model);
-        await this.work?.turnEnded(found.id, { tokens: estimate.tokens || call.tokens, usd: estimate.usd, flags: estimate.flags });
+        // Another bot's turn in a run's chain is follow-on work of the run; the turn of the bot whose routine started it may be the run's own.
+        const started = this.chains.list().find(chain => chain.id === found.id)?.bot;
+        await this.work?.turnEnded(found.id, { tokens: estimate.tokens || call.tokens, usd: estimate.usd, flags: estimate.flags }, 'finished', undefined, started !== undefined && started !== bot);
         const session = this.botSession(bot), day = this.unattended.view().day;
         if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
       }

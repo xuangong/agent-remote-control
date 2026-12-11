@@ -292,17 +292,23 @@ export class BotRoutines {
     await this.startSubs();
     return result;
   }
-  /** A turn of a routine's chain ended: its run is done. */
-  async turnEnded(chainId: string, used?: { tokens: number; usd: number; flags: string[] }, outcome: 'finished' | 'failed' | 'interrupted' = 'finished', reason?: string): Promise<void> {
+  /**
+   * A turn of a routine's chain ended. The run's own turn (the first one the run's own session ends) settles the run and is its cost; any other
+   * turn of the chain, one it led to in the bot's main session, another bot or a sub-session, is the run's follow-on work and is counted apart.
+   * Both count in the work routine's daily tally, which is what the routine spent.
+   */
+  async turnEnded(chainId: string, used?: { tokens: number; usd: number; flags: string[] }, outcome: 'finished' | 'failed' | 'interrupted' = 'finished', reason?: string, followOn = false): Promise<void> {
     await this.broker.change(teams => {
       const now = this.broker.ports.now();
       for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
         const run = routine.runs.find(item => item.chain === chainId);
         if (!run) continue;
-        if (run.state !== 'done' && run.state !== 'failed') { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
-        if (run.state === 'failed' && run.outcome === 'triage') unjudge(routine, run.n);
+        const own = !followOn && run.state !== 'done' && run.state !== 'failed';
+        if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
+        if (own && run.state === 'failed' && run.outcome === 'triage') unjudge(routine, run.n);
         if (used && routine.work) routine.usage = addUsage(routine.usage, dayKey(now, this.zone(routine)), { usd: used.usd, tokens: used.tokens });
-        if (used) { run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags; }
+        if (used && own) { run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags; }
+        else if (used) run.followOn = { turns: (run.followOn?.turns ?? 0) + 1, tokens: (run.followOn?.tokens ?? 0) + used.tokens, usd: (run.followOn?.usd ?? 0) + used.usd };
         team.revision++; team.updatedAt = now;
       }
     });

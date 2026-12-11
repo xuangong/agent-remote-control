@@ -11,7 +11,7 @@
  * A request whose device the Relay cannot tell apart (a session with no browser identity) is refused with 409 `push_device_unknown`.
  * A key pair that cannot sign leaves push off and is reported once through `onProblem`.
  */
-import type { PushDevice, WindowGroup } from '@orchardworks/agent-remote-protocol';
+import type { PushDevice, SessionReads, WindowGroup } from '@orchardworks/agent-remote-protocol';
 import type { RelayState } from '../state.js';
 import type { PushConfiguration } from './push-config.js';
 import { createPushReminders, type ReminderState } from './push-reminders.js';
@@ -27,6 +27,8 @@ export interface RelayPushOptions {
   states(subject: string): Iterable<ReminderState>;
   /** The account's groups. */
   groups(subject: string): readonly WindowGroup[];
+  /** The account's read positions, for a reminder's text and badge. */
+  reads(subject: string): SessionReads;
   /** Whether a device still holds a session of the account. */
   signedIn(subject: string, device: string): boolean;
   readonly now?: () => number;
@@ -47,7 +49,7 @@ export function createRelayPush(options: RelayPushOptions) {
   let ready = false;
   const keys = configuration ? importVapidKeys(configuration.vapid).then(() => { ready = true; },
     (error: Error) => { options.onProblem?.(`The VAPID key pair cannot sign (${error.message}); push notifications are off.`); }) : Promise.resolve();
-  const reminders = sender && createPushReminders({ sender, subscriptions, presence, states: options.states, groups: options.groups, signedIn: options.signedIn, now });
+  const reminders = sender && createPushReminders({ sender, subscriptions, presence, states: options.states, groups: options.groups, reads: options.reads, signedIn: options.signedIn, now });
   // A reminder a page held back goes out once no page of the account shows its session.
   presence.watch(subject => { if (ready) reminders?.recheck(subject); });
   const described = (subject: string, device: string): PushDevice => {

@@ -3,7 +3,7 @@
 // delivers (docs/current/agent-remote/seams.md). push-service.transport.test.ts runs the same service at a loopback port.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createPushSender, createRelayPush, createRelayState, generateVapidKeys, PUSH_PLAINTEXT_LIMIT, toBase64url, type PushMessage, type ReminderState, type VapidKeys } from '@orchardworks/agent-relay-core';
-import { createWindowView, decodePushReminder, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { createWindowView, decodePushReminder, encodePushReminder, PUSH_BADGE_MAX, PUSH_REMINDER_TEXT_MAX, type PushReminder, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { createPushService, decryptPush, fromBase64url, importBrowserKey, type PushService } from '@orchardworks/agent-remote-fixtures/push-service';
 
 const SUBJECT = 'https://agents.example';
@@ -92,7 +92,7 @@ describe('S8: the Relay\'s reminders through a push service', () => {
     const group: WindowGroup = { window: { schemaVersion: 3, id: 'team', title: 'Team', revision: 1, selectedPrimaryViewId: 'chief', selectedViewId: 'chief',
       views: [createWindowView('chief', { hostId: 'host', providerId: 'codex', nativeSessionId: 'thread', title: 'Deploy the site' }, 'primary')] }, bots: { rank: 'm', members: { chief: { name: 'Chief' } } } };
     const relay = createRelayPush({ state, configuration: { vapid: { ...vapid, subject: SUBJECT }, endpoints: url => url.origin === service.origin, post: request => service.fetch(request) },
-      states: () => states, groups: () => [group], signedIn: () => true });
+      states: () => states, groups: () => [group], reads: () => ({ reads: [] }), signedIn: () => true });
     const { subscription } = await browser();
     const saved = await relay.request('POST', 'alice', 'browser:phone', async () => ({ ...subscription, locale: 'en' }));
     expect(saved).toMatchObject({ status: 200, body: { device: { endpoint: subscription.endpoint } } });
@@ -100,7 +100,7 @@ describe('S8: the Relay\'s reminders through a push service', () => {
     relay.observe();
     await relay.settled();
     const [delivered] = await service.delivered(subscription.endpoint);
-    expect(decodePushReminder(delivered!.payload)).toEqual({ v: 1, kind: 'needs_you', name: 'Chief', locale: 'en', url: '/?mode=bot&section=team&bot=chief', tag: delivered!.topic, at: expect.any(Number) });
+    expect(decodePushReminder(delivered!.payload)).toEqual({ v: 1, kind: 'needs_you', name: 'Chief', locale: 'en', url: '/?mode=bot&section=team&bot=chief', tag: delivered!.topic, at: expect.any(Number), badge: 1 });
     // The browser revoked the subscription: the service answers 410 to the next reminder, and the Relay forgets it.
     service.expire(subscription.endpoint, 410);
     states = [{ ...states[0]!, state: 'running', changedAt: 3 }];
@@ -110,5 +110,43 @@ describe('S8: the Relay\'s reminders through a push service', () => {
     await relay.settled();
     expect(service.received().map(push => push.status)).toEqual([201, 410]);
     expect((await relay.request('GET', 'alice', 'browser:phone', async () => undefined)).body).toEqual({ publicKey: vapid.publicKey });
+  });
+});
+
+describe('S8: a reminder that carries the message, within Web Push\'s size', () => {
+  it('delivers the start of the reply and the badge to a device that shows previews, and only the badge to one that hides them', async () => {
+    const auth = { origin: 'https://relay.example', issuer: 'https://gateway.example', secret: 'push-seam-secret-0123456789012345678901' };
+    const state = createRelayState(auth, { async commit() {} }, () => {}, () => {});
+    const thread = { hostId: 'host', providerId: 'codex', nativeSessionId: 'thread' };
+    let states: ReminderState[] = [{ ...thread, state: 'running', changedAt: 1 }];
+    const group: WindowGroup = { window: { schemaVersion: 3, id: 'team', title: 'Team', revision: 1, selectedPrimaryViewId: 'chief', selectedViewId: 'chief',
+      views: [createWindowView('chief', { ...thread, title: 'Deploy the site' }, 'primary')] }, bots: { rank: 'm', members: { chief: { name: 'Chief' } } } };
+    const relay = createRelayPush({ state, configuration: { vapid: { ...vapid, subject: SUBJECT }, endpoints: url => url.origin === service.origin, post: request => service.fetch(request) },
+      states: () => states, groups: () => [group], reads: () => ({ since: 1, reads: [] }), signedIn: () => true });
+    const shows = await browser(), hides = await browser();
+    await relay.request('POST', 'alice', 'browser:phone', async () => ({ ...shows.subscription, locale: 'zh' }));
+    await relay.request('POST', 'alice', 'browser:desk', async () => ({ ...hides.subscription, locale: 'en', hidePreviews: true }));
+    states = [{ ...thread, state: 'idle', changedAt: 2, replyAt: 5, preview: '部署完成，所有检查都通过了。' }];
+    relay.observe();
+    await relay.settled();
+    const [phone] = await service.delivered(shows.subscription.endpoint), [desk] = await service.delivered(hides.subscription.endpoint);
+    expect(decodePushReminder(phone!.payload)).toMatchObject({ kind: 'finished', text: '部署完成，所有检查都通过了。', badge: 1 });
+    expect(decodePushReminder(desk!.payload)).toMatchObject({ kind: 'finished', badge: 1 });
+    expect(desk!.payload).not.toContain('部署');
+  });
+
+  it('fits the largest reminder in one record: every field at its longest in the characters JSON writes longest', async () => {
+    const { subscription } = await browser();
+    // A control character is six bytes in JSON (\u0001), longer than any other character of a name or the text once encoded; the
+    // address is ASCII, as assistantAddress percent-encodes it.
+    const longest = (length: number) => '\u0001'.repeat(length);
+    const reminder: PushReminder = { v: 1, kind: 'needs_you', name: longest(80), member: longest(80), locale: 'en', url: `/?${'a'.repeat(1022)}`,
+      tag: 'x'.repeat(32), at: Number.MAX_SAFE_INTEGER, text: longest(PUSH_REMINDER_TEXT_MAX), badge: PUSH_BADGE_MAX };
+    const payload = encodePushReminder(reminder);
+    const bytes = new TextEncoder().encode(payload).length;
+    expect(bytes).toBeLessThanOrEqual(PUSH_PLAINTEXT_LIMIT);
+    expect(await sender().deliver(subscription, { payload, topic: reminder.tag, ttlSeconds: 86_400, urgency: 'high' })).toEqual({ status: 'sent' });
+    expect(service.received().at(-1)).toMatchObject({ status: 201, bodyBytes: bytes + 86 + 1 + 16 });
+    expect(decodePushReminder((await service.delivered(subscription.endpoint))[0]!.payload)).toEqual(reminder);
   });
 });

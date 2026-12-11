@@ -7,19 +7,24 @@
  * its last known state), and for each change worth a reminder asks `decidePush` with the account's assistant for the session, whether a
  * visible page of the account shows it, whether this reminder of this state (the Relay's time of the change) went out, and the
  * account's devices. Each push
- * carries the assistant's name in the device's language and the reminder's kind, never conversation text, with the conversation's
- * address, the session's tag (also its `Topic`) and the time of the decision. It returns the decisions it sent and sends them without
+ * carries the assistant's name in the device's language and the reminder's kind, with the conversation's address, the session's tag
+ * (also its `Topic`) and the time of the decision; the start of the message (`reminderText`) unless the device hides previews; and the
+ * account's unread chats for the app badge (`badgeCount`), from the same read positions the pages share. It returns the decisions it sent and sends them without
  * waiting; `settled()` waits for the pushes under way. A push service's 404 or 410 forgets the subscription through the sender's port.
  */
-import { accountAssistants, assistantAddress, assistantNamesIn, botViews, encodePushReminder, hasBotAppearance, PUSH_REMINDER_TTL_SECONDS, PUSH_REMINDER_URGENCY,
-  pushTag, sessionReminder, viewAssistantKey, type PushLocale, type PushReminderKind, type SessionActivityState, type WindowBotDetails, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { accountAssistants, assistantAddress, assistantNamesIn, botViews, encodePushReminder, hasBotAppearance, PUSH_REMINDER_TEXT_MAX, PUSH_REMINDER_TTL_SECONDS, PUSH_REMINDER_URGENCY,
+  pushTag, sessionReminder, unreadChatCount, viewAssistantKey, type PushLocale, type PushReminderKind, type SessionActivityState, type SessionReads, type WindowBotDetails,
+  type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { decidePush } from '../domain/push-reminders/push-decision.js';
 import type { PushSender } from './push-sender.js';
 import type { PushSubscriptions } from './push-subscriptions.js';
 import type { PresenceSession, SessionPresence } from './session-presence.js';
 
-/** A session's state as the Relay shares it with an account; `changedAt` is when the Relay saw it change, which names this state. */
-export interface ReminderState extends PresenceSession { readonly state: SessionActivityState; readonly changedAt: number }
+/**
+ * A session's state as the Relay shares it with an account; `changedAt` is when the Relay saw it change, which names this state.
+ * `replyAt` and `preview` are its latest reply's facts, when its Host reported them.
+ */
+export interface ReminderState extends PresenceSession { readonly state: SessionActivityState; readonly changedAt: number; readonly replyAt?: number; readonly preview?: string }
 /** A push the Relay sent, for its own diagnostics and tests. */
 export interface SentReminder { readonly subject: string; readonly session: PresenceSession; readonly kind: PushReminderKind; readonly devices: readonly string[] }
 
@@ -31,6 +36,8 @@ export interface PushRemindersPorts {
   states(subject: string): Iterable<ReminderState>;
   /** The account's groups. */
   groups(subject: string): readonly WindowGroup[];
+  /** The account's read positions, which every device shares. */
+  reads(subject: string): SessionReads;
   /** Whether a device still holds a session of the account. */
   signedIn(subject: string, device: string): boolean;
   readonly now: () => number;
@@ -51,6 +58,37 @@ function assistantsOf(groups: readonly WindowGroup[]): Map<string, Assistant> {
     }
   }
   return found;
+}
+
+/** Whether a reply at `replyAt` is after the read position, as a page tells it: never before the account keeps positions. */
+function unreadReply(reads: SessionReads, positions: ReadonlyMap<string, number>, key: string, replyAt: number | undefined): boolean {
+  if (replyAt === undefined || reads.since === undefined) return false;
+  return replyAt > (positions.get(key) ?? reads.since);
+}
+
+/**
+ * The start of the message a reminder carries, the sentence the chat row shows: the session's latest reply preview, while the person
+ * has not read it. A need whose question is already read, or a session with no reply, carries none: its title says it all.
+ */
+export function reminderText(state: Pick<ReminderState, 'replyAt' | 'preview'> | undefined, readAt: number | undefined): string | undefined {
+  const text = state?.preview?.replace(/\s+/g, ' ').trim().slice(0, PUSH_REMINDER_TEXT_MAX);
+  if (!text || state?.replyAt === undefined || readAt !== undefined && state.replyAt <= readAt) return undefined;
+  return text;
+}
+
+/** The app badge's number for an account: the assistants Chats lists (in Bot mode, not hidden), each session once, counted as the page counts its rows. */
+export function badgeCount(groups: readonly WindowGroup[], states: ReadonlyMap<string, ReminderState>, reads: SessionReads): number {
+  const positions = new Map(reads.reads.map(read => [sessionKey(read), read.readAt]));
+  const seen = new Set<string>();
+  const chats: Array<{ needsYou: boolean; unread: boolean; muted: boolean }> = [];
+  for (const group of groups.filter(hasBotAppearance)) for (const view of botViews(group)) {
+    const key = sessionKey(view.binding);
+    if (seen.has(key) || group.bots?.members[view.id]?.hidden) continue;
+    seen.add(key);
+    const state = states.get(key);
+    chats.push({ needsYou: state?.state === 'waiting', unread: unreadReply(reads, positions, key, state?.replyAt), muted: !!(group.bots?.members[view.id]?.muted || group.bots?.muted) });
+  }
+  return unreadChatCount(chats);
 }
 
 /** The assistant of a bot's record, by `botId`, when it is among the account's assistants. */
@@ -80,10 +118,14 @@ export function createPushReminders(ports: PushRemindersPorts) {
     // A bot whose chief is the person, a chief that is no assistant of the account, and a finished turn remind on their own.
     const chief = kind === 'needs_you' && assistant.details?.chief ? assistantOfBot(assistantsOf(groups).values(), assistant.details.chief) : undefined;
     const tag = pushTag(chief ? chief.session : state), at = ports.now();
+    const states = new Map([...ports.states(subject)].map(item => [sessionKey(item), item]));
+    const reads = ports.reads(subject);
+    const text = reminderText(states.get(sessionKey(state)) ?? state, reads.reads.find(read => sessionKey(read) === sessionKey(state))?.readAt);
+    const badge = badgeCount(groups, states, reads);
     for (const subscription of ports.subscriptions.list(subject)) {
       if (!devices.includes(subscription.device)) continue;
       const payload = encodePushReminder({ v: 1, kind, name: nameIn(subscription.locale, chief ?? assistant), ...(chief ? { member: nameIn(subscription.locale, assistant) } : {}), locale: subscription.locale,
-        url: assistantAddress(assistant.group.window.id, assistant.viewId), tag, at });
+        url: assistantAddress(assistant.group.window.id, assistant.viewId), tag, at, ...(text && !subscription.hidePreviews ? { text } : {}), badge });
       const delivery = ports.sender.deliver(subscription, { payload, topic: tag, ttlSeconds: PUSH_REMINDER_TTL_SECONDS[kind], urgency: PUSH_REMINDER_URGENCY[kind] })
         .finally(() => { pending.delete(delivery); });
       pending.add(delivery);

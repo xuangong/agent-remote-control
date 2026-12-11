@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { decodePushReminder, type SessionActivityState, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { decodePushReminder, type SessionActivityState, type SessionReads, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import type { PushMessage, PushOutcome } from './push-sender.js';
-import { createPushReminders, type ReminderState } from './push-reminders.js';
+import { badgeCount, createPushReminders, reminderText, type ReminderState } from './push-reminders.js';
 import { createSessionPresence } from './session-presence.js';
 import type { SavedPushSubscription } from '../state.js';
 
@@ -17,7 +17,7 @@ const group = (id: string, views: Array<[string, string]>, bots?: WindowGroup['b
   window: { id, title: id, revision: 1, views: views.map(([viewId, nativeSessionId]) => ({ id: viewId, placement: 'primary', binding: { ...session(nativeSessionId), title: nativeSessionId } })) } as unknown as WindowGroup['window'],
   ...(bots ? { bots } : {}), ...(presentation ? { presentation } : {}) });
 
-function relay(options: { groups?: WindowGroup[]; devices?: SavedPushSubscription[]; signedOut?: string[] } = {}) {
+function relay(options: { groups?: WindowGroup[]; devices?: SavedPushSubscription[]; signedOut?: string[]; reads?: SessionReads } = {}) {
   let states: ReminderState[] = [];
   const pushed: Array<{ endpoint: string; message: PushMessage }> = [];
   const presence = createSessionPresence();
@@ -26,13 +26,13 @@ function relay(options: { groups?: WindowGroup[]; devices?: SavedPushSubscriptio
     sender: { deliver: async (target, message): Promise<PushOutcome> => { pushed.push({ endpoint: target.endpoint, message }); return { status: 'sent' }; } },
     subscriptions: { subjects: () => devices.length ? ['alice'] : [], list: subject => devices.filter(item => item.subject === subject) },
     presence, states: () => states, groups: () => options.groups ?? [group('g1', [['v1', 's1'], ['v2', 's2']], { rank: 'm', members: { v1: { name: 'Chief' } } })],
-    signedIn: (_subject, device) => !options.signedOut?.includes(device), now: () => NOW,
+    reads: () => options.reads ?? { reads: [] }, signedIn: (_subject, device) => !options.signedOut?.includes(device), now: () => NOW,
   });
   return {
     reminders, pushed, presence,
-    /** A report of the account's states; each entry's number is when the Relay saw that state change. */
-    report(entries: Array<[string, SessionActivityState, number?]>) {
-      states = entries.map(([id, state, changedAt]) => ({ ...session(id), state, changedAt: changedAt ?? 0 }));
+    /** A report of the account's states; each entry's number is when the Relay saw that state change, then its latest reply's facts. */
+    report(entries: Array<[string, SessionActivityState, number?, { replyAt: number; preview: string }?]>) {
+      states = entries.map(([id, state, changedAt, reply]) => ({ ...session(id), state, changedAt: changedAt ?? 0, ...reply }));
       return reminders.observe();
     },
     payloads: () => pushed.map(item => decodePushReminder(item.message.payload)),
@@ -48,7 +48,7 @@ describe('what the Relay pushes', () => {
     expect(r.pushed).toHaveLength(1);
     const [{ message }] = r.pushed;
     const payload = r.payloads()[0]!;
-    expect(payload).toEqual({ v: 1, kind: 'needs_you', name: 'Chief', locale: 'en', url: '/?mode=bot&section=g1&bot=v1', tag: payload.tag, at: NOW });
+    expect(payload).toEqual({ v: 1, kind: 'needs_you', name: 'Chief', locale: 'en', url: '/?mode=bot&section=g1&bot=v1', tag: payload.tag, at: NOW, badge: 1 });
     expect(message).toMatchObject({ topic: payload.tag, ttlSeconds: 86_400, urgency: 'high' });
     expect(message.payload).not.toMatch(/s1|codex|host/);
   });
@@ -191,3 +191,63 @@ describe('a reminder outside a change of state', () => {
   });
 });
 
+
+describe('what a reminder says of the message, and the badge it carries', () => {
+  const READS: SessionReads = { since: 100, reads: [{ ...session('s1'), readAt: 500 }] };
+
+  it('starts the message on a finished turn: the reply the chat row shows, to every device but one that hides previews', async () => {
+    const r = relay({ reads: READS, devices: [subscription('phone'), subscription('desk', { hidePreviews: true })] });
+    r.report([['s2', 'running', 1]]);
+    r.report([['s2', 'idle', 2, { replyAt: 900, preview: 'Deployed   the site.\nAll checks pass.' }]]);
+    await r.reminders.settled();
+    const [phone, desk] = r.payloads();
+    expect(phone).toMatchObject({ kind: 'finished', text: 'Deployed the site. All checks pass.', badge: 1 });
+    expect(desk).toMatchObject({ kind: 'finished', badge: 1 });
+    expect(desk).not.toHaveProperty('text');
+  });
+
+  it('carries the question a need asks while it is unread, and nothing once the person read it', async () => {
+    const r = relay({ reads: READS });
+    r.report([['s1', 'running', 1], ['s2', 'running', 1]]);
+    r.report([['s1', 'waiting', 2, { replyAt: 400, preview: 'Old reply' }], ['s2', 'waiting', 2, { replyAt: 600, preview: 'Deploy to production?' }]]);
+    await r.reminders.settled();
+    const byName = Object.fromEntries(r.payloads().map(payload => [payload!.url, payload]));
+    expect(byName['/?mode=bot&section=g1&bot=v1']).not.toHaveProperty('text');
+    expect(byName['/?mode=bot&section=g1&bot=v2']).toMatchObject({ text: 'Deploy to production?', badge: 2 });
+  });
+
+  it('gives a staff bot\'s need, grouped under its chief, the staff bot\'s own message', async () => {
+    const groups = [group('g1', [['v1', 's1'], ['v2', 's2']], { rank: 'm', members: { v1: { name: 'Chief', botId: 'bot_chief' }, v2: { name: 'Reviewer', botId: 'bot_rev', chief: 'bot_chief' } } })];
+    const r = relay({ groups, reads: READS });
+    r.report([['s1', 'idle', 1, { replyAt: 450, preview: 'Chief said' }], ['s2', 'running', 1]]);
+    r.report([['s1', 'idle', 1, { replyAt: 450, preview: 'Chief said' }], ['s2', 'waiting', 2, { replyAt: 700, preview: 'Merge the review?' }]]);
+    await r.reminders.settled();
+    expect(r.payloads()[0]).toMatchObject({ name: 'Chief', member: 'Reviewer', text: 'Merge the review?' });
+  });
+
+  it('says the start of the message in at most the payload\'s text length, and nothing for no reply', () => {
+    expect(reminderText({ replyAt: 2, preview: `  ${'word '.repeat(60)}` }, 1)).toHaveLength(200);
+    expect(reminderText({ replyAt: 2, preview: 'Hi' }, undefined)).toBe('Hi');
+    expect(reminderText({ replyAt: 2, preview: 'Hi' }, 2)).toBeUndefined();
+    expect(reminderText({ replyAt: 2, preview: '   ' }, undefined)).toBeUndefined();
+    expect(reminderText({ preview: 'Hi' }, undefined)).toBeUndefined();
+    expect(reminderText(undefined, undefined)).toBeUndefined();
+  });
+
+  it('counts the badge as the page counts Chats: needs, then unread replies of chats that are not muted, each listed chat once', () => {
+    const groups = [
+      group('g1', [['v1', 's1'], ['v2', 's2'], ['v3', 's3'], ['v4', 's4'], ['v5', 's5']], { rank: 'm', members: { v3: { muted: true }, v4: { muted: true }, v5: { hidden: true } } }),
+      group('again', [['w1', 's2']], { rank: 'n', members: {} }),
+      group('window', [['x1', 's6']], { rank: 'o', members: {} }, { bots: false }),
+    ];
+    const state = (id: string, value: SessionActivityState, replyAt?: number): [string, ReminderState] =>
+      [JSON.stringify(['host', 'codex', id]), { ...session(id), state: value, changedAt: 0, ...(replyAt === undefined ? {} : { replyAt, preview: 'x' }) }];
+    const states = new Map([state('s1', 'waiting'), state('s2', 'idle', 900), state('s3', 'idle', 900), state('s4', 'waiting'), state('s5', 'waiting'), state('s6', 'waiting')]);
+    // s1 needs you, s2 has an unread reply (listed twice, counted once), s3's unread reply is muted, s4's need counts though muted,
+    // s5 is hidden from Chats and s6 is in a group Bot mode does not show.
+    expect(badgeCount(groups, states, { since: 100, reads: [] })).toBe(3);
+    expect(badgeCount(groups, states, { since: 100, reads: [{ ...session('s2'), readAt: 900 }] })).toBe(2);
+    // Before the account keeps read positions, no reply is unread, as on the page.
+    expect(badgeCount(groups, states, { reads: [] })).toBe(2);
+  });
+});

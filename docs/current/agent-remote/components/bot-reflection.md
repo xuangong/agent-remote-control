@@ -3,7 +3,7 @@ Module: `agent-relay-core/src/review.ts` (gate, model, prompt), `routines.ts` (t
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 12 | 0 | 12 | 0 |
+| 13 | 0 | 13 | 0 |
 
 ## Purpose
 - B1. A standing bot whose provider declares `sessionAccess.readOnly` has one system routine `review` (quiet, 10 minutes, at most 3 runs a day). The Relay creates it when the bot's first counted turn ends; a provider without the declaration has none, and the details say why. (Tests: `review.test.ts`, `remote-host-security.test.ts`.)
@@ -17,6 +17,7 @@ Module: `agent-relay-core/src/review.ts` (gate, model, prompt), `routines.ts` (t
 - B7. `record_review` makes at most 3 memory writes, 2 about-you writes and 1 skill; each item is applied or rejected on its own, through the same scan as the bot's own tools; it adds or replaces by id and never deletes. (Tests: `review.test.ts`, `review.test.ts` in the protocol, `write-scan.test.ts`.)
 - B8. A fact about the person needs a quote of at most 120 characters that the Host found verbatim in something the person wrote in the pages that review read; text from a tool, a file, another assistant or a framed input never counts. (Tests: `review-reading.test.ts`, `task-worker.test.ts`, `review.test.ts`.)
 - B9. A review's writes carry `via: review`, the bot as author and the time; the bot is told by a note with its next input from the Relay, marked "on review", never by the whole standing text. (Tests: `review.test.ts`, `review.test.ts` in the protocol, `e26-self-review.e2e.ts`.)
+- B13. The review prompt is its sub-session's brief, so it always fits `TASK_BRIEF_LIMIT` (8000 characters): the rules first, then the lists in order of need (memory, which only this prompt shows; about-you; skills, which `list_skills` reads), each list cut where the room ends with a line saying how many rows it left out. Found 2026-12-11: the coordinator's reviews (runs 43 to 45) failed with "A Team record is invalid." because a full memory made the prompt longer than a brief may be, so the review sub-session could not be recorded. (Tests: `review.test.ts` > "a review of a bot with a full memory", "always fits a sub-session's brief".)
 - B10. The journal keeps the latest 30 writes. Undo puts the old text back, or removes an added item, only while the item still reads what the review wrote; otherwise nothing changes and the person is told. (Tests: `review.test.ts`, `bot-details-panel.spec.ts`.)
 
 ## Errors and refusals

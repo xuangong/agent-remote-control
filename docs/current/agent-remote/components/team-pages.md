@@ -3,10 +3,11 @@ Module: `agent-relay-core/src/bot-pages.ts` (pages on a bot's inbox), `bot-calls
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 8 | 0 | 8 | 0 |
+| 9 | 0 | 9 | 0 |
 
 ## Purpose
 - P1. A page is a markdown document a standing bot keeps with `write_page { title, contents, page_id?, team? }`: whole-document rewrites, at most 8000 characters of contents, 120 of title, 10 pages per bot, kept on the bot's inbox. Everyone of the account reads it with `read_page { page_id?, bot? }` (without a page id, the list); only the bot that holds it writes it, and a sub-session never does. (Tests: `bots.test.ts` with `pages.v1.json`, `bot-pages.test.ts`, `bot-tools.test.ts`.)
+- P9. A run of a bot's routine in a sub-session of its own (a routine with another model; its Team's operation id is `routine:<chain>`) works for that bot: its seat says `task.routine`, it gets `read_page` and `write_page` beside a sub-session's own tools, and it writes its own bot's pages as the bot would. It can name no other bot's page to write (a page id is looked up among its bot's pages). Any other sub-session writes no page. Found 2026-12-11: a haiku "进度归纳" run could not update its bot's progress page. (Tests: `routines.test.ts` > "lets a run in a sub-session of its own keep its bot's pages", `bot-tools.test.ts` > "the tools of a run of a bot's routine", `task.test.ts` in the protocol.)
 - P2. The team page is the page written with `team: true`: at most one per bot, the mark moving to the page marked last, and it stays on later rewrites. Nothing else decides it. (Tests: `bot-pages.test.ts`.)
 - P3. A rewrite that changes nothing keeps the version and the time. (Tests: `bot-pages.test.ts`.)
 

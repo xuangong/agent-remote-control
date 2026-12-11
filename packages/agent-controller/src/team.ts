@@ -17,7 +17,7 @@ import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLeas
 
 export interface TeamRuntimeAccess {
   /** Every bot's tools, bound to the session that calls them: what a temporary bot (a task's worker) uses to report and message. */
-  botTools?(actual: () => NativeSessionRef | undefined, kind?: 'sub'): AgentSessionToolNamespace;
+  botTools?(actual: () => NativeSessionRef | undefined, kind?: 'sub' | 'routine'): AgentSessionToolNamespace;
   controllerId: string;
   /** Role routing: a seat follows every committed succession of its session, including one to another provider. */
   sessionRouting: SessionExecutionRouting;
@@ -372,7 +372,7 @@ export class TeamRuntime implements SessionRole {
     }
     if (seat.task) {
       // A sub-session is no bot: it has its own few tools (report, read its bot's conversation, the board items it owns) and no bot instructions.
-      const sub = this.access.botTools?.(actual, 'sub');
+      const sub = this.access.botTools?.(actual, seat.task.routine ? 'routine' : 'sub');
       const instructions = `${subSessionInstructions(seat)} ${locationInstructions(seat)}`;
       const access = member.access ? { access: member.access } : {};
       const own = bindAgentSessionTools([readSource], assertCurrent);

@@ -35,6 +35,13 @@ describe('the next run and the runs in words', () => {
   });
   it('says how a run went, what was skipped and why, how many missed runs it stands for, and what it cost', () => {
     const run = (extra: Partial<RoutineRun>): RoutineRun => ({ n: 3, trigger: 'schedule', dueAt: Date.parse('2026-11-30T10:00:00Z'), state: 'done', ...extra });
+    const alone = { turns: 0, tokens: 0, usd: 0 };
+    expect(runWords(run({ usd: 0.0421, followOn: alone }), 'UTC', 'en', en)).toBe('Run 3 · Mon 10:00 · done · ≈ $0.042');
+    // A run settled before the split never reads as one run's cost: run 6 of a summary routine recorded its chain as its own figures.
+    const before = Date.UTC(2026, 11, 10, 22, 1);
+    expect(runWords(run({ endedAt: before, tokens: 104_556_644, usd: 100.53, followOn: { turns: 10, tokens: 10_005_877, usd: 10.9 } }), 'UTC', 'en', en)).toBe('Run 3 · Mon 10:00 · done · whole chain ≈ $111');
+    expect(runWords(run({ endedAt: before, tokens: 19_797_692, usd: 18.84 }), 'UTC', 'zh', zh)).toContain('整条链 ≈ $19');
+    // An empty follow-on figure adds nothing to the line.
     expect(runWords(run({ usd: 0.0421 }), 'UTC', 'en', en)).toBe('Run 3 · Mon 10:00 · done · ≈ $0.042');
     expect(runWords(run({ state: 'skipped', reason: 'budget' }), 'UTC', 'en', en)).toBe('Run 3 · Mon 10:00 · skipped: over budget');
     expect(runWords(run({ state: 'skipped', reason: 'provider limit' }), 'UTC', 'en', en)).toContain('provider usage limit');
@@ -46,7 +53,7 @@ describe('the next run and the runs in words', () => {
   it('names what a work run did, in both languages, and its cost', () => {
     const run = (extra: Partial<RoutineRun>): RoutineRun => ({ n: 4, trigger: 'schedule', dueAt: Date.parse('2026-11-30T10:00:00Z'), state: 'done', ...extra });
     expect(runWords(run({ state: 'skipped', outcome: 'skipped', reason: 'no signal' }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · skipped: nothing to look at');
-    expect(runWords(run({ outcome: 'triage', usd: 0.0021 }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · checked, nothing needed · ≈ $0.002');
+    expect(runWords(run({ outcome: 'triage', usd: 0.0021, followOn: { turns: 0, tokens: 0, usd: 0 } }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · checked, nothing needed · ≈ $0.002');
     expect(runWords(run({ outcome: 'woke', state: 'running' }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · woke the bot · working');
     expect(runWords(run({ outcome: 'woke', usd: 0.5 }), 'UTC', 'zh', zh)).toContain('已唤醒机器人');
     // What the wake led to is its own figure beside the run's own cost.

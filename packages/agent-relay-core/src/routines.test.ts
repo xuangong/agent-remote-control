@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTeam, parseTaskInputs, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { FOLLOW_ON_SINCE, isTeam, parseTaskInputs, type TeamSeat, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
 import type { SavedTeam } from './team-delivery.js';
 import { WAITING_QUIET_MS, WORK_QUIET_MS } from './routines.js';
@@ -14,6 +14,7 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1'
 function fixture(brokenSeats = false) {
   const host = { offline: false }, models: { list: string[] | undefined } = { list: undefined };
   let state: SavedTeam[] = [], now = 1_000_000, workers = 0;
+  const seats: TeamSeat[] = [];
   const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
   const fire = async () => { for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
@@ -23,7 +24,7 @@ function fixture(brokenSeats = false) {
     read: () => state, now: () => now, assertHost: () => {},
     // Drafts as the Relay's state makes them, so what a change returns is detached as there.
     change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
-    createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
+    createSeat: async (_, seat) => (seats.push(seat), { ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
     tasks: { capable: () => true, assertHost: () => { if (brokenSeats) throw new Error('This Host cannot start sub-sessions.'); if (host.offline) throw new Error('The Remote Host is offline.'); } },
     assistants: { groups: () => groups, capable: () => true, models: async () => models.list },
   });
@@ -39,7 +40,8 @@ function fixture(brokenSeats = false) {
   // A bot took its latest queued message: its session works in that message's chain, as a claim records it.
   const claimInbox = (botId: string) => { state = committed.produce(state, draft => { const team = draft.find(item => item.inbox?.botId === botId)!, message = team.messages.filter(item => item.status === 'queued').at(-1);
     if (message) { message.status = 'accepted'; message.acceptance = 'handled'; if (message.chain) team.members[0]!.chain = { id: message.chain, at: now }; } }); };
-  return { host, models, broker, as, inbox, routineInputs, read, fire, state: () => state, settleSubs, claimSub, claimInbox, advance: (ms: number) => { now += ms; } };
+  const edit = (change: (draft: SavedTeam[]) => void) => { state = committed.produce(state, change); };
+  return { host, models, broker, as, inbox, routineInputs, read, fire, state: () => state, settleSubs, claimSub, claimInbox, edit, seats, advance: (ms: number) => { now += ms; } };
 }
 const everyTen = { kind: 'every', minutes: 10 } as const;
 describe('a standing bot\'s routines', () => {
@@ -149,6 +151,24 @@ describe('a standing bot\'s routines', () => {
     f.advance(600_000); await f.fire();
     expect(f.inbox().inbox!.routines![0]!.runs).toEqual([expect.objectContaining({ n: 1, state: 'running' }), expect.objectContaining({ n: 2, state: 'skipped', reason: 'overlap' })]);
   });
+  it('says when a daily limit is below the schedule, and tells the bot once when its routine reaches the limit', async () => {
+    const f = fixture();
+    // Every 5 minutes is 288 due times a day; a limit of 2 skips the rest, and set_routine says so.
+    expect(await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Limited', schedule: { kind: 'every', minutes: 5 }, maxRunsPerDay: 2 }))
+      .toMatchObject({ warning: 'This schedule is due 288 times a day but max_runs_per_day is 2: 286 due times a day will be skipped.' });
+    expect(await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Daily', schedule: { kind: 'daily', time: '09:00' }, maxRunsPerDay: 1 })).not.toHaveProperty('warning');
+    // What reached the bot at each due time, before it read it.
+    const told: string[] = [];
+    for (let tick = 0; tick < 5; tick++) {
+      f.advance(300_000); await f.fire();
+      told.push(...f.inbox().messages.filter(message => message.status === 'queued' && parseTaskInputs(message.text)?.some(input => input.kind === 'routine' && input.name === 'Limited' && input.detail === 'skipped: daily limit')).map(message => message.text));
+      f.read(); await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1 });
+    }
+    const limited = f.inbox().inbox!.routines!.find(routine => routine.name === 'Limited')!;
+    expect(limited.runs.map(run => run.state === 'skipped' ? run.reason : run.state)).toEqual(['done', 'done', 'daily limit', 'daily limit', 'daily limit']);
+    // Three skips, one message: the first skip after a run tells the bot, naming the routine and its limit.
+    expect(told).toEqual([expect.stringContaining('ran 2 times in the last 24 hours, its own limit (max_runs_per_day)')]);
+  });
   it('stops a routine at its own runs per day, runs a once routine one time, and keeps its history to the last twenty', async () => {
     const f = fixture();
     await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Limited', schedule: { kind: 'every', minutes: 5 }, maxRunsPerDay: 2 });
@@ -209,7 +229,7 @@ describe('a standing bot\'s routines', () => {
     f.advance(600_000); await f.fire(); f.read();
     // The run's turn costs about $18 on Sonnet: one million input and one million output tokens. The cap is $1, and the run is done all the same.
     await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 2_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 1_000_000, cacheCreation: 0, cachedInput: 0 } });
-    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done', usd: 18, tokens: 2_000_000 });
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done', usd: 18, tokens: 2_000_000, followOn: { turns: 0, tokens: 0, usd: 0 } });
     expect(f.broker.chains.list()[0]!.usage).toMatchObject({ estimatedUsd: 18 });
     f.advance(600_000); await f.fire();
     expect(f.inbox().inbox!.routines![0]!.runs.at(-1)).toMatchObject({ state: 'skipped', reason: 'budget' });
@@ -218,6 +238,44 @@ describe('a standing bot\'s routines', () => {
     await f.broker.chainAction({ action: 'set_unattended', patch: { allowMoreToday: 20 } });
     f.read(); f.advance(600_000); await f.fire();
     expect(f.inbox().inbox!.routines![0]!.runs.at(-1)).toMatchObject({ state: 'waiting' });
+  });
+  it('lists a run settled before the split with its whole chain as one figure, never as its own cost, and a run settled since with its own and follow-on figures', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen });
+    f.edit(draft => { draft.find(team => team.inbox?.botId === ids.chief)!.inbox!.routines![0]!.runs = [
+      { n: 6, trigger: 'schedule', dueAt: 1, state: 'done', startedAt: 1, endedAt: FOLLOW_ON_SINCE - 1, chain: 'c_9b50c1f2d259be49', tokens: 104_556_644, usd: 100.53, followOn: { turns: 10, tokens: 10_005_877, usd: 10.9 } },
+      { n: 7, trigger: 'schedule', dueAt: 2, state: 'done', startedAt: 2, endedAt: FOLLOW_ON_SINCE + 1, tokens: 500_000, usd: 0.2, followOn: { turns: 0, tokens: 0, usd: 0 } }]; });
+    const listed = await f.broker.hostCall('mac', { action: 'list_routines', owner: f.as('chief') }) as { routines: Array<{ runs: Array<Record<string, unknown>> }> };
+    const [six, seven] = listed.routines[0]!.runs;
+    expect(six).toMatchObject({ n: 6, wholeChain: { tokens: 114_562_521 } });
+    expect((six!.wholeChain as { usd: number }).usd).toBeCloseTo(111.43, 6);
+    expect(six).not.toHaveProperty('usd');
+    expect(six).not.toHaveProperty('followOn');
+    expect(seven).toMatchObject({ n: 7, usd: 0.2, tokens: 500_000 });
+    expect(seven).not.toHaveProperty('wholeChain');
+  });
+  it('gives every run it settles a follow-on figure, empty when nothing followed, so a quiet run reads as its own cost', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen });
+    f.advance(600_000); await f.fire(); f.read();
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toEqual(expect.objectContaining({ state: 'done', usd: 3, tokens: 1_000_000, followOn: { turns: 0, tokens: 0, usd: 0 } }));
+    // A run that failed in its own turn is settled the same way.
+    const g = fixture();
+    await g.broker.hostCall('mac', { action: 'set_routine', owner: g.as('chief'), name: 'Cheap check', schedule: everyTen, model: 'no-such-model' });
+    g.read(); g.advance(600_000); await g.fire(); g.settleSubs();
+    const sub = g.state().find(team => team.task)!;
+    await g.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome: 'failed', text: 'There is an issue with the selected model.' });
+    expect(g.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'failed', followOn: { turns: 0, tokens: 0, usd: 0 } });
+  });
+  it('adds a later turn of the chain of a run settled without a follow-on figure (by 0.3.49 or earlier) to its follow-on work, never to its own cost', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen });
+    f.advance(600_000); await f.fire(); f.read();
+    // The shape of run 6 of a summary routine on 2026-12-11: done, with tokens and ≈$ and no followOn.
+    f.edit(draft => { const run = draft.find(team => team.inbox?.botId === ids.chief)!.inbox!.routines![0]!.runs[0]!; Object.assign(run, { state: 'done', startedAt: 1, endedAt: 1, tokens: 19_797_692, usd: 18.84 }); });
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ tokens: 19_797_692, usd: 18.84, followOn: { turns: 1, tokens: 1_000_000, usd: 3 } });
   });
   it('gives a run the cost of its own turn, and the later turns of its chain as follow-on work apart from it', async () => {
     const f = fixture();
@@ -282,6 +340,24 @@ describe('a standing bot\'s routines', () => {
     f.read(); await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1 });
     f.advance(3 * 3_600_000); await f.fire();
     expect(f.inbox().inbox!.routines![0]!.runs.at(-1)).toMatchObject({ state: 'waiting' });
+  });
+  it('lets a run in a sub-session of its own keep its bot\'s pages, and only that bot\'s; an ordinary sub-session keeps none', async () => {
+    const f = fixture();
+    const tracker = await f.broker.hostCall('mac', { action: 'write_page', owner: f.as('tracker'), title: 'Tracker', contents: 'Mine.' }) as { pageId: string };
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Progress', schedule: everyTen, prompt: 'Sum up the day on your page.', model: 'claude-haiku-4-5' });
+    f.read(); f.advance(600_000); await f.fire();
+    const run = f.state().find(team => team.task)!, worker = f.as(run.members[0]!.nativeSessionId!);
+    expect(f.seats.find(seat => seat.teamId === run.id)!.task).toMatchObject({ routine: true });
+    const written = await f.broker.hostCall('mac', { action: 'write_page', owner: worker, title: 'Progress', contents: 'Three items moved.' }) as { pageId: string };
+    expect(await f.broker.hostCall('mac', { action: 'read_page', owner: f.as('chief'), pageId: written.pageId })).toMatchObject({ bot: 'Chief', title: 'Progress', contents: 'Three items moved.' });
+    // Another bot's page is not one it can name: the write looks among its own bot's pages.
+    await expect(f.broker.hostCall('mac', { action: 'write_page', owner: worker, pageId: tracker.pageId, title: 'Tracker', contents: 'Taken over.' })).rejects.toThrow(`You have no page ${tracker.pageId}`);
+    expect(await f.broker.hostCall('mac', { action: 'read_page', owner: f.as('tracker'), pageId: tracker.pageId })).toMatchObject({ contents: 'Mine.' });
+    // A sub-session the bot started for its work still writes no page.
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'a', name: 'Collect logs', prompt: 'Collect them.' });
+    const plain = f.state().find(team => team.task && team.id !== run.id)!;
+    expect(f.seats.find(seat => seat.teamId === plain.id)!.task!.routine).toBeUndefined();
+    await expect(f.broker.hostCall('mac', { action: 'write_page', owner: f.as(plain.members[0]!.nativeSessionId!), title: 'x', contents: 'y' })).rejects.toThrow('A sub-session does not write pages');
   });
   it('sends a run that names another model to a sub-session of that model, never switching the bot\'s own session, and ends the run with the sub-session\'s turn', async () => {
     const f = fixture();

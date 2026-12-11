@@ -2,7 +2,7 @@
  * What a routine says in words (routines design 10): its schedule, its next run, a run's result and cost. The calendar is the protocol's; this
  * only names it, in the person's language and time zone.
  */
-import type { Routine, RoutineRun, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
+import { runCost, type Routine, type RoutineRun, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import type { Locale, Translate } from './messages.js';
 
 const tag = (locale: Locale) => locale === 'zh' ? 'zh-CN' : 'en';
@@ -33,6 +33,12 @@ export function nextRunWords(routine: Routine, now: number, zone: string, locale
   const days = Math.floor((routine.dueAt - now) / 86_400_000);
   return t('routines.next', { when: clock(routine.dueAt, zone, locale, days >= 1 || new Date(routine.dueAt).getUTCDate() !== new Date(now).getUTCDate()) });
 }
+/** A run's cost: its own turn, then the work it led to as a figure of its own; a run settled before the split shows its whole chain as one figure. */
+function costLine(run: RoutineRun, locale: Locale, t: Translate): string[] {
+  const cost = runCost(run);
+  if (cost.wholeChain) return [t('routines.wholeChain', { cost: costWords(cost.wholeChain.usd, locale) })];
+  return [...(cost.own?.usd !== undefined ? [costWords(cost.own.usd, locale)] : []), ...(cost.followOn ? [t('routines.followOn', { cost: costWords(cost.followOn.usd, locale) })] : [])];
+}
 /** A run's line: its number and time, how it ended, how many runs it stands for, what its own turn cost, and what the work it led to cost. */
 export function runWords(run: RoutineRun, zone: string, locale: Locale, t: Translate): string {
   const parts = [t('routines.run', { n: run.n, time: clock(run.dueAt, zone, locale, true) }),
@@ -41,9 +47,7 @@ export function runWords(run: RoutineRun, zone: string, locale: Locale, t: Trans
       : t(`routines.state.${run.state}` as never),
     ...(run.trigger === 'test' ? [t('routines.test.mark')] : []),
     ...(run.missed ? [t('routines.missed', { count: run.missed })] : []),
-    ...(run.usd !== undefined ? [costWords(run.usd, locale)] : []),
-    // The work the run led to is its own figure, never added to the run's cost.
-    ...(run.followOn ? [t('routines.followOn', { cost: costWords(run.followOn.usd, locale) })] : [])];
+    ...costLine(run, locale, t)];
   return parts.join(' · ');
 }
 const REASONS = new Set(['no signal', 'overlap', 'paused', 'bot paused', 'budget', 'provider limit', 'absence', 'daily limit']);

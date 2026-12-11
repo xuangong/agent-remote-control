@@ -45,6 +45,9 @@ describe('task contract', () => {
     for (const action of ['create_task', 'task_status', 'message_task', 'cancel_task', 'mark_task_done', 'report_task', 'ask_owner', 'tell_task', 'side_final', 'stop_bot', 'retire_bot'])
       expect(isTeamHostCall({ action, owner, teamId: 'task', memberId: 'worker' })).toBe(false);
     expect(isTeamSeat({ teamId: 'task', source: team().source, member: member('worker', 'leader'), task: { title: 'Collect logs' } })).toBe(true);
+    // A run of a bot's routine in a sub-session says so: it keeps its bot's pages.
+    expect(isTeamSeat({ teamId: 'task', source: team().source, member: member('worker', 'leader'), task: { title: 'Progress', routine: true } })).toBe(true);
+    expect(isTeamSeat({ teamId: 'task', source: team().source, member: member('worker', 'leader'), task: { title: 'Progress', routine: false } })).toBe(false);
   });
   it('acknowledges tasks on registration and describes a task view', () => {
     const registered = { uplinkVersion: 2, type: 'registered', tasks: 1, hostId: 'host', heartbeat: { intervalMs: 30_000, timeoutMs: 10_000 } };

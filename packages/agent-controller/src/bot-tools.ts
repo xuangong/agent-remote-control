@@ -337,7 +337,7 @@ export class BotTools {
    * Every bot's tools, bound to the session that runs them. deferred: found by search rather than listed. The Relay refuses them from a
    * session that is no bot.
    */
-  namespace(actual: () => NativeSessionRef | undefined, deferred: boolean, kind?: 'sub'): AgentSessionToolNamespace {
+  namespace(actual: () => NativeSessionRef | undefined, deferred: boolean, kind?: 'sub' | 'routine'): AgentSessionToolNamespace {
     const worker = () => actual() ?? fail('Bots are not attached to this session yet.');
     const taskRequest = async (input: TeamHostCall) => { if (!this.ports.tasks()) fail('Update the Relay to use tasks.'); return this.ports.request(input); };
     const caller = () => { const ref = worker(); return { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }; };
@@ -498,7 +498,7 @@ export class BotTools {
           until_minutes: { type: 'integer', minimum: 1, maximum: 43200 }, max_runs_per_day: { type: 'integer', minimum: 1, maximum: 200 } }, ['name']),
         async args => { await checkModel(this.ports, worker(), args.model as string | undefined); return taskRequest({ action: 'set_routine', owner: caller(), name: args.name, schedule: routineSchedule(args, Date.now()), ...(args.prompt !== undefined ? { prompt: args.prompt } : {}), ...(args.model !== undefined ? { model: args.model } : {}),
           ...(args.max_runs_per_day !== undefined ? { maxRunsPerDay: args.max_runs_per_day } : {}), ...(args.until_minutes !== undefined ? { untilMinutes: args.until_minutes } : {}), ...cause() }); }),
-      tool('list_routines', 'List your routines: name, schedule, next due time, paused, and the last runs of each. A run\'s tokens and usd are its own turn; followOn is the work it led to (later turns of its chain, other bots, the sub-sessions it started), a separate figure. bot: the routines of another bot, which only the primary bot reads.', object({ bot: { type: 'string', minLength: 1, maxLength: 300 } }, []),
+      tool('list_routines', 'List your routines: name, schedule, next due time, paused, and the last runs of each. A run\'s tokens and usd are its own turn; followOn is the work it led to (later turns of its chain, other bots, the sub-sessions it started), a separate figure; a run settled before 2026-12-11 11:42 UTC has wholeChain instead, the cost of its whole chain. bot: the routines of another bot, which only the primary bot reads.', object({ bot: { type: 'string', minLength: 1, maxLength: 300 } }, []),
         args => taskRequest({ action: 'list_routines', owner: caller(), ...(args.bot ? { bot: args.bot } : {}) })),
       tool('read_usage', 'Read the unattended usage of this account (what routines and goals spent without the person): today and this month for your bot, in tokens and ≈$ (an estimate from the price table), the caps that stand, the provider usage windows that stand, and first_reply: how long the person waited for your first word (median, p90 and last, in seconds, over your latest turns they started). bot: one other bot by name or id, or "all" for every bot and the account total, which only the primary bot reads. It only reads.', object({ bot: { type: 'string', minLength: 1, maxLength: 300 } }, []),
         args => taskRequest({ action: 'read_usage', owner: caller(), ...(args.bot ? { bot: args.bot } : {}) })),
@@ -512,8 +512,9 @@ export class BotTools {
           return taskRequest({ action: 'open_room', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, operationId: args.operationId ?? randomUUID(), name: args.name, topic: args.topic,
             members: args.members, minutes: args.minutes, ...cause() }); }),
     ];
-    if (kind === 'sub') {
-      const own = coordination.filter(item => item.name === 'board' || item.name === 'update_board');
+    if (kind === 'sub' || kind === 'routine') {
+      // A run of the bot's routine works for the bot on another model: it also keeps the bot's pages, which the Relay limits to that bot's.
+      const own = coordination.filter(item => item.name === 'board' || item.name === 'update_board' || kind === 'routine' && (item.name === 'write_page' || item.name === 'read_page'));
       const report = tool('communicate_update', 'Report to your bot. current_step: one line saying what you are doing now, shown to your bot and the person; it wakes no one. final_summary: the result of the piece of work you just finished (what you did and found, where results are, what is left); call it once at the end of each piece of work; only its first 300 characters reach your bot in the input, the rest it reads on request.',
         object({ current_step: { type: 'string', minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT }, final_summary: { type: 'string', minLength: 1, maxLength: TASK_SUMMARY_LIMIT } }, []),
         args => taskRequest({ action: 'sub_update', owner: caller(), ...(args.current_step ? { currentStep: args.current_step } : {}), ...(args.final_summary ? { finalSummary: args.final_summary } : {}) }));

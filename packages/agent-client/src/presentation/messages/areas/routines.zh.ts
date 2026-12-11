@@ -72,6 +72,7 @@ export const routines: AreaMessages<typeof english> = {
   'routines.model.is': '模型 {model}',
   'routines.cost.each': '每次约 {cost}',
   'routines.followOn': '后续工作 {cost}',
+  'routines.wholeChain': '整条链 {cost}',
   'routines.when.work': '无变化时每 {minutes} 分钟查看一次',
   'routines.next.idle': '空闲：没有未完成事项',
   'routines.outcome.triage': '已检查，无需处理',

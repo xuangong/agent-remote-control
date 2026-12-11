@@ -429,6 +429,19 @@ it('maps write_page and read_page to the Host calls of the calling session, and 
   expect((tool('write_page').inputSchema as { properties: { contents: { maxLength: number } } }).properties.contents.maxLength).toBe(8000);
 });
 
+describe('the tools of a run of a bot\'s routine in a sub-session', () => {
+  it('keep its bot\'s pages beside a sub-session\'s own tools, which an ordinary sub-session does not', async () => {
+    const calls: TeamHostCall[] = [];
+    const tools = new BotTools({ request: async call => { calls.push(call); return {}; }, tasks: () => true });
+    const names = (kind: 'sub' | 'routine') => tools.namespace(() => ref('worker'), false, kind).tools.map(item => item.name);
+    expect(names('sub')).not.toContain('write_page');
+    expect(names('routine')).toEqual(expect.arrayContaining(['communicate_update', 'board', 'update_board', 'read_page', 'write_page']));
+    expect(names('routine')).not.toContain('message');
+    await tools.namespace(() => ref('worker'), false, 'routine').tools.find(item => item.name === 'write_page')!.execute({ title: 'Progress', contents: 'All green.' });
+    expect(calls).toEqual([expect.objectContaining({ action: 'write_page', owner: { providerId: 'codex', nativeSessionId: 'worker' }, title: 'Progress', contents: 'All green.' })]);
+  });
+});
+
 describe('the goal tools', () => {
   const owner = { providerId: 'codex', nativeSessionId: 'main' };
   function bots(answer: unknown = {}, goals: Record<string, unknown> = {}) {

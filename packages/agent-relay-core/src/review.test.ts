@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BotFact, ReviewLogEntry, WindowGroup } from '@orchardworks/agent-remote-protocol';
-import { REVIEW_MIN_GAP_MS, REVIEW_MIN_TURNS } from '@orchardworks/agent-remote-protocol';
+import { REVIEW_MIN_GAP_MS, REVIEW_MIN_TURNS, TASK_BRIEF_LIMIT } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
 import type { SavedTeam } from './team-delivery.js';
 import { committed, detached } from './drafts.js';
@@ -44,6 +44,16 @@ function fixture(options: { readOnly?: boolean; models?: string[]; bare?: boolea
   return { host, broker, as, inbox, review, reviewTeam, turn, read, fire, record, memory, models, startReview, state: () => state, members, advance: (ms: number) => { now += ms; }, now: () => now,
     act: (action: Record<string, unknown>) => broker.chainAction(action as never) as Promise<any>, view: () => broker.chainView() };
 }
+
+describe('a review of a bot with a full memory', () => {
+  it('starts its sub-session instead of failing with "A Team record is invalid." (2026-12-11, runs 43 to 45 of the coordinator)', async () => {
+    const f = fixture();
+    f.members.v1!.memory = Array.from({ length: 50 }, (_, index) => ({ id: `f${index.toString(16).padStart(8, '0')}`, text: `${'m'.repeat(290)} ${index}` }));
+    await f.startReview();
+    expect(f.review()!.runs.at(-1)).toMatchObject({ state: 'running' });
+    expect(f.reviewTeam()).toHaveLength(1);
+  });
+});
 
 describe('the review gate', () => {
   it('has a review routine for a bot whose provider declares read-only sessions, and none for one that does not', async () => {
@@ -259,6 +269,18 @@ describe('the pure parts', () => {
     expect(reviewEligible({ turns: 6 }, 1)).toBe(true);
     expect(reviewEligible({ turns: 9, at: 1000 }, 1000 + REVIEW_MIN_GAP_MS - 1)).toBe(false);
     expect(reviewEligible({ turns: 9, at: 1000 }, 1000 + REVIEW_MIN_GAP_MS)).toBe(true);
+  });
+  it('always fits a sub-session\'s brief, so a full memory and many skills still start a review, and says how many rows it left out', () => {
+    // 2026-12-11: the coordinator's reviews failed with "A Team record is invalid." because the prompt, its sub-session's brief, was longer than the brief may be.
+    const memory = Array.from({ length: 50 }, (_, index) => ({ id: `f${index.toString(16).padStart(8, '0')}`, text: `${'m'.repeat(290)} ${index}` }));
+    const skills = Array.from({ length: 30 }, (_, index) => ({ name: `skill-${index}`, description: 'd'.repeat(290), version: 1 }));
+    const text = reviewPrompt({ bot: 'Atlas', memory, about: [{ id: 'f10000000', text: 'Name: Xian.' }], skills });
+    expect(text.length).toBeLessThanOrEqual(TASK_BRIEF_LIMIT);
+    expect(text).toContain('- f00000000 · ');
+    expect(text).toMatch(/- \(\d+ more not shown; they are kept all the same\)/);
+    expect(text).toContain('About the person:');
+    expect(text).toMatch(/Skills:\n- \(30 more not shown; list_skills lists them\)/);
+    expect(text.endsWith('End with one short line saying what you saved, or that you saved nothing.')).toBe(true);
   });
   it('writes the lists with their ids and the rules, and fences nothing from the conversation into the prompt', () => {
     const text = reviewPrompt({ bot: 'Atlas', memory: [{ id: 'f00000001', text: 'Uses pnpm.' }], about: [{ id: 'f00000002', text: 'Name: Xian.' }], skills: [{ name: 'notes', description: 'Write notes.', version: 2 }] });

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Value } from '@sinclair/typebox/value';
-import { Routine, WORK_USAGE_DAYS, addWorkUsage, isTeamHostCall, parseTaskInputs, workInterval, workUsageTotals, workWakeText, WAKE_FACT_CHARS, WAKE_GUIDANCE } from './index.js';
+import { FOLLOW_ON_SINCE, Routine, runCost, WORK_USAGE_DAYS, addWorkUsage, isTeamHostCall, parseTaskInputs, workInterval, workUsageTotals, workWakeText, WAKE_FACT_CHARS, WAKE_GUIDANCE } from './index.js';
 
 // The work routine's records: the routine with its heartbeat and tally, the one tool of a triage, and the short message that wakes the main session.
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/work-routine.v1.json', import.meta.url), 'utf8'));
@@ -64,5 +64,19 @@ describe('the interval and the tally', () => {
     expect(workUsageTotals(usage, '2026-12-02')).toEqual({ today: { usd: 0.25, tokens: 5, runs: 1 }, month: { usd: 0.75, tokens: 15, runs: 2 } });
     for (let offset = 0; offset < 50; offset++) usage = addWorkUsage(usage, new Date(Date.UTC(2027, 0, 1 + offset)).toISOString().slice(0, 10), { runs: 1 });
     expect(usage).toHaveLength(WORK_USAGE_DAYS);
+  });
+});
+
+describe('what a run cost, as it is shown', () => {
+  const run = { n: 6, trigger: 'schedule' as const, dueAt: 1, state: 'done' as const };
+  it('is one whole-chain figure for a run settled before the split, its own figures and its follow-on work added (run 6 of a summary routine, 2026-12-11)', () => {
+    const six = { ...run, endedAt: FOLLOW_ON_SINCE - 49_000_000, tokens: 104_556_644, usd: 100.53, followOn: { turns: 10, tokens: 10_005_877, usd: 10.9 } };
+    expect(runCost(six)).toEqual({ wholeChain: { tokens: 114_562_521, usd: 111.43 } });
+    expect(runCost({ ...six, followOn: undefined } as never)).toEqual({ wholeChain: { tokens: 104_556_644, usd: 100.53 } });
+  });
+  it('is the run\'s own turn and its follow-on work for a run settled since, with an empty follow-on figure left out', () => {
+    expect(runCost({ ...run, endedAt: FOLLOW_ON_SINCE, tokens: 1_000, usd: 0.5, followOn: { turns: 2, tokens: 9_000, usd: 4 } })).toEqual({ own: { tokens: 1_000, usd: 0.5 }, followOn: { turns: 2, tokens: 9_000, usd: 4 } });
+    expect(runCost({ ...run, endedAt: FOLLOW_ON_SINCE + 1, tokens: 1_000, usd: 0.5, followOn: { turns: 0, tokens: 0, usd: 0 } })).toEqual({ own: { tokens: 1_000, usd: 0.5 } });
+    expect(runCost({ ...run, state: 'skipped', endedAt: 1 })).toEqual({});
   });
 });

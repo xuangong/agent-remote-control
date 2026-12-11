@@ -312,7 +312,10 @@ A goal's turns keep their own goal chain. The ledger shows real spend, so a budg
 own session in its chain (the bot's main session, or the run's own sub-session). Every other turn of the chain (the bot's later turns, other
 bots, the sub-sessions it started) is the run's **follow-on work**, kept as `followOn { turns, tokens, usd }` and shown with its own label in
 the routine history, in `list_routines` and on the page; it is never added to the run's cost. A summary that costs $1 and leads to $250 of
-work reads "≈ $1 · follow-on work ≈ $250", not "$250". The work routine's daily tally and the unattended budget hold both.
+work reads "≈ $1 · follow-on work ≈ $250", not "$250". Every run settled from the next release on carries `followOn`, empty when
+nothing followed. A run settled before 0.3.49 reached the Relay (`FOLLOW_ON_SINCE`, 2026-12-11 11:42:34 UTC) recorded its chain as its own
+figures; it is shown as one figure for its whole chain ("whole chain ≈ $…", `wholeChain` in `list_routines`), decided by its settle time, never
+as one run's cost. No stored record is rewritten. The work routine's daily tally and the unattended budget hold both.
 
 What each adapter reports today (`packages/agent-provider-*/src`):
 
@@ -354,6 +357,11 @@ covered by the runs-per-day cap, which is why that cap exists.
 Settings document `unattended`: `{ timeZone, paused, absenceDays, budget, prices }`; per bot `inbox.unattended: { paused?, budget? }`;
 per routine `model`, `maxRunsPerDay?` and `perRun?` (≈$; a routine's ceiling, tighter than the account's). `budget` = `{ perDay?, perMonth?, perRun? }` in USD (account and bot level) and `runsPerDay?`. The
 per-routine cap on runs per day is a simple count, default none; the account system bound is 200 runs a day.
+
+**A routine's own daily limit (decided 2026-12-11).** `set_routine` answers with a `warning` when `maxRunsPerDay` is below what the schedule
+asks (every N minutes: 1440/N a day; daily and weekdays: 1), naming how many due times a day will be skipped. A due time past the limit is
+a skipped run with reason `daily limit`, and the first such skip after a run queues one short message for the bot (`[Routine "<name>" ·
+skipped: daily limit]` with the limit and what to do); the skips that follow tell it nothing more. The system routines tell nothing.
 
 **Before each unattended start** (a timer, routine or event about to queue its message) the Relay checks, in order: the account pause,
 the bot's pause, the routine's pause, `absence`, the **provider's usage window** (11.3), the routine's runs today, the account's day

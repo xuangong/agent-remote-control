@@ -20,13 +20,13 @@ const now = Date.now(), chief = 'b_' + '1'.repeat(32);
 const base = { anchor: now - 86_400_000, runCount: 0 } as const;
 let routines: Routine[] = [
   { ...base, id: 'r1', name: 'Morning check', by: 'bot', schedule: { kind: 'weekdays', days: [1, 2, 3, 4, 5], time: '08:30' }, model: 'claude-haiku-4-5', dueAt: now + 5 * 3_600_000, runCount: 2,
-    runs: [{ n: 1, trigger: 'schedule', dueAt: now - 86_400_000, state: 'done', usd: 0.0214, tokens: 48_000 }, { n: 2, trigger: 'schedule', dueAt: now - 600_000, state: 'running', missed: 2 }] },
+    runs: [{ n: 1, trigger: 'schedule', dueAt: now - 86_400_000, state: 'done', usd: 0.0214, tokens: 48_000, followOn: { turns: 0, tokens: 0, usd: 0 } }, { n: 2, trigger: 'schedule', dueAt: now - 600_000, state: 'running', missed: 2 }] },
   { ...base, id: 'r2', name: 'Weekly summary', by: 'person', schedule: { kind: 'weekdays', days: [5], time: '17:00' }, paused: true, runs: [] },
   { ...base, id: 'r3', name: 'work', by: 'system', work: true, schedule: { kind: 'quiet', minutes: 40 }, dueAt: now + 1_200_000, runCount: 4, beat: { watch: '0'.repeat(16), step: 3 },
     usage: [{ day: dayKey(now, 'Asia/Shanghai'), usd: 0.0187, tokens: 41_000, runs: 2 }],
     runs: [{ n: 1, trigger: 'schedule', dueAt: now - 7_200_000, state: 'skipped', outcome: 'skipped', reason: 'no signal' },
-      { n: 2, trigger: 'schedule', dueAt: now - 5_400_000, state: 'done', outcome: 'triage', usd: 0.0021, tokens: 21_000, model: 'claude-haiku-4-5' },
-      { n: 3, trigger: 'schedule', dueAt: now - 3_600_000, state: 'done', outcome: 'woke', usd: 0.0166, tokens: 20_000, model: 'claude-haiku-4-5' },
+      { n: 2, trigger: 'schedule', dueAt: now - 5_400_000, state: 'done', outcome: 'triage', usd: 0.0021, tokens: 21_000, model: 'claude-haiku-4-5', followOn: { turns: 0, tokens: 0, usd: 0 } },
+      { n: 3, trigger: 'schedule', dueAt: now - 3_600_000, state: 'done', outcome: 'woke', usd: 0.0166, tokens: 20_000, model: 'claude-haiku-4-5', followOn: { turns: 0, tokens: 0, usd: 0 } },
       { n: 4, trigger: 'schedule', dueAt: now - 1_200_000, state: 'skipped', outcome: 'skipped', reason: 'no signal' }] },
   { ...base, id: 'r4', name: 'Look at the failing build and tell me what changed since yesterday, in one paragraph', by: 'person', schedule: { kind: 'every', minutes: 180 }, dueAt: now + 3_600_000, runCount: 1,
     runs: [{ n: 1, trigger: 'schedule', dueAt: now - 3_600_000, state: 'skipped', reason: 'budget' }] },

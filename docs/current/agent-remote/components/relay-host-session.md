@@ -3,7 +3,7 @@ Module: `packages/agent-relay-core/src/host-session.ts`; tests: `core/host-sessi
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 34 | 14 | 14 | 0 |
+| 38 | 14 | 14 | 0 |
 
 The header says the module owns one Host's connection: the registration handshake, the credential rotation that follows it, the heartbeat, the requests the Relay sends the Host and their answers, and how the connection ends. It writes the connection's live fields on the Host record and the timers of each connection; it saves records only through `BrokerState.commit`.
 
@@ -49,6 +49,13 @@ The header says the module owns one Host's connection: the registration handshak
 - C36. A request for a reconnecting Host (an open, a send, a read) waits at most `reconnectWaitMs` (default 5 000 ms, never past the grace) for it to register, then goes out on the new connection; if it did not return, the request fails 503 `host_reconnecting` ("The Host is reconnecting. Try again in a moment.", retryable), not `host_offline`. Diagnostic requests do not wait. `requireHost` answers a reconnecting Host `host_reconnecting` at once, and `host_offline` after the grace.
 - C37. A request already pending on the connection that ended is still rejected `host_offline` (C10): its outcome is unknown and is not retried by the Relay.
 - C38. `list_hosts` lists a reconnecting Host with `online: false` and `reconnecting: true`; `host: "auto"` (`chooseHost`) never picks it, and says "reconnecting, try again in a moment" when it is the only match; a bot reading another bot on it sees `reconnecting` (peer-status S2), not `offline`.
+
+## Relay reset
+The hosted Relay is one Durable Object; it restarts at each deploy and when the platform restarts it, and every socket (Controllers and pages) closes at once with 1006. Measured 2026-12-09 06:42 to 2026-12-11 18:12 UTC: 11 deploys and 17 restarts with the same Worker version, none with a CPU or memory limit error; attaching `wrangler tail` to the Worker restarted it too (2026-12-11 18:12 and 18:44 UTC), so operators do not tail production while people work. Over 105 drops a Controller was back after 4.3 s at the median (p90 8.1 s): the first try about 0.7 s, then 3.3 s from connecting to registered, against 1.4 s for a drop that left the Relay running, the difference being the restarted object's start.
+- C39. A reset loses nothing the Relay saved: Hosts, sessions, journals and the state load again, and every Controller reconnects on its own, its first try within 250 ms (controller-uplink U1). Requests pending on the old connection fail `host_offline` (C37); a request that arrives while the Host is reconnecting waits for it (C36).
+- C40. A page keeps showing what it holds through a reset: no blank frame, no connection word, its sockets back within 3 s of the Relay listening again (E43 measured 1.0 to 1.1 s on Chromium and WebKit).
+- C41. A turn that was running when the Relay reset reaches the page: the Controller keeps the turn, its journal carries the rows written meanwhile, and the page reads them after it reconnects (E43: the turn's last row shown 3.0 s after the reset, its 3 s tool included).
+- C42. A conversation the page already held does not say "Syncing…" for the messages it knows after a drop or a reset (E43, 0 ms on this machine's stack).
 
 ## Uninstalled Hosts
 - C24. A registered Controller may send `uninstalling` (its `requestId`). The Relay saves `uninstalledAt` (its clock) on the Host record through `BrokerState.commit`, and only then sends `uninstall_recorded` with the same `requestId` and the saved time. A failed save records nothing, and the connection ends as for any failed save (C18). The record is kept until the person removes the Host.
@@ -127,3 +134,5 @@ Closed on 2026-11-21. The clause table above names each test by its title; this 
 | C36 | `host-reconnect.test.ts` > "makes a request wait for it, and sends the request once it registers", "answers host_reconnecting, not host_offline, when it does not return within the bounded wait", "answers host_offline at once for a request after the grace", "is refused by requireHost as reconnecting, then as offline" |
 | C37 | `host-session.test.ts` > "marks a silent Host offline and rejects its pending requests before the socket reports a close" (still `host_offline`) |
 | C38 | `host-reconnect.test.ts` > "what picks a Host and what reads a bot" (all three) |
+| C39 | `remote-host-uplink-diagnostic.test.ts` > "retains heartbeat timeout as the first cause..." (first retry under a quarter of the base); E43 `e43-relay-reset.e2e.ts` (the Controller back after a Relay restart) |
+| C40, C41, C42 | E43 `e43-relay-reset.e2e.ts` > "a turn running through a Relay reset reaches the page, which keeps its rows and shows no connection word" (Chromium and WebKit) |

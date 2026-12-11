@@ -52,7 +52,8 @@ describe('Remote Host uplink diagnostics', () => {
     expect(disconnected[0]).toMatchObject({ connectionId: 1, reason: 'heartbeat_timeout', registered: true, closeCode: 1006, heartbeatTimeoutMs: 240 });
     expect(disconnected[0]!.lastHeartbeatAgeMs).toBeGreaterThanOrEqual(230);
     expect(events.find(event => event.event === 'reconnect_scheduled')).toMatchObject({ connectionId: 1, retryAttempt: 1 });
-    expect(events.find(event => event.event === 'reconnect_scheduled')!.retryDelayMs).toBeGreaterThanOrEqual(5);
+    // The first retry after a registered connection ended goes at once, within a quarter of the base delay (10 ms here).
+    expect(events.find(event => event.event === 'reconnect_scheduled')!.retryDelayMs).toBeLessThan(3);
     expect(events.at(-1)).toMatchObject({ event: 'registered', connectionId: 2 });
     await uplink.close();
     expect(events.at(-1)).toMatchObject({ event: 'closed', reason: 'client_closed', connectionId: 2 });

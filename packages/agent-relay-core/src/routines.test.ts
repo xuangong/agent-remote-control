@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTeam, parseTaskInputs, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { isTeam, parseTaskInputs, type TeamSeat, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
 import type { SavedTeam } from './team-delivery.js';
 import { WAITING_QUIET_MS, WORK_QUIET_MS } from './routines.js';
@@ -14,6 +14,7 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1'
 function fixture(brokenSeats = false) {
   const host = { offline: false }, models: { list: string[] | undefined } = { list: undefined };
   let state: SavedTeam[] = [], now = 1_000_000, workers = 0;
+  const seats: TeamSeat[] = [];
   const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
   const fire = async () => { for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
@@ -23,7 +24,7 @@ function fixture(brokenSeats = false) {
     read: () => state, now: () => now, assertHost: () => {},
     // Drafts as the Relay's state makes them, so what a change returns is detached as there.
     change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
-    createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
+    createSeat: async (_, seat) => (seats.push(seat), { ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
     tasks: { capable: () => true, assertHost: () => { if (brokenSeats) throw new Error('This Host cannot start sub-sessions.'); if (host.offline) throw new Error('The Remote Host is offline.'); } },
     assistants: { groups: () => groups, capable: () => true, models: async () => models.list },
   });
@@ -40,7 +41,7 @@ function fixture(brokenSeats = false) {
   const claimInbox = (botId: string) => { state = committed.produce(state, draft => { const team = draft.find(item => item.inbox?.botId === botId)!, message = team.messages.filter(item => item.status === 'queued').at(-1);
     if (message) { message.status = 'accepted'; message.acceptance = 'handled'; if (message.chain) team.members[0]!.chain = { id: message.chain, at: now }; } }); };
   const edit = (change: (draft: SavedTeam[]) => void) => { state = committed.produce(state, change); };
-  return { host, models, broker, as, inbox, routineInputs, read, fire, state: () => state, settleSubs, claimSub, claimInbox, edit, advance: (ms: number) => { now += ms; } };
+  return { host, models, broker, as, inbox, routineInputs, read, fire, state: () => state, settleSubs, claimSub, claimInbox, edit, seats, advance: (ms: number) => { now += ms; } };
 }
 const everyTen = { kind: 'every', minutes: 10 } as const;
 describe('a standing bot\'s routines', () => {
@@ -296,6 +297,24 @@ describe('a standing bot\'s routines', () => {
     f.read(); await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1 });
     f.advance(3 * 3_600_000); await f.fire();
     expect(f.inbox().inbox!.routines![0]!.runs.at(-1)).toMatchObject({ state: 'waiting' });
+  });
+  it('lets a run in a sub-session of its own keep its bot\'s pages, and only that bot\'s; an ordinary sub-session keeps none', async () => {
+    const f = fixture();
+    const tracker = await f.broker.hostCall('mac', { action: 'write_page', owner: f.as('tracker'), title: 'Tracker', contents: 'Mine.' }) as { pageId: string };
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Progress', schedule: everyTen, prompt: 'Sum up the day on your page.', model: 'claude-haiku-4-5' });
+    f.read(); f.advance(600_000); await f.fire();
+    const run = f.state().find(team => team.task)!, worker = f.as(run.members[0]!.nativeSessionId!);
+    expect(f.seats.find(seat => seat.teamId === run.id)!.task).toMatchObject({ routine: true });
+    const written = await f.broker.hostCall('mac', { action: 'write_page', owner: worker, title: 'Progress', contents: 'Three items moved.' }) as { pageId: string };
+    expect(await f.broker.hostCall('mac', { action: 'read_page', owner: f.as('chief'), pageId: written.pageId })).toMatchObject({ bot: 'Chief', title: 'Progress', contents: 'Three items moved.' });
+    // Another bot's page is not one it can name: the write looks among its own bot's pages.
+    await expect(f.broker.hostCall('mac', { action: 'write_page', owner: worker, pageId: tracker.pageId, title: 'Tracker', contents: 'Taken over.' })).rejects.toThrow(`You have no page ${tracker.pageId}`);
+    expect(await f.broker.hostCall('mac', { action: 'read_page', owner: f.as('tracker'), pageId: tracker.pageId })).toMatchObject({ contents: 'Mine.' });
+    // A sub-session the bot started for its work still writes no page.
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'a', name: 'Collect logs', prompt: 'Collect them.' });
+    const plain = f.state().find(team => team.task && team.id !== run.id)!;
+    expect(f.seats.find(seat => seat.teamId === plain.id)!.task!.routine).toBeUndefined();
+    await expect(f.broker.hostCall('mac', { action: 'write_page', owner: f.as(plain.members[0]!.nativeSessionId!), title: 'x', contents: 'y' })).rejects.toThrow('A sub-session does not write pages');
   });
   it('sends a run that names another model to a sub-session of that model, never switching the bot\'s own session, and ends the run with the sub-session\'s turn', async () => {
     const f = fixture();

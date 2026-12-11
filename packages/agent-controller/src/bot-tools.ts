@@ -337,7 +337,7 @@ export class BotTools {
    * Every bot's tools, bound to the session that runs them. deferred: found by search rather than listed. The Relay refuses them from a
    * session that is no bot.
    */
-  namespace(actual: () => NativeSessionRef | undefined, deferred: boolean, kind?: 'sub'): AgentSessionToolNamespace {
+  namespace(actual: () => NativeSessionRef | undefined, deferred: boolean, kind?: 'sub' | 'routine'): AgentSessionToolNamespace {
     const worker = () => actual() ?? fail('Bots are not attached to this session yet.');
     const taskRequest = async (input: TeamHostCall) => { if (!this.ports.tasks()) fail('Update the Relay to use tasks.'); return this.ports.request(input); };
     const caller = () => { const ref = worker(); return { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }; };
@@ -512,8 +512,9 @@ export class BotTools {
           return taskRequest({ action: 'open_room', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, operationId: args.operationId ?? randomUUID(), name: args.name, topic: args.topic,
             members: args.members, minutes: args.minutes, ...cause() }); }),
     ];
-    if (kind === 'sub') {
-      const own = coordination.filter(item => item.name === 'board' || item.name === 'update_board');
+    if (kind === 'sub' || kind === 'routine') {
+      // A run of the bot's routine works for the bot on another model: it also keeps the bot's pages, which the Relay limits to that bot's.
+      const own = coordination.filter(item => item.name === 'board' || item.name === 'update_board' || kind === 'routine' && (item.name === 'write_page' || item.name === 'read_page'));
       const report = tool('communicate_update', 'Report to your bot. current_step: one line saying what you are doing now, shown to your bot and the person; it wakes no one. final_summary: the result of the piece of work you just finished (what you did and found, where results are, what is left); call it once at the end of each piece of work; only its first 300 characters reach your bot in the input, the rest it reads on request.',
         object({ current_step: { type: 'string', minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT }, final_summary: { type: 'string', minLength: 1, maxLength: TASK_SUMMARY_LIMIT } }, []),
         args => taskRequest({ action: 'sub_update', owner: caller(), ...(args.current_step ? { currentStep: args.current_step } : {}), ...(args.final_summary ? { finalSummary: args.final_summary } : {}) }));

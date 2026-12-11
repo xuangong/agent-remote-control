@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
@@ -446,9 +446,13 @@ export class BotCalls {
     }
     return this.moveChief(bot!, to);
   }
-  /** A standing bot writes one of its own pages; a sub-session never does, and no call names another bot's page to write. */
+  /**
+   * A standing bot writes one of its own pages, and so does a run of its routine in a sub-session (it works for that bot, on another model); any
+   * other sub-session never does, and no call names another bot's page to write.
+   */
   async writePage(hostId: string, call: Call<'write_page'>) {
-    const self = this.caller(hostId, call.owner), standing = self.task ? fail('A sub-session does not write pages; its bot does.') : self.standing ?? fail('Only a standing bot keeps pages.');
+    const self = this.caller(hostId, call.owner);
+    const standing = self.task ? (routineRunChain(self.task) ? this.ownerOf(self)?.standing : undefined) ?? fail('A sub-session does not write pages; its bot does.') : self.standing ?? fail('Only a standing bot keeps pages.');
     const { page, created } = await this.pages.write(standing, { title: call.title, contents: call.contents, ...(call.pageId ? { pageId: call.pageId } : {}), ...(call.team ? { team: true as const } : {}) });
     return { pageId: page.pageId, version: page.version, message: `${created ? 'Page created' : 'Page rewritten'}${page.team ? ' as your team page, shown in your conversation and your chief\'s' : ''}.` };
   }

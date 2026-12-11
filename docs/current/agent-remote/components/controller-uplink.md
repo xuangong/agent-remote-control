@@ -21,7 +21,7 @@ A loaded machine answers late, not never. Ending a slow connection only makes th
 
 | Clause | Test(s) that prove it |
 |---|---|
-| U1 | `uplink-patience.test.ts` > "the registration allowance" (both tests); `remote-host-uplink-diagnostic.test.ts` > "records why reconnection stops when credential persistence fails after the socket closes" |
+| U1 | `uplink-patience.test.ts` > "the registration allowance" (both tests), "reconnecting while the Relay stays down" (both tests: the first retry at once, then 1 s doubled to 30 s with equal jitter); `remote-host-uplink-diagnostic.test.ts` > "records why reconnection stops when credential persistence fails after the socket closes" |
 | U2 | `uplink-patience.test.ts` > "tolerates one missed heartbeat: the deadline is two intervals and a timeout", "is restarted by each heartbeat, so a healthy Relay is never dropped"; `remote-host-uplink-diagnostic.test.ts` > "retains heartbeat timeout as the first cause and records recovery without logging healthy heartbeats" |
 | U3 | `uplink-patience.test.ts` > "gives one more acknowledgement timeout when the deadline timer came late because this process was stalled, and then ends it", "forgives a stall once per silence, and a heartbeat that arrives in the extra time keeps the connection" |
 | U4 | `uplink-patience.test.ts` > "what a drop reports"; `cli.test.ts` > "adds to a dropped connection's line the stall of the event loop, the load, the free memory and how long it had lasted"; `host-uplink-drops.test.ts` > "logs each drop with the machine facts..." |

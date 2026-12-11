@@ -33,8 +33,6 @@ export function nextRunWords(routine: Routine, now: number, zone: string, locale
   const days = Math.floor((routine.dueAt - now) / 86_400_000);
   return t('routines.next', { when: clock(routine.dueAt, zone, locale, days >= 1 || new Date(routine.dueAt).getUTCDate() !== new Date(now).getUTCDate()) });
 }
-/** A settled run with a cost and no follow-on figure was recorded before the split: its cost is its whole chain's. */
-export const wholeChain = (run: RoutineRun): boolean => (run.state === 'done' || run.state === 'failed') && run.usd !== undefined && !run.followOn;
 /** A run's line: its number and time, how it ended, how many runs it stands for, what its own turn cost, and what the work it led to cost. */
 export function runWords(run: RoutineRun, zone: string, locale: Locale, t: Translate): string {
   const parts = [t('routines.run', { n: run.n, time: clock(run.dueAt, zone, locale, true) }),
@@ -43,8 +41,7 @@ export function runWords(run: RoutineRun, zone: string, locale: Locale, t: Trans
       : t(`routines.state.${run.state}` as never),
     ...(run.trigger === 'test' ? [t('routines.test.mark')] : []),
     ...(run.missed ? [t('routines.missed', { count: run.missed })] : []),
-    // A run settled before follow-on work was kept apart recorded its whole chain, and says so.
-    ...(run.usd !== undefined ? [wholeChain(run) ? t('routines.wholeChain', { cost: costWords(run.usd, locale) }) : costWords(run.usd, locale)] : []),
+    ...(run.usd !== undefined ? [costWords(run.usd, locale)] : []),
     // The work the run led to is its own figure, never added to the run's cost.
     ...(run.followOn?.turns ? [t('routines.followOn', { cost: costWords(run.followOn.usd, locale) })] : [])];
   return parts.join(' · ');

@@ -72,7 +72,6 @@ export const routines = {
   'routines.model.is': 'Model {model}',
   'routines.cost.each': 'About {cost} a run',
   'routines.followOn': 'follow-on work {cost}',
-  'routines.wholeChain': 'whole chain {cost}',
   'routines.when.work': 'Looks every {minutes} min while nothing changes',
   'routines.next.idle': 'Idle: no open items',
   'routines.outcome.triage': 'checked, nothing needed',

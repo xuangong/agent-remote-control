@@ -239,18 +239,28 @@ describe('a standing bot\'s routines', () => {
     f.read(); f.advance(600_000); await f.fire();
     expect(f.inbox().inbox!.routines![0]!.runs.at(-1)).toMatchObject({ state: 'waiting' });
   });
-  it('keeps a run recorded before the split as its whole chain: a later turn of the chain adds to that figure, never to an own cost it does not have', async () => {
+  it('gives every run it settles a follow-on figure, empty when nothing followed, so a quiet run reads as its own cost', async () => {
     const f = fixture();
     await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen });
     f.advance(600_000); await f.fire(); f.read();
-    const chain = f.broker.chains.list().find(item => item.cause === 'routine')!.id;
-    // The shape of run 6 of a summary routine on 2026-12-11: done, with the chain's tokens and ≈$ as its own figures and no followOn.
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toEqual(expect.objectContaining({ state: 'done', usd: 3, tokens: 1_000_000, followOn: { turns: 0, tokens: 0, usd: 0 } }));
+    // A run that failed in its own turn is settled the same way.
+    const g = fixture();
+    await g.broker.hostCall('mac', { action: 'set_routine', owner: g.as('chief'), name: 'Cheap check', schedule: everyTen, model: 'no-such-model' });
+    g.read(); g.advance(600_000); await g.fire(); g.settleSubs();
+    const sub = g.state().find(team => team.task)!;
+    await g.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome: 'failed', text: 'There is an issue with the selected model.' });
+    expect(g.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'failed', followOn: { turns: 0, tokens: 0, usd: 0 } });
+  });
+  it('adds a later turn of the chain of a run settled without a follow-on figure (by 0.3.49 or earlier) to its follow-on work, never to its own cost', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen });
+    f.advance(600_000); await f.fire(); f.read();
+    // The shape of run 6 of a summary routine on 2026-12-11: done, with tokens and ≈$ and no followOn.
     f.edit(draft => { const run = draft.find(team => team.inbox?.botId === ids.chief)!.inbox!.routines![0]!.runs[0]!; Object.assign(run, { state: 'done', startedAt: 1, endedAt: 1, tokens: 19_797_692, usd: 18.84 }); });
     await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
-    const run = f.broker.routines(ids.chief)[0]!.runs[0]!;
-    expect(run).toMatchObject({ chain, tokens: 20_797_692 });
-    expect(run.usd).toBeCloseTo(21.84, 6);
-    expect(run.followOn).toBeUndefined();
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ tokens: 19_797_692, usd: 18.84, followOn: { turns: 1, tokens: 1_000_000, usd: 3 } });
   });
   it('gives a run the cost of its own turn, and the later turns of its chain as follow-on work apart from it', async () => {
     const f = fixture();

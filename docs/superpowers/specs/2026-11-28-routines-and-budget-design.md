@@ -312,8 +312,8 @@ A goal's turns keep their own goal chain. The ledger shows real spend, so a budg
 own session in its chain (the bot's main session, or the run's own sub-session). Every other turn of the chain (the bot's later turns, other
 bots, the sub-sessions it started) is the run's **follow-on work**, kept as `followOn { turns, tokens, usd }` and shown with its own label in
 the routine history, in `list_routines` and on the page; it is never added to the run's cost. A summary that costs $1 and leads to $250 of
-work reads "≈ $1 · follow-on work ≈ $250", not "$250". A run settled before this rule has no `followOn` and its figure is its whole chain's: it
-keeps that meaning and reads "whole chain ≈ $250" (no migration; such runs age out of the last 20). The work routine's daily tally and the unattended budget hold both.
+work reads "≈ $1 · follow-on work ≈ $250", not "$250". Every run settled from the next release on carries `followOn`, empty when
+nothing followed. A run without it (settled by 0.3.49 or earlier) reads as recorded, unlabelled: no migration, and such runs age out of the last 20. The work routine's daily tally and the unattended budget hold both.
 
 What each adapter reports today (`packages/agent-provider-*/src`):
 

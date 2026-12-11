@@ -37,9 +37,8 @@ describe('the next run and the runs in words', () => {
     const run = (extra: Partial<RoutineRun>): RoutineRun => ({ n: 3, trigger: 'schedule', dueAt: Date.parse('2026-11-30T10:00:00Z'), state: 'done', ...extra });
     const alone = { turns: 0, tokens: 0, usd: 0 };
     expect(runWords(run({ usd: 0.0421, followOn: alone }), 'UTC', 'en', en)).toBe('Run 3 · Mon 10:00 · done · ≈ $0.042');
-    // A run recorded before the split (2026-12-11: run 6 of a summary routine read ≈ $100.53 as its own cost) says its figure is the whole chain's.
-    expect(runWords(run({ tokens: 104_556_644, usd: 100.53 }), 'UTC', 'en', en)).toBe('Run 3 · Mon 10:00 · done · whole chain ≈ $101');
-    expect(runWords(run({ tokens: 104_556_644, usd: 100.53 }), 'UTC', 'zh', zh)).toContain('整条链 ≈ $101');
+    // An empty follow-on figure adds nothing to the line.
+    expect(runWords(run({ usd: 0.0421 }), 'UTC', 'en', en)).toBe('Run 3 · Mon 10:00 · done · ≈ $0.042');
     expect(runWords(run({ state: 'skipped', reason: 'budget' }), 'UTC', 'en', en)).toBe('Run 3 · Mon 10:00 · skipped: over budget');
     expect(runWords(run({ state: 'skipped', reason: 'provider limit' }), 'UTC', 'en', en)).toContain('provider usage limit');
     expect(runWords(run({ trigger: 'test', missed: 2, state: 'running' }), 'UTC', 'en', en)).toBe('Run 3 · Mon 10:00 · working · test · 2 missed runs included');

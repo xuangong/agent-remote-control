@@ -174,7 +174,7 @@ export class BotRoutines {
    * Sets a routine by name, replacing the one of that name (its runs stay). A bot sets its own; an event routine is the person's alone,
    * and a bot working in an unattended chain sets none, so unattended work cannot enlarge itself.
    */
-  setRoutine(bot: Assistant, spec: RoutineSpec, by: 'person' | 'bot', unattended = false): Promise<{ routines: Routine[]; hook?: { token: string } }> {
+  setRoutine(bot: Assistant, spec: RoutineSpec, by: 'person' | 'bot', unattended = false): Promise<{ routines: Routine[]; hook?: { token: string }; warning?: string }> {
     if (by === 'bot' && unattended) fail('A routine or event cannot set routines; it can pause or delete them.');
     if (by === 'bot' && spec.schedule.kind === 'event') fail('Only the person sets a routine that an event starts.');
     if (spec.name === 'work') fail('The work routine follows your open board items; name your routine otherwise.');
@@ -208,7 +208,8 @@ export class BotRoutines {
         if (spec.workspace) routine.workspace = spec.workspace;
       }
       box.routines = [...others, routine];
-      return { routines: box.routines, ...(token ? { hook: { token, ...(signing ? { signing } : {}) } } : {}) };
+      const below = capBelowSchedule(routine);
+      return { routines: box.routines, ...(token ? { hook: { token, ...(signing ? { signing } : {}) } } : {}), ...(below ? { warning: below } : {}) };
     });
   }
   /** The person replaces a webhook routine's secret: the old address stops answering at once. */
@@ -454,6 +455,20 @@ export class BotRoutines {
     const seat = inbox.members[0]!;
     return { chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(run.model ? { model: run.model } : {}), readOnly: routine.review === true || run.outcome === 'triage' || routine.schedule.kind === 'event' && routine.workspace !== 'same', ...(routine.review ? { review: true as const } : {}), ...(run.outcome === 'triage' ? { triage: true as const } : {}), ...(routine.schedule.kind === 'event' ? { quiet: true as const } : {}), text };
   }
+  /**
+   * A due time past the routine's own daily limit is skipped, and the bot is told once, at the first skip after a run: a short message in its
+   * inbox naming the routine and its limit, so it can raise the limit or leave it. The skips that follow tell it nothing more.
+   */
+  private limited(inbox: SavedTeam, routine: Routine, dueAt: number, now: number, trigger: RoutineRun['trigger'] = 'schedule'): void {
+    const told = routine.runs.at(-1)?.reason === 'daily limit';
+    this.skip(routine, dueAt, now, 'daily limit', trigger);
+    if (told || routine.by === 'system') return;
+    const seat = inbox.members[0]!, run = routine.runs.at(-1)!;
+    const text = routineText({ name: routine.name, detail: 'skipped: daily limit', quiet: true,
+      prompt: `This routine ran ${routine.maxRunsPerDay} ${routine.maxRunsPerDay === 1 ? 'time' : 'times'} in the last 24 hours, its own limit (max_runs_per_day), so its due times are skipped until the oldest of those runs is a day old. Raise the limit with set_routine if it should run more often; otherwise nothing is needed.` });
+    const message = { id: digest(['routine-limit', inbox.id, routine.id, run.n]), from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now };
+    try { assertTeamQueueCapacity(inbox, message); inbox.messages.push(message); } catch { /* A full queue already has the bot's attention; the skip stays recorded. */ }
+  }
   private skip(routine: Routine, dueAt: number, now: number, reason: string, trigger: RoutineRun['trigger'] = 'schedule'): void {
     routine.runs = [...routine.runs, { n: ++routine.runCount, trigger, dueAt, state: 'skipped' as const, endedAt: now, reason, ...(routine.work ? { outcome: 'skipped' as const } : {}) }].slice(-ROUTINE_RUNS_KEPT);
   }
@@ -608,7 +623,7 @@ export class BotRoutines {
             delete routine.events; delete routine.eventsDropped;
             const refused = this.options.refuse?.(inbox, routine, now);
             if (refused) { this.skip(routine, now, now, refused, 'event'); continue; }
-            if (routine.maxRunsPerDay !== undefined && routine.runs.filter(run => run.state !== 'skipped' && now - run.dueAt < DAY_MS).length >= routine.maxRunsPerDay) { this.skip(routine, now, now, 'daily limit', 'event'); continue; }
+            if (routine.maxRunsPerDay !== undefined && routine.runs.filter(run => run.state !== 'skipped' && now - run.dueAt < DAY_MS).length >= routine.maxRunsPerDay) { this.limited(inbox, routine, now, now, 'event'); continue; }
             routine.lastEventAt = now;
             this.queue(inbox, teams, routine, now, now, 'event', 0, started, { events, dropped });
             continue;
@@ -625,7 +640,7 @@ export class BotRoutines {
           if (waiting || working) { this.skip(routine, dueAt, now, 'overlap'); continue; }
           const refused = this.options.refuse?.(inbox, routine, now);
           if (refused) { this.skip(routine, dueAt, now, refused); continue; }
-          if (routine.maxRunsPerDay !== undefined && routine.runs.filter(run => run.state !== 'skipped' && now - run.dueAt < DAY_MS).length >= routine.maxRunsPerDay) { this.skip(routine, dueAt, now, 'daily limit'); continue; }
+          if (routine.maxRunsPerDay !== undefined && routine.runs.filter(run => run.state !== 'skipped' && now - run.dueAt < DAY_MS).length >= routine.maxRunsPerDay) { this.limited(inbox, routine, dueAt, now); continue; }
           this.queue(inbox, teams, routine, dueAt, now, 'schedule', 0, started);
         }
         inbox.revision++; inbox.updatedAt = now;
@@ -635,4 +650,17 @@ export class BotRoutines {
     await this.recordStarted(started);
     await this.startSubs();
   }
+}
+
+/** How many times a day a schedule is due, where that is fixed: every N minutes, or once a day on the days it names. */
+function runsPerDay(schedule: RoutineSchedule): number | undefined {
+  if (schedule.kind === 'every') return Math.floor(1440 / schedule.minutes);
+  if (schedule.kind === 'daily' || schedule.kind === 'weekdays') return 1;
+  return undefined;
+}
+/** A routine whose own daily limit is below what its schedule asks for: what set_routine says back, so the gap is not a surprise. */
+export function capBelowSchedule(routine: Pick<Routine, 'schedule' | 'maxRunsPerDay'>): string | undefined {
+  const due = runsPerDay(routine.schedule);
+  if (routine.maxRunsPerDay === undefined || due === undefined || routine.maxRunsPerDay >= due) return undefined;
+  return `This schedule is due ${due} times a day but max_runs_per_day is ${routine.maxRunsPerDay}: ${due - routine.maxRunsPerDay} due times a day will be skipped.`;
 }

@@ -151,6 +151,24 @@ describe('a standing bot\'s routines', () => {
     f.advance(600_000); await f.fire();
     expect(f.inbox().inbox!.routines![0]!.runs).toEqual([expect.objectContaining({ n: 1, state: 'running' }), expect.objectContaining({ n: 2, state: 'skipped', reason: 'overlap' })]);
   });
+  it('says when a daily limit is below the schedule, and tells the bot once when its routine reaches the limit', async () => {
+    const f = fixture();
+    // Every 5 minutes is 288 due times a day; a limit of 2 skips the rest, and set_routine says so.
+    expect(await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Limited', schedule: { kind: 'every', minutes: 5 }, maxRunsPerDay: 2 }))
+      .toMatchObject({ warning: 'This schedule is due 288 times a day but max_runs_per_day is 2: 286 due times a day will be skipped.' });
+    expect(await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Daily', schedule: { kind: 'daily', time: '09:00' }, maxRunsPerDay: 1 })).not.toHaveProperty('warning');
+    // What reached the bot at each due time, before it read it.
+    const told: string[] = [];
+    for (let tick = 0; tick < 5; tick++) {
+      f.advance(300_000); await f.fire();
+      told.push(...f.inbox().messages.filter(message => message.status === 'queued' && parseTaskInputs(message.text)?.some(input => input.kind === 'routine' && input.name === 'Limited' && input.detail === 'skipped: daily limit')).map(message => message.text));
+      f.read(); await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1 });
+    }
+    const limited = f.inbox().inbox!.routines!.find(routine => routine.name === 'Limited')!;
+    expect(limited.runs.map(run => run.state === 'skipped' ? run.reason : run.state)).toEqual(['done', 'done', 'daily limit', 'daily limit', 'daily limit']);
+    // Three skips, one message: the first skip after a run tells the bot, naming the routine and its limit.
+    expect(told).toEqual([expect.stringContaining('ran 2 times in the last 24 hours, its own limit (max_runs_per_day)')]);
+  });
   it('stops a routine at its own runs per day, runs a once routine one time, and keeps its history to the last twenty', async () => {
     const f = fixture();
     await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Limited', schedule: { kind: 'every', minutes: 5 }, maxRunsPerDay: 2 });

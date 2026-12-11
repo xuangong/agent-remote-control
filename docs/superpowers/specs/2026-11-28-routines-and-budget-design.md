@@ -356,6 +356,11 @@ Settings document `unattended`: `{ timeZone, paused, absenceDays, budget, prices
 per routine `model`, `maxRunsPerDay?` and `perRun?` (≈$; a routine's ceiling, tighter than the account's). `budget` = `{ perDay?, perMonth?, perRun? }` in USD (account and bot level) and `runsPerDay?`. The
 per-routine cap on runs per day is a simple count, default none; the account system bound is 200 runs a day.
 
+**A routine's own daily limit (decided 2026-12-11).** `set_routine` answers with a `warning` when `maxRunsPerDay` is below what the schedule
+asks (every N minutes: 1440/N a day; daily and weekdays: 1), naming how many due times a day will be skipped. A due time past the limit is
+a skipped run with reason `daily limit`, and the first such skip after a run queues one short message for the bot (`[Routine "<name>" ·
+skipped: daily limit]` with the limit and what to do); the skips that follow tell it nothing more. The system routines tell nothing.
+
 **Before each unattended start** (a timer, routine or event about to queue its message) the Relay checks, in order: the account pause,
 the bot's pause, the routine's pause, `absence`, the **provider's usage window** (11.3), the routine's runs today, the account's day
 and month cost against the account caps, the bot's against its caps, runs per day. The first that fails is recorded on the run (or the

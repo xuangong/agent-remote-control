@@ -1,4 +1,4 @@
-// Component projects: webkit-mobile
+// Component projects: webkit-desktop, webkit-mobile
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 // Opening a conversation again lands where a common IM app does (conversation-column V17), in Bot mode's real layout on builder states:

@@ -17,6 +17,9 @@ export interface TimelineReadingContinuity { identity: string; positions: Timeli
 
 interface TimelineHistoryLoading { hasOlder: boolean; cursor?: string; load(): void | Promise<void> }
 
+/** Keys that scroll the timeline when it has focus. */
+const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
 /** The distance from the end within which the reader is at the latest message: no "Back to latest" shows, and a reopen lands at the latest. */
 const LATEST_DISTANCE = 64;
 
@@ -277,7 +280,10 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     }
   }
 
-  /** The reader moved: an arrival no longer counts as part of opening. */
+  /**
+   * The reader moved: an arrival no longer counts as part of opening. Only the reader's input says so (a wheel, a touch, a scroll key,
+   * the scrollbar), never a scroll event: the page's own restore and the browser's layout scroll too, by amounts a browser rounds.
+   */
   function readerMoved(): void {
     openedAt.current = undefined;
   }
@@ -385,7 +391,6 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     } else if (viewport.scrollTop > lastScrollTop.current && bottomDistance(viewport) <= 1) {
       following.current = true;
     }
-    readerMoved();
     expectedScroll.current = undefined;
     lastScrollTop.current = viewport.scrollTop;
     captureAnchor();
@@ -445,6 +450,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   function onPointerDown(event: PointerEvent<HTMLDivElement>): void {
     const viewport = event.currentTarget;
     if (event.pointerType !== 'mouse' || event.target !== viewport || event.clientX < viewport.getBoundingClientRect().right - 16) return;
+    readerMoved();
     draggingScrollbar.current = true;
   }
 
@@ -466,6 +472,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (scrollKeys.has(event.key)) readerMoved();
     const movesUp = ['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey && event.target === event.currentTarget);
     if (movesUp) { historyIntent.current = true; pauseFollowing(); prefetchHistory(); }
   }

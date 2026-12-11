@@ -48,7 +48,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 | V13 | `conversation-sync.test.ts` (behind, caught up, offline), `AssistantTopBar.test.tsx` (header words), `SessionWorkbench.sync.test.tsx` (report and gate), `InteractionPanel.test.tsx`, `AgentTimeline.turns.test.tsx` (saved request unanswerable), `conversation-sync.spec.ts` (Chromium and WebKit; desktop and phone; English and Chinese) |
 | V14 | `child-list.test.ts` (split and search rules), `AgentChildSessionList.test.tsx`, `BotRoster.test.tsx`, `task-directory.test.tsx`, `children.test.ts` and `child-transcript.test.ts` (Claude child state from its transcript), `subagent-list.spec.ts` (Chromium and WebKit, desktop and phone, en and zh) |
 | V15 | agent-client `exchanges.test.ts`, `activity-runs.test.ts`, `AgentTimeline.exchanges.test.tsx`, `two-party-threads.spec.ts` (phone 320 and 390, desktop; light and dark), E42 |
-| V17 | `useTimelineScroll.test.tsx` (opening a conversation, top and bottom origin), `reading-restore.test.ts`, `chat-reopen.spec.ts` (chromium-mobile, webkit-mobile, chromium-desktop; en and zh) |
+| V17 | `useTimelineScroll.test.tsx` (opening a conversation, top and bottom origin), `reading-restore.test.ts`, `chat-reopen.spec.ts` (chromium-desktop, chromium-mobile, webkit-desktop, webkit-mobile; en and zh) |
 | V16 | agent-client `two-party-thread.test.ts`, `AgentTimeline.exchanges.test.tsx`, `two-party-threads.spec.ts`, E42 |
 
 ## Mutations the tests catch

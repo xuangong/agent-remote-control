@@ -257,6 +257,18 @@ describe('useTimelineScroll reading memory', () => {
       expect(controls.firstUnread).toBe('epoch-one:10');
     });
 
+    it('does not take a scroll the reader made no input for (the browser rounding the restore) as the reader moving', () => {
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} />));
+      readBack();
+      reopen({ settling: true });
+      act(() => {
+        viewport().scrollTop = viewport().scrollTop + 2;
+        viewport().dispatchEvent(new Event('scroll'));
+      });
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} entryCount={12} />));
+      expect(viewport().scrollTop).toBe(end(12));
+    });
+
     it('keeps a reader who moved since opening, or whose copy was confirmed, on their row when newer messages arrive', () => {
       act(() => root.render(<Surface scrollOrigin={scrollOrigin} />));
       readBack();

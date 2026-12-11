@@ -34,10 +34,15 @@ export function bundleBudget(budgets: readonly BundleBudget[]): Plugin {
   return {
     name: 'agent-remote-bundle-budget',
     apply: 'build',
-    generateBundle(_options, bundle) {
-      const chunks = Object.values(bundle).flatMap(item => item.type === 'chunk' ? [{ fileName: item.fileName, name: item.name, isEntry: item.isEntry, code: item.code }] : []);
-      const { exceeded } = measureBundle(chunks, budgets);
-      if (exceeded.length) this.error(exceeded.join('\n'));
+    // After every other plugin's generateBundle: Vite's import analysis still prepends the `__vite__mapDeps` table to a chunk there,
+    // and the budget measures the code the build writes.
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const chunks = Object.values(bundle).flatMap(item => item.type === 'chunk' ? [{ fileName: item.fileName, name: item.name, isEntry: item.isEntry, code: item.code }] : []);
+        const { exceeded } = measureBundle(chunks, budgets);
+        if (exceeded.length) this.error(exceeded.join('\n'));
+      },
     },
   };
 }

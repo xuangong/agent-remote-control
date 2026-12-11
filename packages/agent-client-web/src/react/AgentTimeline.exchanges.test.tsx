@@ -87,10 +87,10 @@ it('keeps the frames as markers when the Relay cannot answer, and the send call 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const container = await show(directory(vi.fn(async () => { throw new Error('offline'); })));
   expect(markers(container).map(item => item.dataset.exchangeDirection)).toEqual(['in']);
-  // The send call the Relay could not account for stays a step of the work: the work line counts one more step than where the Relay recorded it.
-  const unaccounted = container.querySelector('.agent-work-line')!.textContent;
-  const accounted = (await show()).querySelector('.agent-work-line')!.textContent;
-  expect(unaccounted).not.toBe(accounted);
+  // The send call the Relay could not account for stays a step of the work; where the Relay recorded it, the turn has no other step
+  // (its remark shows as a message in Concise), so it has no work line.
+  expect(container.querySelector('.agent-work-line')).not.toBeNull();
+  expect((await show()).querySelector('.agent-work-line')).toBeNull();
 });
 
 it('changes nothing in a conversation that is no bot\'s', async () => {

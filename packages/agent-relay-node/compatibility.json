@@ -155,6 +155,7 @@
         "packages/agent-remote-lab/playwright.components.config.ts",
         "packages/agent-remote-lab/public",
         "packages/agent-remote-lab/src",
+        "packages/agent-remote-lab/start-chunk-styles-plugin.ts",
         "packages/agent-remote-lab/tsconfig.e2e.json",
         "packages/agent-remote-lab/tsconfig.json",
         "packages/agent-remote-lab/vite.config.ts",
@@ -196,7 +197,7 @@
         "packages/codex-daemon-client/tsconfig.test.json",
         "packages/codex-daemon-client/vitest.config.ts"
       ],
-      "digest": "sha256:02ca99c5be5ad48a97bedb922318ac6f8499075d8b6dba8de0275ee21c032a49"
+      "digest": "sha256:b0f67891feff2e27e109b6570b88c3c75fee3fa987d153fc8ff647150c817539"
     }
   },
   "providers": [

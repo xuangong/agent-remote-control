@@ -16,8 +16,8 @@ export default defineConfig({
   // the App chunk to about 602 KB with the desktop's keyboard, context menus and their words in both languages, and raised its budget to
   // 610 KB. The words of both languages are not in it but in the `locale` chunk beside it, so a Chinese chunk would not shrink it.
   // The bots' work items (2026-11-23) passed it; an assistant's details now load when the reader opens them (about 4 KB).
-  // 0.3.49 (2026-12-11) reached 610.3 KB on Linux (609.3 KB on the Mac: gzip output differs by platform, so keep headroom); the bot
-  // workbench's ledger list now loads when a workbench first shows it (about 2.7 KB).
+  // 0.3.49 (2026-12-11) reached 610.3 KB on Linux (609.3 KB on the Mac); the bot workbench's ledger list now loads when a workbench
+  // first shows it (about 2.7 KB). Sizes are measured with pako's gzip, so the Mac and Linux report the same number: App 607.5 KB, entry 69.3 KB.
   plugins: [react(), startChunkStyles('App'), launchScreen(), bundleBudget([{ chunk: 'entry', gzipBytes: 70_000 }, { chunk: 'App', gzipBytes: 610_000 }]),
     // The installed app's service worker (/sw.js) with this build's shell: the entry, the App chunk it loads at once and the screens the first paint leaves for later.
     appShellWorker({ worker: fileURLToPath(new URL('./src/app-shell/service-worker.ts', import.meta.url)), startChunks: ['App', 'SettingsPage', 'TraceView', 'ReplicaInspector', 'BoardList'] }), {

@@ -62,6 +62,8 @@
     "uplinkDisconnects": [], "controller": { "version": "0.3.28" }, "machine": { "loadAverage": [0.5, 0.4, 0.3], "freeMemoryRatio": 0.3, "controllerRssBytes": 120000000 }
   },
   "syncSlowReport": { "requestId": "req-8c1d2e44-0b7a-4f19-a2c3-5e6f70819a2b", "sessionRef": "9f86d081884c7d65", "agentId": "agent-3f2b6c8d", "syncSlow": { "ms": 7400, "stage": "attach" } },
+  "syncSlowTimedReport": { "requestId": "req-2b7e4c90-5d1a-4e36-9f08-a1c2d3e4f506", "agentId": "agent-3f2b6c8d", "syncSlow": { "ms": 6200, "stage": "connection", "spent": { "connection": 4100, "host": 1500, "first_page": 600 } } },
+  "syncSlowOpenReport": { "requestId": "req-6a1f0b3c-8e2d-4c57-b9a4-0d1e2f3a4b5c", "syncSlow": { "ms": 15000, "stage": "host", "spent": { "host": 15000 }, "open": true } },
   "syncSlowIncident": {
     "version": 1, "id": "inc-m1abc2dj-9a01", "trigger": "sync_slow", "capturedAt": 1796300000000, "code": "sync_slow", "repeats": 0, "sessionRef": "9f86d081884c7d65",
     "stages": [], "timeline": [], "pendingWaits": [], "uplinkDisconnects": [], "syncSlow": { "ms": 7400, "stage": "attach" }, "controller": { "version": "0.3.33" },

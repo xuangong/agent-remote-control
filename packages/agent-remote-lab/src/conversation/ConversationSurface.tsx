@@ -79,10 +79,10 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   // Rows kept from an earlier read stay on screen at once; while the Relay has not confirmed them the header says so and their requests wait.
   const online = useBrowserOnline();
   const sync = conversationSync(state, { online, ...(host ? { hostOnline: host.online } : {}) });
-  // How long "Syncing…" lasts is measured per open; one that passes 5 s is reported with the stage it waited on, so the next slow case explains itself.
+  // How long "Syncing…" lasts is measured per open; one of 3 s or more is reported with the time spent in each stage, so the next slow case explains itself.
   const syncMeter = useMemo(() => createSyncMeter(), [state?.agent?.id]);
   const reportSlowSync = useSyncSlowReport(hostId, state?.agent?.id ?? attachingAgentId);
-  const syncStage = opening || (attachingAgentId !== undefined && !state?.agent) ? 'attach' : connectionStatus === 'ready' || connectionStatus === 'catching_up' ? 'first_page' : 'connection';
+  const syncStage = sync === 'host_offline' ? 'host' : opening || (attachingAgentId !== undefined && !state?.agent) ? 'attach' : connectionStatus === 'ready' || connectionStatus === 'catching_up' ? 'first_page' : 'connection';
   const syncWaiting = sync === 'syncing' || sync === 'host_offline';
   useEffect(() => {
     const look = () => { const slow = syncMeter.observe({ syncing: syncWaiting, stage: syncStage }, Date.now()); if (slow) reportSlowSync(slow); };

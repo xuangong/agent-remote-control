@@ -159,6 +159,12 @@ describe('observability', () => {
     expect(record).toMatchObject({ syncSlow: { ms: 7400, stage: 'attach' } });
     expect(JSON.stringify(record)).not.toMatch(/prompt|title|text/);
     expect((await report({ requestId: 'req-ui-10', syncSlow: { ms: 7400, stage: 'attach', text: 'hello' } })).status).toBe(400);
+    // The time in each stage, and a sync still going, are kept as the page sent them.
+    const timed = { ms: 16000, stage: 'host', spent: { connection: 1000, host: 15000 }, open: true };
+    expect((await report({ requestId: 'req-ui-11', syncSlow: timed })).status).toBe(200);
+    const rows = await f.obs.store.list();
+    const kept = await Promise.all(rows.map(each => f.obs.store.read(each.id)));
+    expect(kept.map(each => (each as { syncSlow?: unknown }).syncSlow)).toContainEqual(timed);
   });
   it('records a bot whose presence the Relay found abnormal with its cause and codes, and nothing else', async () => {
     const f = await fixture();

@@ -40,6 +40,7 @@ export const client: AreaMessages<typeof english> = {
   'client.send.uncertain': '没能确认送达。再发之前先看看对话里有没有。',
   'client.send.failed': '没发出去',
   'client.send.unconfirmed': '不确定有没有送到',
+  'client.send.waitingForNetwork': '等待网络',
   'client.send.sending': '正在发送…',
   'client.send.queued': '已排队，等对话轮到它…',
   'client.send.sent': '已发送，等对话更新…',

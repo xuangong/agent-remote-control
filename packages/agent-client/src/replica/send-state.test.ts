@@ -1,5 +1,6 @@
 import { describe as suite, expect, it } from 'vitest';
 
+import { translator } from '../presentation/messages.js';
 import { awaitsEcho, canSettle, describe, retriesSameOperation, SEND_STATES, transition, type SendEvent, type SendState, type SendStep } from './send-state.js';
 
 const NEW_ATTEMPT = 'This message may not have arrived. If it is not in the conversation, Retry sends it again.';
@@ -90,6 +91,24 @@ suite('the words a reader sees', () => {
     ['unconfirmed', undefined, 'Delivery not confirmed', true, 'unconfirmed'],
     ['failed', undefined, 'Not sent', true, 'failed'],
   ] as const)('%s with %s delivery reads "%s"', (state, delivery, label, settled, deliveryState) => {
-    expect(describe(state, delivery)).toEqual({ label, settled, deliveryState });
+    expect(describe(state, delivery)).toEqual({ label, settled, deliveryState, waiting: false });
+  });
+
+  // C3: the words follow the connection as well as the send state. A message that has not reached the Relay waits for the network
+  // while the device has none, and says so instead of "Sending…"; it leaves that by itself when the network is back.
+  it.each([
+    ['sending', undefined, 'Waiting for network', false, 'pending', true],
+    ['sending', 'next_turn', 'Waiting for network', false, 'pending', true],
+    ['awaiting_echo', undefined, 'Sent — waiting for conversation…', false, 'pending', false],
+    ['awaiting_echo', 'next_turn', 'Queued — waiting for conversation…', false, 'pending', false],
+    ['unconfirmed', undefined, 'Delivery not confirmed', true, 'unconfirmed', false],
+    ['failed', undefined, 'Not sent', true, 'failed', false],
+  ] as const)('without a network, %s with %s delivery reads "%s"', (state, delivery, label, settled, deliveryState, waiting) => {
+    expect(describe(state, delivery, undefined, 'offline')).toEqual({ label, settled, deliveryState, waiting });
+    expect(describe(state, delivery, undefined, 'online').waiting).toBe(false);
+  });
+
+  it('says it in the reader\'s language', () => {
+    expect(describe('sending', undefined, translator('zh'), 'offline').label).toBe('等待网络');
   });
 });

@@ -40,6 +40,7 @@ export const client = {
   'client.send.uncertain': 'Delivery is not confirmed. Check the conversation before sending again.',
   'client.send.failed': 'Not sent',
   'client.send.unconfirmed': 'Delivery not confirmed',
+  'client.send.waitingForNetwork': 'Waiting for network',
   'client.send.sending': 'Sending…',
   'client.send.queued': 'Queued — waiting for conversation…',
   'client.send.sent': 'Sent — waiting for conversation…',

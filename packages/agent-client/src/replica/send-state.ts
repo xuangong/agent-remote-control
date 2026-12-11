@@ -4,8 +4,8 @@
  * transport; the caller applies the step it returns.
  *
  * Contract (seam S6, `docs/current/agent-remote/seams.md`):
- * - `sending`: the message left the composer and the Relay has not answered. Shown as "Sending…". With a next-turn delivery
- *   the words change once it is acknowledged ("Queued").
+ * - `sending`: the message left the composer and the Relay has not answered. Shown as "Sending…", or "Waiting for network"
+ *   while the device has no connection. With a next-turn delivery the words change once it is acknowledged ("Queued").
  * - `awaiting_echo`: the Host accepted it; the conversation has not shown it yet. It is settled (`delivered`, the pending
  *   message is removed) by its echo in the timeline, or at once when the Host handled it as a command.
  * - `unconfirmed`: delivery is uncertain (a timeout, a dropped connection, a stop, an outcome the Host cannot report, a
@@ -106,13 +106,24 @@ export interface SendWords {
   readonly settled: boolean;
   /** The state a page exposes for styling and tests: the settled state itself, or `pending`. */
   readonly deliveryState: SendState | 'pending';
+  /** The message has not reached the Relay and the device has no connection: it waits for the network and leaves by itself. */
+  readonly waiting: boolean;
 }
 
-export function describe(state: SendState, delivery?: 'immediate' | 'next_turn', t: Translate = translator('en')): SendWords {
+/** Whether this device can reach the Relay now, as the page's one connection state says. */
+export type SendNetwork = 'online' | 'offline';
+
+/**
+ * The words of a send state. They follow the connection as well as the state: a message still `sending` while the device has no
+ * connection says "Waiting for network" (the IM clock) instead of "Sending…", and changes back by itself when it returns.
+ */
+export function describe(state: SendState, delivery?: 'immediate' | 'next_turn', t: Translate = translator('en'), network: SendNetwork = 'online'): SendWords {
   const settled = canSettle(state);
+  const waiting = state === 'sending' && network === 'offline';
   const label = t(state === 'failed' ? 'client.send.failed'
     : state === 'unconfirmed' ? 'client.send.unconfirmed'
+    : waiting ? 'client.send.waitingForNetwork'
     : state === 'sending' ? 'client.send.sending'
     : delivery === 'next_turn' ? 'client.send.queued' : 'client.send.sent');
-  return { label, settled, deliveryState: settled ? state : 'pending' };
+  return { label, settled, deliveryState: settled ? state : 'pending', waiting };
 }

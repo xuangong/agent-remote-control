@@ -1,4 +1,6 @@
 import { useBrowserOnline } from './kernel/useBrowserOnline.js';
+import { useConnectionView } from './kernel/connection-title.js';
+import { SendNetworkContext } from '@orchardworks/agent-client-web/react';
 import { relayLinkView, watchPageResume, type ChannelLink } from '@orchardworks/agent-client';
 import { DeviceLinkContext, type DeviceLink } from './kernel/device-link.js';
 import type { AccountFacts } from './kernel/account.js';
@@ -19,6 +21,8 @@ import { RelayLinkReport, WorkspaceReady, WorkspaceReadable, scopeFor, storedRow
 const SecurityPanel = lazy(() => import('./features/computers/SecurityPanel.js').then(module => ({ default: module.SecurityPanel })));
 /** The device link's words, from the page's catalogue; they load with the workspace, so the sign-in entry stays small. */
 const DeviceLinkWords = lazy(() => import('./kernel/DeviceLinkIndicator.js').then(module => ({ default: module.DeviceLinkWords })));
+/** The connection title over a screen whose top bar does not show it; the workspace has loaded it before the link can go down. */
+const ConnectionTitle = lazy(() => import('./kernel/ConnectionTitle.js').then(module => ({ default: module.ConnectionTitle })));
 const jsonPost = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' };
 const navigateToLogin = (url: string) => window.location.replace(url);
 export function GatewayController({ children, navigate = navigateToLogin, automaticAccess = false }: {
@@ -49,6 +53,14 @@ export function GatewayController({ children, navigate = navigateToLogin, automa
   // The page's one connection indicator: this device's link to the Relay, after the usual grace for a quick socket swap.
   const link = relayLinkView({ accessReady: ready, needsSignIn, channel: channelLink, browserOnline });
   const notice = useRecoveryNotice('device-link', link.state !== 'online', !!access);
+  // The title of every screen says it within about a second, from the browser's network events and the activity channel's link.
+  const connection = useConnectionView(browserOnline, link.state);
+  const [titleClaims, setTitleClaims] = useState(0);
+  const claimTitle = useMemo(() => (shown: boolean) => {
+    if (!shown) return () => {};
+    setTitleClaims(count => count + 1);
+    return () => setTitleClaims(count => count - 1);
+  }, []);
   // The indicator sits in the foot of the sidebar on screen; a page without one shows it at the top.
   const [claims, setClaims] = useState(0);
   const claim = useMemo(() => (shown: boolean) => {
@@ -225,12 +237,13 @@ export function GatewayController({ children, navigate = navigateToLogin, automa
   };
   const signIn = { href: '/auth/login' + returnPath.slice(1), onClick: rememberTarget };
   const retryLink = () => { setAttempt(value => value + 1); reopenLink.current?.(); };
-  const deviceLink: DeviceLink = { claim, ...(notice && !securityOpen ? { notice: { state: link.state === 'sign_in' ? 'sign_in' : 'offline', signIn, retry: retryLink } } : {}) };
-  if (access) return <WorkspaceReady.Provider value={ready}><WorkspaceReadable.Provider value={readable}><RelayLinkReport.Provider value={relayLinkReporter}><DeviceLinkContext.Provider value={deviceLink}>
-    <div className="gateway-private" key={access.basePath} hidden={securityOpen} {...(securityOpen ? { inert: '' } : {})}>{children(new URL(access.basePath, window.location.origin).href, account, ready)}</div>
+  const deviceLink: DeviceLink = { claim, claimTitle, ...(connection ? { connection } : {}), ...(notice && !securityOpen ? { notice: { state: link.state === 'sign_in' ? 'sign_in' : 'offline', signIn, retry: retryLink } } : {}) };
+  if (access) return <WorkspaceReady.Provider value={ready}><WorkspaceReadable.Provider value={readable}><RelayLinkReport.Provider value={relayLinkReporter}><DeviceLinkContext.Provider value={deviceLink}><SendNetworkContext.Provider value={connection ? 'offline' : 'online'}>
+    <div className="gateway-private" key={access.basePath} hidden={securityOpen} data-connection={connection?.state} {...(securityOpen ? { inert: '' } : {})}>{children(new URL(access.basePath, window.location.origin).href, account, ready)}</div>
+    {connection && !titleClaims && !securityOpen ? <div className="gateway-connection"><Suspense fallback={null}><ConnectionTitle connection={connection} /></Suspense></div> : null}
     {securityOpen ? <Suspense fallback={null}><SecurityPanel onClose={closeSecurity} onSignedOut={signedOut} /></Suspense> : null}
     {deviceLink.notice && !claims ? <div className="gateway-recovery"><Suspense fallback={null}><DeviceLinkWords notice={deviceLink.notice} /></Suspense></div> : null}
-  </DeviceLinkContext.Provider></RelayLinkReport.Provider></WorkspaceReadable.Provider></WorkspaceReady.Provider>;
+  </SendNetworkContext.Provider></DeviceLinkContext.Provider></RelayLinkReport.Provider></WorkspaceReadable.Provider></WorkspaceReady.Provider>;
   // While the Relay has not answered, the page is the wordless shell, whether or not this device has been here before.
   if (access === undefined) return <WorkspaceShell />;
   return entry(failed ? 'unavailable' : 'signin');

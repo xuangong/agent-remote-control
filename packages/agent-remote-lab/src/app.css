@@ -1375,6 +1375,19 @@ html[data-input-modality="pointer"] :focus { outline: none !important; }
 /* A page with no sidebar on screen says the device link at the top, in the words and style of the sidebar's line. */
 .gateway-recovery { position: fixed; z-index: 45; top: calc(env(safe-area-inset-top) + 44px); left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); }
 .gateway-recovery > .lab-device-link { background: var(--orchard-surface); box-shadow: var(--orchard-elevation-popover); }
+/* The connection title (connection-title.md): the title of the screen on screen says "Waiting for network…" or "Connecting…". A top
+   bar that claims it shows it in its own title; otherwise it sits over the middle of the page's top bar, takes no clicks and moves nothing. */
+.lab-connection-title { display: inline-flex; align-items: center; gap: var(--orchard-space-xs); min-width: 0; color: var(--orchard-text-secondary); white-space: nowrap; }
+.lab-connection-mark { flex: none; box-sizing: border-box; width: 10px; height: 10px; border: 1.5px solid currentColor; border-inline-end-color: transparent; border-radius: 50%;
+  animation: lab-connection-turn 900ms linear infinite; }
+@keyframes lab-connection-turn { to { transform: rotate(360deg); } }
+.gateway-connection { position: fixed; z-index: 46; top: calc(env(safe-area-inset-top) + 10px); left: 50%; transform: translateX(-50%); max-width: calc(100vw - 160px);
+  pointer-events: none; }
+.gateway-connection > .lab-connection-title { box-sizing: border-box; height: 28px; padding: 0 var(--orchard-space-m); overflow: hidden; border-radius: var(--orchard-radius-pill);
+  background: var(--orchard-surface); box-shadow: var(--orchard-elevation-popover); font-size: var(--orchard-type-footnote-size); font-weight: 600; }
+/* While the connection is down no status on the page is live: the dots keep their last known colour, dimmed and still. */
+.gateway-private[data-connection] .orchard-presence-dot { opacity: 0.5; filter: grayscale(1); }
+.gateway-private[data-connection] .orchard-presence-dot::after { animation: none; opacity: 0; }
 .gateway-workspace-shell { height: 100dvh; background: var(--orchard-ground); }
 
 

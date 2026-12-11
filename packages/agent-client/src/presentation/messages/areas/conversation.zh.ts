@@ -444,6 +444,13 @@ export const conversation: AreaMessages<typeof english> = {
   'device.signIn': '请重新登录，才能继续发送。',
   'device.signInAction': '登录',
   'device.retry': '重试',
+  // The connection state in the title of every screen, and a live status shown while it is down (connection-title.md).
+  'connection.waitingForNetwork': '等待网络…',
+  'connection.connecting': '连接中…',
+  'connection.lastKnown': '最后在线时：{status}',
+  'connection.lastKnownAt': '最后在线时：{status}，{when}',
+  'connection.justNow': '刚刚',
+  'connection.minutesAgo': '{count} 分钟前',
   'name.dango': '团团',
   'name.gummies': '软糖',
   'name.nest': '窝',

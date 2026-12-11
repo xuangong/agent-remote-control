@@ -4,6 +4,8 @@ import type { ChannelLink } from '@orchardworks/agent-client';
 import { SESSION_CONNECTION_PATTERN } from '@orchardworks/agent-e2e/faults/connection-words.mjs';
 import { render } from './test/setup.js';
 import { GatewayController } from './GatewayController.js';
+import { SendNetworkContext } from '@orchardworks/agent-client-web/react';
+import { useConnectionTitle } from './kernel/ConnectionTitle.js';
 import type { AccountFacts } from './kernel/account.js';
 import { rememberWorkspaceAccess, forgetWorkspaceAccess, RelayLinkReport } from './kernel/workspace-access.js';
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
@@ -396,6 +398,65 @@ describe('the device link indicator', () => {
     expect(reopen).toHaveBeenCalledOnce();
     await setLink('up');
     expect(view.querySelector('.gateway-recovery')).toBeNull();
+  });
+
+  describe('the connection title', () => {
+    const goOffline = async (online: boolean) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online);
+      await act(async () => { window.dispatchEvent(new Event(online ? 'online' : 'offline')); });
+    };
+    afterEach(() => vi.restoreAllMocks());
+    const title = (view: HTMLElement) => view.querySelector('.gateway-connection')?.textContent;
+
+    it('says Waiting for network at once when the browser goes offline, Connecting while the link comes back, and leaves by itself', async () => {
+      const { view, setLink } = await mount();
+      expect(title(view)).toBeUndefined();
+      await goOffline(false);
+      expect(title(view)).toBe('Waiting for network…');
+      expect(view.querySelector('.gateway-private')?.getAttribute('data-connection')).toBe('waiting_network');
+      // The network is back but the channel has not reopened yet.
+      await setLink('down');
+      await goOffline(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(title(view)).toBe('Connecting…');
+      await setLink('up');
+      expect(view.querySelector('.gateway-connection')).toBeNull();
+      expect(view.querySelector('.gateway-private')?.hasAttribute('data-connection')).toBe(false);
+    });
+
+    it('says Connecting within a second of the link going down with a network, and nothing for a quick socket swap', async () => {
+      const { view, setLink } = await mount();
+      await setLink('down');
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      expect(title(view)).toBeUndefined();
+      await setLink('up');
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+      expect(title(view)).toBeUndefined();
+      await setLink('down');
+      await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+      expect(title(view)).toBe('Connecting…');
+    });
+
+    it('leaves the page\'s top to a top bar on screen that shows it in its own title, and tells sends to wait for the network', async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal('fetch', async () => Response.json({ basePath: '/u/' + 'a'.repeat(64) + '/', expiresAt: Date.now() + 600_000, refreshAfterMs: 300_000 }));
+      const seen: string[] = [];
+      function TopBar({ shown }: { shown: boolean }) {
+        const connection = useConnectionTitle(shown);
+        seen.push(`${useContext(SendNetworkContext)}:${connection?.state ?? 'up'}`);
+        return <p>{connection?.state}</p>;
+      }
+      let show!: (shown: boolean) => void;
+      function Page() { const [shown, set] = useState(true); show = set; return <GatewayController>{() => <TopBar shown={shown} />}</GatewayController>; }
+      const view = await render(<Page />);
+      await goOffline(false);
+      expect(view.querySelector('.gateway-connection')).toBeNull();
+      expect(seen.at(-1)).toBe('offline:waiting_network');
+      await act(async () => show(false));
+      expect(title(view)).toBe('Waiting for network…');
+      await goOffline(true);
+      expect(seen.at(-1)).toBe('online:up');
+    });
   });
 
   it('shows nothing when the link is back up within 5 s', async () => {

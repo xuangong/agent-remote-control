@@ -457,6 +457,13 @@ export const conversation = {
   'device.signIn': 'Sign in again to keep sending.',
   'device.signInAction': 'Sign in',
   'device.retry': 'Retry',
+  // The connection state in the title of every screen, and a live status shown while it is down (connection-title.md).
+  'connection.waitingForNetwork': 'Waiting for network…',
+  'connection.connecting': 'Connecting…',
+  'connection.lastKnown': 'Last known: {status}',
+  'connection.lastKnownAt': 'Last known: {status}, {when}',
+  'connection.justNow': 'just now',
+  'connection.minutesAgo': '{count} min ago',
   // The names an assistant without one of its own is called by (assistant-name.ts), soft small things in the design's spirit.
   'name.dango': 'Dango',
   'name.gummies': 'Gummies',

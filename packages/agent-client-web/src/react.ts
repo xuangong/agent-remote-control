@@ -4,6 +4,7 @@ export { ConversationPins } from './react/ConversationPins.js';
 export { OpeningReplyContext, TimelineSkeleton } from './react/TimelineSkeleton.js';
 export { ProcessModeContext, TimelineLettersVisible, TimelineStepLevel } from './react/TimelineDisplay.js';
 export { LocaleContext, LocaleProvider, browserLocale, useLanguageChoice, useTranslate, type LanguageSource } from './react/locale.js';
+export { SendNetworkContext } from './react/send-network.js';
 export type { AgentTimelineProps, AgentTimelineState, TimelineEntrySelection } from './react/AgentTimeline.js';
 export { isSelectableTimelineItem } from './react/AgentTimeline.js';
 export { copyMessage, formattedMessage } from './react/message-copy.js';

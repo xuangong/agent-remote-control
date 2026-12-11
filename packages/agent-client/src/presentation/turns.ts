@@ -159,3 +159,14 @@ function stepState(kind: WorkStepKind, entries: readonly ProjectedTimelineEntry[
   }
   return state;
 }
+
+/**
+ * A turn as content only (Concise) shows it: every assistant message the turn holds, in the order it wrote them, is its answer,
+ * and its work keeps the steps alone, so the assistant's remarks between tool calls never fold away. A background check's reply
+ * stays in its background step. Returns the same turn when it has no remarks.
+ */
+export function withRemarksShown(turn: Turn): Turn {
+  const remark = (step: WorkStep) => step.kind === 'narration' && step.entries.every(entry => entry.item.type === 'assistant_message');
+  if (!turn.work.some(remark)) return turn;
+  return { ...turn, work: turn.work.filter(step => !remark(step)), answer: [...turn.work.filter(remark).flatMap(step => step.entries), ...turn.answer] };
+}

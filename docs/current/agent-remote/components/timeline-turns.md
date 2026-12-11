@@ -20,7 +20,7 @@ Module: `agent-client/src/presentation/turns.ts` (`foldTurns`), `process-mode.ts
 - C8. T-5: a step is `running` while its tool call or compaction runs, `failed` when its tool call or compaction failed or it is a notice, else `done`; each tool kind (shell, read, edit/write, search, fetch, other) is its own step kind.
 - C9. T-6: only the last turn can run: when a request waits for the person, when the active turn is one of its turn ids, or, when its rows carry no turn id, when the agent is `running` or `waiting`.
 - C10. T-7: rows before the first person's message of the loaded window form a turn without a prompt.
-- C11. Disclosure table: Concise closed; Process open while the turn runs and closed when ended; Full open with every step at preview; the reader's toggle wins for that turn until the mode changes; a search hit opens the line at preview level.
+- C11. Disclosure table: Concise closed, and its remarks shown (`remarks: 'shown'`: `withRemarksShown` makes every assistant message of the turn its answer, in order, and leaves the work the steps alone; conversation-column V17); Process open while the turn runs and closed when ended; Full open with every step at preview; the reader's toggle wins for that turn until the mode changes; a search hit opens the line at preview level.
 - C12. Mode choice: the assistant's own mode, else the device default, else Concise; picking the device default stores nothing for the assistant; a stored value that is not one of `concise`, `process`, `full` reads as none.
 
 ## Limits
@@ -50,7 +50,7 @@ Module: `agent-client/src/presentation/turns.ts` (`foldTurns`), `process-mode.ts
 | C8 | `turns.test.ts` > T-5 vector rows: "a step runs, fails or is done with its tool call, compaction or notice", "each tool kind is its own step kind" |
 | C9 | `turns.test.ts` > T-6 vector rows (5) and "T-6: only the last turn can run, whatever the activity says" |
 | C10 | `turns.test.ts` > T-7 vector row "rows before the first message of the window are a turn without a prompt" |
-| C11 | `process-mode.test.ts` > "workDisclosure" (6 base rows and 24 choice and reveal rows) |
+| C11 | `process-mode.test.ts` > "workDisclosure" (6 base rows and 24 choice and reveal rows); `turns.test.ts` > "content only (withRemarksShown)" |
 | C12 | `process-mode.test.ts` > "the stored mode" (reads %j as %j, "takes the assistant's own mode, then the device's default, then Concise", "stores nothing for an assistant whose reader picks the default, and the choice otherwise") |
 | C13 | `work-summary.test.ts` > "clauses in the order the turn did them", "more than three kinds", "summarises the every-kind turn in at most three clauses" |
 | C14 | `work-summary.test.ts` > "one read names the file", "reads of several files count them", "a new file is written", "remarks and notices alone count steps", "is no line for a turn without work, and answered interactions add no clause", "names a file by the last segment of its path" |

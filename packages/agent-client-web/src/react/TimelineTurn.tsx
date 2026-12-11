@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from 'react';
 import type { ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
-import { timelineEntryKey, workSummary, type Turn, type TurnExchanges, type WorkDisclosure, type WorkStep } from '@orchardworks/agent-client';
+import { timelineEntryKey, withRemarksShown, workSummary, type Turn, type TurnExchanges, type WorkDisclosure, type WorkStep } from '@orchardworks/agent-client';
 import { ExchangeMarkers } from './exchanges/ExchangeMarkers.js';
 import { WorkSummaryLine } from '../primitives/WorkSummaryLine.js';
 import { BackgroundActivityGroup } from './BackgroundActivityGroup.js';
@@ -28,7 +28,8 @@ const stackPosition = (index: number, length: number) => length === 1 ? 'single'
 /**
  * One turn of the conversation (I3 plan, section 4.8): a day line when the day changes or half an hour passed, the person's
  * bubble, the work line with the turn's steps in place, answered interactions as their own lines, the answer bubbles with
- * the assistant's avatar at the foot of the last, and the letters. The rows are today's item renderers.
+ * the assistant's avatar at the foot of the last, and the letters. In content only (Concise) every message the assistant wrote
+ * in the turn is an answer bubble, in order, and the work line holds the steps alone. The rows are today's item renderers.
  */
 interface TimelineTurnProps {
   turn: Turn;
@@ -54,13 +55,15 @@ interface TimelineTurnProps {
 function sameTurn(previous: TimelineTurnProps, next: TimelineTurnProps): boolean {
   return previous.turn === next.turn && previous.promptEditable === next.promptEditable && previous.latest === next.latest
     && previous.disclosure.line === next.disclosure.line && previous.disclosure.steps === next.disclosure.steps
+    && previous.disclosure.remarks === next.disclosure.remarks
     && previous.hidePrompt === next.hidePrompt && previous.separator?.label === next.separator?.label && previous.separator?.timestamp === next.separator?.timestamp
     && previous.onToggle === next.onToggle && previous.renderEntry === next.renderEntry && previous.groups === next.groups
     && previous.after === next.after && previous.exchanges === next.exchanges;
 }
 
-export const TimelineTurn = memo(function TimelineTurn({ turn, disclosure, onToggle, renderEntry, promptEditable, latest, groups, separator, hidePrompt, after, exchanges }: TimelineTurnProps) {
+export const TimelineTurn = memo(function TimelineTurn({ turn: folded, disclosure, onToggle, renderEntry, promptEditable, latest, groups, separator, hidePrompt, after, exchanges }: TimelineTurnProps) {
   const t = useTranslate();
+  const turn = disclosure.remarks === 'shown' ? withRemarksShown(folded) : folded;
   const receipts = turn.work.filter(step => step.kind === 'interaction_receipt');
   const steps = turn.work.filter(step => step.kind !== 'interaction_receipt');
   const summary = workSummary(turn.work, t);

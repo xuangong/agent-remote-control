@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 import { buildEveryKindConversation, TimelineRows, TURN_VECTORS, turnShapes } from '../testing/index.js';
-import { foldTurns, type Turn } from './turns.js';
+import { foldTurns, withRemarksShown, type Turn } from './turns.js';
 
 /** T-1: the entries of a fold, in the order the fold holds them. */
 export function foldedEntries(turns: readonly Turn[]): ProjectedTimelineEntry[] {
@@ -92,5 +92,42 @@ describe('a long timeline', () => {
     const after = keys();
     expect(after.slice(0, before.length)).toEqual(before);
     expect(after).toHaveLength(before.length + 1);
+  });
+});
+
+describe('content only (withRemarksShown)', () => {
+  const other = (name: string) => ({ type: 'other', description: name }) as const;
+  /** text, tool, text, tool, text: a coordinator that speaks between its tool calls, as Claude records it. */
+  function remarksBetweenTools(running: boolean) {
+    const rows = new TimelineRows();
+    rows.user('One summary cost $250?', { key: 'p', turnId: 't' });
+    rows.assistant('That number looks wrong. Let me check.', { key: 'r1', turnId: 't' });
+    rows.tool('mcp__agent_remote__board', other('mcp__agent_remote__board'), 'completed', { key: 'board', turnId: 't' });
+    rows.assistant('Run 2 came before the fix shipped.', { key: 'r2', turnId: 't' });
+    rows.tool('mcp__agent_remote__create_sub_session', other('mcp__agent_remote__create_sub_session'), running ? 'running' : 'completed', { key: 'sub', turnId: 't' });
+    if (!running) rows.assistant('I opened a sub-session to audit the runs.', { key: 'r3', turnId: 't' });
+    return foldTurns(rows.entries, running ? { turnId: 't' } : null, running ? 'running' : 'idle')[0]!;
+  }
+  const keys = (entries: readonly ProjectedTimelineEntry[]) => entries.map(entry => entry.itemKey);
+
+  it.each([[false, ['r1', 'r2', 'r3']], [true, ['r1', 'r2']]] as const)('a turn running %s: every assistant message is the answer, in order, and the work holds the tools alone', (running, answer) => {
+    const turn = withRemarksShown(remarksBetweenTools(running));
+    expect(keys(turn.answer)).toEqual(answer);
+    expect(turn.work.map(step => [step.kind, keys(step.entries)])).toEqual([['tool', ['board']], ['tool', ['sub']]]);
+    expect(foldedEntries([turn])).toHaveLength(foldedEntries([remarksBetweenTools(running)]).length);
+  });
+
+  it('leaves a turn without remarks as it is, and a background check\'s reply in its step', () => {
+    const rows = new TimelineRows();
+    rows.user('Hi', { key: 'p', turnId: 't' });
+    rows.assistant('Hello.', { key: 'a', turnId: 't' });
+    const plain = foldTurns(rows.entries, null, 'idle')[0]!;
+    expect(withRemarksShown(plain)).toBe(plain);
+    const { entries, snapshot } = buildEveryKindConversation();
+    for (const turn of foldTurns(entries, snapshot.activeTurn, snapshot.status, 0)) {
+      const shown = withRemarksShown(turn);
+      expect(shown.work.filter(step => step.kind === 'background')).toEqual(turn.work.filter(step => step.kind === 'background'));
+      expect(shown.work.some(step => step.kind === 'narration')).toBe(false);
+    }
   });
 });

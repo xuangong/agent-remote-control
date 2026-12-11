@@ -31,7 +31,7 @@ import { TurnStatus } from './TurnStatus.js';
 import { AnswerLines } from './items/AnswerLines.js';
 import { SideCards } from './items/SideCards.js';
 import { useTaskDirectory, type SideCard } from './TaskDirectory.js';
-import { dayLineLabel, errorWords, foldTurns, startsDayLine, timelineEntryKey, workDisclosure, type AgentReplicaState, type ProcessMode, type Turn } from '@orchardworks/agent-client';
+import { dayLineLabel, errorWords, foldTurns, startsDayLine, timelineEntryKey, withRemarksShown, workDisclosure, type AgentReplicaState, type ProcessMode, type Turn } from '@orchardworks/agent-client';
 import { ExchangeMarkersShown } from './items/TaskInputItem.js';
 import { ExchangeMarkers, ExchangeScopeContext } from './exchanges/ExchangeMarkers.js';
 import { useTimelineExchanges } from './exchanges/use-timeline-exchanges.js';
@@ -206,7 +206,7 @@ export function AgentTimeline({
   useEffect(() => { if (!selecting) selectionAnchor.current = undefined; }, [selecting]);
   const selectEntry = useTimelineAction(scopeKey, entrySelection ? (key: string, extend: boolean) => {
     // A range is taken over the entries shown, in the order they show: a closed work line's steps are never selected unseen.
-    const shown = turns.flatMap((turn, index) => [...(turn.prompt ? [turn.prompt] : []),
+    const shown = turns.map((turn, index) => disclosures[index]!.remarks === 'shown' ? withRemarksShown(turn) : turn).flatMap((turn, index) => [...(turn.prompt ? [turn.prompt] : []),
       ...turn.work.filter(step => step.kind !== 'interaction_receipt' ? disclosures[index]!.line === 'open' : false).flatMap(step => step.entries),
       ...turn.work.filter(step => step.kind === 'interaction_receipt').flatMap(step => step.entries), ...turn.answer, ...turn.letters]);
     const order = shown.filter(entry => isSelectableTimelineItem(entry.item)).map(timelineEntryKey);

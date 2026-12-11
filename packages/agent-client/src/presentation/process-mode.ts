@@ -2,7 +2,8 @@
  * The process modes: how much of a turn's work shows (I3 plan, decision 2 and section 4.2). One pure rule over the mode, the
  * turn's state, the reader's own toggle and a search hit; the timeline only reads it.
  *
- * - Concise: the work line is closed.
+ * - Concise (content only): the work line is closed, and every word the assistant wrote in the turn shows in order outside it
+ *   (its remarks between steps join the answer, `remarks: 'shown'`), so the line holds the steps alone.
  * - Process: open while the turn runs, closed when it ends.
  * - Full: open, every step at today's preview level.
  * - A reader's toggle wins for that turn until the mode changes; a search hit inside the work opens it at preview level.
@@ -11,16 +12,20 @@
 export type ProcessMode = 'concise' | 'process' | 'full';
 export const PROCESS_MODES: readonly ProcessMode[] = ['concise', 'process', 'full'];
 
-/** Whether a turn's work line is open, and whether its steps show one line each (`summary`) or today's preview (`preview`). */
-export interface WorkDisclosure { readonly line: 'open' | 'closed'; readonly steps: 'summary' | 'preview' }
+/**
+ * Whether a turn's work line is open, whether its steps show one line each (`summary`) or today's preview (`preview`), and whether
+ * the assistant's remarks between steps show with its answer (`shown`, Concise) or stay steps of the work (`in-work`).
+ */
+export interface WorkDisclosure { readonly line: 'open' | 'closed'; readonly steps: 'summary' | 'preview'; readonly remarks: 'shown' | 'in-work' }
 
 /** `choice` is the reader's toggle for this turn (undefined until they touch it); `revealed` is a search hit inside the turn's work. */
 export function workDisclosure(mode: ProcessMode, turn: 'running' | 'ended', choice?: boolean, revealed?: boolean): WorkDisclosure {
   const steps = mode === 'full' ? 'preview' : 'summary';
-  if (revealed) return { line: 'open', steps: 'preview' };
-  if (choice !== undefined) return { line: choice ? 'open' : 'closed', steps };
+  const remarks = mode === 'concise' ? 'shown' : 'in-work';
+  if (revealed) return { line: 'open', steps: 'preview', remarks };
+  if (choice !== undefined) return { line: choice ? 'open' : 'closed', steps, remarks };
   const open = mode === 'full' || mode === 'process' && turn === 'running';
-  return { line: open ? 'open' : 'closed', steps };
+  return { line: open ? 'open' : 'closed', steps, remarks };
 }
 
 /** A stored mode (the device default, or an assistant's own); anything else reads as none. */

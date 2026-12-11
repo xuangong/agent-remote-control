@@ -368,14 +368,16 @@ describe('what a check costs', () => {
     expect(row!.usd).toBeCloseTo(0.025, 6);
     expect(f.broker.unattended.usageOf(ids.chief).today.usd).toBeCloseTo(0.025, 6);
   });
-  it('adds the bot\'s own turn to the run when the triage woke it, and a skipped check costs nothing', async () => {
+  it('counts the bot\'s turn the triage woke as the run\'s follow-on work, both in the routine\'s tally, and a skipped check costs nothing', async () => {
     const f = fixture({ models: ['claude-haiku-4-5'] }); await f.board(working);
     await f.tick(5 * MIN);
     await f.wake('Stalled.');
     await f.endTriage({ model: 'claude-haiku-4-5', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 }, 1_000_000);
     f.read();
     await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000, usage: { model: 'claude-haiku-4-5', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } } as never);
-    expect(f.work().runs[0]!.usd).toBeCloseTo(2, 6);
+    expect(f.work().runs[0]!.usd).toBeCloseTo(1, 6);
+    expect(f.work().runs[0]!.followOn).toMatchObject({ turns: 1, tokens: 1_000_000 });
+    expect(f.work().runs[0]!.followOn!.usd).toBeCloseTo(1, 6);
     expect(f.work().usage![0]!.usd).toBeCloseTo(2, 6);
     const g = fixture(); await g.board(waiting); await g.tick(30 * MIN);
     expect(g.work().runs[0]!.usd).toBeUndefined();

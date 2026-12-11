@@ -63,6 +63,20 @@
         "text": "The notes are written."
       },
       {
+        "action": "sub_turn_end",
+        "teamId": "team",
+        "memberId": "worker",
+        "outcome": "finished",
+        "tokens": 2000000,
+        "usage": {
+          "model": "sonnet",
+          "input": 2000000
+        },
+        "cause": {
+          "kind": "framed"
+        }
+      },
+      {
         "action": "bot_told",
         "owner": {
           "providerId": "codex",
@@ -452,6 +466,15 @@
         "memberId": "worker",
         "outcome": "cancelled",
         "text": "x"
+      },
+      {
+        "action": "sub_turn_end",
+        "teamId": "team",
+        "memberId": "worker",
+        "outcome": "finished",
+        "cause": {
+          "kind": "timer"
+        }
       },
       {
         "action": "sub_restarted",

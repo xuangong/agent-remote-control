@@ -38,7 +38,7 @@ adds **routines**: work the person (or a bot, with the person's approval) schedu
 starts a turn in the bot's own conversation. It adds a **budget for unattended work**: the person's own caps on the usage that
 timers, routines and events cause, checked before each unattended start, with one switch that pauses all of it.
 
-No new kind of bot, session or message. A routine is a stored prompt plus a trigger; a run is a message; a run's cost is its chain.
+No new kind of bot, session or message. A routine is a stored prompt plus a trigger; a run is a message; the run's chain holds everything the run led to, and its cost is shown in two figures: the run's own turn, and the follow-on work of its chain (section 11.1).
 
 ## 2. Principles that decide the open choices
 
@@ -302,6 +302,17 @@ distinguished (question 14). The normalised `AgentUsage` already carries the fou
 and cache-written tokens (Codex and Copilot subtract them from the native input before reporting), so the four products never count a
 token twice. The Controller reduces a session's cumulative `tokenScope: 'session' | 'runtime'` usage to the turn's delta before
 sending (as `accountUsage` does for the total today); a part that cannot be reduced is flagged, not guessed.
+
+**Whose turn it is (decided 2026-12-11).** Every turn of a chain counts in that chain and, when the chain is unattended, in the budget,
+whoever ran it: the bot's main session, another bot, or a sub-session. A sub-session's turn belongs to the chain that handed it its work
+(the chain of the latest message it took), or the person's chain when they wrote to it; its Host names the turn's cause in `sub_turn_end`.
+A goal's turns keep their own goal chain. The ledger shows real spend, so a budget may trip earlier than a count of the bot's own turns would.
+
+**A run's cost is its own turn (decided 2026-12-11).** A run's `tokens` and `usd` are the turn the run itself started: the first turn of its
+own session in its chain (the bot's main session, or the run's own sub-session). Every other turn of the chain (the bot's later turns, other
+bots, the sub-sessions it started) is the run's **follow-on work**, kept as `followOn { turns, tokens, usd }` and shown with its own label in
+the routine history, in `list_routines` and on the page; it is never added to the run's cost. A summary that costs $1 and leads to $250 of
+work reads "≈ $1 · follow-on work ≈ $250", not "$250". The work routine's daily tally and the unattended budget hold both.
 
 What each adapter reports today (`packages/agent-provider-*/src`):
 

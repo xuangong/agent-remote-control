@@ -48,7 +48,6 @@ export const RoutineRun = Type.Object({
   state: Type.Union([Type.Literal('waiting'), Type.Literal('running'), Type.Literal('done'), Type.Literal('failed'), Type.Literal('skipped')]),
   startedAt: Type.Optional(time), endedAt: Type.Optional(time), reason: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })), chain: Type.Optional(Type.String({ pattern: '^c_[0-9a-f]{16}$' })),
   model: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })), missed: Type.Optional(Type.Integer({ minimum: 1 })),
-  /** What the run's chain used: tokens, the estimated cost in ≈$, and where the estimate is soft. */
   /** A run that goes to a sub-session and could not start yet (its Host is away): when the Relay last tried. */
   tried: Type.Optional(time),
   /** How many webhook events this run carries. */
@@ -57,7 +56,10 @@ export const RoutineRun = Type.Object({
   payloads: Type.Optional(Type.Array(Type.String({ maxLength: HOOK_EVENT_CHARS }), { maxItems: HOOK_BATCH_LIMIT })), left: Type.Optional(Type.Integer({ minimum: 1 })),
   /** A work run only: what it did, and the signals that started it. */
   outcome: Type.Optional(WorkOutcome), signal: Type.Optional(Type.String({ minLength: 1, maxLength: 240 })),
+  /** What the run's own turn used: tokens, the estimated cost in ≈$, and where the estimate is soft. */
   tokens: Type.Optional(count), usd: Type.Optional(Type.Number({ minimum: 0 })), flags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { maxItems: 6 })),
+  /** The run's follow-on work: the other turns of its chain (the bot's later turns, other bots, the sub-sessions it started), counted apart from the run's own turn. */
+  followOn: Type.Optional(Type.Object({ turns: count, tokens: count, usd: Type.Number({ minimum: 0 }) }, strict)),
 }, strict);
 export type RoutineRun = Static<typeof RoutineRun>;
 

@@ -100,6 +100,19 @@ export const Routine = Type.Object({
 export type Routine = Static<typeof Routine>;
 export const isRoutine = (value: unknown): value is Routine => Value.Check(Routine, value);
 
+/**
+ * When the Relay began to keep a run's own turn apart from its chain's follow-on work: 0.3.49 reached the Relay at 2026-12-11 11:42:34 UTC.
+ * A run settled before then recorded its whole chain (up to then) as its own figures, and the turns after then as follow-on work.
+ */
+export const FOLLOW_ON_SINCE = Date.UTC(2026, 11, 11, 11, 42, 34);
+/** What a run cost, as it is shown: its own turn and its follow-on work, or for a run settled before the split one figure for its whole chain. */
+export type RunCost = { own?: { tokens?: number; usd?: number }; followOn?: { turns: number; tokens: number; usd: number }; wholeChain?: { tokens: number; usd: number } };
+export function runCost(run: RoutineRun): RunCost {
+  if (run.tokens === undefined && run.usd === undefined && !run.followOn) return {};
+  if (run.endedAt !== undefined && run.endedAt < FOLLOW_ON_SINCE) return { wholeChain: { tokens: (run.tokens ?? 0) + (run.followOn?.tokens ?? 0), usd: (run.usd ?? 0) + (run.followOn?.usd ?? 0) } };
+  return { ...(run.tokens !== undefined || run.usd !== undefined ? { own: { ...(run.tokens !== undefined ? { tokens: run.tokens } : {}), ...(run.usd !== undefined ? { usd: run.usd } : {}) } } : {}), ...(run.followOn?.turns ? { followOn: run.followOn } : {}) };
+}
+
 type WorkUsage = NonNullable<Routine['usage']>;
 /** Adds what a run used to its day in the work routine's tally, keeping the latest `WORK_USAGE_DAYS` days. */
 export function addWorkUsage(usage: WorkUsage | undefined, day: string, add: { usd?: number; tokens?: number; runs?: number }): WorkUsage {

@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, runCost, type RoutineRun, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
@@ -577,7 +577,9 @@ export class BotCalls {
   /** The caller's routines, or another bot's for the primary bot (read only). */
   async listRoutines(hostId: string, call: Call<'list_routines'>) {
     const { target, other } = this.reading(this.main(hostId, call.owner), call.bot, 'routines');
-    return { ...(other ? { bot: target.name, readOnly: true } : {}), routines: this.work.list(target.key) };
+    // A run settled before the split reads as its whole chain, never as one run's own cost.
+    const shown = (run: RoutineRun) => { const whole = runCost(run).wholeChain; if (!whole) return run; const { tokens: _tokens, usd: _usd, followOn: _followOn, ...rest } = run; return { ...rest, wholeChain: whole }; };
+    return { ...(other ? { bot: target.name, readOnly: true } : {}), routines: this.work.list(target.key).map(routine => ({ ...routine, runs: routine.runs.map(shown) })) };
   }
   /** Where the account's unattended usage stands: the caller's own, one bot's or every bot's for the primary bot. ≈$ is the price table's estimate. */
   readUsage(hostId: string, call: Call<'read_usage'>) {

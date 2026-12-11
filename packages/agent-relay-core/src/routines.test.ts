@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTeam, parseTaskInputs, type TeamSeat, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { FOLLOW_ON_SINCE, isTeam, parseTaskInputs, type TeamSeat, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
 import type { SavedTeam } from './team-delivery.js';
 import { WAITING_QUIET_MS, WORK_QUIET_MS } from './routines.js';
@@ -238,6 +238,21 @@ describe('a standing bot\'s routines', () => {
     await f.broker.chainAction({ action: 'set_unattended', patch: { allowMoreToday: 20 } });
     f.read(); f.advance(600_000); await f.fire();
     expect(f.inbox().inbox!.routines![0]!.runs.at(-1)).toMatchObject({ state: 'waiting' });
+  });
+  it('lists a run settled before the split with its whole chain as one figure, never as its own cost, and a run settled since with its own and follow-on figures', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen });
+    f.edit(draft => { draft.find(team => team.inbox?.botId === ids.chief)!.inbox!.routines![0]!.runs = [
+      { n: 6, trigger: 'schedule', dueAt: 1, state: 'done', startedAt: 1, endedAt: FOLLOW_ON_SINCE - 1, chain: 'c_9b50c1f2d259be49', tokens: 104_556_644, usd: 100.53, followOn: { turns: 10, tokens: 10_005_877, usd: 10.9 } },
+      { n: 7, trigger: 'schedule', dueAt: 2, state: 'done', startedAt: 2, endedAt: FOLLOW_ON_SINCE + 1, tokens: 500_000, usd: 0.2, followOn: { turns: 0, tokens: 0, usd: 0 } }]; });
+    const listed = await f.broker.hostCall('mac', { action: 'list_routines', owner: f.as('chief') }) as { routines: Array<{ runs: Array<Record<string, unknown>> }> };
+    const [six, seven] = listed.routines[0]!.runs;
+    expect(six).toMatchObject({ n: 6, wholeChain: { tokens: 114_562_521 } });
+    expect((six!.wholeChain as { usd: number }).usd).toBeCloseTo(111.43, 6);
+    expect(six).not.toHaveProperty('usd');
+    expect(six).not.toHaveProperty('followOn');
+    expect(seven).toMatchObject({ n: 7, usd: 0.2, tokens: 500_000 });
+    expect(seven).not.toHaveProperty('wholeChain');
   });
   it('gives every run it settles a follow-on figure, empty when nothing followed, so a quiet run reads as its own cost', async () => {
     const f = fixture();

@@ -313,7 +313,9 @@ own session in its chain (the bot's main session, or the run's own sub-session).
 bots, the sub-sessions it started) is the run's **follow-on work**, kept as `followOn { turns, tokens, usd }` and shown with its own label in
 the routine history, in `list_routines` and on the page; it is never added to the run's cost. A summary that costs $1 and leads to $250 of
 work reads "≈ $1 · follow-on work ≈ $250", not "$250". Every run settled from the next release on carries `followOn`, empty when
-nothing followed. A run without it (settled by 0.3.49 or earlier) reads as recorded, unlabelled: no migration, and such runs age out of the last 20. The work routine's daily tally and the unattended budget hold both.
+nothing followed. A run settled before 0.3.49 reached the Relay (`FOLLOW_ON_SINCE`, 2026-12-11 11:42:34 UTC) recorded its chain as its own
+figures; it is shown as one figure for its whole chain ("whole chain ≈ $…", `wholeChain` in `list_routines`), decided by its settle time, never
+as one run's cost. No stored record is rewritten. The work routine's daily tally and the unattended budget hold both.
 
 What each adapter reports today (`packages/agent-provider-*/src`):
 

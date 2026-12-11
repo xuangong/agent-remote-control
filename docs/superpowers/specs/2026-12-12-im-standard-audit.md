@@ -1,0 +1,214 @@
+# IM-standard audit: measured gap list (item 72, with item 73)
+
+Status: measured on 2026-12-12 at release 0.3.51 (commit `0daf9860`). Remediation has not started. The list drives one remediation round.
+
+## How it was measured
+
+- **Stack.** This checkout's `pnpm local` instance on the Mac: the Node Relay, the development Controller, and real Claude Code and Codex sessions. The measured chats are three assistants made with New assistant:
+  - Gummies: Claude, about 70 rows.
+  - Muffin: Claude, about 10 long rows.
+  - Bun: Codex, no messages.
+  History was added through the page and through `agent-remote-controller-dev session send`.
+- **Browsers.** Headless Playwright with Chromium and with real Apple WebKit. Each browser ran two layouts:
+  - desktop, 1440 × 900;
+  - phone, 390 × 844, touch, `isMobile`.
+- **Scripts.** The scripts are under `.tmp/audit/` and are not committed.
+  - `audit.mjs`: every area in sequence.
+  - `switch.mjs`: chat switches, timed frame by frame inside the page.
+  - `scroll-unread.mjs`: reading position, arrivals while scrolled up, and unread.
+  - `firstsend.mjs`: WebSocket and HTTP traffic around a first send.
+  - `resume.mjs`: 4× CPU throttling and a frozen page.
+  Times are measured inside the page (`performance.now()` from the click, or from the document's `responseEnd`) unless they are labelled as wall-clock time.
+- **Production.** The site answers 401 without a session, so the only read-only check possible was the status code. The production numbers in this audit come from smoke M1.
+- **Not measured.**
+  - A real iPhone. WebKit at phone size is the closest stand-in.
+  - Real push delivery and the iOS app badge. These were read from the code.
+  - History longer than one 100-row page.
+  - A real suspend of the PWA. CDP freeze kept the WebSocket alive, so that run was inconclusive. Smoke M7 covers hidden pages and dropped connections.
+- **Two notes on the setup:**
+  - The local runner exited about 10.6 minutes after each `pnpm local up`, four times. The Relay closed the uplink with `client_closed`. This happens only in this session's environment and is not a product gap.
+  - Playwright's `setOffline` does not cut an open WebSocket in WebKit, so the offline rows use Chromium.
+
+## How established IM apps behave (the bar)
+
+| Area | WeChat, Telegram, iMessage, Slack |
+|---|---|
+| Opening a chat | The latest messages show at once from local storage, at the bottom, with no skeleton on reopen. A chat never opened on this device loads from the server in well under a second, whether or not the other side is online. |
+| Scroll | Each chat keeps its position. A message that arrives while you read older ones does not move the view; a "new messages ↓" pill with a count appears. |
+| Sending | The bubble appears instantly. A clock icon or "sending" lasts under a second online, then a sent tick, then delivered or read. Offline, the message waits with a clock and leaves by itself on reconnect. Failure shows a red mark with retry. |
+| Unread | Only the other side's messages count. Your own message from another device never makes a chat unread, and reading on one device clears it on all. On opening, a "new messages" divider marks the first unread message. Telegram, WeChat and Slack show per-chat counts plus a total on the app icon and in the title. |
+| Presence and typing | "typing…" or an online/last-seen state in the header and the row, live within about a second. A stale state is never shown as current while you are offline. |
+| Sync, offline and reconnect | A persistent "Connecting…" or "Waiting for network…" title in every screen within about 1 s of losing the network. It clears on reconnect, and catch-up is invisible. |
+| Notifications | Sender plus a message preview (configurable), grouped per chat, with a numeric badge. |
+| History and search | Infinite scroll back. Global search over message text across all chats (Telegram and Slack are server-side; WeChat and iMessage are on-device). |
+| Switching chats | Under 100 ms between chats already seen. Back keeps the list position. |
+| First paint and latency | A cold start of the native app shows the chat list in under 1 s on a phone. Interaction responds within one frame or two. |
+
+## What already meets the bar (measured)
+
+| Area | Measurement | Where |
+|---|---|---|
+| Reopen to first row (device store) | **Desktop:** median of 5 is 66 ms in Chromium and 129 ms in WebKit. **Phone:** 62 ms in Chromium and 130 ms in WebKit. No scroll jumps after paint in any run. | `audit.mjs`, step `reopen-x5` |
+| Switching between chats seen in this page or device | 15–88 ms in every browser and layout, including after a reload. Each switch paints in a single frame. | `switch.mjs` |
+| Chat list | 140–240 ms after the document arrives. At 4× CPU it is 417 ms wall-clock for a cold start. | `audit.mjs` `cold-load`, `resume.mjs` |
+| Optimistic send | **Bubble:** 24–56 ms. **"Sending…":** clears in 100–270 ms and becomes the time. **Working:** "Gummies is working · 4s" with dots in the conversation at 145–167 ms, and "Working on it" in the row at 0.5–0.6 s. | `audit.mjs` `send`, `send2`; [working indicator](assets/2026-12-12-im-audit/desktop-working-indicator.png) |
+| Arrival while scrolled up (desktop) | The view stays where it is. A "Back to latest ↓ 2" pill with a count appears. | `scroll-unread.mjs`; [screenshot](assets/2026-12-12-im-audit/desktop-arrival-while-up.png) |
+| Reading position across switches (desktop) | Scrolled 1,300 px up, switched away and back: the same 1,300 px and the same first visible row. | `scroll-unread.mjs` |
+| Reconnect after offline | A message sent offline leaves 230 ms after the network returns, and the reply follows normally. | `audit.mjs` `offline` (Chromium) |
+| Draft per chat | A draft typed on the phone stayed in that chat's composer and row ("Draft …"). | video frame, `run-chromium-phone` |
+
+## Gaps, grouped by cause
+
+Severity:
+- **blocks**: the person cannot get what they came for in IM time.
+- **annoys**: works, but differs visibly from every IM app.
+- **polish**: small.
+
+### Cause A: opening a chat waits for its assistant's runtime
+
+**A1. A chat that is not on this device opens to skeleton bubbles for 1–9 s or more, and the header says "Dormant".** Severity: **blocks** on the phone, annoys on desktop.
+- **Expect:** history from the server in under 1 s, whatever the other side is doing.
+- **Ours:** first open in a new browser context, from the click to the first visible row:
+
+  | Chat | Chromium desktop | Chromium phone | WebKit desktop | WebKit phone |
+  |---|---|---|---|---|
+  | Gummies | 1,231 ms | 5,142 ms | 2,985 ms | 8,623 ms |
+  | Muffin | 1,184 ms | 8,371 ms | 9,121 ms | 8,299 ms |
+
+  - Two earlier runs did not paint within 8 s at all: WebKit desktop Gummies and Chromium phone Muffin.
+  - In `scroll-unread.mjs` on WebKit phone, the skeleton was still there about 6 s after the click ([screenshot](assets/2026-12-12-im-audit/phone-first-open-skeleton.png)).
+  - Each open sends a `session_attach` to the Controller, which starts the native runtime (`open` about 910 ms, `start` about 590 ms, from `session_open_completed` in the Controller log). The rows arrive after that.
+- **When the owner meets it:**
+  - a chat not opened recently on that device: `ReplicaCache` keeps 6 conversations, `keepRecent` 3;
+  - a new phone or a cleared PWA;
+  - a sub-session or staff chat opened for the first time.
+- **Rule:** reading history never waits for a runtime.
+  - Paint from the Relay journal or from the Host's stored history first.
+  - Attach the runtime only to send, or attach it in the background.
+  - A dormant assistant is a presence state, never a loading state.
+
+**A2. Presence words in the header leak runtime internals.** Severity: polish.
+- **Ours:** "Dormant" shows while the rows load.
+- **Expect:** the header shows the person's state (online, working, last active …), never the transport's.
+- **Rule:** the same as A1. Header presence comes from the bot's presence record only.
+
+### Cause B: read state is not derived from what was on screen
+
+**B1. Your own message, sent from another device, marks the chat unread before any reply.** Severity: **annoys**.
+- **Expect:** your own messages never make a chat unread.
+- **Ours:** the latest reply had been seen. The owner then sent from the command line, the stand-in for another device, while the chat was not open. The unread dot appeared 1.4–2.2 s later, with the row still showing the old reply or "Working on it":
+
+  | Run | Dot after | Row showed |
+  |---|---|---|
+  | Chromium desktop | 1,890 ms | "PONG164" |
+  | Chromium phone | 1,375 ms | "Working on it" |
+  | WebKit phone | 2,187 ms | — |
+  | `scroll-unread` WebKit phone | 1,402 ms | "ARRIVAL" |
+
+  Evidence: [phone screenshot](assets/2026-12-12-im-audit/phone-unread-own-message.png).
+- **Likely mechanism:** `bot-roster.ts:196` asks `unread(owner, replyAt)` for the latest reply. A reply that arrived while the chat was open is not counted as read until a later event re-evaluates it. The new turn makes the roster re-project, and the stale comparison then shows.
+- **Rule:**
+  - The read position advances whenever a row is rendered on screen in the focused, visible chat.
+  - Unread is computed only from the other side's rows after that position.
+  - A send from any of the owner's devices moves the read position to that send.
+
+**B2. No "new messages" divider when opening an unread chat.** Severity: annoys.
+- **Ours:** 0 `.lab-first-unread` elements after opening an unread chat, in all four runs.
+- **Rule:** the conversation opens at the first unread row (or the latest, if fewer than a screen) with a divider. The divider is the same read position as B1.
+
+**B3. Unread is a dot only.** Severity: polish. The app badge and the title carry no count, and the title stayed "Muffin · Orchard" with an unread chat.
+- This is the decision recorded in the 2026-11-22 audit ("a dot, never a number").
+- Kept unless the owner wants Telegram-style counts.
+- If changed, the rule is one number per chat (other side's rows after the read position), summed for the app badge and the tab title.
+
+### Cause C: connection state is not part of every screen
+
+**C1. Going offline shows nothing on the phone, and only after 5.2 s in the desktop sidebar footer.** Severity: **annoys**.
+- **Expect:** "Waiting for network…" or "Connecting…" in the title of whatever screen is open, within about 1 s.
+- **Ours:**
+  - Chromium desktop: "Offline. Showing saved chats." appeared at 5,203 ms, in the chat list's footer only.
+  - Chromium phone, inside a conversation: no indicator in 20 s ([screenshot](assets/2026-12-12-im-audit/phone-offline.png)).
+  - The page received the `offline` event and did not react to it.
+- **Rule:**
+  - One connection state, shown in the top bar of every screen (list, conversation, settings).
+  - It is driven by `online`/`offline` events and the socket heartbeat.
+  - It is shown within 1 s.
+
+**C2. While offline, statuses stay "live".** Severity: annoys.
+- **Ours:** the conversation header kept saying "Working" with a working dot for 20 s offline ([screenshot](assets/2026-12-12-im-audit/phone-offline.png)).
+- **Expect:** a status that cannot be confirmed is shown as last known ("last seen …"), not as current.
+- **Rule:** every live status carries its freshness. Without a connection it is rendered as the last known state.
+
+**C3. A message sent offline says "Sending…".** Severity: polish.
+- **Ours:** the composer stays enabled (good), and the bubble says "Sending…" until reconnect.
+- **Expect:** the IM clock: "Waiting for network", leaving by itself.
+- **Rule:** the send state's words come from the connection state as well as the send state. `describe()` in `agent-client/src/replica/send-state.ts` gains a `waiting` reason.
+
+### Cause D: search reaches names, not messages
+
+**D1. Global search does not find message text.** Severity: **annoys**.
+- **Ours:** ⌘K, or Search on the phone, for "Shannon", a word in a Gummies reply 20 minutes old. Desktop found only actions, groups and assistants. Phone said "No results".
+- **Expect:** Telegram, Slack, WeChat and iMessage all find old messages across chats.
+- The 2026-11-22 decision deferred this pending a Relay index. In-chat search (⌘F) works.
+- **Rule:** one search over every chat's text, with results that open the chat at the match. It uses a Relay full-text index fed by the journal, plus device-store matches while offline.
+
+### Cause E: notifications and badges carry no content
+
+From the code; push was not delivered in this run.
+
+**E1. A push says only "Chief needs you" or "Builder finished", with no preview.** `app-shell/push-worker.ts` says "with no other text". Severity: annoys.
+- **Expect:** the sender plus the start of the message, with a privacy switch to hide previews.
+- **Rule:** a notification carries the same sentence the chat row shows (`lab-bot-sentence`), under a "show previews" setting (default on). Web Push payloads are encrypted end to end.
+
+**E2. The app badge is a dot, with no count.** `push-events.ts` sets the badge dot. Severity: polish. Same rule as B3.
+
+### Cause F: the first-paint path has no guard against slow growth (item 73)
+
+**F1. Smoke M1 Claude revisit: 261 → 278 → 285 ms over 0.3.49 → 0.3.51. Codex: 266 → 267 → 270 ms.** Severity: polish today, because the budget is 300 ms. Without a guard it will cross the budget.
+
+What each release added to the path, from the diff, the build and the probe code:
+- **What M1 times.** From the document's `responseEnd` to the observer's first row (`smoke/lib/probe.ts:88-106`). It runs behind a 300 ms RTT proxy with 2 % loss, and takes **one sample** per run.
+- **0.3.49 → 0.3.50.** No client change on the path: two routine strings and `RoutinesList.tsx`. The App chunk grew by 34 B. Yet M1 rose by 17 ms, which points to run-to-run noise.
+- **0.3.50 → 0.3.51.** Small main-thread additions while the first rows render:
+  - `useSharedFeeds.ts:~64-77`: a new subscription that runs `JSON.stringify` over the bot sessions' states on each push.
+  - `useAttentionAndRoster.ts:~195-207` and `bot-roster.ts:~180`: `subSessionLive` on each roster projection.
+  - `ConversationSurface.tsx:~83-100`: `deviceSyncTrace.observe` on each stage change.
+  - Each is well under 1 ms. The App chunk grew by 0.94 KB gzip. There is no new eager import and no new IndexedDB read. Trace and the Inspector stay lazy.
+- **Size against the budget.** The App chunk is **607.5 KB gzip, 2.04 MB raw: 99.6 % of its 610 KB budget.** WebKit's reopen is about 2× Chromium's (129 vs 66 ms), and parsing a 2 MB chunk is the likely difference on an iPhone.
+- **Rules:**
+  1. M1 reports the median of 5 or more revisits and fails on the median, compared against the previous release with a 20 ms tolerance.
+  2. A budget on the bytes fetched before the first row (entry + App + locale + start chunks), with a ceiling that only falls, like the stylesheet budget.
+  3. Work that is not needed for the first rows starts after them: the shared-feeds subscription and the roster re-projection. Re-projection runs at most once per animation frame.
+
+### Cause G: smaller observations
+
+- **G1. On the phone, a chat's scroll position after leaving and coming back was not verified.** Desktop keeps it (see above). On the phone, the test chat was still a skeleton (A1), so this needs a rerun once A1 is fixed. Severity: not yet known.
+- **G2. History beyond one page was not exercised.** Every chat had fewer than 100 rows. `ConversationTimeline` loads older pages on scroll, and E-flows cover it. A remediation slice should time a 500-row chat.
+- **G3. Presence after a send from another device.** The row showed working at 2.6–3.4 s. This is within the 2.7 s target of item 70 on two runs, and over it on one.
+
+## Top five
+
+1. **A1**, blocks: a chat not on this device shows skeleton bubbles for 1–9 s or more, because history waits for the runtime to start. Phones are hit hardest (5–9 s in WebKit and Chromium).
+2. **C1 and C2**, annoys: offline shows nothing on the phone and only a footer after 5 s on desktop, while headers keep saying "Working".
+3. **B1 and B2**, annoys: your own message from another device turns the chat unread, and opening an unread chat has no "new messages" divider.
+4. **D1**, annoys: global search finds names but no message text.
+5. **F1**, item 73: no client change explains the M1 rise; one sample per run is noise. The App chunk is at 99.6 % of its budget, and nothing stops it growing.
+
+## Remediation slices (parallel, disjoint files)
+
+| Slice | Gaps | Owns (no other slice edits these) | Test layer |
+|---|---|---|---|
+| R1: history without the runtime | A1, A2 | `agent-client/src/client/remote-session-client.ts` (open path), `agent-remote-lab/src/conversation/conversation-connections.ts`, the Controller's session open (`agent-controller` history read before attach), Relay journal read if needed | Unit for open ordering; seam S3/S6; E-flow: first open of a dormant bot paints under 1 s; WebKit phone |
+| R2: read position | B1, B2 (and B3 if the owner wants counts) | `agent-remote-lab/src/kernel/bot-roster.ts` (unread), `session-reads` client and Relay route, the first-unread divider in the timeline | Unit vector tables; E12-style flow with two devices |
+| R3: connection state everywhere | C1, C2, C3 | `GatewayController.tsx` connection source, one top-bar indicator component, `agent-client/src/replica/send-state.ts` `describe` words and locales | Unit; component (browser) fixtures offline and online; WebKit phone |
+| R4: message search | D1 | Relay journal index (agent-relay-core, cloudflare store), `/v1/search` route, the command palette's results | Contract fixture for the route; unit; one E-flow |
+| R5: notification content | E1, E2 | `app-shell/push-worker.ts`, `push-events.ts`, `kernel/app-badge.ts`, the Relay push payload, a Settings switch | Unit; push fixture |
+| R6: first-paint guard (item 73) | F1 | `agent-e2e/smoke` M1 (median, comparison), `bundle-budget.ts`, deferral in `useSharedFeeds.ts` and `useAttentionAndRoster.ts` | Smoke M1 x5; build budget check |
+
+- R2 and R3 both touch conversation chrome. R2 owns the timeline divider and R3 owns the top bar, so they do not share a file.
+- R1 and R6 both touch the open path. R6 edits only the hooks named in its row, after R1's change to the open ordering. If both run at once, R6 rebases on R1.
+- Re-measure after the round with the same scripts, adding the A1 table on a real iPhone.
+
+## Obvious one-line fixes
+
+None found. The 30 s "Sending…" seen in the first pass was the probe's own fault: a Playwright locator waited for its 30 s default on an element that does not exist. It is not a product bug.

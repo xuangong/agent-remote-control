@@ -1,6 +1,7 @@
 // E43, a bot whose own runtime sleeps while its sub-session works (`bot-presence.md` P16, P19), through the real page, Relay and Controller with a scripted provider.
 // In its own turn Chief starts a sub-session that works a slow turn: Chief's dot wears the halo of that work within seconds of that turn ending. The owner then lets Chief sleep while the sub-session
-// works: Chief stays online with that work, never dormant, on the Relay's record and on the page's dot; the halo is gone within seconds of the sub-session's turn ending.
+// works: Chief stays online with that work, never dormant, on the Relay's record and on the page's dot. Within seconds of the sub-session's turn ending Chief is
+// dormant again, without its halo, until its result wakes it.
 // The flow prints both delays.
 // Desktop viewport; `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser, BrowserContext, Page } from '@playwright/test';
@@ -15,6 +16,8 @@ import { showsText } from './page.js';
 const SLOW_TURN_MS = 30_000;
 /** The most a presence may lag a real change: the Controller's state report (2 s), the Relay's refresh and the page's push, with room for a loaded machine. */
 const PROMPT_MS = 8_000;
+/** How long opening Chief takes at the end, so it reads dormant between its sub-session's end and its result waking it. */
+const WAKE_DELAY_MS = 15_000;
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
   stack = await startStack({ teams: true, tools: true,
@@ -49,7 +52,7 @@ async function settlesOn(context: BrowserContext, page: Page, id: string, name: 
   return Date.now() - started;
 }
 
-it('E43: a bot whose runtime sleeps is online with its sub-session\'s work while that works, within seconds, and without that work within seconds of its end', async () => {
+it('E43: a bot whose runtime sleeps is online with its sub-session\'s work while that works, within seconds, and dormant again within seconds of its end', async () => {
   const { context, page } = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   await team(stack, context);
   await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
@@ -91,15 +94,22 @@ it('E43: a bot whose runtime sleeps is online with its sub-session\'s work while
   for (let i = 0; i < 4; i++) { sampled.push(`${await stateOf(context, chief)}|${await dot(page, 'Chief').getAttribute('data-presence')}|${await dot(page, 'Chief').getAttribute('data-halo')}`); await page.waitForTimeout(1_000); }
   expect(sampled).toEqual(Array(4).fill('online|online|'));
 
-  // The sub-session's turn ends: within seconds no work goes on for Chief, so its halo is gone. Its result goes to Chief, which wakes to take it, so it is online or working, never dormant in between.
+  // The sub-session's turn ends: within seconds no work goes on for Chief, so it is dormant again, on the Relay and on the page, without its halo. Then its
+  // result wakes it. Opening Chief is made slow here so the moment between the two lasts long enough to read.
+  stack.provider.slowResume(WAKE_DELAY_MS);
   const worker = stack.provider.known().filter(id => id.includes('-new-')).at(-1)!;
   await expect.poll(() => stack.provider.history(worker).some(entry => entry.role === 'assistant' && entry.text.includes('Done slowly.')), { timeout: SLOW_TURN_MS + 20_000, interval: 100 }).toBe(true);
   const ended = Date.now();
-  await expect.poll(async () => `${await dot(page, 'Chief').getAttribute('data-halo')}|${(await dot(page, 'Chief').getAttribute('aria-label'))?.includes('sub-session') ?? false}`, { timeout: PROMPT_MS, interval: 100 }).toBe('null|false');
-  const endDelay = Date.now() - ended;
+  const endDelay = await settlesOn(context, page, chief, 'Chief', 'dormant', PROMPT_MS);
+  expect(await dot(page, 'Chief').getAttribute('data-halo')).toBeNull();
+  expect(await dot(page, 'Chief').getAttribute('aria-label')).not.toContain('sub-session');
   // From the release until the sub-session's turn ended Chief never read as dormant: the release while its sub-session worked changed nothing.
-  const during = (await presence(context, chief)).history.filter(step => step.at >= released && step.at <= ended);
-  expect(during.filter(step => step.to === 'dormant')).toEqual([]);
-  process.stderr.write(`E43 presence delays: sub-session known after its bot's turn → halo ${startDelay} ms; its turn ended → halo gone ${endDelay} ms\n`);
+  const history = (await presence(context, chief)).history;
+  expect(history.filter(step => step.at >= released && step.at <= ended && step.to === 'dormant')).toEqual([]);
+  expect(history[0]).toMatchObject({ from: 'online', to: 'dormant' });
+  // Its result then wakes Chief to take it.
+  stack.provider.slowResume(0);
+  await expect.poll(async () => ['online', 'working'].includes(await stateOf(context, chief)), { timeout: WAKE_DELAY_MS + 20_000, interval: 100 }).toBe(true);
+  process.stderr.write(`E43 presence delays: sub-session known after its bot's turn → halo ${startDelay} ms; its turn ended → dormant ${endDelay} ms\n`);
   await context.close();
 }, 150_000);

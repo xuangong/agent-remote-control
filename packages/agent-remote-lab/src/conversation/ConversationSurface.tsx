@@ -2,7 +2,7 @@
 // details and the assistant's details, from the session's state and the actions its operations allow.
 import { useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { conversationSync, createSyncMeter, remoteSessionState, sessionActivityLabel, sessionNotice, sessionNoticeWords, type SessionFacts } from '@orchardworks/agent-client';
+import { conversationSync, createSyncMeter, type SyncObservation, remoteSessionState, sessionActivityLabel, sessionNotice, sessionNoticeWords, type SessionFacts } from '@orchardworks/agent-client';
 import type { AgentCommand, BotFact } from '@orchardworks/agent-remote-protocol';
 import { AgentCommandDetails, LocaleContext, OpeningReplyContext, PreviewDock, ProcessModeContext, SessionAttributions, TimelineLettersVisible, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionViewFrame } from './SessionViewFrame.js';
@@ -20,6 +20,7 @@ import { ConversationTimeline } from './ConversationTimeline.js';
 import { sessionActions } from './session-actions.js';
 import { useActionFeedback } from './useActionFeedback.js';
 import type { SessionWorkbenchProps } from './session-workbench-props.js';
+import { deviceSyncTrace } from '../kernel/device-sync-trace.js';
 
 export type { LabWorkbenchActions, SessionWorkbenchProps } from './session-workbench-props.js';
 
@@ -79,18 +80,24 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   // Rows kept from an earlier read stay on screen at once; while the Relay has not confirmed them the header says so and their requests wait.
   const online = useBrowserOnline();
   const sync = conversationSync(state, { online, ...(host ? { hostOnline: host.online } : {}) });
-  // How long "Syncing…" lasts is measured per open; one that passes 5 s is reported with the stage it waited on, so the next slow case explains itself.
+  // How long "Syncing…" lasts is measured per open; one of 3 s or more is reported with the time spent in each stage, so the next slow case explains itself.
   const syncMeter = useMemo(() => createSyncMeter(), [state?.agent?.id]);
   const reportSlowSync = useSyncSlowReport(hostId, state?.agent?.id ?? attachingAgentId);
-  const syncStage = opening || (attachingAgentId !== undefined && !state?.agent) ? 'attach' : connectionStatus === 'ready' || connectionStatus === 'catching_up' ? 'first_page' : 'connection';
+  // The same episodes, stage by stage, stay on this device for Trace and the Replica Inspector.
+  const traceAgentId = state?.agent?.id ?? attachingAgentId;
+  const syncStage = sync === 'host_offline' ? 'host' : opening || (attachingAgentId !== undefined && !state?.agent) ? 'attach' : connectionStatus === 'ready' || connectionStatus === 'catching_up' ? 'first_page' : 'connection';
   const syncWaiting = sync === 'syncing' || sync === 'host_offline';
   useEffect(() => {
-    const look = () => { const slow = syncMeter.observe({ syncing: syncWaiting, stage: syncStage }, Date.now()); if (slow) reportSlowSync(slow); };
+    const look = () => {
+      const observation: SyncObservation = { syncing: syncWaiting, stage: syncStage }, now = Date.now();
+      if (traceAgentId) deviceSyncTrace.observe(traceAgentId, observation, now);
+      const slow = syncMeter.observe(observation, now); if (slow) reportSlowSync(slow);
+    };
     look();
     if (!syncWaiting) return undefined;
     const timer = setInterval(look, 1000);
     return () => clearInterval(timer);
-  }, [syncMeter, syncWaiting, syncStage, reportSlowSync]);
+  }, [syncMeter, syncWaiting, syncStage, reportSlowSync, traceAgentId]);
   const reportSync = providedHost?.reportSync;
   useEffect(() => {
     reportSync?.(sync);

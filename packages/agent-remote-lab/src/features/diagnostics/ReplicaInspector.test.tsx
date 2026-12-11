@@ -5,6 +5,7 @@ import { render } from '../../test/setup.js';
 import { replicaState } from '../../test/fixtures.js';
 import { ReplicaInspector } from './ReplicaInspector.js';
 import { TraceView } from './TraceView.js';
+import { deviceSyncTrace } from '../../kernel/device-sync-trace.js';
 
 describe('ReplicaInspector', () => {
   it('presents public snapshot, synchronization, capabilities, and diagnostics in Replica Inspector', async () => {
@@ -27,6 +28,24 @@ describe('ReplicaInspector', () => {
     expect(container.textContent).toContain('send message available');
     expect(container.textContent).toContain('question available');
     expect(container.textContent).toContain('steer unavailable');
+  });
+
+  it('shows the conversation\'s Syncing episodes recorded on this device, stage by stage, in the Replica Inspector and in Trace', async () => {
+    const agentId = replicaState.agent!.id;
+    const empty = await render(<ReplicaInspector state={replicaState} sessionStatus="ready" />);
+    expect(empty.querySelector('[data-testid="sync-episodes"]')?.textContent).toContain('No syncing recorded on this device.');
+    deviceSyncTrace.observe(agentId, { syncing: true, stage: 'connection' }, 1_000);
+    deviceSyncTrace.observe(agentId, { syncing: true, stage: 'host' }, 2_000);
+    deviceSyncTrace.observe(agentId, { syncing: true, stage: 'first_page' }, 4_500);
+    deviceSyncTrace.observe(agentId, { syncing: false, stage: 'first_page' }, 5_200);
+    deviceSyncTrace.observe(agentId, { syncing: true, stage: 'connection' }, 9_000);
+    for (const container of [await render(<ReplicaInspector state={replicaState} sessionStatus="catching_up" />), await render(<TraceView state={replicaState} />)]) {
+      const items = [...container.querySelectorAll('[data-testid="sync-episodes"] li')].map(item => item.textContent);
+      expect(items).toHaveLength(2);
+      expect(items[0]).toContain('still syncing');
+      expect(items[1]).toContain('4.2 s');
+      expect(items[1]).toContain('connection 1.0 s → Host offline 2.5 s → first page 0.7 s');
+    }
   });
 
   it('lists one Trace row per normalized Timeline entry, in Timeline order', async () => {

@@ -52,3 +52,4 @@ export * from './display-lease.js';
 export * from './presentation/index.js';
 export * from './client/conversation-sync.js';
 export * from './client/sync-meter.js';
+export * from './client/sync-trace.js';

@@ -22,10 +22,15 @@ export const SESSION_REQUEST_ID_HEADER = 'x-arc-request-id';
 export const SESSION_OPEN_STAGES = ['release_wait', 'close', 'owner', 'start', 'register', 'ready'] as const;
 export const SESSION_REQUEST_KINDS = ['session_attach', 'session_create', 'send', 'takeover'] as const;
 export const SESSION_INCIDENT_TRIGGERS = ['open_failed', 'send_failed', 'hang', 'native_exit', 'manual', 'stale_interaction', 'approval_refused', 'dispose_forced', 'host_flapping', 'warm_failed', 'sync_slow', 'presence_abnormal'] as const;
-/** What a page waited on while its conversation was behind the Relay: the first journal page, the Controller's attach, or the connection itself. */
-export const SYNC_SLOW_STAGES = ['first_page', 'attach', 'connection'] as const;
-/** A page that stayed on "Syncing…" longer than this reports it (`sync_slow`). */
-export const SYNC_SLOW_MS = 5_000;
+/**
+ * What a page waited on while its conversation was behind the Relay: the first journal page, the Controller's attach, the connection itself, or its
+ * Host, which was offline.
+ */
+export const SYNC_SLOW_STAGES = ['first_page', 'attach', 'connection', 'host'] as const;
+/** A page whose "Syncing…" lasted longer than this reports it when it ends (`sync_slow`). */
+export const SYNC_SLOW_MS = 3_000;
+/** A page still on "Syncing…" after this long reports it at once, marked `open`, and not again when it ends. */
+export const SYNC_OPEN_REPORT_MS = 15_000;
 
 export const SessionStageRecord = Type.Object({
   name: label, startedAtMs: ms, durationMs: ms, outcome: Type.Union([Type.Literal('ok'), Type.Literal('failed'), Type.Literal('timeout'), Type.Literal('pending')]),
@@ -70,8 +75,13 @@ export const HostFlapping = Type.Object({
 }, object);
 export type HostFlapping = Static<typeof HostFlapping>;
 
-/** How long a page's "Syncing…" lasted and the stage it waited on: a duration and a name, never content. */
-export const SyncSlow = Type.Object({ ms, stage: Type.Union(SYNC_SLOW_STAGES.map(stage => Type.Literal(stage))) }, object);
+/**
+ * How long a page's "Syncing…" lasted, the stage it waited on longest, and the time it spent in each stage (`spent`); `open` when it was still syncing
+ * as it reported. Durations and stage names, never content.
+ */
+export const SyncSlow = Type.Object({ ms, stage: Type.Union(SYNC_SLOW_STAGES.map(stage => Type.Literal(stage))),
+  spent: Type.Optional(Type.Object({ first_page: Type.Optional(ms), attach: Type.Optional(ms), connection: Type.Optional(ms), host: Type.Optional(ms) }, object)),
+  open: Type.Optional(Type.Literal(true)) }, object);
 export type SyncSlow = Static<typeof SyncSlow>;
 
 /**

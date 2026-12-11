@@ -118,3 +118,31 @@ describe('what a drop reports', () => {
     expect(events.find(event => event.event === 'disconnected')).toMatchObject({ connectionId: 1, registered: true, connectionMs: 12_000 });
   });
 });
+
+describe('reconnecting while the Relay stays down', () => {
+  /** Registers, then the Relay goes away and refuses every new connection; returns the delay of each retry and checks none goes early. */
+  async function retriesWhileDown(random: number, count: number): Promise<number[]> {
+    vi.spyOn(Math, 'random').mockReturnValue(random);
+    start({ reconnectBaseDelayMs: 1_000, reconnectMaxDelayMs: 30_000 });
+    await vi.advanceTimersByTimeAsync(0);
+    register(sockets[0]!);
+    sockets[0]!.emit('close', 1006, '');
+    const delays: number[] = [];
+    for (let retry = 0; retry < count; retry++) {
+      const delay = events.filter(event => event.event === 'reconnect_scheduled').at(-1)!.retryDelayMs!;
+      delays.push(delay);
+      const opened = sockets.length;
+      if (delay > 0) { await vi.advanceTimersByTimeAsync(delay - 1); expect(sockets).toHaveLength(opened); }
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sockets).toHaveLength(opened + 1);
+      sockets.at(-1)!.emit('close', 1006, '');
+    }
+    return delays;
+  }
+  it('tries once at once after the drop, then backs off: each later retry waits between half and all of 1 s doubled per attempt, up to 30 s', async () => {
+    expect(await retriesWhileDown(1, 8)).toEqual([250, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]);
+  });
+  it('spreads the retries: the least the jitter gives is half of each bound, and the first retry may go at once', async () => {
+    expect(await retriesWhileDown(0, 8)).toEqual([0, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000]);
+  });
+});

@@ -6,6 +6,11 @@ import { authorityOutageGraceMs, resolveHostedAuth, type HostedAuthOptions } fro
 import type { RelayState, SavedGatewaySession } from './state.js';
 export type { SavedGatewaySession } from './state.js';
 
+/** Sessions whose authority is asked at the same time during the periodic renewal. */
+const RENEWAL_CONCURRENCY = 4;
+/** Sessions renewed by one commit; a group is short enough that the leases it renews do not lapse while it is asked. */
+const RENEWAL_GROUP = 64;
+
 export function createHostedSessions(auth: HostedAuthOptions, state: RelayState, durable: boolean, provider: HostedAuthenticationProvider = createAuthenticationProvider(resolveHostedAuth(auth), state), outageGraceMs = authorityOutageGraceMs) {
   const pending = new Map<string, Promise<'active' | 'denied' | 'unavailable'>>();
   let closed = false;
@@ -16,39 +21,71 @@ export function createHostedSessions(auth: HostedAuthOptions, state: RelayState,
     const token = readGatewayCookie(request, gatewayCookieName(auth.origin, 'session', auth.cookiePrefix));
     return token ? state.read().sessions.find(record => record.hash === hash(token)) : undefined;
   }
-  async function renew(record: SavedGatewaySession): Promise<'active' | 'denied' | 'unavailable'> {
+  type Renewal = 'active' | 'denied' | 'unavailable';
+  type Answer = Awaited<ReturnType<HostedAuthenticationProvider['renew']>>;
+  const answer = (record: SavedGatewaySession): Promise<Answer> => record.sessionExpiresAt <= Date.now() ? Promise.resolve({ status: 'denied' }) : provider.renew(record.grant);
+  /** An unreachable authority keeps a session that was confirmed within the outage grace; such a session changes nothing when the grace is over. */
+  const outsideGrace = (record: SavedGatewaySession, result: Answer) => result.status === 'unavailable'
+    && ((record.authorityConfirmedAt ?? 0) + outageGraceMs <= Date.now() || record.sessionExpiresAt <= Date.now());
+  /** Applies the authority's answer about a session, as it was when asked, to the draft. */
+  function applyRenewal(draft: { sessions: SavedGatewaySession[] }, record: SavedGatewaySession, result: Answer): Renewal {
+    if (result.status === 'unavailable') {
+      if (outsideGrace(record, result)) return 'unavailable';
+      const graceEnd = (record.authorityConfirmedAt ?? 0) + outageGraceMs;
+      const current = draft.sessions.find(value => value.hash === record.hash);
+      if (!current || current.authorityConfirmedAt !== record.authorityConfirmedAt) return 'unavailable';
+      current.grant.expiresAt = Math.max(current.grant.expiresAt, Math.min(current.sessionExpiresAt, graceEnd));
+      return 'active';
+    }
+    const current = draft.sessions.find(value => value.hash === record.hash);
+    if (!current) return 'denied';
+    if (result.status !== 'active' || result.subject !== current.grant.subject || current.sessionExpiresAt <= Date.now()) {
+      draft.sessions = draft.sessions.filter(value => value.hash !== record.hash); return 'denied';
+    }
+    current.sessionExpiresAt = Math.min(current.sessionExpiresAt, result.expiresAt!);
+    if (current.grant.provider !== 'google') current.grant.authenticatedAt = result.authenticatedAt;
+    current.grant.profile = result.profile;
+    current.grant.expiresAt = Math.min(current.sessionExpiresAt, result.validUntil);
+    current.authorityConfirmedAt = Date.now();
+    return 'active';
+  }
+  async function renew(record: SavedGatewaySession): Promise<Renewal> {
     if (closed) return 'denied';
     const existing = pending.get(record.hash); if (existing) return existing;
     const operation = (async () => {
-      const result = record.sessionExpiresAt <= Date.now()
-        ? { status: 'denied' as const } : await provider.renew(record.grant);
+      const result = await answer(record);
       if (closed) return 'denied' as const;
-      if (result.status === 'unavailable') {
-        const graceEnd = (record.authorityConfirmedAt ?? 0) + outageGraceMs;
-        if (graceEnd <= Date.now() || record.sessionExpiresAt <= Date.now()) return result.status;
-        return state.mutate(draft => {
-          const current = draft.sessions.find(value => value.hash === record.hash);
-          if (!current || current.authorityConfirmedAt !== record.authorityConfirmedAt) return 'unavailable' as const;
-          current.grant.expiresAt = Math.max(current.grant.expiresAt, Math.min(current.sessionExpiresAt, graceEnd));
-          return 'active' as const;
-        });
-      }
-      return state.mutate(draft => {
-        const current = draft.sessions.find(value => value.hash === record.hash);
-        if (!current) return 'denied' as const;
-        if (result.status !== 'active' || result.subject !== current.grant.subject || current.sessionExpiresAt <= Date.now()) {
-          draft.sessions = draft.sessions.filter(value => value.hash !== record.hash); return 'denied' as const;
-        }
-        current.sessionExpiresAt = Math.min(current.sessionExpiresAt, result.expiresAt!);
-        if (current.grant.provider !== 'google') current.grant.authenticatedAt = result.authenticatedAt;
-        current.grant.profile = result.profile;
-        current.grant.expiresAt = Math.min(current.sessionExpiresAt, result.validUntil);
-        current.authorityConfirmedAt = Date.now();
-        return 'active' as const;
-      });
+      if (outsideGrace(record, result)) return 'unavailable' as const;
+      return state.mutate(draft => applyRenewal(draft, record, result));
     })();
     pending.set(record.hash, operation);
     try { return await operation; } finally { pending.delete(record.hash); }
+  }
+  /**
+   * Renews a group of sessions with one commit: every commit of the Relay runs alone and is followed by a publication to every
+   * open page, so a commit per session made the periodic renewal of all sessions the largest share of the Relay's work.
+   */
+  function renewGroup(records: SavedGatewaySession[], beforeBatch?: () => Promise<void>): Promise<Map<string, Renewal>> {
+    const group = records.filter(record => !pending.has(record.hash));
+    const operation = (async () => {
+      const answers: Array<[SavedGatewaySession, Answer]> = [];
+      for (let index = 0; index < group.length && !closed; index += RENEWAL_CONCURRENCY) {
+        await beforeBatch?.();
+        const batch = group.slice(index, index + RENEWAL_CONCURRENCY);
+        answers.push(...(await Promise.all(batch.map(answer))).map((result, offset) => [batch[offset]!, result] as [SavedGatewaySession, Answer]));
+      }
+      if (closed) return new Map<string, Renewal>(group.map(record => [record.hash, 'denied']));
+      const changes = answers.filter(([record, result]) => !outsideGrace(record, result));
+      const statuses = new Map<string, Renewal>(answers.map(([record]) => [record.hash, 'unavailable']));
+      if (changes.length) await state.mutate(draft => { for (const [record, result] of changes) statuses.set(record.hash, applyRenewal(draft, record, result)); });
+      return statuses;
+    })();
+    for (const record of group) {
+      const status = operation.then(statuses => statuses.get(record.hash) ?? 'denied');
+      void status.catch(() => undefined);
+      pending.set(record.hash, status);
+    }
+    return operation.finally(() => { for (const record of group) pending.delete(record.hash); });
   }
   return {
     async exchange(grant: HostedGrant, request?: Request, retainedBrowserId?: string): Promise<{ status: 'active'; token: string; grant: HostedGrant; expiresAt: number; browserCookie?: string } | { status: 'denied' | 'unavailable' | 'capacity' }> {
@@ -153,12 +190,10 @@ export function createHostedSessions(auth: HostedAuthOptions, state: RelayState,
       const record = recordFor(request);
       if (record) await state.mutate(draft => { draft.sessions = draft.sessions.filter(value => value.hash !== record.hash); });
     },
+    /** Renews every session: the authority is asked a few at a time, and each group of sessions is committed once. */
     async refreshAll(beforeBatch?: () => Promise<void>) {
       const records = [...state.read().sessions];
-      for (let index = 0; index < records.length && !closed; index += 4) {
-        await beforeBatch?.();
-        await Promise.all(records.slice(index, index + 4).map(value => renew(value)));
-      }
+      for (let index = 0; index < records.length && !closed; index += RENEWAL_GROUP) await renewGroup(records.slice(index, index + RENEWAL_GROUP), beforeBatch);
     },
     close() { closed = true; },
   };

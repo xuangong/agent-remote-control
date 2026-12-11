@@ -6,6 +6,7 @@ import { createTimelineRenderModel, useTranslate, type SessionLinkResolver } fro
 import { traceItemLabel, traceItemLabels, traceItemStatus, traceItemSummary, traceSequence, traceSessionReferences, type TraceEntryRequest } from '../../kernel/trace-model.js';
 import { TraceEntryDetails } from './TraceEntryDetails.js';
 import { TraceSessionLinks } from './TraceSessionLinks.js';
+import { SyncEpisodes } from './SyncEpisodes.js';
 
 export function TraceView(props: Parameters<typeof TraceBrowser>[0]) {
   const retained = useRef<ReactElement | null>(null);
@@ -81,6 +82,7 @@ function TraceBrowser({ state, visible = true, revealEntry, onShowConversation, 
     </header>
     <div className="lab-trace-controls">
       <p className="lab-trace-notice">{t('diagnostics.trace.notice')}</p>
+      <details className="lab-trace-sync"><summary>{t('diagnostics.sync.title')}</summary><SyncEpisodes agentId={state?.agent?.id} /></details>
       {waits.length ? <details className="lab-trace-waits" aria-label={t('diagnostics.waits.label')} open>
         <summary>{t('diagnostics.waits.label')} <span>{waits.length}</span></summary>
         <ul>{waits.map(({ entry, key }) => {

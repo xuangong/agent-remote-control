@@ -1,4 +1,4 @@
-// E43: a Relay reset mid-session is not felt. The hosted Relay's one object restarts a few times a day (each deploy, and the platform's
+// E45: a Relay reset mid-session is not felt. The hosted Relay's one object restarts a few times a day (each deploy, and the platform's
 // own restarts, O76) and every socket closes at once. The bot's page keeps showing its conversation and no connection word, the
 // Controller is back within a few seconds, and a turn that was running when the Relay went away still reaches the page. The flow also
 // times how long the page says "Syncing…" when it opens a conversation, returns to it, loses its sockets and lives through the reset.
@@ -53,7 +53,7 @@ async function send(page: Page, text: string): Promise<void> {
 }
 const openBot = (page: Page, name: string) => page.locator('.lab-bot-row:visible', { hasText: name }).first().click();
 
-it('E43: a turn running through a Relay reset reaches the page, which keeps its rows and shows no connection word', async () => {
+it('E45: a turn running through a Relay reset reaches the page, which keeps its rows and shows no connection word', async () => {
   const { context, page, sockets, words } = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   await team(stack, context);
   const sync = await watchSync(page);
@@ -114,6 +114,6 @@ it('E43: a turn running through a Relay reset reaches the page, which keeps its 
   await expect.poll(async () => (await sync.since()).open, { timeout: 20_000 }).toBe(false);
   timings.controllerBackSyncedMs = Date.now() - backAt;
   timings.controllerAwaySyncingMs = (await sync.since()).ms;
-  console.log(JSON.stringify({ flow: 'E43', ...timings }));
+  console.log(JSON.stringify({ flow: 'E45', ...timings }));
   await context.close();
 });

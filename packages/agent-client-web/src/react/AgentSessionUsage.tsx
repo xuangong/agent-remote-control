@@ -6,9 +6,14 @@ interface Props {
   lastKnown: boolean;
 }
 
-const compactCount = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-const fullCount = new Intl.NumberFormat('en-US');
-const percentage = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
+// Built when usage is first shown, not when the workbench's chunk loads: a compact-notation formatter loads its locale data, which
+// cost the page's first paint several milliseconds.
+let formats: { compactCount: Intl.NumberFormat; fullCount: Intl.NumberFormat; percentage: Intl.NumberFormat } | undefined;
+const numberFormats = () => formats ??= {
+  compactCount: new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }),
+  fullCount: new Intl.NumberFormat('en-US'),
+  percentage: new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 }),
+};
 
 export function AgentSessionUsage({ usage, lastKnown }: Props) {
   const t = useTranslate();
@@ -40,7 +45,7 @@ export function AgentSessionUsage({ usage, lastKnown }: Props) {
       <dl className="agent-session-facts">
         <dt>{t('composer.usage.used')}</dt><dd><TokenCount value={used} /></dd>
         <dt>{t('composer.usage.capacity')}</dt><dd><TokenCount value={capacity} /></dd>
-        <dt>{t('composer.usage.utilization')}</dt><dd>{proportion === undefined ? t('composer.usage.notProvided') : percentage.format(proportion)}</dd>
+        <dt>{t('composer.usage.utilization')}</dt><dd>{proportion === undefined ? t('composer.usage.notProvided') : numberFormats().percentage.format(proportion)}</dd>
       </dl>
     </section>
   </div>;
@@ -49,9 +54,9 @@ export function AgentSessionUsage({ usage, lastKnown }: Props) {
 function TokenCount({ value }: { value?: number }) {
   const t = useTranslate();
   if (value === undefined) return <>{t('composer.usage.notProvided')}</>;
-  const full = t('composer.usage.tokenCount', { count: value, tokens: fullCount.format(value) });
+  const full = t('composer.usage.tokenCount', { count: value, tokens: numberFormats().fullCount.format(value) });
   return <data value={value} title={full}>
-    <span aria-hidden="true">{compactCount.format(value)}</span>
+    <span aria-hidden="true">{numberFormats().compactCount.format(value)}</span>
     <span className="agent-visually-hidden">{full}</span>
   </data>;
 }

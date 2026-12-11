@@ -45,7 +45,7 @@ const dot = (page: Page, name: string) => page.locator('.lab-bot-row:visible', {
 /** Waits until both the Relay's record and the page's dot show the state, and answers how long that took. */
 async function settlesOn(context: BrowserContext, page: Page, id: string, name: string, state: PresenceState, timeout: number): Promise<number> {
   const started = Date.now();
-  await expect.poll(async () => `${await stateOf(context, id)}|${await dot(page, name).getAttribute('data-presence')}`, { timeout, intervals: [100] }).toBe(`${state}|${state}`);
+  await expect.poll(async () => `${await stateOf(context, id)}|${await dot(page, name).getAttribute('data-presence')}`, { timeout, interval: 100 }).toBe(`${state}|${state}`);
   return Date.now() - started;
 }
 
@@ -70,7 +70,7 @@ it('E43: a bot whose runtime sleeps is online with its sub-session\'s work while
   await stack.provider.useTool('chief', 'create_sub_session', { name: 'Build', prompt: 'Work slowly.' });
   await showsText(page, 'The build runs in a sub-session.', 20_000);
   const turnEnded = Date.now();
-  await expect.poll(() => dot(page, 'Chief').getAttribute('data-halo'), { timeout: PROMPT_MS, intervals: [100] }).toBe('');
+  await expect.poll(() => dot(page, 'Chief').getAttribute('data-halo'), { timeout: PROMPT_MS, interval: 100 }).toBe('');
   const startDelay = Date.now() - turnEnded;
   expect(await dot(page, 'Chief').getAttribute('aria-label')).toContain('1 sub-session working');
   await page.locator('.lab-bot-row:visible', { hasText: 'Tracker' }).first().click();
@@ -85,7 +85,7 @@ it('E43: a bot whose runtime sleeps is online with its sub-session\'s work while
       await page.waitForTimeout(2_000);
     }
     return (await presence(context, chief)).actions;
-  }, { timeout: 20_000, intervals: [100] }).toEqual(['prepare']);
+  }, { timeout: 20_000, interval: 100 }).toEqual(['prepare']);
   const released = Date.now();
   const sampled: string[] = [];
   for (let i = 0; i < 4; i++) { sampled.push(`${await stateOf(context, chief)}|${await dot(page, 'Chief').getAttribute('data-presence')}|${await dot(page, 'Chief').getAttribute('data-halo')}`); await page.waitForTimeout(1_000); }
@@ -93,9 +93,9 @@ it('E43: a bot whose runtime sleeps is online with its sub-session\'s work while
 
   // The sub-session's turn ends: within seconds no work goes on for Chief, so its halo is gone. Its result goes to Chief, which wakes to take it, so it is online or working, never dormant in between.
   const worker = stack.provider.known().filter(id => id.includes('-new-')).at(-1)!;
-  await expect.poll(() => stack.provider.history(worker).some(entry => entry.role === 'assistant' && entry.text.includes('Done slowly.')), { timeout: SLOW_TURN_MS + 20_000, intervals: [100] }).toBe(true);
+  await expect.poll(() => stack.provider.history(worker).some(entry => entry.role === 'assistant' && entry.text.includes('Done slowly.')), { timeout: SLOW_TURN_MS + 20_000, interval: 100 }).toBe(true);
   const ended = Date.now();
-  await expect.poll(async () => `${await dot(page, 'Chief').getAttribute('data-halo')}|${(await dot(page, 'Chief').getAttribute('aria-label'))?.includes('sub-session') ?? false}`, { timeout: PROMPT_MS, intervals: [100] }).toBe('null|false');
+  await expect.poll(async () => `${await dot(page, 'Chief').getAttribute('data-halo')}|${(await dot(page, 'Chief').getAttribute('aria-label'))?.includes('sub-session') ?? false}`, { timeout: PROMPT_MS, interval: 100 }).toBe('null|false');
   const endDelay = Date.now() - ended;
   // From the release until the sub-session's turn ended Chief never read as dormant: the release while its sub-session worked changed nothing.
   const during = (await presence(context, chief)).history.filter(step => step.at >= released && step.at <= ended);

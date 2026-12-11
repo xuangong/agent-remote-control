@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorWords, watchList, type RemoteAgentTransport } from '@orchardworks/agent-client';
-import { SessionStarsClient, FavoritesConflict, type FavoriteChange, type FavoritesSnapshot, type StarInput } from './session-stars-client.js';
+import { SessionStarsClient, FavoritesConflict, FavoritesUnreadable, type FavoriteChange, type FavoritesSnapshot, type StarInput } from './session-stars-client.js';
 import { sessionKey } from '../../kernel/session-tree.js';
 import { useFeedbackToast } from '../../kernel/Toast.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
@@ -69,8 +69,9 @@ export function useSessionStars(baseUrl: string, enabled: boolean, transport?: R
       publish(value); return true;
     } catch (error) {
       if (current() && request === generation.current) {
-        setError(errorWords(error, t, 'sessions.stars.changeUnconfirmed'));
-        if (error instanceof FavoritesConflict) {
+        // A change whose answer was cut off may have been applied: read the tree again instead of sending it twice.
+        setError(error instanceof FavoritesUnreadable ? t('sessions.stars.changeUnconfirmed') : errorWords(error, t, 'sessions.stars.changeUnconfirmed'));
+        if (error instanceof FavoritesConflict || error instanceof FavoritesUnreadable) {
           try { const value = await service.snapshot(controller.signal); if (current() && request === generation.current) publish(value); }
           catch { /* Keep the last confirmed tree and the original failure visible. */ }
         }

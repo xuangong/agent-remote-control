@@ -189,7 +189,8 @@ export const client: AreaMessages<typeof english> = {
   'client.view.attachTimeout': '浏览器不再等这段会话打开了。Host 可能还在打开它。',
   'client.view.referencesUnavailable': '引用现在用不了。',
   'client.view.favoritesFailed': '没能更新收藏。再试一次。',
-  'client.view.favoritesInvalid': '收藏的回应不对。',
+  'client.view.favoritesInvalid': '收藏的回应不对（{field}）。',
+  'client.view.favoritesUnreadable': '没能加载收藏，重试。',
 
   'client.fork.changedBeforeSend': '操作发出前，对话已经变了。回到原来的会话再试。',
   'client.fork.contextUnavailable': '分叉的上下文用不了。',

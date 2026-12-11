@@ -39,7 +39,8 @@ function fixture(brokenSeats = false) {
   // A bot took its latest queued message: its session works in that message's chain, as a claim records it.
   const claimInbox = (botId: string) => { state = committed.produce(state, draft => { const team = draft.find(item => item.inbox?.botId === botId)!, message = team.messages.filter(item => item.status === 'queued').at(-1);
     if (message) { message.status = 'accepted'; message.acceptance = 'handled'; if (message.chain) team.members[0]!.chain = { id: message.chain, at: now }; } }); };
-  return { host, models, broker, as, inbox, routineInputs, read, fire, state: () => state, settleSubs, claimSub, claimInbox, advance: (ms: number) => { now += ms; } };
+  const edit = (change: (draft: SavedTeam[]) => void) => { state = committed.produce(state, change); };
+  return { host, models, broker, as, inbox, routineInputs, read, fire, state: () => state, settleSubs, claimSub, claimInbox, edit, advance: (ms: number) => { now += ms; } };
 }
 const everyTen = { kind: 'every', minutes: 10 } as const;
 describe('a standing bot\'s routines', () => {
@@ -209,7 +210,7 @@ describe('a standing bot\'s routines', () => {
     f.advance(600_000); await f.fire(); f.read();
     // The run's turn costs about $18 on Sonnet: one million input and one million output tokens. The cap is $1, and the run is done all the same.
     await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 2_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 1_000_000, cacheCreation: 0, cachedInput: 0 } });
-    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done', usd: 18, tokens: 2_000_000 });
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done', usd: 18, tokens: 2_000_000, followOn: { turns: 0, tokens: 0, usd: 0 } });
     expect(f.broker.chains.list()[0]!.usage).toMatchObject({ estimatedUsd: 18 });
     f.advance(600_000); await f.fire();
     expect(f.inbox().inbox!.routines![0]!.runs.at(-1)).toMatchObject({ state: 'skipped', reason: 'budget' });
@@ -218,6 +219,19 @@ describe('a standing bot\'s routines', () => {
     await f.broker.chainAction({ action: 'set_unattended', patch: { allowMoreToday: 20 } });
     f.read(); f.advance(600_000); await f.fire();
     expect(f.inbox().inbox!.routines![0]!.runs.at(-1)).toMatchObject({ state: 'waiting' });
+  });
+  it('keeps a run recorded before the split as its whole chain: a later turn of the chain adds to that figure, never to an own cost it does not have', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen });
+    f.advance(600_000); await f.fire(); f.read();
+    const chain = f.broker.chains.list().find(item => item.cause === 'routine')!.id;
+    // The shape of run 6 of a summary routine on 2026-12-11: done, with the chain's tokens and ≈$ as its own figures and no followOn.
+    f.edit(draft => { const run = draft.find(team => team.inbox?.botId === ids.chief)!.inbox!.routines![0]!.runs[0]!; Object.assign(run, { state: 'done', startedAt: 1, endedAt: 1, tokens: 19_797_692, usd: 18.84 }); });
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+    const run = f.broker.routines(ids.chief)[0]!.runs[0]!;
+    expect(run).toMatchObject({ chain, tokens: 20_797_692 });
+    expect(run.usd).toBeCloseTo(21.84, 6);
+    expect(run.followOn).toBeUndefined();
   });
   it('gives a run the cost of its own turn, and the later turns of its chain as follow-on work apart from it', async () => {
     const f = fixture();

@@ -12,7 +12,7 @@ beforeEach(() => {
 });
 const T = Date.parse('2026-11-30T10:00:00Z');
 const routine = (extra: Partial<Routine> = {}): Routine => ({ id: 'r1', name: 'Morning check', schedule: { kind: 'weekdays', days: [1, 2, 3, 4, 5], time: '08:30' }, by: 'bot', anchor: 0, dueAt: T + 3_600_000, runCount: 2,
-  runs: [{ n: 1, trigger: 'schedule', dueAt: T - 86_400_000, state: 'done', usd: 0.0421 }, { n: 2, trigger: 'schedule', dueAt: T - 3_600_000, state: 'skipped', reason: 'budget' }], ...extra });
+  runs: [{ n: 1, trigger: 'schedule', dueAt: T - 86_400_000, state: 'done', usd: 0.0421, followOn: { turns: 0, tokens: 0, usd: 0 } }, { n: 2, trigger: 'schedule', dueAt: T - 3_600_000, state: 'skipped', reason: 'budget' }], ...extra });
 function choice(routines: Routine[], extra: Partial<RoutinesChoice> = {}) {
   const saved: RoutineSpec[] = [], paused: Array<[string, boolean]> = [], removed: string[] = [], tested: string[] = [];
   const value: RoutinesChoice = { routines, zone: 'UTC', save: async spec => { saved.push(spec); return undefined; }, pause: async (name, flag) => { paused.push([name, flag]); }, remove: async name => { removed.push(name); }, test: async name => { tested.push(name); }, ...extra };
@@ -55,7 +55,7 @@ describe('a bot\'s routines in its details', () => {
     const work = routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 40 }, dueAt: Date.now() + 40 * 60_000,
       usage: [{ day: day(0), usd: 0.0123, tokens: 20_000, runs: 2 }],
       runs: [{ n: 1, trigger: 'schedule', dueAt: T, state: 'skipped', outcome: 'skipped', reason: 'no signal' },
-        { n: 2, trigger: 'schedule', dueAt: T + 1, state: 'done', outcome: 'triage', usd: 0.0021 }, { n: 3, trigger: 'schedule', dueAt: T + 2, state: 'done', outcome: 'woke', usd: 0.5 }] });
+        { n: 2, trigger: 'schedule', dueAt: T + 1, state: 'done', outcome: 'triage', usd: 0.0021, followOn: { turns: 0, tokens: 0, usd: 0 } }, { n: 3, trigger: 'schedule', dueAt: T + 2, state: 'done', outcome: 'woke', usd: 0.5, followOn: { turns: 0, tokens: 0, usd: 0 } }] });
     const container = await render(<RoutinesList choice={choice([work]).value} />);
     const row = container.querySelector('li[data-routine="work"]')!;
     expect(row.querySelector('.lab-routine-when')!.textContent).toContain('Looks every 40 min while nothing changes');

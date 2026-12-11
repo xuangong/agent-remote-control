@@ -58,7 +58,10 @@ export const RoutineRun = Type.Object({
   outcome: Type.Optional(WorkOutcome), signal: Type.Optional(Type.String({ minLength: 1, maxLength: 240 })),
   /** What the run's own turn used: tokens, the estimated cost in ≈$, and where the estimate is soft. */
   tokens: Type.Optional(count), usd: Type.Optional(Type.Number({ minimum: 0 })), flags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { maxItems: 6 })),
-  /** The run's follow-on work: the other turns of its chain (the bot's later turns, other bots, the sub-sessions it started), counted apart from the run's own turn. */
+  /**
+   * The run's follow-on work: the other turns of its chain (the bot's later turns, other bots, the sub-sessions it started), counted apart from the
+   * run's own turn. Every run settled since the split has it, zero when nothing followed; a settled run with a cost and none recorded its whole chain.
+   */
   followOn: Type.Optional(Type.Object({ turns: count, tokens: count, usd: Type.Number({ minimum: 0 }) }, strict)),
 }, strict);
 export type RoutineRun = Static<typeof RoutineRun>;

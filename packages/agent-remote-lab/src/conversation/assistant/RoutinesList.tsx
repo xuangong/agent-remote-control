@@ -1,6 +1,6 @@
 import { useContext, useState, type FormEvent } from 'react';
 import { dayKey, workUsageTotals, ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
-import { costWords, nextRunWords, runWords, scheduleWords, weekdayName, workWords } from '@orchardworks/agent-client';
+import { costWords, nextRunWords, runWords, scheduleWords, weekdayName, wholeChain, workWords } from '@orchardworks/agent-client';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { Badge, Button, CopyField, EmptyState, Field, NumberInput, Notice, Select, TextArea, TextInput, Toggle } from '@orchardworks/agent-client-web/primitives';
 import { Icon } from '../../ui/Icon.js';
@@ -106,7 +106,7 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
   const when = (routine: Routine) => routine.work && routine.schedule.kind === 'quiet' ? workWords(routine.schedule.minutes, t) : scheduleWords(routine.schedule, choice.zone, locale, t);
   return <div className="lab-assistant-process lab-routines">
     {choice.routines.some(routine => !routine.review) ? <ul className="lab-routines-list">{choice.routines.filter(routine => !routine.review).map(routine => {
-      const last = routine.runs.at(-1), average = routine.runs.filter(item => item.usd !== undefined).slice(-5), cost = average.length ? average.reduce((sum, item) => sum + item.usd!, 0) / average.length : undefined;
+      const last = routine.runs.at(-1), average = routine.runs.filter(item => item.usd !== undefined && !wholeChain(item)).slice(-5), cost = average.length ? average.reduce((sum, item) => sum + item.usd!, 0) / average.length : undefined;
       const address = addresses[routine.name];
       return <li key={routine.id} data-routine={routine.name} data-paused={routine.paused ? '' : undefined}>
         {editing?.name === routine.name ? form(routine) : <>

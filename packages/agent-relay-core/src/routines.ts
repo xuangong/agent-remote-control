@@ -303,11 +303,15 @@ export class BotRoutines {
       for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
         const run = routine.runs.find(item => item.chain === chainId);
         if (!run) continue;
-        const own = !followOn && run.state !== 'done' && run.state !== 'failed';
+        const settled = run.state === 'done' || run.state === 'failed', own = !followOn && !settled;
+        // A run settled before follow-on work was kept apart recorded its whole chain as its cost (it has a cost and no followOn): it stays the chain's figure.
+        const wholeChain = settled && !run.followOn && (run.tokens !== undefined || run.usd !== undefined);
         if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
         if (own && run.state === 'failed' && run.outcome === 'triage') unjudge(routine, run.n);
+        // The run's own cost is settled: from now on its record has a follow-on figure, which is what tells it from a whole-chain record.
+        if (own) run.followOn ??= { turns: 0, tokens: 0, usd: 0 };
         if (used && routine.work) routine.usage = addUsage(routine.usage, dayKey(now, this.zone(routine)), { usd: used.usd, tokens: used.tokens });
-        if (used && own) { run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags; }
+        if (used && (own || wholeChain)) { run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags; }
         else if (used) run.followOn = { turns: (run.followOn?.turns ?? 0) + 1, tokens: (run.followOn?.tokens ?? 0) + used.tokens, usd: (run.followOn?.usd ?? 0) + used.usd };
         team.revision++; team.updatedAt = now;
       }

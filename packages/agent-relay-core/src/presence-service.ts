@@ -48,7 +48,7 @@ export interface PresenceServicePorts {
   /** How long the person waits for the bot's first word, kept with its inbox (`first-reply.ts`). */
   firstReply?(botId: string): FirstReplySummary | undefined;
   /** The sub-sessions the bot's main session started, as the Teams hold them (`botSubSessions`). */
-  subSessions?(owner: { hostId: string; providerId: string; nativeSessionId: string }): readonly TaskView[];
+  subSessions?(owner: { hostId: string; providerId: string; nativeSessionId: string }): ReadonlyArray<{ view: TaskView; held: boolean }>;
 }
 
 export function createPresenceService(ports: PresenceServicePorts) {
@@ -82,7 +82,7 @@ export function createPresenceService(ports: PresenceServicePorts) {
   }
   function delegatedOf(bot: Assistant): DelegatedWork | undefined {
     const working = (ports.subSessions?.({ hostId: bot.hostId, providerId: bot.providerId, nativeSessionId: bot.nativeSessionId }) ?? [])
-      .filter(view => liveSubSessionActivity(view, liveOf(view.worker)) === 'working').length;
+      .filter(({ view, held }) => liveSubSessionActivity(view, liveOf(view.worker), held) === 'working').length;
     return working ? { subSessions: working, subagents: 0 } : undefined;
   }
   function worldOf(bot: Assistant): PresenceWorld {

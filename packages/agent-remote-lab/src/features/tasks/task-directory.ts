@@ -1,4 +1,4 @@
-import { botSubSessions, liveSubSessionActivity, mainSessionBusy, taskView, type SubSessionLive, type TaskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
+import { botSubSessions, heldByBackground, liveSubSessionActivity, mainSessionBusy, taskView, type SubSessionLive, type TaskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
 import type { PageView, SideCard, TaskDirectory } from '@orchardworks/agent-client-web/react';
 import type { Translate } from '@orchardworks/agent-client';
 
@@ -34,7 +34,7 @@ const subSessionsOf = (tasks: readonly Team[] | undefined, owner: { hostId?: str
  * with what its own Host says of its session now (`live`, pushed within seconds), so the count follows a turn that starts or a process that is gone at once.
  */
 export const workingSubSessions = (tasks: readonly Team[] | undefined, owner: { hostId: string; providerId: string; nativeSessionId: string }, live?: (worker: TaskView['worker']) => SubSessionLive | undefined): number =>
-  subSessionsOf(tasks, owner).map(taskView).filter(view => liveSubSessionActivity(view, live?.(view.worker)) === 'working').length;
+  subSessionsOf(tasks, owner).filter(team => { const view = taskView(team); return liveSubSessionActivity(view, live?.(view.worker), heldByBackground(team)) === 'working'; }).length;
 
 /**
  * The minutes a bot's main session has been in its turn when it is busy too long (operating model 2.5: one step over 2 min or one turn

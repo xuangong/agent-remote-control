@@ -4,7 +4,8 @@ import { useSharedDrafts } from '../conversation/useSharedDraft.js';
 import { touchWindow } from '../features/windows/window-recency.js';
 import { useSharedFeedsSource } from '../kernel/shared-feeds.js';
 import { useWindowVisibility } from '../kernel/useWindowVisibility.js';
-import type { Team } from '@orchardworks/agent-remote-protocol';
+import { botViews, type Team } from '@orchardworks/agent-remote-protocol';
+import type { SessionStateRef } from '@orchardworks/agent-client';
 import { useTeamRoster } from '../kernel/useTeamRoster.js';
 import { useChainAlertPoll } from '../kernel/chain-alerts.js';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
@@ -60,8 +61,21 @@ export function useSharedFeeds(scope: Pick<AppInputs & WorkbenchShellSlice & Act
   const updateTaskRoster = useCallback((baseUrl: string, tasks: Team[]) => setTeamRoster(current => ({ baseUrl, teams: current?.baseUrl === baseUrl ? current.teams : [], tasks })), []);
 
   const rosterTeams = teamRoster?.baseUrl === baseUrl ? teamRoster.teams : undefined;
-  useTeamRoster({ baseUrl, enabled: accessReady && !!directory, teams: rosterTeams, tasks: teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined,
+  const { refreshSoon: refreshTeamsSoon } = useTeamRoster({ baseUrl, enabled: accessReady && !!directory, teams: rosterTeams, tasks: teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined,
     publish: (baseUrl, teams, tasks) => { updateTeamRoster(baseUrl, teams); updateTaskRoster(baseUrl, tasks); } });
+  // A bot starts and ends its sub-sessions in its own turns: when a bot's turn begins or ends, the sub-sessions it has (which its presence counts) are read again at once.
+  const botSessions = useRef<readonly SessionStateRef[]>([]);
+  botSessions.current = windowWorkspace.groups.flatMap(group => botViews(group).flatMap(view => view.binding ? [view.binding] : []));
+  const botStates = useRef('');
+  useEffect(() => sharedFeeds.subscribe(() => {
+    const states = sharedFeeds.get().states;
+    if (!states) return;
+    const signature = JSON.stringify(botSessions.current.map(session => states.state(session).state));
+    if (signature === botStates.current) return;
+    const first = botStates.current === '';
+    botStates.current = signature;
+    if (!first) refreshTeamsSoon();
+  }), [sharedFeeds, refreshTeamsSoon]);
 
   // The audit's passed chains reach the page without a push: the roster's marks and Settings' count follow them.
   useChainAlertPoll({ baseUrl, enabled: accessReady && !!directory });

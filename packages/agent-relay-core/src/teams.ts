@@ -25,7 +25,7 @@ import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './cha
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, withoutUnsettledApproval, type TaskPorts } from './tasks.js';
-import { botSubSessions, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
 export interface TeamBrokerPorts {
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
@@ -189,8 +189,10 @@ export class TeamBroker {
       if (seat.hostId === hostId && seat.creation === 'ready' && nativeSessionRefKey(this.resolveRecipientFromAnchor(seat)) === nativeSessionRefKey(target)) this.ports.assertRecipientSupport?.(seat.hostId, generic);
     }
   }
-  /** The sub-sessions a bot session started, as its presence counts them (`botSubSessions`), read without copying the Teams. */
-  subSessionsOf(owner: { hostId: string; providerId: string; nativeSessionId: string }): TaskView[] { return botSubSessions(this.ports.read(), owner).map(team => taskView(team as Team)); }
+  /** The sub-sessions a bot session started, as its presence counts them (`botSubSessions`), read without copying the Teams; `held` when background work holds one. */
+  subSessionsOf(owner: { hostId: string; providerId: string; nativeSessionId: string }): Array<{ view: TaskView; held: boolean }> {
+    return botSubSessions(this.ports.read(), owner).map(team => ({ view: taskView(team as Team), held: heldByBackground(team) }));
+  }
   list(): Team[] { return this.ports.read().map(saved => {
     const team = structuredClone(saved); compactTeamDeliveries(team, this.ports.now()); return this.project(team);
   }); }

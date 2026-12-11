@@ -190,18 +190,22 @@ export interface SubSessionLive {
 }
 /**
  * A sub-session's activity read with what its Host says of its session now, which reaches readers within seconds while the Team's record follows the Controller's
- * team poll. A turn running or a request pending at the CLI wins at once. A sub-session the Team still shows working is not working once its process is gone: its
- * Host is away (past its grace) or its Controller reports the runtime not resident. A queued one has no session yet, and an ended one stays ended.
+ * team poll. A turn running or a request pending at the CLI wins at once. A sub-session the Team still shows working is not working once its session is quiet
+ * (idle, failed, closed) unless background work it started holds it (`held`), and not once its process is gone: its Host is away (past its grace) or its runtime
+ * is not resident. A queued one has no session yet, and an ended one stays ended.
  */
-export function liveSubSessionActivity(view: Pick<TaskView, 'state'>, live: SubSessionLive | undefined): SubSessionActivity {
+export function liveSubSessionActivity(view: Pick<TaskView, 'state'>, live: SubSessionLive | undefined, held = false): SubSessionActivity {
   const recorded = subSessionActivity(view);
   if (!live || recorded === 'ended' || view.state === 'queued') return recorded;
   const hostAway = live.host === 'offline' || live.host === 'uninstalled';
   if (!hostAway && (live.state === 'running' || live.state === 'starting')) return 'working';
   if (!hostAway && live.state === 'waiting') return 'needs_you';
-  if (recorded === 'working' && (hostAway || live.state === 'offline' || live.resident === false)) return 'idle';
-  return recorded;
+  if (recorded !== 'working') return recorded;
+  if (hostAway || live.state === 'offline' || live.resident === false) return 'idle';
+  return !held && (live.state === 'idle' || live.state === 'failed' || live.state === 'closed') ? 'idle' : recorded;
 }
+/** Whether background work a sub-session started holds it working after its turn ended (`TeamTask.background`). */
+export const heldByBackground = (team: Pick<Team, 'task'>): boolean => team.task?.background !== undefined;
 
 /** The sub-sessions a bot session started: not a person's side, which stays beside its conversation, and not a routine's run, which shows under its routine. */
 export function botSubSessions<T extends Pick<Team, 'task' | 'members' | 'operationId'>>(teams: Iterable<T>, owner: { readonly hostId?: string; readonly providerId: string; readonly nativeSessionId: string }): T[] {

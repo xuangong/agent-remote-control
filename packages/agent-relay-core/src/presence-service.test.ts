@@ -30,7 +30,7 @@ function fixture(options: { actions?: boolean; incidents?: boolean; bound?: bool
     released: binding => { released.push(binding.agentId); },
     ...(options.moves ? { moves: (botId: string) => botId === BOT ? options.moves : undefined } : {}),
     ...(options.firstReply ? { firstReply: (botId: string) => botId === BOT ? options.firstReply : undefined } : {}),
-    ...(options.subSessions ? { subSessions: (owner: { nativeSessionId: string }) => owner.nativeSessionId === 'main' ? options.subSessions! : [] } : {}),
+    ...(options.subSessions ? { subSessions: (owner: { nativeSessionId: string }) => owner.nativeSessionId === 'main' ? options.subSessions!.map(view => ({ view, held: false })) : [] } : {}),
     attach: async (target, session) => {
       attached.push({ hostId: target.id, ...session });
       if (attachFailure) throw attachFailure;

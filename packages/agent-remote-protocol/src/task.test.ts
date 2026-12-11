@@ -142,10 +142,16 @@ describe('a sub-session read with what its Host says now', () => {
     expect(liveSubSessionActivity({ state: 'working' }, { host: 'online', state: 'idle', resident: false })).toBe('idle');
     expect(liveSubSessionActivity({ state: 'working' }, { host: 'offline', state: 'running', resident: true })).toBe('idle');
   });
+  it('stops working when its turn ended, unless background work it started holds it', () => {
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'online', state: 'idle', resident: true })).toBe('idle');
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'online', state: 'failed', resident: true })).toBe('idle');
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'online', state: 'idle', resident: true }, true)).toBe('working');
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'online', state: 'idle', resident: false }, true)).toBe('idle');
+  });
   it('keeps the Team record where the Host says nothing that contradicts it', () => {
     expect(liveSubSessionActivity({ state: 'working' }, undefined)).toBe('working');
     expect(liveSubSessionActivity({ state: 'working' }, { host: 'reconnecting' })).toBe('working');
-    expect(liveSubSessionActivity({ state: 'working' }, { host: 'online', state: 'idle', resident: true })).toBe('working');
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'online', state: 'unknown', resident: true })).toBe('working');
     expect(liveSubSessionActivity({ state: 'queued' }, { host: 'offline' })).toBe('working');
     expect(liveSubSessionActivity({ state: 'ended' }, { host: 'online', state: 'running', resident: true })).toBe('ended');
   });

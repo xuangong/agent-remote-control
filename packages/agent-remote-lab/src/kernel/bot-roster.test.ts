@@ -206,3 +206,16 @@ it('gives an online bot the work going on for it: its working sub-sessions from 
   expect(rows[0]!.presence).toEqual({ state: 'online', delegated: { subSessions: 3, subagents: 2 }, asleep: false });
   expect(rows[1]!.presence).toEqual({ state: 'online', asleep: false });
 });
+
+it('shows a dormant bot online while a sub-session under it works, and never fewer working than its rows say (the dot agrees with the rows)', () => {
+  const owner = (id: string) => ({ hostId: 'host', providerId: 'recorded', nativeSessionId: id });
+  const work = (id: string, bot: string) => ({ ...createWindowView(id, { ...binding(id), subSessionOf: owner(bot) }, 'attached'), attachedTo: bot });
+  const section = group('team', [createWindowView('lead', binding('lead'), 'primary'), work('atlas', 'lead')]);
+  const project = (atlas: SessionActivityStatus, teamsCount: number) => projectBotRoster([section], [], { status: session => session.nativeSessionId === 'atlas' ? atlas : 'idle',
+    host: () => ({ online: true }), residency: session => ({ resident: session.nativeSessionId !== 'lead' }), workingSubSessions: () => teamsCount }).sections[0]!.rows[0]!;
+  const row = project('running', 0);
+  expect(row.workSessions.map(item => item.state)).toEqual(['working']);
+  expect(row.presence).toEqual({ state: 'online', delegated: { subSessions: 1, subagents: 0 }, asleep: false });
+  expect(project('running', 2).presence).toEqual({ state: 'online', delegated: { subSessions: 2, subagents: 0 }, asleep: false });
+  expect(project('idle', 0).presence).toEqual({ state: 'dormant', asleep: false });
+});

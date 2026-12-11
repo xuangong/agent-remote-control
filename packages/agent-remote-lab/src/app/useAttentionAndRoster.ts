@@ -1,7 +1,7 @@
 // Attention, tracking and the bot roster.
 import { useLastKnownReplies } from './useLastKnownReplies.js';
 import { attentionDestination, attentionSets, botDirectorySources as botDirectorySourcesOf, keySignature, readableSessions as readableSessionsOf } from '../features/sessions/attention-targets.js';
-import { botViews, windowPrimaryViewId } from '@orchardworks/agent-remote-protocol';
+import { botViews, windowPrimaryViewId, type SubSessionLive, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { useOtherSessions, type OtherSessionSource } from '../features/chats/useOtherSessions.js';
 import { projectBotRoster, type BotRosterOptions } from '../kernel/bot-roster.js';
 import { endedWorkSessions } from '../kernel/ended-work-sessions.js';
@@ -192,10 +192,17 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
   };
   const lastReply = useLastKnownReplies(baseUrl, canRead, windowWorkspace.groups, sharedFeeds);
   const endedWork = useMemo(() => endedWorkSessions(teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined), [baseUrl, teamRoster]);
+  /** What a sub-session's own Host says of its session now: the Host's condition, the session's state and whether its runtime is resident. */
+  const subSessionLive = (shared: SharedFeedsSnapshot) => (worker: TaskView['worker']): SubSessionLive | undefined => {
+    const known = hostFacts(shared)(worker.hostId), host = known ? hostCondition(known).state : undefined;
+    if (!worker.nativeSessionId) return host ? { host } : undefined;
+    const session = { hostId: worker.hostId, providerId: worker.providerId, nativeSessionId: worker.nativeSessionId }, residency = shared.states?.residency(session);
+    return { ...(host ? { host } : {}), state: sessionActivity(session, tracking.liveObservations, shared.states), ...(residency ? { resident: residency.resident } : {}) };
+  };
   const rosterOptions = (shared: SharedFeedsSnapshot): BotRosterOptions => ({ workEndedAt: endedWork.endedAt,
     status: session => sessionActivity(session, tracking.liveObservations, shared.states), host: hostFacts(shared), t,
     residency: session => shared.states?.residency(session), provider: providerFacts,
-    workingSubSessions: session => workingSubSessions(teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined, session),
+    workingSubSessions: session => workingSubSessions(teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined, session, subSessionLive(shared)),
     mainSessionBusy: session => mainSessionBusyMinutes(teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined, session, Date.now()),
     current: currentBotSession, earlier: earlierBotSessions, reply: session => shared.states?.reply(session) ?? lastReply(session), unread: (session, replyAt) => !!shared.reads?.unread(session, replyAt),
     draft: session => shared.drafts?.draft(session)?.text, waiting: session => (shared.outbox?.entries(session).length ?? 0) > 0,

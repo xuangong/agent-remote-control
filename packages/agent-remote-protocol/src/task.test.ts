@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeRemoteHostUplinkMessage } from './remote-host-uplink.js';
 import { isTeam, isTeamHostCall, isTeamSeat, type Team } from './team.js';
 import { BOT_INSTRUCTIONS_VERSION, standingInstructionsText } from './bots.js';
-import { goalView, subGoalText, SUB_GOAL_OBJECTIVE_LIMIT, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, splitItemTag, personWroteText, PERSON_WROTE_LIMIT, restartedText, isTaskView, roomTurnText, subSessionActivity, isTeamTask, joinTaskInputs, parseTaskInput, parseTaskInputs, taskBriefText, taskResultText, taskSenderName, taskUpdateText, TASK_BRIEF_LIMIT, TASK_GUIDANCE, TASK_RESULT_GUIDANCE } from './task.js';
+import { goalView, subGoalText, SUB_GOAL_OBJECTIVE_LIMIT, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, splitItemTag, personWroteText, PERSON_WROTE_LIMIT, restartedText, isTaskView, roomTurnText, subSessionActivity, liveSubSessionActivity, botSubSessions, isTeamTask, joinTaskInputs, parseTaskInput, parseTaskInputs, taskBriefText, taskResultText, taskSenderName, taskUpdateText, TASK_BRIEF_LIMIT, TASK_GUIDANCE, TASK_RESULT_GUIDANCE } from './task.js';
 
 const member = (id: string, role: 'leader' | 'requester', nativeSessionId?: string) => ({ id, hostId: 'host', providerId: 'codex', role, name: id, responsibility: '',
   creation: 'ready' as const, activity: 'idle' as const, summary: '', updatedAt: 1, ...(nativeSessionId ? { nativeSessionId } : {}) });
@@ -128,6 +128,34 @@ describe('task contract', () => {
 
 it('reads one activity for a sub-session: queued and working work, needs_input needs the person, idle is live but idle', () => {
   expect((['queued', 'working', 'needs_input', 'idle', 'ended'] as const).map(state => subSessionActivity({ state }))).toEqual(['working', 'working', 'needs_you', 'idle', 'ended']);
+});
+
+describe('a sub-session read with what its Host says now', () => {
+  it('works as soon as its session runs, before the Team record follows', () => {
+    expect(liveSubSessionActivity({ state: 'idle' }, { host: 'online', state: 'running', resident: true })).toBe('working');
+    expect(liveSubSessionActivity({ state: 'idle' }, { host: 'online', state: 'starting', resident: true })).toBe('working');
+    expect(liveSubSessionActivity({ state: 'idle' }, { host: 'online', state: 'waiting', resident: true })).toBe('needs_you');
+  });
+  it('stops working when its process is gone: the Host away or the runtime not resident', () => {
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'offline', state: 'offline' })).toBe('idle');
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'uninstalled' })).toBe('idle');
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'online', state: 'idle', resident: false })).toBe('idle');
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'offline', state: 'running', resident: true })).toBe('idle');
+  });
+  it('keeps the Team record where the Host says nothing that contradicts it', () => {
+    expect(liveSubSessionActivity({ state: 'working' }, undefined)).toBe('working');
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'reconnecting' })).toBe('working');
+    expect(liveSubSessionActivity({ state: 'working' }, { host: 'online', state: 'idle', resident: true })).toBe('working');
+    expect(liveSubSessionActivity({ state: 'queued' }, { host: 'offline' })).toBe('working');
+    expect(liveSubSessionActivity({ state: 'ended' }, { host: 'online', state: 'running', resident: true })).toBe('ended');
+  });
+  it('lists only the sub-sessions a bot session started: never a person\'s side or a routine\'s run', () => {
+    const owner = { hostId: 'h1', providerId: 'claude', nativeSessionId: 'main' };
+    const team = (id: string, extra: Record<string, unknown> = {}, main = owner) => ({ operationId: id, task: { startedBy: undefined, ...extra }, members: [{ hostId: 'h2', providerId: 'claude', nativeSessionId: `w-${id}` }, main] }) as never;
+    const teams = [team('a'), team('b', { startedBy: 'person' }), team('routine:c1'), team('d', {}, { ...owner, nativeSessionId: 'other' }), team('e', {}, { ...owner, hostId: 'h3' })];
+    expect(botSubSessions(teams, owner).map((item: { operationId: string }) => item.operationId)).toEqual(['a']);
+    expect(botSubSessions(teams, { providerId: 'claude', nativeSessionId: 'main' }).map((item: { operationId: string }) => item.operationId)).toEqual(['a', 'e']);
+  });
 });
 
 it('reads a bot\'s standing instructions that arrived together with a message from another bot', () => {

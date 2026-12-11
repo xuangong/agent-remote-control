@@ -56,6 +56,17 @@ describe('the sub-session directory', () => {
     expect(workingSubSessions(undefined, { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' })).toBe(0);
   });
 
+  it('reads each sub-session with what its Host says now: a turn that starts counts at once, a process that is gone stops counting', () => {
+    const owner = { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' };
+    const teams = [taskTeam('started', { state: 'idle' }), taskTeam('gone', {}), taskTeam('released', {}), taskTeam('kept', {})];
+    const live = (worker: { nativeSessionId?: string }) => ({
+      'started-session': { host: 'online', state: 'running', resident: true },
+      'gone-session': { host: 'offline', state: 'offline' },
+      'released-session': { host: 'online', state: 'idle', resident: false },
+    } as const)[worker.nativeSessionId as 'started-session'];
+    expect(workingSubSessions(teams, owner, live)).toBe(2);
+  });
+
   it('knows a session to be a sub-session of a bot from the Teams: its bot session, state and goal; a Side the person started is none', () => {
     const goal = { objective: 'Ship the board', mechanism: 'loop', status: 'active', iterations: 0, tokensUsed: 0, startedAt: 1, updatedAt: 1 } as TeamTask['goal'];
     const directory = taskDirectory([taskTeam('a', { goal }), taskTeam('s', { startedBy: 'person' }), taskTeam('q', {}, { ready: false })], () => {});

@@ -182,6 +182,38 @@ export type SubSessionActivity = 'working' | 'needs_you' | 'idle' | 'ended';
 export const subSessionActivity = (view: Pick<TaskView, 'state'>): SubSessionActivity =>
   view.state === 'working' || view.state === 'queued' ? 'working' : view.state === 'needs_input' ? 'needs_you' : view.state === 'idle' ? 'idle' : 'ended';
 
+/** What a reader knows now of a sub-session's own session from its Host: whether the Host is connected, the session's state and whether its runtime is resident. */
+export interface SubSessionLive {
+  readonly host?: 'online' | 'reconnecting' | 'offline' | 'uninstalled';
+  readonly state?: 'running' | 'starting' | 'waiting' | 'idle' | 'failed' | 'closed' | 'unknown' | 'offline';
+  readonly resident?: boolean;
+}
+/**
+ * A sub-session's activity read with what its Host says of its session now, which reaches readers within seconds while the Team's record follows the Controller's
+ * team poll. A turn running or a request pending at the CLI wins at once. A sub-session the Team still shows working is not working once its process is gone: its
+ * Host is away (past its grace) or its Controller reports the runtime not resident. A queued one has no session yet, and an ended one stays ended.
+ */
+export function liveSubSessionActivity(view: Pick<TaskView, 'state'>, live: SubSessionLive | undefined): SubSessionActivity {
+  const recorded = subSessionActivity(view);
+  if (!live || recorded === 'ended' || view.state === 'queued') return recorded;
+  const hostAway = live.host === 'offline' || live.host === 'uninstalled';
+  if (!hostAway && (live.state === 'running' || live.state === 'starting')) return 'working';
+  if (!hostAway && live.state === 'waiting') return 'needs_you';
+  if (recorded === 'working' && (hostAway || live.state === 'offline' || live.resident === false)) return 'idle';
+  return recorded;
+}
+
+/** The sub-sessions a bot session started: not a person's side, which stays beside its conversation, and not a routine's run, which shows under its routine. */
+export function botSubSessions<T extends Pick<Team, 'task' | 'members' | 'operationId'>>(teams: Iterable<T>, owner: { readonly hostId?: string; readonly providerId: string; readonly nativeSessionId: string }): T[] {
+  const owned: T[] = [];
+  for (const team of teams) {
+    const main = team.members[1];
+    if (team.task && team.task.startedBy !== 'person' && !routineRunChain(team) && main?.providerId === owner.providerId && main.nativeSessionId === owner.nativeSessionId
+      && (owner.hostId === undefined || main.hostId === owner.hostId)) owned.push(team);
+  }
+  return owned;
+}
+
 /** The first words inside the brackets of an input the Relay frames for a bot. */
 const FRAME_HEADS = 'Task|Tasks|Sub-session|Team|Support|Message from|Room|Routine|The person wrote to|The person asks from|Work log since your last turn|Item|Chief|Move|Stopped';
 /** A payload line that would read as a frame is quoted, so only the Relay opens one. */

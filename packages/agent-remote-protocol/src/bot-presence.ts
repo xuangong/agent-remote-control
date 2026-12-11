@@ -15,8 +15,9 @@ import { FirstReplySummary } from './first-reply.js';
  * - P4 A transition records from, to, the reason code and its words, the Host and provider, the time and how long the bot stayed in the previous state. An abnormal one
  *   (`PRESENCE_ABNORMAL`) also names its cause and the incident it opened; nothing in a record is conversation content. History keeps the last
  *   `PRESENCE_HISTORY_LIMIT` transitions of a bot and nothing older than `PRESENCE_HISTORY_MS`.
- * - P5 Delegated work: an online bot whose own turn is not running but whose sub-sessions or native subagents work carries their counts (`delegated`), so the page can
- *   show that work goes on for it. It is not a state of its own and never changes one: the Relay records no transition for it, and working (the bot's own turn) beats it.
+ * - P5 Delegated work: a bot whose own turn is not running but whose sub-sessions or native subagents work is online and carries their counts (`delegated`), whatever
+ *   its own runtime or Host is doing (dormant, offline, not reported yet), so a bot never looks asleep or gone while work runs for it. Needs you and working (its own
+ *   turn) beat it.
  *
  * Routes (owner only, `team-routes.ts`): `GET /v1/remote/bots/<botId>/presence` answers a `PresenceRecord`; `POST /v1/remote/bots/<botId>/presence/actions` takes a
  * `PresenceActionRequest` and answers the record after it.
@@ -64,6 +65,13 @@ const delegatedOf = (work: DelegatedWork | undefined): { delegated: DelegatedWor
 };
 
 export function derivePresence(facts: PresenceFacts): DerivedPresence | undefined {
+  const own = ownPresence(facts), work = delegatedOf(facts.delegated);
+  if (!('delegated' in work) || own?.state === 'needs_you' || own?.state === 'working') return own;
+  return { state: 'online', ...work };
+}
+
+/** The presence of the bot's own session, before work going on for it is read. */
+function ownPresence(facts: PresenceFacts): DerivedPresence | undefined {
   const { activity, host, providerAvailable, residency } = facts;
   if (activity === 'waiting' || facts.needsYou) return { state: 'needs_you' };
   if (host === 'uninstalled') return { state: 'offline', reason: 'host_uninstalled' };
@@ -73,7 +81,7 @@ export function derivePresence(facts: PresenceFacts): DerivedPresence | undefine
   if (activity === 'running' || activity === 'starting') return { state: 'working' };
   if (residency?.openFailure && !residency.resident) return { state: 'offline', reason: 'open_failed', failure: residency.openFailure };
   if (!residency) return undefined;
-  return residency.resident ? { state: 'online', ...delegatedOf(facts.delegated) } : { state: 'dormant' };
+  return residency.resident ? { state: 'online' } : { state: 'dormant' };
 }
 
 const object = { additionalProperties: false } as const;

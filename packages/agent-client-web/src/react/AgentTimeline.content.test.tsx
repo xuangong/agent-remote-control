@@ -171,14 +171,15 @@ describe('the conversation in Concise: messages and decisions, the work behind i
     const summary = container.querySelector('[data-entry-key="test:9:summary"]');
     expect(container.querySelector('.agent-tool')).not.toBeNull();
     await rerender(container, view('concise'));
-    // The prompt, the answered plan review and the answer; the remark between steps folds into the work line.
-    expect(container.querySelectorAll('[data-entry-key]')).toHaveLength(3);
+    // The prompt, the remark between steps, the answered plan review and the answer: content only shows every word the assistant wrote.
+    expect(container.querySelectorAll('[data-entry-key]')).toHaveLength(4);
     expect(container.querySelector('.agent-message-user strong')?.textContent).toBe('fix');
     expect(container.querySelector('.agent-message-assistant h2')?.textContent).toBe('Summary');
     expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com');
     expect(container.querySelector('[data-entry-key="test:9:summary"]')).toBe(summary);
     expect(container.querySelector('.agent-work-line')?.textContent).toContain('1 step failed');
-    for (const hidden of ['Internal reasoning', 'Tool output', 'Checking the report.', 'Runtime notice']) {
+    expect(container.textContent).toContain('Checking the report.');
+    for (const hidden of ['Internal reasoning', 'Tool output', 'Runtime notice']) {
       expect(container.textContent).not.toContain(hidden);
     }
     await rerender(container, view('concise', state([...items.slice(0, -1), { ...items.at(-1)!, type: 'assistant_message', text: 'Streaming summary updated.' }])));

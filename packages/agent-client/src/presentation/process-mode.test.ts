@@ -1,22 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { assistantProcessChoice, effectiveProcessMode, PROCESS_MODES, readProcessMode, workDisclosure, type ProcessMode, type WorkDisclosure } from './process-mode.js';
 
-const open = (steps: WorkDisclosure['steps']): WorkDisclosure => ({ line: 'open', steps });
-const closed = (steps: WorkDisclosure['steps']): WorkDisclosure => ({ line: 'closed', steps });
+const open = (steps: WorkDisclosure['steps'], remarks: WorkDisclosure['remarks'] = 'in-work'): WorkDisclosure => ({ line: 'open', steps, remarks });
+const closed = (steps: WorkDisclosure['steps'], remarks: WorkDisclosure['remarks'] = 'in-work'): WorkDisclosure => ({ line: 'closed', steps, remarks });
+const remarksOf = (mode: ProcessMode) => mode === 'concise' ? 'shown' as const : 'in-work' as const;
 
 /** The disclosure table of the I3 plan, section 4.2, row by row. */
 const TABLE: ReadonlyArray<readonly [ProcessMode, 'running' | 'ended', { choice?: boolean; revealed?: boolean }, WorkDisclosure]> = [
-  ['concise', 'running', {}, closed('summary')],
-  ['concise', 'ended', {}, closed('summary')],
+  ['concise', 'running', {}, closed('summary', 'shown')],
+  ['concise', 'ended', {}, closed('summary', 'shown')],
   ['process', 'running', {}, open('summary')],
   ['process', 'ended', {}, closed('summary')],
   ['full', 'running', {}, open('preview')],
   ['full', 'ended', {}, open('preview')],
   ...PROCESS_MODES.flatMap(mode => (['running', 'ended'] as const).flatMap(turn => [
-    [mode, turn, { choice: true }, open(mode === 'full' ? 'preview' : 'summary')] as const,
-    [mode, turn, { choice: false }, closed(mode === 'full' ? 'preview' : 'summary')] as const,
-    [mode, turn, { revealed: true }, open('preview')] as const,
-    [mode, turn, { choice: false, revealed: true }, open('preview')] as const,
+    [mode, turn, { choice: true }, open(mode === 'full' ? 'preview' : 'summary', remarksOf(mode))] as const,
+    [mode, turn, { choice: false }, closed(mode === 'full' ? 'preview' : 'summary', remarksOf(mode))] as const,
+    [mode, turn, { revealed: true }, open('preview', remarksOf(mode))] as const,
+    [mode, turn, { choice: false, revealed: true }, open('preview', remarksOf(mode))] as const,
   ])),
 ];
 

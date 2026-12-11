@@ -82,10 +82,19 @@ const checks: Record<string, Check> = {
     await expect(entry(page, 'answer-1').locator('.orchard-bubble-row[data-from="theirs"]')).toContainText('Done! I picked three');
   },
   M6: async page => {
+    // Concise shows every word the assistant wrote (conversation-column V17): the remark between steps is a message of the turn,
+    // outside its closed work line, and no tool row shows until the reader opens the line, which then holds the steps alone.
     await open(page);
-    await expect(entry(page, 'narration-1')).toHaveCount(0);
-    await openWork(page);
+    const turn = turnOf(page, 'prompt-1'), line = turn.locator('.agent-work-line');
+    await expect(line.locator('> button')).toHaveAttribute('aria-expanded', 'false');
     await expect(entry(page, 'narration-1')).toContainText('Let me check the existing notes first.');
+    await expect(entry(page, 'narration-1')).toBeVisible();
+    expect(await entry(page, 'narration-1').evaluate(node => !node.closest('.agent-work-line'))).toBe(true);
+    await expect(turn.locator('.agent-tool, .agent-work-steps')).toHaveCount(0);
+    await openWork(page);
+    await expect(line.locator('.agent-work-steps .agent-timeline-entry').first()).toBeVisible();
+    await expect(line.locator('[data-entry-key="narration-1"]')).toHaveCount(0);
+    await expect(entry(page, 'narration-1')).toHaveCount(1);
   },
   M7: async page => {
     await open(page);

@@ -10,7 +10,7 @@ import { LocaleContext } from './locale.js';
 import { MotionProvider, useMotionState } from '../primitives/MotionProvider.js';
 
 /** Two ended turns of work and answers, and a running third, as a replica holds them. */
-function conversation(running = false): AgentReplicaState {
+function conversation(running = false, later?: (rows: TimelineRows) => void, activeTurnId = 't2'): AgentReplicaState {
   const rows = new TimelineRows('claude', Date.parse('2026-11-20T10:00:00Z'));
   rows.user('Write notes.md', { key: 'p1', turnId: 't1' });
   rows.tool('Read', { type: 'read', filePath: '/w/README.md' }, 'completed', { key: 'read-1', turnId: 't1' });
@@ -18,12 +18,13 @@ function conversation(running = false): AgentReplicaState {
   rows.assistant('Wrote it.', { key: 'a1', turnId: 't1' });
   rows.assistant('Anything else?', { key: 'a1b', turnId: 't1' });
   rows.user('Run the tests', { key: 'p2', turnId: 't2' });
-  rows.tool('Bash', { type: 'shell', command: 'npm test' }, running ? 'running' : 'completed', { key: 'test-2', turnId: 't2',
-    ...(running ? {} : { result: { content: [{ type: 'text' as const, text: 'all green' }], exitCode: 0 } }) });
-  if (!running) rows.assistant('All green.', { key: 'a2', turnId: 't2' });
+  rows.tool('Bash', { type: 'shell', command: 'npm test' }, running && !later ? 'running' : 'completed', { key: 'test-2', turnId: 't2',
+    ...(running && !later ? {} : { result: { content: [{ type: 'text' as const, text: 'all green' }], exitCode: 0 } }) });
+  if (!running || later) rows.assistant('All green.', { key: 'a2', turnId: 't2' });
+  later?.(rows);
   const base = createReplicaState();
   return { ...base, agent: { id: 'agent', providerId: 'claude', createdAt: '2026-11-20T10:00:00Z', updatedAt: '2026-11-20T10:00:00Z',
-    status: running ? 'running' : 'idle', activeTurn: running ? { turnId: 't2', startedAt: '2026-11-20T10:00:06Z' } : null, pendingInteractions: [],
+    status: running ? 'running' : 'idle', activeTurn: running ? { turnId: activeTurnId, startedAt: '2026-11-20T10:00:06Z' } : null, pendingInteractions: [],
     capabilities: { history: true, sendMessage: true, steer: false, cancel: true, readResource: true, interactions: { question: true, toolApproval: true, planApproval: true } },
     runtimeInfo: { providerId: 'claude', sessionId: 'native', status: running ? 'running' : 'idle' } },
   timeline: { ...base.timeline, epoch: 'e', initialized: true, entries: rows.entries, nextSeq: rows.entries.length + 1 } };
@@ -190,6 +191,54 @@ describe('the live line', () => {
     const request = { kind: 'question' as const, requestId: 'q', questions: [{ questionId: 'a', header: 'A', prompt: 'Which?', required: true, selection: 'single' as const, options: [], allowCustomText: true, allowDismiss: false }] };
     await rerender(container, <AgentTimeline state={{ ...working, pendingInteractions: [request] }} assistant={{ name: 'Chief' }} />);
     expect(container.querySelector('.agent-turn-status')).toBeNull();
+  });
+});
+
+/** A coordinator's turn as Claude records it: it speaks, calls a tool, speaks, starts a sub-session, and reports. */
+function remarksBetweenTools(running = false): AgentReplicaState {
+  return conversation(running, rows => {
+    rows.user('One summary cost $250?', { key: 'p3', turnId: 't3' });
+    rows.assistant('That number looks wrong. Let me check.', { key: 'r1', turnId: 't3' });
+    rows.tool('mcp__agent_remote__board', { type: 'other', description: 'mcp__agent_remote__board' }, 'completed', { key: 'board-3', turnId: 't3' });
+    rows.assistant('Run 2 came before the fix shipped.', { key: 'r2', turnId: 't3' });
+    rows.tool('mcp__agent_remote__create_sub_session', { type: 'other', description: 'mcp__agent_remote__create_sub_session' }, running ? 'running' : 'completed', { key: 'sub-3', turnId: 't3' });
+    if (!running) rows.assistant('I opened a sub-session to audit the three runs.', { key: 'r3', turnId: 't3' });
+  }, 't3');
+}
+
+const lastTurn = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('.agent-turn')].at(-1)!;
+/** The rows of a turn a reader sees without opening anything. */
+const visibleKeys = (turn: HTMLElement) => [...turn.querySelectorAll<HTMLElement>('.agent-timeline-entry')]
+  .filter(node => !node.closest('.orchard-work-summary-detail')).map(node => node.dataset.entryKey);
+
+describe('content only (Concise) shows every word the assistant wrote', () => {
+  it('shows the remarks between tool calls and the answer in order, and no tool row, with the tools on one closed line', async () => {
+    const container = await render(<AgentTimeline state={remarksBetweenTools()} processMode="concise" />);
+    const turn = lastTurn(container);
+    expect(visibleKeys(turn)).toEqual(['p3', 'r1', 'r2', 'r3']);
+    expect(turn.querySelectorAll('.agent-work-line')).toHaveLength(1);
+    expect(turn.querySelector('.agent-work-line > button')?.getAttribute('aria-expanded')).toBe('false');
+    expect(turn.textContent).not.toContain('mcp__agent_remote');
+  });
+
+  it('shows them while the turn still runs a tool', async () => {
+    const turn = lastTurn(await render(<AgentTimeline state={remarksBetweenTools(true)} processMode="concise" />));
+    expect(visibleKeys(turn)).toEqual(['p3', 'r1', 'r2']);
+    expect(turn.textContent).not.toContain('mcp__agent_remote');
+  });
+
+  it('opens the line to the tools alone, without repeating the words', async () => {
+    const container = await render(<AgentTimeline state={remarksBetweenTools()} processMode="concise" />);
+    await act(async () => lastTurn(container).querySelector<HTMLButtonElement>('.agent-work-line > button')!.click());
+    const detail = [...lastTurn(container).querySelectorAll<HTMLElement>('.orchard-work-summary-detail .agent-timeline-entry')].map(node => node.dataset.entryKey);
+    expect(detail).toEqual(['board-3', 'sub-3']);
+  });
+
+  it.each(['process', 'full'] as const)('%s keeps the remarks as steps of the work', async mode => {
+    const turn = lastTurn(await render(<AgentTimeline state={remarksBetweenTools()} processMode={mode} />));
+    expect(visibleKeys(turn)).toEqual(['p3', 'r3']);
+    const work = [...turn.querySelectorAll<HTMLElement>('.orchard-work-summary-detail .agent-timeline-entry')].map(node => node.dataset.entryKey);
+    expect(work).toEqual(mode === 'full' ? ['r1', 'board-3', 'r2', 'sub-3'] : []);
   });
 });
 

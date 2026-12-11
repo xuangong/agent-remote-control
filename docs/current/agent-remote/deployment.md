@@ -343,7 +343,11 @@ cannot certify Workers behavior, and neither can certify provider-native SDKs.
   records encoded and written, and durations; the first line also reports what
   loading the snapshot took. The lines carry no account, session or content data.
   The Workers clock advances only at I/O, so a commit's duration includes its
-  write but its CPU steps may read as zero.
+  write but its CPU steps may read as zero. Attaching `wrangler tail` restarts
+  the Relay's object, which closes every Controller and page at once (O76): tail
+  production only when a restart is acceptable, and prefer Workers analytics
+  (`durableObjectsPeriodicGroups`, `durableObjectsInvocationsAdaptiveGroups`)
+  for CPU, errors and invocation times.
 
 Cloud-only acceptance still includes DNS/TLS, actual account routing, deployment
 replacement/reconnect and realistic coordinator load. Record those results before

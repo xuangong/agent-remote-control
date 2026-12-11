@@ -91,7 +91,7 @@ export interface BotRosterOptions {
   host?(hostId: string): { online: boolean; name?: string; uninstalled?: true; uninstalledAt?: number } | undefined;
   /** What the session's Host's Controller reports of its runtime (resident now, why it cannot open); undefined until it reports. */
   residency?(session: BotSessionRef): { resident: boolean; openFailure?: string } | undefined;
-  /** How many sub-sessions a bot session started are working now, from the Relay's Teams; a routine's run is not one. */
+  /** How many sub-sessions a bot session started are working now, from the Relay's Teams read with each one's live state; a routine's run is not one. */
   workingSubSessions?(session: BotSessionRef): number;
   /** The minutes a bot's main session has been in its turn, when it is busy too long (operating model 2.5). */
   mainSessionBusy?(session: BotSessionRef): number | undefined;
@@ -177,7 +177,10 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
       const latest = candidates[0], reply = latest?.reply, draft = options.draft?.(session), waiting = options.waiting?.(session) ?? false;
       const host = options.host?.(session.hostId), activity = activities[index]!;
       const subagents = subagentViewsOf(group, view).map(child => childRow(group.window.id, child));
-      const delegated = { subSessions: options.workingSubSessions?.(session) ?? 0, subagents: subagents.filter(child => child.state === 'working').length };
+      const workSessions = workSessionViewsOf(group, view).map(child => childRow(group.window.id, child, true));
+      // Never fewer than the rows beneath the bot show working: a sub-session the Teams have not listed yet already shows its live state.
+      const delegated = { subSessions: Math.max(options.workingSubSessions?.(session) ?? 0, workSessions.filter(child => child.state === 'working').length),
+        subagents: subagents.filter(child => child.state === 'working').length };
       const assistant = assistantStatus({ activity, ...(host ? { host } : {}), asleep: !!details.asleep, waitingToSend: waiting, ...(reply ? { replyPreview: reply.preview } : {}) }, options.t);
       const presenceFacts: BotPresenceFacts = { activity, ...(host ? { host } : {}), asleep: !!details.asleep,
         ...(options.provider?.(session.hostId, session.providerId) ? { provider: options.provider(session.hostId, session.providerId)! } : {}),
@@ -189,7 +192,7 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
         ...(botRole(view, options.t) ? { role: botRole(view, options.t)! } : {}),
         asks: asks.filter(ask => ask.closeWith === view.id).map(ask => ({ viewId: ask.id, title: ask.binding?.title ?? 'Ask' })),
         subagents,
-        workSessions: workSessionViewsOf(group, view).map(child => childRow(group.window.id, child, true)),
+        workSessions,
         ...(reply ? { reply } : {}), ...(latest && options.unread?.(latest.owner, latest.reply.replyAt) ? { unread: true as const } : {}),
         ...(draft?.trim() ? { draft } : {}), ...(waiting ? { waiting: true as const } : {}), ...(details.muted || group.bots?.muted ? { muted: true as const } : {}),
         ...(everyone && (details.hidden || !hasBotAppearance(group)) ? { hiddenInChats: true as const } : {}),

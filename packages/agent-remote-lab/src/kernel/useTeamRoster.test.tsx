@@ -6,7 +6,7 @@ import { render, unmount } from '../test/setup.js';
 const fixture = vi.hoisted(() => ({ lists: 0, teams: [] as unknown[], failure: '', hang: false }));
 vi.mock('@orchardworks/agent-client', async importOriginal => ({ ...await importOriginal<typeof import('@orchardworks/agent-client')>(),
   RemoteTeamClient: class { async list() { fixture.lists++; if (fixture.hang) return new Promise(() => {}); if (fixture.failure) throw new Error(fixture.failure); return structuredClone(fixture.teams); } } }));
-import { ROSTER_READ_DEADLINE_MS, useTeamRoster, useWatchTeamRoster } from './useTeamRoster.js';
+import { ROSTER_READ_DEADLINE_MS, TEAM_NUDGE_MS, useTeamRoster, useWatchTeamRoster } from './useTeamRoster.js';
 
 const member = { hostId: 'mac', providerId: 'fixture', responsibility: '', creation: 'ready' as const, activity: 'idle' as const, summary: '', updatedAt: 1 };
 const base = { operationId: 'op', revision: 1, source: { hostId: 'mac', providerId: 'fixture', nativeSessionId: 'main', title: 'Main' }, status: 'active' as const, messages: [], createdAt: 1, updatedAt: 1 };
@@ -18,10 +18,12 @@ const answers: Team = { ...base, id: 'answers', title: 'Answers', members: [{ ..
   ask: { botId: `b_${'1'.repeat(32)}`, from: { hostId: 'mac', providerId: 'fixture', nativeSessionId: 'main', name: 'Main' }, lastAt: 1, entries: [{ id: 'e', text: 'Q?', at: 1 }] } };
 
 let published: { teams: Team[]; tasks: Team[] } | undefined;
+let nudge: (() => void) | undefined;
 function Harness() {
   const [roster, setRoster] = useState<{ baseUrl: string; teams: Team[]; tasks: Team[] }>();
-  const { loadError } = useTeamRoster({ baseUrl: 'https://relay.test', enabled: true, teams: roster?.teams, tasks: roster?.tasks,
+  const { loadError, refreshSoon } = useTeamRoster({ baseUrl: 'https://relay.test', enabled: true, teams: roster?.teams, tasks: roster?.tasks,
     publish: (baseUrl, teams, tasks) => { setRoster({ baseUrl, teams, tasks }); published = { teams, tasks }; } });
+  nudge = refreshSoon;
   return <p role="status">{loadError}</p>;
 }
 afterEach(() => { fixture.lists = 0; fixture.teams = []; fixture.failure = ''; fixture.hang = false; published = undefined; vi.useRealTimers(); });
@@ -41,6 +43,23 @@ it('keeps answer sessions with the tasks, never among the rooms', async () => {
   await vi.waitFor(() => expect(published).toBeDefined());
   expect(published!.teams.map(team => team.id)).toEqual(['room']);
   expect(published!.tasks.map(team => team.id)).toEqual(['answers']);
+  await unmount(view);
+});
+
+it('reads the roster again soon after a bot\'s turn begins or ends, once for a burst, instead of at the next period', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  fixture.teams = [room('done')];
+  const view = await render(<Harness />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  fixture.lists = 0;
+  act(() => { nudge!(); nudge!(); nudge!(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(TEAM_NUDGE_MS - 1); });
+  expect(fixture.lists).toBe(0);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(fixture.lists).toBe(1);
+  act(() => { nudge!(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(TEAM_NUDGE_MS); });
+  expect(fixture.lists).toBe(2);
   await unmount(view);
 });
 

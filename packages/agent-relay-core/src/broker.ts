@@ -181,7 +181,7 @@ export function createHostBroker(options: HostBrokerOptions) {
   const presence: PresenceService | undefined = options.assistantGroups ? createPresenceService({ groups: options.assistantGroups, hosts: () => brokerState.hosts.values(), bindings: () => brokerState.bindings.values(), now, scheduler, ids,
     rpc: (...args) => rpc(...args), warm: hostWarm, attach: (host, session) => sessionBindings.mutate(host, 'attach', { providerId: session.providerId, nativeSessionId: session.nativeSessionId }),
     released: binding => journalSessions?.released(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId)),
-    moves: botId => { try { return teams.migrations?.status(botId).moves; } catch { return undefined; } }, firstReply: botId => teams.firstReply(botId) }) : undefined;
+    moves: botId => { try { return teams.migrations?.status(botId).moves; } catch { return undefined; } }, firstReply: botId => teams.firstReply(botId), subSessions: owner => teams.subSessionsOf(owner) }) : undefined;
   const { register, rpc, send, diagnostic, disconnected, notifySessionStates } = hostSession;
   const sessionBindings = createSessionBindings({ brokerState, access, succession, rpc, ids, now, scheduler, enrollmentEnabled: !!options.successionEnrollment, savedAssociations: options.initialState?.associations,
     ownerSubject: options.ownerSubject, rpcTimeoutMs: options.rpcTimeoutMs,

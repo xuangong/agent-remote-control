@@ -1,6 +1,6 @@
-import { mainSessionBusy, routineRunChain, taskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
+import { botSubSessions, heldByBackground, liveSubSessionActivity, mainSessionBusy, taskView, type SubSessionLive, type TaskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
 import type { PageView, SideCard, TaskDirectory } from '@orchardworks/agent-client-web/react';
-import { delegatedWork, type Translate } from '@orchardworks/agent-client';
+import type { Translate } from '@orchardworks/agent-client';
 
 /** A worker session the page can open: a task's Leader once its session exists. */
 export interface TaskWorker {
@@ -26,13 +26,15 @@ export function workSessionOf(tasks: readonly Team[] | undefined, session: { hos
   return { taskId: team.id, title: view.title, owner: view.owner, state: view.state, ...(view.goal ? { goal: view.goal.objective } : {}) };
 }
 
-/** A bot session's own sub-sessions as its list shows them: not a person's side, which stays beside its conversation, and not a routine's run, which shows under its routine. */
-const subSessionsOf = (tasks: readonly Team[] | undefined, owner: { hostId?: string; providerId: string; nativeSessionId: string }) => (tasks ?? []).filter(team => team.task && team.task.startedBy !== 'person' && !routineRunChain(team)
-  && team.members[1]?.providerId === owner.providerId && team.members[1].nativeSessionId === owner.nativeSessionId && (owner.hostId === undefined || team.members[1].hostId === owner.hostId));
+/** A bot session's own sub-sessions as its list shows them (`botSubSessions`). */
+const subSessionsOf = (tasks: readonly Team[] | undefined, owner: { hostId?: string; providerId: string; nativeSessionId: string }) => botSubSessions(tasks ?? [], owner);
 
-/** How many sub-sessions a bot session started are working now (queued included), from the Relay's Teams: the delegated work its presence shows. */
-export const workingSubSessions = (tasks: readonly Team[] | undefined, owner: { hostId: string; providerId: string; nativeSessionId: string }): number =>
-  delegatedWork(subSessionsOf(tasks, owner).map(taskView), []).subSessions;
+/**
+ * How many sub-sessions a bot session started are working now (queued included): the delegated work its presence shows. The Relay's Teams list them; each is read
+ * with what its own Host says of its session now (`live`, pushed within seconds), so the count follows a turn that starts or a process that is gone at once.
+ */
+export const workingSubSessions = (tasks: readonly Team[] | undefined, owner: { hostId: string; providerId: string; nativeSessionId: string }, live?: (worker: TaskView['worker']) => SubSessionLive | undefined): number =>
+  subSessionsOf(tasks, owner).filter(team => { const view = taskView(team); return liveSubSessionActivity(view, live?.(view.worker), heldByBackground(team)) === 'working'; }).length;
 
 /**
  * The minutes a bot's main session has been in its turn when it is busy too long (operating model 2.5: one step over 2 min or one turn

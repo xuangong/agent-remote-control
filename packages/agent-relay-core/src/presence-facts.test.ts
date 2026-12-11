@@ -6,15 +6,15 @@ import { observationOf, presenceFactsOf, reasonWords, type PresenceWorld } from 
 const NOW = 5_000_000;
 /**
  * The world the Relay would read for the facts of a vector row, or undefined when the Relay cannot hold such a world (it never knows a Host's sessions while the Host is away).
- * Delegated work is the page's words beside a state, never a transition (P5), so the Relay's recorder reads no such row.
+ * The Relay counts a bot's working sub-sessions but knows no native subagents, so it reads no row with subagents.
  */
 function worldOf(facts: PresenceFacts): PresenceWorld | undefined {
-  if (facts.needsYou || facts.delegated || !facts.host || facts.host !== 'online' && facts.activity !== 'offline') return undefined;
+  if (facts.needsYou || facts.delegated?.subagents || !facts.host || facts.host !== 'online' && facts.activity !== 'offline') return undefined;
   const host = { online: facts.host === 'online', ...(facts.host === 'reconnecting' ? { reconnecting: true } : {}), ...(facts.host === 'uninstalled' ? { uninstalled: true } : {}) };
   const state = facts.activity === 'starting' ? 'running' : facts.activity === 'unknown' ? 'idle' : ['running', 'waiting', 'idle', 'failed'].includes(facts.activity) ? facts.activity as 'running' : undefined;
   const session = facts.residency && state ? { state, changedAt: NOW - 1_000, resident: facts.residency.resident, ...(facts.residency.openFailure ? { openFailure: facts.residency.openFailure } : {}) } : undefined;
   const reports = facts.residency ? { ...(session ? { session } : facts.residency.openFailure ? { session: { state: 'idle' as const, changedAt: NOW, resident: false, openFailure: facts.residency.openFailure } } : {}) } : undefined;
-  return { now: NOW, bot: { hostId: 'mac', providerId: 'claude' }, host, providerAvailable: facts.providerAvailable, reports };
+  return { now: NOW, bot: { hostId: 'mac', providerId: 'claude' }, host, providerAvailable: facts.providerAvailable, reports, ...(facts.delegated?.subSessions ? { delegated: facts.delegated } : {}) };
 }
 
 describe('the Relay reads the shared presence table (agreement with the page)', () => {

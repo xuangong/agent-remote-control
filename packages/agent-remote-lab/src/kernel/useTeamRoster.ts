@@ -1,5 +1,5 @@
 // The Team roster the page reads: tasks, rooms and bots' inboxes are Teams on the Relay, and the task directory, rooms and boards show them.
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { errorWords, RemoteTeamClient, watchList, withMessageKey } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { Team } from '@orchardworks/agent-remote-protocol';
@@ -10,6 +10,8 @@ export interface TeamRefreshPeriods { watchingMs: number; idleMs: number }
 export const TEAM_REFRESH_PERIODS: TeamRefreshPeriods = { watchingMs: 4_000, idleMs: 30_000 };
 /** The periods the roster refreshes at; a page keeps `TEAM_REFRESH_PERIODS`, and a test passes shorter ones instead of waiting them out. */
 export const TeamRefresh = createContext<TeamRefreshPeriods>(TEAM_REFRESH_PERIODS);
+/** How soon after a change on the shared feeds the roster is read again; the changes of that time are read once. */
+export const TEAM_NUDGE_MS = 500;
 /** A read of the roster that has not answered by then is given up, so a request the browser never settles cannot stop the roster's later refreshes. */
 export const ROSTER_READ_DEADLINE_MS = 45_000;
 
@@ -32,7 +34,7 @@ interface Inputs {
   publish(baseUrl: string, teams: Team[], tasks: Team[]): void;
 }
 /** Loads the Team roster from the Relay and keeps it current: closely while a room is open, otherwise twice a minute. */
-export function useTeamRoster({ baseUrl, enabled, teams, tasks, publish }: Inputs): { loadError: string } {
+export function useTeamRoster({ baseUrl, enabled, teams, tasks, publish }: Inputs): { loadError: string; refreshSoon(): void } {
   const t = useTranslate();
   const client = useMemo(() => new RemoteTeamClient(baseUrl, workspaceFetch), [baseUrl]);
   const [loadError, setLoadError] = useState('');
@@ -77,5 +79,13 @@ export function useTeamRoster({ baseUrl, enabled, teams, tasks, publish }: Input
     const timer = setInterval(() => void loader.current?.(), watching ? periods.watchingMs : periods.idleMs);
     return () => clearInterval(timer);
   }, [client, enabled, baseUrl, watching, periods]);
-  return { loadError };
+  // A change the page sees on its shared feeds (a bot's turn began or ended, where it may have started or ended a sub-session) reads the roster again soon,
+  // once for a burst of changes, instead of waiting for the next period.
+  const soon = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(soon.current), []);
+  const refreshSoon = useCallback(() => {
+    if (soon.current !== undefined) return;
+    soon.current = setTimeout(() => { soon.current = undefined; void loader.current?.(); }, TEAM_NUDGE_MS);
+  }, []);
+  return { loadError, refreshSoon };
 }

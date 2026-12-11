@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BotMove, FirstReplySummary, WindowGroup } from '@orchardworks/agent-remote-protocol';
+import type { BotMove, FirstReplySummary, TaskView, WindowGroup } from '@orchardworks/agent-remote-protocol';
 import type { Binding, Host } from './broker-types.js';
 import { createPresenceService, PRESENCE_DEBOUNCE_MS, PRESENCE_TICK_MS } from './presence-service.js';
 import { createTeamRoutes } from './team-routes.js';
@@ -9,13 +9,16 @@ const BOT = 'b_' + '1'.repeat(32);
 const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', title: 'main' } }] },
   bots: { rank: 'm', members: { v1: { botId: BOT, name: 'Atlas' } } } }) as unknown as WindowGroup;
 
-function fixture(options: { actions?: boolean; incidents?: boolean; bound?: boolean; moves?: BotMove[]; firstReply?: FirstReplySummary } = {}) {
+function fixture(options: { actions?: boolean; incidents?: boolean; bound?: boolean; moves?: BotMove[]; firstReply?: FirstReplySummary; subSessions?: TaskView[] } = {}) {
   let time = 1_000_000;
   const timers = new Map<number, { at: number; run(): void }>(); let nextTimer = 1;
   const states = new Map<string, { providerId: string; nativeSessionId: string; state: string; changedAt: number; resident?: true; openFailure?: string; staleWaiting?: true }>();
   const host = { id: 'mac', ready: true, socket: { readyState: 1 }, providers: [{ providerId: 'claude', displayName: 'Claude' }], sessionStates: { states }, ...(options.incidents === false ? {} : { incidents: true }),
     ...(options.actions === false ? {} : { presenceActions: true }) } as unknown as Host;
-  const hosts = [host];
+  // The Host a bot's sub-session runs on, apart from the bot's own.
+  const linuxStates = new Map<string, { providerId: string; nativeSessionId: string; state: string; changedAt: number; resident?: true }>();
+  const linux = { id: 'linux', ready: true, socket: { readyState: 1 }, providers: [{ providerId: 'claude', displayName: 'Claude' }], sessionStates: { states: linuxStates } } as unknown as Host;
+  const hosts = [host, linux];
   const commands: unknown[] = [], calls: Array<{ path: string; body: unknown }> = [], attached: unknown[] = [], released: string[] = [];
   const bindings: Binding[] = options.bound === false ? [] : [{ hostId: 'mac', providerId: 'claude', nativeSessionId: 'main', agentId: 'agent-main' } as Binding];
   let attachFailure: Error | undefined;
@@ -27,6 +30,7 @@ function fixture(options: { actions?: boolean; incidents?: boolean; bound?: bool
     released: binding => { released.push(binding.agentId); },
     ...(options.moves ? { moves: (botId: string) => botId === BOT ? options.moves : undefined } : {}),
     ...(options.firstReply ? { firstReply: (botId: string) => botId === BOT ? options.firstReply : undefined } : {}),
+    ...(options.subSessions ? { subSessions: (owner: { nativeSessionId: string }) => owner.nativeSessionId === 'main' ? options.subSessions!.map(view => ({ view, held: false })) : [] } : {}),
     attach: async (target, session) => {
       attached.push({ hostId: target.id, ...session });
       if (attachFailure) throw attachFailure;
@@ -34,7 +38,7 @@ function fixture(options: { actions?: boolean; incidents?: boolean; bound?: bool
     } });
   const report = (value: Partial<{ state: string; resident: true; openFailure: string; staleWaiting: true; changedAt: number }>) => states.set(JSON.stringify(['claude', 'main']), { providerId: 'claude', nativeSessionId: 'main', state: 'idle', changedAt: time, ...value });
   const run = (ms: number) => { time += ms; for (const [id, timer] of [...timers]) if (timer.at <= time) { timers.delete(id); timer.run(); } };
-  return { service, host, states, report, commands, calls, attached, released, failAttach: (error: Error) => { attachFailure = error; }, advance: (ms: number) => { time += ms; }, run, settle: async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); } };
+  return { service, host, linux, linuxStates, states, report, commands, calls, attached, released, failAttach: (error: Error) => { attachFailure = error; }, advance: (ms: number) => { time += ms; }, run, settle: async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); } };
 }
 const records = (f: ReturnType<typeof fixture>) => f.service.record(BOT)!;
 
@@ -68,6 +72,48 @@ describe('a bot walks dormant, online, working, needs you and offline (S1)', () 
     expect(f.service.current(BOT)).toMatchObject({ state: 'online' });
     f.report({}); f.run(PRESENCE_TICK_MS - PRESENCE_DEBOUNCE_MS);
     expect(f.service.current(BOT)).toMatchObject({ state: 'dormant' });
+    f.service.stop();
+  });
+});
+
+describe('a bot whose sub-session works is online, on whichever Host it runs (S5)', () => {
+  const sub = (state: TaskView['state'], hostId = 'linux') => ({ taskId: 't1', title: 'Build', state, worker: { hostId, providerId: 'claude', nativeSessionId: 'w1' },
+    owner: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'main' }, createdAt: 1, updatedAt: 1 }) as TaskView;
+  const work = (f: ReturnType<typeof fixture>, value: { state: string; resident?: true }) => f.linuxStates.set(JSON.stringify(['claude', 'w1']), { providerId: 'claude', nativeSessionId: 'w1', changedAt: 1, ...value });
+
+  it('is online, not dormant, while its sub-session on another Host works, and offers to prepare its own runtime', () => {
+    const f = fixture({ subSessions: [sub('working')] });
+    f.report({}); work(f, { state: 'running', resident: true });
+    expect(records(f).current?.state).toBe('online');
+    expect(records(f).actions).toEqual(['prepare']);
+    f.report({ openFailure: 'native_exited' });
+    expect(records(f).current?.state).toBe('online');
+    expect(records(f).actions).toEqual(['retry']);
+  });
+  it('stays online while its own Host is offline and the sub-session works elsewhere', () => {
+    const f = fixture({ subSessions: [sub('working')] });
+    work(f, { state: 'running', resident: true });
+    f.host.sessionStates = undefined; f.host.ready = false; f.host.socket = undefined;
+    expect(records(f).current?.state).toBe('online');
+  });
+  it('counts a sub-session that just started its turn before its Team record follows, and stops counting it when its process is gone', () => {
+    const subSessions = [sub('idle')], f = fixture({ subSessions });
+    f.report({});
+    work(f, { state: 'running', resident: true });
+    expect(records(f).current?.state).toBe('online');
+    subSessions[0] = sub('working');
+    work(f, { state: 'idle' });
+    expect(records(f).current?.state).toBe('dormant');
+    work(f, { state: 'running', resident: true }); expect(records(f).current?.state).toBe('online');
+    f.linux.sessionStates = undefined; f.linux.ready = false; f.linux.socket = undefined;
+    expect(records(f).current?.state).toBe('dormant');
+  });
+  it('records the change within the debounce after a state report from the sub-session\'s Host', () => {
+    const f = fixture({ subSessions: [sub('working')] });
+    f.report({}); f.service.refresh();
+    expect(f.service.current(BOT)?.state).toBe('dormant');
+    work(f, { state: 'running', resident: true }); f.service.changed(); f.run(PRESENCE_DEBOUNCE_MS);
+    expect(f.service.current(BOT)?.state).toBe('online');
     f.service.stop();
   });
 });

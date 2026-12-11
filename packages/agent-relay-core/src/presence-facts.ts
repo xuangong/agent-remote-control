@@ -1,4 +1,4 @@
-import { derivePresence, PRESENCE_STALE_WAITING_MS, PRESENCE_STUCK_WORKING_MS, sessionErrorWords, type PresenceFacts, type PresenceHost, type PresenceAbnormal } from '@orchardworks/agent-remote-protocol';
+import { derivePresence, PRESENCE_STALE_WAITING_MS, PRESENCE_STUCK_WORKING_MS, sessionErrorWords, type DelegatedWork, type PresenceFacts, type PresenceHost, type PresenceAbnormal } from '@orchardworks/agent-remote-protocol';
 import type { PresenceObservation } from './presence-ledger.js';
 
 /**
@@ -11,6 +11,7 @@ import type { PresenceObservation } from './presence-ledger.js';
  * - F3 A turn running with no change for `PRESENCE_STUCK_WORKING_MS` is working with no progress; a request for the person that the Controller says is no longer pending, shown for
  *   `PRESENCE_STALE_WAITING_MS`, is a stale card; an offline bot is abnormal unless it is only inside the Host's grace.
  * - F4 The words of a reason are the Relay's English and carry codes and the provider's id only; a page words the codes itself.
+ * - F5 Delegated work is the count of the bot's sub-sessions that work now, each read with what its own Host reports, so a bot whose sub-session works on any Host is online.
  *
  * Pure: the world is the caller's.
  */
@@ -24,6 +25,8 @@ export interface PresenceWorld {
   reports: { session?: { state: 'running' | 'waiting' | 'idle' | 'failed'; changedAt: number; resident?: boolean; openFailure?: string; staleWaiting?: boolean } } | undefined;
   /** Since when the session has been seen with a stale request, when it has. */
   staleSince?: number;
+  /** The bot's sub-sessions working now, read with what their own Hosts report (`liveSubSessionActivity`); the Relay knows no native subagents. */
+  delegated?: DelegatedWork;
 }
 
 const hostOf = (host: PresenceWorld['host']): PresenceHost | undefined => !host ? undefined : host.uninstalled ? 'uninstalled' : host.online ? 'online' : host.reconnecting ? 'reconnecting' : 'offline';
@@ -32,7 +35,8 @@ export function presenceFactsOf(world: PresenceWorld): PresenceFacts {
   const host = hostOf(world.host), session = world.reports?.session;
   const activity: PresenceFacts['activity'] = host && host !== 'online' ? 'offline' : session ? session.state : 'unknown';
   return { activity, ...(host ? { host } : {}), ...(world.providerAvailable === undefined ? {} : { providerAvailable: world.providerAvailable }),
-    ...(world.reports ? { residency: { resident: session?.resident === true, ...(session?.openFailure ? { openFailure: session.openFailure } : {}) } } : {}) };
+    ...(world.reports ? { residency: { resident: session?.resident === true, ...(session?.openFailure ? { openFailure: session.openFailure } : {}) } } : {}),
+    ...(world.delegated ? { delegated: world.delegated } : {}) };
 }
 
 const minutes = (ms: number) => Math.max(1, Math.round(ms / 60_000));

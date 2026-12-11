@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { measureBundle } from '../bundle-budget.js';
+import { gzipSize, measureBundle } from '../bundle-budget.js';
 
 // Random text does not compress, so its gzip size is close to its length.
 const code = (bytes: number) => randomBytes(bytes).toString('base64').slice(0, bytes);
@@ -27,4 +27,22 @@ it('names the chunk over its budget and a budget whose chunk no longer exists', 
 it('compresses repetitive code well below its length', () => {
   const [chunk] = measureBundle([{ fileName: 'a.js', name: 'App', isEntry: false, code: 'const a = 1;\n'.repeat(10_000) }], []).chunks;
   expect(chunk!.gzipBytes).toBeLessThan(2_000);
+});
+
+// Code-like text from a seeded generator: the same 200 KB on every run and every platform.
+function seededCode(): string {
+  const words = ['const', 'return', 'function', 'await', 'props', 'state', 'chunk', '=>', '{', '}', '(', ')', ';', '\n', 'if', 'else', 'item', 'name', '0', '1'];
+  let seed = 1;
+  let text = '';
+  while (text.length < 200_000) {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    text += `${words[Math.floor(seed / 2147483648 * words.length)]} `;
+  }
+  return text;
+}
+
+it('measures the same bytes to the same size on every platform, so a budget passes or fails alike on the Mac and on Linux', () => {
+  // The size of this input under pako's level-9 gzip. Node's zlib gives another number on macOS (40,987 there) and on other builds.
+  expect(gzipSize(seededCode())).toBe(40_994);
+  expect(measureBundle([{ fileName: 'a.js', name: 'App', isEntry: false, code: seededCode() }], []).chunks[0]!.gzipBytes).toBe(40_994);
 });

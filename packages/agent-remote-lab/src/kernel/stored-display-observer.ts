@@ -4,8 +4,9 @@ import { recoveryGeneration } from './conversation-recovery.js';
 import { pinStoredSession, saveStoredDisplay } from './stored-display.js';
 
 /**
- * A shared session keeps what this device stores of it at two moments: when a page of the connection was confirmed (its first one, a reconnect's) and when a
- * turn ends. Nothing in between: what a leaving page has not kept, its next open reads again from the stored cursor. The store starts each write in the task that keeps the record, so leaving needs no write.
+ * A shared session keeps what this device stores of it when a page of the connection was confirmed (its first one, a reconnect's), when a
+ * turn ends, and when the connection closes: the replica may leave memory with it, and the copy must then hold every row it confirmed, including the live
+ * rows of a turn still running. Between those moments nothing is written.
  */
 export function observeStoredDisplay(baseUrl: string, target: ControllerLocation, replica: AgentReplica): () => void {
   const generation = recoveryGeneration(baseUrl);
@@ -21,5 +22,5 @@ export function observeStoredDisplay(baseUrl: string, target: ControllerLocation
     if (working && !now) save();
     working = now;
   });
-  return () => { stopPages(); stopTurns(); unpin(); };
+  return () => { stopPages(); stopTurns(); save(); unpin(); };
 }

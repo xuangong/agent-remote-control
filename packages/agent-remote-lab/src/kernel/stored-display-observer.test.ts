@@ -143,3 +143,17 @@ it('does not store rows that no connection has confirmed, and stores them once t
   expect(put).toHaveBeenCalledTimes(1);
   expect(readStoredDisplay(scope, target)?.timeline.entries.map(entry => entry.item).filter(item => item.type === 'assistant_message').map(item => item.text).join('')).toContain('Confirmed by the first page');
 });
+
+it('keeps the live rows of a turn still running when its connection closes, so a replica that leaves memory returns with them', () => {
+  const { pool, lease, replica } = setup();
+  update(replica, 'Confirmed by a page', 2);
+  const put = vi.spyOn(deviceStore, 'put');
+  replica.applyStream({ protocolVersion: '1.8.0', type: 'agent_stream', payload: { agentId: 'agent-1', epoch: 'epoch', seq: 3, timestamp: '2026-10-17T00:00:00Z',
+    event: { type: 'timeline', providerId: 'recorded', item: { type: 'assistant_message', text: ' and a live row' }, resources: [] } } } as never);
+  expect(put).not.toHaveBeenCalled();
+  lease.release();
+  return Promise.resolve().then(() => {
+    expect(pool.agentIds).toEqual([]);
+    expect(cachedText()).toContain('and a live row');
+  });
+});

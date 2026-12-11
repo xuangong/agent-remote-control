@@ -44,8 +44,17 @@ it('reopens an evicted replica with fresh synchronization state', () => {
 it('applies the estimated byte budget independently of the session count', () => {
   const cache = new ReplicaCache(6, 1);
   const active = cache.obtain('active');
-  cache.obtain('inactive');
+  for (const key of ['a', 'b', 'c', 'd']) cache.obtain(key);
   cache.retain(['active']);
   expect(cache.get('active')).toBe(active);
-  expect(cache.get('inactive')).toBeUndefined();
+  expect(cache.get('a')).toBeUndefined();
+  for (const key of ['b', 'c', 'd']) expect(cache.get(key)).toBeDefined();
+});
+
+it('never drops for its size a long conversation the person has just left', () => {
+  const cache = new ReplicaCache(6, 1);
+  const long = cache.obtain('long');
+  cache.retain([]);
+  expect(cache.get('long')).toBe(long);
+  expect(cache.obtain('long')).toBe(long);
 });

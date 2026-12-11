@@ -45,7 +45,7 @@ async function routeRelay(page: Page, options: { publicKey?: string } = { public
   let device: Record<string, unknown> | undefined;
   await page.route('**/u/alice/v1/push-subscriptions', async route => {
     const method = route.request().method();
-    if (method === 'POST') { const body = route.request().postDataJSON() as Record<string, unknown>; saved.push(body); device = { endpoint: body.endpoint, locale: body.locale, ...(body.paused ? { paused: true } : {}) }; }
+    if (method === 'POST') { const body = route.request().postDataJSON() as Record<string, unknown>; saved.push(body); device = { endpoint: body.endpoint, locale: body.locale, ...(body.paused ? { paused: true } : {}), ...(body.hidePreviews ? { hidePreviews: true } : {}) }; }
     if (method === 'DELETE') { saved.push('forget'); device = undefined; }
     await route.fulfill({ json: { ...(options.publicKey ? { publicKey: options.publicKey } : {}), ...(device ? { device } : {}) } });
   });
@@ -74,6 +74,25 @@ test.describe('Notify me on this device', () => {
     await expect(pushSwitch(page)).toBeEnabled();
     expect(relay.saved.at(-1)).toBe('forget');
     expect((await model(page)).subscribed).toBe(false);
+  });
+
+  test('"Show previews" shows once push is on, on by default, and turning it off tells the Relay to leave the message out', async ({ page }, info) => {
+    test.skip(iphone(info.project.name), 'A browser tab on an iPhone has no push.');
+    await modelPushBrowser(page, 'granted');
+    const relay = await routeRelay(page);
+    await page.goto(SETTINGS);
+    const previews = page.getByRole('switch', { name: 'Show previews' });
+    await expect(previews).toHaveCount(0);
+    await pushSwitch(page).click();
+    await expect(previews).toHaveAttribute('aria-checked', 'true');
+    expect(relay.saved).toEqual([{ endpoint: ENDPOINT, keys: BROWSER_KEYS, locale: 'en' }]);
+    await previews.click();
+    await expect(previews).toHaveAttribute('aria-checked', 'false');
+    await expect.poll(() => relay.saved.at(-1)).toEqual({ endpoint: ENDPOINT, keys: BROWSER_KEYS, locale: 'en', hidePreviews: true });
+    await page.screenshot({ path: info.outputPath('push-previews-off.png') });
+    await previews.click();
+    await expect(previews).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => relay.saved.at(-1)).toEqual({ endpoint: ENDPOINT, keys: BROWSER_KEYS, locale: 'en' });
   });
 
   test('a refused prompt says notifications are blocked, and nothing is subscribed', async ({ page }, info) => {
@@ -138,7 +157,7 @@ async function pushWorker(context: BrowserContext, page: Page) {
 test.describe('a reminder in the service worker', () => {
   test.beforeEach(({ browserName }) => { test.skip(browserName !== 'chromium', 'Only Chromium hands a test its service worker and delivers a push to it.'); });
 
-  test('a push shows the assistant\'s name and the kind in the device\'s language, and sets the badge\'s dot', async ({ page, context }) => {
+  test('a push shows the assistant\'s name and the kind in the device\'s language, the start of the message, and sets the badge', async ({ page, context }) => {
     await installLifecycle(page, { standalone: true });
     await page.goto(`${FIXTURE}?mode=window`);
     const sw = await pushWorker(context, page);
@@ -148,12 +167,12 @@ test.describe('a reminder in the service worker', () => {
     const registration = (await registrations).find(each => each.scopeURL.endsWith('/e2e/fixtures/'))!;
     const origin = new URL(page.url()).origin;
     const deliver = (reminder: Record<string, unknown>) => cdp.send('ServiceWorker.deliverPushMessage', { origin, registrationId: registration.registrationId, data: JSON.stringify(reminder) });
-    await deliver({ v: 1, kind: 'needs_you', name: 'Chief', locale: 'en', url: CHIEF, tag: 'schief', at: 1 });
-    await deliver({ v: 1, kind: 'finished', name: '团团', locale: 'zh', url: '/?mode=bot&section=team&bot=dango', tag: 'sdango', at: 2 });
+    await deliver({ v: 1, kind: 'needs_you', name: 'Chief', locale: 'en', url: CHIEF, tag: 'schief', at: 1, text: 'Deploy to production?', badge: 1 });
+    await deliver({ v: 1, kind: 'finished', name: '团团', locale: 'zh', url: '/?mode=bot&section=team&bot=dango', tag: 'sdango', at: 2, badge: 2 });
     await deliver({ text: 'not a reminder' });
     await expect.poll(sw.record).toEqual([
-      { type: 'show', title: 'Chief needs you', tag: 'schief', data: { url: CHIEF, at: 1, kind: 'needs_you' }, lang: 'en' }, { type: 'badge' },
-      { type: 'show', title: '团团 做完了', tag: 'sdango', data: { url: '/?mode=bot&section=team&bot=dango', at: 2, kind: 'finished' }, lang: 'zh-CN' }, { type: 'badge' },
+      { type: 'show', title: 'Chief needs you', body: 'Deploy to production?', tag: 'schief', data: { url: CHIEF, at: 1, kind: 'needs_you' }, lang: 'en' }, { type: 'badge', count: 1 },
+      { type: 'show', title: '团团 做完了', tag: 'sdango', data: { url: '/?mode=bot&section=team&bot=dango', at: 2, kind: 'finished' }, lang: 'zh-CN' }, { type: 'badge', count: 2 },
       { type: 'show', title: 'Orchard', tag: 'orchard', data: { url: '/', at: 0 } }, { type: 'badge' },
     ]);
   });

@@ -9,7 +9,7 @@ import { mainSessionBusyMinutes, workingSubSessions } from '../features/tasks/ta
 import { anythingHiddenInChats } from '../kernel/hidden-in-chats.js';
 import { assistantReminders, type Reminder } from '../kernel/assistant-groups.js';
 import { sharedReminders } from '../features/chats/bot-attention.js';
-import { appBadgeShown, browserBadge } from '../kernel/app-badge.js';
+import { appBadgeCount, browserBadge } from '../kernel/app-badge.js';
 import { useSharedFeedOf, type SharedFeedsSnapshot } from '../kernel/shared-feeds.js';
 import { sessionActivity } from '../kernel/session-activity-status.js';
 import { hostCondition, type SessionStateRef } from '@orchardworks/agent-client';
@@ -208,17 +208,17 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     draft: session => shared.drafts?.draft(session)?.text, waiting: session => (shared.outbox?.entries(session).length ?? 0) > 0,
     activityAt: session => latestOf(shared.states?.state(session).updatedAt, (shared.states?.reply(session) ?? lastReply(session))?.replyAt) });
   const projectSharedRoster = (shared: SharedFeedsSnapshot) => projectBotRoster(windowWorkspace.groups, otherSessions.sessions, rosterOptions(shared));
-  // The app badge's dot follows the shared state (unread replies and needs you) while the page runs; the service worker sets it with each push.
+  // The app badge's number follows the shared state (unread chats and needs you) while the page runs; the service worker sets it with each push.
   const projectedRoster = useRef(projectSharedRoster); projectedRoster.current = projectSharedRoster;
   useEffect(() => {
     const badge = browserBadge();
     if (!badge || !accessReady) return;
-    let shown: boolean | undefined;
+    let shown: number | undefined;
     const update = () => {
-      const next = appBadgeShown(projectedRoster.current(sharedFeeds.get()).sections.flatMap(section => section.rows));
+      const next = appBadgeCount(projectedRoster.current(sharedFeeds.get()).sections.flatMap(section => section.rows));
       if (next === shown) return;
       shown = next;
-      void (next ? badge.set() : badge.clear()).catch(() => undefined);
+      void (next ? badge.set(next) : badge.clear()).catch(() => undefined);
     };
     update();
     return sharedFeeds.subscribe(update);

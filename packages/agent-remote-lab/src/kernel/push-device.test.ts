@@ -37,8 +37,9 @@ describe('bringing the browser and the Relay together at a start', () => {
     ['the browser has a new endpoint', { device: kept }, { endpoint: 'https://fcm.googleapis.com/fcm/send/b', key: KEY }, 'save'],
     ['the language changed', { device: { ...kept, locale: 'zh' as const } }, { endpoint: kept.endpoint, key: KEY }, 'save'],
     ['the switch changed', { device: { ...kept, paused: true as const } }, { endpoint: kept.endpoint, key: KEY }, 'save'],
+    ['the previews switch changed', { device: { ...kept, hidePreviews: true as const } }, { endpoint: kept.endpoint, key: KEY }, 'save'],
   ] as const)('%s', (_name, relay, browser, action) => {
-    expect(reconcilePush({ publicKey: KEY, ...relay }, browser, { locale: 'en', paused: false })).toBe(action);
+    expect(reconcilePush({ publicKey: KEY, ...relay }, browser, { locale: 'en', paused: false, hidePreviews: false })).toBe(action);
   });
 });
 
@@ -55,22 +56,22 @@ function device(options: { permission?: NotificationPermission; registered?: boo
     getSubscription: async () => { log.push('ask browser'); return browser; },
     subscribe: async ({ applicationServerKey }) => { log.push(`subscribe ${applicationServerKey.length}`); browser = subscription('https://fcm.googleapis.com/fcm/send/new', KEY); return browser; },
   } };
-  let locale: 'en' | 'zh' = 'en', paused = false;
+  let locale: 'en' | 'zh' = 'en', paused = false, hidePreviews = false;
   const controller = createPushDevice({
     facts: () => ({ pushManager: true, notifications: true, ios: false, installed: false, permission }),
     relay: {
       device: async () => relay,
       subscribe: async (request: PushSubscriptionRequest) => {
-        log.push(`save ${request.endpoint} ${request.locale}${request.paused ? ' paused' : ''}`);
+        log.push(`save ${request.endpoint} ${request.locale}${request.paused ? ' paused' : ''}${request.hidePreviews ? ' no-previews' : ''}`);
         if (options.relayRefuses) throw Object.assign(new Error('refused'), { name: 'PushRequestError' });
-        relay = { publicKey: KEY, device: { endpoint: request.endpoint, locale: request.locale, ...(request.paused ? { paused: true as const } : {}) } }; return relay;
+        relay = { publicKey: KEY, device: { endpoint: request.endpoint, locale: request.locale, ...(request.paused ? { paused: true as const } : {}), ...(request.hidePreviews ? { hidePreviews: true as const } : {}) } }; return relay;
       },
       unsubscribe: async () => { log.push('forget'); relay = { publicKey: KEY }; return relay; },
     },
     registration: async () => options.registered === false ? undefined : registration,
     requestPermission: async () => { log.push('permission'); permission = options.permission === 'denied' ? 'denied' : 'granted'; return permission; },
-  }, { locale: () => locale, paused: () => paused });
-  return { controller, log, setLocale: (next: 'en' | 'zh') => { locale = next; }, setPaused: (next: boolean) => { paused = next; }, browser: () => browser };
+  }, { locale: () => locale, paused: () => paused, hidePreviews: () => hidePreviews });
+  return { controller, log, setLocale: (next: 'en' | 'zh') => { locale = next; }, setPaused: (next: boolean) => { paused = next; }, setHidePreviews: (next: boolean) => { hidePreviews = next; }, browser: () => browser };
 }
 
 describe('one tap', () => {
@@ -134,5 +135,12 @@ describe('a start and a change', () => {
     d.setLocale('zh'); d.setPaused(true);
     await d.controller.sync();
     expect(d.log.slice(-2)).toEqual(['ask browser', 'save https://fcm.googleapis.com/fcm/send/new zh paused']);
+    d.setHidePreviews(true);
+    await d.controller.sync();
+    expect(d.log.slice(-2)).toEqual(['ask browser', 'save https://fcm.googleapis.com/fcm/send/new zh paused no-previews']);
+    // A start after the switch went back on tells the Relay again.
+    d.setHidePreviews(false);
+    await d.controller.refresh();
+    expect(d.log.at(-1)).toBe('save https://fcm.googleapis.com/fcm/send/new zh paused');
   });
 });

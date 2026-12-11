@@ -4,9 +4,10 @@
  * - Where push works (`pushAvailability`): a desktop or Android browser with a service worker and the Push API, and on an iPhone or iPad
  *   only the app added to the home screen, which is Apple's rule. Elsewhere Settings says why it does not.
  * - One tap (`enable`) asks the browser's permission first, while the tap still counts as the person's gesture, then subscribes with the
- *   Relay's VAPID key and gives the subscription to the Relay with the device's language and its own Notifications switch.
+ *   Relay's VAPID key and gives the subscription to the Relay with the device's language, its own Notifications switch and its "Show
+ *   previews" switch (on by default; off, the Relay's reminders carry no text of the message).
  * - Each page start reconciles the browser's subscription with what the Relay keeps (`reconcilePush`): a subscription the browser no
- *   longer holds is forgotten, one made with an older key is made again, and a new endpoint, language or switch is told to the Relay.
+ *   longer holds is forgotten, one made with an older key is made again, and a new endpoint, language or switches are told to the Relay.
  *   The push manager is asked only on a tap, and at a start only for a device the Relay keeps a subscription of.
  */
 import type { PushDevice, PushLocale, PushSubscriptionRequest } from '@orchardworks/agent-remote-protocol';
@@ -46,12 +47,12 @@ export type PushReconcile = 'none' | 'forget' | 'resubscribe' | 'save';
  * What the page does with the Relay's record of this device and the browser's subscription: nothing when they agree, forget the record
  * the browser no longer backs, subscribe again when the browser's was made with another key, and save what changed.
  */
-export function reconcilePush(relay: PushDevice, browser: BrowserPush | undefined, wanted: { locale: PushLocale; paused: boolean }): PushReconcile {
+export function reconcilePush(relay: PushDevice, browser: BrowserPush | undefined, wanted: { locale: PushLocale; paused: boolean; hidePreviews: boolean }): PushReconcile {
   const kept = relay.device;
   if (!kept) return 'none';
   if (!browser) return 'forget';
   if (relay.publicKey && browser.key && browser.key !== relay.publicKey) return 'resubscribe';
-  if (browser.endpoint !== kept.endpoint || kept.locale !== wanted.locale || !!kept.paused !== wanted.paused) return 'save';
+  if (browser.endpoint !== kept.endpoint || kept.locale !== wanted.locale || !!kept.paused !== wanted.paused || !!kept.hidePreviews !== wanted.hidePreviews) return 'save';
   return 'none';
 }
 
@@ -76,7 +77,7 @@ export interface PushPorts {
   registration(): Promise<PushRegistration | undefined>;
   requestPermission(): Promise<NotificationPermission>;
 }
-export interface PushSettings { locale(): PushLocale; paused(): boolean }
+export interface PushSettings { locale(): PushLocale; paused(): boolean; hidePreviews(): boolean }
 
 export type PushStatus = 'checking' | 'off' | 'on' | 'working' | 'failed';
 export interface PushDeviceView {
@@ -109,7 +110,8 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
   };
   const request = (subscription: BrowserSubscription): PushSubscriptionRequest => {
     const json = subscription.toJSON();
-    return { endpoint: subscription.endpoint, keys: { p256dh: json.keys?.p256dh ?? '', auth: json.keys?.auth ?? '' }, locale: settings.locale(), ...(settings.paused() ? { paused: true as const } : {}) };
+    return { endpoint: subscription.endpoint, keys: { p256dh: json.keys?.p256dh ?? '', auth: json.keys?.auth ?? '' }, locale: settings.locale(),
+      ...(settings.paused() ? { paused: true as const } : {}), ...(settings.hidePreviews() ? { hidePreviews: true as const } : {}) };
   };
   const registration = async () => {
     const found = await ports.registration().catch(() => undefined);
@@ -134,7 +136,7 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
     async refresh(): Promise<void> {
       try { relay = await ports.relay.device(); } catch { await registration(); set({ status: view.status === 'checking' ? 'off' : view.status }); return; }
       const browser = relay.device ? await current() : (await registration(), null);
-      const action = reconcilePush(relay, browserPush(browser), { locale: settings.locale(), paused: settings.paused() });
+      const action = reconcilePush(relay, browserPush(browser), { locale: settings.locale(), paused: settings.paused(), hidePreviews: settings.hidePreviews() });
       try {
         if (action === 'forget') relay = await ports.relay.unsubscribe();
         else if (action === 'save' && browser) relay = await ports.relay.subscribe(request(browser));
@@ -168,7 +170,7 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
       await (await current())?.unsubscribe().catch(() => false);
       set({ status: 'off' });
     },
-    /** Tells the Relay this device's language or switch changed, while push is on. */
+    /** Tells the Relay this device's language or a switch changed, while push is on. */
     async sync(): Promise<void> {
       if (view.status !== 'on') return;
       const browser = await current();

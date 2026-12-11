@@ -12,8 +12,9 @@ const record: Array<Record<string, unknown>> = [];
 const own = pushWorkerPorts(scope);
 const ports: PushWorkerPorts = {
   ...own,
-  show: async notification => { record.push({ type: 'show', title: notification.title, tag: notification.options.tag, data: notification.options.data, lang: notification.options.lang }); },
-  badge: async () => { record.push({ type: 'badge' }); },
+  show: async notification => { record.push({ type: 'show', title: notification.title, ...(notification.options.body ? { body: notification.options.body } : {}), tag: notification.options.tag,
+    data: notification.options.data, lang: notification.options.lang }); },
+  badge: async count => { record.push({ type: 'badge', ...(count === undefined ? {} : { count }) }); },
   pages: async () => (await own.pages()).map(page => ({ url: page.url, focused: page.focused, visibilityState: page.visibilityState,
     focus: async () => { record.push({ type: 'focus', url: page.url }); }, navigate: (url: string) => page.navigate(url) })),
   open: async url => { record.push({ type: 'open', url }); },

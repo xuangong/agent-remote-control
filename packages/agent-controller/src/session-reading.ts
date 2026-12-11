@@ -41,6 +41,10 @@ const AFTER_PAGE_LIMIT = 50;
 export const READ_MAX_PAGES = 10;
 /** Characters one read returns at most. */
 export const READ_BUDGET = 48000;
+/** Turns a read without a place returns at most. */
+export const PLACELESS_TURNS = 3;
+/** What a read without a place says when it left earlier content out. */
+export const SKIPPED_NOTE = `This read has no earlier place for you, so it gives the last ${PLACELESS_TURNS} turns only; earlier content was skipped. Read it with before (the older cursor), since, or detail.`;
 /** Readers' cursors a Controller keeps; the oldest goes first. */
 const CURSOR_LIMIT = 1000;
 
@@ -158,7 +162,7 @@ async function readDetail(fetch: FetchReadPage, detail: NonNullable<ReadQuery['d
 export async function readSession(fetch: FetchReadPage, query: ReadQuery, cursors?: ReadCursors, key?: string): Promise<Record<string, unknown>> {
   if (query.detail) return readDetail(fetch, query.detail);
   const full = query.view === 'full';
-  let entries: ProjectedTimelineEntry[], page: ReadPage, unread = false, reset = false;
+  let entries: ProjectedTimelineEntry[], page: ReadPage, unread = false, reset = false, placeless = false;
   if (query.before) {
     page = await fetch({ direction: 'before', cursor: query.before, limit: READ_PAGE_LIMIT });
     entries = page.entries;
@@ -185,10 +189,15 @@ export async function readSession(fetch: FetchReadPage, query: ReadQuery, cursor
     } else {
       page = await fetch({ direction: 'tail', limit: READ_PAGE_LIMIT });
       entries = page.entries;
+      // Without a place (a first read, a restarted or moved Controller) a read gives the last turns only, never the whole history.
+      placeless = true;
     }
   }
   if (query.until !== undefined) entries = entries.filter(entry => entry.timestamp <= query.until!);
-  if (query.turns !== undefined) entries = lastTurns(entries.map(entry => ({ ...entry, type: entry.item.type })), query.turns).map(({ type: _type, ...entry }) => entry);
+  const turns = query.turns ?? (placeless ? PLACELESS_TURNS : undefined);
+  const before = entries.length;
+  if (turns !== undefined) entries = lastTurns(entries.map(entry => ({ ...entry, type: entry.item.type })), turns).map(({ type: _type, ...entry }) => entry);
+  const skipped = placeless && (entries.length < before || page.hasOlder);
   const { served, more } = withinBudget<ProjectedTimelineEntry | ContentLine>(full ? entries : contentLines(entries));
   // The cursor moves only past what was served, and only by a read that reached the end: a read back or up to a time leaves it.
   if (cursors && key && !query.before && query.until === undefined) {
@@ -202,7 +211,8 @@ export async function readSession(fetch: FetchReadPage, query: ReadQuery, cursor
     ...(full ? { view: 'full', entries: served } : { lines: served }),
     ...(more ? { more: true } : {}),
     ...(unread && !served.length ? { note: 'Nothing new since your last read.' } : {}),
-    ...(!unread && page.startCursor ? { older: page.startCursor, hasOlder: page.hasOlder } : {}),
+    ...(skipped ? { skipped: SKIPPED_NOTE } : {}),
+    ...(!unread && (entries[0] ?? page.startCursor) ? { older: entries[0] ? { epoch: page.epoch, seq: entries[0].seqStart } : page.startCursor, hasOlder: page.hasOlder || skipped } : {}),
   };
 }
 
@@ -215,7 +225,7 @@ function lastSeq(lines: readonly ContentLine[], entries: readonly ProjectedTimel
 }
 
 /** What a read tool says about reading, the same for every one. */
-export const READ_HELP = 'By default a read is content only: every message, in order, with the steps between two messages (tool calls and their output, thinking, notices) folded into one work line that names them and gives their seq range; and only what you have not read yet of this session since your last read (unread false reads the recent page again). since and until (ISO times) keep a time range. detail reads steps whole when you need them: seq (to_seq for a range), turn, or tool (a tool\'s name or call id). view full returns whole entries. Pass older from a previous result as before to read further back.';
+export const READ_HELP = 'By default a read is content only: every message, in order, with the steps between two messages (tool calls and their output, thinking, notices) folded into one work line that names them and gives their seq range; and only what you have not read yet of this session since your last read (unread false reads the recent page again). A read with no earlier place of yours (a first read, or after the Controller restarted or moved) gives the last 3 turns only and says when earlier content was skipped. since and until (ISO times) keep a time range. detail reads steps whole when you need them: seq (to_seq for a range), turn, or tool (a tool\'s name or call id). view full returns whole entries. Pass older from a previous result as before to read further back.';
 
 /** The read arguments every read tool takes. */
 export const READ_PROPERTIES = {

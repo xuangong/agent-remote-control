@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentTimelineItem, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
-import { contentLines, ReadCursors, readQuery, readSession, READ_BUDGET, type FetchReadPage, type ReadPage } from './session-reading.js';
+import { contentLines, PLACELESS_TURNS, ReadCursors, readQuery, readSession, READ_BUDGET, SKIPPED_NOTE, type FetchReadPage, type ReadPage } from './session-reading.js';
 
 /** A session's timeline as a Controller pages it: tail, before and after a cursor, one seq per entry. */
 class FakeSession {
@@ -92,6 +92,27 @@ describe('readSession', () => {
     expect(words(await read({}, 'other reader'))).toHaveLength(7);
     // unread false reads the recent page again.
     expect(words(await read({ unread: false }))).toHaveLength(7);
+  });
+
+  it('after the place is lost (a restart or a move), gives the last turns only, says earlier content was skipped and how to read it', async () => {
+    const session = new FakeSession();
+    for (let turn = 1; turn <= 8; turn++) session.person(`ask ${turn}`, `t${turn}`).agent(`answer ${turn}`, `t${turn}`);
+    const cursors = new ReadCursors();
+    await readSession(session.fetch, {}, cursors, 'coordinator');
+    session.person('ask 9', 't9').agent('answer 9', 't9');
+    // The Controller restarted: its places are gone.
+    const lost = await readSession(session.fetch, {}, new ReadCursors(), 'coordinator');
+    expect(words(lost)).toEqual(['ask 7', 'answer 7', 'ask 8', 'answer 8', 'ask 9', 'answer 9']);
+    expect(PLACELESS_TURNS).toBe(3);
+    expect(lost.skipped).toBe(SKIPPED_NOTE);
+    expect(SKIPPED_NOTE).toMatch(/earlier content was skipped/);
+    expect(SKIPPED_NOTE).toMatch(/before .*since.*detail/);
+    // The older cursor reads what was skipped.
+    const earlier = await readSession(session.fetch, { before: lost.older as { epoch: string; seq: number } });
+    expect(words(earlier).at(-1)).toBe('answer 6');
+    // A short session loses nothing and says nothing.
+    const short = coordinatorTurn();
+    expect((await readSession(short.fetch, {}, new ReadCursors(), 'reader')).skipped).toBeUndefined();
   });
 
   it('returns a message again while it is still being written', async () => {

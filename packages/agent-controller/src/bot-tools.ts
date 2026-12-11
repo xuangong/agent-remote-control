@@ -4,7 +4,7 @@ import type { AgentSessionGoal, AgentSessionTool, AgentSessionToolNamespace } fr
 import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 import type { AgentInteractionResponse, MemoryTier, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
-import { lastTurns } from './turn-reading.js';
+import { READ_HELP, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage, type ReadQuery } from './session-reading.js';
 import { FIRST_REPLY_MAX_MS, HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { coreInstructions } from './bot-instructions.js';
 import type { WorkInFlight } from './session-core/work-in-flight.js';
@@ -45,8 +45,8 @@ export interface BotToolsPorts {
   readOnly?(providerId: string): boolean;
   /** The goal a session on this Host works toward (its `runtimeInfo.goal`), which a bot reads for the bots it lists. */
   goal?(ref: NativeSessionRef): Promise<AgentSessionGoal | undefined>;
-  /** A bounded page of a session's recent conversation on this Host. */
-  read?(ref: NativeSessionRef, before?: { epoch: string; seq: number }): Promise<unknown>;
+  /** A page of a session's conversation on this Host (the timeline request a client makes). */
+  read?(ref: NativeSessionRef, request: Parameters<FetchReadPage>[0]): ReturnType<FetchReadPage>;
   /** The last `turns` turns of a session's conversation, quoted for a sub-session forked from it; throws, saying why, where the provider cannot. */
   fork?(ref: NativeSessionRef, turns: number): Promise<{ turns: number; context: string; shortened: boolean }>;
   /** A worktree bot's patch, saved on this Host, as the line its chief reads; undefined for any other bot. */
@@ -113,6 +113,8 @@ export class BotTools {
   private polled?: Promise<void>;
   /** What started each session's latest turn, which a bot's calls carry (bots design 7). */
   readonly causes = new TurnCauses();
+  /** Where each reader stopped in each session it read, so a read returns what it has not read yet. */
+  private readonly readCursors = new ReadCursors();
   constructor(private readonly ports: BotToolsPorts) {}
   /** The bots the Relay listed, each with the goal its main session works toward when this Host has that session; the session's id is no business of the bot. */
   private async withGoals(listed: unknown): Promise<unknown> {
@@ -167,6 +169,11 @@ export class BotTools {
     if (this.mainBot(ref)) void this.ports.work?.turnStarted(ref);
   }
   /** A bot's main session: not a sub-session's seat, which the Team runtime reports itself (R8). */
+  /** One read of `target` by `reader`, which keeps where the reader stopped. */
+  private readAs(reader: { providerId: string; nativeSessionId: string }, target: NativeSessionRef, query: ReadQuery, unavailable: string): Promise<Record<string, unknown>> {
+    const read = this.ports.read ?? fail(unavailable);
+    return readSession(request => read(target, request), query, this.readCursors, readCursorKey(reader, target));
+  }
   private mainBot(ref: NativeSessionRef): boolean { return this.tools(ref) === 'tasks' && !this.ports.workerSeat?.(ref); }
   private reporting = false;
   /**
@@ -381,14 +388,12 @@ export class BotTools {
       tool('get_sub_session_status', 'See how your sub-sessions stand: for each, whether it is live, needs you or is starting, whether a turn is running, how the last turn ended, the last work, what it is doing now, its latest result, how long it has been idle, and a pending approval (pending_approval: what it asks and since when; the person sees it in the sub-session). Read it to decide which to give more work and which to stop. sub_session_ids limits it to some; leave it out for all of yours. bot: the sub-sessions of another bot, with their goals, which only the primary bot reads.',
         object({ sub_session_ids: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 300 } }, bot: { type: 'string', minLength: 1, maxLength: 300 } }, []),
         args => taskRequest({ action: 'get_sub_session_status', owner: caller(), ...(args.sub_session_ids ? { subSessionIds: args.sub_session_ids } : {}), ...(args.bot ? { bot: args.bot } : {}) })),
-      tool('read_sub_session', 'Read a bounded page of the recent conversation of one of your own sub-sessions, by its id or name (not a bot: no other bot\'s sub-session and no bot is read with it), to see what it did or the rest of its result without asking it. mode last_turn gives its latest turn only, recent (the default) the recent page; max_turns keeps only its last turns. Pass before from a previous page to read further back.',
-        object({ sub_session_id: { type: 'string', minLength: 1, maxLength: 300 }, mode: { type: 'string', enum: ['last_turn', 'recent'] }, max_turns: { type: 'integer', minimum: 1, maximum: 20 },
-          before: { type: 'object', properties: { epoch: { type: 'string' }, seq: { type: 'integer' } }, required: ['epoch', 'seq'], additionalProperties: false } }, ['sub_session_id']),
+      tool('read_sub_session', `Read the conversation of one of your own sub-sessions, by its id or name (not a bot: no other bot's sub-session and no bot is read with it), to see what it did or the rest of its result without asking it. mode last_turn keeps its latest turn only, max_turns its last turns. ${READ_HELP}`,
+        object({ sub_session_id: { type: 'string', minLength: 1, maxLength: 300 }, mode: { type: 'string', enum: ['last_turn', 'recent'] }, max_turns: { type: 'integer', minimum: 1, maximum: 20 }, ...READ_PROPERTIES }, ['sub_session_id']),
         async args => {
           const where = await taskRequest({ action: 'read_sub_session', owner: caller(), subSessionId: args.sub_session_id }) as { providerId: string; nativeSessionId: string };
-          const page = await (this.ports.read ?? (() => fail('Reading sub-sessions is not available on this Host.')))({ ...worker(), providerId: where.providerId, nativeSessionId: where.nativeSessionId }, args.before) as { entries?: Array<{ type?: string; turnId?: string }> };
           const turns = args.mode === 'last_turn' ? 1 : args.max_turns;
-          return turns !== undefined && Array.isArray(page.entries) ? { ...page, entries: lastTurns(page.entries, turns) } : page;
+          return this.readAs(caller(), { ...worker(), providerId: where.providerId, nativeSessionId: where.nativeSessionId }, { ...readQuery(args), ...(turns !== undefined ? { turns } : {}) }, 'Reading sub-sessions is not available on this Host.');
         }),
       tool('stop_sub_session', 'End one of your sub-sessions, by its id or name, when you will not give it more work: its running turn stops and it is released for good; its conversation stays readable with read_bot.',
         object({ sub_session_id: { type: 'string', minLength: 1, maxLength: 300 } }, ['sub_session_id']), args => taskRequest({ action: 'stop_sub_session', owner: caller(), subSessionId: args.sub_session_id })),
@@ -434,13 +439,13 @@ export class BotTools {
       tool('read_predecessor', 'Read the conversation of the main session you moved from, from the Relay: a page of the person\'s and your turns, newest last. back 1 is the session you last moved from, 2 the one before, across every earlier move; pass older from a page as before to read further back; query keeps only the turns that contain it.',
         object({ back: { type: 'integer', minimum: 1, maximum: 20 }, query: { type: 'string', minLength: 1, maxLength: 200 }, before: { type: 'object', properties: { epoch: { type: 'string' }, seq: { type: 'integer' } }, required: ['epoch', 'seq'], additionalProperties: false } }, []),
         args => taskRequest({ action: 'read_predecessor', owner: caller(), ...(args.back !== undefined ? { back: args.back } : {}), ...(args.query ? { query: args.query } : {}), ...(args.before ? { before: args.before } : {}) })),
-      tool('read_bot', 'Read a bounded page of the recent conversation of any standing bot of this account (your staff, your chief or another), to see what it did or the rest of what it answered, without asking it. Pass before from a previous page to read further back; the result starts with the bot\'s status, as list_bots gives it. A sub-session is not a bot: read it with read_sub_session.',
-        object({ bot: { type: 'string', minLength: 1, maxLength: 300 }, before: { type: 'object', properties: { epoch: { type: 'string' }, seq: { type: 'integer' } }, required: ['epoch', 'seq'], additionalProperties: false } }, ['bot']),
+      tool('read_bot', `Read the conversation of any standing bot of this account (your staff, your chief or another), to see what it did or the rest of what it answered, without asking it. The result starts with the bot's status, as list_bots gives it. A sub-session is not a bot: read it with read_sub_session. ${READ_HELP}`,
+        object({ bot: { type: 'string', minLength: 1, maxLength: 300 }, ...READ_PROPERTIES }, ['bot']),
         async args => {
           const { providerId, nativeSessionId, ...peer } = await taskRequest({ action: 'bot_session', owner: caller(), bot: args.bot }) as { providerId: string; nativeSessionId: string; status?: string; for?: string; queued_input?: number };
-          const page = await (this.ports.read ?? (() => fail('Reading bots is not available on this Host.')))({ ...worker(), providerId, nativeSessionId }, args.before);
+          const page = await this.readAs(caller(), { ...worker(), providerId, nativeSessionId }, readQuery(args), 'Reading bots is not available on this Host.');
           // Whether the bot can answer now comes first: a bot never waits on one that cannot.
-          return page && typeof page === 'object' && peer.status ? { ...peer, ...page } : page;
+          return peer.status ? { ...peer, ...page } : page;
         }),
       tool('update_mission', 'Set a mission and its guidance: your own, kept current from experience, or, with bot, that of a bot below you in your chief line (your staff, or theirs), which you own as its chief. Write a mission whole, in three parts: purpose, how it works, limits; never steps or commands (those are skills). guidance is a short standing note on how the bot works, beside its mission, for a correction of method that is not a change of purpose; an empty guidance removes it. why is one line the bot and the person read with the change. A staff bot gets the change at once, inside its running turn; interrupt: true also stops a turn it is stuck in. Every change is a version the person sees; the result lists the mission check\'s warnings, which never block. Tone, language and manner are the person\'s Style, not part of the mission.',
         object({ mission: { type: 'string', minLength: 1, maxLength: 4000 }, guidance: { type: 'string', maxLength: 1500 }, bot: { type: 'string', minLength: 1, maxLength: 300, description: 'A bot below you in your chief line, by name or id; omit for your own.' },

@@ -39,6 +39,7 @@ new file and a row here.
 | Bot memory: tiers and recall | [bot-memory.md](components/bot-memory.md) |
 | Bot messages: priority and the order of input | [bot-messages.md](components/bot-messages.md) |
 | Sub-session results that always arrive | [sub-session-results.md](components/sub-session-results.md) |
+| Bot tools: reading another session, content only | [bot-tools-reading.md](components/bot-tools-reading.md) |
 | Stop everything a bot runs | [bot-stop.md](components/bot-stop.md) |
 | Live missions: a chief sets its staff bot's mission and guidance | [bot-mission.md](components/bot-mission.md) |
 | Event routines: sources, signatures and quiet runs | [routine-events.md](components/routine-events.md) |

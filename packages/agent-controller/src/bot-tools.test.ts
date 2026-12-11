@@ -262,21 +262,26 @@ describe('whether a session was given the bots\' tools, which decides if its fin
 
 describe('reading a sub-session and reading a bot', () => {
   const owner = { providerId: 'codex', nativeSessionId: 'main' };
-  const page = { entries: [{ id: 'a1', type: 'user_message', turnId: 't1' }, { id: 'a2', type: 'assistant_message', turnId: 't1' }, { id: 'b1', type: 'user_message', turnId: 't2' }, { id: 'b2', type: 'assistant_message', turnId: 't2' }], truncated: false };
+  const entry = (seq: number, type: 'user_message' | 'assistant_message', turnId: string) => ({ providerId: 'codex', turnId, timestamp: `2026-12-11T05:0${seq}:00.000Z`, seqStart: seq, seqEnd: seq,
+    sourceSeqRanges: [{ startSeq: seq, endSeq: seq }], collapsed: [], resources: [], item: { type, text: `${type === 'user_message' ? 'ask' : 'answer'} ${seq}`, messageId: `m${seq}` } });
+  const entries = [entry(1, 'user_message', 't1'), entry(2, 'assistant_message', 't1'), entry(3, 'user_message', 't2'), entry(4, 'assistant_message', 't2')];
+  const page = { requestId: 'r', agentId: 'a', direction: 'tail', epoch: 'e', reset: false, staleCursor: false, gap: false, window: { minSeq: 1, maxSeq: 4, nextSeq: 5 },
+    startCursor: { epoch: 'e', seq: 1 }, endCursor: { epoch: 'e', seq: 4 }, hasOlder: false, hasNewer: false, entries, error: null } as never;
   function reader() {
     const calls: TeamHostCall[] = [], read: Array<[string, unknown]> = [];
     const tools = new BotTools({ request: async call => { calls.push(call); return { providerId: 'codex', nativeSessionId: 'worker-1' }; }, tasks: () => true,
-      read: async (target, before) => { read.push([target.nativeSessionId, before]); return page; } });
+      read: async (target, request) => { read.push([target.nativeSessionId, request]); return page; } });
     return { calls, read, tools: tools.namespace(() => ref('main'), false).tools };
   }
   const named = (tools: ReturnType<typeof reader>['tools'], name: string) => tools.find(item => item.name === name)!;
+  const seqs = (result: { lines: Array<{ seq: number }> }) => result.lines.map(line => line.seq);
 
   it('reads a sub-session by id or name with read_sub_session, not with read_bot, and limits the page to its last turns', async () => {
     const { calls, read, tools } = reader();
-    const parsed = async (args: Record<string, unknown>) => JSON.parse(await named(tools, 'read_sub_session').execute(args) as string);
-    expect((await parsed({ sub_session_id: 's_' + '1'.repeat(32) })).entries.map((item: { id: string }) => item.id)).toEqual(['a1', 'a2', 'b1', 'b2']);
-    expect((await parsed({ sub_session_id: 'Collect logs', mode: 'last_turn' })).entries.map((item: { id: string }) => item.id)).toEqual(['b1', 'b2']);
-    expect((await parsed({ sub_session_id: 'Collect logs', max_turns: 2 })).entries).toHaveLength(4);
+    const parsed = async (args: Record<string, unknown>) => JSON.parse(await named(tools, 'read_sub_session').execute({ unread: false, ...args }) as string);
+    expect(seqs(await parsed({ sub_session_id: 's_' + '1'.repeat(32) }))).toEqual([1, 2, 3, 4]);
+    expect(seqs(await parsed({ sub_session_id: 'Collect logs', mode: 'last_turn' }))).toEqual([3, 4]);
+    expect(seqs(await parsed({ sub_session_id: 'Collect logs', max_turns: 2 }))).toHaveLength(4);
     expect(calls).toEqual([{ action: 'read_sub_session', owner, subSessionId: 's_' + '1'.repeat(32) }, { action: 'read_sub_session', owner, subSessionId: 'Collect logs' }, { action: 'read_sub_session', owner, subSessionId: 'Collect logs' }]);
     expect(read.every(([session]) => session === 'worker-1')).toBe(true);
     // read_bot still reads a bot, through the bot call, and says it reads bots.
@@ -289,12 +294,31 @@ describe('reading a sub-session and reading a bot', () => {
     expect(named(tools, 'read_sub_session').description).toMatch(/not a bot/);
   });
 
+  it('reads content only, what the reader has not read yet, and names the detail query in both tools', async () => {
+    const { read, tools } = reader();
+    const parsed = async (args: Record<string, unknown>) => JSON.parse(await named(tools, 'read_sub_session').execute({ sub_session_id: 'Collect logs', ...args }) as string);
+    expect((await parsed({})).lines[1]).toEqual({ seq: 2, at: '2026-12-11T05:02:00Z', agent: 'answer 2' });
+    // The second read asks after the first one's end.
+    await parsed({});
+    expect(read.at(-1)![1]).toEqual({ direction: 'after', cursor: { epoch: 'e', seq: 4 }, limit: 50 });
+    expect((await parsed({ view: 'full', unread: false })).entries).toEqual(entries);
+    await expect(parsed({ since: 'soon' })).rejects.toThrow(/ISO time/);
+    for (const name of ['read_sub_session', 'read_bot']) {
+      const tool = named(tools, name), properties = (tool.inputSchema as { properties: Record<string, unknown> }).properties;
+      expect(Object.keys(properties)).toEqual(expect.arrayContaining(['view', 'unread', 'since', 'until', 'detail', 'before']));
+      expect(tool.description).toMatch(/content only/);
+      expect(tool.description).toMatch(/detail reads steps whole/);
+    }
+  });
+
   it('puts the bot\'s availability ahead of its conversation in read_bot, and reads no status for a reader that is given none', async () => {
     const answers: unknown[] = [{ providerId: 'codex', nativeSessionId: 'worker-1', status: 'waiting on the person', for: '4 min', queued_input: 1 }, { providerId: 'codex', nativeSessionId: 'worker-1' }];
     const tools = new BotTools({ request: async () => answers.shift() as never, tasks: () => true, read: async () => page }).namespace(() => ref('main'), false).tools;
-    const read = async () => JSON.parse(await named(tools, 'read_bot').execute({ bot: 'Tracker' }) as string);
-    expect(await read()).toEqual({ status: 'waiting on the person', for: '4 min', queued_input: 1, ...page });
-    expect(await read()).toEqual(page);
+    const read = async () => JSON.parse(await named(tools, 'read_bot').execute({ bot: 'Tracker', unread: false }) as string);
+    const first = await read();
+    expect(Object.keys(first).slice(0, 3)).toEqual(['status', 'for', 'queued_input']);
+    expect(first).toMatchObject({ status: 'waiting on the person', for: '4 min', queued_input: 1, epoch: 'e' });
+    expect(Object.keys(await read())[0]).toBe('epoch');
   });
 
   it('is offered with the other sub-session tools, and to no session that is not a bot', async () => {

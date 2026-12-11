@@ -12,6 +12,7 @@ import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktree
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeam, isTeamSeat, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
+import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
 import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
 export interface TeamRuntimeAccess {
@@ -133,6 +134,8 @@ export class TeamRuntime implements SessionRole {
   /** The sub-sessions an earlier run of this Controller kept, which the Relay has not yet been told this run runs nothing of (sub-session results R8). */
   private readonly unconfirmed = new Set<string>();
   private readonly timer: ReturnType<typeof setInterval>;
+  /** Where each sub-session stopped reading the conversation it was started from. */
+  private readonly readCursors = new ReadCursors();
   constructor(private readonly directory: string, private readonly access: TeamRuntimeAccess, private readonly request: (call: TeamHostCall) => Promise<unknown>, tickMs = 3000) {
     this.ready = this.restore();
     void this.ready.catch(() => undefined);
@@ -337,14 +340,20 @@ export class TeamRuntime implements SessionRole {
     });
     // A self-review reads at most a bounded amount of its bot's conversation, and keeps what the person wrote there to check quotes against.
     const reader = seat.task?.review ? new ReviewReader() : undefined;
-    const readSource = tool('read_main_session', 'Read a bounded page from the source conversation for context. The source agent has no Team tools and receives no automatic Team messages.', { before: { type: 'object', properties: { epoch: { type: 'string' }, seq: { type: 'integer' } }, required: ['epoch','seq'], additionalProperties: false } }, [], async args => {
+    const readSource = tool('read_main_session', `Read the source conversation for context. The source agent has no Team tools and receives no automatic Team messages. ${READ_HELP}`, { ...READ_PROPERTIES }, [], async args => {
       assertCurrent();
       const source = await this.access.acquire(seat.source.providerId, seat.source.nativeSessionId);
-      try { assertCurrent(); const request = { requestId: randomUUID(), agentId: source.agent.agentId, direction: args.before ? 'before' as const : 'tail' as const, limit: 20, ...(args.before ? { cursor: args.before as unknown as {epoch:string;seq:number} } : {}) }; const page = (await source.agent.fetchTimeline(request)).payload; assertCurrent();
-        if (reader) { const served = reader.serve(page.entries); return { ...page, entries: served.entries, truncated: served.capped || served.entries.length !== page.entries.length, ...(served.capped ? { note: 'The review read limit is reached; nothing more is served.' } : {}) }; }
-        let remaining = 48000; const entries = page.entries.filter(entry => { remaining -= JSON.stringify(entry).length; return remaining >= 0; });
-        return { ...page, entries, truncated: entries.length !== page.entries.length }; }
-      finally { source.release(); }
+      try {
+        assertCurrent();
+        const fetch: FetchReadPage = async request => { const page = (await source.agent.fetchTimeline({ requestId: randomUUID(), agentId: source.agent.agentId, ...request })).payload; assertCurrent(); return page; };
+        if (reader) {
+          const before = args.before as unknown as { epoch: string; seq: number } | undefined;
+          const page = await fetch({ direction: before ? 'before' : 'tail', limit: READ_PAGE_LIMIT, ...(before ? { cursor: before } : {}) });
+          const served = reader.serve(page.entries);
+          return { ...page, entries: served.entries, truncated: served.capped || served.entries.length !== page.entries.length, ...(served.capped ? { note: 'The review read limit is reached; nothing more is served.' } : {}) };
+        }
+        return await readSession(fetch, readQuery(args), this.readCursors, readCursorKey({ providerId: member.providerId, nativeSessionId: member.nativeSessionId ?? member.id }, seat.source));
+      } finally { source.release(); }
     });
     // A sub-session reads its first work as input and reports at the end of each piece of work (communicate_update); it has no Team inbox.
     // Its tools come as a namespace where the provider takes one, so reporting never waits for the person's approval.

@@ -22,6 +22,6 @@ describe('the palette\'s message results from the Relay', () => {
   it('carry no reach when the Relay sends none', async () => {
     answerWith({});
     const answer = await searchMessageResults('x', new AbortController().signal, () => scope, () => undefined);
-    expect(answer).not.toHaveProperty('reach');
+    expect(answer.reach).toBeUndefined();
   });
 });

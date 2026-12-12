@@ -15,7 +15,7 @@ export interface MessageSearchAnswer {
   /** False when some chats may be missing: a Host the Relay could not search, or only what this device keeps. */
   complete: boolean;
   /** While a Host's history backfill has not reached every chat's start: the time back to which the Relay searched every chat whole (ms). Absent when the search is whole. */
-  reach?: number;
+  reach?: number | undefined;
 }
 
 /** Asks the Relay at `baseUrl` (`GET v1/search`). Throws when it cannot be reached or answers anything but a search result. */
@@ -58,12 +58,12 @@ export async function searchMessages(request: MessageSearchRequest, sources: {
 }, signal?: AbortSignal): Promise<MessageSearchAnswer> {
   let relay: MessageSearchResult | undefined;
   try { relay = await sources.relay(request, signal); } catch { signal?.throwIfAborted(); }
-  const reach = relay?.reach === undefined ? {} : { reach: relay.reach };
-  if (relay?.complete) return { matches: relay.matches, source: 'relay', complete: true, ...reach };
+  const reach = relay?.reach;
+  if (relay?.complete) return { matches: relay.matches, source: 'relay', complete: true, reach };
   const device = await sources.device(request);
   signal?.throwIfAborted();
   const key = (match: MessageSearchMatch) => JSON.stringify([match.hostId, match.providerId, match.nativeSessionId, match.itemKey]);
   const seen = new Set((relay?.matches ?? []).map(key));
   const merged = [...relay?.matches ?? [], ...device.filter(match => !seen.has(key(match)))].sort((left, right) => right.at - left.at).slice(0, request.limit);
-  return { matches: merged, source: relay ? 'relay' : 'device', complete: false, ...reach };
+  return { matches: merged, source: relay ? 'relay' : 'device', complete: false, reach };
 }

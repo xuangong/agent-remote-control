@@ -31,7 +31,7 @@ function useMessageResults(query: string, search: SearchMessages | undefined): M
     return () => { clearTimeout(timer); controller.abort(); };
   }, [search, wanted, query]);
   const current = wanted && answer?.query === query ? answer.results : undefined;
-  return { results: current?.results ?? [], offline: current?.offline ?? false, ...(current?.reach === undefined ? {} : { reach: current.reach }), pending: wanted && !current };
+  return { results: current?.results ?? [], offline: current?.offline ?? false, reach: current?.reach, pending: wanted && !current };
 }
 
 /**

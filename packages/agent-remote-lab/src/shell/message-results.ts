@@ -16,7 +16,7 @@ export interface MessageResults {
   /** Only the chats this device keeps were searched, because the Relay could not be reached. */
   offline: boolean;
   /** While some chats are not indexed back to their start: the time back to which every chat is searched (ms). Absent when the search is whole. */
-  reach?: number;
+  reach?: number | undefined;
 }
 
 /** Searches the text of every chat; `signal` aborts a search the next keystroke replaced. */

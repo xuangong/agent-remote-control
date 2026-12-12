@@ -19,6 +19,11 @@ const ignoreChanges = () => () => {};
 export class SharedFeeds {
   #snapshot: SharedFeedsSnapshot = EMPTY;
   readonly #listeners = new Set<() => void>();
+  /**
+   * The read position a session had when this page began marking it read for the conversation on screen, by `sessionReadKey`: a
+   * conversation whose rows show after the mark still knows what was unread as it opened. The marking clears it when it stops.
+   */
+  readonly positionsBeforeReading = new Map<string, number>();
   readonly get = (): SharedFeedsSnapshot => this.#snapshot;
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
@@ -33,6 +38,9 @@ export class SharedFeeds {
     for (const listener of [...this.#listeners]) listener();
   }
 }
+
+/** The key of a session's read position. */
+export const sessionReadKey = (session: { hostId: string; providerId: string; nativeSessionId: string }) => JSON.stringify([session.hostId, session.providerId, session.nativeSessionId]);
 
 export const SharedFeedsContext = createContext<SharedFeeds | undefined>(undefined);
 

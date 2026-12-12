@@ -170,6 +170,7 @@ export const timeline: AreaMessages<typeof english> = {
   // The timeline itself: title, history, time and search.
   'timeline.label': '对话时间线',
   'timeline.empty': '还没有动静。',
+  'timeline.newMessages': '以下为新消息',
   'timeline.delegated.label': '这段会话的子会话和子代理',
   'timeline.delegated.subSessions': '子会话',
   'timeline.delegated.subagents': '子代理',

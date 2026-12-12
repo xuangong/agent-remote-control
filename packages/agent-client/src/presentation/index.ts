@@ -5,6 +5,7 @@ export * from './turns.js';
 export * from './process-mode.js';
 export * from './work-summary.js';
 export * from './day-line.js';
+export * from './unread-divider.js';
 export * from './assistant-status.js';
 export * from './bot-presence.js';
 export * from './session-goal.js';

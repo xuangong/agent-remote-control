@@ -3,13 +3,14 @@
 import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@orchardworks/agent-client-web/primitives';
-import { sessionNoticeWords, timelineEntryKey, type SessionNotice } from '@orchardworks/agent-client';
+import { sessionNoticeWords, timelineEntryKey, type SessionNotice, type UnreadWindow } from '@orchardworks/agent-client';
 import { AgentTimeline, ConversationPins, ProcessModeContext, TimelineLettersVisible, TimelineSearch, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionTimelineTools } from './SessionTimelineTools.js';
 import { useTimelineScroll } from './useTimelineScroll.js';
 import type { SessionWorkbenchProps } from './session-workbench-props.js';
 import { useMessageMenu } from './useMessageMenu.js';
 import { useStaleInteractionReport } from '../kernel/incident-report.js';
+import { sessionReadKey, SharedFeedsContext, useSharedFeed } from '../kernel/shared-feeds.js';
 
 export const ConversationTimeline = memo(function ConversationTimeline({ hostId, nativeTakeover, readOnly, state, sessionStatus, attachingAgentId, visible, readingPositions, actions, revealEntry,
   notice, hasTarget, runtimeMutationDisabled, syncing = false, onInspectEntry, onOpenChildSession, childrenFor, resolveSessionLink,
@@ -50,6 +51,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
   useLayoutEffect(() => { setSearchSelection(undefined); }, [lettersVisible]);
   const contentRevision = useMemo(() => ({}), [state, display, lettersVisible, notice, questionDrafts, childrenFor]);
   const lastEntry = state?.timeline.entries.at(-1);
+  const unread = useUnreadAtOpening(JSON.stringify([state?.agent?.id]), hostId, state, syncing);
   const scroll = useTimelineScroll(JSON.stringify([state?.agent?.id]), visible, readingPositions, undefined,
     actions.loadOlder ? { hasOlder: state?.timeline.hasOlder === true, cursor: state?.timeline.entries[0]?.seqStart.toString(), load: actions.loadOlder } : undefined, contentRevision, 'bottom',
     lastEntry ? timelineEntryKey(lastEntry) : undefined, syncing);
@@ -163,6 +165,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
               entrySelection={entrySelection}
               timelineStart={timelineStart}
               timelineEnd={timelineEnd}
+              {...(unread ? { unread } : {})}
             />
           </> : nativeTakeover ? null : isAttaching ? <>
             {/* A conversation that is still opening shows the shape of one until its rows exist, unless something must be said (a Host that is away). */}
@@ -186,3 +189,28 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
       {messageMenu.menu}
     </div>;
 });
+
+/**
+ * What of the conversation was unread as it opened, from the account's read position (`firstUnreadEntry` places the divider): the
+ * position the reader came with, before this opening marked it read, up to the latest message once the rows are confirmed. Taken once
+ * per opening; none where the account keeps no positions.
+ */
+function useUnreadAtOpening(identity: string, hostId: string | undefined, state: SessionWorkbenchProps['state'], syncing: boolean): UnreadWindow | undefined {
+  const feeds = useContext(SharedFeedsContext);
+  const nativeSessionId = state?.agent?.runtimeInfo.sessionId, providerId = state?.agent?.providerId;
+  const session = nativeSessionId && providerId ? { hostId: hostId ?? 'local', providerId, nativeSessionId } : undefined;
+  const position = useSharedFeed(snapshot => {
+    if (!session || !snapshot.reads) return undefined;
+    return feeds?.positionsBeforeReading.get(sessionReadKey(session)) ?? snapshot.reads.readAt(session) ?? snapshot.reads.since ?? null;
+  });
+  const opening = useRef<{ identity: string; after?: number | null; window?: UnreadWindow | null }>();
+  if (opening.current?.identity !== identity) opening.current = { identity };
+  const current = opening.current;
+  if (current.after === undefined && position !== undefined) current.after = position;
+  const last = state?.timeline.entries.at(-1);
+  if (current.window === undefined && current.after !== undefined && state?.timeline.initialized && !syncing) {
+    const until = last ? Date.parse(last.timestamp) : NaN;
+    current.window = current.after === null || !Number.isFinite(until) ? null : { after: current.after, until };
+  }
+  return current.window ?? undefined;
+}

@@ -31,7 +31,7 @@ import { TurnStatus } from './TurnStatus.js';
 import { AnswerLines } from './items/AnswerLines.js';
 import { SideCards } from './items/SideCards.js';
 import { useTaskDirectory, type SideCard } from './TaskDirectory.js';
-import { dayLineLabel, errorWords, foldTurns, startsDayLine, timelineEntryKey, withRemarksShown, workDisclosure, type AgentReplicaState, type ProcessMode, type Turn } from '@orchardworks/agent-client';
+import { dayLineLabel, errorWords, firstUnreadEntry, foldTurns, startsDayLine, timelineEntryKey, withRemarksShown, workDisclosure, type AgentReplicaState, type ProcessMode, type Turn, type UnreadWindow } from '@orchardworks/agent-client';
 import { ExchangeMarkersShown } from './items/TaskInputItem.js';
 import { ExchangeMarkers, ExchangeScopeContext } from './exchanges/ExchangeMarkers.js';
 import { useTimelineExchanges } from './exchanges/use-timeline-exchanges.js';
@@ -98,6 +98,8 @@ export interface AgentTimelineProps {
   readonly timelineStart?: ReactNode;
   /** Presence below the latest entry, such as a bot's typing indicator; it is not an entry and moves nothing. */
   readonly timelineEnd?: ReactNode;
+  /** What was unread as the conversation opened: a "New messages" divider stands before the first such message (`firstUnreadEntry`). */
+  readonly unread?: UnreadWindow;
 }
 
 export function AgentTimeline({
@@ -135,6 +137,7 @@ export function AgentTimeline({
   entrySelection,
   timelineStart,
   timelineEnd,
+  unread,
 }: AgentTimelineProps) {
   const inheritedPreviewController = usePreviewController();
   const previews = previewController ?? inheritedPreviewController;
@@ -222,10 +225,12 @@ export function AgentTimeline({
   const hasSessionLinks = !!resolveSessionLink;
   const sessionLinks = useMemo<SessionLinkResolver | undefined>(() => hasSessionLinks ? nativeSessionId => latestSessionLinks.current!(nativeSessionId) : undefined, [hasSessionLinks]);
   const agentId = state.agent?.id, resources = state.resources, selectionLabel = entrySelection?.label;
+  const unreadEntry = firstUnreadEntry(turns.map((turn, index) => disclosures[index]!.remarks === 'shown' ? withRemarksShown(turn) : turn), unread);
+  const unreadKey = unreadEntry ? timelineEntryKey(unreadEntry) : undefined;
   // One function while what every row reads stays the same, so a turn that did not change is not rendered again.
   const renderEntry = useCallback(({ entry, key, messageGroup }: TimelineRenderEntry, options?: TurnRowOptions) => {
     const { editable, ...presentation } = options ?? {};
-    return <ConversationEntry key={key} entry={entry} entryKey={key}
+    const row = <ConversationEntry key={key} entry={entry} entryKey={key}
       searchSelected={key === searchEntryKey} messageGroup={messageGroup} agentId={agentId}
       scopeKey={scopeKey} resources={resources}
       onEditPrompt={editable ? editPrompt : undefined}
@@ -236,8 +241,11 @@ export function AgentTimeline({
       onResourceResolve={resolveResource} onResourceRequest={requestResource}
       previews={previews} extension={registry?.render(entry.item)}
       {...presentation} />;
+    if (key !== unreadKey) return row;
+    return <Fragment key={key}><div className="agent-unread-divider" role="separator" aria-label={t('timeline.newMessages')} data-unread-divider={key}>
+      <span>{t('timeline.newMessages')}</span></div>{row}</Fragment>;
     // The registry is mutable: its revision says when its renderers changed.
-  }, [searchEntryKey, agentId, scopeKey, resources, editPrompt, selectEntry, selectedKeys, selectionLabel, inspectEntry, inspectedEntryKey, sessionLinks,
+  }, [unreadKey, t, searchEntryKey, agentId, scopeKey, resources, editPrompt, selectEntry, selectedKeys, selectionLabel, inspectEntry, inspectedEntryKey, sessionLinks,
     resolveResource, requestResource, previews, registry, registry?.revision]);
   // Day lines read every turn's times, so they are worked out again only when the turns, the language or the day change.
   const today = new Date().toDateString();

@@ -170,6 +170,7 @@ export const timeline = {
   // The timeline itself: title, history, time and search.
   'timeline.label': 'Agent timeline',
   'timeline.empty': 'No timeline activity.',
+  'timeline.newMessages': 'New messages',
   'timeline.delegated.label': "This session's sub-sessions and subagents",
   'timeline.delegated.subSessions': 'Sub-sessions',
   'timeline.delegated.subagents': 'Subagents',

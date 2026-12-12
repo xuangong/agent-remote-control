@@ -75,5 +75,25 @@ it('E46: your own message from another device never marks a chat unread; the rep
     // The reply is the other side's: unread on both devices until one of them shows it.
     await expect.poll(() => unread(phone.page, 'Chief'), { timeout: 10_000 }).toBe(true);
     await expect.poll(() => unread(desktop.page, 'Chief'), { timeout: 10_000 }).toBe(true);
+
+    // The phone opens Chief: what is unread fits on the screen, so it lands at the latest message with the divider above the reply.
+    await row(phone.page, 'Chief').click();
+    const divider = phone.page.locator('.lab-bot-conversation [data-unread-divider]:visible');
+    await expect.poll(() => divider.count(), { timeout: 10_000 }).toBe(1);
+    expect(await divider.getAttribute('aria-label')).toBe('New messages');
+    const order = await phone.page.evaluate(reply => {
+      const divider = document.querySelector('.lab-bot-conversation [data-unread-divider]')!, rows = [...document.querySelectorAll('.lab-bot-conversation .agent-timeline-entry')];
+      const after = rows.filter(row => divider.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).map(row => (row.textContent ?? '').trim());
+      return { first: after[0], before: rows.filter(row => row.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).map(row => (row.textContent ?? '').trim()) };
+    }, REPLY);
+    expect(order.first).toContain(REPLY);
+    expect(order.before.join('\n')).toContain('Check the build.');
+    await expect.poll(() => phone.page.evaluate(reply => {
+      const timeline = [...document.querySelectorAll<HTMLElement>('.lab-bot-conversation [data-testid="timeline"]')].find(node => node.offsetParent !== null)!.getBoundingClientRect();
+      const message = [...document.querySelectorAll('.lab-bot-conversation .agent-timeline-entry')].find(row => row.textContent?.includes(reply))!.getBoundingClientRect();
+      return message.top >= timeline.top && message.bottom <= timeline.bottom + 1;
+    }, REPLY)).toBe(true);
+    // Read on the phone, Chief is read on the desktop too.
+    await expect.poll(() => unread(desktop.page, 'Chief'), { timeout: 10_000 }).toBe(false);
   } finally { await phoneContext.close(); await desktop.context.close(); }
 });

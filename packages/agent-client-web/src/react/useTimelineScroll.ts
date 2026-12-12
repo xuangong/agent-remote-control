@@ -22,6 +22,8 @@ const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home'
 
 /** The distance from the end within which the reader is at the latest message: no "Back to latest" shows, and a reopen lands at the latest. */
 const LATEST_DISTANCE = 64;
+/** The room above the "New messages" divider when an opening lands on it. */
+const DIVIDER_ROOM = 8;
 
 /**
  * `latest`: the key of the conversation's latest message. `settling`: the rows shown are a saved copy that the Relay has not confirmed
@@ -64,6 +66,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   const openedAt = useRef<string>();
   // The latest message the reader had seen when the conversation opened at the latest because newer ones had arrived.
   const unreadAfter = useRef<string>();
+  // An opening that has not landed yet: once the "New messages" divider shows above the screen, the reader lands on it, unless they moved.
+  const landOnUnread = useRef(false);
   const [firstUnread, setFirstUnread] = useState<{ identity: string; key: string }>();
   const firstUnreadKey = useRef<string>();
   const [showLatest, setShowLatest] = useState(false);
@@ -174,7 +178,9 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       const bottom = scrollOrigin === 'bottom' ? 0 : Math.max(0, viewport.scrollHeight - viewport.clientHeight);
       // Native bottom bounce can exceed the scroll range; let it settle without corrective writes.
       if (bottom - viewport.scrollTop > 1) viewport.scrollTop = bottom;
-    } else if (anchor.current) {
+      if (landOnUnread.current) landOnFirstUnread(viewport);
+    }
+    if (!following.current && anchor.current) {
       const saved = anchor.current;
       const entry = entryIndex.current.refresh(viewport).get(saved.key) ?? renamedAnchorRow(viewport);
       if (entry) {
@@ -205,7 +211,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
         // window's first row, and older history reads from there as before.
         viewport.scrollTop = scrollOrigin === 'bottom' ? -Math.max(0, viewport.scrollHeight - viewport.clientHeight) : 0;
       }
-    } else if (pendingScrollTop.current !== undefined && viewport.querySelector('[data-entry-key]')) {
+    } else if (!following.current && pendingScrollTop.current !== undefined && viewport.querySelector('[data-entry-key]')) {
       viewport.scrollTop = pendingScrollTop.current - (scrollOrigin === 'bottom' ? Math.max(0, viewport.scrollHeight - viewport.clientHeight) : 0);
       pendingScrollTop.current = undefined;
     }
@@ -252,8 +258,27 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     unreadAfter.current = left;
   }
 
+  /**
+   * An opening at the latest message whose "New messages" divider is above the screen lands on the divider instead: more is unread
+   * than a screen holds. A divider on the screen leaves the reader at the latest.
+   */
+  function landOnFirstUnread(viewport: HTMLDivElement): void {
+    const divider = contentRef.current?.querySelector<HTMLElement>('[data-unread-divider]');
+    if (!divider) return;
+    landOnUnread.current = false;
+    const dividerTop = divider.getBoundingClientRect().top;
+    const row = entryIndex.current.refresh(viewport).get(divider.dataset.unreadDivider!);
+    if (!row || dividerTop - DIVIDER_ROOM >= viewport.getBoundingClientRect().top) return;
+    following.current = false;
+    unreadAfter.current = undefined;
+    anchorRow.current = row;
+    anchor.current = { key: row.dataset.entryKey!, offset: row.getBoundingClientRect().top - dividerTop + DIVIDER_ROOM };
+  }
+
   /** The first message after the one the reader had seen, offered as a quiet way up when the opening put it above the screen. */
   function offerFirstUnread(viewport: HTMLDivElement): void {
+    // The account's read position marks what is new where it has a divider: the divider is the way up.
+    if (contentRef.current?.querySelector('[data-unread-divider]')) { unreadAfter.current = undefined; return; }
     const seen = entryIndex.current.refresh(viewport).get(unreadAfter.current!);
     unreadAfter.current = undefined;
     const next = seen ? entryIndex.current.next(seen) : undefined;
@@ -286,6 +311,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
    */
   function readerMoved(): void {
     openedAt.current = undefined;
+    landOnUnread.current = false;
   }
 
   /**
@@ -322,6 +348,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       restoreCheck.current = restore.latest;
       openedAt.current = undefined;
       unreadAfter.current = undefined;
+      landOnUnread.current = true;
       firstUnreadKey.current = undefined;
       anchorRow.current = undefined;
       pendingScrollTop.current = restore.scrollTop;

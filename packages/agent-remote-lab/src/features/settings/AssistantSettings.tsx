@@ -57,7 +57,8 @@ export function AssistantSettings({ items, notifications, baseUrl, chainClient }
 }
 
 /**
- * "Notify me on this device": one tap where push works (it asks the browser's permission from that tap), and where it does not, why: an
+ * "Notify me on this device": one tap where push works (it asks the browser's permission from that tap), then "Show previews" (on by
+ * default) for what its notifications say; and where push does not work, why: an
  * iPhone or iPad tab (Apple delivers pushes only to the app on the Home Screen), a browser without push, a Relay that sends none, or a
  * site whose notifications are blocked.
  */
@@ -73,6 +74,7 @@ function PushRow({ push, paused, blockedSaid }: { push: PushDeviceControls; paus
       <Toggle label={t('push.title')} checked={push.status === 'on'} disabled={!usable || push.status === 'working' || push.status === 'checking'}
         onChange={next => { if (next) push.enable(); else push.disable(); }} />
     </SettingsRow>
+    {push.status === 'on' ? <SwitchRow label={t('push.previews')} hint={t('push.previews.hint')} checked={push.previews} onChange={push.setPreviews} /> : null}
     {why && push.status !== 'on' ? <SettingsNote data-push-note={push.availability}>{t(why)}</SettingsNote> : null}
     {push.status === 'on' && paused ? <SettingsNote>{t('push.paused')}</SettingsNote> : null}
     {push.failure && push.failure !== 'denied' ? <SettingsNote tone="warning">{t('push.failed')}</SettingsNote> : null}

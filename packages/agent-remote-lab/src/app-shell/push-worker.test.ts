@@ -11,12 +11,19 @@ describe('the notification of a push', () => {
   it.each([
     ['needs_you', 'en', 'Chief needs you'], ['finished', 'en', 'Chief finished'],
     ['needs_you', 'zh', 'Chief 需要你'], ['finished', 'zh', 'Chief 做完了'],
-  ] as const)('%s in %s reads "%s", with no other text', (kind, locale, title) => {
+  ] as const)('%s in %s reads "%s", with no other text when the reminder carries none', (kind, locale, title) => {
     const shown = reminderNotification(push({ kind, locale }), undefined);
     expect(shown.title).toBe(title);
     expect(shown.options).toEqual({ tag: 'schief', data: { url: REMINDER.url, at: 2_000, kind }, renotify: true, lang: locale === 'zh' ? 'zh-CN' : 'en',
       icon: '/app/icon-192.png', badge: '/app/icon-monochrome-192.png' });
     expect(shown.options.body).toBeUndefined();
+  });
+
+  it('starts the message under the sender, as the chat row says it, and keeps it when a late reminder shows the newer again', () => {
+    const shown = reminderNotification(push({ kind: 'finished', text: 'Deployed the site. All checks pass.', at: 3_000 }), undefined);
+    expect(shown).toMatchObject({ title: 'Chief finished', options: { body: 'Deployed the site. All checks pass.', tag: 'schief' } });
+    expect(reminderNotification(push({ at: 1_000, text: 'Old question?' }), shown)).toEqual({ title: 'Chief finished', options: { ...shown.options, renotify: false } });
+    expect(reminderNotification(push({ member: 'Reviewer', text: 'Merge the review?' }), undefined)).toMatchObject({ title: 'Chief: Reviewer needs you', options: { body: 'Merge the review?' } });
   });
 
   it('titles a staff bot\'s need with its chief first, in the device\'s language, under the chief\'s tag', () => {
@@ -69,27 +76,38 @@ describe('where a click goes', () => {
 /** A worker scope in memory: what it shows, what the badge is, its pages, and what a click did. */
 function worker(pages: Array<WorkerPage & { navigable?: boolean }> = []) {
   const shown = new Map<string, ShownNotification>(), done: string[] = [];
-  let badge = false;
+  const badges: Array<number | 'dot'> = [];
   const ports: PushWorkerPorts = {
     origin: ORIGIN,
     show: async notification => { shown.set(notification.options.tag, notification); done.push(`show ${notification.title}`); },
     shown: async tag => shown.get(tag),
-    badge: async () => { badge = true; },
+    badge: async count => { badges.push(count ?? 'dot'); },
     pages: async () => pages.map((each, index) => ({ ...each, focus: async () => { done.push(`focus ${index}`); },
       navigate: async (url: string) => { done.push(`navigate ${index} ${url}`); if (each.navigable === false) throw new TypeError('Not controlled'); return null; } })),
     open: async url => { done.push(`open ${url}`); },
   };
-  return { ports, shown, done, badge: () => badge };
+  return { ports, shown, done, badges };
 }
 
 describe('the worker\'s events', () => {
-  it('a push shows its reminder in place of the session\'s older one and sets the badge\'s dot', async () => {
+  it('a push shows its reminder in place of the session\'s older one and sets the badge to the unread chats it carries', async () => {
     const w = worker();
-    await receivePush(push({ at: 1 }), w.ports);
-    await receivePush(push({ kind: 'finished', at: 2 }), w.ports);
+    await receivePush(push({ at: 1, badge: 2 }), w.ports);
+    await receivePush(push({ kind: 'finished', at: 2, badge: 3, text: 'Done.' }), w.ports);
     expect(w.done).toEqual(['show Chief needs you', 'show Chief finished']);
     expect([...w.shown.keys()]).toEqual(['schief']);
-    expect(w.badge()).toBe(true);
+    expect(w.shown.get('schief')?.options.body).toBe('Done.');
+    expect(w.badges).toEqual([2, 3]);
+  });
+
+  it('a reminder that came late leaves the badge to the newer one; a push without a number sets a dot; zero clears it', async () => {
+    const w = worker();
+    await receivePush(push({ at: 5, badge: 4 }), w.ports);
+    await receivePush(push({ at: 1, badge: 9 }), w.ports);
+    await receivePush(push({ tag: 'sother', at: 6 }), w.ports);
+    await receivePush('not a reminder', w.ports);
+    await receivePush(push({ tag: 'sthird', at: 7, badge: 0 }), w.ports);
+    expect(w.badges).toEqual([4, 'dot', 'dot', 0]);
   });
 
   it('a click focuses the page that shows it, takes another page there, or opens one when that page cannot go', async () => {

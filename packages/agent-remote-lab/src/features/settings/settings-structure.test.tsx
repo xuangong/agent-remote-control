@@ -19,7 +19,7 @@ const chainView: ChainView = {
 };
 const chainClient = { list: async () => chainView, act: async () => undefined };
 const notifications = { enabled: true, available: true, permission: 'granted' as const, requestFailed: false, request: vi.fn(), set: vi.fn(),
-  push: { availability: 'unsupported' as const, status: 'off' as const, enable: vi.fn(), disable: vi.fn() } };
+  push: { availability: 'unsupported' as const, status: 'off' as const, enable: vi.fn(), disable: vi.fn(), previews: true, setPreviews: vi.fn() } };
 const context: SettingsContext = {
   facts: { account: true, notificationsAvailable: true }, account: { name: 'Xian', email: 'xian@example.com', ready: true, openSecurity: vi.fn(), signOut: vi.fn() }, baseUrl: 'http://localhost/', chainClient,
   notifications, openTrace: vi.fn(), openInspector: vi.fn(),

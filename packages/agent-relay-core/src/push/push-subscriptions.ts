@@ -16,7 +16,7 @@ export class PushSubscriptionsError extends Error {
 
 /** What a page is told of its device's subscription. */
 export const deviceSubscription = (saved: SavedPushSubscription): PushDeviceSubscription =>
-  ({ endpoint: saved.endpoint, locale: saved.locale, ...(saved.paused ? { paused: true as const } : {}) });
+  ({ endpoint: saved.endpoint, locale: saved.locale, ...(saved.paused ? { paused: true as const } : {}), ...(saved.hidePreviews ? { hidePreviews: true as const } : {}) });
 
 export type PushSubscriptions = ReturnType<typeof createPushSubscriptions>;
 
@@ -37,7 +37,7 @@ export function createPushSubscriptions(state: RelayState, options: { now?: () =
         const saved = draft.pushSubscriptions ??= [];
         const previous = saved.find(item => item.subject === subject && item.device === device);
         const next: SavedPushSubscription = { subject, device, endpoint: request.endpoint, keys: { p256dh: request.keys.p256dh, auth: request.keys.auth }, locale: request.locale,
-          ...(request.paused ? { paused: true as const } : {}), createdAt: previous?.createdAt ?? at, updatedAt: at };
+          ...(request.paused ? { paused: true as const } : {}), ...(request.hidePreviews ? { hidePreviews: true as const } : {}), createdAt: previous?.createdAt ?? at, updatedAt: at };
         let kept = saved.filter(item => !(item.subject === subject && item.device === device) && item.endpoint !== request.endpoint);
         const own = kept.filter(item => item.subject === subject);
         if (own.length >= PUSH_DEVICE_LIMIT) {

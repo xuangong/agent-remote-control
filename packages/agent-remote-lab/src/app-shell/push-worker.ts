@@ -1,10 +1,13 @@
 /**
  * The service worker's push reminders (I5c): what it shows for a push, and where a click on it goes. Pure apart from its ports, which
  * `service-worker.ts` gives it from the worker's scope.
- * - A push shows one notification: "Chief needs you" or "Builder finished", in the device's language, with no other text, tagged by
- *   its session so a session has one notification on screen. Push services promise no order: a reminder older than the one shown for
- *   its session shows that one again, quietly, instead of replacing it. A push that is no reminder still shows something ("Orchard"),
- *   as Web Push requires. Each push sets the app badge's dot.
+ * - A push shows one notification, as an IM app's does: the sender ("Chief needs you" or "Builder finished", in the device's language)
+ *   and the start of the message, the sentence the chat row shows, which the Relay leaves out while the device hides previews. It is
+ *   tagged by its session so a session has one notification on screen. Push services promise no order: a reminder older than the one
+ *   shown for its session shows that one again, quietly, instead of replacing it. A push that is no reminder still shows something
+ *   ("Orchard"), as Web Push requires.
+ * - Each push sets the app badge: the number of unread chats the reminder carries, or a dot for a push without one. A reminder that
+ *   came late leaves the badge to the newer one.
  * - A click focuses a page that already shows the conversation; otherwise it takes a page of the app there; with no page running, it
  *   opens the conversation's address.
  */
@@ -30,7 +33,7 @@ export function reminderNotification(text: string | undefined, shown: ShownNotif
   if (shown && shown.options.tag === reminder.tag && shown.options.data.at > reminder.at) return { title: shown.title, options: { ...shown.options, renotify: false } };
   const title = reminder.member ? MEMBER_TITLES[reminder.locale].replace('{name}', reminder.name).replace('{member}', reminder.member) : PUSH_TITLES[reminder.locale][reminder.kind].replace('{name}', reminder.name);
   return { title, options: {
-    tag: reminder.tag, data: { url: reminder.url, at: reminder.at, kind: reminder.kind }, renotify: true, lang: reminder.locale === 'zh' ? 'zh-CN' : 'en',
+    ...(reminder.text ? { body: reminder.text } : {}), tag: reminder.tag, data: { url: reminder.url, at: reminder.at, kind: reminder.kind }, renotify: true, lang: reminder.locale === 'zh' ? 'zh-CN' : 'en',
     icon: '/app/icon-192.png', badge: '/app/icon-monochrome-192.png' } };
 }
 
@@ -73,18 +76,19 @@ export interface PushWorkerPorts {
   show(notification: ShownNotification): Promise<void>;
   /** The notification shown for a tag, if any. */
   shown(tag: string): Promise<ShownNotification | undefined>;
-  /** Sets the app badge's dot, where the browser has one. */
-  badge(): Promise<void>;
+  /** Sets the app badge, where the browser has one: a number (0 clears it), or a dot without one. */
+  badge(count?: number): Promise<void>;
   pages(): Promise<ReadonlyArray<WorkerPage & { focus(): Promise<unknown>; navigate(url: string): Promise<unknown> }>>;
   open(url: string): Promise<unknown>;
 }
 
-/** A push arrived: its notification, and the badge's dot. */
+/** A push arrived: its notification, and the badge's number (a dot for a push without one). */
 export async function receivePush(text: string | undefined, ports: PushWorkerPorts): Promise<void> {
-  const tag = decodePushReminder(text)?.tag ?? GENERIC_TAG;
-  const notification = reminderNotification(text, await ports.shown(tag).catch(() => undefined));
+  const reminder = decodePushReminder(text);
+  const notification = reminderNotification(text, await ports.shown(reminder?.tag ?? GENERIC_TAG).catch(() => undefined));
   await ports.show(notification);
-  await ports.badge().catch(() => undefined);
+  if (notification.options.renotify === false) return;
+  await ports.badge(reminder?.badge).catch(() => undefined);
 }
 
 /** A notification was clicked: focus, take a page there, or open one. A page that cannot be taken there gives way to a new one. */

@@ -1,9 +1,10 @@
 /**
  * This device's "Notify me on this device" for Settings > Assistants and for the page's own reminders: `push-device.ts` over the
  * browser's service worker, push manager and permission, and the Relay's `/v1/push-subscriptions`. It reconciles at each start and when
- * the page comes back, and tells the Relay when the device's language or its Notifications switch changes.
+ * the page comes back, and tells the Relay when the device's language, its Notifications switch or its "Show previews" switch changes.
+ * "Show previews" is this device's own choice, on by default, kept in the page's storage.
  */
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { HttpPushClient } from '@orchardworks/agent-client';
 import type { PushLocale } from '@orchardworks/agent-remote-protocol';
 import { installPlatform } from './app-install.js';
@@ -11,7 +12,16 @@ import { runsInstalled } from './installed-app.js';
 import { createPushDevice, type PushDeviceView, type PushRegistration } from './push-device.js';
 import { workspaceFetch } from './workspace-access.js';
 
-export interface PushDeviceControls extends PushDeviceView { enable(): void; disable(): void }
+export interface PushDeviceControls extends PushDeviceView {
+  enable(): void; disable(): void;
+  /** "Show previews": a notification starts the message under its sender; off, it names the sender only. */
+  readonly previews: boolean; setPreviews(shown: boolean): void;
+}
+
+const previewsKey = 'agent-remote:push-previews';
+function storedPreviews(): boolean {
+  try { return localStorage.getItem(previewsKey) !== 'false'; } catch { return true; }
+}
 
 /** How long a page waits for its service worker to be ready before it says push is unavailable here. */
 const WORKER_WAIT_MS = 3_000;
@@ -26,8 +36,13 @@ async function serviceWorkerRegistration(): Promise<PushRegistration | undefined
 }
 
 export function usePushDevice(baseUrl: string, active: boolean, settings: { locale: PushLocale; paused: boolean }): PushDeviceControls {
-  const latest = useRef(settings);
-  latest.current = settings;
+  const [previews, setPreviewsState] = useState(storedPreviews);
+  const latest = useRef({ ...settings, hidePreviews: !previews });
+  latest.current = { ...settings, hidePreviews: !previews };
+  const setPreviews = useCallback((shown: boolean) => {
+    try { localStorage.setItem(previewsKey, String(shown)); } catch { /* The choice still holds for this page. */ }
+    setPreviewsState(shown);
+  }, []);
   const device = useMemo(() => createPushDevice({
     facts: () => ({
       pushManager: typeof window !== 'undefined' && 'PushManager' in window,
@@ -39,7 +54,7 @@ export function usePushDevice(baseUrl: string, active: boolean, settings: { loca
     relay: new HttpPushClient(baseUrl, workspaceFetch),
     registration: serviceWorkerRegistration,
     requestPermission: () => typeof Notification === 'undefined' ? Promise.resolve('denied' as NotificationPermission) : Notification.requestPermission(),
-  }, { locale: () => latest.current.locale, paused: () => latest.current.paused }), [baseUrl]);
+  }, { locale: () => latest.current.locale, paused: () => latest.current.paused, hidePreviews: () => latest.current.hidePreviews }), [baseUrl]);
   const view = useSyncExternalStore(device.subscribe, device.view, device.view);
   useEffect(() => {
     if (!active) return;
@@ -48,6 +63,6 @@ export function usePushDevice(baseUrl: string, active: boolean, settings: { loca
     document.addEventListener('visibilitychange', again);
     return () => document.removeEventListener('visibilitychange', again);
   }, [device, active]);
-  useEffect(() => { if (active) void device.sync(); }, [device, active, settings.locale, settings.paused]);
-  return useMemo(() => ({ ...view, enable: () => { void device.enable(); }, disable: () => { void device.disable(); } }), [view, device]);
+  useEffect(() => { if (active) void device.sync(); }, [device, active, settings.locale, settings.paused, previews]);
+  return useMemo(() => ({ ...view, enable: () => { void device.enable(); }, disable: () => { void device.disable(); }, previews, setPreviews }), [view, device, previews, setPreviews]);
 }

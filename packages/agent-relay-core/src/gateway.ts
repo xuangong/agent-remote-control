@@ -246,12 +246,13 @@ export function createHostedRelay(options: HostedRelayOptions) {
     for (const tenant of tenants.values()) for (const host of tenant.broker.sessionStates(subject)) {
       if (seen.has(host.hostId)) continue;
       seen.add(host.hostId);
-      for (const state of host.states) states.push({ hostId: host.hostId, providerId: state.providerId, nativeSessionId: state.nativeSessionId, state: state.state, changedAt: state.changedAt });
+      for (const state of host.states) states.push({ hostId: host.hostId, providerId: state.providerId, nativeSessionId: state.nativeSessionId, state: state.state, changedAt: state.changedAt,
+        ...(state.replyAt === undefined ? {} : { replyAt: state.replyAt }), ...(state.preview === undefined ? {} : { preview: state.preview }) });
     }
     return states;
   }
   const push = createRelayPush({ state, ...(options.push ? { configuration: options.push } : {}), states: visibleStates,
-    groups: subject => windows.list({ subject }).groups, signedIn: (subject, device) => sessions.signedIn(subject, device),
+    groups: subject => windows.list({ subject }).groups, reads: subject => sessionReads.read(subject), signedIn: (subject, device) => sessions.signedIn(subject, device),
     onProblem: problem => options.onPushProblem?.(problem) });
   let successionPublishing: Promise<void> = Promise.resolve();
   function publishSuccessions(socket: RelaySocket, channel: { subject: string; expiresAt(): number; successions?: Set<string> }) {

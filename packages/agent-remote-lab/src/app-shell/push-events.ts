@@ -1,5 +1,5 @@
 /**
- * The push events of a service worker's scope wired to `push-worker.ts`: `push` shows the reminder and sets the badge's dot,
+ * The push events of a service worker's scope wired to `push-worker.ts`: `push` shows the reminder and sets the badge,
  * `notificationclick` closes the notification and follows it. The app's worker installs them as they are; a test worker gives some ports
  * of its own, since a browser lets only a person's click open or focus a window.
  */
@@ -8,7 +8,7 @@ import { followClick, receivePush, type PushWorkerPorts, type ReminderData, type
 interface ExtendableEvent extends Event { waitUntil(work: Promise<unknown>): void }
 interface PushEvent extends ExtendableEvent { readonly data: { text(): string } | null }
 interface NotificationClickEvent extends ExtendableEvent { readonly notification: { readonly data: unknown; close(): void } }
-interface WorkerNotification { readonly title: string; readonly tag: string; readonly data: unknown; readonly icon?: string; readonly badge?: string; readonly lang?: string }
+interface WorkerNotification { readonly title: string; readonly body?: string; readonly tag: string; readonly data: unknown; readonly icon?: string; readonly badge?: string; readonly lang?: string }
 interface WorkerWindow { readonly url: string; readonly focused: boolean; readonly visibilityState: string; focus(): Promise<unknown>; navigate(url: string): Promise<unknown> }
 
 /** The parts of a service worker's scope the push events use; the worker's own types are not in the page's. */
@@ -22,7 +22,7 @@ export interface PushWorkerScope {
     matchAll(options: { type: 'window'; includeUncontrolled: boolean }): Promise<readonly WorkerWindow[]>;
     openWindow(url: string): Promise<unknown>;
   };
-  readonly navigator: { setAppBadge?(): Promise<void> };
+  readonly navigator: { setAppBadge?(count?: number): Promise<void> };
   addEventListener(type: 'push', listener: (event: PushEvent) => void): void;
   addEventListener(type: 'notificationclick', listener: (event: NotificationClickEvent) => void): void;
 }
@@ -40,11 +40,11 @@ export function pushWorkerPorts(scope: PushWorkerScope): PushWorkerPorts {
     async shown(tag) {
       const [found] = await scope.registration.getNotifications({ tag });
       if (!found) return undefined;
-      const shown: ShownNotification = { title: found.title, options: { tag: found.tag, data: reminderData(found.data),
+      const shown: ShownNotification = { title: found.title, options: { ...(found.body ? { body: found.body } : {}), tag: found.tag, data: reminderData(found.data),
         ...(found.icon ? { icon: found.icon } : {}), ...(found.badge ? { badge: found.badge } : {}), ...(found.lang ? { lang: found.lang } : {}) } };
       return shown;
     },
-    async badge() { await scope.navigator.setAppBadge?.(); },
+    async badge(count) { await (count === undefined ? scope.navigator.setAppBadge?.() : scope.navigator.setAppBadge?.(count)); },
     pages: () => scope.clients.matchAll({ type: 'window', includeUncontrolled: true }),
     open: url => scope.clients.openWindow(url),
   };

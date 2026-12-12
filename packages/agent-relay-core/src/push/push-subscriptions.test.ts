@@ -35,6 +35,8 @@ describe('a device\'s subscription', () => {
     expect(f.store.list('alice').map(deviceSubscription)).toEqual([{ endpoint: 'https://fcm.googleapis.com/fcm/send/b', locale: 'zh', paused: true }]);
     expect(f.store.device('alice', 'browser-1')).toMatchObject({ createdAt: 1_000, updatedAt: 1_050 });
     expect(f.saved().pushSubscriptions).toHaveLength(1);
+    await f.store.save('alice', 'browser-1', request('b', { hidePreviews: true }));
+    expect(f.store.list('alice').map(deviceSubscription)).toEqual([{ endpoint: 'https://fcm.googleapis.com/fcm/send/b', locale: 'en', hidePreviews: true }]);
   });
 
   it('belongs to one account: a browser that subscribes for another account takes its endpoint over', async () => {

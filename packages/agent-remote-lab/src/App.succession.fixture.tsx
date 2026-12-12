@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { createServer, type Server } from 'node:http';
 import { act as reactAct, StrictMode, useState, type ComponentProps } from 'react';
-import { WebSocket, WebSocketServer } from 'ws';
+import { WebSocketServer } from 'ws';
+import { memoryHttp } from '@orchardworks/agent-session-runtime/testing';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PROTOCOL_VERSION, applyWindowOperation, createWindowView, type WindowMutation, type WorkspaceWindow, type AgentChildSession, type ProjectedTimelineEntry, type SessionSuccessionReplay, type Team } from '@orchardworks/agent-remote-protocol';
 import { configureImageDraftPersistence } from '@orchardworks/agent-client-web/browser';
@@ -65,6 +66,34 @@ afterEach(async () => {
   for (const stop of cleanups.splice(0).reverse()) await stop();
   localStorage.clear(); sessionStorage.clear(); configureImageDraftPersistence(() => true); vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
+/**
+ * Holds every timer of the given delays on a clock the test runs out with pass(), in order of delay; every other timer runs as usual.
+ * A deadline then passes at a chosen step of the test instead of after a real wait.
+ */
+export function holdTimers(delays: readonly number[]) {
+  const nativeSetTimeout = globalThis.setTimeout, nativeClearTimeout = globalThis.clearTimeout;
+  const held = new Map<object, { delay: number; run(): void }>();
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: (...values: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+    if (delay === undefined || !delays.includes(delay)) return nativeSetTimeout(callback, delay, ...args);
+    const handle = { ref() { return handle; }, unref() { return handle; }, hasRef: () => false };
+    held.set(handle, { delay, run: () => callback(...args) });
+    return handle;
+  }) as typeof setTimeout);
+  vi.spyOn(globalThis, 'clearTimeout').mockImplementation(handle => {
+    if (handle && typeof handle === 'object' && held.delete(handle)) return;
+    nativeClearTimeout(handle);
+  });
+  return {
+    /** How many held timers are waiting, of one delay or of all. */
+    count(delay?: number) { return [...held.values()].filter(timer => delay === undefined || timer.delay === delay).length; },
+    /** Runs every held timer that is still waiting. */
+    pass() {
+      const due = [...held.values()].sort((a, b) => a.delay - b.delay);
+      held.clear();
+      for (const timer of due) timer.run();
+    },
+  };
+}
 export const native = (nativeSessionId: string, providerId = 'recorded') => ({ controllerId: 'installation', providerId, nativeSessionId });
 export function committed(from = 'A', to = 'B', revision = 2, roleId = 'primary', providerId = 'recorded'): SessionSuccessionReplay {
   const request = { operationId: `${roleId}-op-${revision}`, roleId, expectedRevision: revision - 1, from: native(from, providerId) };
@@ -74,7 +103,8 @@ export function committed(from = 'A', to = 'B', revision = 2, roleId = 'primary'
       receipt: { ...request, to: native(to, providerId), phase: 'committed', committedRevision: revision, startedAt: 'now', updatedAt: 'now',
         prepared: { ...request, to: native(to, providerId), workspace, associationRevision: 1, participants: [], capture: { epoch: 'epoch', seq: 1, capturedAt: 'now' } } } } };
 }
-export async function failureFixture(advanceDuringRecovery = false, nativeIdentity?: string | null, strict = false, flags = '', setup?: { stateRetryMs?: number; teamRefresh?: TeamRefreshPeriods; otherWindows?: WorkspaceWindow[]; hostService?: ComponentProps<typeof App>['hostService']; beforeWindowMutation?(mutation: WindowMutation): Promise<void>; windowDocument?: WorkspaceWindow; persistPrompt?: boolean; successionCommit?(): SuccessionActionResult; successionPrepare?(body: Record<string, unknown>): Promise<SuccessionActionResult>; teams?(): Team[]; chain?: SessionSuccessionReplay[]; replayFailure?: string; selected?: string; providerId?: string; userScoped?: boolean; favorites?: FavoritesSnapshot; liveActivity?: boolean; holdRelationsInitially?: boolean; holdReplayInitially?: boolean; holdTimelineInitially?: boolean; holdSnapshotInitially?: boolean; holdAccessInitially?: boolean; nativeConnection?: 'connected' | 'restoring'; preserveNativeState?: boolean; children?: AgentChildSession[]; timeline?: ProjectedTimelineEntry[]; nativeStatus?: 'idle' | 'running'; successionDescription?: SuccessionDescription; successionStatus?(): SuccessionActionResult; attachmentFailure?(body: Record<string, unknown>): { status: number; payload: unknown } | undefined; seed?(scope: string, source: OpenedSession): void | Promise<void> }) {
+let fixtureCount = 0;
+export async function failureFixture(advanceDuringRecovery = false, nativeIdentity?: string | null, strict = false, flags = '', setup?: { stateRetryMs?: number; teamRefresh?: TeamRefreshPeriods; otherWindows?: WorkspaceWindow[]; hostService?: ComponentProps<typeof App>['hostService']; beforeWindowMutation?(mutation: WindowMutation): Promise<void>; windowDocument?: WorkspaceWindow; persistPrompt?: boolean; successionCommit?(): SuccessionActionResult; successionPrepare?(body: Record<string, unknown>): Promise<SuccessionActionResult>; teams?(): Team[]; chain?: SessionSuccessionReplay[]; replayFailure?: string; selected?: string; providerId?: string; userScoped?: boolean; favorites?: FavoritesSnapshot; liveActivity?: boolean; holdRelationsInitially?: boolean; holdReplayInitially?: boolean; holdTimelineInitially?: boolean; holdSnapshotInitially?: boolean; holdAccessInitially?: boolean; holdAttachInitially?: string; nativeConnection?: 'connected' | 'restoring'; preserveNativeState?: boolean; children?: AgentChildSession[]; timeline?: ProjectedTimelineEntry[]; nativeStatus?: 'idle' | 'running'; successionDescription?: SuccessionDescription; successionStatus?(): SuccessionActionResult; attachmentFailure?(body: Record<string, unknown>): { status: number; payload: unknown } | undefined; seed?(scope: string, source: OpenedSession): void | Promise<void> }) {
   configureImageDraftPersistence(() => setup?.persistPrompt === true);
   const requests: Array<{ url: string; body?: Record<string, unknown> }> = [];
   const hostedWindows = new Map<string, WorkspaceWindow>();
@@ -98,7 +128,14 @@ export async function failureFixture(advanceDuringRecovery = false, nativeIdenti
   let releaseSnapshot: (() => void) | undefined, releaseAccess: (() => void) | undefined;
   const snapshotGate = setup?.holdSnapshotInitially ? new Promise<void>(resolve => { releaseSnapshot = resolve; }) : undefined;
   const accessGate = setup?.holdAccessInitially ? new Promise<void>(resolve => { releaseAccess = resolve; }) : undefined;
-  const attachmentGates = new Map<string, Promise<void>>();
+  const attachmentGates = new Map<string, { held: Promise<void>; release(): void }>();
+  const holdAttach = (nativeSessionId: string) => {
+    let gate = attachmentGates.get(nativeSessionId);
+    if (!gate) { let release!: () => void; const held = new Promise<void>(resolve => { release = resolve; }); gate = { held, release }; attachmentGates.set(nativeSessionId, gate); }
+    const { release } = gate;
+    return () => { if (attachmentGates.get(nativeSessionId)?.release === release) attachmentGates.delete(nativeSessionId); release(); };
+  };
+  if (setup?.holdAttachInitially) holdAttach(setup.holdAttachInitially);
   let currentGate: Promise<void> | undefined;
   let controlGate: Promise<void> | undefined;
   let replayGate: Promise<void> | undefined;
@@ -164,7 +201,7 @@ export async function failureFixture(advanceDuringRecovery = false, nativeIdenti
     else if (url.pathname.endsWith('/session-relations')) { if (relationsGate) await relationsGate; value = { relations: [] }; }
     else if (url.pathname.endsWith('/favorites') && favorites) value = favorites;
     else if (url.pathname.endsWith('/attach')) {
-      await attachmentGates.get(String(body!.nativeSessionId));
+      await attachmentGates.get(String(body!.nativeSessionId))?.held;
       const failure = setup?.attachmentFailure?.(body!);
       if (failure) { response.statusCode = failure.status; value = failure.payload; }
       else if (nativeIdentity !== undefined) value = { agentId: nativeBindings.get(String(body!.nativeSessionId)) ?? `agent-${body!.nativeSessionId}`, nativeSessionId: body!.nativeSessionId };
@@ -257,9 +294,12 @@ export async function failureFixture(advanceDuringRecovery = false, nativeIdenti
     });
     socket.send(JSON.stringify({ protocolVersion: PROTOCOL_VERSION, type: 'ready', successions: 1 }));
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const scope = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-  const transport = new HttpWebSocketTransport(scope, { WebSocket, sessionChannels: true, sessionSuccessions: true, stateRetryMs: setup?.stateRetryMs }) as LabTransport;
+  // The fixture Relay is reached in memory: its HTTP and WebSocket frames are parsed as on a port, without a loopback round trip per reply.
+  const net = memoryHttp(server);
+  vi.stubGlobal('fetch', net.fetch);
+  // Stored drafts, records and recovery state are keyed by the address, so each fixture gets its own host, as each had its own port.
+  const scope = `http://relay-${++fixtureCount}.test/`;
+  const transport = new HttpWebSocketTransport(scope, { fetch: net.fetch, WebSocket: net.WebSocket, sessionChannels: true, sessionSuccessions: true, stateRetryMs: setup?.stateRetryMs }) as LabTransport;
   // A test can wait until the page has handled a committed Handoff's notice: whatever the page does with it has begun by then.
   // Both go through the prototype when called, so a test that replaces either there later still reaches the page.
   const noticeHandled: Array<() => void> = [];
@@ -268,7 +308,7 @@ export async function failureFixture(advanceDuringRecovery = false, nativeIdenti
   // A discovery reads the replay pages first, so the reads the page has started count its discoveries.
   let replayReads = 0;
   transport.fetchSessionSuccessions = (...args) => { replayReads++; return HttpWebSocketTransport.prototype.fetchSessionSuccessions.apply(transport as HttpWebSocketTransport, args); };
-  cleanups.push(async () => { (transport as HttpWebSocketTransport).dispose(); for (const socket of sockets.clients) socket.terminate(); await new Promise<void>(resolve => sockets.close(() => resolve())); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
+  cleanups.push(async () => { (transport as HttpWebSocketTransport).dispose(); for (const socket of sockets.clients) socket.terminate(); await new Promise<void>(resolve => sockets.close(() => resolve())); net.close(); server.close(); });
   const source = { hostId: 'host', providerId, nativeSessionId: 'A', agentId: 'agent-A', title: 'Retained primary' };
   localStorage.setItem(`agent-remote-opened:${scope}`, JSON.stringify([source]));
   const drafts = new DraftStore(scope); drafts.set(source.agentId, 'A local draft');
@@ -301,7 +341,8 @@ export async function failureFixture(advanceDuringRecovery = false, nativeIdenti
     failReplay(code?: string) { replayFailure = code; },
     holdCreate() { createGate = new Promise(resolve => { releaseCreate = resolve; }); return () => { releaseCreate?.(); createGate = undefined; }; },
     holdRelations() { relationsGate ??= new Promise(resolve => { releaseRelations = resolve; }); return () => { releaseRelations?.(); relationsGate = undefined; }; },
-    holdAttach(nativeSessionId: string) { let release!: () => void; attachmentGates.set(nativeSessionId, new Promise(resolve => { release = resolve; })); return () => { attachmentGates.delete(nativeSessionId); release(); }; },
+    /** Holds the attach of a session until the returned release; a session held from the start (holdAttachInitially) returns that hold's release. */
+    holdAttach,
     holdCurrent() { let release!: () => void; currentGate = new Promise(resolve => { release = resolve; }); return () => { currentGate = undefined; release(); }; },
     holdControl() { let release!: () => void; controlGate = new Promise(resolve => { release = resolve; }); return () => { controlGate = undefined; release(); }; },
     pauseReplay() { replayGate ??= new Promise(resolve => { releaseReplay = resolve; }); return () => { releaseReplay?.(); replayGate = undefined; }; },

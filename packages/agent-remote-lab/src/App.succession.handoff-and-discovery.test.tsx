@@ -56,7 +56,7 @@ it('refreshes successor context after Composer delivery without waiting for a na
   vi.stubGlobal('crypto', webcrypto);
   // The context is read at most once per interval, 2 s by default.
   const readContext = successionContextHooks.useSuccessionContext;
-  vi.spyOn(successionContextHooks, 'useSuccessionContext').mockImplementation(options => readContext({ ...options, readIntervalMs: 100 }));
+  vi.spyOn(successionContextHooks, 'useSuccessionContext').mockImplementation(options => readContext({ ...options, readIntervalMs: 20 }));
   const real = workbenchComponents.LabWorkbench;
   let primary!: ComponentProps<typeof real>, reads = 0;
   const pendingCounts: number[] = [];
@@ -72,7 +72,7 @@ it('refreshes successor context after Composer delivery without waiting for a na
   } });
   await settleAppEagerly(() => { expect(primary.state?.agent?.id).toBe('agent-B'); expect(primary.pendingFirstInputContext?.state).toBe('pending'); });
   // The context is read at most once per interval; past that, delivery's refresh reads it at once.
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
   const observed = reads, timeline = structuredClone(primary.state!.timeline);
   contextState = 'materialized';
   expect(f.view.querySelector<HTMLButtonElement>('[data-testid="prompt-submit"]')!.disabled).toBe(false);

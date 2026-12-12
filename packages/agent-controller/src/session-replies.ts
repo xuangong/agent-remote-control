@@ -48,12 +48,15 @@ export function replyPreview(text: string): string | undefined {
   return `${(space > SESSION_PREVIEW_LENGTH * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
-function latestReply(entries: readonly ProjectedTimelineEntry[]): ReplyFacts | undefined {
+/** A reply as remembered: its facts, and the message it is, so the same message read again keeps the time it was first read with. */
+interface KnownReply extends ReplyFacts { messageId?: string }
+
+function latestReply(entries: readonly ProjectedTimelineEntry[]): KnownReply | undefined {
   for (let index = entries.length - 1; index >= 0; index--) {
     const item = entries[index]!.item;
     if (item.type !== 'assistant_message') continue;
     const preview = replyPreview(item.text), replyAt = Math.floor(Date.parse(entries[index]!.timestamp));
-    if (preview && Number.isSafeInteger(replyAt) && replyAt >= 0) return { replyAt, preview };
+    if (preview && Number.isSafeInteger(replyAt) && replyAt >= 0) return { replyAt, preview, ...(item.messageId ? { messageId: item.messageId } : {}) };
   }
   return undefined;
 }
@@ -65,7 +68,7 @@ function latestReply(entries: readonly ProjectedTimelineEntry[]): ReplyFacts | u
  */
 export function createSessionReplies(options: SessionRepliesOptions = {}): SessionReplies {
   const limit = options.limit ?? SESSION_STATE_LIMIT, saveDelayMs = options.saveDelayMs ?? 2_000, file = options.file;
-  const replies = new Map<string, ReplyFacts>();
+  const replies = new Map<string, KnownReply>();
   /** The timeline position each session was last read at. */
   const read = new Map<string, string>();
   let dirty = false, closed = false, timer: ReturnType<typeof setTimeout> | undefined, saving = Promise.resolve();
@@ -75,18 +78,19 @@ export function createSessionReplies(options: SessionRepliesOptions = {}): Sessi
     if (!file) return;
     try {
       const value = JSON.parse(readFileSync(file, 'utf8')) as { version?: unknown; replies?: unknown };
-      if (value?.version !== 1 || !Array.isArray(value.replies)) return;
+      if (value?.version !== 2 || !Array.isArray(value.replies)) return;
       for (const row of value.replies.slice(-limit)) {
-        if (!Array.isArray(row) || row.length !== 4) continue;
-        const [providerId, nativeSessionId, replyAt, preview] = row as unknown[];
+        if (!Array.isArray(row) || row.length !== 5) continue;
+        const [providerId, nativeSessionId, replyAt, preview, messageId] = row as unknown[];
         if (typeof providerId !== 'string' || !providerId || providerId.length > 512 || typeof nativeSessionId !== 'string' || !nativeSessionId || nativeSessionId.length > 4096
-          || !Number.isSafeInteger(replyAt) || (replyAt as number) < 0 || typeof preview !== 'string' || !preview || preview.length > SESSION_PREVIEW_MAX_LENGTH) continue;
-        replies.set(key({ providerId, nativeSessionId }), { replyAt: replyAt as number, preview });
+          || !Number.isSafeInteger(replyAt) || (replyAt as number) < 0 || typeof preview !== 'string' || !preview || preview.length > SESSION_PREVIEW_MAX_LENGTH
+          || messageId !== null && (typeof messageId !== 'string' || !messageId || messageId.length > 4096)) continue;
+        replies.set(key({ providerId, nativeSessionId }), { replyAt: replyAt as number, preview, ...(messageId ? { messageId: messageId as string } : {}) });
       }
     } catch { /* A missing or damaged file starts empty; replies come back as sessions reply. */ }
   }
   function encode() {
-    return JSON.stringify({ version: 1, replies: [...replies].map(([id, facts]) => [...JSON.parse(id) as [string, string], facts.replyAt, facts.preview]) });
+    return JSON.stringify({ version: 2, replies: [...replies].map(([id, facts]) => [...JSON.parse(id) as [string, string], facts.replyAt, facts.preview, facts.messageId ?? null]) });
   }
   function save(): Promise<void> {
     saving = saving.then(async () => {
@@ -107,12 +111,15 @@ export function createSessionReplies(options: SessionRepliesOptions = {}): Sessi
     timer = setTimeout(() => { timer = undefined; void save(); }, saveDelayMs);
     timer.unref?.();
   }
-  function remember(id: string, facts: ReplyFacts) {
+  function remember(id: string, read: KnownReply) {
     const previous = replies.get(id);
+    // A session read again (reopened, its transcript replayed) may date a message differently from its live reading: the time it was first
+    // read with stays, so a reply the owner has seen never turns unread again.
+    const facts = previous?.messageId !== undefined && previous.messageId === read.messageId ? { ...read, replyAt: previous.replyAt } : read;
     if (previous && (facts.replyAt < previous.replyAt || facts.replyAt === previous.replyAt && facts.preview === previous.preview)) return;
     replies.delete(id); replies.set(id, facts);
     if (replies.size > limit) {
-      let oldest: [string, ReplyFacts] | undefined;
+      let oldest: [string, KnownReply] | undefined;
       for (const entry of replies) if (!oldest || entry[1].replyAt < oldest[1].replyAt) oldest = entry;
       if (oldest) replies.delete(oldest[0]);
     }
@@ -123,7 +130,7 @@ export function createSessionReplies(options: SessionRepliesOptions = {}): Sessi
     observe(session, agentId, source) {
       if (closed) return;
       const id = key(session);
-      let position: string, found: ReplyFacts | undefined, more = false;
+      let position: string, found: KnownReply | undefined, more = false;
       try {
         const cursor = source.timelineCursor();
         position = `${cursor.epoch}:${cursor.seq}`;
@@ -144,7 +151,7 @@ export function createSessionReplies(options: SessionRepliesOptions = {}): Sessi
     },
     facts(session) {
       const facts = replies.get(key(session));
-      return facts && { ...facts };
+      return facts && { replyAt: facts.replyAt, preview: facts.preview };
     },
     flush() {
       if (timer) { clearTimeout(timer); timer = undefined; }

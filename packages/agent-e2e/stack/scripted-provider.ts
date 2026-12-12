@@ -56,8 +56,11 @@ export type ScriptedStep =
   | { approval: string; command: string; toolName?: string }
   /** A pending `question` with one single-choice question that also takes free text; the turn goes on once the page answers it. */
   | { question: string; options: readonly string[] }
-  /** An assistant message. */
-  | { reply: string }
+  /**
+   * An assistant message. With `streamMs` it streams: its first piece, then after `streamMs` the completed item, and the native history
+   * records it as it completes, so the session read again dates it `streamMs` later than its first live piece, as a CLI's transcript does.
+   */
+  | { reply: string; streamMs?: number }
   /** The turn stays running until input steered into it arrives (a provider with `steer`), then answers `Following: <input>`; input that came earlier is taken first. */
   | { awaitSteer: true }
   /** Background work the turn starts and leaves running (needs `background`): the session counts `tasks` of it until its runtime ends. */
@@ -228,7 +231,17 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       message('user', text);
       for (const [index, step] of steps.entries()) {
         const callId = `${nativeSessionId}:${turnId}:c${index}`;
-        if ('reply' in step) message('assistant', step.reply);
+        if ('reply' in step && step.streamMs) {
+          const key = `${nativeSessionId}:h${saved.history.length + 1}`, item = { type: 'assistant_message' as const, text: step.reply, messageId: key };
+          const entry: HistoryEntry = { role: 'assistant', text: step.reply, key: key.slice(nativeSessionId.length + 1) };
+          saved.history.push(entry);
+          emit({ type: 'timeline', provider: providerId, turnId, item: { ...item, text: step.reply.slice(0, Math.ceil(step.reply.length / 2)) } }, `${key}:piece`, { key });
+          await new Promise(resolve => setTimeout(resolve, step.streamMs));
+          const completed = { type: 'observation' as const, sourceKey: `history:${key}`, occurredAt: Date.now(), delivery: 'history' as const,
+            event: { type: 'timeline' as const, provider: providerId, turnId, item }, itemIdentity: { key, completes: true as const } };
+          saved.history[saved.history.indexOf(entry)] = { observation: completed }; saved.updatedAt = new Date().toISOString();
+          emit(completed.event, key, { key, completes: true });
+        } else if ('reply' in step) message('assistant', step.reply);
         else if ('usage' in step) used = step.usage;
         else if ('background' in step) backgroundTasks = step.background;
         else if ('awaitSteer' in step) {

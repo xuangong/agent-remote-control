@@ -10,7 +10,7 @@ import { useEffect, useMemo } from 'react';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { sessionKey } from '../kernel/session-tree.js';
 import type { CommandItem } from '../shell/command-search.js';
-import { appearanceItems, commandSessions, sessionSubtitle } from '../shell/command-items.js';
+import { appearanceItems, commandSessions, sessionName, sessionSubtitle } from '../shell/command-items.js';
 import { currentAppearance } from '../kernel/device-choices.js';
 import { applePlatform } from '../kernel/platform.js';
 import { useShellShortcuts } from '../shell/useShellShortcuts.js';
@@ -50,14 +50,19 @@ export function useCommandSearch(scope: Pick<AppInputs & SessionSuccessionBindin
   const searchCatalog = useMemo(() => searchOpen ? windowCatalog(windowWorkspace) : [],
     [searchOpen, windowWorkspace.windows, windowWorkspace.window, windowWorkspace.readGroup]);
 
-  const windowItems = useMemo(() => byRecentUse(baseUrl, searchCatalog).map((window): CommandItem => ({ id: `window:${window.id}`, kind: 'window', title: window.title,
+  // Groups people made and plain Windows. An assistant's own group is named after its session (a first prompt, or a native ID
+  // before it has a title): the palette finds it as its assistant in Bot mode and as its session in Window mode, never twice.
+  const windowItems = useMemo(() => byRecentUse(baseUrl, searchCatalog.filter(window => { const group = windowWorkspace.readGroup(window.id); return !group || !isPersonalGroup(group); }))
+    .map((window): CommandItem => ({ id: `window:${window.id}`, kind: 'window', title: window.title,
     subtitle: windowSummary(window.views, viewId => !!windowWorkspace.readGroup(window.id)?.bots?.members[viewId]?.asleep, t),
     run: () => { const runs = searchRuns.current; runs.switchMode('window'); runs.inMode('window', () => void searchRuns.current.openWindowFromSearch(window.id)); } })),
   [baseUrl, searchCatalog, windowWorkspace.readGroup, t]);
 
   const sessionItems = useMemo(() => !searchOpen ? [] : commandSessions(sessionEntries, favorites.stars, searchCatalog.flatMap(window => window.views.flatMap(view => view.binding ? [view.binding] : [])))
-    .map((session): CommandItem => { const subtitle = sessionSubtitle(session, remoteHosts, providers, t);
-      return { id: `session:${sessionKey(session)}`, kind: 'session', title: session.title, ...(subtitle ? { subtitle } : {}),
+    .map((session): CommandItem => { const subtitle = sessionSubtitle(session, remoteHosts, providers, t), title = sessionName(session, t);
+      return { id: `session:${sessionKey(session)}`, kind: 'session', title, ...(subtitle ? { subtitle } : {}),
+        // A session without a title is still found by its native ID, which is never shown.
+        ...(title === session.title ? {} : { keywords: [session.nativeSessionId] }),
         run: () => { const runs = searchRuns.current; runs.switchMode('window'); runs.inMode('window', () => void searchRuns.current.openSessionFromSearch(session), true); } }; }),
   [searchOpen, sessionEntries, favorites.stars, searchCatalog, remoteHosts, providers, t]);
 

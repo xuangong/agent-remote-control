@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createWindowView, type WorkspaceWindow } from '@orchardworks/agent-remote-protocol';
 import { translator } from '@orchardworks/agent-client';
-import { appearanceItems, commandSessions, sessionSubtitle, sessionViewLocation } from './command-items.js';
+import { appearanceItems, commandSessions, sessionName, sessionSubtitle, sessionViewLocation } from './command-items.js';
 
 const session = (id: string, title = id, hostId = 'local') => ({ hostId, providerId: 'claude', nativeSessionId: id, title });
 const window = (id: string, sessions: string[]): WorkspaceWindow => ({ schemaVersion: 3, id, revision: 0, title: id, selectedPrimaryViewId: null, selectedViewId: null,
@@ -51,4 +51,11 @@ it('offers the three appearances, marks the current one and sets the one chosen'
 it('names the appearances in the reader\'s words', () => {
   const items = appearanceItems('system', () => {}, translator('zh'));
   expect(items.map(item => [item.title, item.subtitle])).toEqual([['外观：跟随系统', '当前'], ['外观：浅色', undefined], ['外观：深色', undefined]]);
+});
+
+it('names a session by its title, and a session titled only by its native ID "Untitled session", in the reader\'s words', () => {
+  expect(sessionName({ nativeSessionId: 'a', title: 'Alpha' })).toBe('Alpha');
+  expect(sessionName({ nativeSessionId: '01a26a97-5c1e', title: '01a26a97-5c1e' })).toBe('Untitled session');
+  expect(sessionName({ nativeSessionId: 'b', title: '  ' })).toBe('Untitled session');
+  expect(sessionName({ nativeSessionId: 'b', title: '' }, translator('zh'))).toBe('未命名会话');
 });

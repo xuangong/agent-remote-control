@@ -22,8 +22,10 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
   test.describe(locale, () => {
     test.use({ locale });
     const words = locale === 'en-US'
-      ? { waiting: 'Waiting for network…', working: 'Working', lastKnown: /^Last known: Working, just now$/, sendWaiting: 'Waiting for network', sending: 'Sending…' }
-      : { waiting: '等待网络…', working: '忙碌', lastKnown: /^最后在线时：忙碌，刚刚$/, sendWaiting: '等待网络', sending: '正在发送…' };
+      ? { waiting: 'Waiting for network…', working: 'Working', lastKnown: /^Last known: Working, just now$/, sendWaiting: 'Waiting for network', sending: 'Sending…',
+        online: 'Online', onlineKnown: 'Last known: Online, just now', release: 'Let it sleep' }
+      : { waiting: '等待网络…', working: '忙碌', lastKnown: /^最后在线时：忙碌，刚刚$/, sendWaiting: '等待网络', sending: '正在发送…',
+        online: '在线', onlineKnown: '最后在线时：在线，刚刚', release: '让它休眠' };
 
     test('the conversation\'s title says it waits for the network within a second, never Working, and goes back by itself', async ({ page, context }) => {
       await open(page, '&section=notes&bot=builder');
@@ -61,6 +63,45 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       await expect(page.locator('.gateway-connection')).toHaveCSS('pointer-events', 'none');
       await context.setOffline(false);
       await expect(page.locator('.gateway-connection')).toHaveCount(0, SOON);
+    });
+
+    test('the connection is said once: past the device link notice\'s grace the list and the conversation show only the title', async ({ page, context }) => {
+      await page.clock.install();
+      for (const query of ['', '&section=notes&bot=builder']) {
+        await open(page, query);
+        await context.setOffline(true);
+        await expect(page.locator('.lab-connection-title')).toHaveCount(1, SOON);
+        // The device link notice comes 5 s after the link goes down; it stays in the account's place and never adds a line to the screen.
+        await page.clock.runFor(6_000);
+        await expect(page.locator('.lab-connection-title')).toHaveCount(1);
+        await expect(page.locator('.lab-device-link:visible')).toHaveCount(0);
+        await expect(page.locator('[data-workbench-mode="bot"]')).not.toContainText(locale === 'en-US' ? /Offline|saved chats/ : /离线|已保存的聊天/);
+        await shoot(page, `once-${query ? 'conversation' : 'list'}`);
+        await context.setOffline(false);
+      }
+    });
+
+    test('the details read the same connection: the presence as the last one known, no action, and live again when it is back', async ({ page, context }) => {
+      await open(page, '&view=details');
+      const role = page.locator('.lab-assistant-card-role');
+      const now = page.locator('.lab-status-now-line');
+      const release = page.locator('[data-presence-action="release"]');
+      await expect(role).toHaveText(words.online);
+      await expect(now.locator('strong')).toHaveText(words.online);
+      await expect(release).toBeEnabled();
+
+      await context.setOffline(true);
+      await expect(role).toHaveText(words.onlineKnown, SOON);
+      await expect(now.locator('strong')).toHaveText(words.onlineKnown, SOON);
+      await expect(release).toBeDisabled();
+      await expect(release).toHaveAttribute('title', words.waiting);
+      await shoot(page, 'details-offline');
+
+      await context.setOffline(false);
+      await expect(role).toHaveText(words.online, SOON);
+      await expect(now.locator('strong')).toHaveText(words.online);
+      await expect(release).toBeEnabled();
+      await expect(release).toHaveText(words.release);
     });
   });
 }

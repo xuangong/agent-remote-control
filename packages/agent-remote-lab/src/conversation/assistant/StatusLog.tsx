@@ -6,6 +6,8 @@ import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/reac
 import { Button } from '../../ui/Button.js';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
 import type { PresenceView } from '../../kernel/bot-presence-view.js';
+import { connectionWords, useConnection } from '../../kernel/ConnectionTitle.js';
+import { lastKnownWords } from '../../kernel/connection-title.js';
 import { DetailsBody, DetailsRows } from './details-kit.js';
 
 /** What the details need to show a bot's status log: where the record comes from, and what its words name. */
@@ -40,6 +42,8 @@ const presenceOf = (step: { to?: PresenceState; state?: PresenceState; reason?: 
 export function StatusLog({ log, presence }: { log: StatusLogChoice; presence?: PresenceView }) {
   const t = useTranslate();
   const locale = useContext(LocaleContext);
+  // While the connection is down the current state reads as the last one known, and nothing can be asked of the bot.
+  const connection = useConnection();
   const [record, setRecord] = useState<PresenceRecord>(), [failed, setFailed] = useState(false);
   const [pending, setPending] = useState<PresenceAction>(), [refused, setRefused] = useState<string>();
   // The history is kept for diagnosis and shown only when asked for: the details keep their room for what the bot is doing now.
@@ -75,14 +79,15 @@ export function StatusLog({ log, presence }: { log: StatusLogChoice; presence?: 
   return <div className="lab-status-log" data-state={record.current?.state}>
     {!record.current && firstReply ? <DetailsBody className="lab-status-now">{firstReply}</DetailsBody> : null}
     {record.current && now ? <DetailsBody className="lab-status-now">
-      <p className="lab-status-now-line" data-abnormal={record.current.abnormal ?? undefined}>
-        <span className="lab-status-chip" data-presence={record.current.state}><strong>{now.label}</strong></span>
-        {now.detail ? <span className="lab-status-reason">{now.detail}</span> : null}
+      <p className="lab-status-now-line" data-abnormal={record.current.abnormal ?? undefined} {...(connection ? { 'data-connection': connection.state } : {})}>
+        <span className="lab-status-chip" data-presence={record.current.state}><strong>{connection ? lastKnownWords(now.label, connection, t, dateLocale(locale)) : now.label}</strong></span>
+        {now.detail && !connection ? <span className="lab-status-reason">{now.detail}</span> : null}
         <span className="lab-status-since">{t('presence.log.since', { time: time(record.current.since) })}</span>
       </p>
       {firstReply}
       {record.actions.length ? <div className="lab-status-actions">
-        {record.actions.map(action => <Button key={action} size="small" disabled={!!pending} title={t(`presence.action.hint.${action}`)} data-presence-action={action} onClick={() => void run(action)}>
+        {record.actions.map(action => <Button key={action} size="small" disabled={!!pending || !!connection}
+          title={connection ? connectionWords(connection.state, t) : t(`presence.action.hint.${action}`)} data-presence-action={action} onClick={() => void run(action)}>
           {pending === action ? t('presence.action.pending') : t(`presence.action.${action}`)}</Button>)}
       </div> : null}
       {refused ? <Notice tone="danger">{t('presence.action.failed', { error: refused })}</Notice> : null}

@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { render } from '../test/setup.js';
 import { LocaleContext } from '@orchardworks/agent-client-web/react';
 import { NavigationRail } from './NavigationRail.js';
-import type { DeviceLinkNotice } from '../kernel/device-link.js';
+import { DeviceLinkContext, type DeviceLinkNotice } from '../kernel/device-link.js';
 
 const noop = () => {};
 // The rail names the search shortcut as the platform writes it; jsdom has no userAgentData, so navigator.platform decides.
@@ -47,11 +47,14 @@ it('shows the account initial with the link dot, and says what the link needs in
   expect(avatar().querySelector('.lab-rail-label')?.textContent).toBe('xian');
   expect(avatar().getAttribute('aria-label')).toBe('Account: xian. Connected');
   expect(avatar().querySelector('.lab-link-dot')?.getAttribute('data-link')).toBe('online');
-  container = await render(rail({ accountName: 'xian', notice: offline }));
+  // Offline, the account says the connection title's own words, from the page's one connection source, and offers Retry.
+  const down = { claim: () => () => {}, claimTitle: () => () => {}, connection: { state: 'waiting_network' as const, now: Date.now() } };
+  container = await render(<DeviceLinkContext.Provider value={down}>{rail({ accountName: 'xian', notice: offline })}</DeviceLinkContext.Provider>);
   expect(avatar().querySelector('.lab-link-dot')?.getAttribute('data-link')).toBe('offline');
+  expect(avatar().getAttribute('aria-label')).toBe('Account: xian. Waiting for network…');
   await act(async () => avatar().click());
   const popover = container.querySelector('.lab-rail-popover')!;
-  expect(popover.textContent).toContain('Offline. Messages will be sent when this device is back online.');
+  expect(popover.querySelector('.lab-device-link')?.textContent).toBe('Waiting for network… Retry');
   await act(async () => (popover.querySelector('.lab-device-link button') as HTMLButtonElement).click());
   expect(offline.retry).toHaveBeenCalledOnce();
   container = await render(rail({ notice: signedOut }));

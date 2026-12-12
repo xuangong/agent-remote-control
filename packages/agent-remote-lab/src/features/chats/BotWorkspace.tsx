@@ -1,6 +1,5 @@
 import { BotWorkbenchContext } from '../windows/BotWorkbenchContext.js';
 import { forwardRef, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType } from 'react';
-import { DeviceLinkContext } from '../../kernel/device-link.js';
 import type { Team } from '@orchardworks/agent-remote-protocol';
 import { BotRooms } from './BotRooms.js';
 import type { useWindowWorkspace } from '../windows/useWindowWorkspace.js';
@@ -130,7 +129,6 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   const panelConversation = !!panelPlace && panelPlace.kind !== 'section';
   const panelDescriptor = leaving ? leaving.description : descriptor;
   const panelShown = showConversation || !!leaving;
-  const offline = useContext(DeviceLinkContext)?.notice?.state === 'offline';
   const availabilityNotice = selected.loading ? <p role="status">{t('navigation.botWorkspace.opening')}</p> : selected.error && place?.kind !== 'session'
     ? <p role="alert">{selected.error} <button type="button" onClick={() => void selected.retry()}>{t('common.retry')}</button></p> : null;
   const creation = workspace.sectionCreationState, saving = creation.state === 'saving';
@@ -279,7 +277,6 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
           </div>)}
         </div>} /></div>
       {/* When the Relay cannot be reached the roster is the device's copy, and says so in one quiet line below the list, which moves no row. */}
-      {offline ? <p className="lab-bot-notice lab-bot-offline" role="status">{t('navigation.savedChats')}</p> : null}
     </aside>
     {phone ? <div ref={stack.scrim} className="lab-bot-scrim" aria-hidden="true" /> : null}
     <section ref={stack.conversation} className="lab-bot-conversation orchard-panel" aria-label={t('navigation.botConversation')} hidden={phone && !panelShown}>

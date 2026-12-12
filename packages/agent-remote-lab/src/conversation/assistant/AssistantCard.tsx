@@ -1,14 +1,17 @@
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import type { BotPicture } from '@orchardworks/agent-remote-protocol';
 import type { AvatarMood } from '@orchardworks/agent-client-web/theme';
 import { Button, TextInput } from '@orchardworks/agent-client-web/primitives';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { Menu, type MenuEntry } from '../../ui/Menu.js';
 import { Icon } from '../../ui/Icon.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { AvatarPicker } from './AvatarPicker.js';
 import { BotPicture as BotAvatar } from '../../kernel/BotPicture.js';
 import type { PresenceView } from '../../kernel/bot-presence-view.js';
+import { useConnection } from '../../kernel/ConnectionTitle.js';
+import { lastKnownWords } from '../../kernel/connection-title.js';
+import { dateLocale } from '../../kernel/reply-time.js';
 
 export type CardAction = Extract<MenuEntry, { label: string }>;
 
@@ -24,10 +27,14 @@ export function AssistantCard({ id, picture, name, label, role, mood = 'idle', p
   action?: CardAction; actions?: readonly MenuEntry[]; setPicture?(picture: BotPicture): void; rename?(name: string): void;
 }) {
   const t = useTranslate();
+  const locale = dateLocale(useContext(LocaleContext));
+  // While the connection is down the presence cannot be confirmed: it reads as the last one known, as the conversation's title says it.
+  const connection = useConnection();
+  const known = (words: string) => connection ? lastKnownWords(words, connection, t, locale) : words;
   const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState(false);
   const nameButton = useRef<HTMLButtonElement>(null), settled = useRef(false);
-  const avatar = <BotAvatar id={id} {...(picture ? { picture } : {})} size={44} mood={mood} {...(presence ? { presence: presence.picture } : {})} />;
+  const avatar = <BotAvatar id={id} {...(picture ? { picture } : {})} size={44} mood={connection ? 'idle' : mood} {...(presence ? { presence: { ...presence.picture, label: known(presence.picture.label) } } : {})} />;
   function finish(value: string | undefined) {
     if (settled.current) return;
     settled.current = true;
@@ -35,7 +42,7 @@ export function AssistantCard({ id, picture, name, label, role, mood = 'idle', p
     if (value !== undefined && value.trim() && value.trim() !== name) rename?.(value.trim());
     queueMicrotask(() => nameButton.current?.focus({ preventScroll: true }));
   }
-  const roleLine = [presence?.label, presence?.delegated, presence?.presence.asleep ? t('navigation.resting') : undefined, role, label].filter(Boolean).join(' · ') || t('details.yourAssistant');
+  const roleLine = [presence ? known(presence.label) : undefined, connection ? undefined : presence?.delegated, presence?.presence.asleep ? t('navigation.resting') : undefined, role, label].filter(Boolean).join(' · ') || t('details.yourAssistant');
   return <div className="lab-assistant-card" data-details-card>
     <div className="lab-details-identity">
       {setPicture ? <Button variant="plain" className="lab-assistant-card-avatar" aria-label={t('card.avatar')} aria-expanded={picking} onClick={() => setPicking(open => !open)}>{avatar}</Button>
@@ -49,8 +56,8 @@ export function AssistantCard({ id, picture, name, label, role, mood = 'idle', p
             else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(undefined); }
           }} />
           : <p className="lab-assistant-card-name" title={name}>{name}</p>}
-        <p className="lab-assistant-card-role" {...(presence ? { 'data-presence': presence.presence.state, title: presence.title } : {})}>{roleLine}</p>
-        {presence?.detail ? <p className="lab-assistant-card-reason">{presence.detail}</p> : null}
+        <p className="lab-assistant-card-role" {...(presence ? { 'data-presence': presence.presence.state, title: known(presence.title) } : {})} {...(connection ? { 'data-connection': connection.state } : {})}>{roleLine}</p>
+        {presence?.detail && !connection ? <p className="lab-assistant-card-reason">{presence.detail}</p> : null}
       </div>
       {rename && !editing ? <IconButton ref={nameButton} icon="pencil" label={t('card.rename', { name })} onClick={() => { settled.current = false; setEditing(true); }} /> : null}
     </div>

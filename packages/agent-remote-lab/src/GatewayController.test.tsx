@@ -6,6 +6,7 @@ import { render } from './test/setup.js';
 import { GatewayController } from './GatewayController.js';
 import { SendNetworkContext } from '@orchardworks/agent-client-web/react';
 import { useConnectionTitle } from './kernel/ConnectionTitle.js';
+import { useDeviceLink } from './kernel/DeviceLinkIndicator.js';
 import type { AccountFacts } from './kernel/account.js';
 import { rememberWorkspaceAccess, forgetWorkspaceAccess, RelayLinkReport } from './kernel/workspace-access.js';
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
@@ -375,29 +376,40 @@ describe('the device link indicator', () => {
     useEffect(() => { relayLink.setReopen(reopen); }, [relayLink]);
     return <p>Private controller</p>;
   }
-  async function mount() {
+  /** A surface that claims the device link notice, as the account's place does: Retry is offered there. */
+  function Account() { const notice = useDeviceLink(); return notice ? <button type="button" className="account-retry" onClick={notice.retry}>{notice.state}</button> : null; }
+  async function mount(account = false) {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', async () => Response.json({ basePath: '/u/' + 'a'.repeat(64) + '/', expiresAt: Date.now() + 600_000, refreshAfterMs: 300_000 }));
     let setLink!: (link: ChannelLink) => void;
-    function Page() { const [link, set] = useState<ChannelLink>('up'); setLink = set; return <GatewayController>{() => <LinkReporter link={link} />}</GatewayController>; }
+    function Page() { const [link, set] = useState<ChannelLink>('up'); setLink = set; return <GatewayController>{() => <><LinkReporter link={link} />{account ? <Account /> : null}</>}</GatewayController>; }
     const view = await render(<Page />);
     return { view, setLink: async (link: ChannelLink) => { await act(async () => setLink(link)); } };
   }
 
-  it('says Offline 5 s after the reported link goes down, never with a connection word', async () => {
+  it('says the link is down in the connection title only: no offline banner of its own, ever, with or without a claim', async () => {
     const { view, setLink } = await mount();
     await setLink('down');
-    await act(async () => { await vi.advanceTimersByTimeAsync(4_900); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
     expect(view.querySelector('.gateway-recovery')).toBeNull();
+    expect(view.querySelectorAll('.lab-connection-title')).toHaveLength(1);
+    expect(view.querySelector('.gateway-connection')?.textContent).toBe('Connecting…');
+    expect(view.textContent).not.toMatch(SESSION_CONNECTION_PATTERN);
+    await setLink('up');
+    expect(view.querySelector('.lab-connection-title')).toBeNull();
+  });
+
+  it('offers Retry to the surface that claims the notice 5 s after the link goes down, and Retry reopens the link', async () => {
+    const { view, setLink } = await mount(true);
+    await setLink('down');
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_900); });
+    expect(view.querySelector('.account-retry')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-    const banner = view.querySelector('.gateway-recovery');
-    expect(banner?.textContent).toContain('Offline. Messages will be sent when this device is back online.');
-    expect(banner?.textContent).not.toMatch(SESSION_CONNECTION_PATTERN);
-    // Retry asks the transport to reopen the link now.
-    await act(async () => view.querySelector<HTMLButtonElement>('.gateway-recovery button')!.click());
+    expect(view.querySelector('.account-retry')?.textContent).toBe('offline');
+    await act(async () => view.querySelector<HTMLButtonElement>('.account-retry')!.click());
     expect(reopen).toHaveBeenCalledOnce();
     await setLink('up');
-    expect(view.querySelector('.gateway-recovery')).toBeNull();
+    expect(view.querySelector('.account-retry')).toBeNull();
   });
 
   describe('the connection title', () => {

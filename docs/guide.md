@@ -414,7 +414,7 @@ agent-remote-controller session link --here --bot "Migration helper" --qr
 | **Cost looks high** | **Settings → Assistants → Unattended work → Usage** shows cost per bot; **Bots' work** shows which chain did it and lets you **Stop** it. Set **Per day** and **Per month** caps. Remember the figures are ±30% estimates, and a subscription's own usage windows are your real limit. |
 | **An update is stuck or failed** | Settings → Computers → the computer → **Controller updates**: **Retry update**, or **Refresh** to re-read the latest version. If it says to install the release launcher, do that once on the computer; **Release notes and manual installation** has the manual route. |
 | **The reading position jumped or is lost** | The app keeps your position per conversation and on every device; **Back to latest** returns to the newest message. If a conversation was released to save memory it shows the last loaded history until it is opened again. |
-| **Nothing shows on the phone** | Offline, the app shows your saved chats read-only ("Offline. Showing saved chats."); it updates when the network answers. |
+| **Nothing shows on the phone** | Offline, the app shows your saved chats read-only, and the title of the screen says "Waiting for network…" or "Connecting…"; it updates when the network answers. |
 
 ## Limits worth knowing
 

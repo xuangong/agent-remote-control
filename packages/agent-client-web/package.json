@@ -25,6 +25,10 @@
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
     },
+    "./send-network": {
+      "types": "./dist/react/send-network.d.ts",
+      "import": "./dist/react/send-network.js"
+    },
     "./theme": {
       "types": "./dist/theme/index.d.ts",
       "import": "./dist/theme/index.js"

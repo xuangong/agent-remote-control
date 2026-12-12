@@ -1,6 +1,7 @@
 import { useBrowserOnline } from './kernel/useBrowserOnline.js';
 import { useConnectionView } from './kernel/connection-title.js';
-import { SendNetworkContext } from '@orchardworks/agent-client-web/react';
+// The context alone, not the React views' barrel: the sign-in entry evaluates nothing of the composer or the timeline.
+import { SendNetworkContext } from '@orchardworks/agent-client-web/send-network';
 import { relayLinkView, watchPageResume, type ChannelLink } from '@orchardworks/agent-client';
 import { DeviceLinkContext, type DeviceLink } from './kernel/device-link.js';
 import type { AccountFacts } from './kernel/account.js';

@@ -5,7 +5,6 @@ import type { AgentTimelineItem, ProjectedTimelineEntry } from '@orchardworks/ag
 
 import { render, rerender } from '../../test/setup.js';
 import { ItemDetailContext, type ItemDetailReader } from '../ItemDetail.js';
-import '../OpenedItemDetail.js';
 import { ReasoningItem } from './ReasoningItem.js';
 import { ToolCallItem } from './ToolCallItem.js';
 
@@ -16,11 +15,7 @@ const whole: Extract<AgentTimelineItem, { type: 'tool_call' }> = { ...withoutOut
 const row = (item: AgentTimelineItem, detail?: 'host'): ProjectedTimelineEntry => ({
   providerId: 'p', itemKey: 'c1', item, timestamp: '2026-09-02T00:00:00.000Z', seqStart: 1, seqEnd: 1, sourceSeqRanges: [], collapsed: [], resources: [], ...(detail ? { detail } : {}),
 });
-// The asking code loads with the first step opened, so opening waits for it.
-const open = (container: HTMLElement) => act(async () => {
-  container.querySelector<HTMLButtonElement>('.agent-tool-toggle, .agent-reasoning-toggle')!.click();
-  await vi.dynamicImportSettled();
-});
+const open = (container: HTMLElement) => act(async () => container.querySelector<HTMLButtonElement>('.agent-tool-toggle, .agent-reasoning-toggle')!.click());
 const withReader = (read: ItemDetailReader, children: React.ReactNode) => <ItemDetailContext.Provider value={read}>{children}</ItemDetailContext.Provider>;
 
 describe('a step whose detail stays on the computer', () => {
@@ -59,6 +54,17 @@ describe('a step whose detail stays on the computer', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('does not ask again when the host hands a new reader while the step stays open', async () => {
+    const first = vi.fn<ItemDetailReader>(() => new Promise(() => undefined));
+    const second = vi.fn<ItemDetailReader>(() => new Promise(() => undefined));
+    const entry = row(withoutOutput, 'host');
+    const container = await render(withReader(first, <ToolCallItem item={withoutOutput} entry={entry} />));
+    await open(container);
+    await rerender(container, withReader(second, <ToolCallItem item={withoutOutput} entry={entry} />));
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+  });
+
   it('says the details are on the computer when the question fails', async () => {
     const read = vi.fn<ItemDetailReader>(async () => { throw new Error('not connected'); });
     const container = await render(withReader(read, <ToolCallItem item={withoutOutput} entry={row(withoutOutput, 'host')} />));
@@ -77,7 +83,7 @@ describe('a step whose detail stays on the computer', () => {
     const empty: Extract<AgentTimelineItem, { type: 'reasoning' }> = { type: 'reasoning', text: '' };
     const read = vi.fn<ItemDetailReader>(() => new Promise(() => undefined));
     const container = await render(withReader(read, <ReasoningItem item={empty} entry={row(empty, 'host')} />));
-    expect(container.querySelector('.agent-content-preview')).toBeNull();
+    expect(container.querySelector('.agent-content-preview')?.textContent ?? '').toBe('');
     await open(container);
     expect(read).toHaveBeenCalledWith(['c1']);
     expect(container.querySelector('.agent-reasoning-details')?.textContent).toContain('Loading details…');

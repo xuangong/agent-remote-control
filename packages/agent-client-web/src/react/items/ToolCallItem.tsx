@@ -6,7 +6,7 @@ import { useItemDisclosure } from '../TimelineDisplay.js';
 import { ToolResultPreview } from './ToolResultPreview.js';
 import { ContentPreview } from './ContentPreview.js';
 import { useTranslate } from '../locale.js';
-import { HostItemDetail } from '../ItemDetail.js';
+import { OpenedItemDetail } from '../OpenedItemDetail.js';
 import type { AgentTimelineItem, AgentToolDetail, AgentToolResult, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 
 const statusKeys = {
@@ -79,7 +79,7 @@ export function ToolCallItem({ item, entry, resolveSessionLink }: { readonly ite
     </div> : null}
     <div id={detailsId} className="agent-tool-details" hidden={!expanded}>
       {expanded ? <><ToolCallDetails detail={item.detail} />
-      {entry?.detail === 'host' ? <HostItemDetail entry={entry} /> : null}
+      {entry?.detail === 'host' ? <OpenedItemDetail itemKey={entry.itemKey} /> : null}
       {item.result ? <ToolResultView result={item.result} fileEdit={item.detail.type === 'edit' || item.detail.type === 'write'} /> : null}
       {error ? <pre className="agent-tool-error" role="alert" tabIndex={0}>{error}</pre> : null}</> : null}
     </div>

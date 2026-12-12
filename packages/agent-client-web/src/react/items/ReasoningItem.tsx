@@ -1,7 +1,7 @@
 import { TimelineTitle } from '../TimelineTitle.js';
 import { useId } from 'react';
 import { useTranslate } from '../locale.js';
-import { HostItemDetail } from '../ItemDetail.js';
+import { OpenedItemDetail } from '../OpenedItemDetail.js';
 import { useItemDisclosure } from '../TimelineDisplay.js';
 import { ContentPreview } from './ContentPreview.js';
 import type { AgentTimelineItem, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
@@ -21,7 +21,7 @@ export function ReasoningItem({ item, entry }: { readonly item: Extract<AgentTim
     >
       <TimelineTitle disclose={toggle}>{t('timeline.reasoning')}</TimelineTitle><span aria-hidden="true">{expanded ? '−' : '+'}</span>
     </button>
-    {preview && entry?.detail !== 'host' ? <ContentPreview text={item.text} /> : null}
-    <div id={contentId} className="agent-reasoning-details" hidden={!expanded}>{expanded ? entry?.detail === 'host' ? <HostItemDetail entry={entry} /> : <MarkdownContent markdown={item.text} className="agent-reasoning-content" /> : null}</div>
+    {preview ? <ContentPreview text={item.text} /> : null}
+    <div id={contentId} className="agent-reasoning-details" hidden={!expanded}>{expanded ? entry?.detail === 'host' ? <OpenedItemDetail itemKey={entry.itemKey} /> : <MarkdownContent markdown={item.text} className="agent-reasoning-content" /> : null}</div>
   </article>;
 }

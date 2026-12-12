@@ -223,10 +223,6 @@ export function AgentTimeline({
   // A host may hand a new resolver on every render; rows resolve through the latest one, so a new function alone renders nothing again.
   const latestSessionLinks = useRef(resolveSessionLink);
   latestSessionLinks.current = resolveSessionLink;
-  // Rows read through the latest reader; a host that hands a new function on every render does not open every row again.
-  const latestReadDetail = useRef(onReadDetail);
-  latestReadDetail.current = onReadDetail;
-  const readDetail = useCallback<ItemDetailReader>(itemKeys => latestReadDetail.current?.(itemKeys) ?? Promise.resolve({ onHost: itemKeys }), []);
   const hasSessionLinks = !!resolveSessionLink;
   const sessionLinks = useMemo<SessionLinkResolver | undefined>(() => hasSessionLinks ? nativeSessionId => latestSessionLinks.current!(nativeSessionId) : undefined, [hasSessionLinks]);
   const agentId = state.agent?.id, resources = state.resources, selectionLabel = entrySelection?.label;
@@ -306,7 +302,7 @@ export function AgentTimeline({
   const subSessions = directory && nativeSessionId && state.agent?.providerId ? directory.owned({ providerId: state.agent.providerId, nativeSessionId }) : undefined;
   children.sort((a, b) => (Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? ''))
     || discovered.current.order.get(a.nativeSessionId)! - discovered.current.order.get(b.nativeSessionId)!);
-  return <ItemDetailContext.Provider value={readDetail}><ResourceDownloadContext.Provider value={onDownloadResource}><section className="agent-remote-surface" aria-label={t('timeline.label')}>
+  return <ItemDetailContext.Provider value={onReadDetail}><ResourceDownloadContext.Provider value={onDownloadResource}><section className="agent-remote-surface" aria-label={t('timeline.label')}>
 
     {state.timeline.hasOlder ? <HistoryControls loading={historyLoading} error={historyError}
       key={JSON.stringify([state.agent?.id])}

@@ -12,6 +12,11 @@ export interface SessionStateSources {
   catalogs(): readonly SessionStateCatalog[];
   /** A session's latest reply, when known; it travels with the session's state. */
   replies?(session: Pick<HostSessionState, 'providerId' | 'nativeSessionId'>): { replyAt: number; preview: string } | undefined;
+  /**
+   * The sessions whose latest reply this Controller remembers. One that is neither open nor in a catalog's states is reported idle with it:
+   * a session the Controller does not hold runs no turn of its, and its chat still shows its last message (a dormant bot's).
+   */
+  remembered?(): Iterable<Pick<HostSessionState, 'providerId' | 'nativeSessionId'> & { replyAt: number }>;
   /** The code of the failure that keeps a session from opening, while it lasts; it travels with the session's state and clears with it. */
   openFailures?(session: Pick<HostSessionState, 'providerId' | 'nativeSessionId'>): string | undefined;
 }
@@ -41,17 +46,20 @@ export function liveSessionState(facts: LiveSessionFacts): SessionActivityState 
 /** A request for the person is shown (`waiting`) but nothing is pending at the CLI: the card cannot be answered. */
 export const staleWaiting = (facts: LiveSessionFacts): boolean => !facts.closed && facts.connected && facts.status === 'waiting' && facts.pendingInteractions === 0;
 
+/** How often open sessions are checked: a turn a message from anywhere starts shows as working on every page within about this long. */
+export const LIVE_INTERVAL_MS = 500;
+
 const key = (state: Pick<HostSessionState, 'providerId' | 'nativeSessionId'>) => JSON.stringify([state.providerId, state.nativeSessionId]);
 const same = (left: HostSessionState, right: HostSessionState) => left.state === right.state && left.updatedAt === right.updatedAt
   && left.replyAt === right.replyAt && left.preview === right.preview && left.resident === right.resident && left.openFailure === right.openFailure && left.staleWaiting === right.staleWaiting;
 
 /**
- * Reports session states for the Relay to share: open sessions are checked every couple of seconds and their changes
+ * Reports session states for the Relay to share: open sessions are checked twice a second and their changes
  * sent at once; provider catalogs are read about once a minute, which also confirms every state. Catalog states not
  * read again in time are dropped, so they become unknown instead of stale. Runs only while someone listens.
  */
 export function createSessionStatePublisher(sources: SessionStateSources, options: SessionStatePublisherOptions = {}): SessionStatePublisher {
-  const liveIntervalMs = options.liveIntervalMs ?? 2_000;
+  const liveIntervalMs = options.liveIntervalMs ?? LIVE_INTERVAL_MS;
   const confirmationMs = options.confirmationMs ?? SESSION_STATE_CONFIRMATION_MS;
   const quietCatalogMs = options.quietCatalogMs ?? 10 * confirmationMs;
   const now = options.now ?? Date.now;
@@ -71,6 +79,14 @@ export function createSessionStatePublisher(sources: SessionStateSources, option
     for (const state of live()) {
       const updatedAt = state.updatedAt ?? merged.get(key(state))?.updatedAt;
       merged.set(key(state), { ...state, ...(updatedAt === undefined ? {} : { updatedAt }), resident: true });
+    }
+    if (sources.remembered) {
+      let remembered: Iterable<Pick<HostSessionState, 'providerId' | 'nativeSessionId'> & { replyAt: number }>;
+      try { remembered = sources.remembered(); } catch { remembered = []; }
+      for (const { providerId, nativeSessionId, replyAt } of remembered) {
+        const id = key({ providerId, nativeSessionId });
+        if (!merged.has(id)) merged.set(id, { providerId, nativeSessionId, state: 'idle', updatedAt: replyAt });
+      }
     }
     const kept = merged.size <= SESSION_STATE_LIMIT ? merged
       : new Map([...merged].sort(([, a], [, b]) => (b.updatedAt ?? Infinity) - (a.updatedAt ?? Infinity)).slice(0, SESSION_STATE_LIMIT));

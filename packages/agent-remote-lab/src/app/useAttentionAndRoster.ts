@@ -9,10 +9,10 @@ import { mainSessionBusyMinutes, workingSubSessions } from '../features/tasks/ta
 import { anythingHiddenInChats } from '../kernel/hidden-in-chats.js';
 import { assistantReminders, type Reminder } from '../kernel/assistant-groups.js';
 import { sharedReminders } from '../features/chats/bot-attention.js';
-import { appBadgeCount, browserBadge } from '../kernel/app-badge.js';
-import { sessionReadKey, useSharedFeedOf, type SharedFeedsSnapshot } from '../kernel/shared-feeds.js';
+import { appBadgeCount, browserBadge, installedApp, unreadInTitle } from '../kernel/app-badge.js';
+import { sessionReadKey, shownReplyAt, useSharedFeedOf, type SharedFeedsSnapshot } from '../kernel/shared-feeds.js';
 import { sessionActivity } from '../kernel/session-activity-status.js';
-import { hostCondition, type SessionStateRef } from '@orchardworks/agent-client';
+import { hostCondition, type AgentReplica, type SessionStateRef } from '@orchardworks/agent-client';
 import { type SessionEntry, sessionKey } from '../kernel/session-tree.js';
 import { useSessionAttention } from '../kernel/useSessionAttention.js';
 import { useSessionTracking } from '../features/sessions/useSessionTracking.js';
@@ -222,19 +222,22 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     activityAt: session => latestOf(shared.states?.state(session).updatedAt, (shared.states?.reply(session) ?? lastReply(session))?.replyAt) });
   const projectSharedRoster = (shared: SharedFeedsSnapshot) => projectBotRoster(windowWorkspace.groups, otherSessions.sessions, rosterOptions(shared));
   // The app badge's number follows the shared state (unread chats and needs you) while the page runs; the service worker sets it with each push.
+  // In a browser tab the title carries the same number; the installed app's title does not, as its icon's badge shows it.
   const projectedRoster = useRef(projectSharedRoster); projectedRoster.current = projectSharedRoster;
   useEffect(() => {
-    const badge = browserBadge();
-    if (!badge || !accessReady) return;
+    if (!accessReady) return;
+    const badge = browserBadge(), inTab = !installedApp();
     let shown: number | undefined;
     // The whole roster is projected again for the count, so it runs after the paint of the first rows and of each push's rows,
     // at most once a frame however many pushes arrive.
-    return subscribeAfterPaint(sharedFeeds.subscribe, () => {
+    const stop = subscribeAfterPaint(sharedFeeds.subscribe, () => {
       const next = appBadgeCount(projectedRoster.current(sharedFeeds.get()).sections.flatMap(section => section.rows));
       if (next === shown) return;
       shown = next;
-      void (next ? badge.set(next) : badge.clear()).catch(() => undefined);
+      if (inTab) unreadInTitle.set(next);
+      if (badge) void (next ? badge.set(next) : badge.clear()).catch(() => undefined);
     }, { initial: true });
+    return () => { stop(); unreadInTitle.set(0); };
   }, [sharedFeeds, accessReady, windowWorkspace.groups]);
   /** Everyone: every assistant of the account, the hidden and resting ones included (the Hidden section of Chats lists what Chats leaves out). */
   const projectSharedDirectory = (shared: SharedFeedsSnapshot) => anythingHiddenInChats(windowWorkspace.groups)
@@ -252,23 +255,33 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
   useEffect(() => {
     if (!pageVisible || !transport.markSessionRead) return;
     const before = sharedFeeds.positionsBeforeReading, keys = new Set<string>();
+    const refs = readableSessions.map(session => ({ hostId: session.hostId ?? 'local', providerId: session.providerId, nativeSessionId: session.nativeSessionId }));
+    // Up to a reply the conversation shows, or the latest one its Host shares, whichever arrives first: the position only moves forward.
+    const markAt = (ref: (typeof refs)[number], replyAt: number | undefined) => {
+      const { reads } = sharedFeeds.get();
+      if (replyAt === undefined || !reads?.unread(ref, replyAt)) return;
+      const key = sessionReadKey(ref), from = reads.readAt(ref) ?? reads.since;
+      if (!before.has(key) && from !== undefined) { before.set(key, from); keys.add(key); }
+      transport.markSessionRead!(ref, replyAt);
+    };
     // Marks as the shared states and read positions arrive, without rendering App for them.
-    const mark = () => {
-      const { states, reads } = sharedFeeds.get();
-      if (!reads) return;
-      for (const session of readableSessions) {
-        const ref = { hostId: session.hostId ?? 'local', providerId: session.providerId, nativeSessionId: session.nativeSessionId };
-        const reply = states?.reply(ref);
-        if (!reply || !reads.unread(ref, reply.replyAt)) continue;
-        const key = sessionReadKey(ref), from = reads.readAt(ref) ?? reads.since;
-        if (!before.has(key) && from !== undefined) { before.set(key, from); keys.add(key); }
-        transport.markSessionRead!(ref, reply.replyAt);
+    const markShared = () => { for (const ref of refs) markAt(ref, sharedFeeds.get().states?.reply(ref)?.replyAt); };
+    // Marks as each conversation on screen renders a reply, following its connection's replica.
+    const shown = new Map<string, { replica?: AgentReplica; stop(): void }>();
+    const follow = () => {
+      for (const ref of refs) {
+        const key = sessionReadKey(ref), replica = connections.find(ref)?.replica, current = shown.get(key);
+        if (current?.replica === replica) continue;
+        current?.stop();
+        const read = () => markAt(ref, replica && shownReplyAt(replica.getState().timeline.entries));
+        shown.set(key, { ...(replica ? { replica } : {}), stop: replica ? replica.subscribe(read) : () => {} });
+        read();
       }
     };
-    mark();
-    const stop = sharedFeeds.subscribe(mark);
-    return () => { stop(); for (const key of keys) before.delete(key); };
-  }, [pageVisible, readableKeys, sharedFeeds, transport]);
+    markShared(); follow();
+    const stopShared = sharedFeeds.subscribe(() => { markShared(); follow(); }), stopConnections = connections.subscribe(follow);
+    return () => { stopShared(); stopConnections(); for (const { stop } of shown.values()) stop(); for (const key of keys) before.delete(key); };
+  }, [pageVisible, readableKeys, sharedFeeds, transport, connections]);
 
   const botPlace = navigation.place?.kind === 'bot' ? navigation.place : undefined;
 

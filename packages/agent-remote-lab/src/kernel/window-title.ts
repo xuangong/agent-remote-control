@@ -7,10 +7,13 @@ import type { BotPlace } from './workbench-mode.js';
 
 export const PRODUCT_NAME = 'Orchard';
 
-/** The document's title for a name on screen: "Chief · Orchard", or the product alone. */
-export function windowTitle(name: string | undefined): string {
-  const shown = name?.trim();
-  return shown ? `${shown} · ${PRODUCT_NAME}` : PRODUCT_NAME;
+/**
+ * The document's title for a name on screen: "Chief · Orchard", or the product alone. In a browser tab it starts with the number of unread
+ * chats, as IM web apps do ("(2) Chief · Orchard"); the installed app shows that number on its icon's badge instead, so its title has none.
+ */
+export function windowTitle(name: string | undefined, unread = 0): string {
+  const shown = name?.trim(), title = shown ? `${shown} · ${PRODUCT_NAME}` : PRODUCT_NAME;
+  return unread > 0 ? `(${unread}) ${title}` : title;
 }
 
 /** The assistant Bot mode shows: a bot or a session's assistant by its name, never its session's title; none for the list or a group. */

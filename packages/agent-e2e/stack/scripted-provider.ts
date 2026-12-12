@@ -93,6 +93,8 @@ export interface ScriptedProviderOptions {
   /** Steps of the turn a sent text starts; when it returns steps, they replace `answer` for that text, and undefined leaves the text to `answer`. */
   turns?(text: string): ScriptedStep[] | undefined;
   replyDelayMs?: number;
+  /** The state the directory's catalog lists a session it does not hold open with: `idle` by default, or `unknown`, as Claude Code's catalog lists every session. */
+  catalogState?: 'idle' | 'unknown';
   /** Answer in two pieces, as a model streams: the page shows the first before the second arrives. */
   stream?: boolean;
   /**
@@ -398,7 +400,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   };
   const directory: AgentHostDirectory = {
     providerId,
-    list: async () => [...known].map(([nativeSessionId, saved]) => ({ nativeSessionId, providerId, title: saved.title, createdAt: saved.createdAt, updatedAt: saved.updatedAt, state: 'idle' as const, ...(options.cwd ? { workspace: options.cwd } : {}) })),
+    list: async () => [...known].map(([nativeSessionId, saved]) => ({ nativeSessionId, providerId, title: saved.title, createdAt: saved.createdAt, updatedAt: saved.updatedAt, state: options.catalogState ?? 'idle' as const, ...(options.cwd ? { workspace: options.cwd } : {}) })),
     workspaces: async () => options.workspaceRoot ? [{ id: 'root', name: 'Projects', path: options.workspaceRoot }] : [],
     create: async config => { const id = `${providerId}-new-${++created}`; startedIn.set(id, config.cwd); give(id, config); known.set(id, { title: 'New session', history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), diverged: false }); return id; },
     canReleaseSession: () => true,

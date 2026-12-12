@@ -15,6 +15,8 @@ export interface SessionReplies {
   /** Reads an open session's latest reply, when its timeline moved since the last reading. */
   observe(session: ReplySession, agentId: string, source: ReplySource): void;
   facts(session: ReplySession): ReplyFacts | undefined;
+  /** Every session whose latest reply is remembered, open or released, with that reply's time. */
+  remembered(): Array<ReplySession & { replyAt: number }>;
   /** Resolves once the remembered replies are on disk. */
   flush(): Promise<void>;
   /** Writes what is not yet on disk and stops. */
@@ -152,6 +154,9 @@ export function createSessionReplies(options: SessionRepliesOptions = {}): Sessi
     facts(session) {
       const facts = replies.get(key(session));
       return facts && { replyAt: facts.replyAt, preview: facts.preview };
+    },
+    remembered() {
+      return [...replies].map(([id, facts]) => { const [providerId, nativeSessionId] = JSON.parse(id) as [string, string]; return { providerId, nativeSessionId, replyAt: facts.replyAt }; });
     },
     flush() {
       if (timer) { clearTimeout(timer); timer = undefined; }

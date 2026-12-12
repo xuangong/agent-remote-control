@@ -124,3 +124,35 @@ it('says a session shows a request nobody can answer: waiting with nothing pendi
   await vi.advanceTimersByTimeAsync(2_000);
   expect(reports[1]!.states[0]).not.toHaveProperty('staleWaiting');
 });
+
+it('reports a session it remembers a reply of as idle with that reply while neither it nor a catalog holds it, as a dormant chat keeps its last message', async () => {
+  let live: HostSessionState[] = [];
+  const replies = new Map([['berry', { replyAt: 40, preview: 'PONG164' }], ['open', { replyAt: 50, preview: 'Working.' }], ['thread', { replyAt: 30, preview: 'Shipped.' }]]);
+  const publisher = createSessionStatePublisher({ live: () => live, catalogs: () => [{ providerId: 'codex', read: async () => [state('thread', 'running', 'codex', 5)] }],
+    replies: session => replies.get(session.nativeSessionId),
+    remembered: () => [{ providerId: 'claude', nativeSessionId: 'berry', replyAt: 40 }, { providerId: 'claude', nativeSessionId: 'open', replyAt: 50 }, { providerId: 'codex', nativeSessionId: 'thread', replyAt: 30 }] });
+  const reports: HostSessionStates[] = [];
+  publisher.subscribe(report => reports.push(report));
+  await vi.advanceTimersByTimeAsync(0);
+  // What a catalog says wins; a session nothing holds is idle, dated by its reply and not resident.
+  expect(reports[0]!.states).toEqual([{ ...state('thread', 'running', 'codex', 5), replyAt: 30, preview: 'Shipped.' },
+    { ...state('berry', 'idle', 'claude', 40), replyAt: 40, preview: 'PONG164' }, { ...state('open', 'idle', 'claude', 50), replyAt: 50, preview: 'Working.' }]);
+  // Opened, its live state wins and it is resident; let go again, it is the idle chat with its reply it was.
+  live = [state('berry', 'running', 'claude')];
+  await vi.advanceTimersByTimeAsync(500);
+  expect(reports[1]).toEqual({ full: false, states: [{ ...open('berry', 'running', 'claude'), replyAt: 40, preview: 'PONG164' }] });
+  live = [];
+  await vi.advanceTimersByTimeAsync(500);
+  expect(reports[2]).toEqual({ full: false, states: [{ ...state('berry', 'idle', 'claude', 40), replyAt: 40, preview: 'PONG164' }] });
+});
+
+it('sends a change of an open session within half a second', async () => {
+  let live = [state('open', 'idle', 'claude')];
+  const publisher = createSessionStatePublisher({ live: () => live, catalogs: () => [] });
+  const reports: HostSessionStates[] = [];
+  publisher.subscribe(report => reports.push(report));
+  await vi.advanceTimersByTimeAsync(0);
+  live = [state('open', 'running', 'claude')];
+  await vi.advanceTimersByTimeAsync(500);
+  expect(reports.at(-1)).toEqual({ full: false, states: [open('open', 'running', 'claude')] });
+});

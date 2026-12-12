@@ -59,6 +59,8 @@ it("remembers a session's latest reply, reading its tail only when its timeline 
   agent.state.cursor = { epoch: 'e', seq: 3 };
   replies.observe(ref, 'agent', agent);
   expect(replies.facts(ref)).toEqual({ replyAt: Date.parse('2026-11-14T10:05:00.000Z'), preview: 'All 42 tests pass.' });
+  // Remembered with its reply's time, for a state to carry once the session is released.
+  expect(replies.remembered()).toEqual([{ ...ref, replyAt: Date.parse('2026-11-14T10:05:00.000Z') }]);
   replies.close();
 });
 

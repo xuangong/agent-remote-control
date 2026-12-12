@@ -412,6 +412,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       return liveSessionStates();
     },
     replies: session => sessionReplies.facts(session),
+    remembered: () => sessionReplies.remembered().filter(session => options.providerEnabled?.(session.providerId) !== false),
     // A member the keeper gave up on cannot be opened either, even when no open said why.
     openFailures: session => openFailures.codeOf(session) ?? (warmKeeper.capped(`${session.providerId}:${session.nativeSessionId}`) ? 'session_attach_failed' : undefined),
     catalogs: () => providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false)

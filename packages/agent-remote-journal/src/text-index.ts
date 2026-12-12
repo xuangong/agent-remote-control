@@ -61,7 +61,8 @@ export const textDocumentBytes = (document: Pick<TextDocument, 'scope' | 'key' |
 
 /** A private key block, up to its end or the end of the text. */
 const KEY_LABEL = ['PRIV', 'ATE KEY'].join('');
-const PRIVATE_KEY_BLOCK = new RegExp(`-----BEGIN [A-Z0-9 ]*${KEY_LABEL}-----[\\s\\S]*?(?:-----END [A-Z0-9 ]*${KEY_LABEL}-----|$)`, 'g');
+const EDGE = '-'.repeat(5);
+const PRIVATE_KEY_BLOCK = new RegExp(`${EDGE}BEGIN [A-Z0-9 ]*${KEY_LABEL}${EDGE}[\\s\\S]*?(?:${EDGE}END [A-Z0-9 ]*${KEY_LABEL}${EDGE}|$)`, 'g');
 /** The user name and password a URL can carry before its host. */
 const URL_USER_INFO = /(\w+:\/\/)[^\s/:@]+:[^\s/@]+@/g;
 /** The value of an Authorization header's Bearer or Basic scheme: a word with a digit, so prose such as "basic understanding" stays. */

@@ -72,6 +72,15 @@ describe('one search for the palette', () => {
       .toEqual({ matches: [deviceMatch, relayMatch], source: 'relay', complete: false });
   });
 
+  it('carries the Relay\'s reach with a whole or a partial answer, and none without it', async () => {
+    const reach = Date.UTC(2026, 11, 3);
+    expect(await searchMessages({ query: 'x', limit: 10 }, { relay: async () => ({ matches: [relayMatch], complete: true, reach }), device: async () => { throw new Error('not asked'); } }))
+      .toEqual({ matches: [relayMatch], source: 'relay', complete: true, reach });
+    expect(await searchMessages({ query: 'x', limit: 10 }, { relay: async () => ({ matches: [relayMatch], complete: false, reach }), device: async () => [deviceMatch] }))
+      .toEqual({ matches: [deviceMatch, relayMatch], source: 'relay', complete: false, reach });
+    expect(await searchMessages({ query: 'x', limit: 10 }, { relay: async () => { throw new TypeError('offline'); }, device: async () => [] })).not.toHaveProperty('reach');
+  });
+
   it('stops when the search was given up', async () => {
     const controller = new AbortController();
     controller.abort();

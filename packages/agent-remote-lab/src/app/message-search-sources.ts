@@ -51,5 +51,5 @@ export async function searchMessageResults(query: string, signal: AbortSignal, s
     id: `message:${JSON.stringify([match.hostId, match.providerId, match.nativeSessionId, match.itemKey])}`,
     title: chatTitle(scope(), match), excerpt: match.snippet, at: match.at, run: () => openMatch(scope(), match, reveal),
   }));
-  return { results, offline: answer.source === 'device' };
+  return { results, offline: answer.source === 'device', ...(answer.reach === undefined ? {} : { reach: answer.reach }) };
 }

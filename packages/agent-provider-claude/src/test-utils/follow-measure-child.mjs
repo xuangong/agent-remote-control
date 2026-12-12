@@ -1,11 +1,12 @@
 // The follower of the transcript-follow measurement (src/transcript-follow.local.test.ts): a process of its own, so its memory and CPU
-// are the follow's alone. It runs from the build.
+// are the follow's alone. It runs from the build, which the environment names (FOLLOW_MODULE, FILE_MODULE).
 //   node follow-measure-child.mjs <transcript> <session id>                one follow per "round" line on stdin, each answered with its figures
 //   node follow-measure-child.mjs <transcript> <session id> <cursor>       follows from the cursor to the end of the file once, then exits
 import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
-import { followClaudeTranscript } from '../../dist/transcript-follow.js';
-import { openTranscriptFile } from '../../dist/transcript-file.js';
+// The built modules are named by the test that starts this process.
+const { followClaudeTranscript } = await import(process.env.FOLLOW_MODULE);
+const { openTranscriptFile } = await import(process.env.FILE_MODULE);
 
 const [path, sessionId, resumeCursor] = process.argv.slice(2);
 const marked = createHash('sha1');

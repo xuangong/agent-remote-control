@@ -70,7 +70,8 @@ describe.skipIf(process.env.ARC_FOLLOW_MEASURE !== '1')('followClaudeTranscript 
     const directory = await mkdtemp(join(tmpdir(), 'claude-follow-measure-'));
     const path = join(directory, `${SESSION}.jsonl`);
     const child = fileURLToPath(new URL('./test-utils/follow-measure-child.mjs', import.meta.url));
-    const run = (extra: string[] = []) => spawn(process.execPath, [child, path, SESSION, ...extra], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const run = (extra: string[] = []) => spawn(process.execPath, [child, path, SESSION, ...extra], { stdio: ['pipe', 'pipe', 'inherit'],
+      env: { ...process.env, FOLLOW_MODULE: new URL('../dist/transcript-follow.js', import.meta.url).href, FILE_MODULE: new URL('../dist/transcript-file.js', import.meta.url).href } });
     try {
       await writeFile(path, '');
       const follower = run();

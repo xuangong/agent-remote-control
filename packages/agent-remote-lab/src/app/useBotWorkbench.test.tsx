@@ -84,6 +84,25 @@ it('brings an ended sub-session back as a tile while the person has it open, and
   expect(hook.result.current.model?.ended.map(tile => tile.taskId)).toEqual(['team-s_1']);
 });
 
+it('scrolls the focused tile into view on the next frame, whatever its id holds', async () => {
+  const frames: FrameRequestCallback[] = [];
+  const nextFrame = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
+  const id = 'sub:team-"quoted"\\tile]';
+  const tile = document.createElement('div'), other = document.createElement('div');
+  tile.dataset.primaryGroupId = id; other.dataset.primaryGroupId = 'sub:team-other';
+  tile.scrollIntoView = vi.fn(); other.scrollIntoView = vi.fn();
+  document.body.append(other, tile);
+  try {
+    const f = setup([inbox]);
+    const hook = await renderHook(() => useBotWorkbench(f.scope()));
+    await act(async () => hook.result.current.focus(id));
+    expect(tile.scrollIntoView).not.toHaveBeenCalled();
+    for (const frame of frames.splice(0)) frame(0);
+    expect(tile.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    expect(other.scrollIntoView).not.toHaveBeenCalled();
+  } finally { nextFrame.mockRestore(); tile.remove(); other.remove(); }
+});
+
 it('owns the group folds and the tiles of an opened answer session', async () => {
   const f = setup([inbox]);
   const hook = await renderHook(() => useBotWorkbench(f.scope()));

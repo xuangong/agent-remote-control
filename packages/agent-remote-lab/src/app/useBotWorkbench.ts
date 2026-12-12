@@ -55,7 +55,9 @@ export function useBotWorkbench(scope: Pick<AppScope, 'baseUrl' | 'sharedWindow'
     /** Brings a tile to the person: expanded, selected (so it holds its place) and scrolled into view. */
     focus: (id: string) => {
       const next = new Set(current.expanded); next.add(id); change({ expanded: next, selected: id });
-      requestAnimationFrame(() => document.querySelector(`[data-primary-group-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }));
+      // The tile is found by comparing its id, so no id needs escaping into a selector.
+      requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('[data-primary-group-id]')].find(element => element.dataset.primaryGroupId === id)
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }));
     },
     select: (id: string) => change({ selected: id }),
     clearSelection: () => { if (current.selected) change({ selected: null }); },

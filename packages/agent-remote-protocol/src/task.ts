@@ -277,9 +277,20 @@ export function taskBriefText(input: { taskId: string; from: string; title: stri
     ...(input.goal ? [`Goal, which you keep working toward until it is met: ${quoteFrames(input.goal)}`, GOAL_ADVICE] : []), TASK_GUIDANCE.brief].join('\n');
 }
 /** The owner's view of a result: the sub-session's summary, labelled with its name. */
-export function taskResultText(input: { taskId: string; outcome: TaskOutcome; title: string; summary: string; tag?: string }): string {
-  return taskUpdateText({ taskId: input.taskId, kind: input.outcome === 'finished' ? 'done' : input.outcome, label: input.title, body: input.summary, ...(input.tag ? { tag: input.tag } : {}) });
+export function taskResultText(input: { taskId: string; outcome: TaskOutcome; title: string; summary: string; tag?: string; routine?: boolean }): string {
+  const text = taskUpdateText({ taskId: input.taskId, kind: input.outcome === 'finished' ? 'done' : input.outcome, label: input.title, body: input.summary, ...(input.tag ? { tag: input.tag } : {}) });
+  return input.routine ? `${text.slice(0, text.lastIndexOf('\n'))}\n${ROUTINE_RESULT_GUIDANCE}` : text;
 }
+/** What a bot reads with the result of a routine's run that worked in a sub-session of its own: the sub-session has already ended. */
+export const ROUTINE_RESULT_GUIDANCE = 'This is the result of a run of your routine. Its sub-session ended on its own with its turn; its conversation stays readable (read_sub_session). Check what matters before relying on it, and tell the person what they need to know.';
+/**
+ * What a bot reads, once, when a run of its routine failed or was skipped: the routine, what happened, the cause in the Relay's or the CLI's
+ * words, and what fixes it. It starts no run; the next due time runs the routine as usual.
+ */
+export function routineTroubleText(input: { name: string; outcome: 'failed' | 'skipped'; run: number; cause: string; fix: string }): string {
+  return [`[Routine "${heading(input.name).replace(/"/g, "'")}" · run ${input.run} ${input.outcome}]`, quoteFrames(`Cause: ${input.cause}`), quoteFrames(`Fix: ${input.fix}`), ROUTINE_TROUBLE_GUIDANCE].join('\n');
+}
+export const ROUTINE_TROUBLE_GUIDANCE = 'This notice comes once for this cause; later runs that end the same way are only recorded (list_routines). Fix the routine, or tell the person when the fix is theirs.';
 /** What a goal turn is given: the objective, which turn it is, and why the last one did not meet it. */
 export function subGoalText(input: { objective: string; turn: number; reason?: string }): string {
   return [`Goal turn ${input.turn}. Objective: ${quoteFrames(input.objective)}`, ...(input.reason ? [`Last turn: ${quoteFrames(input.reason)}`] : [])].join('\n');
@@ -499,7 +510,7 @@ function parseOne(lines: string[]): TaskInput | undefined {
   const ask = askFrame.exec(lines[0] ?? '');
   if (ask) return lines.length >= 3 && lines.at(-1) === ASK_GUIDANCE ? { kind: 'ask', from: ask[1]!, body: lines.slice(1, -1).join('\n') } : undefined;
   const routine = routineFrame.exec(lines[0] ?? '');
-  if (routine) return lines.length >= 2 && (lines.at(-1) === ROUTINE_GUIDANCE || lines.at(-1) === QUIET_GUIDANCE || lines.at(-1) === WAKE_GUIDANCE) ? { kind: 'routine', name: routine[1]!, detail: routine[2]!, quiet: lines.at(-1) !== ROUTINE_GUIDANCE, body: lines.slice(1, -1).join('\n') } : undefined;
+  if (routine) return lines.length >= 2 && (lines.at(-1) === ROUTINE_GUIDANCE || lines.at(-1) === QUIET_GUIDANCE || lines.at(-1) === WAKE_GUIDANCE || lines.at(-1) === ROUTINE_TROUBLE_GUIDANCE) ? { kind: 'routine', name: routine[1]!, detail: routine[2]!, quiet: lines.at(-1) !== ROUTINE_GUIDANCE, body: lines.slice(1, -1).join('\n') } : undefined;
   const room = roomFrame.exec(lines[0] ?? '');
   if (room) return lines.length >= 2 && lines.at(-1) === ROOM_GUIDANCE ? { kind: 'room', name: room[1]!, roomId: room[2]!, count: Number(room[3]), body: lines.slice(1, -1).join('\n') } : undefined;
   const message = assistantFrame.exec(lines[0] ?? '');
@@ -507,7 +518,7 @@ function parseOne(lines: string[]): TaskInput | undefined {
     ? { kind: 'assistant', messageId: message[2]!, from: message[1]!, ...(message[4] ? { replyTo: message[4] } : {}), ...(message[3] === 'final answer' ? { final: true as const } : {}), ...(message[5] ? { urgent: true as const } : {}), body: lines.slice(1, -1).join('\n') } : undefined;
   const frame = framePattern.exec(lines[0] ?? '');
   const kind = frame && wordKinds.get(frame[2]!);
-  if (!frame || !kind || lines.length < 3 || lines.at(-1) !== TASK_GUIDANCE[kind]) return undefined;
+  if (!frame || !kind || lines.length < 3 || lines.at(-1) !== TASK_GUIDANCE[kind] && !(kind !== 'brief' && kind !== 'message' && lines.at(-1) === ROUTINE_RESULT_GUIDANCE)) return undefined;
   const taskId = frame[1]!, label = frame[3]!;
   if (kind === 'brief') {
     const from = /^from (.+)$/.exec(label), title = /^Task: (.+)$/.exec(lines[1] ?? '');

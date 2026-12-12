@@ -105,7 +105,7 @@ Therefore the placement rule, which is the recommendation:
 | Routine's model | Where the run goes |
 |---|---|
 | The bot's current model (the default) | The bot's main session, as in 3.2. |
-| Any other model | A **sub-session** the Relay asks the bot's Host to create with that model (`create_sub_session` already takes `provider`, `model`, `workspace`), owned by the bot. It runs the prompt, ends with its result, and the result reaches the bot as the usual sub-session result message in the same chain. The bot's own session model is never touched. |
+| Any other model | A **sub-session** the Relay asks the bot's Host to create with that model (`create_sub_session` already takes `provider`, `model`, `workspace`), owned by the bot. It runs the prompt, ends by itself with its one turn (ended by its chain, not the person), and the result reaches the bot in the same chain with a note that the sub-session already ended. It never counts against the bot's 8 live sub-sessions; a failed run tells the bot once, with the cause and the fix (component `routine-runs`, 2026-12-12). The bot's own session model is never touched. |
 
 The sub-session is a fresh context each run (no memory of last time) unless the prompt tells the bot what to read (board, memory, a
 file); that is the price of a different model and the person sees it in the routine's row ("runs in its own session with <model>").

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { BOT_MESSAGE_LIMIT, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
+import { BOT_MESSAGE_LIMIT, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
   type TeamHostCall, type TeamMember, type TeamTask, type TaskGoalAsk, type TaskGoalReport, type TaskGoalView, type TaskOutcome, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
@@ -166,7 +166,7 @@ const backgroundLine = (tasks: number) => `${tasks === 1 ? '1 background task' :
 const BACKGROUND_ENDED = 'Your background work has ended and no turn of yours took its result. Read what it produced and deliver your result now: report it with communicate_update (final_summary), as at the end of any piece of work.';
 export const resultText = (team: Team): string => {
   const item = task(team), result = item.result ?? fail('The sub-session has no result.');
-  return taskResultText({ taskId: team.id, outcome: result.outcome, title: item.title, summary: cutResult(result.text), ...tagOf(team, item.title) });
+  return taskResultText({ taskId: team.id, outcome: result.outcome, title: item.title, summary: cutResult(result.text), ...tagOf(team, item.title), ...(routineRunChain(team) ? { routine: true } : {}) });
 };
 
 export { taskView };
@@ -181,8 +181,11 @@ export function ownerTasks(teams: SavedTeam[], resolve: TeamBrokerPorts['resolve
     return seat.hostId === hostId && !!seat.nativeSessionId && sameKey(resolve, seat.hostId, seat.providerId, seat.nativeSessionId) === target;
   });
 }
-/** The live sub-sessions a bot started itself: the ones its limit counts, never a person's own `/side` and never the Relay's own heartbeat check. */
-export const botLive = (teams: SavedTeam[]) => teams.filter(team => team.task && live(team.task.state) && team.task.startedBy !== 'person' && !team.task.triage && !team.task.quiet);
+/**
+ * The live sub-sessions a bot started itself: the ones its limit counts, never a person's own `/side`, never the Relay's own heartbeat check and never a
+ * routine's run, which is one at a time per routine and ends with its turn.
+ */
+export const botLive = (teams: SavedTeam[]) => teams.filter(team => team.task && live(team.task.state) && team.task.startedBy !== 'person' && !team.task.triage && !team.task.quiet && !routineRunChain(team));
 
 /** The loop's next input: one framed turn toward the goal, unless input is already on its way to the session. */
 function startGoalTurn(team: SavedTeam, item: TeamTask, now: number) {
@@ -199,8 +202,10 @@ export class TaskGroups {
   constructor(private readonly broker: TaskBrokerPorts, private readonly ports: TaskPorts) {}
   capable(hostId: string): boolean { return this.ports.capable(hostId); }
   /** `where`: the session runs on another Host of the account, or in a folder chosen for it, instead of beside its owner. */
-  async create(hostId: string, call: Omit<CreateCall, 'action' | 'trackedTaskKeys' | 'cause'> & { item?: TeamTask['item'] }, options: { startedBy?: 'person'; review?: true; triage?: true; quiet?: true; where?: { hostId: string; cwd?: string } } = {}): Promise<{ taskId: string; state: TaskView['state']; message: string }> {
+  async create(hostId: string, call: Omit<CreateCall, 'action' | 'trackedTaskKeys' | 'cause'> & { item?: TeamTask['item'] }, options: { startedBy?: 'person'; review?: true; triage?: true; quiet?: true; routine?: true; where?: { hostId: string; cwd?: string } } = {}): Promise<{ taskId: string; state: TaskView['state']; message: string }> {
     this.ports.assertHost(hostId);
+    // Only the Relay starts a routine's run, which the bot's limit does not count.
+    if (!options.routine !== !routineRunChain(call)) fail('Only a routine\'s run has a routine operation id.');
     const workerHost = options.where?.hostId ?? hostId, cwd = options.where?.cwd;
     this.ports.assertHost(workerHost);
     const providerId = call.provider ?? call.owner.providerId;
@@ -219,7 +224,7 @@ export class TaskGroups {
           || worker.hostId !== workerHost || (cwd !== undefined && worker.cwd !== cwd)) fail('Sub-session identity has different input.');
         return existing;
       }
-      if (options.startedBy !== 'person' && !options.triage && !options.quiet) {
+      if (options.startedBy !== 'person' && !options.triage && !options.quiet && !options.routine) {
         const mine = botLive(ownerTasks(plain(teams), resolve, hostId, call.owner));
         if (mine.length >= SUB_SESSION_LIVE_LIMIT) fail(`You already have ${mine.length} live sub-sessions; stop one you will not use again, or send it the work. Live now: ${mine.map(team => `${team.task!.title} (${team.task!.state})`).join(', ')}.`);
       }
@@ -332,7 +337,8 @@ export class TaskGroups {
       if (goal && step?.ended) item.result.text = `${goalLine(goal)}\n${item.result.text}`.slice(0, TASK_SUMMARY_LIMIT);
       touch(team, item, now);
       // A self-review and a work triage end silently: the line is the run's record, and neither starts a turn of its bot.
-      if (!item.review && !item.triage && !item.quiet) enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now);
+      // A routine's run that did not finish is told by its routine, once for its cause (`BotRoutines`), not as a result.
+      if (!item.review && !item.triage && !item.quiet && !(routineRunChain(team) && call.outcome !== 'finished')) enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now);
       return { taskId: team.id, state: item.state };
     });
   }

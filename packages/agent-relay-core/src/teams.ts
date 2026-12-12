@@ -112,12 +112,12 @@ export class TeamBroker {
         refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
         startSub: async start => { const created = await (this.tasks ?? fail(unavailableTasks)).create(start.hostId, { owner: { providerId: start.providerId, nativeSessionId: start.nativeSessionId, title: start.title }, operationId: start.operationId,
-          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {});
+          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
           // A session that could not be created (a provider that cannot run read only, say) fails the run with the Host's reason, and the sub-session ends.
           const team = this.ports.read().find(item => item.id === created.taskId), seat = team?.members[0];
           if (team && seat && (seat.creation === 'unknown' || seat.creation === 'abandoned')) {
             const reason = (seat as { error?: string }).error ?? 'The sub-session could not be created.';
-            await this.change(teams => { const own = find(teams, team.id); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), start.review || start.triage || start.quiet ? 'chain' : 'person'); }).catch(() => undefined);
+            await this.change(teams => { const own = find(teams, team.id); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), 'chain'); }).catch(() => undefined);
             throw new Error(reason);
           }
         } });
@@ -416,8 +416,9 @@ export class TeamBroker {
           await this.unattended.record(bot, estimate, call.usage?.model).catch(() => undefined);
         }
         await this.work?.turnEnded(chainId, { tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd, flags: estimate.flags }, call.outcome, call.text);
-        // The sub-session did its one piece of work: it ends, so a routine that runs often does not fill the bot's sub-sessions.
-        await this.change(teams => { const own = find(teams, call.teamId); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), own.task?.review || own.task?.triage || own.task?.quiet ? 'chain' : 'person'); }).catch(() => undefined);
+        // The sub-session did its one piece of work: it ends with its run, by itself, and its conversation stays readable. Its bot has the result (or its
+        // routine's notice of a failure) and nothing that says someone ended it.
+        await this.change(teams => { const own = find(teams, call.teamId); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), 'chain'); }).catch(() => undefined);
       }
       else if (team?.task && !team.task.goal) await this.subTurnInChain(hostId, team, call).catch(() => undefined);
       return result;

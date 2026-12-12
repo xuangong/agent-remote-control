@@ -65,6 +65,8 @@ export type ScriptedStep =
   | { awaitSteer: true }
   /** Background work the turn starts and leaves running (needs `background`): the session counts `tasks` of it until its runtime ends. */
   | { background: number }
+  /** The turn fails with the CLI's own words, as one that cannot run its model does: `turn_failed` with `fail` as its error ends it. */
+  | { fail: string }
   /** What the turn used, reported when it completes (cumulative within the turn). */
   | { usage: { inputTokens?: number; cachedInputTokens?: number; cacheCreationInputTokens?: number; outputTokens?: number } };
 
@@ -233,6 +235,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       message('user', text);
       for (const [index, step] of steps.entries()) {
         const callId = `${nativeSessionId}:${turnId}:c${index}`;
+        if ('fail' in step) { emit({ type: 'turn_failed', provider: providerId, turnId, error: step.fail }, 'turn-failed'); running('idle'); return; }
         if ('reply' in step && step.streamMs) {
           const key = `${nativeSessionId}:h${saved.history.length + 1}`, item = { type: 'assistant_message' as const, text: step.reply, messageId: key };
           const entry: HistoryEntry = { role: 'assistant', text: step.reply, key: key.slice(nativeSessionId.length + 1) };

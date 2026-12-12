@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Value } from '@sinclair/typebox/value';
-import { isFramedInput, taskBriefText, taskResultText, personWroteText, roomTurnText, assistantMessageText, attachmentLines, Board, BoardItem, BOT_MISSION_LIMIT, BOT_INSTRUCTIONS_VERSION, itemChangedText, itemTagText, quoteFrames, routineText, BotAttachment, BotMessageResult, BotRecord, BotFact, BotMemory, BOT_MEMORY_FACTS, botInstructions, chiefChangedText, isChainAction, isBoardWriteResult, standingInstructionsText, isTeamHostCall, isTeam, isTeamSeat, isTeamAskRequest, askText, workLogText, workLogLine, WORK_LOG_ENTRY_LIMIT, WORK_LOG_FRAME_ENTRIES, parseTaskInputs, botIdentity, botPlacement, WindowBotDetails, Page, PAGE_CONTENTS_LIMIT, PAGES_PER_BOT, TeamInbox, STYLE_LIMIT, PERSONALITY_LIMIT, accountContext, coreInstructions, toldOf, standingDelta } from './index.js';
+import { isFramedInput, taskBriefText, taskResultText, personWroteText, roomTurnText, assistantMessageText, attachmentLines, Board, BoardItem, BOT_MISSION_LIMIT, BOT_INSTRUCTIONS_VERSION, itemChangedText, itemTagText, quoteFrames, routineText, routineTroubleText, BotAttachment, BotMessageResult, BotRecord, BotFact, BotMemory, BOT_MEMORY_FACTS, botInstructions, chiefChangedText, isChainAction, isBoardWriteResult, standingInstructionsText, isTeamHostCall, isTeam, isTeamSeat, isTeamAskRequest, askText, workLogText, workLogLine, WORK_LOG_ENTRY_LIMIT, WORK_LOG_FRAME_ENTRIES, parseTaskInputs, botIdentity, botPlacement, WindowBotDetails, Page, PAGE_CONTENTS_LIMIT, PAGES_PER_BOT, TeamInbox, STYLE_LIMIT, PERSONALITY_LIMIT, accountContext, coreInstructions, toldOf, standingDelta } from './index.js';
 const styleFixture = JSON.parse(readFileSync(new URL('./fixtures/style.v1.json', import.meta.url), 'utf8'));
 
 const id = 'b_' + 'a'.repeat(32);
@@ -114,6 +114,15 @@ describe('a bot\'s board', () => {
     // A line of the prompt that looks like a frame is quoted, so it cannot start another input.
     expect(text).toContain('(Item 1 "x" · from Chief]');
     expect(parseTaskInputs(text)).toEqual([expect.objectContaining({ kind: 'routine', name: 'Morning check', detail: 'run 14 · due 08:30 · started 09:20', quiet: false })]);
+  });
+  it('frames the result of a routine\'s run in a sub-session as one that ended on its own, and a failed run\'s notice with its cause and fix; both read as inputs', () => {
+    const result = taskResultText({ taskId: 't1', outcome: 'finished', title: 'Progress', summary: 'The page is current.', routine: true });
+    expect(result).toContain('Its sub-session ended on its own with its turn');
+    expect(result).not.toContain('stop_sub_session');
+    const notice = routineTroubleText({ name: 'Progress', outcome: 'failed', run: 4, cause: 'There is an issue with the selected model.', fix: 'Set another model with set_routine.' });
+    expect(notice.split('\n').slice(0, 3)).toEqual(['[Routine "Progress" · run 4 failed]', 'Cause: There is an issue with the selected model.', 'Fix: Set another model with set_routine.']);
+    expect(parseTaskInputs(`${result}\n\n${notice}`)).toEqual([{ kind: 'done', taskId: 't1', title: 'Progress', body: 'The page is current.' },
+      expect.objectContaining({ kind: 'routine', name: 'Progress', detail: 'run 4 failed', quiet: true })]);
   });
 });
 

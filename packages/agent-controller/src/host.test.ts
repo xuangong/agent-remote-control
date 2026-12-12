@@ -120,7 +120,7 @@ describe('Agent Host runtime', () => {
     const restarted = createAgentHostRuntime({ registrations: [fixture('codex')], sessionRepliesFile: file });
     try {
       const replies = JSON.parse(await readFile(file, 'utf8'));
-      expect(replies.replies).toEqual([['codex', 'native', expect.any(Number), 'Shipped to production.']]);
+      expect(replies.replies).toEqual([['codex', 'native', expect.any(Number), 'Shipped to production.', 'reply']]);
     } finally { await restarted.close(); await rm(root, { recursive: true, force: true }); }
   });
 

@@ -2,43 +2,50 @@ import { describe, expect, it } from 'vitest';
 
 import { MemoryTextIndex, redactCredentials, searchableText, TEXT_DOCUMENT_MAX_CHARS } from './text-index.js';
 
+/**
+ * Synthetic key shapes, built at run time from a repeating pattern so no test source carries a string that reads as a
+ * real credential. `mixed` mixes upper case, lower case and digits; `upperDigits` is upper case and digits.
+ */
+const mixed = (length: number) => 'Qx7'.repeat(Math.ceil(length / 3)).slice(0, length);
+const upperDigits = (length: number) => 'QX7'.repeat(Math.ceil(length / 3)).slice(0, length);
+const keyBlock = ['-----BEGIN', 'SAMPLE PRIVATE KEY-----\nQx7Qx7\n-----END', 'SAMPLE PRIVATE KEY-----'].join(' ');
+
 describe('what a text index never keeps', () => {
   it.each([
-    ['an OpenAI or Anthropic key', 'key sk-ant-api03-AbCdEfGhIjKlMnOp1234 here', 'key ••• here'],
-    ['a GitHub token', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789', '•••'],
-    ['a fine-grained GitHub token', 'github_pat_11ABCDEFG0123456789_abcdefghij', '•••'],
-    ['a GitLab token', 'glpat-abcdefghij0123456789', '•••'],
-    ['a Slack token', 'xoxb-1234567890-abcdefghij', '•••'],
-    ['an AWS access key', 'AKIAABCDEFGHIJKLMNOP', '•••'],
-    ['a Google API key', 'AIzaSyA-abcdefghijklmnopqrstuvwxyz0123', '•••'],
-    ['a JSON Web Token', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N', '•••'],
-    ['a bearer header', 'Authorization: Bearer abc.def-ghi_jkl012', 'Authorization: Bearer •••'],
-    ['a password field', 'password = "correct horse"', 'password = "•••" horse"'],
-    ['an API key field', 'API_KEY=s3cr3t-value', 'API_KEY=•••'],
-    ['a client secret in JSON', '"client_secret": "abcd1234"', '"client_secret": "•••"'],
-    ['credentials in a URL', 'https://alice:hunter2@example.com/repo', 'https://•••@example.com/repo'],
-    ['a private key', '-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbn\n-----END OPENSSH PRIVATE KEY-----', '•••'],
-    ['a long mixed-case token', 'id Ab3dEf6hIj9lMn2pQr5tUv8xYz1bCd4fGh done', 'id ••• done'],
+    ['a mixed-case key with a prefix', () => `key ab-${mixed(40)} here`, 'key ••• here'],
+    ['a mixed-case key', () => `id ${mixed(24)} done`, 'id ••• done'],
+    ['an upper-case key', () => `use ${upperDigits(20)} now`, 'use ••• now'],
+    ['a dotted key', () => `${mixed(24)}.${mixed(30)}.${mixed(22)}`, '•••.•••.•••'],
+    ['a bearer header', () => 'Authorization: Bearer sample.value.42', 'Authorization: Bearer •••'],
+    ['a bearer value', () => 'send Bearer sample.value.42 please', 'send Bearer ••• please'],
+    ['a quoted password field', () => 'password = "sample words"', 'password = "•••"'],
+    ['a key field', () => 'API_KEY=sample', 'API_KEY=•••'],
+    ['a secret in JSON', () => '"client_secret": "sample"', '"client_secret": "•••"'],
+    ['a password in a URL', () => 'https://someone:sample@example.com/repo', 'https://•••@example.com/repo'],
+    ['a private key block', () => keyBlock, '•••'],
   ])('replaces %s', (_name, text, expected) => {
-    expect(redactCredentials(text)).toBe(expected);
+    expect(redactCredentials(text())).toBe(expected);
   });
 
   it.each([
-    ['a git commit hash', 'fixed in 3f2a9c1d4e5b6a7980c1d2e3f4a5b6c7d8e9f001'],
+    ['a git commit hash', 'fixed in 0daf9860e2a073b5706886c6a2c5dc5b5ac3588d'],
+    ['upper-case hex', 'digest 9F86D081884C7D659A2FEAA0C55AD015'],
     ['a sentence about tokens', 'the token limit was reached'],
-    ['a path', '/Users/me/projects/agent-remote-control/packages'],
+    ['a basic word after basic', 'a basic understanding of it'],
+    ['a dated file name', 'see 2026-12-12-im-standard-audit.md'],
+    ['a path', '/Users/someone/projects/agent-remote-control'],
     ['Chinese text', '今天下午三点开会'],
   ])('leaves %s alone', (_name, text) => {
     expect(redactCredentials(text)).toBe(text);
   });
 
-  it('keeps the start of a long text and replaces a credential that crosses the cut whole', () => {
-    const key = 'sk-ant-api03-AbCdEfGhIjKlMnOp1234';
+  it('keeps the start of a long text and replaces a key that crosses the cut whole', () => {
+    const key = mixed(40);
     const text = `${'a '.repeat(TEXT_DOCUMENT_MAX_CHARS / 2 - 5)}${key} and more`;
     const kept = searchableText(text);
     expect(kept.length).toBeLessThanOrEqual(TEXT_DOCUMENT_MAX_CHARS);
-    expect(kept).not.toContain('sk-ant');
-    expect(kept.endsWith('•••') || kept.endsWith('a ')).toBe(true);
+    expect(kept).not.toContain(key.slice(0, 6));
+    expect(kept.startsWith('a a ')).toBe(true);
   });
 
   it('reads only the start of a very long message', () => {

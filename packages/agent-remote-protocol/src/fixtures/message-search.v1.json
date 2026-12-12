@@ -48,7 +48,7 @@
         { "itemKey": "m2", "occurredAt": 1725000120000, "type": "assistant_message", "text": "Nothing here" }
       ] },
       { "providerId": "claude", "nativeSessionId": "thread-2", "rows": [
-        { "itemKey": "b1", "occurredAt": 1725001200000, "type": "assistant_message", "text": "shannon entropy is 1.5 bits; token=hunter2secret" }
+        { "itemKey": "b1", "occurredAt": 1725001200000, "type": "assistant_message", "text": "shannon entropy is 1.5 bits; token=plainsample" }
       ] }
     ],
     "query": "q=shannon&limit=10",

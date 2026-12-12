@@ -59,31 +59,44 @@ const REDACTED = '•••';
 export const textDocumentBytes = (document: Pick<TextDocument, 'scope' | 'key' | 'text'>): number =>
   utf8ByteLength(document.text) + utf8ByteLength(document.scope) + utf8ByteLength(document.key);
 
-/**
- * Secrets that people paste into a conversation. They are replaced before the text reaches an index, so a search never
- * finds a credential and a match never shows one. Each pattern keeps the name of the field and replaces its value.
- */
-const CREDENTIAL_PATTERNS: Array<[RegExp, string]> = [
-  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, REDACTED],
-  [/(\w+:\/\/)[^\s/:@]+:[^\s/@]+@/g, `$1${REDACTED}@`],
-  [/\b(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{12,}/gi, `$1$2${REDACTED}`],
-  [/\b((?:[A-Za-z0-9]+[_-])*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|auth))(["']?\s*[:=]\s*)(["']?)[^\s"',;]{3,}\3/gi, `$1$2$3${REDACTED}$3`],
-  [/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, REDACTED],
-  [/\bgh[pousr]_[A-Za-z0-9]{20,}/g, REDACTED],
-  [/\bgithub_pat_[A-Za-z0-9_]{20,}/g, REDACTED],
-  [/\bglpat-[A-Za-z0-9_-]{20,}/g, REDACTED],
-  [/\bxox[abposr]-[A-Za-z0-9-]{10,}/g, REDACTED],
-  [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, REDACTED],
-  [/\bAIza[0-9A-Za-z_-]{30,}/g, REDACTED],
-  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, REDACTED],
-];
-/** A long run of letters and digits that mixes upper case, lower case and digits: a key rather than a word or a hash. */
-const OPAQUE_TOKEN = /[A-Za-z0-9+/_-]{32,}={0,2}/g;
+/** A private key block, up to its end or the end of the text. */
+const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
+/** The user and password of a URL: `scheme://user:password@`. */
+const URL_USER_INFO = /(\w+:\/\/)[^\s/:@]+:[^\s/@]+@/g;
+/** The value of an Authorization header's Bearer or Basic scheme: a word with a digit, so prose such as "basic understanding" stays. */
+const AUTH_SCHEME = /\b(bearer|basic)(\s+)(?=[^\s"',;]*\d)[^\s"',;]{8,}/gi;
+/** A field whose name says it holds a secret, and its value, quoted (spaces included) or up to the next space. */
+const SECRET_FIELD = /\b((?:[A-Za-z0-9]+[_-])*(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|auth))(["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s"',;]+)/gi;
+/** A run of letters, digits and `_+=-` long enough to be a key. */
+const OPAQUE_RUN = /[A-Za-z0-9_+=-]{16,}/g;
 
+/**
+ * Whether a run looks like a generated key rather than a word, a name or a hash: 20 characters or more mixing upper case,
+ * lower case and digits, or 16 or more of upper case and digits with a letter past F (so not upper-case hex).
+ */
+function opaqueKey(run: string): boolean {
+  const upper = /[A-Z]/.test(run);
+  const lower = /[a-z]/.test(run);
+  const digit = /\d/.test(run);
+  if (run.length >= 20 && upper && lower && digit) return true;
+  return !lower && digit && /[G-Z]/.test(run);
+}
+
+/**
+ * Replaces what looks like a credential before text reaches an index, so a search never finds one and a match never shows
+ * one. The rules are by shape, not by vendor: key blocks, URL passwords, Authorization values, the values of fields
+ * named like secrets, and opaque runs that read as generated keys. A field keeps its name, and a quoted value its quotes.
+ */
 export function redactCredentials(text: string): string {
-  let result = text;
-  for (const [pattern, replacement] of CREDENTIAL_PATTERNS) result = result.replace(pattern, replacement);
-  return result.replace(OPAQUE_TOKEN, token => (/[a-z]/.test(token) && /[A-Z]/.test(token) && /\d/.test(token) ? REDACTED : token));
+  return text
+    .replace(PRIVATE_KEY_BLOCK, REDACTED)
+    .replace(URL_USER_INFO, `$1${REDACTED}@`)
+    .replace(AUTH_SCHEME, `$1$2${REDACTED}`)
+    .replace(SECRET_FIELD, (_match, name: string, separator: string, value: string) => {
+      const quote = value[0] === '"' || value[0] === "'" ? value[0] : '';
+      return `${name}${separator}${quote}${REDACTED}${quote}`;
+    })
+    .replace(OPAQUE_RUN, run => (opaqueKey(run) ? REDACTED : run));
 }
 
 /** Room past the cut for a credential that crosses it, so it is replaced whole before the cut. */

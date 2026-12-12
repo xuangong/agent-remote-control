@@ -499,10 +499,11 @@ function journalTextCases(): ReadonlyArray<StoreConformanceCase<JournalStoreUnde
       async run(open) {
         const { store } = await open();
         const { journal, at } = openJournal();
-        journal.append(at(), message('m1', 'use token=hunter2secret and key sk-ant-api03-abcdefghijklmnop1234 for the deploy', 1, 'user_message'));
+        const key = 'Qx7'.repeat(14);
+        journal.append(at(), message('m1', `use token=plainsample and key ${key} for the deploy`, 1, 'user_message'));
         await store.apply(journal.takeChanges()!);
-        expectEqual(await searchOf(store, 'host-1:', 'hunter2secret'), [], 'the value of a token field');
-        expectEqual(await searchOf(store, 'host-1:', 'abcdefghijklmnop'), [], 'an API key');
+        expectEqual(await searchOf(store, 'host-1:', 'plainsample'), [], 'the value of a token field');
+        expectEqual(await searchOf(store, 'host-1:', key), [], 'a key');
         const [match] = await searchOf(store, 'host-1:', 'deploy');
         expectEqual(match?.[2], 'use token=••• and key ••• for the deploy', 'the snippet');
       },

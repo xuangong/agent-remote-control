@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { renderHook } from '../test/render-hook.js';
-import { useKeyedCallback, useLatestCallback } from './keyed-callback.js';
+import { useKeyedCallback, useLatestCallback, useLatestHandlers } from './keyed-callback.js';
 
 it('keeps a keyed callback while its keys are the same, and each call computes from the newest closure', async () => {
   let key = 'a', value = 1;
@@ -14,6 +14,21 @@ it('keeps a keyed callback while its keys are the same, and each call computes f
   await hook.rerender();
   expect(hook.result.current).not.toBe(first);
   expect(hook.result.current()).toBe('b:2');
+});
+
+it('keeps handlers within their scope: new ones for a new scope, while ones kept from the old scope run its last closures', async () => {
+  let scope = 'alice', step = 1;
+  const hook = await renderHook(() => { const at = `${scope}:${step}`; return useLatestHandlers({ where: () => at }, [scope]); });
+  const first = hook.result.current;
+  step = 2;
+  await hook.rerender();
+  expect(hook.result.current).toBe(first);
+  expect(first.where()).toBe('alice:2');
+  scope = 'bob'; step = 3;
+  await hook.rerender();
+  expect(hook.result.current).not.toBe(first);
+  expect(hook.result.current.where()).toBe('bob:3');
+  expect(first.where()).toBe('alice:2');
 });
 
 it('keeps a latest callback for the life of its component and runs the newest handler', async () => {

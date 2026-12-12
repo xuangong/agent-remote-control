@@ -108,6 +108,9 @@ export function useWorkbenchMode(scope: string) {
   const state = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot);
   useEffect(() => { runtime.initialize(); addEventListener('popstate', runtime.popped); return () => removeEventListener('popstate', runtime.popped); }, [runtime]);
   /** Where the reader is, as the rail and the tab bar show it: the page over the mode, or the mode itself. */
-  const destination: DestinationPlace = state.page ?? { destination: state.mode === 'bot' ? 'chats' : 'windows' };
-  return { ...state, destination, setMode: runtime.setMode, select: runtime.select, back: runtime.back, acceptSectionRoute: runtime.acceptSectionRoute, open: runtime.open, closePage: runtime.closePage };
+  // One navigation per snapshot: the runtime's actions keep their identity, so it changes only with where the reader is.
+  return useMemo(() => {
+    const destination: DestinationPlace = state.page ?? { destination: state.mode === 'bot' ? 'chats' : 'windows' };
+    return { ...state, destination, setMode: runtime.setMode, select: runtime.select, back: runtime.back, acceptSectionRoute: runtime.acceptSectionRoute, open: runtime.open, closePage: runtime.closePage };
+  }, [state, runtime]);
 }

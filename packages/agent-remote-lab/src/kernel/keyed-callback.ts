@@ -22,3 +22,16 @@ export function useKeyedCallback<A extends unknown[], R>(fn: (...args: A) => R, 
 export function useLatestCallback<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
   return useKeyedCallback(fn, []);
 }
+
+/**
+ * useLatestCallback for a set of handlers that belong to a scope (an address, a transport): an object of handlers that run
+ * the newest ones of their scope. When `scope` changes the handlers are new, and the ones handed out before keep running
+ * the last closures of their own scope, so a handler kept from a scope that was left stays retired there.
+ */
+export function useLatestHandlers<T extends Record<string, (...args: never[]) => unknown>>(handlers: T, scope: readonly unknown[] = []): T {
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- one holder per scope by design
+  const holder = useMemo(() => ({ current: handlers }), scope);
+  holder.current = handlers;
+  return useMemo(() => Object.fromEntries(Object.keys(handlers).map(key => [key,
+    (...args: never[]) => (holder.current[key] as (...values: never[]) => unknown)(...args)])) as T, [holder]);
+}

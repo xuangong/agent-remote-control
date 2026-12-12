@@ -8,6 +8,7 @@ import { SessionAttentionNotifications } from './session-notifications.js';
 import type { SessionObservation } from './tracking-state.js';
 import type { WorkbenchMode } from './workbench-mode.js';
 import { usePushDevice } from './usePushDevice.js';
+import { useLatestCallback, useLatestHandlers } from './keyed-callback.js';
 
 export const TrackViewCommand = { id: 'console:track', name: 'track', kind: 'command', description: 'Toggle Track view; use /track on or /track off', descriptionKey: 'sessions.console.track', inputHint: '[on|off]' } satisfies ConsoleCommand;
 export const TrackViewScope = createContext<((args: string) => Promise<AgentCommandResult>) | undefined>(undefined);
@@ -98,15 +99,19 @@ export function useSessionAttention(scope: string, active: boolean, onOpen: (ses
     return { text: translate.current(next ? 'navigation.track.shown' : 'navigation.track.hidden') };
   }, []);
   const observe = useCallback((session: SessionEntry, value: SessionObservation) => { void notifier.observe(session, value); }, [notifier]);
-  const controls = <>
-    <label><span>{t('navigation.viewOptions.trackView')}</span><input type="checkbox" checked={trackVisible} onChange={event => setTrackVisible(event.target.checked)} /></label>
-  </>;
-  /** This device's session notifications, for an assistant's details: one choice that every assistant shares. */
-  const notifications = { enabled: notificationChoice, available: !mobile && notificationPermission !== 'unsupported', permission: notificationPermission, requestFailed: permissionError, request: () => void requestPermission(), push, set(value: boolean) {
+  const setTrackShown = useLatestCallback(setTrackVisible);
+  const controls = useMemo(() => <>
+    <label><span>{t('navigation.viewOptions.trackView')}</span><input type="checkbox" checked={trackVisible} onChange={event => setTrackShown(event.target.checked)} /></label>
+  </>, [t, trackVisible, setTrackShown]);
+  const notificationHandlers = useLatestHandlers({ request: () => void requestPermission(), set(value: boolean) {
     save(notificationKey, value); setNotificationChoice(value);
     if (value) void requestPermission();
-  } };
+  } }, [scope]);
+  /** This device's session notifications, for an assistant's details: one choice that every assistant shares. */
+  const notifications = useMemo(() => ({ enabled: notificationChoice, available: !mobile && notificationPermission !== 'unsupported', permission: notificationPermission,
+    requestFailed: permissionError, push, ...notificationHandlers }), [notificationChoice, mobile, notificationPermission, permissionError, push, notificationHandlers]);
+  const enabled = active && !mobile && notificationChoice && notificationPermission === 'granted', pushOn = push.status === 'on';
   // While push is on for this device, the Relay reminds it of its assistants: the page leaves those reminders to it (`pushOn`).
-  return { enabled: active && !mobile && notificationChoice && notificationPermission === 'granted', trackVisible, setTrackVisible, executeTrack, controls, observe, notifier, notifications,
-    pushOn: push.status === 'on' };
+  return useMemo(() => ({ enabled, trackVisible, setTrackVisible: setTrackShown, executeTrack, controls, observe, notifier, notifications, pushOn }),
+    [enabled, trackVisible, setTrackShown, executeTrack, controls, observe, notifier, notifications, pushOn]);
 }

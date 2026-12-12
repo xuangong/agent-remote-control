@@ -4,7 +4,10 @@ import { SessionStarsClient, FavoritesConflict, FavoritesUnreadable, type Favori
 import { sessionKey } from '../../kernel/session-tree.js';
 import { useFeedbackToast } from '../../kernel/Toast.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { useLatestHandlers } from '../../kernel/keyed-callback.js';
 const empty = (): FavoritesSnapshot => ({ revision: 0, folders: [], stars: [] });
+/** What a scope shows before its tree is confirmed; one value, so the favorites keep their identity meanwhile. */
+const unconfirmed: FavoritesSnapshot = empty();
 export function useSessionStars(baseUrl: string, enabled: boolean, transport?: RemoteAgentTransport) {
   const t = useTranslate();
   const service = useMemo(() => new SessionStarsClient(baseUrl), [baseUrl]);
@@ -85,6 +88,10 @@ export function useSessionStars(baseUrl: string, enabled: boolean, transport?: R
     await change(exists ? { type: 'remove-session', session: { hostId, providerId, nativeSessionId } } : { type: 'save-session', session: item, folderId: null });
   }
   useFeedbackToast(t('sessions.favorites.title'), error);
-  return { enabled, scope: baseUrl, ready: enabled && confirmedScope === baseUrl && confirmedLifetime.current === lifetime && !loading && !pending && !error, ...(confirmedScope === baseUrl ? snapshot : empty()), loading, pending, error, refresh, toggle, change };
+  const handlers = useLatestHandlers({ refresh, toggle, change }, [baseUrl, service]);
+  const ready = enabled && confirmedScope === baseUrl && confirmedLifetime.current === lifetime && !loading && !pending && !error;
+  const shown = confirmedScope === baseUrl ? snapshot : unconfirmed;
+  // One object while nothing it shows changed, so what is keyed on the favorites keeps its identity.
+  return useMemo(() => ({ enabled, scope: baseUrl, ready, ...shown, loading, pending, error, ...handlers }), [enabled, baseUrl, ready, shown, loading, pending, error, handlers]);
 }
 export type SessionStars = ReturnType<typeof useSessionStars>;

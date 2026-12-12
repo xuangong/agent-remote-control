@@ -104,11 +104,11 @@ export function useSessionViewPresentation(scope: Pick<PresentationScope, 'assis
    * its presentation can differ; handlers the contributions call when the person acts always run the newest closure.
    */
   const presentSessionView = useKeyedCallback((context: FamilySessionPresentationContext, options?: SessionViewOptions) => sessionViewPresentation(context, options), [
-    accessReady, actions, assistantNames, attention, baseUrl, botHandoff, compactLayout, conversationHistory, currentBotSession, directory,
+    accessReady, actions, assistantNames, baseUrl, botHandoff, compactLayout, conversationHistory, directory,
     earlierConversationFor, favorites, forkInputStatus, forkStore, forkRevision, letterReveals, messageReveal, missingSessions, navigation,
     openSideKeys, questionDrafts, quoteEntrySelection, quoteNotice, quoteSelected, quoteSelection, quoteTargets, quotedActions, referencePicker,
     referencedActions, remoteHosts, sessionEntries, sharedWindow, sourceCurrent, sourceStateFor, state, succession.revision, successionDialog,
-    successionGated, successionProgress, traceRequest, traceRequestCounter, tracking, transport, userScoped, windowWorkspace.groups,
+    successionGated, successionProgress, traceRequest, traceRequestCounter, transport, userScoped, windowWorkspace.groups,
     windowWorkspace.provisional, withConfirmedTitle, t]);
 
   /** Removing a view from the shown Window's list: a bot of a group in Bot mode asks first. */

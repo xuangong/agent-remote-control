@@ -81,11 +81,12 @@ export function useFocusedAsk(scope: Pick<AppInputs & HostAndStackSlice & SideSe
   }
 
   /** A source's state as its view shows it: the view's connection may hold its own replica, not the cached one. */
-  function sourceStateFor(source: OpenedSession): AgentReplicaState | undefined {
+  // A view's own replica renders it when its state changes, so the identity follows only the shown state and the registries.
+  const sourceStateFor = useKeyedCallback((source: OpenedSession): AgentReplicaState | undefined => {
     if (source.agentId === state?.agent?.id) return state;
     const connection = connections.find(source);
     return (connection?.agentId === source.agentId ? connection.replica : replicas.get(source.agentId))?.getState();
-  }
+  }, [state, connections, replicas]);
 
   const focusedAskState = focusedAskSession ? sourceStateFor(focusedAskSession) : undefined;
 

@@ -1,5 +1,5 @@
 import { keyedError } from '@orchardworks/agent-client';
-import { useCallback, useEffect, useRef, useReducer } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useReducer } from 'react';
 import { createWindowView, type WindowOperation, type WindowSessionBinding, type WorkspaceWindow } from '@orchardworks/agent-remote-protocol';
 import { compositionSelection } from '../kernel/session-composition.js';
 import { adoptWindowPrimaryRole, primaryWindowFamily, windowBindingKey, windowCompositionMapping, windowSuccessionLayout } from '../kernel/window-composition.js';
@@ -7,6 +7,8 @@ import { windowSessionBinding } from '../kernel/window-workspace.js';
 import { sessionKey, type SessionEntry } from '../kernel/session-tree.js';
 import type { OpenedSession } from '../kernel/directory-client.js';
 import type { useSessionSuccession } from './useSessionSuccession.js';
+import { useKeyedCallback } from '../kernel/keyed-callback.js';
+import { useStableValue } from '../kernel/stable-value.js';
 
 type Succession = Pick<ReturnType<typeof useSessionSuccession>, 'document' | 'desired' | 'selected' | 'discovering' | 'navigationIntent' | 'open' | 'openAttached' | 'ensureWindowView' | 'bindWindowView' | 'projectWindow' | 'leave' | 'clearPresentation'>;
 interface Options {
@@ -50,7 +52,7 @@ export function useWindowSessionBridge(options: Options) {
   }
   // A group whose slots were already presented (a cached start before access) keeps them through the first discovery:
   // withdrawing them for its duration would remount the views' draft editors and lose their image owners.
-  const slots = window && (!succession.discovering || initialized || adopted.current.has(groupKey!) || presentedGroup.current === groupKey) ? windowCompositionMapping(succession.document, window) : undefined;
+  const slots = useStableValue(window && (!succession.discovering || initialized || adopted.current.has(groupKey!) || presentedGroup.current === groupKey) ? windowCompositionMapping(succession.document, window) : undefined);
   // Recorded after commit, so a render React discards does not count as presented.
   const presented = slots ? groupKey : undefined;
   useEffect(() => { presentedGroup.current = presented; }, [presented]);
@@ -137,6 +139,10 @@ export function useWindowSessionBridge(options: Options) {
     }
   }, []);
   const openAttached = useCallback((session: OpenedSession, restoreLayout = false) => openPrimary(session, session, restoreLayout), [openPrimary]);
-  return { slots, primary: primary?.binding, selected: window?.views.find(view => view.id === window.selectedViewId)?.binding, family: window ? primaryWindowFamily(window) : undefined, empty, concreteHistory, openPrimary, openAttached,
-    viewForSlot: (id: string | undefined) => id ? window?.views.find(view => slots?.get(view.id)?.id === id) : undefined };
+  const selected = window?.views.find(view => view.id === window.selectedViewId)?.binding;
+  const family = useStableValue(window ? primaryWindowFamily(window) : undefined);
+  const viewForSlot = useKeyedCallback((id: string | undefined) => id ? window?.views.find(view => slots?.get(view.id)?.id === id) : undefined, [window, slots]);
+  // One bridge while the Window and its mapping are unchanged, so what is keyed on it keeps its identity.
+  return useMemo(() => ({ slots, primary: primary?.binding, selected, family, empty, concreteHistory, openPrimary, openAttached, viewForSlot }),
+    [slots, primary?.binding, selected, family, empty, concreteHistory, openPrimary, openAttached, viewForSlot]);
 }

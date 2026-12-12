@@ -41,6 +41,8 @@ export interface MessageSearchMatch {
 export interface MessageSearchResult {
   matches: MessageSearchMatch[];
   complete: boolean;
+  /** While a Host's history backfill has not reached every chat's start: the time back to which every chat is searched (ms). */
+  reach?: number;
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -81,7 +83,8 @@ export function isMessageSearchMatch(value: unknown): value is MessageSearchMatc
 }
 
 export function isMessageSearchResult(value: unknown): value is MessageSearchResult {
-  return record(value) && onlyKeys(value, ['matches', 'complete']) && typeof value.complete === 'boolean'
+  return record(value) && onlyKeys(value, ['matches', 'complete', 'reach']) && typeof value.complete === 'boolean'
+    && (value.reach === undefined || Number.isSafeInteger(value.reach) && (value.reach as number) >= 0)
     && Array.isArray(value.matches) && value.matches.length <= MESSAGE_SEARCH_MAX_LIMIT && value.matches.every(isMessageSearchMatch);
 }
 

@@ -5,7 +5,7 @@ import { MessagePart, ImageUploadBeginRequest, ImageUploadChunkRequest, ImageUpl
 import { type Static, Type } from '@sinclair/typebox';
 
 import { AgentStreamMessage } from './envelope.js';
-import { HistoryPage, TimelineRequest } from './history.js';
+import { HistoryPage, TimelineDetail, TimelineDetailRequest, TimelineRequest } from './history.js';
 import {
   InteractionInvalidatedMessage,
   InteractionRequestedMessage,
@@ -40,6 +40,8 @@ export const NegotiateRequest = Strict({
   itemKeys: Type.Optional(Type.Literal(true)),
   /** Asks to be told, in the session control state, that the Controller is starting the session's runtime. Only a Relay that serves from a journal answers it; a Controller never sees it. */
   preparing: Type.Optional(Type.Literal(true)),
+  /** Asks for entries without their detail to say so (`detail: 'host'`) and offers `timeline_detail_request`. Only a Relay that serves from a journal answers it; a Controller never sees it. */
+  itemDetail: Type.Optional(Type.Literal(true)),
 });
 export type NegotiateRequest = Static<typeof NegotiateRequest>;
 
@@ -48,6 +50,7 @@ export const NegotiateResponse = Strict({
   type: Type.Literal('negotiated'),
   sessionControl: Type.Optional(Type.Literal(true)),
   itemKeys: Type.Optional(Type.Literal(true)),
+  itemDetail: Type.Optional(Type.Literal(true)),
 });
 export type NegotiateResponse = Static<typeof NegotiateResponse>;
 
@@ -245,6 +248,7 @@ export const ClientMessage = Type.Union([
   SetSessionSettingRequest,
   TimelineSubscriptionRequest,
   TimelineRequest,
+  TimelineDetailRequest,
   InteractionResponseMessage,
   ResourceRequest,
   ResourceResolveRequest,
@@ -266,6 +270,7 @@ export const ServerMessage = Type.Union([
   AgentActivityMessage,
   TimelineSubscriptionResponse,
   HistoryPage,
+  TimelineDetail,
   TimelineReplacementMessage,
   AgentStreamMessage,
   InteractionRequestedMessage,

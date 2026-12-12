@@ -8,7 +8,7 @@ import { PairingPurpose } from './pairing.js';
 import { ControllerIdentity } from './controller-release.js';
 import { HostEnvironment } from './host-environment.js';
 import { HostSessionStates } from './session-states.js';
-import { JournalAck, JournalFill, JournalFillRequest, JournalOlderDone, JournalOlderRequest, JournalOpen, JournalOpened, JournalOpenRefused, JournalPublish, JournalRefused, JournalRequestRefused, JournalShown, JournalUnserve, validJournalMessage } from './remote-host-journal.js';
+import { JournalAck, JournalBackfill, JournalFill, JournalFillRequest, JournalOlderDone, JournalOlderRequest, JournalOpen, JournalOpened, JournalOpenRefused, JournalPublish, JournalRefused, JournalRequestRefused, JournalShown, JournalUnserve, validJournalMessage } from './remote-host-journal.js';
 
 import type { WireDecodeResult, WireEncodeResult } from './codec.js';
 
@@ -83,6 +83,7 @@ export const RemoteHostUplinkMessage = Type.Union([
   Type.Object({ uplinkVersion: version, type: Type.Literal('journal_publish'), ...JournalPublish.properties }, object),
   Type.Object({ uplinkVersion: version, type: Type.Literal('journal_fill'), ...JournalFill.properties }, object),
   Type.Object({ uplinkVersion: version, type: Type.Literal('journal_older_done'), ...JournalOlderDone.properties }, object),
+  Type.Object({ uplinkVersion: version, type: Type.Literal('journal_backfill'), ...JournalBackfill.properties }, object),
   Type.Object({ uplinkVersion: version, type: Type.Literal('journal_unserve'), ...JournalUnserve.properties }, object),
   Type.Object({ uplinkVersion: version, type: Type.Literal('journal_request_refused'), ...JournalRequestRefused.properties }, object),
   Type.Object({ uplinkVersion: version, type: Type.Literal('journal_opened'), ...JournalOpened.properties }, object),

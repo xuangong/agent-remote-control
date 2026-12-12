@@ -50,6 +50,8 @@ export const JournalRowInput = Type.Object({
   item: AgentTimelineItem, resources: Type.Optional(Type.Array(ResourceBinding, { maxItems: 256 })),
   /** A row that a reread of native history cannot reproduce. */
   liveOnly: Type.Optional(Type.Boolean()),
+  /** The item is published without its detail (`withoutDetail`); its digest is the whole item's, and a fill restores it. */
+  detail: Type.Optional(Type.Literal('host')),
 }, object);
 export type JournalRowInput = Static<typeof JournalRowInput>;
 
@@ -80,7 +82,8 @@ export const JournalPublishEntry = Type.Union([
    * live (its declared `reread.order`), so the Relay compares the siblings of each turn as a set; absent, the window is in the live order.
    */
   Type.Object({ sequence, op: Type.Literal('window'), items, order: Type.Optional(Type.Literal('siblings_unordered')) }, object),
-  Type.Object({ sequence, op: Type.Literal('prepend'), items }, object),
+  /** Older items, oldest first. `backfill`: published by the Controller's history backfill, not asked for by a reader; it counts against the Host's backfill budget. */
+  Type.Object({ sequence, op: Type.Literal('prepend'), items, backfill: Type.Optional(Type.Literal(true)) }, object),
   Type.Object({ sequence, op: Type.Literal('head'), head: JournalHead }, object),
   /** A resource binding of an item was replaced; the journal replaces it in place and tells subscribers. */
   Type.Object({ sequence, op: Type.Literal('rebind'), itemKey, previous: ResourceBinding, replacement: ResourceBinding }, object),
@@ -98,6 +101,11 @@ export const JournalOpen = Type.Object({ requestId, sessionKey, publisherId: ide
 export const JournalPublish = Type.Object({ sessionKey, generation, entries: Type.Array(JournalPublishEntry, { minItems: 1, maxItems: JOURNAL_PUBLISH_MAX_ENTRIES }) }, object);
 export const JournalFill = Type.Object({ requestId, sessionKey, items: Type.Array(CompleteItemInput, { maxItems: JOURNAL_FILL_MAX_ITEMS }) }, object);
 export const JournalOlderDone = Type.Object({ requestId, sessionKey, olderAvailable: Type.Boolean() }, object);
+/**
+ * How far the Controller's history backfill reached: every native session of the Host is in the journal back to `reach` (ms since
+ * the epoch); `reach` null: the backfill is done, every session whole or at its cap.
+ */
+export const JournalBackfill = Type.Object({ reach: Type.Union([milliseconds, Type.Null()]) }, object);
 /**
  * The Controller can no longer keep the session's journal current, and says so: the Relay clears the journal's head, so
  * the session is read through the Controller again until a later publication sets a head. `generation` is the one the

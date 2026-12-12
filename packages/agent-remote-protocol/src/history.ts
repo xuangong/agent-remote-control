@@ -49,3 +49,34 @@ export const HistoryPage = Strict({
   }),
 });
 export type HistoryPage = Static<typeof HistoryPage>;
+
+/** The most items one detail request reads whole. */
+export const TIMELINE_DETAIL_MAX_ITEMS = 64;
+
+/** Reads entries whose detail stays on the computer (`detail: 'host'`) whole, by item key. */
+export const TimelineDetailRequest = Strict({
+  protocolVersion: ProtocolVersionSchema,
+  type: Type.Literal('timeline_detail_request'),
+  payload: Strict({
+    requestId: NonEmptyString,
+    agentId: NonEmptyString,
+    itemKeys: Type.Array(Type.String({ minLength: 1, maxLength: 4096 }), { minItems: 1, maxItems: TIMELINE_DETAIL_MAX_ITEMS }),
+  }),
+});
+export type TimelineDetailRequest = Static<typeof TimelineDetailRequest>;
+
+/**
+ * The answer: `entries` read whole, in the order asked; `onHost` the keys whose detail could not be read because the computer
+ * cannot be reached ("Details are on the computer"); a key the session does not hold is in neither.
+ */
+export const TimelineDetail = Strict({
+  protocolVersion: ProtocolVersionSchema,
+  type: Type.Literal('timeline_detail'),
+  payload: Strict({
+    requestId: NonEmptyString,
+    agentId: NonEmptyString,
+    entries: Type.Array(ProjectedTimelineEntry),
+    onHost: Type.Array(Type.String({ minLength: 1, maxLength: 4096 })),
+  }),
+});
+export type TimelineDetail = Static<typeof TimelineDetail>;

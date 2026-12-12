@@ -1388,6 +1388,7 @@ html[data-input-modality="pointer"] :focus { outline: none !important; }
 /* While the connection is down no status on the page is live: the dots keep their last known colour, dimmed and still. */
 .gateway-private[data-connection] .orchard-presence-dot { opacity: 0.5; filter: grayscale(1); }
 .gateway-private[data-connection] .orchard-presence-dot::after { animation: none; opacity: 0; }
+.gateway-private[data-connection] .lab-link-dot[data-link="online"] { background: var(--orchard-control-border); }
 .gateway-workspace-shell { height: 100dvh; background: var(--orchard-ground); }
 
 

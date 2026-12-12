@@ -11,7 +11,7 @@ function page() {
   const on = (type: string, listener: () => void) => { listeners.set(type, [...listeners.get(type) ?? [], listener]); };
   const fire = (type: string) => { for (const listener of listeners.get(type) ?? []) listener(); };
   const composer = { tagName: 'TEXTAREA', value: '', textContent: '' };
-  const state = { visibility: 'visible' as DocumentVisibilityState, focused: null as typeof composer | null, dialog: false, writes: 0 };
+  const state = { visibility: 'visible' as DocumentVisibilityState, focused: null as typeof composer | null, dialog: false, writes: 0, turn: false };
   const events: string[] = [];
   const stored = new Map<string, string>();
   const host: NewVersionHost = {
@@ -30,6 +30,7 @@ function page() {
   };
   const versions = adoptNewVersions(host, {
     writesInFlight: () => state.writes,
+    turnRunning: () => state.turn,
     saveState: () => { events.push('save'); },
     check: () => { events.push('check'); },
     now: () => Date.now(),
@@ -39,9 +40,10 @@ function page() {
 }
 
 it('reads a quiet moment: leaving needs no write in flight and no open dialog; coming back and idling also need no draft being typed', () => {
-  const calm = { editing: false, writing: false, dialogOpen: false };
+  const calm = { working: false, editing: false, writing: false, dialogOpen: false };
   for (const moment of ['left', 'returned', 'idle'] as const) {
     expect(isQuiet(moment, calm)).toBe(true);
+    expect(isQuiet(moment, { ...calm, working: true })).toBe(false);
     expect(isQuiet(moment, { ...calm, writing: true })).toBe(false);
     expect(isQuiet(moment, { ...calm, dialogOpen: true })).toBe(false);
   }
@@ -122,6 +124,19 @@ it('waits out an open dialog or a send in flight at the idle moment, and restart
   vi.advanceTimersByTime(IDLE_BEFORE_UPDATE_MS);
   expect(app.events).toEqual([]);
   app.state.writes = 0;
+  vi.advanceTimersByTime(IDLE_BEFORE_UPDATE_MS);
+  expect(app.events).toEqual(['save', 'reload']);
+});
+
+it('never counts a moment as quiet while an agent\'s turn runs in a conversation on screen, and takes the first one after it ends', () => {
+  const app = page();
+  app.takeOver();
+  app.state.turn = true;
+  app.show('hidden');
+  app.show('visible');
+  vi.advanceTimersByTime(IDLE_BEFORE_UPDATE_MS * 3);
+  expect(app.events).toEqual([]);
+  app.state.turn = false;
   vi.advanceTimersByTime(IDLE_BEFORE_UPDATE_MS);
   expect(app.events).toEqual(['save', 'reload']);
 });

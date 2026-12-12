@@ -1,19 +1,20 @@
 // E13, the page lifecycle of a phone (gap 7 of the requirements review): the browser lifecycle simulator drives a 390 x 844 page through what
 // iOS does to it, on the real stack, deterministically: suspended in the background with its socket half-open, a send into a socket that died
-// unnoticed, restored from the back-forward cache, and ended by the operating system with a message pending. The clause proven here: a pending
-// send survives or is settled, never lost and never sent twice. E13b holds the device's storage. `E2E_BROWSER=webkit` runs them in WebKit.
+// unnoticed, restored from the back-forward cache, ended by the operating system with a message pending, and reloaded while hidden. The clauses
+// proven here: a pending send survives or is settled, never lost and never sent twice; a page reloaded while hidden opens on the reader's line. E13b holds the device's storage. `E2E_BROWSER=webkit` runs them in WebKit.
 import type { Browser, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { launchBrowser, openPage, openPageIn, type PageOptions } from './browser.js';
-import { composerOf, send, showsInput, showsText } from './page.js';
+import { composerOf, holdsText, numberedHistory, rowOffset, send, showsInput, showsText, timelineScroll } from './page.js';
 
 let stack: Stack; let browser: Browser;
+const padding = ' ' + 'padding '.repeat(40);
 beforeAll(async () => {
   const opened = (title: string) => ({ title, history: [{ role: 'user' as const, text: 'Start' }, { role: 'assistant' as const, text: `${title} is ready` }] });
   stack = await startStack({
     providerId: 'codex', displayName: 'Codex CLI',
-    sessions: { short: opened('Short'), long: opened('Long'), dead: opened('Dead'), cached: opened('Cached'), ended: opened('Ended'), outbox: opened('Outbox') },
+    sessions: { reading: { title: 'Reading', history: numberedHistory(60, padding) }, short: opened('Short'), long: opened('Long'), dead: opened('Dead'), cached: opened('Cached'), ended: opened('Ended'), outbox: opened('Outbox') },
   });
   browser = await launchBrowser();
 });
@@ -43,6 +44,30 @@ for (const [label, id, afterMs] of [['10 s', 'short', 10_000], ['10 min', 'long'
   await showsText(page, `Written during ${label} away`);
   await showsInput(page, `Draft kept for ${label}`);
   expect(await words.seen()).toEqual([]);
+  await context.close();
+});
+
+it('E13: a page reloaded while hidden, with a draft in the focused composer, opens on the message the reader was on at the same offset', async () => {
+  const { context, page, lifecycle } = await openPage(browser, stack.sessionUrl('reading'), { ...phone, lifecycle: true });
+  await showsText(page, 'Row 60');
+  // The reader goes back to Row 30 (a phone has no wheel: a wheel event and the scroll it makes).
+  const scrollBack = () => timelineScroll(page).evaluate(node => {
+    node.dispatchEvent(new WheelEvent('wheel', { deltaY: -250, bubbles: true, cancelable: true }));
+    node.scrollBy({ top: -250, behavior: 'instant' });
+  });
+  await expect.poll(async () => { await scrollBack(); const offset = await rowOffset(page, 'Row 30 padding'); return offset !== undefined && offset > 100 && offset < 400; }, { timeout: 20_000, interval: 100 }).toBe(true);
+  await page.waitForTimeout(300);
+  await typeDraft(page, 'Draft through a hidden reload');
+  const before = (await rowOffset(page, 'Row 30 padding'))!;
+  // The page leaves the screen with the composer focused; the browser reloads it there (a new build, a memory reclaim).
+  await lifecycle.hide();
+  await page.waitForTimeout(300);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await lifecycle.show();
+  await showsInput(page, 'Draft through a hidden reload');
+  await holdsText(page, 'Row 30 padding');
+  // The rows around the reader render after the page opens (content-visibility), and the timeline puts the line back as they do.
+  await expect.poll(async () => Math.abs((await rowOffset(page, 'Row 30 padding') ?? Number.POSITIVE_INFINITY) - before), { timeout: 5_000 }).toBeLessThanOrEqual(2);
   await context.close();
 });
 

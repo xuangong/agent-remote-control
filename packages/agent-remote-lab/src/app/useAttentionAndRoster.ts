@@ -18,6 +18,7 @@ import { useSessionAttention } from '../kernel/useSessionAttention.js';
 import { useSessionTracking } from '../features/sessions/useSessionTracking.js';
 import { sessionConnectionFailure } from '../kernel/SessionConnectionNotice.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { lendTurnRunning } from '../app-shell/register.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { compositionSelection } from '../kernel/session-composition.js';
 import { SessionDirectoryClient } from '../kernel/directory-client.js';
@@ -126,6 +127,17 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
 
   // Reads the latest shared states; components that show statuses render again when they change (useSharedStates).
   const windowSessionStatus = useCallback((session: SessionStateRef) => sessionActivity(session, tracking.liveObservations, sharedFeeds.get().states), [tracking.liveObservations, sharedFeeds]);
+
+  // A new build waits while an agent's turn runs in a conversation on screen (app-shell/new-version.ts): the person is watching it arrive.
+  const onScreenNow = useRef<readonly { hostId?: string; providerId: string; nativeSessionId: string }[]>([]);
+  onScreenNow.current = windowMode ? visibleWindows : visibleBots;
+  const statusNow = useRef(windowSessionStatus);
+  statusNow.current = windowSessionStatus;
+  useEffect(() => lendTurnRunning(() => onScreenNow.current.some(({ hostId, providerId, nativeSessionId }) => {
+    if (!hostId) return false;
+    const status = statusNow.current({ hostId, providerId, nativeSessionId });
+    return status === 'running' || status === 'starting';
+  })), []);
 
   // Bot mode's reminders: a bot that starts waiting or finishes, unless its conversation is on screen.
   const sharedAttention = useRef(new Map<string, 'running' | 'waiting' | 'idle' | 'failed'>());

@@ -51,6 +51,12 @@ export function registerAppShell(host: AppShellHost, built: boolean, now: () => 
 export interface WorkbenchState { writesInFlight(): number; saveState(): void }
 const noWorkbench: WorkbenchState = { writesInFlight: () => 0, saveState: () => undefined };
 let workbench = noWorkbench;
+let turnRunning = () => false;
+/** The workbench says whether an agent's turn runs in a conversation on screen, once it knows which conversations show. */
+export function lendTurnRunning(running: () => boolean): () => void {
+  turnRunning = running;
+  return () => { if (turnRunning === running) turnRunning = () => false; };
+}
 let versions: NewVersions | undefined;
 
 /** The workbench lends its state while it runs; before it has started there is nothing to save. */
@@ -75,6 +81,7 @@ export async function followNewVersions(page: Window, shell: AppShell): Promise<
     reload: () => page.location.reload(),
   }, {
     writesInFlight: () => workbench.writesInFlight(),
+    turnRunning: () => { try { return turnRunning(); } catch { return false; } },
     saveState: () => { try { workbench.saveState(); } catch { /* The records already written still restore the page. */ } },
     check: shell.check,
     now: Date.now,

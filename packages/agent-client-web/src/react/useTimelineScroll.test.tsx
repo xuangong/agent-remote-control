@@ -448,6 +448,38 @@ describe('useTimelineScroll reading memory', () => {
     expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -20 });
   });
 
+  it('takes no scroll of a hidden page for the reader\'s line, so a reload while hidden opens on the line the reader left', () => {
+    act(() => root.render(<Surface />));
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      viewport().scrollTop = 530;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    // The page leaves the screen with a draft in the focused composer: the composer and the viewport change, and the browser moves the
+    // scroll before the resize reaches the page. Nobody reads a hidden page.
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => {
+      viewport().scrollTop = 548;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(viewport().scrollTop).toBe(530);
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -30 });
+    // A reload now opens on the line the reader left.
+    act(() => root.unmount());
+    root = createRoot(container);
+    act(() => root.render(<Surface />));
+    expect(viewport().scrollTop).toBe(530);
+    visibility.mockRestore();
+    // Shown again, the reader's own scroll moves the line as before.
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -10, bubbles: true }));
+      viewport().scrollTop = 520;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -20 });
+  });
+
   it('keeps the anchor through an empty reconnect view and follows a new epoch by default', () => {
     act(() => root.render(<Surface />));
     readEarlier();

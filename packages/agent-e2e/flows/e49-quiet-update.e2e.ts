@@ -1,4 +1,4 @@
-// E46, an open app moves to a new build (IM R7, app-shell component): a build deployed while the page is open is not swapped in under
+// E49, an open app moves to a new build (IM R7, app-shell component): a build deployed while the page is open is not swapped in under
 // the person, and the page restarts onto it at a quiet moment: when the person leaves it, or after five minutes without input. The
 // restarted page is the new build, on the same conversation, the same message at the same offset, the same draft and the same layout.
 // `E2E_BROWSER=webkit` runs it in WebKit.
@@ -86,7 +86,7 @@ async function settledState(page: Page, row: string, draft: string) {
 for (const [moment, session, options] of [
   ['the person leaves the page', 'phone', { viewport: { width: 390, height: 844 }, mobile: true, lifecycle: true }],
   ['five minutes pass without input', 'desk', { lifecycle: true }],
-] as const) it(`E46: a build deployed while the app is open is taken when ${moment}, on the same message with the same draft and layout`, async () => {
+] as const) it(`E49: a build deployed while the app is open is taken when ${moment}, on the same message with the same draft and layout`, async () => {
   const { context, page, lifecycle } = await openPage(browser, stack.sessionUrl(session), options as PageOptions);
   await showsText(page, 'Row 60');
   await underWorker(page);
@@ -126,7 +126,8 @@ for (const [moment, session, options] of [
   expect(await sameDocument(page)).toBe(false);
   const after = await settledState(page, row, draft);
   expect(after.url).toBe(state.url);
-  expect(Math.abs(after.offset! - state.offset)).toBeLessThanOrEqual(2);
+  // The rows around the reader render after the page opens (content-visibility), and the timeline puts the line back as they do.
+  await expect.poll(async () => Math.abs((await rowOffset(page, row) ?? Number.POSITIVE_INFINITY) - state.offset), { timeout: 5_000 }).toBeLessThanOrEqual(2);
   expect(after.layout).toEqual(state.layout);
   // A quiet update says nothing.
   expect(await page.locator('.lab-update-notice').count()).toBe(0);

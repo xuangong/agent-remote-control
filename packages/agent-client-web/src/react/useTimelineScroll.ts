@@ -374,6 +374,12 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     const viewport = viewportRef.current;
     if (!viewport || !isVisible.current || !viewport.clientHeight) return;
     if (expectedScroll.current !== undefined && Math.abs(viewport.scrollTop - expectedScroll.current) < 1) return;
+    // A hidden page has no reader: what scrolls it is the layout (the composer and the viewport change as the page leaves the screen, a
+    // reload or a restart onto a new build follows), so the reader's line is restored, never taken from it.
+    if (document.visibilityState === 'hidden') {
+      updateRef.current();
+      return;
+    }
     // The text rewraps at a new width (a rotation, a narrower window) and the browser's own scroll anchoring can move the scroll before
     // the resize reaches the page: that scroll keeps an element, not the reader's line, so the line is restored instead of taken anew.
     if (!following.current && positionedWidth.current !== undefined && viewport.clientWidth !== positionedWidth.current) {

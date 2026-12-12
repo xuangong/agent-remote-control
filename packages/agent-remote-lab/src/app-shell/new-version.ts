@@ -2,8 +2,9 @@
  * Moves an open page to a newly deployed build at a quiet moment, the way an installed messaging app does (app-shell component, R7).
  * - A new build's worker takes over the open page (`controllerchange`, service-worker.ts); from then on the page is behind.
  * - It restarts on the new build when the person leaves it (the page goes to the background), when they come back to it, or when it
- *   has had no input for `IDLE_BEFORE_UPDATE_MS` while shown. Leaving needs only that nothing is being written to the Relay and no
- *   dialog is open; coming back and idling also need that no draft is being typed in a focused field.
+ *   has had no input for `IDLE_BEFORE_UPDATE_MS` while shown. No moment is quiet while an agent's turn runs in a conversation on screen,
+ *   something is being written to the Relay or a dialog is open; coming back and idling also need that no draft is being typed in a
+ *   focused field. A moment that is not quiet waits for the next one: a turn that ends is followed by the idle wait.
  * - A Relay this page cannot read demands the update (`demand`): it asks the browser for the new build at once and restarts as soon as
  *   one has taken over, quiet or not, once the writes in flight have settled or `WRITES_SETTLE_MS` passed.
  * - Before each restart the page's recovery records (drafts, reading places, the open conversation) are written out, and a mark in the
@@ -33,6 +34,8 @@ export function takeRestartReason(storage: Pick<Storage, 'getItem' | 'removeItem
 export const OPEN_DIALOGS = 'dialog[open], [role="alertdialog"], [aria-modal="true"], [role="menu"], [role="dialog"]:not([data-restored-after-update])';
 
 export interface PageFacts {
+  /** An agent's turn is running in a conversation on screen: the person is watching it arrive. */
+  readonly working: boolean;
   /** A focused text field holds text the person is typing. */
   readonly editing: boolean;
   /** A write to the Relay (a send, a queued message, a saved draft) has not been answered yet. */
@@ -42,7 +45,7 @@ export interface PageFacts {
 export type QuietMoment = 'left' | 'returned' | 'idle';
 
 export function isQuiet(moment: QuietMoment, facts: PageFacts): boolean {
-  if (facts.writing || facts.dialogOpen) return false;
+  if (facts.working || facts.writing || facts.dialogOpen) return false;
   return moment === 'left' || !facts.editing;
 }
 
@@ -73,6 +76,8 @@ export interface NewVersionHost {
 export interface NewVersionPorts {
   /** Writes to the Relay not yet answered (workspace-access.ts). */
   writesInFlight(): number;
+  /** Whether an agent's turn is running in a conversation on screen. */
+  turnRunning(): boolean;
   /** Writes out every recovery record now, ahead of the restart. */
   saveState(): void;
   /** Asks the browser for a new build now (register.ts). */
@@ -88,6 +93,7 @@ export function adoptNewVersions(host: NewVersionHost, ports: NewVersionPorts): 
   let ready = false, demanded = false, restarting = false;
   let idleTimer: unknown;
   const facts = (): PageFacts => ({
+    working: ports.turnRunning(),
     editing: typing(host.document.activeElement as FocusedField | null),
     writing: ports.writesInFlight() > 0,
     dialogOpen: host.document.querySelector(OPEN_DIALOGS) !== null,

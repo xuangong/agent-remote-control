@@ -35,11 +35,13 @@ app would still run an old page for hours.
 
 ## States and transitions
 - A3. A page restarts onto a new build only after its worker has taken over, and only at a quiet moment: when the person leaves the
-  page (no write to the Relay unanswered, no open dialog), when they come back to it, or after five minutes without input while shown
-  (the same, and no draft being typed in a focused field). A moment that is not quiet waits for the next one; it restarts once.
-  (Tests: `new-version.test.ts`; E46 both moments, in Chromium and WebKit.)
+  page (no agent turn running in a conversation on screen, no write to the Relay unanswered, no open dialog), when they come back to
+  it, or after five minutes without input while shown (the same, and no draft being typed in a focused field). A moment that is not quiet waits for the next one; it restarts once.
+  (Tests: `new-version.test.ts`; E49 both moments, in Chromium and WebKit.)
 - A4. Before the restart the page writes out its recovery records, and the restarted page shows the same conversation, the same
-  message at the same offset (2 px), the same draft and the same Window layout, on the new build. (Tests: `new-version.test.ts`; E46.)
+  message at the same offset (2 px), the same draft and the same Window layout, on the new build. A restart while hidden relies on the
+  timeline taking no scroll of a hidden page for the reader's line (navigation-stack N3). (Tests: `new-version.test.ts`; E49; E13's
+  hidden reload; `useTimelineScroll.test.tsx`.)
 - A5. An open dialog, a menu or an alert counts as a choice in progress; a non-modal window that a launch restores (the Ask window,
   `data-restored-after-update`) does not. (Test: `new-version.test.ts`.)
 
@@ -49,7 +51,7 @@ app would still run an old page for hours.
   writes in flight are answered or three seconds have passed. No new build means no restart, so a bad frame alone never loops the
   page. (Tests: `new-version.test.ts`, `useNewVersions.test.tsx`.)
 - A7. After a demanded update the page says in one line that it moved to the new version and the drafts are kept, for five seconds;
-  a quiet update says nothing. (Tests: `useNewVersions.test.tsx`; E46 checks that a quiet one shows no line.)
+  a quiet update says nothing. (Tests: `useNewVersions.test.tsx`; E49 checks that a quiet one shows no line.)
 
 ## Limits
 - A8. A write is a request to the Relay other than GET or HEAD, counted from the moment it is sent until its answer or its failure.
@@ -65,10 +67,10 @@ app would still run an old page for hours.
 |---|---|
 | A1 | `app-shell.test.ts`; E14 `e14-installed-app.e2e.ts` |
 | A2 | `register.test.ts` (back to the front once a minute, shown every ten minutes, on request) |
-| A3 | `new-version.test.ts` (quiet moments, idle wait, waits out a dialog or a send, restarts once); E46 `e46-quiet-update.e2e.ts` |
-| A4 | `new-version.test.ts` (records written before the reload); E46 (same URL, row offset, draft, layout, new build) |
+| A3 | `new-version.test.ts` (quiet moments, idle wait, waits out a running turn, a dialog or a send, restarts once); E49 `e49-quiet-update.e2e.ts` |
+| A4 | `new-version.test.ts` (records written before the reload); E49 (same URL, row offset, draft, layout, new build); E13 hidden reload; `useTimelineScroll.test.tsx` (no scroll of a hidden page is the reader's) |
 | A5 | `new-version.test.ts` (`OPEN_DIALOGS`, the dialog fact) |
 | A6 | `new-version.test.ts` (demand asks, then restarts while typing; waits for writes at most 3 s); `useNewVersions.test.tsx` |
-| A7 | `useNewVersions.test.tsx` (the line and its end); E46 (no line after a quiet update) |
+| A7 | `useNewVersions.test.tsx` (the line and its end); E49 (no line after a quiet update) |
 | A8 | `workspace-access.test.ts` (writes counted until answered or failed; reads not counted) |
 | A9 | Not tested (see A9) |

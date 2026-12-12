@@ -1,6 +1,6 @@
 // E14, the installed app's shell (I5a): its service worker keeps the page and the bundles it starts with, and starts the app from them
 // whatever the network does: gone, or answering never. A build deployed meanwhile is stored in the background and applies at the next
-// launch; the page the person has is not swapped under them (E46 moves it at a quiet moment), and the worker drops all but the previous
+// launch; the page the person has is not swapped under them (E49 moves it at a quiet moment), and the worker drops all but the previous
 // build's cache. The API and the session traffic are never kept.
 // `E2E_BROWSER=webkit` runs it in WebKit.
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';

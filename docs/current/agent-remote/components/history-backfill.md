@@ -110,9 +110,10 @@ What follows from it:
 ## Measured end to end (E47, this Mac, 2026-12-12)
 A session with 600 old rows nobody opened; a terminal writes two rows to it. Old history is not found; the new rows are:
 
-| Browser | Written word searchable (poll 200 ms) | Opened from the journal: first rows | At the match |
+| Browser | Written word searchable (listing and poll every 200 ms) | Opened from the journal: first rows | At the match |
 |---|---:|---:|---:|
-| Chromium | 213 ms | 84 ms | 144 ms |
+| Chromium | 214 ms | 97 ms | 162 ms |
+| WebKit | 108 ms | 108 ms | 194 ms |
 
 ## Following a growing transcript (provider side, measured 2026-12-12)
 `followNativeTimeline` (SDK `AgentNativeTimelineFollow`) is how an adapter hands the Controller's watcher what a native session wrote since

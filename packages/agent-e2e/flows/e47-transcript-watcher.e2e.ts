@@ -24,7 +24,7 @@ function oldHistory(): HistoryEntry[] {
 }
 
 beforeAll(async () => {
-  stack = await startStack({ nativeTimeline: true, watcherLimits: { pollMs: 200 }, sessions: {
+  stack = await startStack({ nativeTimeline: true, watcherLimits: { pollMs: 200, listMs: 200 }, sessions: {
     dormant: { title: 'Dormant', history: oldHistory() },
     other: { title: 'Other', history: [{ role: 'user', text: 'Hello other' }, { role: 'assistant', text: 'Hi there' }] },
   } });
@@ -83,6 +83,6 @@ it('E47: what a terminal writes to a session nobody opened is searchable in seco
     await expect.poll(() => inView(page, 'Heron landing approved'), { timeout: 30_000 }).toBe(true);
     await expect.poll(() => highlighted(page, 'Heron landing approved'), { timeout: 10_000 }).toBe(true);
     const atMatchMs = performance.now() - chosen;
-    process.stderr.write(`E47 (${process.env.E2E_BROWSER ?? 'chromium'}, ${ROWS} old rows never read): a written word searchable in ${searchableMs.toFixed(0)} ms (poll 200 ms); opened from the journal: first rows ${firstRowsMs.toFixed(0)} ms, at the match ${atMatchMs.toFixed(0)} ms\n`);
+    process.stderr.write(`E47 (${process.env.E2E_BROWSER ?? 'chromium'}, ${ROWS} old rows never read): a written word searchable in ${searchableMs.toFixed(0)} ms (listing and poll every 200 ms); opened from the journal: first rows ${firstRowsMs.toFixed(0)} ms, at the match ${atMatchMs.toFixed(0)} ms\n`);
   } finally { await context.close(); }
 }, 120_000);

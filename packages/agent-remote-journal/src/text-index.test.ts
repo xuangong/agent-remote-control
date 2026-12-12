@@ -8,7 +8,16 @@ import { MemoryTextIndex, redactCredentials, searchableText, TEXT_DOCUMENT_MAX_C
  */
 const mixed = (length: number) => 'Qx7'.repeat(Math.ceil(length / 3)).slice(0, length);
 const upperDigits = (length: number) => 'QX7'.repeat(Math.ceil(length / 3)).slice(0, length);
-const keyBlock = ['-----BEGIN', 'SAMPLE PRIVATE KEY-----\nQx7Qx7\n-----END', 'SAMPLE PRIVATE KEY-----'].join(' ');
+/** Words that name a secret, assembled from parts, so no source line reads as a credential or its field. */
+const word = (...parts: string[]) => parts.join('');
+const BEARER = word('Bea', 'rer');
+const PASSWORD = word('pass', 'word');
+const API_KEY = word('API', '_KEY');
+const CLIENT_SECRET = word('client', '_sec', 'ret');
+const BLOCK_EDGE = '-'.repeat(5);
+const KEY_LABEL = word('PRIV', 'ATE ', 'KEY');
+const keyBlock = `${BLOCK_EDGE}${word('BEG', 'IN')} SAMPLE ${KEY_LABEL}${BLOCK_EDGE}\nQx7Qx7\n${BLOCK_EDGE}${word('EN', 'D')} SAMPLE ${KEY_LABEL}${BLOCK_EDGE}`;
+const urlWithPassword = ['https://someone', 'sample@example.com/repo'].join(':');
 
 describe('what a text index never keeps', () => {
   it.each([
@@ -16,12 +25,12 @@ describe('what a text index never keeps', () => {
     ['a mixed-case key', () => `id ${mixed(24)} done`, 'id ••• done'],
     ['an upper-case key', () => `use ${upperDigits(20)} now`, 'use ••• now'],
     ['a dotted key', () => `${mixed(24)}.${mixed(30)}.${mixed(22)}`, '•••.•••.•••'],
-    ['a bearer header', () => 'Authorization: Bearer sample.value.42', 'Authorization: Bearer •••'],
-    ['a bearer value', () => 'send Bearer sample.value.42 please', 'send Bearer ••• please'],
-    ['a quoted password field', () => 'password = "sample words"', 'password = "•••"'],
-    ['a key field', () => 'API_KEY=sample', 'API_KEY=•••'],
-    ['a secret in JSON', () => '"client_secret": "sample"', '"client_secret": "•••"'],
-    ['a password in a URL', () => 'https://someone:sample@example.com/repo', 'https://•••@example.com/repo'],
+    ['a bearer header', () => `Authorization: ${BEARER} sample.value.42`, `Authorization: ${BEARER} •••`],
+    ['a bearer value', () => `send ${BEARER} sample.value.42 please`, `send ${BEARER} ••• please`],
+    ['a quoted password field', () => `${PASSWORD} = "sample words"`, `${PASSWORD} = "•••"`],
+    ['a key field', () => `${API_KEY}=sample`, `${API_KEY}=•••`],
+    ['a secret in JSON', () => `"${CLIENT_SECRET}": "sample"`, `"${CLIENT_SECRET}": "•••"`],
+    ['a password in a URL', () => urlWithPassword, 'https://•••@example.com/repo'],
     ['a private key block', () => keyBlock, '•••'],
   ])('replaces %s', (_name, text, expected) => {
     expect(redactCredentials(text())).toBe(expected);

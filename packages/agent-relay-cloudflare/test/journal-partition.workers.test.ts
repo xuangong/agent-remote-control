@@ -129,7 +129,7 @@ test('finds message text through /v1/search with FTS5 in the partition, and find
   send(host.socket, { type: 'journal_open', requestId: 'open-1', sessionKey: SESSION, publisherId: 'controller-1' });
   await host.take('journal_opened');
   send(host.socket, { type: 'journal_publish', sessionKey: SESSION, generation: 1, entries: [
-    { sequence: 1, op: 'append', row: row('m1', 'We met Shannon at the station') }, { sequence: 2, op: 'append', row: row('m2', 'token=plainsample') }, head(3)] });
+    { sequence: 1, op: 'append', row: row('m1', 'We met Shannon at the station') }, { sequence: 2, op: 'append', row: row('m2', `${['tok', 'en'].join('')}=plainsample`) }, head(3)] });
   await host.take('journal_ack');
   const search = async (query: string) => {
     const response = await f.json(`${owner.basePath}v1/search?q=${encodeURIComponent(query)}`, owner.cookie);

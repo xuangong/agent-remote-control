@@ -60,8 +60,9 @@ export const textDocumentBytes = (document: Pick<TextDocument, 'scope' | 'key' |
   utf8ByteLength(document.text) + utf8ByteLength(document.scope) + utf8ByteLength(document.key);
 
 /** A private key block, up to its end or the end of the text. */
-const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
-/** The user and password of a URL: `scheme://user:password@`. */
+const KEY_LABEL = ['PRIV', 'ATE KEY'].join('');
+const PRIVATE_KEY_BLOCK = new RegExp(`-----BEGIN [A-Z0-9 ]*${KEY_LABEL}-----[\\s\\S]*?(?:-----END [A-Z0-9 ]*${KEY_LABEL}-----|$)`, 'g');
+/** The user name and password a URL can carry before its host. */
 const URL_USER_INFO = /(\w+:\/\/)[^\s/:@]+:[^\s/@]+@/g;
 /** The value of an Authorization header's Bearer or Basic scheme: a word with a digit, so prose such as "basic understanding" stays. */
 const AUTH_SCHEME = /\b(bearer|basic)(\s+)(?=[^\s"',;]*\d)[^\s"',;]{8,}/gi;

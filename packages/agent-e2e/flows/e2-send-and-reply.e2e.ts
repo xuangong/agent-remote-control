@@ -72,16 +72,18 @@ it('E2: a message sent while the Controller is away is queued, then delivered on
   await context.close();
 });
 
-// WebKit's offline emulation does not cut an open WebSocket, so the device never loses its connection there.
-it.skipIf(process.env.E2E_BROWSER === 'webkit')('E2: a message typed while the device is offline waits, then is sent once when the device is back', async () => {
-  const { context, page } = await openPage(browser, stack.sessionUrl('welcome'));
+it('E2: a message typed while the device is offline waits for the network, then is sent once when the device is back', async () => {
+  const { context, page, sockets } = await openPage(browser, stack.sessionUrl('welcome'));
   await waitForEntries(page, 2);
-  // A phone wakes without a network: the page is shown again before its connections notice.
+  // A phone wakes without a network: the page is shown again before its connections notice. Its sockets carry nothing until the
+  // network is back in every engine (WebKit's offline emulation alone lets frames through), so Chromium and WebKit take the same path.
   await context.setOffline(true);
+  sockets.offline();
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await send(page, 'Typed offline');
-  await page.waitForFunction(() => [...document.querySelectorAll('.agent-outgoing-message')].some(node => /Typed offline[\s\S]*Sending/.test(node.textContent ?? '')));
+  await page.waitForFunction(() => [...document.querySelectorAll('.agent-outgoing-message')].some(node => /Typed offline[\s\S]*Waiting for network/.test(node.textContent ?? '')));
   expect(stack.provider.session('welcome')!.sent).not.toContain('Typed offline');
+  sockets.online();
   await context.setOffline(false);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await showsText(page, 'Echo: Typed offline');

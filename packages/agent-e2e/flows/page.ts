@@ -152,20 +152,33 @@ export async function watchSockets(page: Page, held: boolean | 'agent_snapshot' 
   const releases: Array<() => void> = [];
   let released = !held;
   let closed = 0;
+  let offline = false;
+  // Frames sent either way while the device is offline, in order; they pass when the network is back.
+  const stalled: Array<() => void> = [];
   await page.routeWebSocket(/.*/, socket => {
+    // Without a network a new socket fails at once and never reaches the Relay.
+    if (offline) { void socket.close({ code: 1006, reason: 'no network' }); return; }
     const server = socket.connectToServer();
     // `dead`: nothing passes either way and no close reaches the page.
     const state = { dead: false, cut: () => { state.dead = true; server.close({ code: 1006, reason: 'network dropped' }); } };
     open.set(socket, state);
     socket.onClose((code, reason) => { if (open.delete(socket)) closed += 1; if (!state.dead) server.close({ code, reason }); });
-    socket.onMessage(message => { if (!state.dead) server.send(message); });
+    socket.onMessage(message => {
+      if (state.dead) return;
+      if (offline) { stalled.push(() => { if (!state.dead) server.send(message); }); return; }
+      server.send(message);
+    });
     server.onClose((code, reason) => { if (!state.dead) void socket.close({ code, reason }); });
     const waiting: Array<string | Buffer> = [];
     let holding = false;
-    server.onMessage(message => {
+    const toPage = (message: string | Buffer) => {
       if (state.dead) return;
       if (!released && (holding || (typeof message === 'string' && message.includes(holdFrom)))) { holding = true; waiting.push(message); return; }
       socket.send(message);
+    };
+    server.onMessage(message => {
+      if (offline) { stalled.push(() => toPage(message)); return; }
+      toPage(message);
     });
     releases.push(() => { holding = false; for (const message of waiting.splice(0)) if (!state.dead) socket.send(message); });
   });
@@ -173,6 +186,14 @@ export async function watchSockets(page: Page, held: boolean | 'agent_snapshot' 
     drop: async () => { const cut = [...open.keys()]; open.clear(); closed += cut.length; await Promise.all(cut.map(socket => socket.close({ code: 1006, reason: 'network dropped' }))); return cut.length; },
     cut: () => { for (const state of open.values()) state.cut(); return open.size; },
     halfOpen: () => { for (const state of open.values()) state.dead = true; return open.size; },
+    /**
+     * The device loses its network, in every engine alike, as Chromium's offline emulation does: open sockets stay open and carry
+     * nothing either way, and a new one fails, until `online()`, when the held frames pass in order. WebKit's offline emulation lets
+     * frames through, so a flow takes this path rather than the browser's emulation alone.
+     */
+    offline: () => { offline = true; },
+    /** The network is back: the frames held meanwhile pass, in order, and new sockets connect. */
+    online: () => { offline = false; for (const pass of stalled.splice(0)) pass(); },
     release: () => { released = true; for (const release of releases) release(); },
     /** Runs `cause` (a Relay restart, say) and waits until every socket the page had was lost and the page has the same number open again. */
     async recoveredFrom(cause: () => Promise<void>, timeout = 30_000) {

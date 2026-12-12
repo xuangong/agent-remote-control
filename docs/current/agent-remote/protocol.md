@@ -553,3 +553,12 @@ An ordered `MessagePart` with `type: resource` carries only `resourceId` and `la
 ## Call For Support
 
 `call-for-support.ts` describes profiles, mandates, calls, reports, rosters and groups. Teams gain the `requester` role, `released` members, member `model`, `reasoningEffort`, `access`, `workspace` and `usage`, `callForSupportCallId` on messages and `Team.callForSupport`; `TeamCreate`, `TeamAction` and `TeamHostCall` gain the group operations, and `TeamDelete` removes an archived group. The uplink negotiates `callForSupport: 1` (only with `teamSuccession`); the Controller names its read-only providers with `readOnlyProvider=<id>` query parameters next to `callForSupport=1`, never in provider descriptors, which older Relays validate strictly. `support_group_states` tells a Controller which of its groups were archived or removed. Controller paths `/remote/team/support-bundle` and `/remote/team/support-patch` exchange bundles and patches. See [Call For Support](call-for-support.md).
+
+## Message search
+
+`GET /v1/search?q=<words>&limit=<n>` searches the text of every chat the caller may read (the person's messages and the agents'
+prose, never tool output or credentials) and answers `MessageSearchResult`: matches newest first, each naming the Host, Provider,
+native session and the journal item key the timeline entry carries, with an excerpt and its marked ranges, and `complete: false` when
+a Host could not be searched. The schema and the match rule are `agent-remote-protocol/src/message-search.ts`; the fixture
+`fixtures/message-search.v1.json` holds valid and invalid requests and answers and one exchange, consumed by the protocol, the Relay
+route and the client. The design clauses are `components/message-search.md`.

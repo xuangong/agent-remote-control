@@ -17,6 +17,7 @@ new file and a row here.
 | Component | File |
 |---|---|
 | Journal: the window decision and the quota | [journal.md](components/journal.md) |
+| Message search: one search over every chat's text | [message-search.md](components/message-search.md) |
 | Relay session control | [relay-session-control.md](components/relay-session-control.md) |
 | Relay host-session | [relay-host-session.md](components/relay-host-session.md) |
 | Controller session core | [controller-session-core.md](components/controller-session-core.md) |

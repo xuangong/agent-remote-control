@@ -2,7 +2,10 @@
 // Controller. The owner has read Chief on a desktop and keeps a phone on the Chats list. A message the owner sends from the command
 // line, the stand-in for a third device, never marks Chief unread on either device while Chief works; Chief's reply does. The phone
 // opens Chief at the latest message with a "New messages" divider above the reply, and the desktop's row is read again at once.
-// Desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
+// E47b (V18, V19): a reply that arrives while its chat is on the phone's screen stays read on both devices however soon the owner leaves;
+// a dormant chat lists its last message and time on a second phone that never saw it, opening it there reads it on every device, and the
+// owner's own message that wakes the bot marks nothing while it works. The catalog lists no state for sessions it does not hold, as
+// Claude Code's does, so a dormant bot is known only by what its Controller remembers. Desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';

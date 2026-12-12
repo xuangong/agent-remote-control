@@ -33,6 +33,8 @@ export interface TeamRuntimeAccess {
   supportedProviders(): string[];
   create(provider: string, creation: SessionCreation, extensions: AgentSessionExtensions): Promise<string>;
   acquire(provider: string, sessionId: string): Promise<RemoteHostSessionLease>;
+  /** Whether this Host holds the session's runtime open now; a session it does not hold runs no turn here. */
+  resident?(provider: string, sessionId: string): boolean;
   /** Ends the session's runtime now, whoever holds it; its history stays readable. For a seat that is never used again. */
   releaseNow?(provider: string, sessionId: string): Promise<void>;
   execute: SessionWireOperationExecutor;
@@ -454,6 +456,12 @@ export class TeamRuntime implements SessionRole {
         // A live sub-session's session stays held, so its ended turns, pending interactions and the person's input to it are seen.
         const working = !!record.seat.task && member.role === 'leader' && team.task?.state !== 'ended';
         if (!working && !pending && member.activity === 'idle' && !(current && !idle(current.lease))) continue;
+        // The busy it last reported belonged to a runtime this Host no longer holds (let sleep, released when idle, a restart): no turn runs
+        // without one, so it is idle now, and nothing opens it again until a message comes.
+        if (!working && !pending && !current && this.access.resident?.(member.providerId, member.nativeSessionId) === false) {
+          await this.request({ action: 'presence', teamId: team.id, memberId: member.id, activity: 'idle' }).catch(() => undefined);
+          continue;
+        }
         try {
           const target = this.access.sessionRouting.resolve(this.anchor(record.seat)).target;
           if (target.providerId !== member.providerId || target.nativeSessionId !== member.nativeSessionId) continue;

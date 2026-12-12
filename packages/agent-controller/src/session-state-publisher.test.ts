@@ -146,3 +146,15 @@ it('reports a session it remembers a reply of as idle with that reply while neit
   expect(reports[2]).toEqual({ full: false, states: [{ ...state('berry', 'idle', 'claude', 40), replyAt: 40, preview: 'PONG164' }] });
 });
 
+it('sends a change of an open session within half a second', async () => {
+  let live = [state('open', 'idle', 'claude')];
+  const publisher = createSessionStatePublisher({ live: () => live, catalogs: () => [] });
+  const reports: HostSessionStates[] = [];
+  publisher.subscribe(report => reports.push(report));
+  await vi.advanceTimersByTimeAsync(0);
+  live = [state('open', 'running', 'claude')];
+  await vi.advanceTimersByTimeAsync(499);
+  expect(reports).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(reports.at(-1)).toEqual({ full: false, states: [open('open', 'running', 'claude')] });
+});

@@ -10,7 +10,6 @@ import { useTeamRoster } from '../kernel/useTeamRoster.js';
 import { useChainAlertPoll } from '../kernel/chain-alerts.js';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { subscribeAfterPaint } from './after-paint.js';
 import type { RemoteHost } from '../kernel/remote-host.js';
 import type { WorkbenchShellSlice } from './useWorkbenchShell.js';
 import type { ActiveSessionSlice } from './useActiveSession.js';
@@ -47,8 +46,10 @@ export function useSharedFeeds(scope: Pick<AppInputs & WorkbenchShellSlice & Act
 
   const sharedHostFlags = useRef('');
 
-  // Neither follower changes a conversation's rows: each runs after the paint of the pushes it follows, once for all of them.
-  useEffect(() => subscribeAfterPaint(sharedFeeds.subscribe, () => {
+  // Both followers below run on each push, never after a paint: each turns a live event (a Host back or away, a bot's turn begun or
+  // ended) into a refetch, so the screens that read it change with the event, and a transition two pushes undo within one frame is
+  // still seen. Their work per push is a comparison of a few flags.
+  useEffect(() => sharedFeeds.subscribe(() => {
     const states = sharedFeeds.get().states;
     if (!states) return;
     const flags = JSON.stringify(listedHosts.current.map(host => [host.id, states.host(host.id)?.online]));
@@ -66,14 +67,13 @@ export function useSharedFeeds(scope: Pick<AppInputs & WorkbenchShellSlice & Act
   const { refreshSoon: refreshTeamsSoon } = useTeamRoster({ baseUrl, enabled: accessReady && !!directory, teams: rosterTeams, tasks: teamRoster?.baseUrl === baseUrl ? teamRoster.tasks : undefined,
     publish: (baseUrl, teams, tasks) => { updateTeamRoster(baseUrl, teams); updateTaskRoster(baseUrl, tasks); } });
   // A bot starts and ends its sub-sessions in its own turns: when a bot's turn begins or ends, the sub-sessions it has (which its presence counts) are read again at once.
-  const botGroups = useRef(windowWorkspace.groups);
-  botGroups.current = windowWorkspace.groups;
+  const botSessions = useRef<readonly SessionStateRef[]>([]);
+  botSessions.current = windowWorkspace.groups.flatMap(group => botViews(group).flatMap(view => view.binding ? [view.binding] : []));
   const botStates = useRef('');
-  useEffect(() => subscribeAfterPaint(sharedFeeds.subscribe, () => {
+  useEffect(() => sharedFeeds.subscribe(() => {
     const states = sharedFeeds.get().states;
     if (!states) return;
-    const botSessions: readonly SessionStateRef[] = botGroups.current.flatMap(group => botViews(group).flatMap(view => view.binding ? [view.binding] : []));
-    const signature = JSON.stringify(botSessions.map(session => states.state(session).state));
+    const signature = JSON.stringify(botSessions.current.map(session => states.state(session).state));
     if (signature === botStates.current) return;
     const first = botStates.current === '';
     botStates.current = signature;

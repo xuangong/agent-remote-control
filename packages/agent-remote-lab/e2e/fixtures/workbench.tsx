@@ -31,6 +31,11 @@ function WorkbenchFixture() {
     setLoading(false);
     resolveHistory.current?.();
   }
+  // A read that settles with no older row while the page still claims older history: a journal's start the Host could not extend.
+  function finishHistoryEmpty() {
+    setLoading(false);
+    resolveHistory.current?.();
+  }
   return <div style={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)' }}>
     <nav aria-label="Fixture updates" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
       <button onClick={append}>Append live</button>
@@ -39,6 +44,7 @@ function WorkbenchFixture() {
       <button onClick={() => setState((current) => ({ ...current, timeline: { ...current.timeline, epoch: `${current.timeline.epoch}-replaced` } }))}>Replace epoch</button>
       <button onClick={() => setState((current) => ({ ...current, agent: { ...current.agent!, id: `${current.agent!.id}-next` } }))}>Switch Agent</button>
       <button disabled={!loading} onClick={finishHistory}>Complete history with live</button>
+      <button disabled={!loading} onClick={finishHistoryEmpty}>Complete history with nothing older</button>
     </nav>
     <section hidden={!visible} style={{ minHeight: 0 }}><LabWorkbench state={state} sessionStatus={synchronizing ? 'catching_up' : 'ready'} visible={visible} actions={{ loadOlder, sendMessage: async () => {} }} /></section>
     <section hidden={visible}>Trace fixture</section>

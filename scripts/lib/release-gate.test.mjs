@@ -226,6 +226,8 @@ test('each timing is compared with the last release, and a rise over 20 ms is a 
   assert.equal(lines[0], '  M1 first-paint-from-device-store (claude 300 ms 2% loss): 285 ms, controller-v0.3.49 261 ms, +24 ms');
   assert.deepEqual(warnings, ['WARNING: M1 first-paint-from-device-store (claude 300 ms 2% loss) rose 24 ms over controller-v0.3.49 (261 -> 285 ms), more than 20 ms']);
   assert.deepEqual(compareBudgets(now, undefined).compared, []);
+  const median = timingBudgets({ scenarios: [{ scenario: 'M1', measurements: { budgets: [{ ...at('claude 300 ms 2% loss', 270), samplesMs: [262, 270, 301, 255, 274] }] } }] });
+  assert.deepEqual(median.map(item => [item.valueMs, item.samplesMs]), [[270, [262, 270, 301, 255, 274]]]);
   assert.equal(compareBudgets([at('claude 300 ms 2% loss', 250)], previous).lines[0], '  M1 first-paint-from-device-store (claude 300 ms 2% loss): 250 ms, last release 261 ms, -11 ms');
 });
 

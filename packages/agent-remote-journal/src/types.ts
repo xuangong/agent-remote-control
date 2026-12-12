@@ -76,8 +76,6 @@ export interface JournalMeta {
   head?: JournalHead;
   /** Set when a publication of the session was refused and its rows are missing; cleared by a replacement, which rebuilds the journal. */
   incomplete?: true;
-  /** What the history backfill prepended to this journal, in UTF-8 bytes of the publications; it counts against the backfill budgets until a replacement starts the journal again. */
-  backfillBytes?: number;
 }
 
 export interface JournalState {
@@ -116,8 +114,6 @@ export interface JournalListing {
   hasHead: boolean;
   /** The estimate that came with the journal's latest changes. */
   bytes: number;
-  /** What the history backfill prepended to the journal; absent in a listing that does not know it. */
-  backfillBytes?: number;
 }
 
 /** What a store can do over many journals at once, by the prefix of their keys. */

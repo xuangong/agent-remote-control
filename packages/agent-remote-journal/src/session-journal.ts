@@ -131,8 +131,6 @@ export class SessionJournal {
     return item !== undefined && item.body !== null && item.detail === undefined;
   }
 
-  /** What the history backfill prepended to this journal, in UTF-8 bytes of the publications. */
-  get backfillBytes(): number { return this.meta.backfillBytes ?? 0; }
 
   /**
    * An estimate of what the journal holds: the size of its meta and of each item record as stored, in UTF-8 bytes of JSON.
@@ -435,16 +433,14 @@ export class SessionJournal {
     this.removedKeys.clear();
     this.replaced = true;
     delete this.meta.incomplete;
-    delete this.meta.backfillBytes;
     for (const item of next) this.insertLast(item);
     return epoch;
   }
 
   /**
-   * Adds older items below the lowest sequence as one batch, oldest first. Items already known are skipped. `backfillBytes` is the
-   * size of a publication of the history backfill, which the journal adds to what its backfill holds.
+   * Adds older items below the lowest sequence as one batch, oldest first. Items already known are skipped.
    */
-  prepend(publication: JournalPublication, older: readonly JournalItemInput[], backfillBytes = 0): JournalRow[] {
+  prepend(publication: JournalPublication, older: readonly JournalItemInput[]): JournalRow[] {
     if (this.duplicate(publication)) return [];
     const seen = new Set<string>();
     const fresh = older.filter(({ row }) => {
@@ -466,7 +462,6 @@ export class SessionJournal {
       this.touch(item.itemKey);
     }
     this.meta.minSeq = first;
-    if (backfillBytes > 0) { this.meta.backfillBytes = this.backfillBytes + backfillBytes; this.metaDirty = true; }
     return rows;
   }
 

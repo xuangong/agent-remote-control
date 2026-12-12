@@ -306,13 +306,13 @@ export const journalStoreCases: ReadonlyArray<StoreConformanceCase<JournalStoreU
     },
   },
   {
-    name: 'restores an item without its detail, its words kept by eviction, and what the backfill prepended',
+    name: 'restores an item without its detail, and its words kept by eviction',
     async run(open) {
       const { store } = await open();
       const { journal, at } = openJournal();
       journal.append(at(), row('m1', 'live', 'turn-9'));
       const hollow = { ...shellCall('c0', 'pnpm test', 'Tests 971 passed'), item: withoutDetail(shellCall('c0', 'pnpm test', 'Tests 971 passed').item), detail: 'host' as const };
-      journal.prepend(at(), [{ row: hollow, digest: 'digest-c0' }], 321);
+      journal.prepend(at(), [{ row: hollow, digest: 'digest-c0' }]);
       journal.append(at(), shellCall('c1', 'ls', 'a b', 'turn-1'));
       journal.complete(at(), 'c1', 'digest-c1');
       journal.append(at(), row('m2', 'latest', 'turn-2'));
@@ -321,9 +321,7 @@ export const journalStoreCases: ReadonlyArray<StoreConformanceCase<JournalStoreU
       await store.apply(journal.takeChanges()!);
       const restored = await restore(store, journal.sessionKey);
       expectEqual(restored.state(), journal.state(), 'state');
-      expectEqual(restored.backfillBytes, 321, 'what the backfill prepended');
       expectTrue(!restored.whole('c0') && !restored.whole('c1') && restored.whole('m1'), 'which bodies are whole');
-      expectEqual((await store.catalog?.list(''))?.map(({ backfillBytes }) => backfillBytes ?? 0), [321], 'listed backfill bytes');
       expectEqual(restored.fill('c0', bodyFromRow(shellCall('c0', 'pnpm test', 'Tests 971 passed')), 'digest-c0'), 'filled', 'fill of the item without its detail');
       await store.apply(restored.takeChanges()!);
       expectEqual((await restore(store, journal.sessionKey)).wholeEntry('c0')?.item, shellCall('c0', 'pnpm test', 'Tests 971 passed').item, 'the whole item after the fill');

@@ -28,7 +28,7 @@ export class MemoryJournalStore implements JournalStore {
   readonly catalog: JournalCatalog = {
     list: async prefix => [...this.sessions]
       .filter(([sessionKey]) => sessionKey.startsWith(prefix))
-      .map(([sessionKey, session]) => ({ sessionKey, hasHead: session.meta.head !== undefined, bytes: session.bytes, ...(session.meta.backfillBytes ? { backfillBytes: session.meta.backfillBytes } : {}) }))
+      .map(([sessionKey, session]) => ({ sessionKey, hasHead: session.meta.head !== undefined, bytes: session.bytes }))
       .sort((left, right) => (left.sessionKey < right.sessionKey ? -1 : left.sessionKey > right.sessionKey ? 1 : 0)),
     deletePrefix: async prefix => {
       for (const sessionKey of [...this.sessions.keys()]) if (sessionKey.startsWith(prefix)) this.sessions.delete(sessionKey);

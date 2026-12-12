@@ -37,16 +37,14 @@ const entriesOf = (journal: SessionJournal, request: Partial<typeof tail> & { it
 };
 
 describe('items without their detail', () => {
-  it('stores a prepended item as it came, with the digest of the whole item, and counts the backfill bytes', () => {
+  it('stores a prepended item as it came, with the digest of the whole item', () => {
     const { journal, publish } = openJournal();
     journal.append(publish(), text('m1', 'm1', 'live'));
-    journal.prepend(publish(), [{ row: hollowCall('c0', 'Tests 971 passed', 'turn-0'), digest: 'digest-c0' }], 500);
+    journal.prepend(publish(), [{ row: hollowCall('c0', 'Tests 971 passed', 'turn-0'), digest: 'digest-c0' }]);
     const stored = journal.state().items.find(item => item.itemKey === 'c0');
     expect(stored).toMatchObject({ detail: 'host', digest: 'digest-c0', state: 'complete', body: { item: { type: 'tool_call', callId: 'c0' } } });
     expect(stored?.body?.item).not.toHaveProperty('result');
-    expect(journal.backfillBytes).toBe(500);
-    journal.prepend(publish(), [{ row: hollowCall('c-1', 'out', 'turn--1'), digest: 'digest-c-1' }], 250);
-    expect(journal.backfillBytes).toBe(750);
+    journal.prepend(publish(), [{ row: hollowCall('c-1', 'out', 'turn--1'), digest: 'digest-c-1' }]);
     expectSizeToHold(journal, 'after prepends');
   });
 
@@ -136,16 +134,6 @@ describe('eviction keeps words', () => {
     journal.append(publish(), wholeCall('c2', 'open one', 'turn-2'));
     expect(journal.evictRange(0, 1000, 'words')).toEqual(['c1', 'r1']);
     expect(journal.whole('c2')).toBe(true);
-  });
-
-  it('counts the bytes of the backfill until a replacement starts the journal again', () => {
-    const { journal, publish } = seeded();
-    journal.prepend(publish(), [{ row: hollowCall('c0', 'x', 'turn-0'), digest: 'digest-c0' }], 900);
-    journal.evict(1, 0, 'words');
-    expect(journal.backfillBytes).toBe(900);
-    expect(journal.sync(publish(), [{ row: text('n1', 'n1', 'fresh', 'turn-9'), digest: 'digest-n1' }], { roomBytes: Number.MAX_SAFE_INTEGER }).outcome).toBe('replaced');
-    expect(journal.backfillBytes).toBe(0);
-    expectSizeToHold(journal, 'after the replacement');
   });
 
   it('matches a window by digest, so a Controller that sends the whole items finds the held items without their detail unchanged', () => {

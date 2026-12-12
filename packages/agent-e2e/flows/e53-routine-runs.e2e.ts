@@ -1,4 +1,4 @@
-// E52, a routine's run in a sub-session of its own behaves as a one-off job: the real page, Relay and Controller, with a scripted provider. The bot holds
+// E53, a routine's run in a sub-session of its own behaves as a one-off job: the real page, Relay and Controller, with a scripted provider. The bot holds
 // its 8 work sub-sessions; a routine that names a model still runs, its sub-session ends by itself with its turn, and the bot reads the result with
 // nothing saying someone ended it. A run whose turn fails tells the bot once, with the cause and the fix; a second failure for the same cause is only
 // recorded. `E2E_BROWSER=webkit` runs it in WebKit.
@@ -20,7 +20,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await browser?.close(); await stack?.close(); });
 
-it('E52: a routine with a model runs while its bot holds 8 sub-sessions, ends by itself, and a failed run tells the bot once', async () => {
+it('E53: a routine with a model runs while its bot holds 8 sub-sessions, ends by itself, and a failed run tells the bot once', async () => {
   const { context } = await openPage(browser, stack.origin + '/?page=settings&group=assistants');
   const status = await (await context.request.get(stack.origin + '/auth/status')).json() as { basePath: string };
   const chains = `${stack.origin}${status.basePath}v1/remote/chains`;

@@ -140,7 +140,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     ...(options.inputImages ? {} : stateDirectory ? { inputImages: { directory: join(stateDirectory, 'input-images') } } : {}),
     ...(options.inputResources ? {} : stateDirectory ? { inputResources: { directory: join(stateDirectory, 'input-resources') } } : {}),
     ...(options.sessionRepliesFile || !stateDirectory ? {} : { sessionRepliesFile: join(stateDirectory, 'session-replies.json') }),
-    ...(options.transcriptWatcherFile || !stateDirectory ? {} : { transcriptWatcherFile: join(stateDirectory, 'transcript-watcher.json') }),
+    ...(options.transcriptWatcherDirectory || !stateDirectory ? {} : { transcriptWatcherDirectory: join(stateDirectory, 'transcript-watcher') }),
     ...(options.resourceIdKeyFile || !stateDirectory ? {} : { resourceIdKeyFile: join(stateDirectory, 'resource-id.key') }),
     ...(options.resourceIdIndexFile || !stateDirectory ? {} : { resourceIdIndexFile: join(stateDirectory, 'resource-id-index.json') }),
     ...(stateDirectory ? { outbox: { file: join(stateDirectory, 'outbox-receipts.json'), request: (call: OutboxHostCall) => connection.client.outboxRequest(call) } } : {}) });
@@ -789,8 +789,8 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     workerExtensions: successionWiring.workerExtensions, markShared: successionWiring.markShared, originalCreation, originalNativePrefix, assertHandoffState, acquireSession,
   } satisfies SessionCoreContext);
   for (const value of providers.all()) successionWiring.bindProvider(value);
-  const transcriptWatcher = options.transcriptWatcherFile ? createHostTranscriptWatcher({
-    file: options.transcriptWatcherFile, ...(options.transcriptWatcherLimits ? { limits: options.transcriptWatcherLimits } : {}), journals,
+  const transcriptWatcher = options.transcriptWatcherDirectory ? createHostTranscriptWatcher({
+    directory: options.transcriptWatcherDirectory, ...(options.transcriptWatcherLimits ? { limits: options.transcriptWatcherLimits } : {}), journals,
     registrations: () => providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false),
   }) : undefined;
   return { ...(observability ? { observability } : {}), relay, sessionStates, journals, ...(transcriptWatcher ? { transcriptWatcher } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },

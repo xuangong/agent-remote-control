@@ -24,7 +24,7 @@ function harness(sessions: WatchedSession[], options: { now?: number; published?
   const appended: string[] = [];
   const reaches: number[] = [];
   const stored = new Map<string, string>();
-  const ledger = fileWatcherLedger('/state/watch.json', { read: path => stored.get(path), write: (path, text) => { stored.set(path, text); } });
+  const ledger = fileWatcherLedger('/state/watch', { read: path => stored.get(path), write: (path, text) => { stored.set(path, text); } });
   const ports: TranscriptWatcherPorts = {
     // A session's update time moves as its transcript grows or changes.
     sessions: async () => sessions.map(entry => ({ ...entry, updatedAt: JSON.stringify(t.files.get(`${entry.providerId}:${entry.nativeSessionId}`) ?? []).length })),
@@ -98,7 +98,7 @@ describe('the transcript watcher', () => {
     await createTranscriptWatcher(h.ports).pass();
     // A new process: a ledger read again from the same file.
     h.files.get('claude:s')!.push('d');
-    h.ports.ledger = fileWatcherLedger('/state/watch.json', { read: path => h.stored.get(path), write: (path, text) => { h.stored.set(path, text); } });
+    h.ports.ledger = fileWatcherLedger('/state/watch', { read: path => h.stored.get(path), write: (path, text) => { h.stored.set(path, text); } });
     await createTranscriptWatcher(h.ports).pass();
     expect(h.appended).toEqual(['s:b', 's:c', 's:d']);
   });
@@ -146,10 +146,29 @@ describe('the transcript watcher', () => {
   it('reports the time it first began as the reach, the same after a restart', async () => {
     const h = harness([], { now: 42_000 });
     createTranscriptWatcher(h.ports).start();
-    const later = { ...h.ports, now: () => 99_000, ledger: fileWatcherLedger('/state/watch.json', { read: path => h.stored.get(path), write: (path, text) => { h.stored.set(path, text); } }) };
+    const later = { ...h.ports, now: () => 99_000, ledger: fileWatcherLedger('/state/watch', { read: path => h.stored.get(path), write: (path, text) => { h.stored.set(path, text); } }) };
     const restarted = createTranscriptWatcher(later);
     restarted.start();
     restarted.reconnected();
     expect(h.reaches).toEqual([42_000, 42_000, 42_000]);
+  });
+});
+
+describe('the watcher ledger', () => {
+  it('keeps each cursor in a file of its own, writes only that file when it moves, and holds none in memory', () => {
+    const stored = new Map<string, string>();
+    const writes: string[] = [];
+    const io = { read: (path: string) => stored.get(path), write: (path: string, text: string) => { writes.push(path); stored.set(path, text); } };
+    const ledger = fileWatcherLedger('/state/watch', io);
+    ledger.setCoveredSince(7);
+    ledger.setCursor('claude:a', 'cursor-a');
+    ledger.setCursor('claude:b', 'cursor-b');
+    ledger.setCursor('claude:a', 'cursor-a2');
+    expect(new Set(writes.slice(1)).size).toBe(2);
+    expect(writes.slice(1).every(path => path.startsWith('/state/watch/') && path.endsWith('.cursor'))).toBe(true);
+    stored.set(writes[1]!, 'changed on disk');
+    expect(ledger.cursor('claude:a')).toBe('changed on disk');
+    const again = fileWatcherLedger('/state/watch', io);
+    expect([again.coveredSince(), again.cursor('claude:b')]).toEqual([7, 'cursor-b']);
   });
 });

@@ -177,8 +177,8 @@ export interface AgentHostRuntimeOptions {
   inputResources?: InputResourceStoreOptions;
   /** Where each session's latest reply is kept across restarts; without it, replies are known only while this process runs. */
   sessionRepliesFile?: string;
-  /** Where the transcript watcher keeps its cursors and the time it began (history-backfill.md); without it no transcript is followed. */
-  transcriptWatcherFile?: string;
+  /** The directory where the transcript watcher keeps its cursors and the time it began (history-backfill.md); without it no transcript is followed. */
+  transcriptWatcherDirectory?: string;
   /** The watcher's pace (poll and listing intervals, bytes a read); the defaults of `TRANSCRIPT_WATCHER_LIMITS` when absent. */
   transcriptWatcherLimits?: Partial<import('../publisher/transcript-watcher.js').TranscriptWatcherLimits>;
   /** Where the secret of stable resource ids is kept; without it resource ids are random per process. */
@@ -225,7 +225,7 @@ export interface AgentHostRuntime {
   readonly sessionStates: SessionStatePublisher;
   /** Publishes the sessions of providers that declare journal support to their journals on the Relay. */
   readonly journals: JournalPublisher;
-  /** Appends what every session's transcript gains to its journal as it is written; absent without `transcriptWatcherFile`. */
+  /** Appends what every session's transcript gains to its journal as it is written; absent without `transcriptWatcherDirectory`. */
   readonly transcriptWatcher?: import('../publisher/transcript-watcher.js').TranscriptWatcher;
   /** The Host's sessions as session commands read them. */
   readonly sessionCatalog: SessionCallerCatalog;

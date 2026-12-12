@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { AgentNativeTimelineFollow, ProviderObservation } from '@orchardworks/agent-provider-sdk';
 
 /**
@@ -21,7 +23,7 @@ import type { AgentNativeTimelineFollow, ProviderObservation } from '@orchardwor
  *   back to which every chat is searched.
  *
  * Ports: the session listing, the provider's follow, whether a runtime publishes a session, the append, the ledger, a clock and a
- * scheduler. Memory: one cursor per session (bounded by the provider) and the observations of one follow call.
+ * scheduler. Memory: no cursor is held between passes (the ledger keeps them on disk); a pass holds one follow call's bytes and observations.
  */
 export interface WatchedSession { providerId: string; nativeSessionId: string; createdAt: number; updatedAt: number }
 
@@ -142,20 +144,23 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
   };
 }
 
-/** The ledger in a JSON file of the Controller's state directory, written whole on each change of a cursor. */
-export function fileWatcherLedger(path: string, files: { read(path: string): string | undefined; write(path: string, text: string): void }): WatcherLedger {
+/**
+ * The ledger in a directory of the Controller's state: the time the watcher began in one file and each session's cursor in a file of
+ * its own, read when the session is followed and written when its cursor moves. Nothing is held in memory per session, and a write
+ * is one session's cursor (at most a few tens of KB), never the whole ledger.
+ */
+export function fileWatcherLedger(directory: string, files: { read(path: string): string | undefined; write(path: string, text: string): void }): WatcherLedger {
+  const sincePath = `${directory}/covered-since.json`;
+  const cursorPath = (key: string) => `${directory}/${createHash('sha256').update(key).digest('hex').slice(0, 32)}.cursor`;
   let since: number | undefined;
-  const cursors = new Map<string, string>();
   try {
-    const stored = JSON.parse(files.read(path) ?? '{}') as { coveredSince?: unknown; cursors?: Record<string, unknown> };
-    if (typeof stored.coveredSince === 'number') since = stored.coveredSince;
-    for (const [key, value] of Object.entries(stored.cursors ?? {})) if (typeof value === 'string') cursors.set(key, value);
+    const stored = JSON.parse(files.read(sincePath) ?? 'null') as unknown;
+    if (typeof stored === 'number') since = stored;
   } catch { /* A ledger that cannot be read starts again: sessions are followed from their current end. */ }
-  const save = () => { try { files.write(path, JSON.stringify({ coveredSince: since, cursors: Object.fromEntries(cursors) })); } catch { /* The next change writes it again. */ } };
   return {
     coveredSince: () => since,
-    setCoveredSince(at) { since = at; save(); },
-    cursor: key => cursors.get(key),
-    setCursor(key, cursor) { cursors.set(key, cursor); save(); },
+    setCoveredSince(at) { since = at; try { files.write(sincePath, JSON.stringify(at)); } catch { /* Kept in memory; written again at the next start. */ } },
+    cursor: key => { try { return files.read(cursorPath(key)) || undefined; } catch { return undefined; } },
+    setCursor(key, cursor) { try { files.write(cursorPath(key), cursor); } catch { /* The next follow reads from the cursor written before. */ } },
   };
 }

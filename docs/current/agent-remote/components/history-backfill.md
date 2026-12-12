@@ -89,8 +89,14 @@ What follows from it:
   (it binds it from the head); the Controller attaches in the background.
 
 ## Limits
-- W11. The text index keeps 64 MiB per Host (message-search C13); the journal keeps its own limits (journal C13 to C16). The watcher's
-  ledger holds one bounded cursor per session.
+- W11. The text index keeps 64 MiB per Host (message-search C13); the journal keeps its own limits (journal C13 to C16). The watcher holds
+  no cursor in memory between passes: each session's cursor (at most about 25 KiB) is a file of its own in the Controller's state
+  (`transcript-watcher/`), read when the session is followed and written when it moves. A pass follows one session at a time, so its
+  memory is one follow call: at most 4 MiB of transcript and its observations.
+  Measured (`transcript-follow-memory.local.test.ts`, 50 synthetic transcripts growing 2 MB each a round to 10 MB, followed in turn):
+  following them holds 3.3 MiB more than the same run without follows, about 67 KiB a session, all of it the cursors this test keeps in
+  memory (the Controller keeps them on disk instead); one follow call of 2 MB allocates at most 8.2 MiB. The 214 MiB of the earlier
+  growing-transcript run is that whole test process (Node, the test runner and the synthetic file's writer), not what a follow holds.
 - W12. Nothing the watcher appends reaches the index except message text, with credentials replaced (message-search C7, C8).
 
 ## Tests

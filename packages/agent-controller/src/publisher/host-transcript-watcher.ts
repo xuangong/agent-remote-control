@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 import {
   AgentOperationRejectedError,
@@ -40,7 +40,7 @@ const APPEND_WAIT_MS = 30_000;
  * the Relay holds them. A runtime attached meanwhile supersedes it, and the append is tried again at the next pass.
  */
 export function createHostTranscriptWatcher(options: {
-  file: string;
+  directory: string;
   limits?: Partial<TranscriptWatcherLimits>;
   journals: JournalPublisher;
   registrations(): readonly Pick<AgentHostProviderRegistration, 'adapter' | 'directory'>[];
@@ -87,9 +87,9 @@ export function createHostTranscriptWatcher(options: {
     },
     granted: () => journals.granted(),
     reportReach: reach => { journals.reportBackfill(reach); },
-    ledger: fileWatcherLedger(options.file, {
+    ledger: fileWatcherLedger(options.directory, {
       read: path => { try { return readFileSync(path, 'utf8'); } catch { return undefined; } },
-      write: (path, text) => { writeFileSync(path, text, { mode: 0o600 }); },
+      write: (path, text) => { mkdirSync(options.directory, { recursive: true, mode: 0o700 }); writeFileSync(path, text, { mode: 0o600 }); },
     }),
     now: Date.now,
     schedule: (callback, delayMs) => { const timer = setTimeout(callback, delayMs); timer.unref?.(); return timer; },

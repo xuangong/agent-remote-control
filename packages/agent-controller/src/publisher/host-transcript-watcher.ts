@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import {
   AgentOperationRejectedError,
@@ -38,8 +38,14 @@ function syncDirectory(directory: string): void {
   try { handle = openSync(directory, 'r'); fsyncSync(handle); } catch { /* Not every file system syncs a directory. */ } finally { if (handle !== undefined) closeSync(handle); }
 }
 
-/** The ledger's files on disk: a write is a temporary file, synced, renamed over the old one, and the rename synced. */
+/**
+ * The ledger's files on disk: a write is a temporary file, synced, renamed over the old one, and the rename synced. Temporary files a
+ * process left when it ended in the middle of a write are removed when the ledger is opened: no write of this process is under way yet.
+ */
 export function durableLedgerFiles(directory: string): LedgerFiles {
+  let names: string[] = [];
+  try { names = readdirSync(directory); } catch { /* No ledger yet. */ }
+  for (const name of names) if (name.endsWith('.tmp')) rmSync(join(directory, name), { force: true });
   return {
     read: path => { try { return readFileSync(path, 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; } },
     writeAtomic: (path, text) => {

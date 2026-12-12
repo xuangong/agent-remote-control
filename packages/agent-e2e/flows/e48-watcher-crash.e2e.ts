@@ -40,6 +40,10 @@ async function cursorFilesWhole(): Promise<{ files: number; damaged: number }> {
 }
 
 it('E48: a watcher killed 200 times mid-write loses no line and adds none twice', async () => {
+  // The watcher's first run records where the transcript starts and only then claims coverage; every line after it must arrive.
+  const first = start('drain');
+  await first.ready;
+  expect(await first.exited).toBe(0);
   let next = 0;
   let damagedSeen = 0;
   /** Where each kill landed: after an extend and before its cursor was saved, while saving, or between calls. */
@@ -58,16 +62,19 @@ it('E48: a watcher killed 200 times mid-write loses no line and adds none twice'
     if (last === 'extended') landed.afterExtend += 1; else if (last === 'saving') landed.whileSaving += 1; else landed.between += 1;
     damagedSeen += (await cursorFilesWhole()).damaged;
   }
+  const strayBefore = (await readdir(join(directory, 'ledger'))).filter(name => name.endsWith('.tmp')).length;
   const drain = start('drain');
   await drain.ready;
   expect(await drain.exited).toBe(0);
+  // A temporary file a killed write left is removed when the ledger opens again.
+  expect((await readdir(join(directory, 'ledger'))).filter(name => name.endsWith('.tmp'))).toEqual([]);
 
   const database = await openNodeJournalDatabase(join(directory, 'journal.db'));
   try {
     const state = await new SqlJournalStore(database).load('host-1:claude:watched');
     const keys = state?.items.map(item => item.itemKey) ?? [];
     const expected = Array.from({ length: next }, (_, at) => `line-${String(at).padStart(5, '0')}`);
-    process.stderr.write(`E48: ${KILLS} kills, ${next} lines, ${keys.length} in the journal, ${new Set(keys).size} distinct; damaged cursor files seen after a kill: ${damagedSeen}; kills after an extend before its cursor was saved ${landed.afterExtend}, while saving ${landed.whileSaving}, between calls ${landed.between}\n`);
+    process.stderr.write(`E48: ${KILLS} kills, ${next} lines, ${keys.length} in the journal, ${new Set(keys).size} distinct; damaged cursor files seen after a kill: ${damagedSeen}; temporary files left by the last kill ${strayBefore}, none after the restart; kills after an extend before its cursor was saved ${landed.afterExtend}, while saving ${landed.whileSaving}, between calls ${landed.between}\n`);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).toEqual(expected);
     expect(damagedSeen).toBe(0);

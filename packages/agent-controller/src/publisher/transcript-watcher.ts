@@ -5,8 +5,9 @@ import type { AgentNativeTimelineFollow, ProviderObservation } from '@orchardwor
 /**
  * The transcript watcher (history-backfill.md): follows every native session's transcript as it is written and appends what is new to
  * the session's journal, so search finds every message written since the watcher began and any session opens from its journal. Old
- * history is never read: a session first seen starts at the transcript's current end, unless it was created after the watcher began,
- * in which case it is read from its start (all of it is new).
+ * history is never read. Coverage (the reach) is claimed only for what is in the journal: the first pass records where every session
+ * starts (its transcript's end) before it claims coverage from that moment; a session created later is read from its start; an older
+ * session first seen later has its start recorded first, and coverage moves to that moment when it was written to meanwhile.
  *
  * Contract.
  * - The sessions are listed every `listMs` (a listing can be costly: Claude Code's reads every transcript's head). Each pass (every
@@ -79,13 +80,28 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
   let listedAt = Number.NEGATIVE_INFINITY;
   let known: readonly WatchedSession[] = [];
 
-  const coveredSince = (): number => {
-    const at = ports.ledger.coveredSince();
-    if (at !== undefined) return at;
-    const now = ports.now();
-    ports.ledger.setCoveredSince(now);
-    return now;
-  };
+  /** Raises the time from which every chat is covered, and tells the Relay. */
+  const cover = (at: number) => { ports.ledger.setCoveredSince(at); ports.reportReach(at); };
+
+  /** Records where a session never followed starts: its transcript's end now. Nothing before it is claimed. */
+  async function recordStart(session: WatchedSession): Promise<void> {
+    const end = await ports.follow(session, { maxBytes: limits.maxBytes });
+    ports.ledger.setCursor(keyOf(session), end.cursor);
+  }
+
+  /**
+   * The first pass of a watcher that never covered anything: the start of every session is recorded first, and only then is coverage
+   * claimed, from that moment, so a crash on the way claims nothing and the next start records again.
+   */
+  async function establish(): Promise<void> {
+    known = await ports.sessions();
+    listedAt = ports.now();
+    for (const session of known) {
+      if (stopped) return;
+      if (ports.ledger.cursor(keyOf(session)).state === 'none') await recordStart(session);
+    }
+    cover(ports.now());
+  }
 
   async function followOne(session: WatchedSession, since: number): Promise<void> {
     const key = keyOf(session);
@@ -97,10 +113,17 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
       if (end.cursor !== savedCursor) ports.ledger.setCursor(key, end.cursor);
       return;
     }
+    if (saved.state === 'none' && session.createdAt < since) {
+      // An older session first seen after coverage began (listed late): its start is recorded first. If it was written to since
+      // coverage began, what was written before now is not in its journal, so coverage moves to now rather than claim it.
+      await recordStart(session);
+      if (session.updatedAt > since) cover(ports.now());
+      return;
+    }
     let cursor = savedCursor;
-    // A session never followed starts at the end (or its start, when it is newer than the watcher); a lost cursor is read again from
-    // the start, never from the end, so nothing is skipped.
-    let fromStart = saved.state === 'lost' || saved.state === 'none' && session.createdAt >= since;
+    // A session created since coverage began is read from its start; a lost cursor is read again from the start, never from the end,
+    // so nothing is skipped (the extend adds nothing twice).
+    let fromStart = saved.state === 'lost' || saved.state === 'none';
     for (;;) {
       const read = await ports.follow(session, { ...(cursor !== undefined ? { cursor } : fromStart ? { fromStart: true as const } : {}), maxBytes: limits.maxBytes });
       fromStart = false;
@@ -113,7 +136,8 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
 
   async function runPass(): Promise<void> {
     if (!ports.granted()) return;
-    const since = coveredSince();
+    const since = ports.ledger.coveredSince();
+    if (since === undefined) { await establish(); return; }
     if (ports.now() - listedAt >= limits.listMs) { known = await ports.sessions(); listedAt = ports.now(); }
     for (const session of known) {
       if (stopped) return;
@@ -138,10 +162,14 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
     start() {
       if (started || stopped) return;
       started = true;
-      ports.reportReach(coveredSince());
+      const since = ports.ledger.coveredSince();
+      if (since !== undefined) ports.reportReach(since);
       void pass().finally(later);
     },
-    reconnected() { if (started && !stopped) ports.reportReach(coveredSince()); },
+    reconnected() {
+      const since = ports.ledger.coveredSince();
+      if (started && !stopped && since !== undefined) ports.reportReach(since);
+    },
     stop() {
       stopped = true;
       if (timer !== undefined) ports.cancel(timer);

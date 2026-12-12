@@ -70,7 +70,7 @@ import { createSessionCommands } from './session-core/session-commands.js';
 import type { SessionCoreContext } from './session-core/context.js';
 import { createSuccessionWiring } from './session-core/succession-wiring.js';
 import { createJournalPublisher } from './publisher/journal-publisher.js';
-import { createHostHistoryBackfill } from './publisher/host-history-backfill.js';
+import { createHostTranscriptWatcher } from './publisher/host-transcript-watcher.js';
 import { loadResourceIdKey } from './resource-id-key.js';
 import { FileResourceIdIndex } from './resource-id-index-file.js';
 import { type SessionCallerCatalog } from './session-callers.js';
@@ -140,7 +140,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     ...(options.inputImages ? {} : stateDirectory ? { inputImages: { directory: join(stateDirectory, 'input-images') } } : {}),
     ...(options.inputResources ? {} : stateDirectory ? { inputResources: { directory: join(stateDirectory, 'input-resources') } } : {}),
     ...(options.sessionRepliesFile || !stateDirectory ? {} : { sessionRepliesFile: join(stateDirectory, 'session-replies.json') }),
-    ...(options.historyBackfillFile || !stateDirectory ? {} : { historyBackfillFile: join(stateDirectory, 'history-backfill.json') }),
+    ...(options.transcriptWatcherFile || !stateDirectory ? {} : { transcriptWatcherFile: join(stateDirectory, 'transcript-watcher.json') }),
     ...(options.resourceIdKeyFile || !stateDirectory ? {} : { resourceIdKeyFile: join(stateDirectory, 'resource-id.key') }),
     ...(options.resourceIdIndexFile || !stateDirectory ? {} : { resourceIdIndexFile: join(stateDirectory, 'resource-id-index.json') }),
     ...(stateDirectory ? { outbox: { file: join(stateDirectory, 'outbox-receipts.json'), request: (call: OutboxHostCall) => connection.client.outboxRequest(call) } } : {}) });
@@ -208,8 +208,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       ...(runtime.journals.capable() ? { journal: {
         available: (writer: { send(json: string): void } | undefined) => { fence.whenCurrent(current, () => {
           runtime.journals.available(writer);
-          // The backfill starts with the first grant of journals and tells a new connection how far it reached.
-          if (writer) { runtime.historyBackfill?.start(); runtime.historyBackfill?.reconnected(); }
+          // The watcher starts with the first grant of journals and tells each new connection from when it covers every chat.
+          if (writer) { runtime.transcriptWatcher?.start(); runtime.transcriptWatcher?.reconnected(); }
         }); },
         receive: (message: JournalRelayMessage) => { fence.whenCurrent(current, () => runtime.journals.receive(message)); },
         shown: (sessionKeys: readonly string[], warm?: JournalWarm) => { fence.whenCurrent(current, () => runtime.sessionsShown(sessionKeys, warm)); }, warm: true as const, presenceActions: true as const, residentBudget: true as const } } : {}),
@@ -789,12 +789,11 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     workerExtensions: successionWiring.workerExtensions, markShared: successionWiring.markShared, originalCreation, originalNativePrefix, assertHandoffState, acquireSession,
   } satisfies SessionCoreContext);
   for (const value of providers.all()) successionWiring.bindProvider(value);
-  const historyBackfill = options.historyBackfillFile ? createHostHistoryBackfill({
-    file: options.historyBackfillFile, ...(options.historyBackfillLimits ? { limits: options.historyBackfillLimits } : {}), journals,
+  const transcriptWatcher = options.transcriptWatcherFile ? createHostTranscriptWatcher({
+    file: options.transcriptWatcherFile, ...(options.transcriptWatcherLimits ? { limits: options.transcriptWatcherLimits } : {}), journals,
     registrations: () => providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false),
-    hostBusy: () => sessions.all().some(binding => liveAgent(binding.agentId)?.snapshot().payload.activeTurn != null),
   }) : undefined;
-  return { ...(observability ? { observability } : {}), relay, sessionStates, journals, ...(historyBackfill ? { historyBackfill } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
+  return { ...(observability ? { observability } : {}), relay, sessionStates, journals, ...(transcriptWatcher ? { transcriptWatcher } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
     sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) {
       configuredResidentCap = warm.residentCap;
       warmKeeper.update({ members: parseWarmMembers(warm.members), limit: warm.limit });
@@ -834,7 +833,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       await bounded(successionReady, shutdownTimeoutMs).catch(() => undefined);
       if (workerSupportTimer) clearInterval(workerSupportTimer);
       await bounded(team?.close() ?? Promise.resolve(), shutdownTimeoutMs).catch(() => undefined);
-      await bounded(historyBackfill?.stop() ?? Promise.resolve(), shutdownTimeoutMs).catch(() => undefined);
+      transcriptWatcher?.stop();
       await bounded(journals.drain(1000), shutdownTimeoutMs).catch(() => undefined);
       journals.close();
       await bounded(outbox?.close() ?? Promise.resolve(), shutdownTimeoutMs).catch(() => undefined);

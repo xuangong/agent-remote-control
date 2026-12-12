@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import {
-  hasDetail, ITEM_DETAIL_ON_HOST, JOURNAL_FILL_MAX_ITEMS, REMOTE_HOST_UPLINK_VERSION, withoutDetail,
-  type AgentSnapshot, type AgentSnapshotPayload, type BackgroundActivity, type CompleteItemInput, type JournalItemInput, type JournalPublishEntry, type JournalRelayMessage,
+  JOURNAL_FILL_MAX_ITEMS, REMOTE_HOST_UPLINK_VERSION,
+  type AgentSnapshot, type AgentSnapshotPayload, type BackgroundActivity, type CompleteItemInput, type JournalPublishEntry, type JournalRelayMessage,
   type RemoteHostUplinkMessage, type ResourceBinding,
 } from '@orchardworks/agent-remote-protocol';
 import type { AgentJournalSubscription, AgentJournalTap, AgentManagerEvent } from '@orchardworks/agent-session-runtime';
@@ -12,15 +12,6 @@ import {
   blocksOf, chunkOps, digestOf, entryBytes, groupItems, isLiveOnlyRow, mergedRow, MESSAGE_BUDGET_BYTES, sizedItems, type PublishOp, type SizedOp, type TimelineItem,
 } from './journal-items.js';
 import { outcomeOps, rebindOps, windowOp } from './journal-reconcile.js';
-
-/**
- * What one backfill step did: `more` and `done` published (or found nothing older yet / nothing left), `capped` the Relay
- * refused it for the backfill budget, `not_live` the journal is not live on this connection. `oldestAt` is the time of the
- * oldest item the step published.
- */
-export type BackfillStep =
-  | { status: 'more' | 'done' | 'capped'; bytes: number; oldestAt?: number }
-  | { status: 'not_live' };
 
 /** What a publication needs from the agent manager of its session. */
 export interface JournalSource {
@@ -88,6 +79,11 @@ export interface SessionPublicationOptions {
   context: PublicationContext;
   /** The publication ended for good: the session closed or was released. */
   onFinished(): void;
+  /**
+   * `append`: the source holds only items written after what the journal holds (the transcript watcher), so the open appends them
+   * whole, item by item, instead of offering a window; a window of only new items would read as a changed history. The default is `window`.
+   */
+  opening?: 'window' | 'append';
 }
 
 type QueuedOp =
@@ -166,8 +162,6 @@ export class SessionPublication {
   private refusedWindow: string | undefined;
   /** Items the wire refuses; they stay out for as long as the session is followed. */
   private readonly skipped = new Set<string>();
-  /** The oldest item the journal holds, as its last acknowledgement said; where a backfill prepends. */
-  private oldestItemKey: string | undefined;
 
   constructor(private readonly options: SessionPublicationOptions) {}
 
@@ -179,6 +173,8 @@ export class SessionPublication {
   get followed(): JournalSource { return this.options.source; }
 
   /** Whether a request of the Relay can be answered soon: the journal is live, or was opened in this cycle and is being sent. */
+  get isLive(): boolean { return this.phase === 'live'; }
+
   get requestable(): boolean { return this.phase === 'live' || (this.phase === 'opening' && this.generation > 0); }
 
   /** A connection holds the grant, or the session was just attached: open the journal. A connection that replaces another opens it again, because the Relay forgot what the earlier one opened. */
@@ -345,6 +341,7 @@ export class SessionPublication {
 
   /** Opens the journal, sends the newest window, the outcomes and rebinds of the whole timeline and the head, and goes live. */
   private async publishWindow(token: number): Promise<void> {
+    if (this.options.opening === 'append') { await this.publishAppended(token); return; }
     const subscription = this.source.subscribeJournal({ event: event => this.onEvent(token, event), closed: () => this.onClosed(token), identityMissing: () => this.onIdentityMissing(token) });
     this.subscription = subscription;
     // A manager that already broke the identity contract says so in the next tick; the journal is not opened for a session that is given up.
@@ -387,6 +384,26 @@ export class SessionPublication {
     }
     this.check(token);
     this.refusedWindow = undefined;
+    this.goLive();
+  }
+
+  /** Opens the journal and appends every complete item the source holds, whole, then the head, and goes live (`opening: 'append'`). */
+  private async publishAppended(token: number): Promise<void> {
+    const subscription = this.source.subscribeJournal({ event: event => this.onEvent(token, event), closed: () => this.onClosed(token), identityMissing: () => this.onIdentityMissing(token) });
+    this.subscription = subscription;
+    await Promise.resolve();
+    this.check(token);
+    await this.open(token);
+    this.check(token);
+    const items = this.sendable(subscription.rows).filter(item => item.complete);
+    const ops: SizedOp[] = [];
+    const sized = (op: PublishOp): SizedOp => ({ op, bytes: entryBytes(op) ?? this.limits.messageBudgetBytes });
+    for (const item of items) {
+      ops.push(sized({ op: 'append', row: mergedRow(item) }));
+      ops.push(sized({ op: 'complete', itemKey: item.key, digest: await digestOf(item) }));
+    }
+    for (const chunk of chunkOps([...ops, ...outcomeOps(items), ...rebindOps(items), this.takeHead()], this.limits.messageBudgetBytes)) await this.publish(token, chunk);
+    this.check(token);
     this.goLive();
   }
 
@@ -454,10 +471,9 @@ export class SessionPublication {
       const entries = chunk.ops.map((op, at) => ({ sequence: first + at, ...op }) as JournalPublishEntry);
       const last = first + chunk.ops.length - 1;
       const generation = this.generation;
-      const ack = await this.ask(token, { uplinkVersion: REMOTE_HOST_UPLINK_VERSION, type: 'journal_publish', sessionKey: this.options.sessionKey, generation, entries },
+      await this.ask(token, { uplinkVersion: REMOTE_HOST_UPLINK_VERSION, type: 'journal_publish', sessionKey: this.options.sessionKey, generation, entries },
         message => message.type === 'journal_ack' && message.generation === generation && message.watermark >= last);
       this.sequence = last;
-      if (ack.type === 'journal_ack') this.oldestItemKey = ack.oldestItemKey;
     } finally {
       release();
     }
@@ -669,63 +685,6 @@ export class SessionPublication {
   }
 
   /** Publishes the complete items older than the journal's oldest in the manager's timeline, reading further native history when it has too few. */
-  /**
-   * One step of the history backfill (history-backfill.md C1): reads native history older than the journal's oldest item, as
-   * many pages as it takes to find it and at most `pages`, and prepends up to `limit` of those items, oldest first, marked
-   * `backfill`, each item that has detail without it (`withoutDetail`, `detail: 'host'`; the digest stays the whole item's).
-   * Answers whether older history remains, the bytes published, and the time of the oldest item now in the journal. A quota
-   * refusal ends the session's backfill (`capped`) and leaves the journal whole (journal C20).
-   */
-  async backfillStep(limit: number, pages: number): Promise<BackfillStep> {
-    if (this.phase !== 'live') return { status: 'not_live' };
-    const token = this.cycle;
-    const anchorKey = this.oldestItemKey;
-    if (!anchorKey) return { status: 'done', bytes: 0 };
-    const older = (): TimelineItem[] => {
-      const items = this.sendable(this.source.timelineRows());
-      const anchor = items.findIndex(item => item.key === anchorKey);
-      return anchor <= 0 ? [] : items.slice(0, anchor).filter(item => item.complete);
-    };
-    let candidates = older();
-    for (let reads = 0; candidates.length === 0 && reads < pages && this.source.hasOlderHistory(); reads += 1) {
-      const loaded = await this.source.loadOlderHistory().catch(() => ({ added: 0, more: false }));
-      this.check(token);
-      candidates = older();
-      if (loaded.added === 0) break;
-    }
-    if (candidates.length === 0) return this.source.hasOlderHistory() ? { status: 'more', bytes: 0 } : { status: 'done', bytes: 0 };
-    const take = candidates.slice(-limit);
-    const { accepted, refused } = await sizedItems(take, digestOf);
-    for (const key of refused) this.skip(key);
-    const items = accepted.map(sized => {
-      const item = sized.item.row.item;
-      if (!hasDetail(item)) return sized;
-      const input: JournalItemInput = { ...sized.item, row: { ...sized.item.row, item: withoutDetail(item), detail: ITEM_DETAIL_ON_HOST } };
-      return { item: input, bytes: entryBytes({ op: 'prepend', items: [input] }) ?? sized.bytes };
-    });
-    const ops: SizedOp[] = [];
-    for (const block of blocksOf(items, this.limits.messageBudgetBytes).reverse()) {
-      const op: PublishOp = { op: 'prepend', items: block, backfill: true };
-      ops.push({ op, bytes: entryBytes(op) ?? this.limits.messageBudgetBytes });
-    }
-    let capped = false, bytes = 0;
-    await this.inLane(token, async () => {
-      for (const prepend of ops) {
-        await this.flushLive(token);
-        try { await this.publish(token, { ops: [prepend.op], bytes: prepend.bytes }); bytes += prepend.bytes; }
-        catch (error) {
-          if (!(error instanceof Refused) || error.reason !== 'quota_exceeded') throw error;
-          capped = true;
-          break;
-        }
-      }
-    });
-    const oldestAt = items[0]?.item.row.occurredAt;
-    if (capped) return { status: 'capped', bytes, ...(oldestAt === undefined ? {} : { oldestAt }) };
-    const more = candidates.length > take.length || this.source.hasOlderHistory();
-    return { status: more ? 'more' : 'done', bytes, ...(oldestAt === undefined ? {} : { oldestAt }) };
-  }
-
   private async answerOlder(token: number, request: Extract<JournalRelayMessage, { type: 'journal_older_request' }>): Promise<void> {
     this.check(token);
     const older = (): TimelineItem[] => {

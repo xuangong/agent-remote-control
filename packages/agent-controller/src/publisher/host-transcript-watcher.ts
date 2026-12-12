@@ -1,0 +1,97 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+
+import {
+  AgentOperationRejectedError,
+  type AgentCapabilities, type AgentRuntimeInfo, type AgentSession, type ProviderObservation, type ProviderStreamItem,
+} from '@orchardworks/agent-provider-sdk';
+import { AgentManager } from '@orchardworks/agent-session-runtime';
+
+import type { AgentHostProviderRegistration } from '../session-core/types.js';
+import type { JournalPublisher } from './journal-publisher.js';
+import { createTranscriptWatcher, fileWatcherLedger, type TranscriptWatcher, type TranscriptWatcherLimits, type WatchedSession } from './transcript-watcher.js';
+
+const capabilities: AgentCapabilities = {
+  history: true, sendMessage: false, steer: false, cancel: false, readResource: false, interactions: { question: false, planApproval: false, toolApproval: false },
+};
+
+/** Items a transcript watcher read, as a session for an agent manager: its stream is those items and a history boundary, and nothing more. */
+class FollowedItems implements AgentSession {
+  readonly capabilities = capabilities;
+  constructor(readonly providerId: string, readonly nativeSessionId: string, private readonly observations: readonly ProviderObservation[]) {}
+  async *observe(): AsyncIterable<ProviderStreamItem> {
+    for (const observation of this.observations) yield observation;
+    yield { type: 'history_boundary' };
+  }
+  async runtimeInfo(): Promise<AgentRuntimeInfo> {
+    return { providerId: this.providerId, sessionId: this.nativeSessionId, status: 'idle', persistence: { providerId: this.providerId, sessionId: this.nativeSessionId, opaque: '{}' } };
+  }
+  async sendMessage(): Promise<void> { throw new AgentOperationRejectedError('followed_only', 'Items read from a transcript take no input.'); }
+  async respondToInteraction(): Promise<void> { throw new AgentOperationRejectedError('followed_only', 'Items read from a transcript have no interactions.'); }
+  async dispose(): Promise<void> {}
+}
+
+/** How long an append waits for its journal to take the items. */
+const APPEND_WAIT_MS = 30_000;
+
+/**
+ * The transcript watcher of a Controller (`transcript-watcher.ts`): the sessions of every provider that follows transcripts and
+ * publishes journals; new items are appended through a publication that opens with them (`opening: 'append'`) and is released once
+ * the Relay holds them. A runtime attached meanwhile supersedes it, and the append is tried again at the next pass.
+ */
+export function createHostTranscriptWatcher(options: {
+  file: string;
+  limits?: Partial<TranscriptWatcherLimits>;
+  journals: JournalPublisher;
+  registrations(): readonly Pick<AgentHostProviderRegistration, 'adapter' | 'directory'>[];
+}): TranscriptWatcher {
+  const { journals } = options;
+  const followers = () => options.registrations().filter(({ adapter }) => adapter.followNativeTimeline !== undefined && adapter.journal !== undefined);
+  const adapterOf = (providerId: string) => followers().find(({ adapter }) => adapter.descriptor.providerId === providerId)?.adapter;
+  return createTranscriptWatcher({
+    sessions: async () => {
+      const found: WatchedSession[] = [];
+      for (const { directory } of followers()) {
+        for (const summary of await Promise.resolve(directory.list()).catch(() => [])) {
+          const createdAt = Date.parse(summary.createdAt);
+          found.push({ providerId: summary.providerId, nativeSessionId: summary.nativeSessionId, createdAt: Number.isFinite(createdAt) ? createdAt : 0 });
+        }
+      }
+      return found;
+    },
+    follow: async (session, read) => {
+      const adapter = adapterOf(session.providerId);
+      if (!adapter?.followNativeTimeline) throw new Error('The provider of a watched session no longer follows transcripts.');
+      return adapter.followNativeTimeline(session.nativeSessionId, read);
+    },
+    published: key => journals.publisherOf(key) !== undefined,
+    append: async (session, observations) => {
+      const adapter = adapterOf(session.providerId);
+      if (!adapter) throw new Error('The provider of a watched session is not registered.');
+      const agentId = `followed-${randomUUID()}`;
+      const manager = await AgentManager.attach({ agentId, provider: adapter.descriptor, journalContract: true, epoch: `followed-${randomUUID()}`,
+        session: new FollowedItems(session.providerId, session.nativeSessionId, observations) });
+      try {
+        await manager.ready;
+        if (!journals.attach({ agentId, providerId: session.providerId, nativeSessionId: session.nativeSessionId, source: manager, opening: 'append' })) throw new Error('The session cannot be published.');
+        const deadline = Date.now() + APPEND_WAIT_MS;
+        while (!journals.live(agentId)) {
+          if (Date.now() > deadline || journals.publisherOf(`${session.providerId}:${session.nativeSessionId}`) !== agentId) throw new Error('The journal did not take the items.');
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+      } finally {
+        await journals.release(agentId).catch(() => false);
+        await manager.close().catch(() => undefined);
+      }
+    },
+    granted: () => journals.granted(),
+    reportReach: reach => { journals.reportBackfill(reach); },
+    ledger: fileWatcherLedger(options.file, {
+      read: path => { try { return readFileSync(path, 'utf8'); } catch { return undefined; } },
+      write: (path, text) => { writeFileSync(path, text, { mode: 0o600 }); },
+    }),
+    now: Date.now,
+    schedule: (callback, delayMs) => { const timer = setTimeout(callback, delayMs); timer.unref?.(); return timer; },
+    cancel: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
+  }, options.limits);
+}

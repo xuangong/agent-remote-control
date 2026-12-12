@@ -932,44 +932,23 @@ describe('older history and fills the Relay asks for', () => {
     expect(manager.hasOlderHistory()).toBe(true);
   });
 
-  it('backfills older history before the journal\'s oldest item: messages whole, a step without its detail, marked backfill', async () => {
+  it('opens with the items a transcript watcher read appended whole, item by item, with no window, then the head', async () => {
     const relay = scriptedRelay();
     const publisher = publisherFor(relay);
     const tool = { ...item('history', 'c1', ''), event: { type: 'timeline', provider: 'fake', turnId: 'turn-1',
       item: { type: 'tool_call', callId: 'c1', name: 'Bash', status: 'completed', error: null, detail: { type: 'shell', command: 'ls' }, result: { content: [{ type: 'text', text: 'a.txt' }] } } } } as Observation;
-    await attachSession(publisher, [item('history', 'm3', 'Three')], [
-      { observations: [item('history', 'm1', 'One'), tool], nextCursor: 'older-2' },
-      { observations: [item('history', 'm0', 'Zero')] },
-    ]);
+    const session = new ScriptedSession('fake', 'thread-1', [item('history', 'm5', 'Five'), tool, boundary(undefined)]);
+    const manager = await attachScripted(session, 'followed-1');
+    closers.push(() => { void manager.close(); });
+    publisher.attach({ agentId: 'followed-1', providerId: 'fake', nativeSessionId: 'thread-1', source: manager, opening: 'append' });
     await live(relay);
-    expect(await publisher.backfillStep('fake:thread-1', 10, 5)).toMatchObject({ status: 'more' });
-    const prepend = relay.publishes().at(-1)!.entries[0];
-    expect(prepend).toMatchObject({ op: 'prepend', backfill: true });
-    expect(prepend.items.map((value: Wire) => value.row.itemKey)).toEqual(['m1', 'c1']);
-    const stub = prepend.items[1].row;
-    expect(stub).toMatchObject({ detail: 'host', item: { type: 'tool_call', name: 'Bash', detail: { type: 'shell', command: 'ls' } } });
-    expect(stub.item.result).toBeUndefined();
-    expect(prepend.items[0].row.detail).toBeUndefined();
-    expect(await publisher.backfillStep('fake:thread-1', 10, 5)).toMatchObject({ status: 'done' });
-    expect(relay.publishes().at(-1)!.entries[0].items.map((value: Wire) => value.row.itemKey)).toEqual(['m0']);
-    expect(relay.model().map(entry => entry.itemKey)).toEqual(['m0', 'm1', 'c1', 'm3']);
-    // A fill of the step restores it whole, with the digest the backfill published.
-    relay.send({ uplinkVersion: 2, type: 'journal_fill_request', requestId: 'fill-1', sessionKey: 'fake:thread-1', itemKeys: ['c1'] });
-    await until(() => relay.written.some(message => message.type === 'journal_fill'), 'the fill');
-    const filled = relay.written.find(message => message.type === 'journal_fill')!.items[0];
-    expect(filled.digest).toBe(stub.digest ?? prepend.items[1].digest);
-    expect(filled.row.item.result).toEqual({ content: [{ type: 'text', text: 'a.txt' }] });
-    expect(filled.row.detail).toBeUndefined();
-  });
-
-  it('stops a session\'s backfill when the Relay refuses it for its budget, and leaves the session published', async () => {
-    const relay = scriptedRelay({ onPublish: (message, answer) => { if (message.entries.some((value: Wire) => value.op === 'prepend')) answer.refuse('quota_exceeded'); else answer.ack(); } });
-    const publisher = publisherFor(relay);
-    await attachSession(publisher, [item('history', 'm2', 'Two')], [{ observations: [item('history', 'm1', 'One')] }]);
-    await live(relay);
-    expect(await publisher.backfillStep('fake:thread-1', 10, 5)).toMatchObject({ status: 'capped', bytes: 0 });
-    expect(await publisher.backfillStep('fake:unknown', 10, 5)).toEqual({ status: 'not_live' });
-    expect(publisher.publisherOf('fake:thread-1')).toBe('agent-1');
+    expect(publisher.live('followed-1')).toBe(true);
+    const entries = relay.publishes().flatMap(message => message.entries);
+    expect(entries.some((value: Wire) => value.op === 'window')).toBe(false);
+    expect(entries.map((value: Wire) => value.op === 'append' || value.op === 'complete' ? `${value.op}:${value.row?.itemKey ?? value.itemKey}` : value.op))
+      .toEqual(['append:m5', 'complete:m5', 'append:c1', 'complete:c1', 'head']);
+    expect(entries.find((value: Wire) => value.op === 'append' && value.row.itemKey === 'c1').row.item.result).toEqual({ content: [{ type: 'text', text: 'a.txt' }] });
+    expect(await publisher.release('followed-1')).toBe(true);
   });
 
   it('says that no older history is left once native history is read to its start', async () => {

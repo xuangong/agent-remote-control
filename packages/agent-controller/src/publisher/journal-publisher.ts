@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { encodeRemoteHostUplinkMessage, REMOTE_HOST_UPLINK_VERSION, type JournalRelayMessage } from '@orchardworks/agent-remote-protocol';
 
 import {
-  DEFAULT_PUBLISHER_LIMITS, SessionPublication, type BackfillStep, type JournalPublisherDiagnostic, type JournalSource, type PublicationContext, type PublisherLimits,
+  DEFAULT_PUBLISHER_LIMITS, SessionPublication, type JournalPublisherDiagnostic, type JournalSource, type PublicationContext, type PublisherLimits,
 } from './journal-publication.js';
 
-export type { BackfillStep, JournalPublisherDiagnostic, JournalSource, PublisherLimits } from './journal-publication.js';
+export type { JournalPublisherDiagnostic, JournalSource, PublisherLimits } from './journal-publication.js';
 
 /** The connection's way to write journal messages, held while the Relay's grant holds. */
 interface JournalWriter { send(json: string): void }
@@ -30,6 +30,8 @@ interface PublishedSession {
   providerId: string;
   nativeSessionId: string;
   source: JournalSource;
+  /** `append`: the source holds only items written after what the journal holds (the transcript watcher); see `SessionPublicationOptions.opening`. */
+  opening?: 'window' | 'append';
 }
 
 export interface JournalPublisher {
@@ -47,11 +49,11 @@ export interface JournalPublisher {
   granted(): boolean;
   /** Waits until every session has published what it holds, for at most `timeoutMs` each. */
   drain(timeoutMs: number): Promise<void>;
+  /** Whether the session published under `agentId` is live: its journal opened and what it held published. */
+  live(agentId: string): boolean;
   /** The agent id that publishes a session now, if any (`providerId:nativeSessionId`). */
   publisherOf(sessionKey: string): string | undefined;
-  /** One history backfill step of a published session (`SessionPublication.backfillStep`); `not_live` for a session not followed or not live. */
-  backfillStep(sessionKey: string, limit: number, pages: number): Promise<BackfillStep>;
-  /** Tells the Relay how far the history backfill reached (`journal_backfill`); false when there is no connection. */
+  /** Tells the Relay from when every session's new messages are in their journals (`journal_backfill`); false when there is no connection. */
   reportBackfill(reach: number | null): boolean;
   close(): void;
 }
@@ -159,7 +161,7 @@ export function createJournalPublisher(options: JournalPublisherOptions): Journa
         earlier?.stop();
       }
       const publication: SessionPublication = new SessionPublication({
-        agentId: session.agentId, providerId: session.providerId, sessionKey, source: session.source, context, order: options.rereadOrder?.(session.providerId) ?? 'live',
+        agentId: session.agentId, providerId: session.providerId, sessionKey, source: session.source, context, order: options.rereadOrder?.(session.providerId) ?? 'live', ...(session.opening ? { opening: session.opening } : {}),
         onFinished: () => {
           if (sessions.get(session.agentId) === publication) sessions.delete(session.agentId);
           if (byKey.get(sessionKey) === publication) byKey.delete(sessionKey);
@@ -170,6 +172,8 @@ export function createJournalPublisher(options: JournalPublisherOptions): Journa
       if (writer) publication.resume();
       return true;
     },
+
+    live(agentId) { return sessions.get(agentId)?.isLive ?? false; },
 
     async release(agentId) {
       const publication = sessions.get(agentId);
@@ -188,11 +192,6 @@ export function createJournalPublisher(options: JournalPublisherOptions): Journa
       if (!publication) return undefined;
       for (const [agentId, candidate] of sessions) if (candidate === publication) return agentId;
       return undefined;
-    },
-
-    async backfillStep(sessionKey, limit, pages) {
-      const publication = byKey.get(sessionKey);
-      return publication ? publication.backfillStep(limit, pages) : { status: 'not_live' };
     },
 
     reportBackfill(reach) {

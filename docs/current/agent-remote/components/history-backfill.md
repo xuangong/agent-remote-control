@@ -1,18 +1,23 @@
-# History backfill: every chat's history in the journal
-Status: built 2026-12-12; the cost numbers below were measured before the build and corrected after it. Follows `message-search.md` ("What the
-index covers"): search must reach every chat the person can open, as IM apps do. It also answers the owner's question B: a session whose
-history is in the journal opens from the journal, without its Controller reading native history first.
+# Transcript watcher: every chat from now on in the journal
+Status: built 2026-12-12. Follows `message-search.md` ("What the index covers"): search must reach every chat the person can open, and the
+owner's question B: a session opens from its journal, without its Controller reading native history first.
 
-Modules (planned): `packages/agent-controller/src/publisher/history-backfill.ts` (the scheduler), `journal-publication.ts` (a backfill
-pass reuses `answerOlder`'s prepend path), `agent-remote-protocol/src/remote-host-journal.ts` (detail-less items, backfill progress),
-`agent-relay-core/src/host-journals.ts` (the backfill budget, progress), `agent-remote-protocol/src/message-search.ts` (the reach of a
-search), the palette's status line.
+The first design published every session's whole older history into its journal (a backfill). The owner dropped it: reading long
+sessions again costs too much Host CPU and memory (a 1.5 GiB transcript on a 16 GB Mac). Instead the Controller watches transcripts and
+appends what is written, and search says from when it covers every chat. History written before the watcher began is not read in bulk;
+it reaches the journal only as it does without the watcher (a session opened, or older pages a reader scrolls to).
+
+Modules: `packages/agent-controller/src/publisher/transcript-watcher.ts` (the watcher), `host-transcript-watcher.ts` (its wiring in the
+Controller), `journal-publication.ts` (`opening: 'append'`), the providers' `followNativeTimeline` (`agent-provider-sdk/src/provider.ts`;
+Claude Code and Codex), `agent-remote-protocol/src/item-detail.ts` (items without their detail) and `message-search.ts` (`reach`),
+`agent-relay-core` (detail requests, reach), the palette's status line.
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 14 | 14 | 14 | 0 |
+| 12 | 12 | 12 | 0 |
 
-## Cost, measured on the owner's sessions (this Mac, 2026-12-12)
+## Why not a backfill
+The cost of the dropped backfill, measured on the owner's sessions (this Mac, 2026-12-12), is kept for the record:
 1,314 native sessions (947 Claude Code, 367 Codex), April to December 2026, 246,369 items. Sizes in UTF-8, per session:
 
 | What | Total | Median | p90 | p99 | Largest |
@@ -51,69 +56,58 @@ What follows from it:
 - The text index of eight months of this Mac is 29.5 MiB, near the 32 MiB a Host has today (message-search C13).
 
 ## Rules
-- C1. **What is published.** A backfill publishes a session's native history older than its journal's oldest item, as `prepend`s, in
-  the order and with the item keys and digests a reader would publish. Messages (`user_message`, `assistant_message`) carry their body.
-  Tool calls, their output and reasoning are published **detail-less**: key, digest, kind, title and status, no body; a page that shows
-  one asks its body through the existing fill (`journal_fill_request`) while the Controller is online, and shows "Details are on the
-  computer" otherwise. The protocol adds detail-less complete items to `CompleteItemInput`; the fixture and compatibility metadata follow.
-- C2. **Which sessions, in which order.** Every native session a Provider of the Host lists, newest activity first, so the oldest
-  sessions come last; within a session, newest history first, page by page (at most `JOURNAL_OLDER_MAX_LIMIT` = 200 items a page).
-- C3. **When.** Only while the Host is idle: no turn running in any of its sessions, and none for 30 s. A turn that starts pauses the
-  backfill before its next page; the page in flight finishes.
-- C4. **Throttle.** One session at a time; at most one page every 2 s and 4 MiB a minute; native history is read with the Provider's
-  history reader, never by starting the agent's process. To verify before the build: Claude Code's reader parses its files; whether
-  Codex can list and read a session without its app-server running is an assumption check (`pnpm test:native:codex`).
-- C5. **Resumable.** The journal is the record of progress: a session's journal knows its oldest item and whether older history remains
-  (`olderAvailable`). A Controller that restarts asks the Relay where each session stands and goes on from there; a small ledger in the
-  Controller's state directory only remembers which sessions are finished, so it does not re-read them.
-- C6. **A session that changed** (a native file rewritten, a fork, a handoff) is backfilled from where its journal stands; a replaced
-  journal (journal C9) starts the session's backfill again.
+- W1. **Follow, never re-read.** For every native session of a provider that offers `followNativeTimeline`, the watcher keeps a cursor
+  (a byte offset and the bounded state the provider needs) and reads only what was written after it: at most 4 MiB a call, again at once
+  while more is left. Work and memory are proportional to the new bytes, not to the transcript.
+- W2. **Where a session starts.** A session first seen starts at its transcript's current end: nothing before is read. A session created
+  after the watcher began is read from its start, since all of it is new.
+- W3. **Append, then save.** New complete items are appended whole to the session's journal by a publication that opens with them
+  (`opening: 'append'`: one `append` and one `complete` an item, then the head; never a window, which would read as a changed history).
+  The cursor is saved only once the Relay holds them, so a restart resumes at the first item it does not hold and nothing is appended twice.
+- W4. **Live sessions.** A session a runtime publishes is not followed (its publication appends what it writes); its cursor moves to the
+  transcript's end, so the watcher starts after it once the runtime is released.
+- W5. **What cannot be followed.** A transcript rewritten or truncated, a branch switch or a compaction answers `reset`: the cursor moves to
+  the end, and what changed reaches the journal when the session is next opened, whose window replaces it.
+- W6. **Pace.** The watcher lists the sessions every 5 minutes and follows each known session every 30 s; a follow with nothing new only
+  checks the transcript's size.
+- W7. **Equality.** The items a follow gives equal what a reread of the resumed session gives for the same rows (item keys, source keys,
+  turn ids, content), so a session opened later finds its journal unchanged (journal C7).
 
-## Limits
-- C7. **Per session:** a backfill stops at 8 MiB of journal for the session (the Cloudflare partition allows 12 MiB; 4 MiB stays for
-  live work). Measured: 99 % of sessions need under 1 MiB this way.
-- C8. **Per Host:** backfilled history counts against a backfill budget of 256 MiB of the Host's 1 GiB journal budget, so live and
-  opened sessions keep 768 MiB. Reason: this Mac's eight months of history is about 57 MiB, so 256 MiB is about three years at today's rate; when it is
-  full the oldest sessions stay out, and the page says how far search reaches (C11).
-- C9. **The index:** text only, as today (message-search C7, C8). Its budget per Host rises from 32 to 64 MiB: eight months of this
-  Mac's text is 29.5 MiB plus keys, so 32 MiB would start dropping the oldest messages within weeks. An account's bound is the sum over
-  its Hosts, as for the journal.
-- C10. **The Relay** refuses a backfill page over the backfill budget with `quota_exceeded`, as for any prepend (journal C20): the
-  journal stays whole and served, and the Controller stops backfilling that Host until room is made.
+## Items without their detail
+- W8. Tool calls and reasoning may be kept without their detail (`withoutDetail`: a tool call keeps its name, status and the cut command
+  or path; reasoning keeps its place): the journal's routine eviction keeps them so instead of dropping the body, and messages keep their
+  words. A page that opens such a step asks for its detail (`timeline_detail_request`), which the Relay fills from the computer while it is
+  online; offline the page says "Details are on the computer" (详情在电脑上). The same rule names steps in a bot's content reads.
 
 ## What the page says
-- C11. **Reach.** While a backfill runs, or after it stopped for the budget, a search answer carries `reach`: the time back to which
-  every chat of every Host searched is indexed whole (the oldest such time over the Hosts). The palette's status line says
-  "已搜索到 12 月 3 日" ("Searched back to 3 Dec") under the results; with no `reach` the search is complete and says nothing.
-- C12. **Opening from the journal (question B).** A session whose history the journal holds opens from it, as a journal-served session
-  does today: its rows show without the Controller reading native history; older pages come from the journal while it has them.
+- W9. **Reach.** The Controller reports the time its watcher first began (kept in its ledger across restarts) with `journal_backfill`;
+  a search answer carries it as `reach`, and the palette says "Searched back to 3 Dec" (已搜索到12月3日) under the results: every message
+  written since then is searched; older ones only where a journal already holds them.
+- W10. **Opening from the journal (question B).** A session whose journal has a head opens from it at once, also one the Relay never bound
+  (it binds it from the head); the Controller attaches in the background.
 
-## Guarantees
-- C13. A backfill never changes a session's live order: it only prepends, and a live row that arrives meanwhile is published as it
-  would be without a backfill (the publisher's lane serializes them, as `answerOlder` does).
-- C14. Nothing a backfill publishes reaches the index except message text, with credentials replaced (message-search C7, C8).
+## Limits
+- W11. The text index keeps 64 MiB per Host (message-search C13); the journal keeps its own limits (journal C13 to C16). The watcher's
+  ledger holds one bounded cursor per session.
+- W12. Nothing the watcher appends reaches the index except message text, with credentials replaced (message-search C7, C8).
 
 ## Tests
-
 | Clause | Test(s) that prove it |
 |---|---|
-| C1 | protocol `item-detail.test.ts` (fixture `item-detail.v1.json`, every kind); Controller `journal-publisher.test.ts` > "backfills older history before the journal's oldest item: messages whole, a step without its detail, marked backfill" (and a fill restores it whole with the same digest); journal `journal-detail.test.ts`; Relay `journal-session-detail.test.ts` (detail request online and with the Controller away); client and timeline row tests (loading, on the computer, filled); E47 (a step opened reads its output from the computer) |
-| C2 | `history-backfill.test.ts` > "waits for the Host to be idle 30 s, then backfills the most recently active session first and the oldest last" |
-| C3 | `history-backfill.test.ts` > "pauses while a turn runs and starts again only after 30 s of quiet" |
-| C4 | `history-backfill.test.ts` > "takes a step every 2 s at most, and no more than 4 MiB a minute"; provider tests: Claude `history-timeline.test.ts` (no query port, catalog only), Codex `native-timeline.test.ts` (only initialize, thread/read, thread/turns/list) and the Codex native check (no resume, no turn) |
-| C5 | `history-backfill.test.ts` > "goes on from the ledger after a restart", "the backfill ledger in a file"; the acknowledgement's `oldestItemKey` (Relay and Cloudflare tests, uplink transcripts) |
-| C6 | `history-backfill.test.ts` > "steps a session a runtime already publishes through that publication, and opens none", "moves on from a session whose journal does not go live" |
-| C7, C8, C10 | Relay `host-journals-backfill.test.ts` (8 MiB a session, 256 MiB a Host, refusal leaves the journal whole); Controller "stops a session's backfill when the Relay refuses it for its budget" |
-| C9 | message-search.md C13 (64 MiB per Host) |
-| C11 | Relay search-routes reach tests; `history-backfill.test.ts` > "reports how far it reached"; palette reach tests (en, zh, other year); E47 (no reach once done) |
-| C12 | Relay: a session bound from its journal head opens at once; E47 (the session never opened shows its first rows in about 0.1 s, its runtime started only after) |
-| C13 | journal-publisher tests (prepends in the lane, live rows unchanged) |
-| C14 | message-search C7, C8 (the index takes message text only) |
+| W1, W2 | `transcript-watcher.test.ts` > "starts an old session at its current end, so old history is never read ...", "reads a session created after it began from its start, in calls of bounded size"; the providers' follow tests (no read before the cursor) |
+| W3 | `transcript-watcher.test.ts` > "resumes after a restart at the cursor it saved, and appends nothing twice", "keeps its cursor when an append fails ..."; `journal-publisher.test.ts` > "opens with the items a transcript watcher read appended whole, item by item, with no window, then the head" |
+| W4 | `transcript-watcher.test.ts` > "does not follow a session a runtime publishes, and starts after what the runtime wrote once it is released" |
+| W5 | `transcript-watcher.test.ts` > "moves to the end of a transcript that cannot be followed ..."; the providers' reset tests |
+| W6 | `TRANSCRIPT_WATCHER_LIMITS`; E47 with a 200 ms poll |
+| W7 | the providers' follow-equals-reread tests |
+| W8 | protocol `item-detail.test.ts`; journal `journal-detail.test.ts`; Relay `journal-session-detail.test.ts`; client and timeline row tests; E-flows E46 |
+| W9 | `transcript-watcher.test.ts` > "reports the time it first began as the reach, the same after a restart"; Relay search reach tests; palette reach tests; E47 |
+| W10 | Relay `broker-journal-attach.test.ts`; E47 |
+| W11, W12 | message-search tests |
 
 ## Measured end to end (E47, this Mac, 2026-12-12)
-A session of 600 rows nobody opened, with a command among its oldest rows:
+A session with 600 old rows nobody opened; a terminal writes two rows to it. Old history is not found; the new rows are:
 
-| Browser | Searchable after the Controller connected (idle wait 500 ms) | Opened from the journal: first rows | At the match | 
+| Browser | Written word searchable (poll 200 ms) | Opened from the journal: first rows | At the match |
 |---|---:|---:|---:|
-| Chromium | 661 ms | 94 ms | 516 ms |
-| WebKit | 1,832 ms | 123 ms | 751 ms |
+| Chromium | 213 ms | 84 ms | 144 ms |

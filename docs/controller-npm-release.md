@@ -108,7 +108,9 @@ M1's first screen to 307–309 ms against its 300 ms budget; the flows beside th
 instead of 68 s. Smoke fails on a failed check as well as on an error.
 
 Smoke's timing budgets (M1's first screen: 300 ms, a product target) are printed after the summary, each value next to its budget
-with the share left, and a warning for any with less than 10 percent left, so a slow drift shows before it fails.
+with the share left, and a warning for any with less than 10 percent left, so a slow drift shows before it fails. Each is also compared
+with the last release's timings, from that release's `timing-baseline.json` asset for this machine's platform (else its receipt on this
+machine), and a rise of more than 20 ms is a warning. The release step uploads `timing-baseline.json` from the gate receipts' timings.
 
 A passing run writes `receipt.json` beside its logs: the commit and its tree, whether the tree had uncommitted changes, the base,
 the planned tiers, the parts it covers and the parts it left, the core cap it ran with, smoke's timing budgets with their headroom,

@@ -24,7 +24,7 @@ function oldHistory(): HistoryEntry[] {
 }
 
 beforeAll(async () => {
-  stack = await startStack({ nativeTimeline: true, watcherLimits: { pollMs: 200, listMs: 200 }, sessions: {
+  stack = await startStack({ nativeTimeline: true, watcherLimits: { pollMs: 200 }, sessions: {
     dormant: { title: 'Dormant', history: oldHistory() },
     other: { title: 'Other', history: [{ role: 'user', text: 'Hello other' }, { role: 'assistant', text: 'Hi there' }] },
   } });

@@ -53,8 +53,9 @@ export function createHostTranscriptWatcher(options: {
       const found: WatchedSession[] = [];
       for (const { directory } of followers()) {
         for (const summary of await Promise.resolve(directory.list()).catch(() => [])) {
-          const createdAt = Date.parse(summary.createdAt);
-          found.push({ providerId: summary.providerId, nativeSessionId: summary.nativeSessionId, createdAt: Number.isFinite(createdAt) ? createdAt : 0 });
+          const createdAt = Date.parse(summary.createdAt), updatedAt = Date.parse(summary.updatedAt);
+          found.push({ providerId: summary.providerId, nativeSessionId: summary.nativeSessionId, createdAt: Number.isFinite(createdAt) ? createdAt : 0,
+            updatedAt: Number.isFinite(updatedAt) ? updatedAt : Number.NaN });
         }
       }
       return found;

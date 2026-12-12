@@ -7,7 +7,8 @@ import type { AgentNativeTimelineFollow, ProviderObservation } from '@orchardwor
  * in which case it is read from its start (all of it is new).
  *
  * Contract.
- * - Each pass lists the sessions at most every `listMs` and follows every known session every `pollMs`. A follow reads only what was
+ * - Each pass (every `pollMs`) lists the sessions and follows those whose update time moved since this process last followed them
+ *   (all of them at the first pass), so a quiet session costs nothing but its line in the listing. A follow reads only what was
  *   written since the session's cursor (`followNativeTimeline`), at most `maxBytes` a call, again at once while `more`.
  * - A session a runtime publishes now is not followed: its publication appends what it writes. Its cursor moves to the transcript's
  *   end, so nothing is appended twice once it is released.
@@ -21,7 +22,7 @@ import type { AgentNativeTimelineFollow, ProviderObservation } from '@orchardwor
  * Ports: the session listing, the provider's follow, whether a runtime publishes a session, the append, the ledger, a clock and a
  * scheduler. Memory: one cursor per session (bounded by the provider) and the observations of one follow call.
  */
-export interface WatchedSession { providerId: string; nativeSessionId: string; createdAt: number }
+export interface WatchedSession { providerId: string; nativeSessionId: string; createdAt: number; updatedAt: number }
 
 export interface WatcherLedger {
   /** When the watcher first began on this Controller; set once. */
@@ -46,8 +47,8 @@ export interface TranscriptWatcherPorts {
   cancel(timer: unknown): void;
 }
 
-export interface TranscriptWatcherLimits { pollMs: number; listMs: number; maxBytes: number }
-export const TRANSCRIPT_WATCHER_LIMITS: TranscriptWatcherLimits = { pollMs: 30_000, listMs: 5 * 60_000, maxBytes: 4 * 1024 * 1024 };
+export interface TranscriptWatcherLimits { pollMs: number; maxBytes: number }
+export const TRANSCRIPT_WATCHER_LIMITS: TranscriptWatcherLimits = { pollMs: 30_000, maxBytes: 4 * 1024 * 1024 };
 
 const keyOf = (session: Pick<WatchedSession, 'providerId' | 'nativeSessionId'>) => `${session.providerId}:${session.nativeSessionId}`;
 
@@ -66,8 +67,8 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
   let started = false;
   let stopped = false;
   let running: Promise<void> | undefined;
-  let listedAt = Number.NEGATIVE_INFINITY;
-  let known: WatchedSession[] = [];
+  /** The update time each session had when this process last followed it to its end. */
+  const followedAt = new Map<string, number>();
 
   const coveredSince = (): number => {
     const at = ports.ledger.coveredSince();
@@ -101,14 +102,12 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
   async function runPass(): Promise<void> {
     if (!ports.granted()) return;
     const since = coveredSince();
-    if (ports.now() - listedAt >= limits.listMs) {
-      known = [...await ports.sessions()];
-      listedAt = ports.now();
-    }
-    for (const session of known) {
+    for (const session of await ports.sessions()) {
       if (stopped) return;
+      const key = keyOf(session);
+      if (followedAt.get(key) === session.updatedAt) continue;
       // A session that cannot be followed now (unreadable, an append refused) is tried again at the next pass from the same cursor.
-      try { await followOne(session, since); } catch { /* The next pass tries again. */ }
+      try { await followOne(session, since); followedAt.set(key, session.updatedAt); } catch { /* The next pass tries again. */ }
     }
   }
 

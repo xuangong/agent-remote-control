@@ -26,7 +26,8 @@ function harness(sessions: WatchedSession[], options: { now?: number; published?
   const stored = new Map<string, string>();
   const ledger = fileWatcherLedger('/state/watch.json', { read: path => stored.get(path), write: (path, text) => { stored.set(path, text); } });
   const ports: TranscriptWatcherPorts = {
-    sessions: async () => sessions,
+    // A session's update time moves as its transcript grows or changes.
+    sessions: async () => sessions.map(entry => ({ ...entry, updatedAt: JSON.stringify(t.files.get(`${entry.providerId}:${entry.nativeSessionId}`) ?? []).length })),
     follow: async (session, read) => t.follow(`${session.providerId}:${session.nativeSessionId}`, read),
     published: key => options.published?.has(key) ?? false,
     append: async (session, observations) => {
@@ -43,7 +44,7 @@ function harness(sessions: WatchedSession[], options: { now?: number; published?
   return { ...t, ports, appended, reaches, stored };
 }
 
-const session = (nativeSessionId: string, createdAt = 0): WatchedSession => ({ providerId: 'claude', nativeSessionId, createdAt });
+const session = (nativeSessionId: string, createdAt = 0): WatchedSession => ({ providerId: 'claude', nativeSessionId, createdAt, updatedAt: 0 });
 
 describe('the transcript watcher', () => {
   it('starts an old session at its current end, so old history is never read, and appends only what is written after', async () => {
@@ -57,6 +58,18 @@ describe('the transcript watcher', () => {
     await watcher.pass();
     expect(h.appended).toEqual(['old:n1', 'old:n2']);
     expect(h.reads.every(read => read.from >= 3)).toBe(true);
+  });
+
+  it('follows a session only when its update time moved since the last follow', async () => {
+    const h = harness([session('quiet'), session('busy')]);
+    h.files.set('claude:quiet', ['q']); h.files.set('claude:busy', ['b']);
+    const watcher = createTranscriptWatcher(h.ports);
+    await watcher.pass();
+    const first = h.reads.length;
+    h.files.get('claude:busy')!.push('b2');
+    await watcher.pass();
+    expect(h.reads.slice(first).map(read => read.key)).toEqual(['claude:busy']);
+    expect(h.appended).toEqual(['busy:b2']);
   });
 
   it('reads a session created after it began from its start, in calls of bounded size', async () => {
@@ -113,7 +126,7 @@ describe('the transcript watcher', () => {
     h.files.set('claude:s', ['a', 'b', 'c']);
     const watcher = createTranscriptWatcher(h.ports);
     await watcher.pass();
-    h.files.set('claude:s', ['rewritten']);
+    h.files.set('claude:s', ['rewritten now']);
     await watcher.pass();
     h.files.get('claude:s')!.push('next');
     await watcher.pass();

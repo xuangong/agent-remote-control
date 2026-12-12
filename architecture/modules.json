@@ -803,6 +803,9 @@
       "paths": [
         "packages/agent-provider-opencode/src/**"
       ],
+      "scriptTests": [
+        "scripts/opencode-*.test.mjs"
+      ],
       "seams": [
         "S1"
       ],
@@ -1154,6 +1157,18 @@
       "seams": [
         "S6"
       ],
+      "flows": [],
+      "invariants": []
+    },
+    {
+      "name": "repository-scripts",
+      "layer": 5,
+      "paths": [
+        "scripts/**"
+      ],
+      "suite": "test:setup",
+      "comment": "The repository's tooling (gates, release, local instance, installers). A change under scripts/ runs the root suite it names, pnpm test:setup, which pnpm verify runs too.",
+      "seams": [],
       "flows": [],
       "invariants": []
     },

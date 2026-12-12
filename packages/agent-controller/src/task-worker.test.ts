@@ -589,7 +589,7 @@ describe('a work triage session', () => {
   async function triage(toolNamespaces = false, calls: TeamHostCall[] = []) {
     const h = await botsHarness({ tasks: true, toolNamespaces, intercept: async (call, forward) => { calls.push(call); return forward(call); } }); cleanups.push(() => h.close());
     await (h.broker as unknown as { tasks: { create(host: string, call: unknown, options: unknown): Promise<unknown> } }).tasks.create('host',
-      { owner, operationId: 'routine:triage-1', name: 'work', prompt: 'Signals.', workspace: 'read_only' }, { triage: true });
+      { owner, operationId: 'routine:triage-1', name: 'work', prompt: 'Signals.', workspace: 'read_only' }, { routine: true, triage: true });
     return h;
   }
   it('has exactly one tool, wake_main, in a namespace where the provider takes one', async () => {
@@ -646,7 +646,7 @@ describe('a self-review session', () => {
     const h = await botsHarness({ tasks: true, toolNamespaces, timeline }); cleanups.push(() => h.close());
     // The Relay's own routine starts a review; the test starts one the way it does, read-only and marked.
     await (h.broker as unknown as { tasks: { create(host: string, call: unknown, options: unknown): Promise<unknown> } }).tasks.create('host',
-      { owner, operationId: 'routine:review-1', name: 'review', prompt: 'Review.', workspace: 'read_only' }, { review: true });
+      { owner, operationId: 'routine:review-1', name: 'review', prompt: 'Review.', workspace: 'read_only' }, { routine: true, review: true });
     return h;
   }
   const called = (h: Awaited<ReturnType<typeof botsHarness>>) => h.created[0]!.extensions.tools!;
@@ -662,7 +662,7 @@ describe('a self-review session', () => {
       intercept: async (call, forward) => { calls.push(call); return forward(call); } });
     cleanups.push(() => h.close());
     await (h.broker as unknown as { tasks: { create(host: string, call: unknown, options: unknown): Promise<unknown> } }).tasks.create('host',
-      { owner, operationId: 'routine:review-1', name: 'review', prompt: 'Review.', workspace: 'read_only' }, { review: true });
+      { owner, operationId: 'routine:review-1', name: 'review', prompt: 'Review.', workspace: 'read_only' }, { routine: true, review: true });
     const tools = h.created[0]!.extensions.tools!;
     await h.runtime.tick();
     // Nothing was read yet, so no quote can be vouched for.

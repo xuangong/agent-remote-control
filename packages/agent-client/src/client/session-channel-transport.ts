@@ -62,8 +62,8 @@ interface Channel {
   opened: boolean;
   ready: boolean;
   successions?: boolean;
-  /** A subscription of this channel carried `negotiate.preparing`. */
-  carriedPreparing?: boolean;
+  /** A subscription of this channel carried `negotiate.preparing` or `negotiate.itemDetail`. */
+  carriedLaterFields?: boolean;
   /** The Relay allocates streams by use and accepts intent reports. */
   preemption?: boolean;
   openTimer?: ReturnType<typeof setTimeout>;
@@ -85,8 +85,8 @@ const hiddenKeepaliveMs = 60_000;
 export class SessionChannelPool {
   private readonly channels = new Map<Mode, Channel>();
   private readonly legacyModes = new Set<Mode>();
-  /** A Relay that ended a channel with 1008 after it carried `negotiate.preparing` does not know the field (a deploy in flight): later negotiations leave it out. */
-  private preparingRefused = false;
+  /** A Relay that ended a channel with 1008 after it carried `negotiate.preparing` or `negotiate.itemDetail` does not know the field (a deploy in flight): later negotiations leave both out. */
+  private laterFieldsRefused = false;
   private readonly supportedModes = new Set<Mode>();
   private readonly subscriptions = new Set<Subscription>();
   private readonly unwatch: () => void;
@@ -265,7 +265,7 @@ export class SessionChannelPool {
     if (encoded.status === 'rejected') throw withMessageKey(new Error('Client message was rejected by the public protocol.'), 'client.error.messageRejected');
     if (!subscription.negotiation) {
       if (message.type !== 'negotiate') throw new Error('Remote session must negotiate before sending messages.');
-      if (this.preparingRefused && message.preparing) { const { preparing: _unknown, ...known } = message; message = known; }
+      if (this.laterFieldsRefused) { const { preparing: _preparing, itemDetail: _itemDetail, ...known } = message; message = known; }
       if (this.nextId >= Number.MAX_SAFE_INTEGER) throw new Error('Remote session channel subscription limit reached.');
       subscription.id = ++this.nextId;
       subscription.negotiation = message;
@@ -375,7 +375,7 @@ export class SessionChannelPool {
     };
     // Transport failure is not proof that this Relay lacks multiplexing support.
     socket.onclose = event => {
-      if (channel.carriedPreparing && (event as { code?: number } | undefined)?.code === 1008) this.preparingRefused = true;
+      if (channel.carriedLaterFields && (event as { code?: number } | undefined)?.code === 1008) this.laterFieldsRefused = true;
       this.failChannel(channel, 'temporary');
     };
     socket.onerror = () => {
@@ -466,7 +466,7 @@ export class SessionChannelPool {
         protocolVersion: PROTOCOL_VERSION, type: 'subscribe', subscriptionId: subscription.id,
         agentId: subscription.agentId, message: subscription.negotiation!, ...(idleMs === undefined ? {} : { idleMs }),
       });
-      if (subscription.negotiation!.preparing) channel.carriedPreparing = true;
+      if (subscription.negotiation!.preparing || subscription.negotiation!.itemDetail) channel.carriedLaterFields = true;
       subscription.subscribed = true;
       subscription.reported = idleMs === undefined;
       this.observe('outbound', subscription.negotiation!);

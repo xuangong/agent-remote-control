@@ -79,6 +79,12 @@ export interface SessionPublicationOptions {
   context: PublicationContext;
   /** The publication ended for good: the session closed or was released. */
   onFinished(): void;
+  /**
+   * `append`: the source holds only items written after what the journal holds (the transcript watcher), so the open extends the journal
+   * with them (`extend`, idempotent by item) instead of offering a window; a window of only new items would read as a changed history.
+   * The default is `window`.
+   */
+  opening?: 'window' | 'append';
 }
 
 type QueuedOp =
@@ -168,6 +174,8 @@ export class SessionPublication {
   get followed(): JournalSource { return this.options.source; }
 
   /** Whether a request of the Relay can be answered soon: the journal is live, or was opened in this cycle and is being sent. */
+  get isLive(): boolean { return this.phase === 'live'; }
+
   get requestable(): boolean { return this.phase === 'live' || (this.phase === 'opening' && this.generation > 0); }
 
   /** A connection holds the grant, or the session was just attached: open the journal. A connection that replaces another opens it again, because the Relay forgot what the earlier one opened. */
@@ -334,6 +342,7 @@ export class SessionPublication {
 
   /** Opens the journal, sends the newest window, the outcomes and rebinds of the whole timeline and the head, and goes live. */
   private async publishWindow(token: number): Promise<void> {
+    if (this.options.opening === 'append') { await this.publishAppended(token); return; }
     const subscription = this.source.subscribeJournal({ event: event => this.onEvent(token, event), closed: () => this.onClosed(token), identityMissing: () => this.onIdentityMissing(token) });
     this.subscription = subscription;
     // A manager that already broke the identity contract says so in the next tick; the journal is not opened for a session that is given up.
@@ -376,6 +385,27 @@ export class SessionPublication {
     }
     this.check(token);
     this.refusedWindow = undefined;
+    this.goLive();
+  }
+
+  /** Opens the journal, extends it with every complete item the source holds, whole, then the head, and goes live (`opening: 'append'`). */
+  private async publishAppended(token: number): Promise<void> {
+    const subscription = this.source.subscribeJournal({ event: event => this.onEvent(token, event), closed: () => this.onClosed(token), identityMissing: () => this.onIdentityMissing(token) });
+    this.subscription = subscription;
+    await Promise.resolve();
+    this.check(token);
+    await this.open(token);
+    this.check(token);
+    const items = this.sendable(subscription.rows).filter(item => item.complete);
+    // One `extend` a block: the Relay leaves an item it already holds as it is, so items appended again after a crash add nothing twice.
+    const { accepted, refused } = await sizedItems(items, digestOf);
+    for (const key of refused) this.skip(key);
+    const ops: SizedOp[] = blocksOf(accepted, this.limits.messageBudgetBytes).map(block => {
+      const op: PublishOp = { op: 'extend', items: block.map(input => ({ row: input.row, digest: input.digest! })) };
+      return { op, bytes: entryBytes(op) ?? this.limits.messageBudgetBytes };
+    });
+    for (const chunk of chunkOps([...ops, ...outcomeOps(items), ...rebindOps(items), this.takeHead()], this.limits.messageBudgetBytes)) await this.publish(token, chunk);
+    this.check(token);
     this.goLive();
   }
 

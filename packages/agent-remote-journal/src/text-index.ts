@@ -51,7 +51,7 @@ export interface TextIndex {
 /** What one document keeps: longer text is cut, so the index stays a small fraction of what it indexes. */
 export const TEXT_DOCUMENT_MAX_CHARS = 8 * 1024;
 /** The budget of one group by default. */
-export const TEXT_GROUP_MAX_BYTES = 32 * 1024 * 1024;
+export const TEXT_GROUP_MAX_BYTES = 64 * 1024 * 1024;
 export const TEXT_SEARCH_MAX_RESULTS = 50;
 const REDACTED = '•••';
 

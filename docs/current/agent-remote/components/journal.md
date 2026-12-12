@@ -3,7 +3,7 @@ Module: `packages/agent-remote-journal/src/window-decision.ts` (pure decision, v
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 25 | 3 | 3 | 0 |
+| 29 | 3 | 3 | 0 |
 
 ## Purpose
 - C1. `decideWindow(tail, window, { roomBytes?, order? })` says whether the journal already holds the newest window a Controller offers on open (`unchanged`), only needs items added (`extend`), or must start a new epoch (`replace` with a reason).
@@ -41,6 +41,9 @@ Module: `packages/agent-remote-journal/src/window-decision.ts` (pure decision, v
 - C23. A publication of a fenced generation does not count against the limits.
 - C24. A window the journal already holds writes no item, epoch or sequence however often it is reopened, even when other sessions fill the Host and bodies were evicted.
 - C25. A window that says `order: 'siblings_unordered'` (a provider whose reread may permute the siblings of one turn, its declared `reread.order`, gap 11) has the consecutive native items of each turn compared as a set: the turn the journal holds for an item, or the one the window names for an item it does not hold; held siblings are taken in the journal's order and new ones after them. A turn moved, or a sibling with another digest, is still `changed`; a window without `order` is compared in the live order.
+- C26. An item without its detail: a row published with `detail: 'host'` holds `withoutDetail(item)` as its body and the digest of the whole item (a row without a digest is invalid; a live `append` with `detail` is invalid). The journal marks the item `detail: 'host'`. A page carries `detail: 'host'` on such an entry only for a reader that asked (`itemDetail`); for any other reader the entry has no such field. A live row of a tool call or plan replaces such an item (it is whole again, open, without digest); a row that would add to a reasoning it lacks is invalid. A window that holds the item's digest finds it unchanged.
+- C27. Eviction keeps words. The routine eviction (items that left the retained window, run after each publication, and the trim a fill does for room) gives up the detail of an item that has detail (`hasDetail`): it keeps `withoutDetail(item)` marked `detail: 'host'`, with its time, collapse marks, resources and background; an item that is its own detail (a message) keeps its whole body. The last resort under quota pressure (keep 5, 1, 0 latest turns) still drops whole bodies and the mark, and an evicted item is read again by a fill. A fill with the whole item whose digest equals the stored one replaces a body without its detail or an evicted body; any other digest is `mismatch`. The size accounting stays exact through all of it (C17).
+- C29. The partition reads items by key (`items`: whole entries in the order asked, the keys held without their detail, the keys not known) for a detail request.
 
 | Clause | Test(s) that prove it |
 |---|---|
@@ -69,6 +72,9 @@ Module: `packages/agent-remote-journal/src/window-decision.ts` (pure decision, v
 | C23 | `host-journals-bounds.test.ts` > "does not count a publication of a fenced generation against the limits" |
 | C24 | `host-journals-window.test.ts` > "writes no item, epoch or sequence for the same window after any number of reopens, and tells subscribers only the head", "leaves a window the journal already holds unchanged and served when other sessions fill the Host and bodies were evicted" |
 | C25 | vector rows "the siblings of a turn read again in another order change nothing when the provider reads them unordered", "... are a replacement when the provider keeps the live order: changed", "unordered siblings keep the turn the journal holds for them, whatever turn the window names", "a new sibling among unordered siblings read again is appended", "turns read again in another order are a replacement even when siblings are unordered: changed", "an unordered sibling with another digest is a replacement: changed" (journal, the publisher's window with its `order`, the replica); `remote-host-journal.test.ts` (the field round trips, another value is refused); `journal-continuity.recordings.test.ts` > "parallel-tools: a reread that lists the two tool calls in the other order leaves the journal unchanged, since Claude Code declares siblings_unordered (gap 11)" |
+| C26 | `journal-detail.test.ts` > "items without their detail" (all five); `host-journals-detail.test.ts` > "keeps messages whole and lets the detail of a tool call go ...", "refuses the fill of an item without its detail when the digest differs ..."; store conformance "restores an item without its detail, and its words kept by eviction" (memory, Node SQLite and Durable Object) |
+| C27 | `journal-detail.test.ts` > "eviction keeps words" (all five); `host-journals-bounds.test.ts` > "retention", "retention across fills and reloads", "filling bodies back"; `host-journals-window.test.ts` > "admits a window whole when the session has room ..." |
+| C29 | `journal-uplink.test.ts` > "takes an item without its detail from a prepend and acknowledges it"; Cloudflare `journal-partition.workers.test.ts` > "takes a prepend with items without their detail ..."; the partition contract (`journal-partition.contract.json`, step `items`) |
 
 Gaps: none. Closed 2026-11-21: the default limits (C13 to C16; the 64 MiB session default is pinned by the exported value, since
 showing it through behaviour needs 64 MiB of data), C12's row without `room`, and C21 at Host scope (a unit test of the uplink, not a

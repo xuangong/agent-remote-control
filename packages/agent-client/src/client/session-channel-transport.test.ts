@@ -138,6 +138,21 @@ describe('a Relay that does not know negotiate.preparing', () => {
     channels.dispose();
   });
 
+  it('leaves out itemDetail too once a channel that carried only it was ended with 1008', () => {
+    const { channels, sockets } = pool();
+    const listener = { onOpen: () => {}, onMessage: () => {}, onDisconnect: () => {} };
+    const detailOnly = { protocolVersion: PROTOCOL_VERSION, type: 'negotiate' as const, itemKeys: true as const, itemDetail: true as const };
+    channels.connect('a', listener).send(detailOnly);
+    sockets[0]!.open(); sockets[0]!.ready();
+    expect(subscribed(sockets[0]!)).toEqual([detailOnly]);
+    sockets[0]!.drop(1008);
+    vi.advanceTimersByTime(10);
+    channels.connect('a', listener).send(detailOnly);
+    sockets[1]!.open(); sockets[1]!.ready();
+    expect(subscribed(sockets[1]!)).toEqual([{ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true }]);
+    channels.dispose();
+  });
+
   it('keeps asking when a channel ends for another reason', () => {
     const { channels, sockets } = pool();
     const listener = { onOpen: () => {}, onMessage: () => {}, onDisconnect: () => {} };

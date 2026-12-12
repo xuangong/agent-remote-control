@@ -82,6 +82,16 @@ async function readAgain(provider: ClaudeAgentProvider, handle: NonNullable<Awai
   await history.ready();
   const reread = history.history().filter(journalObservation);
   await resumed.dispose(); await history.done;
+  // The transcript followed from its beginning, without the runtime, in small reads, holds the same observations as the reread. A scenario
+  // the follow cannot follow (a compaction, a branch) answers reset, which is the contract; it is then not compared.
+  const followed: ProviderObservation[] = [];
+  let reset = false;
+  for (let cursor: string | undefined, more = true; more;) {
+    const step: Awaited<ReturnType<NonNullable<typeof provider.followNativeTimeline>>> = await provider.followNativeTimeline(handle.sessionId, cursor ? { cursor, maxBytes: 2048 } : { fromStart: true, maxBytes: 2048 });
+    cursor = step.cursor; more = step.more === true; reset ||= step.reset === true; followed.push(...step.observations);
+  }
+  const withoutTime = (observations: ProviderObservation[]) => observations.map(({ occurredAt: _occurredAt, ...rest }) => rest);
+  if (!reset) expect(withoutTime(followed.filter(journalObservation)), 'followNativeTimeline against the reread').toEqual(withoutTime(reread));
   return reread;
 }
 

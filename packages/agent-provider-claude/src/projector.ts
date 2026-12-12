@@ -18,6 +18,9 @@ export function toolDetail(name: string, input: Record<string, unknown>): AgentT
   return { type: 'other', description: text('description') || name };
 }
 
+/** The part of a history projection a later projection of the following rows needs. */
+export interface ProjectorHistoryState { blocks: Array<[string, number]>; tools: Array<[string, { name: string; detail: AgentToolDetail }]> }
+
 interface Block { index: number; type: string; text: string; finalized: boolean }
 
 /** One item of a journal: its key, whether this observation finishes it, and whether native history cannot rebuild it. */
@@ -41,6 +44,16 @@ export class ClaudeEventProjector {
   private sequence = 0;
 
   constructor(private readonly sessionId: string, private readonly delivery: 'history' | 'live' = 'live', private readonly images = new ClaudeImageRegistry(sessionId)) {}
+
+  /** What a history projection holds between rows: how many blocks each message has shown, and the tools it has seen start. */
+  historyState(): ProjectorHistoryState {
+    return { blocks: [...this.blocks].map(([id, blocks]) => [id, blocks.length] as [string, number]), tools: [...this.tools] };
+  }
+
+  restoreHistoryState(state: ProjectorHistoryState): void {
+    for (const [id, count] of state.blocks) this.blocks.set(id, Array.from({ length: count }, (_, index) => ({ index, type: 'restored', text: '', finalized: true })));
+    for (const [id, tool] of state.tools) this.tools.set(id, tool);
+  }
 
   project(value: unknown): ProviderObservation[] {
     if (!record(value) || value.parent_tool_use_id || value.session_id && value.session_id !== this.sessionId) return [];

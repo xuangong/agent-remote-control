@@ -5,6 +5,8 @@ import type { SDKSessionInfo, SessionMessage } from '@anthropic-ai/claude-agent-
 import type { AgentHistoryPage, AgentHistoryQuery, AgentNativePrefixTarget } from '@orchardworks/agent-provider-sdk';
 import type { ClaudePromptEditBoundary } from './prompt-edit.js';
 import type { ClaudeChildTranscriptFacts } from './child-transcript.js';
+import { transcriptFile } from './prompt-edit.js';
+import { openTranscriptFile, type TranscriptFile } from './transcript-file.js';
 
 /** A conversation row annotated with the turn it belongs to; rows before the first prompt after compaction have none. */
 export type ClaudeTimelineMessage = SessionMessage & { turnId?: string };
@@ -24,6 +26,8 @@ export interface ClaudeCatalog {
     fork(target: AgentNativePrefixTarget): Promise<{ cwd: string; sessionId: string | null }>;
     verify(target: AgentNativePrefixTarget, candidate: string): Promise<void>;
   };
+  /** The session's transcript file opened for ranged reads, in the process that asks; undefined when the session has none. */
+  transcript?(sessionId: string): Promise<TranscriptFile | undefined>;
   history?(sessionId: string, query: AgentHistoryQuery): Promise<AgentHistoryPage>;
   childMessages?(sessionId: string, childId: string): Promise<SessionMessage[]>;
   /** What the files of the session's subagents say of their state, without their conversations; `ids` limits the read. */
@@ -54,6 +58,7 @@ export function createClaudeCatalog(env: NodeJS.ProcessEnv, timeout: number): Cl
       if (!result.page || result.error) throw new Error(result.error ?? 'Claude source history is unavailable.');
       return result.page;
     },
+    transcript: async id => { const path = await transcriptFile(id, { ...process.env, ...env }); return path ? openTranscriptFile(path) : undefined; },
     promptEdit: {
       inspect: target => promptEdit('inspect', target),
       fork: target => promptEdit('fork', target),

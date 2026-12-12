@@ -14,7 +14,7 @@ export interface SessionActionFacts {
 }
 
 /** The actions a view that may only read keeps: search, history, resources and deleting a local message. */
-const readingActions = ['searchTimeline', 'loadSearchMatch', 'loadOlder', 'requestResource', 'resolveResource', 'deleteMessage'] as const;
+const readingActions = ['searchTimeline', 'loadSearchMatch', 'loadOlder', 'requestResource', 'resolveResource', 'readDetail', 'deleteMessage'] as const;
 
 /**
  * The actions a view offers. A draft-only view offers none; a read-only or held view keeps only its reading actions; an

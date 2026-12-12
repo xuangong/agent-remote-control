@@ -4,6 +4,7 @@ import type {
   AgentStreamMessage,
   AgentUpdateMessage,
   HistoryPage,
+  ProjectedTimelineEntry,
   InteractionRequestedMessage,
   InteractionInvalidatedMessage,
   InteractionResolvedMessage,
@@ -125,6 +126,13 @@ export class AgentReplica {
       for (const listener of this.historyListeners) listener(page.payload.epoch, page.payload.direction);
     }
     return result;
+  }
+
+  /** Entries read whole replace their detail-less rows, so every view of the replica shows them. */
+  async applyDetail(entries: readonly ProjectedTimelineEntry[]): Promise<void> {
+    // Loaded with the first answer, so a page that never meets a step without its detail does not carry it.
+    const { applyDetailFill } = await import('./detail-fill.js');
+    this.replace(applyDetailFill(this.state, entries));
   }
 
   applyStream(message: AgentStreamMessage): TimelineReduction {

@@ -1,8 +1,9 @@
 import { CodexSessionTakeover } from './session-takeover.js';
 import { codexBehaviour } from './behaviour.js';
 import { preparePromptEdit, verifyPromptEditBranch, type CodexPromptEditTarget } from './prompt-edit.js';
-import type { AgentNativePrefixCapability, AgentSessionExtensions, AgentSessionResumeOptions, AgentHistoryQuery, AgentHistoryPage } from '@orchardworks/agent-provider-sdk';
+import type { AgentNativePrefixCapability, AgentSessionExtensions, AgentSessionResumeOptions, AgentHistoryQuery, AgentHistoryPage, AgentNativeTimelineFollow } from '@orchardworks/agent-provider-sdk';
 import { readSessionHistoryPage } from './reference-history.js';
+import { followCodexNativeTimeline } from './native-timeline.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -37,6 +38,8 @@ export interface CodexAppServerProviderOptions {
   restrictedNative?: boolean;
   env?: NodeJS.ProcessEnv;
   requestTimeoutMs?: number;
+  /** How long the connection the follows share stays open with no follow using it; 30 s when absent. */
+  followIdleMs?: number;
   collaborationMode?: 'plan';
   onDiagnostic?: (line: string) => void;
   sharedRecovery?: CodexSharedRecoverySettings;
@@ -291,6 +294,42 @@ export class CodexAppServerProvider implements AgentProviderAdapter {
       await initializeCodexTransport(transport);
       return await readSessionHistoryPage(transport, nativeSessionId, query);
     } catch (error) { throw runtimeError(error, this.options.connectionMode === 'shared'); } finally { await transport.dispose(); }
+  }
+
+  /** The one connection the follows share: made by the first follow, kept while follows come, closed after `followIdleMs` without one. */
+  private follower?: { transport: Promise<CodexAppServerTransport>; busy: number; idle?: ReturnType<typeof setTimeout> };
+
+  /**
+   * The turns of the thread finished since the cursor, read from the app-server without resuming the thread or starting a turn; see
+   * `followCodexNativeTimeline`. Every follow of the provider uses one connection (the shared app-server's socket, or one app-server process
+   * of its own), so a follow with nothing new costs a request or two and never a process.
+   */
+  async followNativeTimeline(nativeSessionId: string, options: { cursor?: string; maxBytes?: number; fromStart?: true } = {}): Promise<AgentNativeTimelineFollow> {
+    const follower = this.follower ??= { transport: this.createTransport().then(async transport => {
+      try { await initializeCodexTransport(transport); return transport; } catch (error) { await transport.dispose(); throw error; }
+    }), busy: 0 };
+    clearTimeout(follower.idle); follower.idle = undefined;
+    follower.busy++;
+    try {
+      const transport = await follower.transport;
+      return await followCodexNativeTimeline(transport, nativeSessionId, options);
+    } catch (error) {
+      // A server that answered is still there; anything else leaves a connection that may be dead, so the next follow makes a new one.
+      if (!(error instanceof CodexAppServerRpcError)) await this.closeFollower(follower);
+      throw runtimeError(error, this.options.connectionMode === 'shared');
+    } finally {
+      follower.busy--;
+      if (follower.busy === 0 && this.follower === follower) {
+        follower.idle = setTimeout(() => { void this.closeFollower(follower); }, this.options.followIdleMs ?? 30_000);
+        follower.idle.unref?.();
+      }
+    }
+  }
+
+  private async closeFollower(follower: NonNullable<CodexAppServerProvider['follower']>): Promise<void> {
+    if (this.follower === follower) this.follower = undefined;
+    clearTimeout(follower.idle);
+    await follower.transport.then(transport => transport.dispose(), () => undefined);
   }
 
   canReleaseSession(nativeSessionId: string): boolean {

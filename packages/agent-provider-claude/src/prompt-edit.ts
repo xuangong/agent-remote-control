@@ -46,18 +46,22 @@ async function readSlimRows(file: string): Promise<Row[]> {
     if (!line) continue;
     let value: unknown;
     try { value = JSON.parse(line); } catch { continue; }
-    if (!record(value) || typeof value.uuid !== 'string') continue;
-    const { message, attachment, toolUseResult, origin } = value;
-    const content = record(message) ? message.content : undefined;
-    rows.push({ linked: 'parentUuid' in value, uuid: value.uuid, parentUuid: typeof value.parentUuid === 'string' ? value.parentUuid : null,
-      ...(typeof value.logicalParentUuid === 'string' ? { logicalParentUuid: value.logicalParentUuid } : {}),
-      type: value.type, subtype: value.subtype, isSidechain: value.isSidechain, isMeta: value.isMeta, isCompactSummary: value.isCompactSummary, isVisibleInTranscriptOnly: value.isVisibleInTranscriptOnly,
-      ...(value.type === 'user' && content !== undefined ? { message: { content: slimContent(content) } } : {}),
-      ...(record(attachment) && attachment.type === 'queued_command' ? { attachment: { type: attachment.type, prompt: attachment.prompt, source_uuid: attachment.source_uuid, commandMode: attachment.commandMode } } : record(attachment) ? { attachment: { type: attachment.type } } : {}),
-      ...(toolUseResult !== undefined ? { toolUseResult: slimToolUseResult(toolUseResult) } : {}),
-      ...(record(origin) ? { origin: { kind: origin.kind } } : {}) });
+    if (record(value) && typeof value.uuid === 'string') rows.push(slimRow(value, value.uuid));
   }
   return rows;
+}
+
+/** The kept fields of one parsed transcript line that has a uuid; the whole-file read and the transcript follow build rows with it. */
+export function slimRow(value: Record<string, any>, uuid: string): Row {
+  const { message, attachment, toolUseResult, origin } = value;
+  const content = record(message) ? message.content : undefined;
+  return { linked: 'parentUuid' in value, uuid, parentUuid: typeof value.parentUuid === 'string' ? value.parentUuid : null,
+    ...(typeof value.logicalParentUuid === 'string' ? { logicalParentUuid: value.logicalParentUuid } : {}),
+    type: value.type, subtype: value.subtype, isSidechain: value.isSidechain, isMeta: value.isMeta, isCompactSummary: value.isCompactSummary, isVisibleInTranscriptOnly: value.isVisibleInTranscriptOnly,
+    ...(value.type === 'user' && content !== undefined ? { message: { content: slimContent(content) } } : {}),
+    ...(record(attachment) && attachment.type === 'queued_command' ? { attachment: { type: attachment.type, prompt: attachment.prompt, source_uuid: attachment.source_uuid, commandMode: attachment.commandMode } } : record(attachment) ? { attachment: { type: attachment.type } } : {}),
+    ...(toolUseResult !== undefined ? { toolUseResult: slimToolUseResult(toolUseResult) } : {}),
+    ...(record(origin) ? { origin: { kind: origin.kind } } : {}) };
 }
 
 /** A user row's content as the classification and the Timeline read it: block kinds, and a text's first characters. */
@@ -104,8 +108,8 @@ export function activeChain(rows: readonly Row[]): Row[] {
   return chain.reverse();
 }
 
-type PromptKind = 'prompt' | 'tool' | 'summary' | 'command' | 'steer' | 'other';
-function classify(row: Row): PromptKind {
+export type PromptKind = 'prompt' | 'tool' | 'summary' | 'command' | 'steer' | 'other';
+export function classify(row: Row): PromptKind {
   if (row.type === 'attachment' && record(row.attachment) && row.attachment.type === 'queued_command') return 'steer';
   if (row.type === 'user' && row.isCompactSummary === true) return 'summary';
   if (row.type !== 'user' || row.isSidechain === true || row.isMeta === true || row.isVisibleInTranscriptOnly === true) return 'other';

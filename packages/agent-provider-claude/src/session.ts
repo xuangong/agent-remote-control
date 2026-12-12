@@ -1,5 +1,5 @@
 import { RESOURCE_INPUT_CAPABILITIES } from '@orchardworks/agent-provider-sdk';
-import { AgentOperationRejectedError, bindAgentSessionToolNamespaces, prepareAgentOperation, unknownNativeEventLine } from '@orchardworks/agent-provider-sdk';
+import { AgentOperationRejectedError, bindAgentSessionToolNamespaces, prepareAgentOperation } from '@orchardworks/agent-provider-sdk';
 import {ClaudeNativeProcess, closeWithin} from './native-process.js';
 import { claudeMessageContent } from './message-content.js';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +12,7 @@ import { ClaudeInteractions } from './interactions.js';
 import { ClaudeUsage } from './usage.js';
 import { ClaudeImageRegistry } from './images.js';
 import { ClaudeEventProjector } from './projector.js';
-import { unknownClaudeMessage, unknownClaudeRecord } from './native-kinds.js';
+import { claudeNativeKnown, projectClaudeHistory } from './history-timeline.js';
 import { discoverClaudeCommands } from './commands.js';
 import { ClaudeGoalTracker, CLAUDE_GOAL_COMMAND } from './goal.js';
 import { ClaudeChildren } from './children.js';
@@ -184,9 +184,7 @@ export class ClaudeAgentSession implements AgentSession {
     this.permissionMode = this.planning ? 'plan' : this.resumePermissionMode;
     this.images = new ClaudeImageRegistry(config.sessionId);
     this.projector = new ClaudeEventProjector(config.sessionId, 'live', this.images);
-    const history = new ClaudeEventProjector(config.sessionId, 'history', this.images);
-    this.history = messages.flatMap(message => this.known(message, 'history') ? history.project(message).map(observation => message.turnId && observation.type === 'observation'
-      && observation.event.type !== 'runtime_updated' && observation.event.type !== 'thread_started' ? { ...observation, event: { ...observation.event, turnId: message.turnId } } : observation) : []);
+    this.history = projectClaudeHistory(config.sessionId, messages, this.images, options.onDiagnostic);
     this.children = new ClaudeChildren(config.sessionId, config.cwd,
       options.catalog ?? createClaudeCatalog(options.env ?? {}, this.timeout), () => this.runtimeUpdated(),
       ended => this.interactions.withdraw(request => request.agentId === ended.agentId || ended.toolCalls.has(request.toolCallId), 'The subagent that asked has ended.'));
@@ -795,10 +793,7 @@ export class ClaudeAgentSession implements AgentSession {
 
   /** Whether the adapter knows a native message or transcript record; one it does not know is a diagnostic and no row (gap 10). */
   private known(message: unknown, delivery: 'live' | 'history'): boolean {
-    const kind = delivery === 'live' ? unknownClaudeMessage(message) : unknownClaudeRecord(message);
-    if (kind === undefined) return true;
-    try { this.options.onDiagnostic?.(unknownNativeEventLine('claude', kind, delivery, kind === '(unreadable)' ? 'unreadable' : 'unknown_kind')); } catch { /* Diagnostics cannot interrupt native observation. */ }
-    return false;
+    return claudeNativeKnown(message, delivery, this.options.onDiagnostic);
   }
 
   private async consume(): Promise<void> {

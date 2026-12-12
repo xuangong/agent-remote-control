@@ -56,6 +56,7 @@ export const navigation = {
   'navigation.palette.groupMessage': 'Messages',
   'navigation.palette.searchingMessages': 'Searching messages…',
   'navigation.palette.messagesFromDevice': 'Offline: only messages on this device',
+  'navigation.palette.searchedBackTo': 'Searched back to {date}',
   'navigation.palette.newAssistant': 'New assistant',
   'navigation.palette.openInBotMode': 'Open in Bot mode',
   'navigation.palette.pinToWindow': 'Pin to a workbench',

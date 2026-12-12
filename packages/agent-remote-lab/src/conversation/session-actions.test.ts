@@ -7,10 +7,10 @@ const kinds: readonly SessionOperationKind[] = ['send_message', 'queue_message',
 const operations = (refused: readonly SessionOperationKind[] = []) => Object.fromEntries(kinds.map(kind =>
   [kind, refused.includes(kind) ? { allowed: false, code: 'busy', reason: 'Refused.' } : { allowed: true }])) as Record<SessionOperationKind, SessionOperationAvailability>;
 /** Every action a view can be given, each a distinct function so a row can tell which one it kept. */
-const names = ['searchTimeline', 'loadSearchMatch', 'loadOlder', 'requestResource', 'resolveResource', 'deleteMessage', 'sendMessage', 'retryMessage', 'editPrompt',
+const names = ['searchTimeline', 'loadSearchMatch', 'loadOlder', 'requestResource', 'resolveResource', 'readDetail', 'deleteMessage', 'sendMessage', 'retryMessage', 'editPrompt',
   'cancel', 'setPlanning', 'setSessionSetting', 'executeCommand', 'respondToInteraction', 'uploadImage'] as const;
 const supplied = Object.fromEntries(names.map(name => [name, vi.fn()])) as unknown as Required<Pick<LabWorkbenchActions, typeof names[number]>>;
-const reading = ['deleteMessage', 'loadOlder', 'loadSearchMatch', 'requestResource', 'resolveResource', 'searchTimeline'];
+const reading = ['deleteMessage', 'loadOlder', 'loadSearchMatch', 'readDetail', 'requestResource', 'resolveResource', 'searchTimeline'];
 const everything = Object.keys(supplied).sort();
 
 /** Each row: the facts, and the names of the actions the view offers (an action offered is the one supplied). */

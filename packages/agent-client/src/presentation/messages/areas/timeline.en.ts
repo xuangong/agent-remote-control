@@ -115,6 +115,8 @@ export const timeline = {
   'timeline.tool.showError': 'Show error details',
   'timeline.tool.showResult': 'Show full result',
   'timeline.tool.showDetails': 'Show details',
+  'timeline.detail.loading': 'Loading details…',
+  'timeline.detail.onComputer': 'Details are on the computer',
   'timeline.tool.read': 'read',
   'timeline.tool.edit': 'edit',
   'timeline.tool.write': 'write',

@@ -1,4 +1,4 @@
-import type { HistoryPage, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
+import { itemStepFailed, itemStepName, type HistoryPage, type ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 import { lastTurns } from './turn-reading.js';
 
 /**
@@ -64,16 +64,8 @@ export const readCursorKey = (reader: { providerId: string; nativeSessionId: str
   JSON.stringify([reader.providerId, reader.nativeSessionId, target.providerId, target.nativeSessionId]);
 
 const at = (timestamp: string) => timestamp.replace(/\.\d+Z$/, 'Z');
-const stepName = (item: ProjectedTimelineEntry['item']): string => {
-  switch (item.type) {
-    case 'tool_call': return item.name;
-    case 'reasoning': return 'thinking';
-    case 'interaction': return 'request';
-    case 'error': return 'notice';
-    default: return item.type;
-  }
-};
-const failedStep = (item: ProjectedTimelineEntry['item']) => item.type === 'error' || (item.type === 'tool_call' || item.type === 'compaction') && item.status === 'failed';
+const stepName = itemStepName;
+const failedStep = itemStepFailed;
 
 /** "Bash ×2, Read": the step names of a work line in the order they first came, counted. */
 function workWords(names: readonly string[]): string {

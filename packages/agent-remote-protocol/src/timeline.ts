@@ -112,5 +112,7 @@ export const ProjectedTimelineEntry = Strict({
   sourceSeqRanges: Type.Array(TimelineSeqRange),
   collapsed: Type.Array(TimelineCollapse),
   resources: Type.Array(ResourceBinding),
+  /** The item is without its detail (`withoutDetail`), which stays on the computer: a `timeline_detail_request` reads it whole. Sent only to a client that negotiated `itemDetail`. */
+  detail: Type.Optional(Type.Literal('host')),
 });
 export type ProjectedTimelineEntry = Static<typeof ProjectedTimelineEntry>;

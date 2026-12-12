@@ -2,7 +2,7 @@ import {
   bodyFromRow, JournalFencedError, JournalInvalidPublicationError, JournalSequenceGapError, SessionJournal, utf8ByteLength,
   type JournalHead, type JournalListing, type JournalPageRequest, type JournalPageResult, type JournalPublication, type JournalRow, type JournalStore, type ReplacementReason, type TextSnippet,
 } from '@orchardworks/agent-remote-journal';
-import { JOURNAL_MESSAGE_MAX_BYTES, type BackgroundActivity, type CompleteItemInput, type JournalPublishEntry, type JournalRefusalReason, type ResourceBinding, type TimelineCursor } from '@orchardworks/agent-remote-protocol';
+import { JOURNAL_MESSAGE_MAX_BYTES, type BackgroundActivity, type CompleteItemInput, type ProjectedTimelineEntry, type JournalPublishEntry, type JournalRefusalReason, type ResourceBinding, type TimelineCursor } from '@orchardworks/agent-remote-protocol';
 
 import { JournalHeadIndex } from './journal-head-index.js';
 import { systemIds, type RelayIds } from './relay-ids.js';
@@ -115,6 +115,14 @@ export interface JournalPublished {
   prependRefused?: true;
 }
 
+/** Items of a session read by key: whole entries in the order asked, the keys whose detail the journal does not hold, and the keys it does not know. */
+export interface JournalItems {
+  entries: ProjectedTimelineEntry[];
+  /** Known items whose body is evicted or without its detail: a fill from the Controller restores it. */
+  hollow: string[];
+  unknown: string[];
+}
+
 export interface JournalFilled {
   filled: string[];
   mismatched: string[];
@@ -145,6 +153,8 @@ export interface HostJournals {
   fill(hostId: string, sessionKey: string, items: readonly CompleteItemInput[], read?: JournalReadRequest): Promise<JournalFilled>;
   /** A page of the session's journal, or undefined when it has none. */
   page(hostId: string, sessionKey: string, request: JournalPageRequest, olderBeyondJournal: boolean): Promise<JournalPageResult | undefined>;
+  /** Reads items by key, in the Host's queue after the publications and fills before it; undefined when the session has no journal. */
+  items(hostId: string, sessionKey: string, itemKeys: readonly string[]): Promise<JournalItems | undefined>;
   /** The cursor and head of the session's journal, or undefined when it has none. */
   status(hostId: string, sessionKey: string): Promise<JournalStatus | undefined>;
   /** Drops the journals cached for a Host; the store keeps them. */
@@ -170,6 +180,13 @@ export interface HostJournals {
    * `unserved` is set only when a head was cleared.
    */
   unserveHead(hostId: string, sessionKey: string, generation: number): Promise<JournalPublished | undefined>;
+  /**
+   * Records the time from which the Host's Controller says its transcript watcher covers every chat (ms since the epoch; null: no limit told). Kept in memory only: a Controller
+   * sends it again after it reconnects.
+   */
+  setBackfillReach(hostId: string, reach: number | null): void;
+  /** The latest reach the Host's Controller told, absent until it told one. */
+  backfillReach(hostId: string): number | undefined;
   /** Deletes every journal of the Host, in the order of the Host's other calls. Repeating it is harmless. */
   deleteHost(hostId: string): Promise<void>;
   /**
@@ -242,6 +259,8 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
   const heads = new JournalHeadIndex();
   const hostsLoaded = new Set<string>();
   const usage = new Map<string, HostUsage>();
+  /** The time from which each Host's Controller says its transcript watcher covers every chat; kept in memory, sent again by a Controller that reconnects. */
+  const reaches = new Map<string, number>();
   const loading = new Map<string, Promise<void>>();
   const storeKey = (hostId: string, sessionKey: string) => `${hostId}:${sessionKey}`;
   const hostPrefix = (hostId: string) => `${hostId}:`;
@@ -395,7 +414,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
         }
         return;
       }
-      if (entry.op !== 'append' && entry.op !== 'prepend') return;
+      if (entry.op !== 'append' && entry.op !== 'prepend' && entry.op !== 'extend') return;
       const entryBytes = utf8ByteLength(JSON.stringify(entry));
       const room = roomOf(hostId, sessionKey);
       if (entryBytes > room) throw new JournalQuotaRefused(room < limits.sessionBytes ? 'host' : 'session');
@@ -411,7 +430,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
     const before = windows.get(journal) ?? windowOf(journal);
     const from = before.epoch === journal.epoch ? before.start : Number.NEGATIVE_INFINITY;
     const start = Math.max(from, journal.windowStart(retainTurns, retainItems));
-    if (start > from) journal.evictRange(from, start);
+    if (start > from) journal.evictRange(from, start, 'words');
     windows.set(journal, { epoch: journal.epoch, start });
   }
 
@@ -429,6 +448,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
         break;
       }
       case 'prepend': journal.prepend(publication, entry.items); break;
+      case 'extend': for (const row of journal.extend(publication, entry.items)) published.events.push({ kind: 'row', row, itemSeqStart: row.seq }); break;
       case 'rebind': {
         const at = journal.rebind(publication, entry.itemKey, entry.previous, entry.replacement);
         if (at) published.events.push({ kind: 'rebound', ...at, previous: entry.previous, replacement: entry.replacement });
@@ -513,7 +533,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
             if (error instanceof JournalQuotaRefused && entry.op === 'prepend') {
               // Older history leaves no hole: the journal stays complete and served, and has no more older history to take.
               published.prependRefused = true;
-            } else if (error instanceof JournalQuotaRefused && (entry.op === 'append' || entry.op === 'window')) {
+            } else if (error instanceof JournalQuotaRefused && (entry.op === 'append' || entry.op === 'window' || entry.op === 'extend')) {
               // The refused live row, or the window that did not fit, leaves the journal behind its Controller: it is not served until a window rebuilds it, and every later entry is a gap or incomplete.
               journal.markIncomplete();
               if (journal.hasHead) {
@@ -553,12 +573,12 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       let trimmed = false;
       for (const { row, digest } of items) {
         if (!journal || !journal.has(row.itemKey)) { unknown.push(row.itemKey); continue; }
-        if (!journal.resident(row.itemKey)) {
+        if (!journal.whole(row.itemKey)) {
           const added = utf8ByteLength(JSON.stringify(row));
           if (!fits(journal, added) && !trimmed) {
             // The first body that does not fit: bodies outside the retained window, such as ones filled earlier, make room once.
             trimmed = true;
-            const evicted = new Set(journal.evict(retainTurns, retainItems));
+            const evicted = new Set(journal.evict(retainTurns, retainItems, 'words'));
             for (const key of filled.filter(filledKey => evicted.has(filledKey))) skipped.push(key);
             for (const key of evicted) { const at = filled.indexOf(key); if (at >= 0) filled.splice(at, 1); }
           }
@@ -579,6 +599,18 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
 
     page: (hostId, sessionKey, request, olderBeyondJournal) => serialized<JournalPageResult | undefined>(hostId, async () =>
       (await load(hostId, sessionKey, false))?.page(request, { olderBeyondJournal })),
+
+    items: (hostId, sessionKey, itemKeys) => serialized<JournalItems | undefined>(hostId, async () => {
+      const journal = await load(hostId, sessionKey, false);
+      if (!journal) return undefined;
+      const items: JournalItems = { entries: [], hollow: [], unknown: [] };
+      for (const key of itemKeys) {
+        const entry = journal.wholeEntry(key);
+        if (entry) items.entries.push(entry);
+        else (journal.has(key) ? items.hollow : items.unknown).push(key);
+      }
+      return items;
+    }),
 
     status: (hostId, sessionKey) => serialized<JournalStatus | undefined>(hostId, async () => {
       const journal = await load(hostId, sessionKey, false);
@@ -642,6 +674,12 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       heads.markEveryHostLoaded();
     },
 
+    setBackfillReach(hostId, reach) {
+      if (reach === null) reaches.delete(hostId); else reaches.set(hostId, reach);
+    },
+
+    backfillReach: hostId => reaches.get(hostId),
+
     deleteHost: hostId => serialized<void>(hostId, async () => {
       const prefix = hostPrefix(hostId);
       const known = [...(usage.get(hostId)?.sessions.keys() ?? [])];
@@ -651,6 +689,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       else for (const sessionKey of known) await store.delete(storeKey(hostId, sessionKey));
       heads.clearHost(hostId);
       usage.set(hostId, { total: 0, sessions: new Map() });
+      reaches.delete(hostId);
       hostsLoaded.add(hostId);
     }),
 

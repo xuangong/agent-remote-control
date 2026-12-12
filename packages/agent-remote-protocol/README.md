@@ -147,7 +147,7 @@ as schemas and types, with matching `decodeSessionChannel*Message` and
 `agent_activity.payload.cursor` (`epoch`, `seq`) carries the canonical content
 boundary captured with that activity snapshot. Status changes are immediate;
 canonical Timeline advances with unchanged status are coalesced for up to 500 ms.
-Connection metadata and older-history backfill do not advance the boundary.
+Connection metadata and older-history reads do not advance the boundary.
 After a Timeline replacement, the completed new-epoch baseline is published
 immediately and separately from subsequent live content. Clients establish a new
 comparison baseline across epochs instead of inferring unread content from a reset.
@@ -167,7 +167,7 @@ remain unavailable. Normal Ready gating for commands remains independent.
 
 On-demand native history can prepend rows before the initially loaded Timeline. Timeline page cursors, projected row positions, sequence ranges, and resource-binding replacement positions therefore accept signed safe integers. Initially loaded and live rows keep their original positions. Historical rows use `0, -1, -2, ...` in reverse insertion order. Live event and activity cursors remain nonnegative; backfill never advances or rewinds the live cursor. Timeline `window.minSeq` can be negative, while `maxSeq` and `nextSeq` retain the live high-water mark.
 
-This extends the unreleased protocol snapshot. Deploy matching Controller and web codecs together; an older client that only accepts nonnegative historical positions cannot decode backfilled pages. Compatibility metadata identifies the matching implementation.
+This extends the unreleased protocol snapshot. Deploy matching Controller and web codecs together; an older client that only accepts nonnegative historical positions cannot decode pages of older history. Compatibility metadata identifies the matching implementation.
 
 ## Optional Host diagnostic delivery
 

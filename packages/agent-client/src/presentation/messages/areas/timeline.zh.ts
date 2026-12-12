@@ -115,6 +115,8 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.tool.showError': '看看出错详情',
   'timeline.tool.showResult': '看看完整结果',
   'timeline.tool.showDetails': '看看详情',
+  'timeline.detail.loading': '正在加载详情…',
+  'timeline.detail.onComputer': '详情在电脑上',
   'timeline.tool.read': '读取',
   'timeline.tool.edit': '修改',
   'timeline.tool.write': '写入',

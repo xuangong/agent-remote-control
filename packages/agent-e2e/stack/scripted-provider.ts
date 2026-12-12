@@ -83,6 +83,8 @@ export interface ScriptedSessionHandle {
 }
 
 export interface ScriptedProviderOptions {
+  /** The adapter follows a session's history as it grows without opening it (`followNativeTimeline`), so the Controller's transcript watcher runs. */
+  nativeTimeline?: boolean;
   /** Sessions that exist when the Controller starts, with their history. */
   sessions?: Record<string, { title: string; history: HistoryEntry[] }>;
   providerId?: string;
@@ -372,6 +374,16 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   const adapter: AgentProviderAdapter = {
     descriptor: { providerId, displayName: options.displayName ?? 'Scripted', ...(options.readOnly ? { sessionAccess: { readOnly: true as const } } : {}), ...(options.nativeGoals ? { sessionGoals: { native: true as const, origins: ['user', 'automatic'] as const } } : {}), ...(options.tools ? { sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'live' as const } } : options.succession ? { sessionExtensions: { instructions: true, tools: true } } : {}) },
     journal: { itemIdentity: 1 as const },
+    // Follows a session's history as it grows without opening it, with the item identities a reopen gives (the transcript watcher).
+    // The cursor is the number of rows read; with neither a cursor nor `fromStart` the follow starts at the end.
+    ...(options.nativeTimeline ? { followNativeTimeline: async (nativeSessionId: string, read: { cursor?: string; fromStart?: true } = {}) => {
+      const saved = known.get(nativeSessionId);
+      if (!saved) throw new AgentRuntimeError('native_session_unavailable', `No scripted session ${nativeSessionId}.`);
+      const start = read.cursor !== undefined ? Number(read.cursor) : read.fromStart ? 0 : saved.history.length;
+      if (!Number.isSafeInteger(start) || start > saved.history.length) return { observations: [], cursor: String(saved.history.length), reset: true as const };
+      const observations = saved.history.slice(start).map((entry, at) => observation(nativeSessionId, entry, start + at + 1, 'history'));
+      return { observations, cursor: String(saved.history.length) };
+    } } : {}),
     ...(options.succession ? { readSessionHistory: async () => ({ entries: [] }), nativeEvidence: {
       availability: () => ({ status: 'configured' as const, version: 2 as const }),
       createEmpty: async () => {
@@ -460,7 +472,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     /** The Host loses the session, as a deleted or never saved native session is lost: the directory no longer lists it and opening it is refused. */
     forget(nativeSessionId: string) { known.delete(nativeSessionId); },
     /** Rows a terminal appends to the native history while the Controller's session does not see them; the provider reports the divergence. */
-    terminalWrite(nativeSessionId: string, ...rows: ScriptedRow[]) {
+    terminalWrite(nativeSessionId: string, ...rows: HistoryEntry[]) {
       const saved = known.get(nativeSessionId);
       if (!saved) throw new Error(`No scripted session ${nativeSessionId}.`);
       saved.history.push(...rows); saved.updatedAt = new Date().toISOString(); saved.diverged = true;

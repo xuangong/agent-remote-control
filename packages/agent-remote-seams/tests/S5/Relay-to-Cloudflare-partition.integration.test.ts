@@ -107,10 +107,16 @@ describe('S5 the proxy over the partition server', () => {
     const journals = createPartitionJournals({ partition: () => api });
     await journals.open(HOST, SESSION, 'controller-1', {});
     const text = 'é'.repeat(20_000);
-    for (const n of [1, 2, 3]) await journals.publish(HOST, SESSION, 1, [append(n * 2 - 1, `m${n}`, text, n), complete(n * 2, `m${n}`)]);
-    expect(await journals.page(HOST, SESSION, tail(), false)).toEqual({ kind: 'missing', itemKeys: ['m1', 'm2'] });
-    const filled = await journals.fill(HOST, SESSION, ['m1', 'm2'].map(key => ({ row: row(key, text, Number(key.slice(1))), digest: `digest-${key}` })), { request: tail(), olderBeyondJournal: () => true });
+    const call = (key: string, turn: number) => ({
+      itemKey: key, providerId: 'codex', sourceKey: `${key}:call`, occurredAt: 1_725_000_000_000, turnId: `turn-${turn}`,
+      item: { type: 'tool_call' as const, callId: key, name: 'shell', status: 'completed' as const, error: null, detail: { type: 'shell' as const, command: 'pnpm test' }, result: { content: [{ type: 'text' as const, text }], exitCode: 0 } },
+    });
+    for (const n of [1, 2, 3]) await journals.publish(HOST, SESSION, 1, [{ sequence: n * 2 - 1, op: 'append', row: call(`m${n}`, n) }, complete(n * 2, `m${n}`)]);
+    // The calls outside the retained window keep their words and give up their output; a fill brings it back.
+    expect(await journals.items(HOST, SESSION, ['m1', 'm2', 'm3'])).toMatchObject({ entries: [{ itemKey: 'm3' }], hollow: ['m1', 'm2'], unknown: [] });
+    const filled = await journals.fill(HOST, SESSION, ['m1', 'm2'].map(key => ({ row: call(key, Number(key.slice(1))), digest: `digest-${key}` })), { request: tail(), olderBeyondJournal: () => true });
     expect(filled).toMatchObject({ filled: ['m1', 'm2'], page: { kind: 'page', page: { payload: { hasOlder: true } } } });
+    expect((await journals.items(HOST, SESSION, ['m1', 'm2']))?.hollow).toEqual([]);
   });
 
   it('serves the journal again from a server that started over the same database', async () => {

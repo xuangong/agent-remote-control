@@ -38,8 +38,8 @@ export const TimelineItemRenderer = memo(function TimelineItemRenderer({ item, e
     case 'user_message': return <UserMessageItem item={item} messageGroup={messageGroup} resourceContext={markdownResources} />;
     case 'assistant_message': return <AssistantMessageItem item={item} messageGroup={messageGroup} resourceContext={markdownResources} foot={foot} />;
     case 'agent_communication': return entry ? <CommunicationLetter entry={entry} resourceContext={markdownResources} /> : <AgentCommunicationItem item={item} resourceContext={markdownResources} />;
-    case 'reasoning': return <ReasoningItem item={item} />;
-    case 'tool_call': return <ToolCallItem item={item} resolveSessionLink={resolveSessionLink} />;
+    case 'reasoning': return <ReasoningItem item={item} entry={entry} />;
+    case 'tool_call': return <ToolCallItem item={item} entry={entry} resolveSessionLink={resolveSessionLink} />;
     case 'todo': return <TodoItem item={item} />;
     case 'interaction': return <InteractionItem item={item} />;
     case 'error': return <ErrorItem item={item} />;

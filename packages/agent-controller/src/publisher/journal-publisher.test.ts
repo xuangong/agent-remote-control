@@ -36,6 +36,7 @@ function scriptedRelay(options: { watermark?: number; holdOpened?: boolean; refu
       const at = held.model.findIndex(entry => entry.itemKey === (value.itemKey ?? value.row?.itemKey));
       if (value.op === 'window') held.model = value.items.map((input: Wire) => ({ itemKey: input.row.itemKey, state: input.digest ? 'complete' : 'open' }));
       else if (value.op === 'prepend') held.model = [...value.items.map((input: Wire) => ({ itemKey: input.row.itemKey, state: input.digest ? 'complete' : 'open' })), ...held.model];
+      else if (value.op === 'extend') for (const input of value.items) { if (!held.model.some(entry => entry.itemKey === input.row.itemKey)) held.model.push({ itemKey: input.row.itemKey, state: 'complete' }); }
       else if (value.op === 'append' && at < 0) held.model.push({ itemKey: value.row.itemKey, state: 'open' });
       else if (value.op === 'complete' && at >= 0) held.model[at] = { ...held.model[at]!, state: 'complete' };
     }
@@ -928,6 +929,26 @@ describe('older history and fills the Relay asks for', () => {
     expect(prepend.items.map((value: Wire) => value.row.itemKey)).toEqual(['m0', 'm1', 'm2']);
     expect(written.find(message => message.type === 'journal_older_done')).toMatchObject({ requestId: 'older-1', olderAvailable: true });
     expect(manager.hasOlderHistory()).toBe(true);
+  });
+
+  it('opens with the items a transcript watcher read as one extend, with no window, then the head', async () => {
+    const relay = scriptedRelay();
+    const publisher = publisherFor(relay);
+    const tool = { ...item('history', 'c1', ''), event: { type: 'timeline', provider: 'fake', turnId: 'turn-1',
+      item: { type: 'tool_call', callId: 'c1', name: 'Bash', status: 'completed', error: null, detail: { type: 'shell', command: 'ls' }, result: { content: [{ type: 'text', text: 'a.txt' }] } } } } as Observation;
+    const session = new ScriptedSession('fake', 'thread-1', [item('history', 'm5', 'Five'), tool, boundary(undefined)]);
+    const manager = await attachScripted(session, 'followed-1');
+    closers.push(() => { void manager.close(); });
+    publisher.attach({ agentId: 'followed-1', providerId: 'fake', nativeSessionId: 'thread-1', source: manager, opening: 'append' });
+    await live(relay);
+    expect(publisher.live('followed-1')).toBe(true);
+    const entries = relay.publishes().flatMap(message => message.entries);
+    expect(entries.map((value: Wire) => value.op)).toEqual(['extend', 'head']);
+    const extend = entries[0];
+    expect(extend.items.map((value: Wire) => value.row.itemKey)).toEqual(['m5', 'c1']);
+    expect(extend.items.every((value: Wire) => typeof value.digest === 'string')).toBe(true);
+    expect(extend.items[1].row.item.result).toEqual({ content: [{ type: 'text', text: 'a.txt' }] });
+    expect(await publisher.release('followed-1')).toBe(true);
   });
 
   it('says that no older history is left once native history is read to its start', async () => {

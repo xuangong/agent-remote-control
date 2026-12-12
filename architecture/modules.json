@@ -259,7 +259,9 @@
       ],
       "flows": [
         "E3",
-        "E48"
+        "E48",
+        "E50",
+        "E51"
       ],
       "invariants": [
         "contiguous-sequence",
@@ -276,7 +278,9 @@
         "S4"
       ],
       "flows": [
-        "E48"
+        "E48",
+        "E50",
+        "E51"
       ],
       "invariants": [
         "durable-before-ack"
@@ -380,7 +384,9 @@
         "E44",
         "E45",
         "E46",
-        "E48"
+        "E48",
+        "E50",
+        "E51"
       ],
       "invariants": [
         "lease-single-owner",
@@ -482,7 +488,9 @@
         "E44",
         "E45",
         "E46",
-        "E47"
+        "E47",
+        "E50",
+        "E51"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -501,7 +509,9 @@
       ],
       "flows": [
         "E1",
-        "E2"
+        "E2",
+        "E50",
+        "E51"
       ],
       "invariants": [
         "journal-reopen-recovery"
@@ -681,7 +691,8 @@
         "E35",
         "E45",
         "E47",
-        "E48"
+        "E48",
+        "E50"
       ],
       "invariants": [
         "replica-absorb-by-key",
@@ -714,7 +725,8 @@
         "E3",
         "E9",
         "E22",
-        "E47"
+        "E47",
+        "E50"
       ],
       "invariants": [
         "replica-absorb-by-key"
@@ -744,7 +756,8 @@
       ],
       "flows": [
         "E4",
-        "E22"
+        "E22",
+        "E50"
       ],
       "invariants": [
         "item-key-stability"
@@ -763,7 +776,8 @@
       "flows": [
         "E3",
         "E22",
-        "E23"
+        "E23",
+        "E50"
       ],
       "invariants": [
         "item-key-stability"
@@ -909,7 +923,8 @@
         "E46",
         "E47",
         "E48",
-        "E49"
+        "E49",
+        "E50"
       ],
       "invariants": [
         "draft-ownership",

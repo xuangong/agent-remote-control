@@ -45,6 +45,8 @@ export interface JournalItem {
   /** The rest of the body that is not reread from the Host, kept while the body is evicted, and the item's type (absent in data stored before it was recorded). */
   keptBody?: Omit<JournalBody, 'item'> & { itemType?: AgentTimelineItem['type'] };
   body: JournalBody | null;
+  /** The body holds the item without its detail (`withoutDetail`), which a fill with the whole item restores; the digest is the whole item's. Absent when the body is whole or evicted. */
+  detail?: 'host';
 }
 
 /** The publisher allowed to write: one Controller process (`publisherId`) on one uplink connection (`generation`). */

@@ -30,6 +30,7 @@ const valid: Array<Record<string, unknown>> = [
     { sequence: 13, op: 'prepend', items: [{ row, digest: DIGEST }, { row: { ...row, itemKey: 'item-2' } }] },
     { sequence: 14, op: 'window', items: [{ row }, { row: { ...row, itemKey: 'item-2' } }] },
     { sequence: 15, op: 'window', items: [{ row }], order: 'siblings_unordered' },
+    { sequence: 16, op: 'extend', items: [{ row, digest: DIGEST }, { row: { ...row, itemKey: 'item-2' }, digest: DIGEST }] },
   ]),
   publish([
     { sequence: 1, op: 'outcome', providerId: 'codex', background: { id: 'review-1', kind: 'review', status: 'visible' }, occurredAt: 1 },
@@ -107,6 +108,7 @@ describe('journal uplink envelopes', () => {
     ['a window item with an empty digest', publish([{ sequence: 1, op: 'window', items: [{ row, digest: '' }] }])],
     ['a window in an order the protocol does not name', publish([{ sequence: 1, op: 'window', items: [{ row }], order: 'live' }])],
     ['a refusal that names an item', message({ type: 'journal_refused', sessionKey: SESSION, generation: 1, sequence: 1, reason: 'invalid', itemKey: 'item-1' })],
+    ['an extend with an item that has no digest', publish([{ sequence: 1, op: 'extend', items: [{ row }] }])],
     ['a refusal for a removed reason', message({ type: 'journal_refused', sessionKey: SESSION, generation: 1, sequence: 1, reason: 'stale_revision' })],
     ['an open refusal for a removed reason', message({ type: 'journal_open_refused', requestId: 'o', sessionKey: SESSION, reason: 'index_too_large' })],
     ['an acknowledgement without an epoch', message({ type: 'journal_ack', sessionKey: SESSION, generation: 1, watermark: 1, cursor: { seq: 1 } })],

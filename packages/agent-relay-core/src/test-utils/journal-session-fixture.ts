@@ -175,8 +175,8 @@ export async function startRelay(options: RelayOptions = {}) {
   }
 
   /** A browser's per-session stream (`/v1/sessions/:id/events`), as the Relay sees it. */
-  async function openBrowser(context: BrokerRequestContext = {}) {
-    const prepared = await broker.prepareUpgrade(new Request(`https://relay.example/v1/sessions/${PUBLIC_ID}/events`, { headers: { origin: 'https://relay.example' } }), context);
+  async function openBrowser(context: BrokerRequestContext = {}, agentId = PUBLIC_ID) {
+    const prepared = await broker.prepareUpgrade(new Request(`https://relay.example/v1/sessions/${agentId}/events`, { headers: { origin: 'https://relay.example' } }), context);
     if (!prepared || prepared instanceof Response) throw new Error(`Session stream rejected: ${prepared instanceof Response ? prepared.status : 'not handled'}`);
     const pair = socketPair(closers);
     const inbox = collect(pair.native);

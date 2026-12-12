@@ -1,7 +1,11 @@
 import type { ProviderObservation } from '@orchardworks/agent-provider-sdk';
 import { isRecord, readString } from './native.js';
 import { CodexEventProjector } from './projector.js';
+import { COMMUNICATION_SEEK_SLACK_MS, communicationOffsetAtTime, readCommunicationHeader, readCommunicationSegment } from './communication-segment.js';
 import { readCommunicationLog, type CommunicationLog, type CommunicationRecord, type CommunicationHistoryBase } from './communication-log.js';
+
+/** Where a follow's scan of a rollout begins and ends. */
+interface FollowScan { from?: number; next?: number }
 
 interface ResolvedCommunicationLog extends CommunicationLog {
   sources: Array<{ id: string; parentId?: string; endTime: number }>;
@@ -29,7 +33,19 @@ export class CodexCommunicationHistory {
     return operation;
   }
 
-  private async read(snapshot: unknown, observations: ProviderObservation[]): Promise<ProviderObservation[]> {
+  /**
+   * `supplement` for the turns of a follow: the thread's rollout is scanned from byte `from` (where the first of these turns begins; found by
+   * time when the caller has none) to the start of the first later turn, and the rollouts of the peers from the page's first moment on. Nothing
+   * before them is read but the first line of a rollout. `next` is where the next follow of the thread scans from.
+   */
+  follow(snapshot: unknown, observations: ProviderObservation[], from: number | undefined): Promise<{ observations: ProviderObservation[]; next?: number }> {
+    const scan: FollowScan = { ...(from === undefined ? {} : { from }) };
+    const operation = this.pending.then(() => this.read(snapshot, observations, scan));
+    this.pending = operation.catch(() => undefined);
+    return operation.then(result => ({ observations: result, ...(scan.next === undefined ? {} : { next: scan.next }) }));
+  }
+
+  private async read(snapshot: unknown, observations: ProviderObservation[], follow?: FollowScan): Promise<ProviderObservation[]> {
     if (!isRecord(snapshot) || !isRecord(snapshot.thread)) return observations;
     const thread = snapshot.thread, id = readString(thread.id);
     if (!id) return observations;
@@ -37,7 +53,9 @@ export class CodexCommunicationHistory {
     const filePath = readString(this.metadata.get(id)?.path);
     if (!filePath) return observations;
     let log: ResolvedCommunicationLog;
-    try { log = await this.load(id, filePath); }
+    const starts0 = Array.isArray(thread.turns) ? thread.turns.filter(isRecord).flatMap(turn => typeof turn.startedAt === 'number' ? [turn.startedAt * 1000] : []) : [];
+    const pageStart = starts0.length ? Math.min(...starts0) : 0;
+    try { log = follow ? await this.loadFollowed(id, filePath, thread, pageStart, follow) : await this.load(id, filePath); }
     catch { return diagnostic(observations, id); }
     const turns = Array.isArray(thread.turns) ? thread.turns.filter(isRecord) : [];
     const turnIds = new Set(turns.map(t => readString(t.id)).filter((v): v is string => !!v));
@@ -79,7 +97,7 @@ export class CodexCommunicationHistory {
             }
             const peerPath = readString(metadata.path);
             if (!peerPath) return;
-            const peer = await this.load(peerId, peerPath);
+            const peer = follow ? { ...(await readCommunicationSegment(peerPath, peerId, { from: await communicationOffsetAtTime(peerPath, pageStart - COMMUNICATION_SEEK_SLACK_MS) })).log, sources: [] } : await this.load(peerId, peerPath);
             const peerParent = readString(metadata.parentThreadId) ?? peer.parentId;
             const sources = log.sources.filter(source => peerParent === source.id
               || peerId === source.parentId || source.id === id && peerId === parent);
@@ -133,6 +151,23 @@ export class CodexCommunicationHistory {
     const result = observations.flatMap((observation, index) => [...(before.get(index) ?? []), observation]);
     result.push(...(before.get(observations.length) ?? []));
     return incomplete ? diagnostic(result, id) : result;
+  }
+
+  /** The thread's own rollout for a follow: the part that belongs to the page's turns, and only what the first line says of a fork's base. */
+  private async loadFollowed(id: string, filePath: string, thread: Record<string, unknown>, pageStart: number, follow: FollowScan): Promise<ResolvedCommunicationLog> {
+    const turnIds = new Set((Array.isArray(thread.turns) ? thread.turns.filter(isRecord) : []).map(turn => readString(turn.id)).filter((value): value is string => !!value));
+    const from = follow.from !== undefined ? follow.from : await communicationOffsetAtTime(filePath, pageStart - COMMUNICATION_SEEK_SLACK_MS);
+    const { log, next } = await readCommunicationSegment(filePath, id, { from, turns: turnIds });
+    follow.next = next;
+    const resolved: ResolvedCommunicationLog = { ...log, sources: [{ id, parentId: log.parentId, endTime: Infinity }] };
+    if (!log.historyBase || log.agentPath) return resolved;
+    // A lazy fork's turns are its own tail; the base only names the agent path the fork's first line leaves out.
+    try {
+      const response = this.metadata.get(log.historyBase.threadId) ?? (await this.readThread(log.historyBase.threadId) as { thread?: Record<string, unknown> })?.thread;
+      const basePath = isRecord(response) ? readString(response.path) : undefined;
+      if (!basePath) return { ...resolved, incomplete: true };
+      return { ...resolved, agentPath: (await readCommunicationHeader(basePath, log.historyBase.threadId)).agentPath };
+    } catch { return { ...resolved, incomplete: true }; }
   }
 
   private async load(id: string, filePath: string, end?: CommunicationHistoryBase, ancestors = new Set<string>()): Promise<ResolvedCommunicationLog> {

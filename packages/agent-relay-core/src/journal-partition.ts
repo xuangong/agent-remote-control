@@ -3,7 +3,7 @@ import type { CompleteItemInput, JournalPublishEntry } from '@orchardworks/agent
 
 import { JOURNAL_VERSION } from '@orchardworks/agent-remote-protocol';
 
-import { type HostJournals, type JournalFilled, type JournalOpened, type JournalOpenRefusal, type JournalPublished, type JournalStatus } from './host-journals.js';
+import { type HostJournals, type JournalFilled, type JournalTextMatch, type JournalOpened, type JournalOpenRefusal, type JournalPublished, type JournalStatus } from './host-journals.js';
 import { JournalHeadIndex } from './journal-head-index.js';
 
 /** What a journal partition keeps in memory: a Durable Object has 128 MB, so only the journal in use stays. */
@@ -47,6 +47,8 @@ export interface JournalPartitionApi {
   deleteHost(hostId: string): Promise<void>;
   /** The journal version this partition serves. */
   capabilities(hostId: string): Promise<JournalPartitionCapabilities>;
+  /** The Host's messages that contain every word of `query`, newest first, at most `limit` (`HostJournals.search`). */
+  search(hostId: string, query: string, limit: number): Promise<JournalTextMatch[]>;
 }
 
 /**
@@ -103,6 +105,7 @@ export function serveJournalPartition(journals: HostJournals, options: { replyMa
     servedSessions: hostId => journals.servedSessions(hostId),
     deleteHost: hostId => journals.deleteHost(hostId),
     capabilities: async () => ({ journal: JOURNAL_VERSION }),
+    search: (hostId, query, limit) => journals.search(hostId, query, limit),
   };
 }
 
@@ -208,5 +211,8 @@ export function createPartitionJournals(options: PartitionJournalsOptions): Host
       await partition(hostId).deleteHost(hostId);
       heads.clearHost(hostId);
     }),
+
+    // A search waits behind the Host's earlier publications, as a page does.
+    search: (hostId, query, limit) => serialized(hostId, () => partition(hostId).search(hostId, query, limit)),
   };
 }

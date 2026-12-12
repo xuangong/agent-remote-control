@@ -426,4 +426,138 @@ export const journalStoreCases: ReadonlyArray<StoreConformanceCase<JournalStoreU
       expectEqual((await restore(store, journal.sessionKey)).state(), journal.state(), 'state');
     },
   },
+  ...journalTextCases(),
 ];
+
+/** A message written `minute` minutes after the first. */
+const message = (itemKey: string, text: string, minute: number, type: 'user_message' | 'assistant_message' = 'assistant_message'): JournalRowInput => ({
+  ...row(itemKey, text), occurredAt: 1_725_000_000_000 + minute * 60_000, item: type === 'user_message' ? { type, text } : { type, text, messageId: itemKey },
+});
+
+async function searchOf(store: JournalStore, prefix: string, query: string, limit = 20) {
+  if (!store.text) throw new Error('the store indexes no text');
+  return (await store.text.search(prefix, query, limit)).map(match => [match.scope, match.key, match.snippet.text]);
+}
+
+/**
+ * The message text index every store keeps with its journals (the search clause of the journal component): what a
+ * journal holds is found, what it no longer holds is not, and the index keeps up as each change is applied.
+ */
+function journalTextCases(): ReadonlyArray<StoreConformanceCase<JournalStoreUnderTest>> {
+  return [
+    {
+      name: 'finds the text of messages in every session under a prefix, newest first, and in no other Host',
+      async run(open) {
+        const { store } = await open();
+        const first = openJournal('host-1:codex:a');
+        first.journal.append(first.at(), message('a1', 'We met Shannon at the station', 1, 'user_message'));
+        first.journal.append(first.at(), message('a2', 'Nothing here', 2));
+        await store.apply(first.journal.takeChanges()!);
+        const second = openJournal('host-1:claude:b');
+        second.journal.append(second.at(), message('b1', 'shannon entropy is 1.5 bits', 20));
+        await store.apply(second.journal.takeChanges()!);
+        const other = openJournal('host-2:codex:a');
+        other.journal.append(other.at(), message('c1', 'Shannon again', 30));
+        await store.apply(other.journal.takeChanges()!);
+        expectEqual(await searchOf(store, 'host-1:', 'SHANNON'), [
+          ['host-1:claude:b', 'b1', 'shannon entropy is 1.5 bits'], ['host-1:codex:a', 'a1', 'We met Shannon at the station'],
+        ], 'matches of one Host, newest first');
+        expectEqual(await searchOf(store, 'host-1:', 'shannon station'), [['host-1:codex:a', 'a1', 'We met Shannon at the station']], 'every word must match');
+        expectEqual(await searchOf(store, 'host-1:', 'shannon', 1), [['host-1:claude:b', 'b1', 'shannon entropy is 1.5 bits']], 'the limit');
+        expectEqual(await searchOf(store, 'host-1:', 'absent'), [], 'no match');
+        expectEqual(await searchOf(store, 'host-1:', '   '), [], 'an empty query');
+      },
+    },
+    {
+      name: 'finds words of one or two characters, and Chinese text',
+      async run(open) {
+        const { store } = await open();
+        const { journal, at } = openJournal();
+        journal.append(at(), message('m1', '今天下午三点开会，讨论 R4 的设计', 1));
+        journal.append(at(), message('m2', '50% off_sale', 2));
+        await store.apply(journal.takeChanges()!);
+        expectEqual((await searchOf(store, 'host-1:', '开会')).map(match => match[1]), ['m1'], 'two Chinese characters');
+        expectEqual((await searchOf(store, 'host-1:', '讨论 r4')).map(match => match[1]), ['m1'], 'a short word with a long one');
+        expectEqual((await searchOf(store, 'host-1:', '下午三点')).map(match => match[1]), ['m1'], 'four Chinese characters');
+        expectEqual((await searchOf(store, 'host-1:', '%')).map(match => match[1]), ['m2'], 'a LIKE wildcard is a plain character');
+        expectEqual((await searchOf(store, 'host-1:', 'f_s')).map(match => match[1]), ['m2'], 'an underscore is a plain character');
+      },
+    },
+    {
+      name: 'indexes only what people and agents wrote, never a tool call or its output',
+      async run(open) {
+        const { store } = await open();
+        const { journal, at } = openJournal();
+        journal.append(at(), { ...row('t1', ''), item: { type: 'tool_call', callId: 't1', name: 'shell', title: 'cat banana.txt', status: 'completed', output: 'banana' } } as unknown as JournalRowInput);
+        journal.append(at(), message('m1', 'a banana split', 1));
+        await store.apply(journal.takeChanges()!);
+        expectEqual((await searchOf(store, 'host-1:', 'banana')).map(match => match[1]), ['m1'], 'only the message');
+      },
+    },
+    {
+      name: 'never finds a credential pasted into a message, and never shows one',
+      async run(open) {
+        const { store } = await open();
+        const { journal, at } = openJournal();
+        journal.append(at(), message('m1', 'use token=hunter2secret and key sk-ant-api03-abcdefghijklmnop1234 for the deploy', 1, 'user_message'));
+        await store.apply(journal.takeChanges()!);
+        expectEqual(await searchOf(store, 'host-1:', 'hunter2secret'), [], 'the value of a token field');
+        expectEqual(await searchOf(store, 'host-1:', 'abcdefghijklmnop'), [], 'an API key');
+        const [match] = await searchOf(store, 'host-1:', 'deploy');
+        expectEqual(match?.[2], 'use token=••• and key ••• for the deploy', 'the snippet');
+      },
+    },
+    {
+      name: 'follows the journal: a rewritten message, a removed item, a replacement and a deletion',
+      async run(open) {
+        const { store } = await open();
+        const { journal, at } = openJournal();
+        journal.append(at(), message('m1', 'draft about apples', 1));
+        journal.append(at(), { ...message('l1', 'live pears', 2), liveOnly: true });
+        journal.complete(at(), 'l1', 'digest-l1');
+        await store.apply(journal.takeChanges()!);
+        journal.append(at(), { ...message('m1', ' and plums', 1) });
+        await store.apply(journal.takeChanges()!);
+        expectEqual((await searchOf(store, 'host-1:', 'apples plums')).map(match => match[1]), ['m1'], 'the rewritten message');
+        journal.dropOldestLiveOnly(0);
+        await store.apply(journal.takeChanges()!);
+        expectEqual(await searchOf(store, 'host-1:', 'pears'), [], 'a removed item');
+        journal.sync(at(), [{ row: message('m9', 'fresh figs', 9), digest: 'digest-9' }], { roomBytes: Number.MAX_SAFE_INTEGER });
+        await store.apply(journal.takeChanges()!);
+        expectEqual(await searchOf(store, 'host-1:', 'apples'), [], 'what a replacement dropped');
+        expectEqual((await searchOf(store, 'host-1:', 'figs')).map(match => match[1]), ['m9'], 'what the replacement holds');
+        await store.delete(journal.sessionKey);
+        expectEqual(await searchOf(store, 'host-1:', 'figs'), [], 'a deleted journal');
+      },
+    },
+    {
+      name: 'keeps finding a message whose body was evicted, and after the store is opened again',
+      async run(open) {
+        const opened = await open();
+        const { journal, at } = openJournal();
+        journal.append(at(), message('m1', 'the quokka smiled', 1, 'user_message'));
+        journal.complete(at(), 'm1', 'digest-1');
+        journal.append(at(), { ...message('m2', 'later', 2), turnId: 'turn-2' });
+        await opened.store.apply(journal.takeChanges()!);
+        expectEqual(journal.evict(1), ['m1'], 'the evicted body');
+        await opened.store.apply(journal.takeChanges()!);
+        expectEqual((await searchOf(opened.store, 'host-1:', 'quokka')).map(match => match[1]), ['m1'], 'after eviction');
+        expectEqual((await searchOf(await opened.reopen(), 'host-1:', 'quokka')).map(match => match[1]), ['m1'], 'after reopening');
+      },
+    },
+    {
+      name: 'deletes the text under a Host prefix with its journals',
+      async run(open) {
+        const { store } = await open();
+        for (const sessionKey of ['host-1:codex:a', 'host-10:codex:a']) {
+          const { journal, at } = openJournal(sessionKey);
+          journal.append(at(), message('m1', 'walrus', 1));
+          await store.apply(journal.takeChanges()!);
+        }
+        await store.catalog.deletePrefix('host-1:');
+        expectEqual(await searchOf(store, 'host-1:', 'walrus'), [], 'the deleted Host');
+        expectEqual((await searchOf(store, 'host-10:', 'walrus')).map(match => match[0]), ['host-10:codex:a'], 'the Host whose id merely starts the same');
+      },
+    },
+  ];
+}

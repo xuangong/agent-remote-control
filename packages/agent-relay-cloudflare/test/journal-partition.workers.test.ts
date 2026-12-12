@@ -118,3 +118,31 @@ test('refuses the open of a Host whose partition is older than the Relay, and an
   send(host.socket, { type: 'journal_open', requestId: 'open-1', sessionKey: SESSION, publisherId: 'controller-1' });
   expect(await host.take('journal_open_refused')).toMatchObject({ requestId: 'open-1', sessionKey: SESSION, reason: 'unavailable' });
 }, 60_000);
+
+test('finds message text through /v1/search with FTS5 in the partition, and finds a journal written before the index existed after a restart', async () => {
+  const f = await fixture({ journals: {} });
+  const owner = await f.login('owner');
+  const pairing = await (await f.json(owner.basePath + 'v1/remote/pairings', owner.cookie, {})).json() as { key: string };
+  const host = await journalHost(f, pairing.key);
+  const hostId = host.registered.hostId as string;
+  send(host.socket, { type: 'journal_open', requestId: 'open-1', sessionKey: SESSION, publisherId: 'controller-1' });
+  await host.take('journal_opened');
+  send(host.socket, { type: 'journal_publish', sessionKey: SESSION, generation: 1, entries: [
+    { sequence: 1, op: 'append', row: row('m1', 'We met Shannon at the station') }, { sequence: 2, op: 'append', row: row('m2', 'token=hunter2secret') }, head(3)] });
+  await host.take('journal_ack');
+  const search = async (query: string) => {
+    const response = await f.json(`${owner.basePath}v1/search?q=${encodeURIComponent(query)}`, owner.cookie);
+    expect(response.status).toBe(200);
+    return await response.json() as { matches: Array<Record<string, unknown>>; complete: boolean };
+  };
+  expect(await search('shannon')).toEqual({ complete: true, matches: [{ hostId, providerId: 'codex', nativeSessionId: 'thread-1', itemKey: 'm1', at: 1_725_000_000_000,
+    snippet: { text: 'We met Shannon at the station', highlights: [[7, 14]] } }] });
+  expect((await search('hunter2secret')).matches).toEqual([]);
+  expect(await call(f, hostId, 'inspect', "SELECT sql FROM sqlite_master WHERE name = 'journal_text_fts'")).toEqual([{ sql: expect.stringMatching(/fts5.*trigram/) }]);
+  // The partition as a Worker without the index left it: the journal tables alone.
+  for (const table of ['journal_text_fts', 'journal_text_docs', 'journal_text_groups', 'journal_text_scopes']) await call(f, hostId, 'inspect', `DROP TABLE ${table}`);
+  host.socket.close();
+  await f.restart();
+  expect((await search('station')).matches.map(match => match.itemKey)).toEqual(['m1']);
+  expect(await call(f, hostId, 'inspect', 'SELECT count(*) AS n FROM journal_text_scopes')).toEqual([{ n: 1 }]);
+}, 90_000);

@@ -24,6 +24,7 @@ export * from './client/relay-link.js';
 export * from './client/session-control-extension.js';
 
 export * from './client/timeline-search.js';
+export * from './client/message-search.js';
 
 
 

@@ -27,7 +27,8 @@
     "test": "vitest run --testTimeout=10000"
   },
   "dependencies": {
-    "@orchardworks/agent-remote-journal": "workspace:*"
+    "@orchardworks/agent-remote-journal": "workspace:*",
+    "@orchardworks/agent-remote-protocol": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.13.3",

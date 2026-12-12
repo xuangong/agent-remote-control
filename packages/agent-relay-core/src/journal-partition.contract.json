@@ -440,6 +440,39 @@
     }
   },
   {
+    "method": "search",
+    "args": [
+      "host-1",
+      "hello",
+      20
+    ],
+    "reply": [
+      {
+        "sessionKey": "codex:thread-1",
+        "itemKey": "m1",
+        "at": 1725000000000,
+        "snippet": {
+          "text": "Hello",
+          "highlights": [
+            [
+              0,
+              5
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "method": "search",
+    "args": [
+      "host-1",
+      "absent",
+      20
+    ],
+    "reply": []
+  },
+  {
     "method": "servedSessions",
     "args": [
       "host-1"

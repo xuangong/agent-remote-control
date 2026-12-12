@@ -36,11 +36,12 @@ async function memoryDatabase() {
 const stores: Array<[string, (chunkBytes?: number) => Promise<JournalStoreUnderTest>]> = [
   ['the SQLite store', async () => sqliteUnderTest()],
   ['the SQLite store with 64-byte chunks', async () => sqliteUnderTest(64)],
+  ['the SQLite store without FTS5, searching with LIKE', async () => sqliteUnderTest(undefined, false)],
 ];
 
-async function sqliteUnderTest(chunkBytes?: number): Promise<JournalStoreUnderTest> {
+async function sqliteUnderTest(chunkBytes?: number, fullText?: false): Promise<JournalStoreUnderTest> {
   const database = await memoryDatabase();
-  const options = chunkBytes === undefined ? undefined : { chunkBytes };
+  const options = { ...(chunkBytes === undefined ? {} : { chunkBytes }), ...(fullText === false ? { text: { fullText } } : {}) };
   return { store: new SqlJournalStore(database, options), reopen: async () => new SqlJournalStore(database, options), ...(chunkBytes === undefined ? {} : { chunkBytes }) };
 }
 
@@ -117,5 +118,62 @@ describe('the SQLite store over its file', () => {
     const database = await memoryDatabase();
     expect(() => new SqlJournalStore(database, { chunkBytes: 0 })).toThrow(RangeError);
     expect(() => new SqlJournalStore(database, { chunkBytes: 262_145 })).toThrow(RangeError);
+  });
+});
+
+describe('the message text index of the SQLite store', () => {
+  const message = (itemKey: string, text: string, minute: number): JournalRowInput => ({ ...row(itemKey, text), occurredAt: 1_725_000_000_000 + minute * 60_000 });
+  async function publish(store: SqlJournalStore, sessionKey: string, rows: JournalRowInput[]) {
+    const { journal, at } = openJournal(sessionKey);
+    for (const input of rows) journal.append(at(), input);
+    await store.apply(journal.takeChanges()!);
+    return { journal, at };
+  }
+  const found = async (store: SqlJournalStore, prefix: string, query: string) => (await store.text.search(prefix, query, 50)).map(match => `${match.scope}/${match.key}`);
+
+  it('uses FTS5 with the trigram tokenizer on Node', async () => {
+    const database = await memoryDatabase();
+    expect(new SqlJournalStore(database).index.fullText).toBe(true);
+    expect(database.all<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name = 'journal_text_fts'")[0]?.sql).toMatch(/fts5.*trigram/);
+  });
+
+  it('indexes a journal database written before the index existed, a bounded number of sessions a search', async () => {
+    const database = await memoryDatabase();
+    const before = new SqlJournalStore(database);
+    for (let index = 0; index < 20; index++) await publish(before, `host-1:codex:s${String(index).padStart(2, '0')}`, [message('m1', `old note ${index}`, index)]);
+    for (const table of ['journal_text_fts', 'journal_text_docs', 'journal_text_groups', 'journal_text_scopes']) database.run(`DROP TABLE ${table}`);
+    const after = new SqlJournalStore(database);
+    expect(await found(after, 'host-1:', 'old note')).toHaveLength(16);
+    expect(await found(after, 'host-1:', 'old note')).toHaveLength(20);
+  });
+
+  it('fills an FTS5 table created over documents stored without it', async () => {
+    const database = await memoryDatabase();
+    await publish(new SqlJournalStore(database, { text: { fullText: false } }), 'host-1:codex:a', [message('m1', 'pelican crossing', 1)]);
+    const store = new SqlJournalStore(database);
+    expect(store.index.fullText).toBe(true);
+    expect(await found(store, 'host-1:', 'pelican')).toEqual(['host-1:codex:a/m1']);
+  });
+
+  it('applies a new message without reading the rest of the session', async () => {
+    const database = await memoryDatabase();
+    const reads: string[] = [];
+    const store = new SqlJournalStore({ ...database, all: (sql, ...params) => { reads.push(sql); return database.all(sql, ...params); } });
+    const { journal, at } = await publish(store, 'host-1:codex:a', Array.from({ length: 50 }, (_, index) => message(`m${index}`, `line ${index}`, index)));
+    reads.length = 0;
+    journal.append(at(), message('m50', 'one more line', 50));
+    await store.apply(journal.takeChanges()!);
+    expect(reads.filter(sql => sql.includes('journal_chunks'))).toEqual([]);
+    expect(await found(store, 'host-1:', 'one more')).toEqual(['host-1:codex:a/m50']);
+  });
+
+  it('keeps the text of each Host within its budget, dropping that Host\'s oldest messages first', async () => {
+    const database = await memoryDatabase();
+    const store = new SqlJournalStore(database, { text: { maxGroupBytes: 400 } });
+    await publish(store, 'host-2:codex:a', [message('k1', `kept ${'x'.repeat(100)}`, 0)]);
+    await publish(store, 'host-1:codex:a', Array.from({ length: 6 }, (_, index) => message(`m${index}`, `budget ${index} ${'y'.repeat(100)}`, index + 1)));
+    expect(store.index.groupBytes('host-1')).toBeLessThanOrEqual(400);
+    expect(await found(store, 'host-1:', 'budget')).toEqual(['host-1:codex:a/m5', 'host-1:codex:a/m4', 'host-1:codex:a/m3']);
+    expect(await found(store, 'host-2:', 'kept')).toEqual(['host-2:codex:a/k1']);
   });
 });

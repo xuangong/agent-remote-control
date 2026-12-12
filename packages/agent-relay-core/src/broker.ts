@@ -12,6 +12,7 @@ import { createPreviewRoutes } from './preview-routes.js';
 import { createPairingRoutes } from './pairing-routes.js';
 import { createSessionDirectoryRoutes } from './session-directory-routes.js';
 import { createSessionReadRoutes } from './session-read-routes.js';
+import { createSearchRoutes } from './search-routes.js';
 import { principal, type RouteGroup } from './request-input.js';
 import { createAccess } from './access.js';
 import { createExpiry } from './credential-expiry.js';
@@ -256,10 +257,11 @@ export function createHostBroker(options: HostBrokerOptions) {
     createPairingRoutes({ access, brokerState, now, ids, rpc, disconnected, previews, deletion, journals, journalSessions, visibleHosts, credentialExpiry, accountBacked, keyHash, sessionBindings, options, warmChanged: host => showSessions(host) }),
     createSessionDirectoryRoutes({ access, brokerState, rpc, waitForCreation, attachFromJournal, userMutation, sharedCatalog }),
     createSessionReadRoutes({ access, brokerState, sessionBindings }),
+    createSearchRoutes({ access, brokerState, journals }),
   ];
   const handlesRequest = (url: URL) => {
     const session = /^\/v1\/sessions\/([^/]+)\//.exec(url.pathname);
-    return url.pathname === '/v1/remote/controller-release' || /^\/v1\/remote\/(hosts|pairings|teams|chains|bots)(\/|$)/.test(url.pathname) || !!(session && brokerState.bindings.has(session[1]!));
+    return url.pathname === '/v1/remote/controller-release' || url.pathname === '/v1/search' || /^\/v1\/remote\/(hosts|pairings|teams|chains|bots)(\/|$)/.test(url.pathname) || !!(session && brokerState.bindings.has(session[1]!));
   };
   const handlesUpgrade = (url: URL) => {
     const session = /^\/v1\/sessions\/([^/]+)\//.exec(url.pathname);

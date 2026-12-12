@@ -789,6 +789,9 @@ importers:
       '@orchardworks/agent-remote-journal':
         specifier: workspace:*
         version: link:../agent-remote-journal
+      '@orchardworks/agent-remote-protocol':
+        specifier: workspace:*
+        version: link:../agent-remote-protocol
     devDependencies:
       '@types/node':
         specifier: 24.13.3

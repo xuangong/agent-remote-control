@@ -18,9 +18,12 @@ export default defineConfig({
   // The bots' work items (2026-11-23) passed it; an assistant's details now load when the reader opens them (about 4 KB).
   // 0.3.49 (2026-12-11) reached 610.3 KB on Linux (609.3 KB on the Mac); the bot workbench's ledger list now loads when a workbench
   // first shows it (about 2.7 KB). Sizes are measured with pako's gzip, so the Mac and Linux report the same number: App 607.6 KB, entry 69.3 KB.
+  // 0.3.53 (2026-12-12): the owner raised the App budget from 610 KB, set when the product was much smaller, to 616 KB. The IM round added the read position
+  // and its divider, the connection title, notification previews, message search, the quiet update and the transcript watcher's search reach:
+  // App 600.9 KB, about 15 KB under it. The sign-in entry is 66.6 KB: the image drafts' store left it in 0.3.52.
   // 0.3.51 reached 608.6 KB; the succession dialog and the file, image and browser previews now load as chunks of their own: App 597.3 KB.
   // The build warns when a chunk is less than 10 KB under its budget (BUNDLE_HEADROOM_WARNING_BYTES).
-  plugins: [react(), startChunkStyles('App'), launchScreen(), bundleBudget([{ chunk: 'entry', gzipBytes: 70_000 }, { chunk: 'App', gzipBytes: 610_000 }]),
+  plugins: [react(), startChunkStyles('App'), launchScreen(), bundleBudget([{ chunk: 'entry', gzipBytes: 70_000 }, { chunk: 'App', gzipBytes: 616_000 }]),
     // The installed app's service worker (/sw.js) with this build's shell: the entry, the App chunk it loads at once and the screens the first paint leaves for later.
     appShellWorker({ worker: fileURLToPath(new URL('./src/app-shell/service-worker.ts', import.meta.url)), startChunks: ['App', 'SettingsPage', 'TraceView', 'ReplicaInspector', 'BoardList', 'SessionSuccessionDialog', 'FilePreview', 'ImageViewport', 'PreviewBrowser'] }), {
     name: 'agent-file-frame',

@@ -12,24 +12,39 @@ import type { AgentHostProviderRegistration } from '../session-core/types.js';
 import type { JournalPublisher } from './journal-publisher.js';
 import { createTranscriptWatcher, fileWatcherLedger, type LedgerFiles, type TranscriptWatcher, type TranscriptWatcherLimits, type WatchedSession } from './transcript-watcher.js';
 
-const capabilities: AgentCapabilities = {
-  history: true, sendMessage: false, steer: false, cancel: false, readResource: false, interactions: { question: false, planApproval: false, toolApproval: false },
-};
+/**
+ * What the head of an append says the session can do. The head describes the session to the pages that read its journal, not this
+ * publication: a page's message opens the session's runtime (`host-warm-set.md`, W14), so the session takes messages unless its
+ * provider's sessions are read-only. A head that said otherwise would close the composer of a bot that was just let sleep while its
+ * last words were appended (`bot-presence.md`, P12).
+ */
+function followedCapabilities(readOnly: boolean): AgentCapabilities {
+  return { history: true, sendMessage: !readOnly, steer: false, cancel: false, readResource: false, interactions: { question: false, planApproval: false, toolApproval: false } };
+}
 
-/** Items a transcript watcher read, as a session for an agent manager: its stream is those items and a history boundary, and nothing more. */
+/**
+ * Items a transcript watcher read, as a session for an agent manager: its stream is those items and a history boundary, and nothing
+ * more. The stream stays open until the publication is released: a stream that ended would be a runtime that failed, and the head
+ * published meanwhile would tell the session's pages its agent is unavailable.
+ */
 class FollowedItems implements AgentSession {
-  readonly capabilities = capabilities;
-  constructor(readonly providerId: string, readonly nativeSessionId: string, private readonly observations: readonly ProviderObservation[]) {}
+  readonly capabilities: AgentCapabilities;
+  private disposed!: () => void;
+  private readonly ended = new Promise<void>(resolve => { this.disposed = resolve; });
+  constructor(readonly providerId: string, readonly nativeSessionId: string, private readonly observations: readonly ProviderObservation[], readOnly: boolean) {
+    this.capabilities = followedCapabilities(readOnly);
+  }
   async *observe(): AsyncIterable<ProviderStreamItem> {
     for (const observation of this.observations) yield observation;
     yield { type: 'history_boundary' };
+    await this.ended;
   }
   async runtimeInfo(): Promise<AgentRuntimeInfo> {
     return { providerId: this.providerId, sessionId: this.nativeSessionId, status: 'idle', persistence: { providerId: this.providerId, sessionId: this.nativeSessionId, opaque: '{}' } };
   }
   async sendMessage(): Promise<void> { throw new AgentOperationRejectedError('followed_only', 'Items read from a transcript take no input.'); }
   async respondToInteraction(): Promise<void> { throw new AgentOperationRejectedError('followed_only', 'Items read from a transcript have no interactions.'); }
-  async dispose(): Promise<void> {}
+  async dispose(): Promise<void> { this.disposed(); }
 }
 
 /** Makes a rename in `directory` durable; a file system that cannot sync a directory keeps the rename as the kernel does. */
@@ -100,7 +115,7 @@ export function createHostTranscriptWatcher(options: {
       if (!adapter) throw new Error('The provider of a watched session is not registered.');
       const agentId = `followed-${randomUUID()}`;
       const manager = await AgentManager.attach({ agentId, provider: adapter.descriptor, journalContract: true, epoch: `followed-${randomUUID()}`,
-        session: new FollowedItems(session.providerId, session.nativeSessionId, observations) });
+        session: new FollowedItems(session.providerId, session.nativeSessionId, observations, adapter.descriptor.sessionAccess?.readOnly === true) });
       try {
         await manager.ready;
         if (!journals.attach({ agentId, providerId: session.providerId, nativeSessionId: session.nativeSessionId, source: manager, opening: 'append' })) throw new Error('The session cannot be published.');

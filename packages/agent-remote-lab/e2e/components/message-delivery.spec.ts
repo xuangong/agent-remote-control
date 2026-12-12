@@ -1,3 +1,4 @@
+// Component projects: webkit-conversation
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
@@ -65,4 +66,19 @@ test('uses neutral delivery wording when the connection drops before acknowledge
   await expect(row).toHaveCount(1);
   await expect(row).not.toContainText('Send acknowledged');
   await expect(row).not.toContainText('Not sent');
+});
+
+test('keeps Retry on one line beside a long message that was not sent', async ({ page }, testInfo) => {
+  await page.goto('/e2e/fixtures/message-delivery.html?held=1');
+  await page.getByTestId('prompt-input').fill('Reply with only the word PING632, no tools, and nothing else at all.');
+  await page.getByTestId('prompt-submit').click();
+  const pending = page.getByTestId('pending-send');
+  await expect(pending).toContainText('Sending');
+  await page.clock.fastForward(61_000);
+  await expect(pending).toContainText('Not sent');
+  const retry = pending.getByRole('button', { name: 'Retry pending send' });
+  await expect(retry).toHaveText('Retry');
+  // One line box for the word: a button squeezed by the message text would break it as "Re / try".
+  expect(await retry.evaluate(button => { const range = document.createRange(); range.selectNodeContents(button.firstChild!); return range.getClientRects().length; })).toBe(1);
+  await page.screenshot({ path: testInfo.outputPath('not-sent-retry.png') });
 });

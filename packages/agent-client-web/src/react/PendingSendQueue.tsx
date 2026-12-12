@@ -24,7 +24,7 @@ export function PendingSendQueue({ items, onCancel, onRetry }: {
           {/* A message waiting for its session says Sending from the key press on, as one that is on its way does. */}
           <span className="agent-pending-state">{item.phase === 'error' ? item.dispatched ? t('composer.pending.checkDelivery') : t('composer.pending.notSent') : copyError === item.id ? t('common.copyFailed') : copied === item.id ? t('common.copied') : t('conversation.sending')}</span>
         </button>
-        {item.phase === 'error' && !item.dispatched ? <button type="button" aria-label={t('composer.pending.retry')} onClick={() => onRetry(item.id)}>{t('common.retry')}</button> : null}
+        {item.phase === 'error' && !item.dispatched ? <button type="button" className="agent-pending-retry" aria-label={t('composer.pending.retry')} onClick={() => onRetry(item.id)}>{t('common.retry')}</button> : null}
         <button type="button" className="agent-pending-dismiss" aria-label={item.dispatched ? t('composer.pending.dismissChecked') : t('composer.pending.cancel')} disabled={item.phase === 'sending'}
           title={item.dispatched ? t('composer.pending.dismissTitle') : t('composer.pending.removeTitle')} onClick={() => onCancel(item.id)}><span aria-hidden="true">×</span></button>
       </span>)}

@@ -6,6 +6,8 @@ import { LabWorkbench } from '../../src/conversation/LabWorkbench.js';
 import { replicaState } from '../../src/test/fixtures.js';
 import '../../src/session-view-styles';
 
+// `?held=1`: the session never becomes ready, so a message waits in the composer's pending queue until it gives up.
+const held = new URLSearchParams(location.search).has('held');
 const replica = new AgentReplica();
 const snapshot = { protocolVersion: '1.8.0', type: 'agent_snapshot', payload: replicaState.agent! } as const;
 const history: HistoryPage = { protocolVersion: '1.8.0', type: 'timeline_page', payload: {
@@ -56,7 +58,7 @@ function View() {
   const state = useAgentReplica(replica);
   return <div style={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)' }}>
     <nav aria-label="Delivery controls"><button onClick={acknowledge}>Acknowledge send</button><button onClick={disconnect}>Disconnect before acknowledgement</button><button onClick={echo}>Deliver message</button></nav>
-    <LabWorkbench state={state} sessionStatus="ready" actions={{ sendMessage: async (text, options) => { await client.sendMessage(text, options); } }} />
+    <LabWorkbench state={state} sessionStatus={held ? 'connecting' : 'ready'} actions={{ sendMessage: async (text, options) => { await client.sendMessage(text, options); } }} />
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<View />);

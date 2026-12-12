@@ -974,6 +974,8 @@ body:has(.agent-image-preview[open]) { overflow: hidden; }
 .agent-composer .agent-pending-message button { display: flex; align-items: flex-end; min-height: 32px; padding: 0 2px 2px; line-height: 16px; border: 0; border-radius: 0; background: transparent; color: inherit; font-size: var(--orchard-type-caption-size); }
 .agent-composer .agent-pending-copy { flex: 0 1 auto; width: max-content; display: flex; align-items: flex-end; gap: 6px; min-width: 0; text-align: left; }
 .agent-composer .agent-pending-dismiss { flex: none; justify-content: flex-start; min-width: 28px; }
+/* The word keeps its line beside a long message: the message text gives way, never Retry. */
+.agent-composer .agent-pending-retry { flex: none; white-space: nowrap; }
 .agent-pending-state { flex: none; font-size: var(--orchard-type-caption-size); }
 .agent-pending-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-pending-message[data-state="error"] { color: var(--orchard-danger-text); }

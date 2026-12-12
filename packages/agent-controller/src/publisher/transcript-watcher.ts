@@ -31,7 +31,11 @@ export interface WatcherLedger {
   /** When the watcher first began on this Controller; set once. */
   coveredSince(): number | undefined;
   setCoveredSince(at: number): void;
-  cursor(sessionKey: string): string | undefined;
+  /**
+   * The saved cursor of a session: `none` when it was never followed; `lost` when a cursor was saved but no saved copy can be read
+   * (it is then read again from the transcript's start, which the idempotent extend makes safe: nothing is skipped or added twice).
+   */
+  cursor(sessionKey: string): { state: 'none' } | { state: 'saved'; cursor: string } | { state: 'lost' };
   setCursor(sessionKey: string, cursor: string): void;
 }
 
@@ -86,17 +90,20 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
   async function followOne(session: WatchedSession, since: number): Promise<void> {
     const key = keyOf(session);
     const saved = ports.ledger.cursor(key);
+    const savedCursor = saved.state === 'saved' ? saved.cursor : undefined;
     if (ports.published(key)) {
       // The runtime's publication appends what it writes: start after it.
       const end = await ports.follow(session, { maxBytes: limits.maxBytes });
-      if (end.cursor !== saved) ports.ledger.setCursor(key, end.cursor);
+      if (end.cursor !== savedCursor) ports.ledger.setCursor(key, end.cursor);
       return;
     }
-    let cursor = saved;
-    let first = cursor === undefined;
+    let cursor = savedCursor;
+    // A session never followed starts at the end (or its start, when it is newer than the watcher); a lost cursor is read again from
+    // the start, never from the end, so nothing is skipped.
+    let fromStart = saved.state === 'lost' || saved.state === 'none' && session.createdAt >= since;
     for (;;) {
-      const read = await ports.follow(session, { ...(cursor !== undefined ? { cursor } : first && session.createdAt >= since ? { fromStart: true as const } : {}), maxBytes: limits.maxBytes });
-      first = false;
+      const read = await ports.follow(session, { ...(cursor !== undefined ? { cursor } : fromStart ? { fromStart: true as const } : {}), maxBytes: limits.maxBytes });
+      fromStart = false;
       if (read.observations.length > 0) await ports.append(session, read.observations);
       if (read.cursor !== cursor) ports.ledger.setCursor(key, read.cursor);
       cursor = read.cursor;
@@ -144,14 +151,35 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
   };
 }
 
+/** How the ledger writes a file: the whole new content or nothing (a temporary file, synced, then renamed over the old one). */
+export interface LedgerFiles {
+  read(path: string): string | undefined;
+  writeAtomic(path: string, text: string): void;
+  rename(from: string, to: string): void;
+}
+
 /**
- * The ledger in a directory of the Controller's state: the time the watcher began in one file and each session's cursor in a file of
- * its own, read when the session is followed and written when its cursor moves. Nothing is held in memory per session, and a write
- * is one session's cursor (at most a few tens of KB), never the whole ledger.
+ * The ledger in a directory of the Controller's state: the time the watcher began in one file and each session's cursor in files of
+ * its own, read when the session is followed and written when its cursor moves. Nothing is held in memory per session.
+ * - A cursor file holds the cursor and its digest, written atomically; before a new cursor is written the current one is kept as the
+ *   session's previous cursor, so a crash at any point leaves the new cursor, or the previous one (whose items the extend takes again
+ *   without adding them twice), or both.
+ * - A file that is empty, cut short or does not match its digest is not a cursor: the previous one is read instead, and when neither
+ *   can be read the session's cursor is `lost`.
  */
-export function fileWatcherLedger(directory: string, files: { read(path: string): string | undefined; write(path: string, text: string): void }): WatcherLedger {
+export function fileWatcherLedger(directory: string, files: LedgerFiles): WatcherLedger {
   const sincePath = `${directory}/covered-since.json`;
-  const cursorPath = (key: string) => `${directory}/${createHash('sha256').update(key).digest('hex').slice(0, 32)}.cursor`;
+  const base = (key: string) => `${directory}/${createHash('sha256').update(key).digest('hex').slice(0, 32)}`;
+  const digest = (cursor: string) => createHash('sha256').update(cursor).digest('hex');
+  const readCursor = (path: string): string | 'missing' | 'invalid' => {
+    let text: string | undefined;
+    try { text = files.read(path); } catch { return 'invalid'; }
+    if (text === undefined) return 'missing';
+    try {
+      const stored = JSON.parse(text) as { cursor?: unknown; digest?: unknown };
+      return typeof stored.cursor === 'string' && stored.digest === digest(stored.cursor) ? stored.cursor : 'invalid';
+    } catch { return 'invalid'; }
+  };
   let since: number | undefined;
   try {
     const stored = JSON.parse(files.read(sincePath) ?? 'null') as unknown;
@@ -159,8 +187,20 @@ export function fileWatcherLedger(directory: string, files: { read(path: string)
   } catch { /* A ledger that cannot be read starts again: sessions are followed from their current end. */ }
   return {
     coveredSince: () => since,
-    setCoveredSince(at) { since = at; try { files.write(sincePath, JSON.stringify(at)); } catch { /* Kept in memory; written again at the next start. */ } },
-    cursor: key => { try { return files.read(cursorPath(key)) || undefined; } catch { return undefined; } },
-    setCursor(key, cursor) { try { files.write(cursorPath(key), cursor); } catch { /* The next follow reads from the cursor written before. */ } },
+    setCoveredSince(at) { since = at; try { files.writeAtomic(sincePath, JSON.stringify(at)); } catch { /* Kept in memory; written again at the next start. */ } },
+    cursor(key) {
+      const current = readCursor(`${base(key)}.cursor`);
+      if (current !== 'missing' && current !== 'invalid') return { state: 'saved', cursor: current };
+      const previous = readCursor(`${base(key)}.previous`);
+      if (previous !== 'missing' && previous !== 'invalid') return { state: 'saved', cursor: previous };
+      return current === 'missing' && previous === 'missing' ? { state: 'none' } : { state: 'lost' };
+    },
+    setCursor(key, cursor) {
+      const path = `${base(key)}.cursor`;
+      try {
+        if (readCursor(path) !== 'missing' && readCursor(path) !== 'invalid') files.rename(path, `${base(key)}.previous`);
+        files.writeAtomic(path, JSON.stringify({ cursor, digest: digest(cursor) }));
+      } catch { /* The next follow starts from the cursor written before, whose items the extend takes again without adding them twice. */ }
+    },
   };
 }

@@ -414,7 +414,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
         }
         return;
       }
-      if (entry.op !== 'append' && entry.op !== 'prepend') return;
+      if (entry.op !== 'append' && entry.op !== 'prepend' && entry.op !== 'extend') return;
       const entryBytes = utf8ByteLength(JSON.stringify(entry));
       const room = roomOf(hostId, sessionKey);
       if (entryBytes > room) throw new JournalQuotaRefused(room < limits.sessionBytes ? 'host' : 'session');
@@ -448,6 +448,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
         break;
       }
       case 'prepend': journal.prepend(publication, entry.items); break;
+      case 'extend': for (const row of journal.extend(publication, entry.items)) published.events.push({ kind: 'row', row, itemSeqStart: row.seq }); break;
       case 'rebind': {
         const at = journal.rebind(publication, entry.itemKey, entry.previous, entry.replacement);
         if (at) published.events.push({ kind: 'rebound', ...at, previous: entry.previous, replacement: entry.replacement });
@@ -532,7 +533,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
             if (error instanceof JournalQuotaRefused && entry.op === 'prepend') {
               // Older history leaves no hole: the journal stays complete and served, and has no more older history to take.
               published.prependRefused = true;
-            } else if (error instanceof JournalQuotaRefused && (entry.op === 'append' || entry.op === 'window')) {
+            } else if (error instanceof JournalQuotaRefused && (entry.op === 'append' || entry.op === 'window' || entry.op === 'extend')) {
               // The refused live row, or the window that did not fit, leaves the journal behind its Controller: it is not served until a window rebuilds it, and every later entry is a gap or incomplete.
               journal.markIncomplete();
               if (journal.hasHead) {

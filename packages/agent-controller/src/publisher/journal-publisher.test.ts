@@ -36,6 +36,7 @@ function scriptedRelay(options: { watermark?: number; holdOpened?: boolean; refu
       const at = held.model.findIndex(entry => entry.itemKey === (value.itemKey ?? value.row?.itemKey));
       if (value.op === 'window') held.model = value.items.map((input: Wire) => ({ itemKey: input.row.itemKey, state: input.digest ? 'complete' : 'open' }));
       else if (value.op === 'prepend') held.model = [...value.items.map((input: Wire) => ({ itemKey: input.row.itemKey, state: input.digest ? 'complete' : 'open' })), ...held.model];
+      else if (value.op === 'extend') for (const input of value.items) { if (!held.model.some(entry => entry.itemKey === input.row.itemKey)) held.model.push({ itemKey: input.row.itemKey, state: 'complete' }); }
       else if (value.op === 'append' && at < 0) held.model.push({ itemKey: value.row.itemKey, state: 'open' });
       else if (value.op === 'complete' && at >= 0) held.model[at] = { ...held.model[at]!, state: 'complete' };
     }
@@ -930,7 +931,7 @@ describe('older history and fills the Relay asks for', () => {
     expect(manager.hasOlderHistory()).toBe(true);
   });
 
-  it('opens with the items a transcript watcher read appended whole, item by item, with no window, then the head', async () => {
+  it('opens with the items a transcript watcher read as one extend, with no window, then the head', async () => {
     const relay = scriptedRelay();
     const publisher = publisherFor(relay);
     const tool = { ...item('history', 'c1', ''), event: { type: 'timeline', provider: 'fake', turnId: 'turn-1',
@@ -942,10 +943,11 @@ describe('older history and fills the Relay asks for', () => {
     await live(relay);
     expect(publisher.live('followed-1')).toBe(true);
     const entries = relay.publishes().flatMap(message => message.entries);
-    expect(entries.some((value: Wire) => value.op === 'window')).toBe(false);
-    expect(entries.map((value: Wire) => value.op === 'append' || value.op === 'complete' ? `${value.op}:${value.row?.itemKey ?? value.itemKey}` : value.op))
-      .toEqual(['append:m5', 'complete:m5', 'append:c1', 'complete:c1', 'head']);
-    expect(entries.find((value: Wire) => value.op === 'append' && value.row.itemKey === 'c1').row.item.result).toEqual({ content: [{ type: 'text', text: 'a.txt' }] });
+    expect(entries.map((value: Wire) => value.op)).toEqual(['extend', 'head']);
+    const extend = entries[0];
+    expect(extend.items.map((value: Wire) => value.row.itemKey)).toEqual(['m5', 'c1']);
+    expect(extend.items.every((value: Wire) => typeof value.digest === 'string')).toBe(true);
+    expect(extend.items[1].row.item.result).toEqual({ content: [{ type: 'text', text: 'a.txt' }] });
     expect(await publisher.release('followed-1')).toBe(true);
   });
 

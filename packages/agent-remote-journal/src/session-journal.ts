@@ -465,6 +465,32 @@ export class SessionJournal {
     return rows;
   }
 
+  /**
+   * Adds complete items after the journal's last, oldest first; an item the journal already holds (by key) is left as it is, so a
+   * replay adds nothing twice. Answers the rows of the items it added.
+   */
+  extend(publication: JournalPublication, items: readonly JournalItemInput[]): JournalRow[] {
+    if (this.duplicate(publication)) return [];
+    const seen = new Set<string>();
+    const fresh = items.filter(({ row }) => {
+      if (this.byKey.has(row.itemKey) || seen.has(row.itemKey)) return false;
+      seen.add(row.itemKey);
+      return true;
+    });
+    const rows: JournalRow[] = [];
+    for (const complete of fresh) {
+      const seq = this.meta.nextSeq;
+      const item = this.completeItem(this.meta.epoch, complete, seq);
+      this.meta.nextSeq = seq + 1;
+      this.items.push(item);
+      this.byKey.set(item.itemKey, item);
+      this.touch(item.itemKey);
+      rows.push(stampRow(this.meta.epoch, seq, complete.row));
+    }
+    this.advance(publication);
+    return rows;
+  }
+
   protected requireDistinct(items: readonly JournalItemInput[]): void {
     const seen = new Set<string>();
     for (const { row } of items) {

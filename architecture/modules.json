@@ -260,7 +260,8 @@
       "flows": [
         "E3",
         "E46",
-        "E47"
+        "E47",
+        "E48"
       ],
       "invariants": [
         "contiguous-sequence",
@@ -278,7 +279,8 @@
       ],
       "flows": [
         "E46",
-        "E47"
+        "E47",
+        "E48"
       ],
       "invariants": [
         "durable-before-ack"
@@ -382,7 +384,8 @@
         "E44",
         "E45",
         "E46",
-        "E47"
+        "E47",
+        "E48"
       ],
       "invariants": [
         "lease-single-owner",
@@ -483,7 +486,8 @@
         "E43",
         "E44",
         "E45",
-        "E47"
+        "E47",
+        "E48"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -503,7 +507,8 @@
       "flows": [
         "E1",
         "E2",
-        "E47"
+        "E47",
+        "E48"
       ],
       "invariants": [
         "journal-reopen-recovery"

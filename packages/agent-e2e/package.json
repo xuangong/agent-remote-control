@@ -34,6 +34,7 @@
     "@orchardworks/agent-relay-node": "workspace:*",
     "@orchardworks/agent-remote-controller": "workspace:*",
     "@orchardworks/agent-remote-fixtures": "workspace:*",
+    "@orchardworks/agent-remote-journal-sqlite": "workspace:*",
     "@orchardworks/agent-remote-protocol": "workspace:*",
     "@orchardworks/agent-session-runtime": "workspace:*",
     "@playwright/test": "^1.50.0",

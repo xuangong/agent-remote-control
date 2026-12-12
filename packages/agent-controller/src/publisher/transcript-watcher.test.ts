@@ -3,6 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import { createTranscriptWatcher, fileWatcherLedger, type TranscriptWatcherPorts, type WatchedSession } from './transcript-watcher.js';
 
+/** A directory in memory, with the atomic write and rename the ledger uses. */
+const memoryFiles = (stored: Map<string, string>, writes: string[] = []) => ({
+  read: (path: string) => stored.get(path),
+  writeAtomic: (path: string, text: string) => { writes.push(path); stored.set(path, text); },
+  rename: (from: string, to: string) => { const text = stored.get(from); if (text === undefined) throw new Error('missing'); stored.delete(from); stored.set(to, text); },
+});
+
 /** A transcript as lines; a cursor is the number of lines read. A follow returns the lines after it, at most `chunk` a call. */
 function transcripts() {
   const files = new Map<string, string[]>();
@@ -24,7 +31,7 @@ function harness(sessions: WatchedSession[], options: { now?: number; published?
   const appended: string[] = [];
   const reaches: number[] = [];
   const stored = new Map<string, string>();
-  const ledger = fileWatcherLedger('/state/watch', { read: path => stored.get(path), write: (path, text) => { stored.set(path, text); } });
+  const ledger = fileWatcherLedger('/state/watch', memoryFiles(stored));
   const ports: TranscriptWatcherPorts = {
     // A session's update time moves as its transcript grows or changes.
     sessions: async () => sessions.map(entry => ({ ...entry, updatedAt: JSON.stringify(t.files.get(`${entry.providerId}:${entry.nativeSessionId}`) ?? []).length })),
@@ -98,7 +105,7 @@ describe('the transcript watcher', () => {
     await createTranscriptWatcher(h.ports).pass();
     // A new process: a ledger read again from the same file.
     h.files.get('claude:s')!.push('d');
-    h.ports.ledger = fileWatcherLedger('/state/watch', { read: path => h.stored.get(path), write: (path, text) => { h.stored.set(path, text); } });
+    h.ports.ledger = fileWatcherLedger('/state/watch', memoryFiles(h.stored));
     await createTranscriptWatcher(h.ports).pass();
     expect(h.appended).toEqual(['s:b', 's:c', 's:d']);
   });
@@ -146,7 +153,7 @@ describe('the transcript watcher', () => {
   it('reports the time it first began as the reach, the same after a restart', async () => {
     const h = harness([], { now: 42_000 });
     createTranscriptWatcher(h.ports).start();
-    const later = { ...h.ports, now: () => 99_000, ledger: fileWatcherLedger('/state/watch', { read: path => h.stored.get(path), write: (path, text) => { h.stored.set(path, text); } }) };
+    const later = { ...h.ports, now: () => 99_000, ledger: fileWatcherLedger('/state/watch', memoryFiles(h.stored)) };
     const restarted = createTranscriptWatcher(later);
     restarted.start();
     restarted.reconnected();
@@ -155,20 +162,48 @@ describe('the transcript watcher', () => {
 });
 
 describe('the watcher ledger', () => {
-  it('keeps each cursor in a file of its own, writes only that file when it moves, and holds none in memory', () => {
+  it('keeps each cursor in files of its own, with its digest and the previous cursor, and holds none in memory', () => {
     const stored = new Map<string, string>();
     const writes: string[] = [];
-    const io = { read: (path: string) => stored.get(path), write: (path: string, text: string) => { writes.push(path); stored.set(path, text); } };
-    const ledger = fileWatcherLedger('/state/watch', io);
+    const ledger = fileWatcherLedger('/state/watch', memoryFiles(stored, writes));
+    expect(ledger.cursor('claude:a')).toEqual({ state: 'none' });
     ledger.setCoveredSince(7);
     ledger.setCursor('claude:a', 'cursor-a');
     ledger.setCursor('claude:b', 'cursor-b');
     ledger.setCursor('claude:a', 'cursor-a2');
     expect(new Set(writes.slice(1)).size).toBe(2);
-    expect(writes.slice(1).every(path => path.startsWith('/state/watch/') && path.endsWith('.cursor'))).toBe(true);
-    stored.set(writes[1]!, 'changed on disk');
-    expect(ledger.cursor('claude:a')).toBe('changed on disk');
-    const again = fileWatcherLedger('/state/watch', io);
-    expect([again.coveredSince(), again.cursor('claude:b')]).toEqual([7, 'cursor-b']);
+    expect(ledger.cursor('claude:a')).toEqual({ state: 'saved', cursor: 'cursor-a2' });
+    const again = fileWatcherLedger('/state/watch', memoryFiles(stored));
+    expect([again.coveredSince(), again.cursor('claude:b')]).toEqual([7, { state: 'saved', cursor: 'cursor-b' }]);
+  });
+
+  it('reads the previous cursor when the current one is empty, cut short or altered, and says lost when neither can be read', () => {
+    const stored = new Map<string, string>();
+    const ledger = fileWatcherLedger('/state/watch', memoryFiles(stored));
+    ledger.setCursor('claude:a', 'first');
+    ledger.setCursor('claude:a', 'second');
+    const current = [...stored.keys()].find(path => path.endsWith('.cursor'))!;
+    const previous = [...stored.keys()].find(path => path.endsWith('.previous'))!;
+    for (const damaged of ['', stored.get(current)!.slice(0, 10), stored.get(current)!.replace('second', 'secoxd')]) {
+      stored.set(current, damaged);
+      expect(ledger.cursor('claude:a')).toEqual({ state: 'saved', cursor: 'first' });
+    }
+    stored.delete(current);
+    expect(ledger.cursor('claude:a')).toEqual({ state: 'saved', cursor: 'first' });
+    stored.set(previous, '');
+    expect(ledger.cursor('claude:a')).toEqual({ state: 'lost' });
+  });
+});
+
+describe('a lost cursor', () => {
+  it('reads the transcript again from its start, never from its end, so nothing is skipped', async () => {
+    const h = harness([session('s')]);
+    h.files.set('claude:s', ['a', 'b']);
+    const watcher = createTranscriptWatcher(h.ports);
+    await watcher.pass();
+    h.files.get('claude:s')!.push('c');
+    for (const path of h.stored.keys()) if (path.endsWith('.cursor') || path.endsWith('.previous')) h.stored.set(path, '');
+    await watcher.pass();
+    expect(h.appended).toEqual(['s:a', 's:b', 's:c']);
   });
 });

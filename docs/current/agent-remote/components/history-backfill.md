@@ -61,9 +61,15 @@ What follows from it:
   while more is left. Work and memory are proportional to the new bytes, not to the transcript.
 - W2. **Where a session starts.** A session first seen starts at its transcript's current end: nothing before is read. A session created
   after the watcher began is read from its start, since all of it is new.
-- W3. **Append, then save.** New complete items are appended whole to the session's journal by a publication that opens with them
-  (`opening: 'append'`: one `append` and one `complete` an item, then the head; never a window, which would read as a changed history).
-  The cursor is saved only once the Relay holds them, so a restart resumes at the first item it does not hold and nothing is appended twice.
+- W3. **Append, then save, safely.** New complete items extend the session's journal by a publication that opens with them
+  (`opening: 'append'`: one `extend` of complete items with their digests, then the head; never a window, which would read as a changed
+  history). `extend` is idempotent by item: an item the journal already holds is left as it is. The cursor is saved only once the Relay
+  holds the items, atomically (a temporary file, synced, renamed over the old one, the directory synced), with its digest, after the
+  cursor before it is kept as the session's previous cursor. A crash at any point therefore leaves a whole cursor: the new one, or the
+  previous one, whose items the extend takes again without adding them twice. A cursor file that is empty, cut short or does not match
+  its digest is not used: the previous cursor is; when neither can be read the session is read again from its transcript's start (never
+  from its end), which the extend makes safe. E48 kills the watcher 200 times while it extends and saves: no line is lost, none is added
+  twice, and no cursor file is left damaged (with cursors written in place instead, the same run leaves damaged files and fails).
 - W4. **Live sessions.** A session a runtime publishes is not followed (its publication appends what it writes); its cursor moves to the
   transcript's end, so the watcher starts after it once the runtime is released.
 - W5. **What cannot be followed.** A transcript rewritten or truncated, a branch switch or a compaction answers `reset`: the cursor moves to
@@ -103,7 +109,7 @@ What follows from it:
 | Clause | Test(s) that prove it |
 |---|---|
 | W1, W2 | `transcript-watcher.test.ts` > "starts an old session at its current end, so old history is never read ...", "reads a session created after it began from its start, in calls of bounded size"; the providers' follow tests (no read before the cursor) |
-| W3 | `transcript-watcher.test.ts` > "resumes after a restart at the cursor it saved, and appends nothing twice", "keeps its cursor when an append fails ..."; `journal-publisher.test.ts` > "opens with the items a transcript watcher read appended whole, item by item, with no window, then the head" |
+| W3 | `transcript-watcher.test.ts` > "resumes after a restart at the cursor it saved, and appends nothing twice", "keeps its cursor when an append fails ...", "the watcher ledger" (digest, previous cursor, lost), "a lost cursor" (read again from the start); journal `journal-extend.test.ts` (extend is idempotent by item); `journal-publisher.test.ts` > "opens with the items a transcript watcher read as one extend, with no window, then the head"; E48 `e48-watcher-crash.e2e.ts` (200 kills) |
 | W4 | `transcript-watcher.test.ts` > "does not follow a session a runtime publishes, and starts after what the runtime wrote once it is released" |
 | W5 | `transcript-watcher.test.ts` > "moves to the end of a transcript that cannot be followed ..."; the providers' reset tests |
 | W6 | `TRANSCRIPT_WATCHER_LIMITS`; E47 with a 200 ms poll |

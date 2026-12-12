@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 import {
   AgentOperationRejectedError,
@@ -9,7 +10,7 @@ import { AgentManager } from '@orchardworks/agent-session-runtime';
 
 import type { AgentHostProviderRegistration } from '../session-core/types.js';
 import type { JournalPublisher } from './journal-publisher.js';
-import { createTranscriptWatcher, fileWatcherLedger, type TranscriptWatcher, type TranscriptWatcherLimits, type WatchedSession } from './transcript-watcher.js';
+import { createTranscriptWatcher, fileWatcherLedger, type LedgerFiles, type TranscriptWatcher, type TranscriptWatcherLimits, type WatchedSession } from './transcript-watcher.js';
 
 const capabilities: AgentCapabilities = {
   history: true, sendMessage: false, steer: false, cancel: false, readResource: false, interactions: { question: false, planApproval: false, toolApproval: false },
@@ -29,6 +30,28 @@ class FollowedItems implements AgentSession {
   async sendMessage(): Promise<void> { throw new AgentOperationRejectedError('followed_only', 'Items read from a transcript take no input.'); }
   async respondToInteraction(): Promise<void> { throw new AgentOperationRejectedError('followed_only', 'Items read from a transcript have no interactions.'); }
   async dispose(): Promise<void> {}
+}
+
+/** Makes a rename in `directory` durable; a file system that cannot sync a directory keeps the rename as the kernel does. */
+function syncDirectory(directory: string): void {
+  let handle: number | undefined;
+  try { handle = openSync(directory, 'r'); fsyncSync(handle); } catch { /* Not every file system syncs a directory. */ } finally { if (handle !== undefined) closeSync(handle); }
+}
+
+/** The ledger's files on disk: a write is a temporary file, synced, renamed over the old one, and the rename synced. */
+export function durableLedgerFiles(directory: string): LedgerFiles {
+  return {
+    read: path => { try { return readFileSync(path, 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; } },
+    writeAtomic: (path, text) => {
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const temporary = `${path}.${process.pid}.tmp`;
+      const handle = openSync(temporary, 'w', 0o600);
+      try { writeSync(handle, text); fsyncSync(handle); } finally { closeSync(handle); }
+      renameSync(temporary, path);
+      syncDirectory(dirname(path));
+    },
+    rename: (from, to) => { renameSync(from, to); syncDirectory(dirname(to)); },
+  };
 }
 
 /** How long an append waits for its journal to take the items. */
@@ -87,10 +110,7 @@ export function createHostTranscriptWatcher(options: {
     },
     granted: () => journals.granted(),
     reportReach: reach => { journals.reportBackfill(reach); },
-    ledger: fileWatcherLedger(options.directory, {
-      read: path => { try { return readFileSync(path, 'utf8'); } catch { return undefined; } },
-      write: (path, text) => { mkdirSync(options.directory, { recursive: true, mode: 0o700 }); writeFileSync(path, text, { mode: 0o600 }); },
-    }),
+    ledger: fileWatcherLedger(options.directory, durableLedgerFiles(options.directory)),
     now: Date.now,
     schedule: (callback, delayMs) => { const timer = setTimeout(callback, delayMs); timer.unref?.(); return timer; },
     cancel: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),

@@ -84,6 +84,11 @@ export const JournalPublishEntry = Type.Union([
   Type.Object({ sequence, op: Type.Literal('window'), items, order: Type.Optional(Type.Literal('siblings_unordered')) }, object),
   /** Older items, oldest first, asked for by a reader. */
   Type.Object({ sequence, op: Type.Literal('prepend'), items }, object),
+  /**
+   * Complete items written after what the journal holds, oldest first (the Controller's transcript watcher). Idempotent by item: an
+   * item the journal already holds is left as it is, so a watcher that replays after a crash adds nothing twice.
+   */
+  Type.Object({ sequence, op: Type.Literal('extend'), items: Type.Array(CompleteItemInput, { maxItems: JOURNAL_ITEMS_PER_ENTRY_MAX }) }, object),
   Type.Object({ sequence, op: Type.Literal('head'), head: JournalHead }, object),
   /** A resource binding of an item was replaced; the journal replaces it in place and tells subscribers. */
   Type.Object({ sequence, op: Type.Literal('rebind'), itemKey, previous: ResourceBinding, replacement: ResourceBinding }, object),

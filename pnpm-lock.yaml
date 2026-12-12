@@ -247,6 +247,9 @@ importers:
       '@orchardworks/agent-remote-fixtures':
         specifier: workspace:*
         version: link:../agent-remote-fixtures
+      '@orchardworks/agent-remote-journal-sqlite':
+        specifier: workspace:*
+        version: link:../agent-remote-journal-sqlite
       '@orchardworks/agent-remote-protocol':
         specifier: workspace:*
         version: link:../agent-remote-protocol

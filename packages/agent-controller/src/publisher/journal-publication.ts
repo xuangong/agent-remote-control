@@ -80,8 +80,9 @@ export interface SessionPublicationOptions {
   /** The publication ended for good: the session closed or was released. */
   onFinished(): void;
   /**
-   * `append`: the source holds only items written after what the journal holds (the transcript watcher), so the open appends them
-   * whole, item by item, instead of offering a window; a window of only new items would read as a changed history. The default is `window`.
+   * `append`: the source holds only items written after what the journal holds (the transcript watcher), so the open extends the journal
+   * with them (`extend`, idempotent by item) instead of offering a window; a window of only new items would read as a changed history.
+   * The default is `window`.
    */
   opening?: 'window' | 'append';
 }
@@ -387,7 +388,7 @@ export class SessionPublication {
     this.goLive();
   }
 
-  /** Opens the journal and appends every complete item the source holds, whole, then the head, and goes live (`opening: 'append'`). */
+  /** Opens the journal, extends it with every complete item the source holds, whole, then the head, and goes live (`opening: 'append'`). */
   private async publishAppended(token: number): Promise<void> {
     const subscription = this.source.subscribeJournal({ event: event => this.onEvent(token, event), closed: () => this.onClosed(token), identityMissing: () => this.onIdentityMissing(token) });
     this.subscription = subscription;
@@ -396,12 +397,13 @@ export class SessionPublication {
     await this.open(token);
     this.check(token);
     const items = this.sendable(subscription.rows).filter(item => item.complete);
-    const ops: SizedOp[] = [];
-    const sized = (op: PublishOp): SizedOp => ({ op, bytes: entryBytes(op) ?? this.limits.messageBudgetBytes });
-    for (const item of items) {
-      ops.push(sized({ op: 'append', row: mergedRow(item) }));
-      ops.push(sized({ op: 'complete', itemKey: item.key, digest: await digestOf(item) }));
-    }
+    // One `extend` a block: the Relay leaves an item it already holds as it is, so items appended again after a crash add nothing twice.
+    const { accepted, refused } = await sizedItems(items, digestOf);
+    for (const key of refused) this.skip(key);
+    const ops: SizedOp[] = blocksOf(accepted, this.limits.messageBudgetBytes).map(block => {
+      const op: PublishOp = { op: 'extend', items: block.map(input => ({ row: input.row, digest: input.digest! })) };
+      return { op, bytes: entryBytes(op) ?? this.limits.messageBudgetBytes };
+    });
     for (const chunk of chunkOps([...ops, ...outcomeOps(items), ...rebindOps(items), this.takeHead()], this.limits.messageBudgetBytes)) await this.publish(token, chunk);
     this.check(token);
     this.goLive();

@@ -265,7 +265,7 @@ export class SessionChannelPool {
     if (encoded.status === 'rejected') throw withMessageKey(new Error('Client message was rejected by the public protocol.'), 'client.error.messageRejected');
     if (!subscription.negotiation) {
       if (message.type !== 'negotiate') throw new Error('Remote session must negotiate before sending messages.');
-      if (this.laterFieldsRefused && (message.preparing || message.itemDetail)) { const { preparing: _preparing, itemDetail: _itemDetail, ...known } = message; message = known; }
+      if (this.laterFieldsRefused) { const { preparing: _preparing, itemDetail: _itemDetail, ...known } = message; message = known; }
       if (this.nextId >= Number.MAX_SAFE_INTEGER) throw new Error('Remote session channel subscription limit reached.');
       subscription.id = ++this.nextId;
       subscription.negotiation = message;

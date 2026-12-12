@@ -633,10 +633,10 @@ export class RemoteSessionClient {
     if (!this.itemDetailSupported) return { onHost: [...itemKeys] };
     const onHost: string[] = [];
     for (let start = 0; start < itemKeys.length; start += TIMELINE_DETAIL_MAX_ITEMS) {
-      const response = await this.sendOperation({ protocolVersion: PROTOCOL_VERSION, type: 'timeline_detail_request', payload: {
+      const { payload } = await this.sendOperation({ protocolVersion: PROTOCOL_VERSION, type: 'timeline_detail_request', payload: {
         requestId: this.createRequestId(), agentId: this.agentId, itemKeys: itemKeys.slice(start, start + TIMELINE_DETAIL_MAX_ITEMS),
       } }, 'timeline_detail', (message): message is TimelineDetail => message.type === 'timeline_detail');
-      onHost.push(...response.payload.onHost);
+      onHost.push(...payload.onHost);
     }
     return { onHost };
   }
@@ -709,8 +709,7 @@ export class RemoteSessionClient {
         this.resolvePendingOperation(message.payload.requestId, message);
         return;
       case 'timeline_detail':
-        if (message.payload.agentId !== this.agentId) return;
-        void this.replica.applyDetail(message.payload.entries).then(() => { if (generation === this.generation) this.resolvePendingOperation(message.payload.requestId, message); });
+        if (message.payload.agentId === this.agentId) void this.replica.applyDetail(message.payload.entries).then(() => this.resolvePendingOperation(message.payload.requestId, message));
         return;
       case 'command_acknowledged':
       case 'command_list':

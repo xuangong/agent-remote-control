@@ -1,7 +1,7 @@
 export * from './types.js';
 export { itemDigest } from './item-digest.js';
 export { bodyFromRow } from './journal-items.js';
-export { SessionJournal } from './session-journal.js';
+export { SessionJournal, type EvictionKeeps } from './session-journal.js';
 export type { JournalPageRequest, JournalPageResult } from './journal-pages.js';
 export { JOURNAL_TEXT_BACKFILL_SESSIONS, MemoryJournalStore, type JournalStore, type JournalTextSearch } from './journal-store.js';
 export { applyJournalText, backfillJournalText, indexJournalItem, journalItemText, journalTextGroup } from './journal-text.js';

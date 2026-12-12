@@ -1,3 +1,5 @@
+import { withoutDetail } from '@orchardworks/agent-remote-protocol';
+
 import { bodyFromRow } from './journal-items.js';
 import type { JournalStore } from './journal-store.js';
 import { MemoryJournalStore } from './journal-store.js';
@@ -79,6 +81,12 @@ export const buildSnapshot = () => ({
   id: 'session-1', providerId: 'codex', createdAt: '2026-11-15T00:00:00.000Z', updatedAt: '2026-11-15T00:00:01.000Z', status: 'idle' as const, activeTurn: null,
   capabilities: { history: true, sendMessage: true, steer: true, cancel: true, readResource: true, interactions: { question: true, planApproval: true, toolApproval: true } },
   pendingInteractions: [], runtimeInfo: { providerId: 'codex', sessionId: 'session-1', status: 'idle' as const },
+});
+
+/** A completed shell call with its output, as a reader publishes it. */
+const shellCall = (itemKey: string, command: string, output: string, turnId = 'turn-0'): JournalRowInput => ({
+  itemKey, providerId: 'codex', sourceKey: `${itemKey}:call`, occurredAt: 1_725_000_000_000, turnId,
+  item: { type: 'tool_call', callId: itemKey, name: 'shell', status: 'completed', error: null, detail: { type: 'shell', command }, result: { content: [{ type: 'text', text: output }], exitCode: 0 } },
 });
 
 const row = buildJournalRow;
@@ -295,6 +303,30 @@ export const journalStoreCases: ReadonlyArray<StoreConformanceCase<JournalStoreU
       await subject.store.apply(journal.takeChanges()!);
       const restored = (await subject.reopen().then(store => store.load(journal.sessionKey)))!;
       expectEqual((restored.items[0]?.body?.item as { text?: string } | undefined)?.text === text, true, 'the text of the large item');
+    },
+  },
+  {
+    name: 'restores an item without its detail, its words kept by eviction, and what the backfill prepended',
+    async run(open) {
+      const { store } = await open();
+      const { journal, at } = openJournal();
+      journal.append(at(), row('m1', 'live', 'turn-9'));
+      const hollow = { ...shellCall('c0', 'pnpm test', 'Tests 971 passed'), item: withoutDetail(shellCall('c0', 'pnpm test', 'Tests 971 passed').item), detail: 'host' as const };
+      journal.prepend(at(), [{ row: hollow, digest: 'digest-c0' }], 321);
+      journal.append(at(), shellCall('c1', 'ls', 'a b', 'turn-1'));
+      journal.complete(at(), 'c1', 'digest-c1');
+      journal.append(at(), row('m2', 'latest', 'turn-2'));
+      await store.apply(journal.takeChanges()!);
+      expectEqual(journal.evict(1, 0, 'words'), ['c1'], 'the item that gave up its detail');
+      await store.apply(journal.takeChanges()!);
+      const restored = await restore(store, journal.sessionKey);
+      expectEqual(restored.state(), journal.state(), 'state');
+      expectEqual(restored.backfillBytes, 321, 'what the backfill prepended');
+      expectTrue(!restored.whole('c0') && !restored.whole('c1') && restored.whole('m1'), 'which bodies are whole');
+      expectEqual((await store.catalog?.list(''))?.map(({ backfillBytes }) => backfillBytes ?? 0), [321], 'listed backfill bytes');
+      expectEqual(restored.fill('c0', bodyFromRow(shellCall('c0', 'pnpm test', 'Tests 971 passed')), 'digest-c0'), 'filled', 'fill of the item without its detail');
+      await store.apply(restored.takeChanges()!);
+      expectEqual((await restore(store, journal.sessionKey)).wholeEntry('c0')?.item, shellCall('c0', 'pnpm test', 'Tests 971 passed').item, 'the whole item after the fill');
     },
   },
   {

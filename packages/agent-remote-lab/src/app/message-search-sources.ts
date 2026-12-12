@@ -2,7 +2,7 @@
 // out of reach, and opening a chat at the message found.
 import { searchMessages, searchRelayMessages, storedMessageMatches } from '@orchardworks/agent-client';
 import { deviceStore, type StoredRecord } from '@orchardworks/agent-client/device-store';
-import { MESSAGE_SEARCH_DEFAULT_LIMIT, type MessageSearchMatch, type MessageSearchRequest } from '@orchardworks/agent-remote-protocol';
+import { MESSAGE_SEARCH_DEFAULT_LIMIT, type MessageSearchMatch, type MessageSearchRequest, type MessageSearchSnippet } from '@orchardworks/agent-remote-protocol';
 import { sessionKey } from '../kernel/session-tree.js';
 import { SessionDirectoryClient } from '../kernel/directory-client.js';
 import { storedRowsRelay } from '../kernel/workspace-access.js';
@@ -71,7 +71,20 @@ export async function searchMessageResults(query: string, signal: AbortSignal, s
   signal.throwIfAborted();
   const results = answer.matches.map((match, at): MessageResult => ({
     id: `message:${JSON.stringify([match.hostId, match.providerId, match.nativeSessionId, match.itemKey])}`,
-    title: chatTitle(scope(), match, titles[at]), excerpt: match.snippet, at: match.at, run: () => openMatch(scope(), match, reveal, titles[at]),
+    title: chatTitle(scope(), match, titles[at]), excerpt: excerptParts(match.snippet), at: match.at, run: () => openMatch(scope(), match, reveal, titles[at]),
   }));
   return { results, offline: answer.source === 'device', reach: answer.reach };
+}
+
+/** An excerpt as plain and marked parts, in order, for rendering the marked ones as `<mark>`. */
+export function excerptParts(excerpt: MessageSearchSnippet): Array<{ text: string; marked: boolean }> {
+  const parts: Array<{ text: string; marked: boolean }> = [];
+  let at = 0;
+  for (const [start, end] of excerpt.highlights) {
+    if (start > at) parts.push({ text: excerpt.text.slice(at, start), marked: false });
+    parts.push({ text: excerpt.text.slice(start, end), marked: true });
+    at = end;
+  }
+  if (at < excerpt.text.length) parts.push({ text: excerpt.text.slice(at), marked: false });
+  return parts;
 }

@@ -1,11 +1,10 @@
-import type { MessageSearchSnippet } from '@orchardworks/agent-remote-protocol';
-
 /** A message the palette found in some chat: choosing it opens that chat at the message. */
 export interface MessageResult {
   id: string;
   /** The chat's name: the assistant's, else the session's title. */
   title: string;
-  excerpt: MessageSearchSnippet;
+  /** An excerpt of the message as plain and marked parts, in order; the marked parts are the query's words. */
+  excerpt: ReadonlyArray<{ text: string; marked: boolean }>;
   /** When the message was written, in ms since the epoch. */
   at: number;
   run(): void;
@@ -29,16 +28,3 @@ export const MESSAGE_SEARCH_DELAY_MS = 200;
 
 /** Whether a query is long enough to search message text. */
 export const searchesMessages = (query: string): boolean => [...query.trim()].length >= MESSAGE_QUERY_MIN_CHARS;
-
-/** An excerpt as plain and marked parts, in order, for rendering the marked ones as `<mark>`. */
-export function excerptParts(excerpt: MessageSearchSnippet): Array<{ text: string; marked: boolean }> {
-  const parts: Array<{ text: string; marked: boolean }> = [];
-  let at = 0;
-  for (const [start, end] of excerpt.highlights) {
-    if (start > at) parts.push({ text: excerpt.text.slice(at, start), marked: false });
-    parts.push({ text: excerpt.text.slice(start, end), marked: true });
-    at = end;
-  }
-  if (at < excerpt.text.length) parts.push({ text: excerpt.text.slice(at), marked: false });
-  return parts;
-}

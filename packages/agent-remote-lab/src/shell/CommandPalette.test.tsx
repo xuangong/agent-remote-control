@@ -292,7 +292,7 @@ it('speaks Chinese: the dialog, the field, the groups and the empty result', asy
 });
 
 describe('message text', () => {
-  const found = (offline = false): MessageResults => ({ offline, results: [{ id: 'm1', title: 'Gummies', at: 1, excerpt: { text: 'We met Shannon at the station', highlights: [[7, 14]] },
+  const found = (offline = false): MessageResults => ({ offline, results: [{ id: 'm1', title: 'Gummies', at: 1, excerpt: [{ text: 'We met ', marked: false }, { text: 'Shannon', marked: true }, { text: ' at the station', marked: false }],
     run: () => { log.push('run m1'); } }] });
   const status = () => document.querySelector('.lab-command-empty')!.textContent;
   const wait = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); await Promise.resolve(); });

@@ -1,7 +1,7 @@
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { commandKinds, searchCommands, type CommandItem, type CommandKind } from './command-search.js';
-import { excerptParts, MESSAGE_SEARCH_DELAY_MS, searchesMessages, type MessageResult, type MessageResults, type SearchMessages } from './message-results.js';
+import { MESSAGE_SEARCH_DELAY_MS, searchesMessages, type MessageResult, type MessageResults, type SearchMessages } from './message-results.js';
 import { applePlatform } from '../kernel/platform.js';
 import { keyPressOf, shellShortcut } from '../kernel/shortcuts.js';
 import './shell.css';
@@ -123,7 +123,7 @@ function PaletteBody({ items, searchMessages, input, onClose }: { items: readonl
             return <div key={item.id} id={optionId(position)} role="option" aria-selected={position === current} className="lab-command-option lab-command-message"
               onPointerMove={() => setActive(position)} onClick={() => choose(item)}>
               <span className="lab-command-title">{item.title}</span>
-              <span className="lab-command-subtitle lab-command-excerpt">{excerptParts(item.excerpt).map((part, at) => part.marked ? <mark key={at}>{part.text}</mark> : part.text)}</span>
+              <span className="lab-command-subtitle lab-command-excerpt">{item.excerpt.map((part, at) => part.marked ? <mark key={at}>{part.text}</mark> : part.text)}</span>
             </div>;
           }
           return <div key={item.id} id={optionId(position)} role="option" aria-selected={position === current} aria-keyshortcuts={item.keyShortcuts} className="lab-command-option"

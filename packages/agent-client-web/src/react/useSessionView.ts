@@ -83,6 +83,7 @@ export function useSessionView({ agentId, transport, source, cachedReplica, pend
     retryMessage: sessionState.operations.send_message.allowed ? async id => { assertViewAuthority(); await active.retryMessage(id); } : undefined,
     searchTimeline: (query, options) => active.searchTimeline(query, options),
     loadSearchMatch: (match, options) => active.loadSearchMatch(match, options),
+    readDetail: itemKeys => active.readDetail(itemKeys),
     loadOlder: () => active.loadOlder(), cancel: sessionState.operations.cancel.allowed ? async () => { assertViewAuthority(); await active.cancel(); } : undefined,
     setPlanning: sessionState.operations.set_planning.allowed ? async value => { assertViewAuthority(); await active.setPlanning(value); } : undefined,
     setSessionSetting: sessionState.operations.set_session_setting.allowed ? async (id, value) => { assertViewAuthority(); await active.setSessionSetting(id, value); } : undefined,

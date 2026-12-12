@@ -30,11 +30,12 @@ export function canonicalRow(row: JournalRow): CanonicalTimelineRow {
   };
 }
 
-/** The projected entry of a resident item, as pages show it and live rows merge into it. */
-export function itemEntry(item: JournalItem, withKey = false): ProjectedTimelineEntry {
+/** The projected entry of a resident item, as pages show it and live rows merge into it. `withDetail`: an item without its detail says so (`detail: 'host'`), for a reader that asked. */
+export function itemEntry(item: JournalItem, withKey = false, withDetail = false): ProjectedTimelineEntry {
   if (item.body === null) throw new JournalInvalidPublicationError(`Item ${item.itemKey} has no resident body.`);
   return {
     providerId: item.providerId, ...(withKey ? { itemKey: item.itemKey } : {}), item: structuredClone(item.body.item),
+    ...(withDetail && item.detail ? { detail: item.detail } : {}),
     ...(item.turnId === undefined ? {} : { turnId: item.turnId }),
     timestamp: item.body.timestamp, seqStart: item.seqStart, seqEnd: item.seqEnd,
     sourceSeqRanges: structuredClone(item.sourceSeqRanges), collapsed: [...item.body.collapsed],

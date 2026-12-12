@@ -53,7 +53,7 @@ export interface SessionBindingPorts {
   ownerSubject: string | undefined;
   rpcTimeoutMs: number | undefined;
   /** Whether a page can read the session without its Controller: the Relay serves it from its journal. */
-  readableWithoutController?(binding: Binding): Promise<boolean>;
+  readableWithoutController?(binding: Pick<Binding, 'hostId' | 'providerId' | 'nativeSessionId'>): Promise<boolean>;
   /** Told when the CLI starts or stops refusing the Controller as a client of a bound session. */
   nativeRefusalChanged?(binding: Binding, refusal: NativeRefusal | undefined): void;
   /** The Controller started or finished starting a bound session's runtime. */
@@ -590,17 +590,38 @@ export function createSessionBindings(ports: SessionBindingPorts) {
    * The attach of a session the Relay can read without its Controller, answered at once: a known binding of a session with a journal head is the page's to open
    * from the journal, so its agent id does not wait for a slow Controller. The Controller attaches in the background (the page is told it is preparing, and a refusal
    * reaches it through the stream's notices); an attach it settles within the preparing threshold answers as the ordinary attach does, and a Host that is away does not stop the answer. A takeover, a child, a session the Relay does not know and a
-   * session without a journal head take the ordinary attach.
+   * session without a journal head take the ordinary attach. The one exception to "a session the Relay does not know": the owner opens a session of a Host whose journal holds its head (a history
+   * backfill published it) and the Relay binds it itself, with an agent id it draws, and attaches it in the background as it does a known binding that is not attached yet.
    * A read-only attach (`readOnly: true`, an ended sub-session) is answered from the journal alone and never asks the Controller to
    * resume the session; a session the Relay cannot read that way is refused with `session_history_unavailable`.
    */
+  /** Binds a native session the Relay holds a journal head of and has no binding for: the owner's session under an agent id the Relay draws, to be attached to the Controller when it is next needed. */
+  async function bindFromJournal(host: Host, providerId: string, nativeSessionId: string): Promise<Binding> {
+    const nativeKey = JSON.stringify([host.id, providerId, nativeSessionId]);
+    return brokerState.commit(draft => {
+      const existing = brokerState.nativeBindings.get(nativeKey);
+      if (existing) return { value: existing, unchanged: true as const, publish() {} };
+      if (brokerState.hosts.get(host.id) !== host) throw new BrokerError(503, 'host_reconnected', 'The Remote Host changed while the session was opening.');
+      assertSessionSlots();
+      if (brokerState.bindings.size >= 4096) throw new BrokerError(429, 'capacity_exceeded', 'The local session binding registry is full.');
+      const binding: Binding = { hostId: host.id, providerId, nativeSessionId, agentId: ids.uuid(), generation: 0 };
+      const { generation: _generation, recovery: _recovery, ...saved } = binding;
+      draft.bindings.push(saved);
+      return { value: binding, publish() { brokerState.bindings.set(binding.agentId, binding); brokerState.nativeBindings.set(nativeKey, binding); } };
+    });
+  }
   async function attachFromJournal(hostId: string, body: Record<string, unknown>, subject: string | undefined): Promise<Binding | undefined> {
     const readOnly = body.readOnly === true;
     const unavailable = () => { throw new BrokerError(404, 'session_history_unavailable', 'This session has ended and the Relay keeps no history of it, so it cannot be opened.'); };
     if (readOnly && Object.keys(body).some(key => !['providerId', 'nativeSessionId', 'readOnly'].includes(key))) throw new BrokerError(400, 'invalid_request', 'A read-only attach takes only providerId and nativeSessionId.');
     if (typeof body.providerId !== 'string' || typeof body.nativeSessionId !== 'string' || body.takeOver !== undefined || body.parentNativeSessionId !== undefined) return readOnly ? unavailable() : undefined;
-    const binding = brokerState.nativeBindings.get(JSON.stringify([hostId, body.providerId, body.nativeSessionId]));
-    if (!binding || binding.parentNativeSessionId !== undefined || !sessionAllowed(binding, subject) || !await readableWithoutController?.(binding)) return readOnly ? unavailable() : undefined;
+    let binding = brokerState.nativeBindings.get(JSON.stringify([hostId, body.providerId, body.nativeSessionId]));
+    if (!binding) {
+      const host = brokerState.hosts.get(hostId);
+      if (!host || host.legacyDsh || !owner(subject) || !await readableWithoutController?.({ hostId, providerId: body.providerId, nativeSessionId: body.nativeSessionId })) return readOnly ? unavailable() : undefined;
+      binding = await bindFromJournal(host, body.providerId, body.nativeSessionId);
+    }
+    if (binding.parentNativeSessionId !== undefined || !sessionAllowed(binding, subject) || !await readableWithoutController?.(binding)) return readOnly ? unavailable() : undefined;
     // An ended sub-session is read from the journal alone, whoever opens it.
     if (readOnly || endedWorkSession(brokerState.teams, binding)) return binding;
     const host = brokerState.hosts.get(hostId);

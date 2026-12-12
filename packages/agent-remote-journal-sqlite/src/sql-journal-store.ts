@@ -42,7 +42,7 @@ function joinChunks(chunks: readonly Uint8Array[]): unknown {
   return JSON.parse(decoder.decode(bytes));
 }
 
-const TABLES = ['journal_chunks', 'journal_items', 'journal_sessions'] as const;
+const TABLES = ['journal_chunks', 'journal_items', 'journal_sessions', 'journal_backfill'] as const;
 
 const prefixRange = (prefix: string) => keyPrefixRange('session_key', prefix);
 
@@ -62,9 +62,11 @@ export class SqlJournalStore implements JournalStore {
   readonly catalog: JournalCatalog = {
     list: async prefix => {
       const { where, params } = prefixRange(prefix);
+      const backfill = new Map(this.db.all<{ session_key: string; backfill_bytes: number }>(
+        `SELECT session_key, bytes AS backfill_bytes FROM journal_backfill WHERE ${where}`, ...params).map(row => [row.session_key, row.backfill_bytes]));
       return this.db.all<{ session_key: string; has_head: number; bytes: number }>(
         `SELECT session_key, has_head, bytes FROM journal_sessions WHERE ${where} ORDER BY session_key`, ...params)
-        .map(row => ({ sessionKey: row.session_key, hasHead: row.has_head === 1, bytes: row.bytes }));
+        .map(row => ({ sessionKey: row.session_key, hasHead: row.has_head === 1, bytes: row.bytes, ...(backfill.has(row.session_key) ? { backfillBytes: backfill.get(row.session_key) } : {}) }));
     },
     deletePrefix: async prefix => {
       const { where, params } = prefixRange(prefix);
@@ -101,6 +103,7 @@ export class SqlJournalStore implements JournalStore {
       db.run(`CREATE TABLE IF NOT EXISTS journal_items (
         session_key TEXT NOT NULL, item_key TEXT NOT NULL, seq_start INTEGER NOT NULL, chunks INTEGER NOT NULL,
         PRIMARY KEY (session_key, item_key)) WITHOUT ROWID`);
+      db.run('CREATE TABLE IF NOT EXISTS journal_backfill (session_key TEXT PRIMARY KEY, bytes INTEGER NOT NULL)');
       db.run('CREATE INDEX IF NOT EXISTS journal_items_order ON journal_items (session_key, seq_start)');
       db.run(`CREATE TABLE IF NOT EXISTS journal_chunks (
         session_key TEXT NOT NULL, part TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
@@ -165,6 +168,9 @@ export class SqlJournalStore implements JournalStore {
       this.db.run(`INSERT INTO journal_sessions (session_key, has_head, bytes, meta_chunks) VALUES (?, ?, ?, ?)
         ON CONFLICT (session_key) DO UPDATE SET has_head = excluded.has_head, bytes = excluded.bytes, meta_chunks = excluded.meta_chunks`,
       sessionKey, changes.meta.head === undefined ? 0 : 1, Math.round(changes.bytes), meta.length);
+      if (changes.meta.backfillBytes) {
+        this.db.run('INSERT INTO journal_backfill (session_key, bytes) VALUES (?, ?) ON CONFLICT (session_key) DO UPDATE SET bytes = excluded.bytes', sessionKey, changes.meta.backfillBytes);
+      } else this.db.run('DELETE FROM journal_backfill WHERE session_key = ?', sessionKey);
       for (const item of changes.upsert) {
         const chunks = splitValue(item, this.chunkBytes);
         this.writeChunks(sessionKey, itemPart(item.itemKey), chunks);

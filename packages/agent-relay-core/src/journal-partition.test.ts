@@ -18,6 +18,12 @@ const rowOf = (itemKey: string, text: string, turn = 1) => ({
   itemKey, providerId: 'codex', sourceKey: `${itemKey}:${text.length}`, occurredAt: 1_725_000_000_000, turnId: `turn-${turn}`,
   item: { type: 'assistant_message' as const, text, messageId: itemKey },
 });
+/** A completed shell call with `output`: the kind of item that gives up its detail outside the retained window. */
+const callRowOf = (itemKey: string, output: string, turn = 1) => ({
+  itemKey, providerId: 'codex', sourceKey: `${itemKey}:${output.length}`, occurredAt: 1_725_000_000_000, turnId: `turn-${turn}`,
+  item: { type: 'tool_call' as const, callId: itemKey, name: 'shell', status: 'completed' as const, error: null, detail: { type: 'shell' as const, command: 'pnpm test' }, result: { content: [{ type: 'text' as const, text: output }], exitCode: 0 } },
+});
+const callAppend = (sequence: number, itemKey: string, output: string, turn = 1): JournalPublishEntry => ({ sequence, op: 'append', row: callRowOf(itemKey, output, turn) });
 const append = (sequence: number, itemKey: string, text: string, turn = 1): JournalPublishEntry => ({ sequence, op: 'append', row: rowOf(itemKey, text, turn) });
 const complete = (sequence: number, itemKey: string): JournalPublishEntry => ({ sequence, op: 'complete', itemKey, digest: `digest-${itemKey}` });
 const snapshot = {
@@ -191,14 +197,14 @@ describe('the journals of primary over journal partitions', () => {
   it('fills bodies and reads the page in one step, asking olderBeyondJournal in the Host queue and sending only plain data', async () => {
     const { journals } = cluster({ retention: { turns: 1, minItems: 1 } });
     await journals.open(HOST, SESSION, 'controller-1', {});
-    await journals.publish(HOST, SESSION, 1, [append(1, 'm1', 'first', 1), complete(2, 'm1'), append(3, 'm2', 'second', 2), complete(4, 'm2')]);
+    await journals.publish(HOST, SESSION, 1, [callAppend(1, 'm1', 'first', 1), complete(2, 'm1'), callAppend(3, 'm2', 'second', 2), complete(4, 'm2')]);
     const request = { requestId: 'p', agentId: 'a', direction: 'tail' as const, limit: 10 };
-    expect(await journals.page(HOST, SESSION, request, false)).toEqual({ kind: 'missing', itemKeys: ['m1'] });
+    expect(await journals.items(HOST, SESSION, ['m1', 'm2', 'm3'])).toMatchObject({ entries: [{ itemKey: 'm2' }], hollow: ['m1'], unknown: ['m3'] });
     let olderBeyondJournal = false;
-    const filling = journals.fill(HOST, SESSION, [{ row: rowOf('m1', 'first', 1), digest: 'digest-m1' }], { request, olderBeyondJournal: () => olderBeyondJournal });
+    const filling = journals.fill(HOST, SESSION, [{ row: callRowOf('m1', 'first', 1), digest: 'digest-m1' }], { request, olderBeyondJournal: () => olderBeyondJournal });
     olderBeyondJournal = true;
     const filled = await filling;
-    expect(filled).toMatchObject({ filled: ['m1'], page: { kind: 'page', page: { payload: { entries: [{ item: { text: 'first' } }, { item: { text: 'second' } }], hasOlder: true } } } });
+    expect(filled).toMatchObject({ filled: ['m1'], page: { kind: 'page', page: { payload: { entries: [{ item: { result: { content: [{ text: 'first' }] } } }, { item: { result: { content: [{ text: 'second' }] } } }], hasOlder: true } } } });
     expect(await journals.fill(HOST, 'codex:none', [], { request, olderBeyondJournal: () => false })).toEqual({ filled: [], mismatched: [], unknown: [] });
     expect(await journals.fill(HOST, SESSION, [])).not.toHaveProperty('page');
   });
@@ -373,11 +379,10 @@ describe('serveJournalPartition', () => {
     const journals = createHostJournals({ store: new MemoryJournalStore(), retention: { turns: 1, minItems: 1 } });
     const bounded = serveJournalPartition(journals, { replyMaxBytes: 5000 });
     await bounded.open(HOST, SESSION, 'controller-1', {});
-    await publishSix(bounded);
-    const missing = await bounded.page(HOST, SESSION, tail, false);
-    const itemKeys = (missing as { itemKeys: string[] }).itemKeys;
+    await bounded.publish(HOST, SESSION, 1, Array.from({ length: 6 }, (_, n) => [callAppend(n * 2 + 1, `m${n}`, 'x'.repeat(2000), n), complete(n * 2 + 2, `m${n}`)]).flat());
+    const itemKeys = (await bounded.items(HOST, SESSION, ['m0', 'm1', 'm2', 'm3', 'm4', 'm5']))!.hollow;
     expect(itemKeys.length).toBeGreaterThan(0);
-    const filled = await bounded.fill(HOST, SESSION, itemKeys.map(key => ({ row: rowOf(key, 'x'.repeat(2000), Number(key.slice(1))), digest: `digest-${key}` })), { request: tail, olderBeyondJournal: false });
+    const filled = await bounded.fill(HOST, SESSION, itemKeys.map(key => ({ row: callRowOf(key, 'x'.repeat(2000), Number(key.slice(1))), digest: `digest-${key}` })), { request: tail, olderBeyondJournal: false });
     expect(filled.filled).toEqual(itemKeys);
     const size = entriesOf(filled.page).length;
     expect(size).toBeGreaterThan(0);

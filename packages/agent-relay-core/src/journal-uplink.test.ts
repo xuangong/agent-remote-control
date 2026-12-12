@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { MemoryJournalStore, type JournalStore } from '@orchardworks/agent-remote-journal';
 import { decodeRemoteHostUplinkMessage } from '@orchardworks/agent-remote-protocol';
 import { describe, expect, it } from 'vitest';
@@ -411,5 +413,60 @@ describe('a journal connection', () => {
       f.endConnection();
       await expect(f.connection.requestOlder(SESSION, 10, 'm1')).rejects.toMatchObject({ code: 'unavailable' });
     });
+  });
+});
+
+const detailFixture = JSON.parse(readFileSync(new URL('../../agent-remote-protocol/src/fixtures/item-detail.v1.json', import.meta.url), 'utf8')) as {
+  uplink: { valid: Array<Record<string, unknown>>; invalid: Array<Record<string, unknown>> };
+};
+
+describe('the history backfill over a journal connection', () => {
+  it('keeps the reach the Controller tells for its Host, replaces it, and forgets it once the backfill is done', async () => {
+    const f = fixture();
+    for (const message of detailFixture.uplink.valid) {
+      const fields = { ...message } as Record<string, unknown>;
+      delete fields.uplinkVersion;
+      await f.connection.receive(wire(fields));
+      expect(f.journals.backfillReach('host-1')).toBe(fields.reach === null ? undefined : fields.reach);
+    }
+    await f.connection.receive(wire({ type: 'journal_backfill', reach: 1_725_000_000_000 }));
+    expect(f.journals.backfillReach('host-1')).toBe(1_725_000_000_000);
+    expect(f.journals.backfillReach('host-2')).toBeUndefined();
+    expect(f.sent).toEqual([]);
+  });
+
+  it('is not a message the Relay decodes when the reach is missing or negative', () => {
+    for (const message of detailFixture.uplink.invalid) expect(decodeRemoteHostUplinkMessage(JSON.stringify(message)).status).toBe('rejected');
+  });
+
+  it('names the journal\'s oldest item in every acknowledgement, which is where a backfill prepends', async () => {
+    const f = fixture();
+    await f.open();
+    await f.publish([{ sequence: 1, op: 'append', row: row('m2', 'Later') }]);
+    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', watermark: 1, oldestItemKey: 'm2' });
+    await f.publish([{ sequence: 2, op: 'prepend', backfill: true, items: [{ row: row('m1', 'Earlier'), digest: DIGEST }] }]);
+    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', watermark: 2, oldestItemKey: 'm1' });
+    await f.publish([{ sequence: 3, op: 'append', row: row('m3', 'Newest') }]);
+    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', oldestItemKey: 'm1' });
+  });
+
+  it('takes an item without its detail from a prepend and acknowledges it, and refuses a backfill that passes a budget without touching the journal', async () => {
+    const store = new MemoryJournalStore();
+    const small = createHostJournals({ store, limits: { backfillSessionBytes: 1500 } });
+    const f = fixture({ journals: small });
+    await f.open();
+    const call = {
+      itemKey: 'c1', providerId: 'codex', sourceKey: 'c1', occurredAt: 1_725_000_000_000, turnId: 'turn-0', detail: 'host',
+      item: { type: 'tool_call', callId: 'c1', name: 'Bash', status: 'completed', error: null, detail: { type: 'shell', command: 'pnpm test' } },
+    };
+    await f.publish([{ sequence: 1, op: 'append', row: row('m9', 'Live') }]);
+    await f.publish([{ sequence: 2, op: 'prepend', backfill: true, items: [{ row: call, digest: DIGEST }] }]);
+    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', watermark: 2, oldestItemKey: 'c1' });
+    const items = Array.from({ length: 8 }, (_, at) => ({ row: { ...call, itemKey: `c-${at}`, turnId: `turn-${at}-` }, digest: DIGEST }));
+    await f.publish([{ sequence: 3, op: 'prepend', backfill: true, items }]);
+    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_refused', sequence: 3, reason: 'quota_exceeded' });
+    expect((await store.load(`host-1:${SESSION}`))?.items.map(item => item.itemKey)).toEqual(['c1', 'm9']);
+    await f.publish([{ sequence: 3, op: 'append', row: row('m10', 'Still served') }]);
+    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', watermark: 3 });
   });
 });

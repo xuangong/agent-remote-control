@@ -43,6 +43,14 @@ function fixture(options: Partial<Omit<HostJournalsOptions, 'store'>> & { store?
 }
 const open = (journals: HostJournals, hostId: string, sessionKey: string, publisherId = 'controller-1') =>
   journals.open(hostId, sessionKey, publisherId, {}) as Promise<JournalOpened>;
+/** A completed shell call whose output is `output`: the kind of item that gives up its detail when it leaves the retained window. */
+const callRowOf = (itemKey: string, output: string, turn = 1) => ({
+  itemKey, providerId: 'codex', sourceKey: `${itemKey}:${output.length}`, occurredAt: 1_725_000_000_000, turnId: `turn-${turn}`,
+  item: { type: 'tool_call' as const, callId: itemKey, name: 'shell', status: 'completed' as const, error: null, detail: { type: 'shell' as const, command: 'pnpm test' }, result: { content: [{ type: 'text' as const, text: output }], exitCode: 0 } },
+});
+const callAppend = (sequence: number, itemKey: string, output: string, turn = 1): JournalPublishEntry => ({ sequence, op: 'append', row: callRowOf(itemKey, output, turn) });
+/** Whether each item's body is whole: resident and not without its detail. */
+const wholeBodies = async (store: JournalStore, key = KEY) => (await store.load(key))!.items.map(item => [item.itemKey, item.body !== null && item.detail === undefined] as const);
 const resident = async (store: JournalStore, key = KEY) => (await store.load(key))!.items.map(item => [item.itemKey, item.body !== null] as const);
 
 describe('the journal cache', () => {
@@ -269,8 +277,8 @@ describe('the default limits', () => {
     expect([kept[0], kept.at(-1)]).toEqual(['l1', 'l2000']);
   });
 
-  it('has the documented defaults: 64 MiB a session, 1 GiB a Host, 2000 live-only items', () => {
-    expect(HOST_JOURNAL_LIMITS).toEqual({ sessionBytes: 64 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024, liveOnlyItems: 2000 });
+  it('has the documented defaults: 64 MiB a session, 1 GiB a Host, 2000 live-only items, 8 MiB of backfill a session and 256 MiB a Host', () => {
+    expect(HOST_JOURNAL_LIMITS).toEqual({ sessionBytes: 64 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024, liveOnlyItems: 2000, backfillHostBytes: 256 * 1024 * 1024, backfillSessionBytes: 8 * 1024 * 1024 });
   });
 
   it.each([[0, true], [1, false]])('admits a publication that needs the room the Host default leaves, and refuses one byte more (%i byte over: admitted %s)', async (over, admitted) => {
@@ -320,15 +328,15 @@ describe('the default limits', () => {
 });
 
 describe('retention', () => {
-  const turn = (sequence: number, n: number): JournalPublishEntry[] => [append(sequence, `m${n}`, `text ${n}`, n), complete(sequence + 1, `m${n}`)];
+  const turn = (sequence: number, n: number): JournalPublishEntry[] => [callAppend(sequence, `m${n}`, `text ${n}`, n), complete(sequence + 1, `m${n}`)];
 
   it('evicts bodies outside the latest turns after a publication and keeps live-only items', async () => {
     const { journals, store } = fixture({ retention: { turns: 2, minItems: 0 } });
     await open(journals, HOST, SESSION);
     await journals.publish(HOST, SESSION, 1, [live(1, 'l0'), complete(2, 'l0'), ...turn(3, 1), ...turn(5, 2), ...turn(7, 3), ...turn(9, 4)]);
-    expect(await resident(store)).toEqual([['l0', true], ['m1', false], ['m2', false], ['m3', true], ['m4', true]]);
+    expect(await wholeBodies(store)).toEqual([['l0', true], ['m1', false], ['m2', false], ['m3', true], ['m4', true]]);
     await journals.publish(HOST, SESSION, 1, turn(11, 5));
-    expect(await resident(store)).toEqual([['l0', true], ['m1', false], ['m2', false], ['m3', false], ['m4', true], ['m5', true]]);
+    expect(await wholeBodies(store)).toEqual([['l0', true], ['m1', false], ['m2', false], ['m3', false], ['m4', true], ['m5', true]]);
   });
 
   it('does not evict for a publication the journal did not apply', async () => {
@@ -336,28 +344,29 @@ describe('retention', () => {
     await open(journals, HOST, SESSION);
     await journals.publish(HOST, SESSION, 1, [...turn(1, 1)]);
     await journals.publish(HOST, SESSION, 1, [...turn(3, 2)]);
-    const before = await resident(store);
+    const before = await wholeBodies(store);
     await journals.publish(HOST, SESSION, 9, turn(5, 3));
-    expect(await resident(store)).toEqual(before);
+    expect(await wholeBodies(store)).toEqual(before);
   });
 });
 
 describe('retention across fills and reloads', () => {
-  const turn = (sequence: number, n: number): JournalPublishEntry[] => [append(sequence, `m${n}`, `text ${n}`, n), complete(sequence + 1, `m${n}`)];
-  const item = (n: number) => ({ row: rowOf(`m${n}`, `text ${n}`, n), digest: `digest-m${n}` });
+  const turn = (sequence: number, n: number): JournalPublishEntry[] => [callAppend(sequence, `m${n}`, `text ${n}`, n), complete(sequence + 1, `m${n}`)];
+  const item = (n: number) => ({ row: callRowOf(`m${n}`, `text ${n}`, n), digest: `digest-m${n}` });
   const request = { requestId: 'page', agentId: 'agent', direction: 'tail' as const, limit: 10 };
 
   it('keeps a body that was filled back when the next publication arrives', async () => {
     const { journals, store } = fixture({ retention: { turns: 1, minItems: 0 } });
     await open(journals, HOST, SESSION);
     await journals.publish(HOST, SESSION, 1, [...turn(1, 1), ...turn(3, 2), ...turn(5, 3)]);
-    expect(await resident(store)).toEqual([['m1', false], ['m2', false], ['m3', true]]);
+    expect(await wholeBodies(store)).toEqual([['m1', false], ['m2', false], ['m3', true]]);
     await journals.fill(HOST, SESSION, [item(1)]);
     await journals.publish(HOST, SESSION, 1, [head(7)]);
-    expect(await resident(store)).toEqual([['m1', true], ['m2', false], ['m3', true]]);
-    expect((await journals.page(HOST, SESSION, { ...request, limit: 3 }, false))?.kind).toBe('missing');
+    expect(await wholeBodies(store)).toEqual([['m1', true], ['m2', false], ['m3', true]]);
+    const shown = await journals.page(HOST, SESSION, { ...request, limit: 3, itemDetail: true }, false);
+    expect(shown?.kind === 'page' && shown.page.payload.entries.map(entry => entry.detail)).toEqual([undefined, 'host', undefined]);
     await journals.publish(HOST, SESSION, 1, turn(8, 4));
-    expect(await resident(store)).toEqual([['m1', true], ['m2', false], ['m3', false], ['m4', true]]);
+    expect(await wholeBodies(store)).toEqual([['m1', true], ['m2', false], ['m3', false], ['m4', true]]);
   });
 
   it('evicts only what left the window since the last publication, so a filled body stays until a limit needs room', async () => {
@@ -366,7 +375,7 @@ describe('retention across fills and reloads', () => {
     await journals.publish(HOST, SESSION, 1, [...turn(1, 1), ...turn(3, 2), ...turn(5, 3), ...turn(7, 4)]);
     await journals.fill(HOST, SESSION, [item(1)]);
     for (let n = 5; n <= 8; n++) await journals.publish(HOST, SESSION, 1, turn(n * 2 - 1, n));
-    expect((await resident(store)).filter(([, body]) => body).map(([key]) => key)).toEqual(['m1', 'm7', 'm8']);
+    expect((await wholeBodies(store)).filter(([, body]) => body).map(([key]) => key)).toEqual(['m1', 'm7', 'm8']);
   });
 
   it('measures the window again when a journal is loaded, and evicts nothing for it', async () => {
@@ -377,14 +386,14 @@ describe('retention across fills and reloads', () => {
     const reloaded = createHostJournals({ store: first.store, retention: { turns: 1, minItems: 0 } });
     await open(reloaded, HOST, SESSION);
     await reloaded.publish(HOST, SESSION, 2, [head(5)]);
-    expect(await resident(first.store)).toEqual([['m1', true], ['m2', true]]);
+    expect(await wholeBodies(first.store)).toEqual([['m1', true], ['m2', true]]);
   });
 
   it('keeps the latest items resident even when they are more than the turns', async () => {
     const { journals, store } = fixture({ retention: { turns: 2, minItems: 5 } });
     await open(journals, HOST, SESSION);
     await journals.publish(HOST, SESSION, 1, [1, 2, 3, 4, 5, 6, 7, 8].flatMap(n => turn(n * 2 - 1, n)));
-    expect((await resident(store)).filter(([, body]) => body).map(([key]) => key)).toEqual(['m4', 'm5', 'm6', 'm7', 'm8']);
+    expect((await wholeBodies(store)).filter(([, body]) => body).map(([key]) => key)).toEqual(['m4', 'm5', 'm6', 'm7', 'm8']);
   });
 
   it('keeps the default tail resident for items without a turn, so opening a session needs no fill', async () => {
@@ -401,19 +410,19 @@ describe('retention and replacement by a window', () => {
   it('measures the window again in a new epoch and evicts everything outside it, including a body that was filled back', async () => {
     const { journals, store } = fixture({ retention: { turns: 1, minItems: 0 } });
     await open(journals, HOST, SESSION);
-    const turn = (sequence: number, n: number): JournalPublishEntry[] => [append(sequence, `m${n}`, `text ${n}`, n), complete(sequence + 1, `m${n}`)];
+    const turn = (sequence: number, n: number): JournalPublishEntry[] => [callAppend(sequence, `m${n}`, `text ${n}`, n), complete(sequence + 1, `m${n}`)];
     await journals.publish(HOST, SESSION, 1, [...turn(1, 1), ...turn(3, 2), ...turn(5, 3)]);
-    await journals.fill(HOST, SESSION, [{ row: rowOf('m1', 'text 1', 1), digest: 'digest-m1' }]);
-    expect(await resident(store)).toEqual([['m1', true], ['m2', false], ['m3', true]]);
-    const items = [1, 2, 3, 4].map(n => ({ row: rowOf(`m${n}`, `text ${n}`, n), digest: n === 2 ? 'digest-reread' : `digest-m${n}` }));
+    await journals.fill(HOST, SESSION, [{ row: callRowOf('m1', 'text 1', 1), digest: 'digest-m1' }]);
+    expect(await wholeBodies(store)).toEqual([['m1', true], ['m2', false], ['m3', true]]);
+    const items = [1, 2, 3, 4].map(n => ({ row: callRowOf(`m${n}`, `text ${n}`, n), digest: n === 2 ? 'digest-reread' : `digest-m${n}` }));
     await journals.publish(HOST, SESSION, 1, [{ sequence: 7, op: 'window', items }]);
-    expect(await resident(store)).toEqual([['m1', false], ['m2', false], ['m3', false], ['m4', true]]);
+    expect(await wholeBodies(store)).toEqual([['m1', false], ['m2', false], ['m3', false], ['m4', true]]);
   });
 });
 
 describe('filling bodies back', () => {
   const big = 'x'.repeat(2000);
-  const item = (key: string, turn: number) => ({ row: rowOf(key, big, turn), digest: `digest-${key}` });
+  const item = (key: string, turn: number) => ({ row: callRowOf(key, big, turn), digest: `digest-${key}` });
 
   it('puts back the bodies that fit and leaves the rest missing', async () => {
     const { journals, store } = fixture({ limits: { sessionBytes: 3500 } });
@@ -428,24 +437,26 @@ describe('filling bodies back', () => {
   it('fills when it fits, and reports an item the journal does not have as unknown', async () => {
     const { journals, store } = fixture({ retention: { turns: 1, minItems: 0 } });
     await open(journals, HOST, SESSION);
-    await journals.publish(HOST, SESSION, 1, [append(1, 'm1', big, 1), complete(2, 'm1'), append(3, 'm2', big, 2), complete(4, 'm2')]);
-    expect(await resident(store)).toEqual([['m1', false], ['m2', true]]);
+    await journals.publish(HOST, SESSION, 1, [callAppend(1, 'm1', big, 1), complete(2, 'm1'), callAppend(3, 'm2', big, 2), complete(4, 'm2')]);
+    expect(await wholeBodies(store)).toEqual([['m1', false], ['m2', true]]);
     const result = await journals.fill(HOST, SESSION, [item('m1', 1), item('nope', 1)]);
     expect(result).toEqual({ filled: ['m1'], mismatched: [], unknown: ['nope'] });
-    expect(await resident(store)).toEqual([['m1', true], ['m2', true]]);
+    expect(await wholeBodies(store)).toEqual([['m1', true], ['m2', true]]);
   });
 
   it('reads the page in the same step as the fill, so a publication queued behind it is not in the page', async () => {
     const { journals } = fixture({ retention: { turns: 1, minItems: 0 } });
     await open(journals, HOST, SESSION);
-    await journals.publish(HOST, SESSION, 1, [append(1, 'm1', big, 1), complete(2, 'm1'), append(3, 'm2', big, 2), complete(4, 'm2')]);
+    await journals.publish(HOST, SESSION, 1, [callAppend(1, 'm1', big, 1), complete(2, 'm1'), callAppend(3, 'm2', big, 2), complete(4, 'm2')]);
     const request = { requestId: 'page', agentId: 'agent', direction: 'tail' as const, limit: 10 };
-    expect((await journals.page(HOST, SESSION, request, false))?.kind).toBe('missing');
+    const before = await journals.page(HOST, SESSION, { ...request, itemDetail: true }, false);
+    expect(before?.kind === 'page' && before.page.payload.entries.map(entry => entry.detail)).toEqual(['host', undefined]);
     const filling = journals.fill(HOST, SESSION, [item('m1', 1)], { request, olderBeyondJournal: () => false });
-    const publishing = journals.publish(HOST, SESSION, 1, [append(5, 'm3', 'later', 3)]);
+    const publishing = journals.publish(HOST, SESSION, 1, [callAppend(5, 'm3', 'later', 3)]);
     const filled = await filling;
     expect(filled.page?.kind).toBe('page');
     if (filled.page?.kind === 'page') expect(JSON.stringify(filled.page.page)).not.toContain('later');
+    expect(filled.page?.kind === 'page' && filled.page.page.payload.entries.map(entry => entry.detail)).toEqual([undefined, undefined]);
     await publishing;
     expect((await journals.fill(HOST, 'codex:none', [], { request, olderBeyondJournal: () => false })).page).toBeUndefined();
   });
@@ -460,10 +471,10 @@ describe('filling bodies back', () => {
   it('does not fill past the Host quota, counting what the Host\'s other sessions hold even before any publication loaded them', async () => {
     const seeded = fixture({ retention: { turns: 1, minItems: 0 } });
     await open(seeded.journals, HOST, 'codex:s1');
-    await seeded.journals.publish(HOST, 'codex:s1', 1, [append(1, 'm1', big, 1)]);
+    await seeded.journals.publish(HOST, 'codex:s1', 1, [callAppend(1, 'm1', big, 1)]);
     await open(seeded.journals, HOST, 'codex:s2');
-    await seeded.journals.publish(HOST, 'codex:s2', 1, [append(1, 'm1', big, 1), complete(2, 'm1'), append(3, 'm2', 'x', 2)]);
-    expect((await seeded.store.load(`${HOST}:codex:s2`))!.items[0]!.body).toBeNull();
+    await seeded.journals.publish(HOST, 'codex:s2', 1, [callAppend(1, 'm1', big, 1), complete(2, 'm1'), callAppend(3, 'm2', 'x', 2)]);
+    expect((await seeded.store.load(`${HOST}:codex:s2`))!.items[0]!.detail).toBe('host');
     const total = (await seeded.store.catalog!.list(`${HOST}:`)).reduce((sum, listing) => sum + listing.bytes, 0);
     const restarted = createHostJournals({ store: seeded.store, limits: { hostBytes: total + 500 } });
     const result = await restarted.fill(HOST, 'codex:s2', [item('m1', 1)]);
@@ -472,14 +483,14 @@ describe('filling bodies back', () => {
 
   it('makes room by evicting bodies outside the latest turns once, so an idle session read back past the limit is not stuck', async () => {
     const text = 'x'.repeat(1500);
-    const bodies = (key: string, turn: number) => ({ row: rowOf(key, text, turn), digest: `digest-${key}` });
+    const bodies = (key: string, turn: number) => ({ row: callRowOf(key, text, turn), digest: `digest-${key}` });
     const { journals, store } = fixture({ limits: { sessionBytes: 5500 }, retention: { turns: 1, minItems: 0 } });
     await open(journals, HOST, SESSION);
-    await journals.publish(HOST, SESSION, 1, [1, 2, 3].flatMap(n => [append(n * 2 - 1, `m${n}`, text, n), complete(n * 2, `m${n}`)]));
-    expect(await resident(store)).toEqual([['m1', false], ['m2', false], ['m3', true]]);
+    await journals.publish(HOST, SESSION, 1, [1, 2, 3].flatMap(n => [callAppend(n * 2 - 1, `m${n}`, text, n), complete(n * 2, `m${n}`)]));
+    expect(await wholeBodies(store)).toEqual([['m1', false], ['m2', false], ['m3', true]]);
     const result = await journals.fill(HOST, SESSION, [bodies('m1', 1), bodies('m2', 2)]);
     expect(result).toEqual({ filled: ['m2'], mismatched: [], unknown: [], skipped: ['m1'] });
-    expect(await resident(store)).toEqual([['m1', false], ['m2', true], ['m3', true]]);
+    expect(await wholeBodies(store)).toEqual([['m1', false], ['m2', true], ['m3', true]]);
   });
 });
 

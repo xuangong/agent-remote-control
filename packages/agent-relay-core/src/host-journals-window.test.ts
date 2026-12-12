@@ -14,6 +14,12 @@ const rowOf = (itemKey: string, text: string, extra: object = {}) => ({
   item: { type: 'assistant_message' as const, text, messageId: itemKey }, ...extra,
 });
 const done = (itemKey: string, text = itemKey, extra: object = {}): JournalItemInput => ({ row: rowOf(itemKey, text, extra), digest: `digest-${itemKey}-${text.slice(0, 16)}-${text.length}` });
+/** A completed shell call with `output`: the kind of item whose detail the journal lets go of outside the retained window. */
+const doneCall = (itemKey: string, output: string, extra: object = {}): JournalItemInput => ({
+  row: { itemKey, providerId: 'codex', sourceKey: `${itemKey}:source`, occurredAt: 1_725_000_000_000, turnId: 'turn-1',
+    item: { type: 'tool_call' as const, callId: itemKey, name: 'shell', status: 'completed' as const, error: null, detail: { type: 'shell' as const, command: 'pnpm test' }, result: { content: [{ type: 'text' as const, text: output }], exitCode: 0 } }, ...extra },
+  digest: `digest-${itemKey}-${output.length}`,
+});
 const liveItem = (itemKey: string): JournalItemInput => done(itemKey, itemKey, { liveOnly: true });
 const snapshot = {
   id: 'session-1', providerId: 'codex', createdAt: '2026-11-15T00:00:00.000Z', updatedAt: '2026-11-15T00:00:01.000Z', status: 'idle' as const, activeTurn: null,
@@ -95,7 +101,7 @@ describe('a window published to a journal', () => {
   });
 
   it('admits a window whole when the session has room for it, and appends an extension after evicting bodies for it', async () => {
-    const items = ['a', 'b', 'c', 'd'].map((key, at) => done(key, key.repeat(400), { turnId: `turn-${at}` }));
+    const items = ['a', 'b', 'c', 'd'].map((key, at) => doneCall(key, key.repeat(400), { turnId: `turn-${at}` }));
     const { journals, memory } = fixture({ limits: { sessionBytes: 3600 }, retention: { turns: 1, minItems: 0 } });
     let opened = await open(journals);
     expect((await journals.publish(HOST, SESSION, opened.generation, [window(1, items.slice(0, 3))])).window).toMatchObject({ outcome: 'replaced' });
@@ -104,7 +110,7 @@ describe('a window published to a journal', () => {
     expect(grown.refusal).toBeUndefined();
     expect(grown.window).toMatchObject({ outcome: 'appended' });
     expect(await keys(memory)).toEqual(['a', 'b', 'c', 'd']);
-    const bodies = (await memory.load(KEY))!.items.map(item => item.body !== null);
+    const bodies = (await memory.load(KEY))!.items.map(item => item.body !== null && item.detail === undefined);
     expect(bodies.at(-1)).toBe(true);
     expect(bodies.filter(Boolean).length).toBeLessThan(4);
   });
@@ -143,12 +149,12 @@ describe('a window published to a journal', () => {
 
   it('leaves a window the journal already holds unchanged and served when other sessions fill the Host and bodies were evicted', async () => {
     const { journals, memory } = fixture({ limits: { hostBytes: 8000 }, retention: { turns: 1, minItems: 0 } });
-    const items = ['a', 'b', 'c'].map((key, at) => done(key, key.repeat(800), { turnId: `turn-${at}` }));
+    const items = ['a', 'b', 'c'].map((key, at) => doneCall(key, key.repeat(800), { turnId: `turn-${at}` }));
     let opened = await open(journals);
     await journals.publish(HOST, SESSION, opened.generation, [window(1, items), head(2)]);
-    expect((await memory.load(KEY))!.items.map(item => item.body !== null)).toEqual([false, false, true]);
+    expect((await memory.load(KEY))!.items.map(item => item.body !== null && item.detail === undefined)).toEqual([false, false, true]);
     const other = await journals.open(HOST, 'codex:other', 'controller-1', {}) as JournalOpened;
-    expect((await journals.publish(HOST, 'codex:other', other.generation, [{ sequence: 1, op: 'append', row: { ...rowOf('big', 'x'.repeat(5000)), turnId: 'turn-9' } }])).refusal).toBeUndefined();
+    expect((await journals.publish(HOST, 'codex:other', other.generation, [{ sequence: 1, op: 'append', row: { ...rowOf('big', 'x'.repeat(4500)), turnId: 'turn-9' } }])).refusal).toBeUndefined();
     opened = await open(journals);
     const again = await journals.publish(HOST, SESSION, opened.generation, [window(opened.watermark + 1, items), head(opened.watermark + 2)]);
     expect(again.refusal).toBeUndefined();
@@ -172,7 +178,7 @@ describe('a window published to a journal', () => {
     const { journals, store, memory } = fixture({ limits: { sessionBytes: 3000 } });
     const opened = await open(journals);
     await journals.publish(HOST, SESSION, opened.generation, [window(1, [done('a')]), head(2)]);
-    expect((await journals.publish(HOST, SESSION, opened.generation, [{ sequence: 3, op: 'append', row: rowOf('big', 'x'.repeat(5000)) }])).refusal).toMatchObject({ reason: 'quota_exceeded' });
+    expect((await journals.publish(HOST, SESSION, opened.generation, [{ sequence: 3, op: 'append', row: rowOf('big', 'x'.repeat(4500)) }])).refusal).toMatchObject({ reason: 'quota_exceeded' });
     const restarted = createHostJournals({ store });
     expect(await restarted.servedSessions(HOST)).toEqual([]);
     expect((await memory.catalog.list(`${HOST}:`)).map(entry => entry.hasHead)).toEqual([false]);
@@ -221,7 +227,7 @@ describe('a window published to a journal', () => {
     const { journals, memory } = fixture({ limits: { sessionBytes: 3000 } });
     const opened = await open(journals);
     await journals.publish(HOST, SESSION, opened.generation, [window(1, [done('a')]), head(2)]);
-    const refused = await journals.publish(HOST, SESSION, opened.generation, [{ sequence: 3, op: 'append', row: rowOf('big', 'x'.repeat(5000)) }]);
+    const refused = await journals.publish(HOST, SESSION, opened.generation, [{ sequence: 3, op: 'append', row: rowOf('big', 'x'.repeat(4500)) }]);
     expect(refused.refusal).toMatchObject({ reason: 'quota_exceeded', sequence: 3 });
     expect(refused.unserved).toBe(true);
     const later = await journals.publish(HOST, SESSION, opened.generation, [{ sequence: 3, op: 'append', row: rowOf('next', 'next') }]);

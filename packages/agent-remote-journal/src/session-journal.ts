@@ -1,8 +1,8 @@
-import { mergeBackgroundActivity, type AgentTimelineItem, type BackgroundActivity, type ProjectedTimelineEntry, type ResourceBinding, type TimelineCursor } from '@orchardworks/agent-remote-protocol';
+import { hasDetail, ITEM_DETAIL_ON_HOST, mergeBackgroundActivity, withoutDetail, type AgentTimelineItem, type BackgroundActivity, type ProjectedTimelineEntry, type ResourceBinding, type TimelineCursor } from '@orchardworks/agent-remote-protocol';
 import { entryFromRow, mergeRowIntoEntry } from '@orchardworks/agent-timeline';
 
 import {
-  canonicalRow, carryKnownFields, entryBody, extendSequenceRanges, knownFields, residentEntry, stampRow,
+  canonicalRow, carryKnownFields, entryBody, extendSequenceRanges, itemEntry, knownFields, residentEntry, stampRow,
 } from './journal-items.js';
 import { canonicalJson } from './item-digest.js';
 import { pageJournal, type JournalPageRequest, type JournalPageResult } from './journal-pages.js';
@@ -15,6 +15,9 @@ import {
   type JournalItemInput, type JournalChanges, type JournalHead, type JournalPublisher, type JournalItem, type JournalMeta, type JournalPublication,
   type JournalBody, type JournalRow, type JournalRowInput, type JournalState, type SyncResult,
 } from './types.js';
+
+/** What eviction keeps of a body: its words (an item without its detail), or nothing. */
+export type EvictionKeeps = 'words' | 'none';
 
 /**
  * The journal of one session: epochs and dense sequences assigned here, one record per item, and the one publisher
@@ -116,6 +119,21 @@ export class SessionJournal {
   /** Whether the item's body is in memory; false for an evicted or unknown item. */
   resident(itemKey: string): boolean { return this.byKey.get(itemKey)?.body != null; }
 
+  /** The entry of an item whose body is whole, with its item key; undefined for an evicted item, an item without its detail and an unknown item. */
+  wholeEntry(itemKey: string): ProjectedTimelineEntry | undefined {
+    const item = this.byKey.get(itemKey);
+    return item !== undefined && item.body !== null && item.detail === undefined ? itemEntry(item, true) : undefined;
+  }
+
+  /** Whether the item's body is in memory and holds the whole item; false for an evicted item, an item without its detail and an unknown item. */
+  whole(itemKey: string): boolean {
+    const item = this.byKey.get(itemKey);
+    return item !== undefined && item.body !== null && item.detail === undefined;
+  }
+
+  /** What the history backfill prepended to this journal, in UTF-8 bytes of the publications. */
+  get backfillBytes(): number { return this.meta.backfillBytes ?? 0; }
+
   /**
    * An estimate of what the journal holds: the size of its meta and of each item record as stored, in UTF-8 bytes of JSON.
    * Only items that changed since the last call are measured, so the cost follows the change, not the journal.
@@ -193,6 +211,7 @@ export class SessionJournal {
   /** Appends one live row, opening its item or folding into it. Returns undefined for a duplicate publication. */
   append(publication: JournalPublication, input: JournalRowInput): JournalRow | undefined {
     if (this.duplicate(publication)) return undefined;
+    if (input.detail !== undefined) throw new JournalInvalidPublicationError(`Item ${input.itemKey}: a live row is the whole item, never one without its detail.`);
     const row = stampRow(this.meta.epoch, this.meta.nextSeq, input);
     const existing = this.byKey.get(input.itemKey);
     if (existing && existing.body === null) {
@@ -205,6 +224,8 @@ export class SessionJournal {
     if (existingType !== undefined && existingType !== input.item.type) {
       throw new JournalInvalidPublicationError(`Item ${input.itemKey} changed from ${existingType} to ${input.item.type}.`);
     }
+    // A row that adds to content the item no longer holds would leave a part of it, as for an evicted body.
+    if (existing?.detail !== undefined && !CONTENT_REPLACING_TYPES.has(input.item.type)) throw new JournalInvalidPublicationError(`Item ${input.itemKey} has no whole body.`);
     if (!existing) {
       const opened = this.openItem(structuredClone(row), input.liveOnly === true);
       this.advance(publication);
@@ -229,6 +250,7 @@ export class SessionJournal {
     if (liveOnly) existing.liveOnly = true;
     existing.state = 'open';
     delete existing.digest;
+    delete existing.detail;
     this.touch(existing.itemKey);
   }
 
@@ -413,12 +435,16 @@ export class SessionJournal {
     this.removedKeys.clear();
     this.replaced = true;
     delete this.meta.incomplete;
+    delete this.meta.backfillBytes;
     for (const item of next) this.insertLast(item);
     return epoch;
   }
 
-  /** Adds older items below the lowest sequence as one batch, oldest first. Items already known are skipped. */
-  prepend(publication: JournalPublication, older: readonly JournalItemInput[]): JournalRow[] {
+  /**
+   * Adds older items below the lowest sequence as one batch, oldest first. Items already known are skipped. `backfillBytes` is the
+   * size of a publication of the history backfill, which the journal adds to what its backfill holds.
+   */
+  prepend(publication: JournalPublication, older: readonly JournalItemInput[], backfillBytes = 0): JournalRow[] {
     if (this.duplicate(publication)) return [];
     const seen = new Set<string>();
     const fresh = older.filter(({ row }) => {
@@ -440,6 +466,7 @@ export class SessionJournal {
       this.touch(item.itemKey);
     }
     this.meta.minSeq = first;
+    if (backfillBytes > 0) { this.meta.backfillBytes = this.backfillBytes + backfillBytes; this.metaDirty = true; }
     return rows;
   }
 
@@ -453,7 +480,11 @@ export class SessionJournal {
 
   /** An item built from a reread: complete with its digest, or open without one. `previous` is the item of the same key whose alias and background it keeps. */
   protected completeItem(epoch: string, complete: JournalItemInput, seq: number, previous?: JournalItem): JournalItem {
-    const item: JournalItem = { ...this.openItem(stampRow(epoch, seq, complete.row), complete.row.liveOnly === true), ...(complete.digest === undefined ? {} : { state: 'complete' as const, digest: complete.digest }) };
+    if (complete.row.detail !== undefined && complete.digest === undefined) throw new JournalInvalidPublicationError(`Item ${complete.row.itemKey}: an item without its detail carries the digest of the whole item.`);
+    const item: JournalItem = {
+      ...this.openItem(stampRow(epoch, seq, complete.row), complete.row.liveOnly === true), ...(complete.digest === undefined ? {} : { state: 'complete' as const, digest: complete.digest }),
+      ...(complete.row.detail === undefined ? {} : { detail: complete.row.detail }),
+    };
     if (previous) {
       carryKnownFields((item.body as JournalBody).item, knownFields(previous));
       if (previous.clientMessageId !== undefined) item.clientMessageId = previous.clientMessageId;
@@ -467,12 +498,16 @@ export class SessionJournal {
   }
 
   /**
-   * Evicts the bodies of complete, non-live-only items that carry a digest, outside the retained window: the latest
-   * `keepLatestTurns` turns or the latest `keepLatestItems` items, whichever reaches further back. Returns the evicted
-   * item keys. The background outcome, time, collapse marks and resources of a body stay on the item.
+   * Lets go of the bodies of complete, non-live-only items that carry a digest, outside the retained window: the latest
+   * `keepLatestTurns` turns or the latest `keepLatestItems` items, whichever reaches further back. Returns the item keys
+   * it changed. The background outcome, time, collapse marks and resources of a body stay on the item.
+   *
+   * With `keep: 'none'` (the last resort, under pressure) the whole body goes. With `keep: 'words'` (the routine) an item
+   * that has detail keeps its body without it, marked `detail: 'host'`, and an item that is its own detail keeps its body:
+   * only the detail a fill can restore goes.
    */
-  evict(keepLatestTurns: number, keepLatestItems = 0): string[] {
-    return this.evictKeys(this.items.slice(0, retainedFrom(this.items, keepLatestTurns, keepLatestItems)).filter(evictable));
+  evict(keepLatestTurns: number, keepLatestItems = 0, keep: EvictionKeeps = 'none'): string[] {
+    return this.evictKeys(this.items.slice(0, retainedFrom(this.items, keepLatestTurns, keepLatestItems)).filter(evictable), keep);
   }
 
   /** The `seqStart` where the retained window of `evict` begins; the journal's next sequence when it holds no item. */
@@ -480,15 +515,24 @@ export class SessionJournal {
     return this.items[retainedFrom(this.items, keepLatestTurns, keepLatestItems)]?.seqStart ?? this.meta.nextSeq;
   }
 
-  /** Evicts the bodies of the items that `evict` could evict and whose `seqStart` is at least `from` and below `to`. */
-  evictRange(from: number, to: number): string[] {
-    return this.evictKeys(this.items.filter(item => item.seqStart >= from && item.seqStart < to && evictable(item)));
+  /** Lets go of the bodies of the items that `evict` could and whose `seqStart` is at least `from` and below `to`, as `evict` does with the same `keep`. */
+  evictRange(from: number, to: number, keep: EvictionKeeps = 'none'): string[] {
+    return this.evictKeys(this.items.filter(item => item.seqStart >= from && item.seqStart < to && evictable(item)), keep);
   }
 
-  protected evictKeys(items: readonly JournalItem[]): string[] {
+  protected evictKeys(items: readonly JournalItem[], keep: EvictionKeeps): string[] {
     const keys: string[] = [];
     for (const item of items) {
       const body = item.body as JournalBody;
+      if (keep === 'words') {
+        if (item.detail !== undefined || !hasDetail(body.item)) continue;
+        body.item = withoutDetail(body.item);
+        item.detail = ITEM_DETAIL_ON_HOST;
+        this.touch(item.itemKey);
+        keys.push(item.itemKey);
+        continue;
+      }
+      delete item.detail;
       if (body.item.background) item.background = structuredClone(body.item.background);
       else delete item.background;
       item.keptBody = { itemType: body.item.type, timestamp: body.timestamp, collapsed: [...body.collapsed], resources: structuredClone(body.resources) };
@@ -501,17 +545,21 @@ export class SessionJournal {
 
   /**
    * Puts back a body read again from the Host, with the item's alias, background outcome, time, collapse marks and
-   * resources. An already resident body stays as it is; otherwise the digest must equal the one recorded when the item
-   * completed, and an item that recorded none cannot be filled.
+   * resources. An already whole body stays as it is; otherwise (the body is evicted or without its detail) the digest must
+   * equal the one recorded when the item completed, and an item that recorded none cannot be filled.
    */
   fill(itemKey: string, body: JournalBody, digest: string): 'filled' | 'mismatch' | 'unknown' {
     const item = this.byKey.get(itemKey);
     if (!item) return 'unknown';
-    if (item.body !== null) return 'filled';
+    if (item.body !== null && item.detail === undefined) return 'filled';
     if (item.digest === undefined || item.digest !== digest) return 'mismatch';
     const filled = structuredClone(body);
     carryKnownFields(filled.item, knownFields(item));
-    if (item.keptBody) {
+    if (item.body !== null) {
+      // The body without its detail keeps its time, collapse marks and resources, as an evicted body's skeleton does.
+      Object.assign(filled, structuredClone({ timestamp: item.body.timestamp, collapsed: item.body.collapsed, resources: item.body.resources }));
+      delete item.detail;
+    } else if (item.keptBody) {
       const { itemType: _itemType, ...kept } = item.keptBody;
       Object.assign(filled, structuredClone(kept));
     }

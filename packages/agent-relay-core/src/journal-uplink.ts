@@ -15,10 +15,10 @@ export const JOURNAL_REQUEST_TIMEOUT_MS = 15_000;
 
 /** The journal messages a Host sends to its Relay. */
 export type JournalHostMessage = Extract<RemoteHostUplinkMessage,
-  { type: 'journal_open' | 'journal_publish' | 'journal_fill' | 'journal_older_done' | 'journal_unserve' | 'journal_request_refused' }>;
+  { type: 'journal_open' | 'journal_publish' | 'journal_fill' | 'journal_older_done' | 'journal_backfill' | 'journal_unserve' | 'journal_request_refused' }>;
 
 export function isJournalHostMessage(message: RemoteHostUplinkMessage): message is JournalHostMessage {
-  return message.type === 'journal_open' || message.type === 'journal_publish' || message.type === 'journal_fill' || message.type === 'journal_older_done'
+  return message.type === 'journal_open' || message.type === 'journal_publish' || message.type === 'journal_fill' || message.type === 'journal_older_done' || message.type === 'journal_backfill'
     || message.type === 'journal_unserve' || message.type === 'journal_request_refused';
 }
 
@@ -168,7 +168,7 @@ export function createJournalConnection(options: JournalConnectionOptions): Jour
           if (result.refusal?.reason === 'quota_exceeded') options.diagnostic?.('journal_quota_exceeded');
           if (!options.current()) return;
           if (result.cursor && stored) {
-            send({ uplinkVersion: REMOTE_HOST_UPLINK_VERSION, type: 'journal_ack', sessionKey, generation, watermark: result.watermark, cursor: result.cursor });
+            send({ uplinkVersion: REMOTE_HOST_UPLINK_VERSION, type: 'journal_ack', sessionKey, generation, watermark: result.watermark, cursor: result.cursor, ...(result.oldestItemKey === undefined ? {} : { oldestItemKey: result.oldestItemKey }) });
           }
           if (result.refusal) {
             refuse(sessionKey, generation, result.refusal.sequence, result.refusal.reason);
@@ -200,6 +200,9 @@ export function createJournalConnection(options: JournalConnectionOptions): Jour
           found.resolve({ olderAvailable: message.olderAvailable });
           return;
         }
+        case 'journal_backfill':
+          journals.setBackfillReach(hostId, message.reach);
+          return;
         case 'journal_unserve': {
           const { sessionKey, generation } = message;
           if (opened.get(sessionKey) !== generation) return;

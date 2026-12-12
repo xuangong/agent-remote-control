@@ -44,6 +44,7 @@ export class JournalPartition extends DurableObject<unknown> implements JournalP
   fill(...args: Parameters<JournalPartitionApi['fill']>) { return this.api.fill(...args); }
   page(...args: Parameters<JournalPartitionApi['page']>) { return this.api.page(...args); }
   status(...args: Parameters<JournalPartitionApi['status']>) { return this.api.status(...args); }
+  items(...args: Parameters<JournalPartitionApi['items']>) { return this.api.items(...args); }
   unserveHead(...args: Parameters<JournalPartitionApi['unserveHead']>) { return this.api.unserveHead(...args); }
   servedSessions(...args: Parameters<JournalPartitionApi['servedSessions']>) { return this.api.servedSessions(...args); }
   deleteHost(...args: Parameters<JournalPartitionApi['deleteHost']>) { return this.api.deleteHost(...args); }

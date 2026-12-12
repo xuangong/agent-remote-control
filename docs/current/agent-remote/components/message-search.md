@@ -3,7 +3,7 @@ Modules: `packages/agent-remote-protocol/src/message-search.ts` (the route's con
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 20 | 20 | 20 | 0 |
+| 21 | 21 | 21 | 0 |
 
 ## How established products do it, and what we take
 - **Telegram.** Global search is a server call (`messages.searchGlobal`) over every chat the account can read, answered newest first and paged by an offset (date, peer, message id); the clients also search their local message cache, so a phone without a connection still finds what it holds. A result opens the chat scrolled to the message, with the older history around it loaded on demand.
@@ -32,12 +32,13 @@ Modules: `packages/agent-remote-protocol/src/message-search.ts` (the route's con
 - C12. A new message is applied without reading the rest of its session (only a session not yet marked whole is read once).
 
 ## Limits
-- C13. The index is incremental and bounded per Host: each Host's documents count against 32 MiB (`TEXT_GROUP_MAX_BYTES`, text and keys in UTF-8), and the Host's oldest documents are dropped first; one Host never takes room from another. An account's bound is the sum over its Hosts, the same unit as the journal's own 1 GiB per Host (journal C14); on Cloudflare each Host's partition is its own SQLite database.
+- C13. The index is incremental and bounded per Host: each Host's documents count against 64 MiB (`TEXT_GROUP_MAX_BYTES`, raised from 32 MiB so eight months of a Mac's chats fit with the history backfill, history-backfill.md C9, text and keys in UTF-8), and the Host's oldest documents are dropped first; one Host never takes room from another. An account's bound is the sum over its Hosts, the same unit as the journal's own 1 GiB per Host (journal C14); on Cloudflare each Host's partition is its own SQLite database.
 - C14. In SQLite, an FTS5 table with the trigram tokenizer indexes the documents as external content; words of three characters or more are matched through it, shorter ones with `LIKE`; without FTS5 every word is matched with `LIKE` with the same results. Node's `node:sqlite` and the Durable Object's SQLite both have FTS5 with the trigram tokenizer.
 
 ## Access and errors
 - C15. The route searches every Host the caller may use, each in its own queue after the publications before it, in parallel, and merges the matches newest first, cut to the limit. The owner sees every chat of a Host; a person a Host is lent to sees only the chats they started; access is asked again after the Hosts answer.
 - C16. A Host whose search fails, or a Relay without journals, makes the answer `complete: false` instead of failing it.
+- C21. The answer carries `reach` (ms since the epoch) when a Host searched told the Relay how far its Controller's history backfill reached (`journal_backfill`): the latest reach of the Hosts the caller may use that told one, and nothing when none did or the backfill is done (`reach: null`). The Relay keeps the reach per Host in memory, in the journal service on a Node Relay and in the `primary` Relay object on Cloudflare (the object that holds the Host's uplink and answers the search); a Controller tells it again after it reconnects (history-backfill.md C11).
 
 ## The client
 - C17. The palette searches message text 200 ms after the last keystroke, for a query of two characters or more; a newer query aborts the search before it, so typing a word sends one search, and the list never shows another query's messages. Messages are listed last, under Messages, with the chat's name and the excerpt with its words marked; while the search runs the palette says "Searching messages…".
@@ -67,6 +68,7 @@ Modules: `packages/agent-remote-protocol/src/message-search.ts` (the route's con
 | C18 | `message-search.test.ts` (client) > "reads every record of the Relay, from memory and from disk, newest first, and keeps what it read from disk out of memory", "answers from the device when the Relay cannot be reached, and adds the device to a partial answer, each message once", "stops when the search was given up"; `CommandPalette.test.tsx` > "is not searched for one character, and says when only this device was searched" |
 | C19 | `SessionWorkbench.test.tsx` > "an entry a message search asks to reveal" > "loads older pages one at a time until the timeline holds the entry, then shows it", "stops when a page brings nothing older"; E-flow E46 |
 | C20 | the lab build's bundle budget (`message-search-sources` is its own chunk); E46 |
+| C21 | `search-routes.test.ts` > "says how far a Host's history backfill reached ..."; `journal-uplink.test.ts` > "keeps the reach the Controller tells for its Host, replaces it, and forgets it once the backfill is done"; `host-journals-backfill.test.ts` > "the reach of a backfill"; Cloudflare `journal-partition.workers.test.ts` > "takes a history backfill with items without their detail ..." |
 
 Gaps: none.
 

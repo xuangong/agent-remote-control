@@ -2,7 +2,7 @@ import {
   bodyFromRow, JournalFencedError, JournalInvalidPublicationError, JournalSequenceGapError, SessionJournal, utf8ByteLength,
   type JournalHead, type JournalListing, type JournalPageRequest, type JournalPageResult, type JournalPublication, type JournalRow, type JournalStore, type ReplacementReason, type TextSnippet,
 } from '@orchardworks/agent-remote-journal';
-import { JOURNAL_MESSAGE_MAX_BYTES, type BackgroundActivity, type CompleteItemInput, type JournalPublishEntry, type JournalRefusalReason, type ResourceBinding, type TimelineCursor } from '@orchardworks/agent-remote-protocol';
+import { JOURNAL_MESSAGE_MAX_BYTES, type BackgroundActivity, type CompleteItemInput, type ProjectedTimelineEntry, type JournalPublishEntry, type JournalRefusalReason, type ResourceBinding, type TimelineCursor } from '@orchardworks/agent-remote-protocol';
 
 import { JournalHeadIndex } from './journal-head-index.js';
 import { systemIds, type RelayIds } from './relay-ids.js';
@@ -19,6 +19,10 @@ export const HOST_JOURNAL_LIMITS = {
   hostBytes: 1024 * 1024 * 1024,
   /** Live-only items kept per session; beyond it the oldest complete ones are removed. An open one is never removed, so open items can keep the count above this. */
   liveOnlyItems: 2000,
+  /** What the history backfill may prepend across all journals of a Host; a prepend with `backfill` over it is refused as any prepend over a quota. */
+  backfillHostBytes: 256 * 1024 * 1024,
+  /** What the history backfill may prepend to one session's journal. */
+  backfillSessionBytes: 8 * 1024 * 1024,
 } as const;
 /** Turns whose bodies stay resident. */
 const RETAIN_TURNS = 50;
@@ -32,7 +36,7 @@ export interface HostJournalsOptions {
   /** How much the service keeps in memory; a journal is read from the store again when it is needed after it was dropped. */
   cache?: { maxJournals?: number; maxBytes?: number };
   /** Safety bounds on growth. They are not the retention policy. */
-  limits?: { sessionBytes?: number; hostBytes?: number; liveOnlyItems?: number };
+  limits?: { sessionBytes?: number; hostBytes?: number; liveOnlyItems?: number; backfillHostBytes?: number; backfillSessionBytes?: number };
   /**
    * The working set kept resident: the latest `turns` turns or the latest `minItems` items, whichever reaches further back.
    * A publication evicts the bodies that left the window since the last one; bodies filled back stay until a limit needs room.
@@ -103,6 +107,8 @@ export interface JournalPublished {
   cursor?: TimelineCursor;
   /** Whether the journal has a head after the publication; absent when the session has no journal. */
   hasHead?: boolean;
+  /** The journal's oldest item that is not live-only after the publication, where a history backfill prepends; absent when the journal has none or the session has no journal. */
+  oldestItemKey?: string;
   /** The first entry the journal refused; entries before it are applied and stored. */
   refusal?: JournalRefusal;
   /** A quota refusal cleared the journal's head: the session is no longer served from it until a later head is published. */
@@ -113,6 +119,14 @@ export interface JournalPublished {
   window?: { bytes: number /* the window's encoded size */ } & ({ outcome: 'unchanged' | 'appended' } | { outcome: 'replaced'; reason: ReplacementReason });
   /** A quota refused prepended older history: nothing else changed, the journal stays served and complete, and older history for the session has ended. */
   prependRefused?: true;
+}
+
+/** Items of a session read by key: whole entries in the order asked, the keys whose detail the journal does not hold, and the keys it does not know. */
+export interface JournalItems {
+  entries: ProjectedTimelineEntry[];
+  /** Known items whose body is evicted or without its detail: a fill from the Controller restores it. */
+  hollow: string[];
+  unknown: string[];
 }
 
 export interface JournalFilled {
@@ -145,6 +159,8 @@ export interface HostJournals {
   fill(hostId: string, sessionKey: string, items: readonly CompleteItemInput[], read?: JournalReadRequest): Promise<JournalFilled>;
   /** A page of the session's journal, or undefined when it has none. */
   page(hostId: string, sessionKey: string, request: JournalPageRequest, olderBeyondJournal: boolean): Promise<JournalPageResult | undefined>;
+  /** Reads items by key, in the Host's queue after the publications and fills before it; undefined when the session has no journal. */
+  items(hostId: string, sessionKey: string, itemKeys: readonly string[]): Promise<JournalItems | undefined>;
   /** The cursor and head of the session's journal, or undefined when it has none. */
   status(hostId: string, sessionKey: string): Promise<JournalStatus | undefined>;
   /** Drops the journals cached for a Host; the store keeps them. */
@@ -170,6 +186,13 @@ export interface HostJournals {
    * `unserved` is set only when a head was cleared.
    */
   unserveHead(hostId: string, sessionKey: string, generation: number): Promise<JournalPublished | undefined>;
+  /**
+   * Records how far the Host's history backfill reached (ms since the epoch; null: it is done). Kept in memory only: a Controller
+   * sends it again after it reconnects.
+   */
+  setBackfillReach(hostId: string, reach: number | null): void;
+  /** The latest reach the Host's Controller told, absent until it told one and while its backfill is done. */
+  backfillReach(hostId: string): number | undefined;
   /** Deletes every journal of the Host, in the order of the Host's other calls. Repeating it is harmless. */
   deleteHost(hostId: string): Promise<void>;
   /**
@@ -190,7 +213,7 @@ export interface JournalTextMatch {
 
 /** A growing entry the journal's limits do not allow. */
 class JournalQuotaRefused extends Error {
-  constructor(readonly limit: 'session' | 'host') {
+  constructor(readonly limit: 'session' | 'host' | 'backfill') {
     super(`The journal is over its ${limit} limit.`);
     this.name = 'JournalQuotaRefused';
   }
@@ -212,7 +235,7 @@ function wholeNumber(name: string, value: number): number {
 type Cached = { hostId: string; sessionKey: string; journal: SessionJournal; bytes: number };
 /** Where a journal's retained window began after its last eviction, in the epoch it was measured in. */
 type RetainedWindow = { epoch: string; start: number };
-type HostUsage = { total: number; sessions: Map<string, number> };
+type HostUsage = { total: number; sessions: Map<string, number>; backfill: Map<string, number> };
 
 export function createHostJournals(options: HostJournalsOptions): HostJournals {
   const { store } = options;
@@ -225,6 +248,8 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
     sessionBytes: wholeNumber('Journal session bytes', options.limits?.sessionBytes ?? HOST_JOURNAL_LIMITS.sessionBytes),
     hostBytes: wholeNumber('Journal Host bytes', options.limits?.hostBytes ?? HOST_JOURNAL_LIMITS.hostBytes),
     liveOnlyItems: wholeNumber('Journal live-only items', options.limits?.liveOnlyItems ?? HOST_JOURNAL_LIMITS.liveOnlyItems),
+    backfillHostBytes: wholeNumber('Journal Host backfill bytes', options.limits?.backfillHostBytes ?? HOST_JOURNAL_LIMITS.backfillHostBytes),
+    backfillSessionBytes: wholeNumber('Journal session backfill bytes', options.limits?.backfillSessionBytes ?? HOST_JOURNAL_LIMITS.backfillSessionBytes),
   };
   /** Live-only items are carried by every replacement, so their bytes are capped to leave the room a window needs (one message, or half a small session). */
   const liveOnlyBytesMax = limits.sessionBytes - Math.min(JOURNAL_MESSAGE_MAX_BYTES, Math.floor(limits.sessionBytes / 2));
@@ -242,6 +267,8 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
   const heads = new JournalHeadIndex();
   const hostsLoaded = new Set<string>();
   const usage = new Map<string, HostUsage>();
+  /** How far each Host's Controller says its history backfill reached; kept in memory, sent again by a Controller that reconnects. */
+  const reaches = new Map<string, number>();
   const loading = new Map<string, Promise<void>>();
   const storeKey = (hostId: string, sessionKey: string) => `${hostId}:${sessionKey}`;
   const hostPrefix = (hostId: string) => `${hostId}:`;
@@ -305,15 +332,17 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
 
   function adopt(hostId: string, listing: readonly JournalListing[]): void {
     const sessions = new Map<string, number>();
+    const backfill = new Map<string, number>();
     const withHead: string[] = [];
     let total = 0;
     for (const entry of listing) {
       const sessionKey = entry.sessionKey.slice(hostPrefix(hostId).length);
       sessions.set(sessionKey, entry.bytes);
+      if (entry.backfillBytes) backfill.set(sessionKey, entry.backfillBytes);
       total += entry.bytes;
       if (entry.hasHead) withHead.push(sessionKey);
     }
-    usage.set(hostId, { total, sessions });
+    usage.set(hostId, { total, sessions, backfill });
     heads.load(hostId, withHead);
     hostsLoaded.add(hostId);
   }
@@ -332,11 +361,19 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
     return pending;
   }
 
-  function account(hostId: string, sessionKey: string, bytes: number): void {
-    const host = usage.get(hostId) ?? { total: 0, sessions: new Map<string, number>() };
+  function account(hostId: string, sessionKey: string, bytes: number, backfillBytes: number): void {
+    const host = usage.get(hostId) ?? { total: 0, sessions: new Map<string, number>(), backfill: new Map<string, number>() };
     usage.set(hostId, host);
     host.total += bytes - (host.sessions.get(sessionKey) ?? 0);
     host.sessions.set(sessionKey, bytes);
+    if (backfillBytes > 0) host.backfill.set(sessionKey, backfillBytes); else host.backfill.delete(sessionKey);
+  }
+
+  /** What the history backfill holds in the Host's other sessions. */
+  function otherBackfillBytes(hostId: string, sessionKey: string): number {
+    let others = 0;
+    for (const [key, bytes] of usage.get(hostId)?.backfill ?? []) if (key !== sessionKey) others += bytes;
+    return others;
   }
 
   /** Whether the Host can take `size` for this session, counting what its other sessions hold. */
@@ -397,6 +434,11 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       }
       if (entry.op !== 'append' && entry.op !== 'prepend') return;
       const entryBytes = utf8ByteLength(JSON.stringify(entry));
+      if (entry.op === 'prepend' && entry.backfill === true) {
+        // The backfill has its own budgets, so history nobody opened never takes the room of live and opened sessions.
+        const own = journal.backfillBytes + entryBytes;
+        if (own > limits.backfillSessionBytes || otherBackfillBytes(hostId, sessionKey) + own > limits.backfillHostBytes) throw new JournalQuotaRefused('backfill');
+      }
       const room = roomOf(hostId, sessionKey);
       if (entryBytes > room) throw new JournalQuotaRefused(room < limits.sessionBytes ? 'host' : 'session');
       size ??= journal.residentBytes();
@@ -411,7 +453,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
     const before = windows.get(journal) ?? windowOf(journal);
     const from = before.epoch === journal.epoch ? before.start : Number.NEGATIVE_INFINITY;
     const start = Math.max(from, journal.windowStart(retainTurns, retainItems));
-    if (start > from) journal.evictRange(from, start);
+    if (start > from) journal.evictRange(from, start, 'words');
     windows.set(journal, { epoch: journal.epoch, start });
   }
 
@@ -428,7 +470,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
         else if (result.outcome === 'replaced') published.events.push({ kind: 'replaced', epoch: result.epoch });
         break;
       }
-      case 'prepend': journal.prepend(publication, entry.items); break;
+      case 'prepend': journal.prepend(publication, entry.items, entry.backfill === true ? utf8ByteLength(JSON.stringify(entry)) : 0); break;
       case 'rebind': {
         const at = journal.rebind(publication, entry.itemKey, entry.previous, entry.replacement);
         if (at) published.events.push({ kind: 'rebound', ...at, previous: entry.previous, replacement: entry.replacement });
@@ -475,7 +517,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       const { generation, watermark } = journal.claim(publisherId);
       const bytes = (await persist(hostId, sessionKey, journal)) ?? journal.residentBytes();
       needsReopen.delete(key);
-      account(hostId, sessionKey, bytes);
+      account(hostId, sessionKey, bytes, journal.backfillBytes);
       remember(hostId, sessionKey, journal, bytes);
       trimCache(key);
       return { generation, watermark };
@@ -510,7 +552,9 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
             const refusal = refusalOf(error, entry.sequence);
             if (!refusal) throw error;
             published.refusal = refusal;
-            if (error instanceof JournalQuotaRefused && entry.op === 'prepend') {
+            if (error instanceof JournalQuotaRefused && entry.op === 'prepend' && entry.backfill === true) {
+              // The backfill's budget is full: the journal stays whole and served, and a reader's older history is not affected.
+            } else if (error instanceof JournalQuotaRefused && entry.op === 'prepend') {
               // Older history leaves no hole: the journal stays complete and served, and has no more older history to take.
               published.prependRefused = true;
             } else if (error instanceof JournalQuotaRefused && (entry.op === 'append' || entry.op === 'window')) {
@@ -535,11 +579,12 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
         needsReopen.add(key);
         throw error;
       }
-      account(hostId, sessionKey, bytes);
+      account(hostId, sessionKey, bytes, journal.backfillBytes);
       remember(hostId, sessionKey, journal, bytes);
       if (journal.hasHead) heads.add(hostId, sessionKey); else heads.remove(hostId, sessionKey);
       trimCache(key);
-      return { ...published, watermark: journal.publisher?.watermark ?? 0, cursor: journal.cursor, hasHead: journal.hasHead };
+      const oldestItemKey = journal.oldestItemKey;
+      return { ...published, watermark: journal.publisher?.watermark ?? 0, cursor: journal.cursor, hasHead: journal.hasHead, ...(oldestItemKey === undefined ? {} : { oldestItemKey }) };
     }),
 
     fill: (hostId, sessionKey, items, read) => serialized<JournalFilled>(hostId, async () => {
@@ -553,12 +598,12 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       let trimmed = false;
       for (const { row, digest } of items) {
         if (!journal || !journal.has(row.itemKey)) { unknown.push(row.itemKey); continue; }
-        if (!journal.resident(row.itemKey)) {
+        if (!journal.whole(row.itemKey)) {
           const added = utf8ByteLength(JSON.stringify(row));
           if (!fits(journal, added) && !trimmed) {
             // The first body that does not fit: bodies outside the retained window, such as ones filled earlier, make room once.
             trimmed = true;
-            const evicted = new Set(journal.evict(retainTurns, retainItems));
+            const evicted = new Set(journal.evict(retainTurns, retainItems, 'words'));
             for (const key of filled.filter(filledKey => evicted.has(filledKey))) skipped.push(key);
             for (const key of evicted) { const at = filled.indexOf(key); if (at >= 0) filled.splice(at, 1); }
           }
@@ -569,7 +614,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       }
       if (journal) {
         const bytes = (await persist(hostId, sessionKey, journal)) ?? journal.residentBytes();
-        account(hostId, sessionKey, bytes);
+        account(hostId, sessionKey, bytes, journal.backfillBytes);
         remember(hostId, sessionKey, journal, bytes);
         trimCache(storeKey(hostId, sessionKey));
       }
@@ -579,6 +624,18 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
 
     page: (hostId, sessionKey, request, olderBeyondJournal) => serialized<JournalPageResult | undefined>(hostId, async () =>
       (await load(hostId, sessionKey, false))?.page(request, { olderBeyondJournal })),
+
+    items: (hostId, sessionKey, itemKeys) => serialized<JournalItems | undefined>(hostId, async () => {
+      const journal = await load(hostId, sessionKey, false);
+      if (!journal) return undefined;
+      const items: JournalItems = { entries: [], hollow: [], unknown: [] };
+      for (const key of itemKeys) {
+        const entry = journal.wholeEntry(key);
+        if (entry) items.entries.push(entry);
+        else (journal.has(key) ? items.hollow : items.unknown).push(key);
+      }
+      return items;
+    }),
 
     status: (hostId, sessionKey) => serialized<JournalStatus | undefined>(hostId, async () => {
       const journal = await load(hostId, sessionKey, false);
@@ -616,7 +673,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
         needsReopen.add(key);
         throw error;
       }
-      account(hostId, sessionKey, bytes);
+      account(hostId, sessionKey, bytes, journal.backfillBytes);
       remember(hostId, sessionKey, journal, bytes);
       heads.remove(hostId, sessionKey);
       trimCache(key);
@@ -642,6 +699,12 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       heads.markEveryHostLoaded();
     },
 
+    setBackfillReach(hostId, reach) {
+      if (reach === null) reaches.delete(hostId); else reaches.set(hostId, reach);
+    },
+
+    backfillReach: hostId => reaches.get(hostId),
+
     deleteHost: hostId => serialized<void>(hostId, async () => {
       const prefix = hostPrefix(hostId);
       const known = [...(usage.get(hostId)?.sessions.keys() ?? [])];
@@ -650,7 +713,8 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       if (store.catalog) await store.catalog.deletePrefix(prefix);
       else for (const sessionKey of known) await store.delete(storeKey(hostId, sessionKey));
       heads.clearHost(hostId);
-      usage.set(hostId, { total: 0, sessions: new Map() });
+      usage.set(hostId, { total: 0, sessions: new Map(), backfill: new Map() });
+      reaches.delete(hostId);
       hostsLoaded.add(hostId);
     }),
 

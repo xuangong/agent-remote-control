@@ -1,5 +1,5 @@
 import type { JournalPageRequest, JournalPageResult } from '@orchardworks/agent-remote-journal';
-import type { NativeRefusal, NativeSessionOwner } from '@orchardworks/agent-remote-protocol';
+import { JOURNAL_FILL_MAX_ITEMS, type NativeRefusal, type NativeSessionOwner } from '@orchardworks/agent-remote-protocol';
 
 import type { HostJournals, JournalFilled, JournalPublished, JournalReadRequest } from './host-journals.js';
 import type { HostStreamOpener } from './journal-host-stream.js';
@@ -23,10 +23,10 @@ export interface JournalGate {
 export const JOURNAL_GATE_LOAD_WAIT_MS = 2000;
 
 export interface JournalSessionsOptions {
-  journals: Pick<HostJournals, 'status' | 'page' | 'unserve'>;
+  journals: Pick<HostJournals, 'status' | 'page' | 'items' | 'unserve'>;
   gate: JournalGate;
   /** Asks the Host's Controller to read bodies again; rejects when it is offline or cannot. */
-  requestFill(hostId: string, sessionKey: string, itemKeys: string[], read: JournalReadRequest): Promise<JournalFilled>;
+  requestFill(hostId: string, sessionKey: string, itemKeys: string[], read?: JournalReadRequest): Promise<JournalFilled>;
   /** Asks the Host's Controller to read older history and publish it; rejects when it is offline or cannot. */
   requestOlder(hostId: string, sessionKey: string, limit: number, beforeItemKey: string): Promise<{ olderAvailable: boolean }>;
   scheduler: BrokerScheduler;
@@ -153,6 +153,22 @@ export function createJournalSessions(options: JournalSessionsOptions): JournalS
           const run = shared.fillTail.then(() => options.requestFill(hostId, sessionKey, itemKeys, { request, olderBeyondJournal: () => !shared.olderExhausted })).then(filled => filled.page);
           shared.fillTail = run.then(() => undefined, () => undefined);
           return run.finally(() => { shared.pending -= 1; release(key, shared); });
+        },
+        async detail(itemKeys) {
+          let items = await options.journals.items(hostId, sessionKey, itemKeys);
+          if (!items || items.hollow.length === 0) return items;
+          // One fill per session at a time, as for a page. A Controller that is away or refuses leaves the items without their detail.
+          shared.pending += 1;
+          const run = shared.fillTail.then(async () => {
+            for (let at = 0; at < items!.hollow.length; at += JOURNAL_FILL_MAX_ITEMS) {
+              try { await options.requestFill(hostId, sessionKey, items!.hollow.slice(at, at + JOURNAL_FILL_MAX_ITEMS)); }
+              catch { /* The detail stays on the computer. */ }
+            }
+          });
+          shared.fillTail = run.then(() => undefined, () => undefined);
+          try { await run; } finally { shared.pending -= 1; release(key, shared); }
+          items = await options.journals.items(hostId, sessionKey, itemKeys);
+          return items;
         },
         older(limit) {
           if (shared.older === undefined) {

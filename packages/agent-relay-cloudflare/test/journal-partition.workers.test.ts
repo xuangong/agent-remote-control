@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { replayPartitionContract, type PartitionContractStep } from '@orchardworks/agent-relay-core/testing';
 import type { JournalPartitionApi } from '@orchardworks/agent-relay-core';
@@ -28,10 +28,11 @@ async function call(f: Fixture, hostId: string, method: string, ...args: unknown
   return body.result;
 }
 
-test('holds the Durable Object bounds by default: two journals, 20 MiB of cache and 12 MiB per session', async () => {
+test('holds the Durable Object bounds by default: two journals, 20 MiB of cache, 12 MiB per session and 8 MiB of backfill per session', async () => {
   const f = await fixture({ journals: {} });
   expect(await call(f, 'host-1', 'effectiveTuning')).toEqual({
-    cache: { maxJournals: 2, maxBytes: 20 * 1024 * 1024 }, limits: { sessionBytes: 12 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024 } });
+    cache: { maxJournals: 2, maxBytes: 20 * 1024 * 1024 },
+    limits: { sessionBytes: 12 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024, backfillSessionBytes: 8 * 1024 * 1024, backfillHostBytes: 256 * 1024 * 1024 } });
 }, 60_000);
 
 test('rolls back every statement of a transaction that fails', async () => {
@@ -145,4 +146,42 @@ test('finds message text through /v1/search with FTS5 in the partition, and find
   await f.restart();
   expect((await search('station')).matches.map(match => match.itemKey)).toEqual(['m1']);
   expect(await call(f, hostId, 'inspect', 'SELECT count(*) AS n FROM journal_text_scopes')).toEqual([{ n: 1 }]);
+}, 90_000);
+
+test('takes a history backfill with items without their detail, counts it in the partition, and answers /v1/search with the reach the Controller told', async () => {
+  const f = await fixture({ journals: {} });
+  const owner = await f.login('owner');
+  const pairing = await (await f.json(owner.basePath + 'v1/remote/pairings', owner.cookie, {})).json() as { key: string };
+  const host = await journalHost(f, pairing.key);
+  const hostId = host.registered.hostId as string;
+  send(host.socket, { type: 'journal_open', requestId: 'open-1', sessionKey: SESSION, publisherId: 'controller-1' });
+  await host.take('journal_opened');
+  send(host.socket, { type: 'journal_publish', sessionKey: SESSION, generation: 1, entries: [
+    { sequence: 1, op: 'append', row: row('m1', 'We met Shannon at the station') }, head(2)] });
+  expect(await host.take('journal_ack')).toMatchObject({ watermark: 2, oldestItemKey: 'm1' });
+  const hollowCall = { itemKey: 'c1', providerId: 'codex', sourceKey: 'c1:call', occurredAt: 1_724_000_000_000, turnId: 'turn-0', detail: 'host',
+    item: { type: 'tool_call', callId: 'c1', name: 'Bash', status: 'completed', error: null, detail: { type: 'shell', command: 'pnpm test' } } };
+  send(host.socket, { type: 'journal_publish', sessionKey: SESSION, generation: 1, entries: [
+    { sequence: 3, op: 'prepend', backfill: true, items: [{ row: { ...row('b0', 'Shannon wrote it down first', 0), occurredAt: 1_723_000_000_000 }, digest: 'digest-b0' }, { row: hollowCall, digest: 'digest-c1' }] }] });
+  expect(await host.take('journal_ack', 'journal_refused')).toMatchObject({ type: 'journal_ack', watermark: 3, oldestItemKey: 'b0' });
+  const counted = await call(f, hostId, 'inspect', 'SELECT bytes FROM journal_backfill') as Array<{ bytes: number }>;
+  expect(counted).toHaveLength(1);
+  expect(counted[0]!.bytes).toBeGreaterThan(0);
+  expect(await call(f, hostId, 'items', hostId, SESSION, ['c1', 'b0', 'nope'])).toMatchObject({ entries: [{ itemKey: 'b0' }], hollow: ['c1'], unknown: ['nope'] });
+  const page = await call(f, hostId, 'page', hostId, SESSION, { ...tail, itemDetail: true }, false);
+  expect(page.page.payload.entries.map((entry: { itemKey?: string; detail?: string }) => entry.detail)).toEqual([undefined, 'host', undefined]);
+
+  const search = async () => {
+    const response = await f.json(`${owner.basePath}v1/search?q=shannon`, owner.cookie);
+    expect(response.status).toBe(200);
+    return await response.json() as { matches: Array<{ itemKey: string }>; complete: boolean; reach?: number };
+  };
+  const first = await search();
+  expect(first.matches.map(match => match.itemKey)).toEqual(['m1', 'b0']);
+  expect(first).not.toHaveProperty('reach');
+  send(host.socket, { type: 'journal_backfill', reach: 1_700_000_000_000 });
+  await vi.waitFor(async () => { expect((await search()).reach).toBe(1_700_000_000_000); }, { timeout: 5000, interval: 25 });
+  send(host.socket, { type: 'journal_backfill', reach: null });
+  await vi.waitFor(async () => { expect(await search()).not.toHaveProperty('reach'); }, { timeout: 5000, interval: 25 });
+  host.socket.close();
 }, 90_000);

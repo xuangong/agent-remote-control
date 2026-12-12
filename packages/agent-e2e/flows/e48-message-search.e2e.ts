@@ -1,4 +1,4 @@
-// E46 (message search, gap D1 of the IM audit): search finds a word written 20 minutes ago in a chat of 600 rows, from another chat,
+// E48 (message search, gap D1 of the IM audit): search finds a word written 20 minutes ago in a chat of 600 rows, from another chat,
 // and choosing the match opens that chat at the message, loading the older history it needs. The flow prints the latency of the
 // Relay's search, of the palette's result and of the open at the match.
 import type { Browser, Page } from '@playwright/test';
@@ -48,7 +48,7 @@ const inView = (page: Page, text: string) => page.evaluate(needle => {
   return inner.bottom > outer.top && inner.top < outer.bottom;
 }, text);
 
-it('E46: search finds a word written 20 minutes ago in a chat of 600 rows, and opens that chat at the message', async () => {
+it('E48: search finds a word written 20 minutes ago in a chat of 600 rows, and opens that chat at the message', async () => {
   const { context, page } = await openPage(browser, stack.sessionUrl('long'));
   try {
     // The chat was used: its journal holds its newest rows. Its first screen holds fewer, and not the word.
@@ -82,6 +82,6 @@ it('E46: search finds a word written 20 minutes ago in a chat of 600 rows, and o
     await result.click();
     await expect.poll(() => inView(page, 'We met Shannon at the station'), { timeout: 20_000 }).toBe(true);
     const openMs = performance.now() - chosen;
-    process.stderr.write(`E46 latency (${process.env.E2E_BROWSER ?? 'chromium'}, chat of ${ROWS} rows, ${firstRows} on its first screen, the match ${ROWS - WORD_ROW} rows from the end): Relay search ${relayMs.toFixed(0)} ms, palette result after typing ${resultMs.toFixed(0)} ms (200 ms of it the typing pause), open at the match ${openMs.toFixed(0)} ms\n`);
+    process.stderr.write(`E48 latency (${process.env.E2E_BROWSER ?? 'chromium'}, chat of ${ROWS} rows, ${firstRows} on its first screen, the match ${ROWS - WORD_ROW} rows from the end): Relay search ${relayMs.toFixed(0)} ms, palette result after typing ${resultMs.toFixed(0)} ms (200 ms of it the typing pause), open at the match ${openMs.toFixed(0)} ms\n`);
   } finally { await context.close(); }
 }, 90_000);

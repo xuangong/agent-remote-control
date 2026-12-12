@@ -52,7 +52,7 @@ Modules: `packages/agent-remote-protocol/src/message-search.ts` (the route's con
 | C3 | `message-search.test.ts` (protocol) > "reads every valid search request of the fixture, and none of the invalid ones", "accepts every valid answer of the fixture and the exchange, and none of the invalid ones"; `search-routes.test.ts` > "answers the exchange of the contract fixture", "refuses every invalid request of the fixture with 400, and another method with 405" |
 | C4 | `message-search.test.ts` (protocol) > "matches every word of a query in any order, whatever its case"; conformance > "finds words of one or two characters, and Chinese text"; `message-search.test.ts` (client) > "finds messages by every word, newest first, with the entry key the timeline reveals" |
 | C5 | `message-search.test.ts` (protocol) > "cuts an excerpt around the first match, on one line, and marks every word it shows" |
-| C6 | `message-search.test.ts` (client) > "finds messages by every word, newest first, with the entry key the timeline reveals"; E-flow E46 `e46-message-search.e2e.ts` (the chat opens at the match, Chromium and WebKit) |
+| C6 | `message-search.test.ts` (client) > "finds messages by every word, newest first, with the entry key the timeline reveals"; E-flow E48 `e48-message-search.e2e.ts` (the chat opens at the match, Chromium and WebKit) |
 | C7 | conformance > "indexes only what people and agents wrote, never a tool call or its output" |
 | C8 | `text-index.test.ts` > "what a text index never keeps" > "replaces %s" (11 shapes), "leaves %s alone" (7 kinds of text); conformance > "never finds a credential pasted into a message, and never shows one"; Cloudflare `journal-partition.workers.test.ts` > "finds message text through /v1/search with FTS5 in the partition, ..." (a token field is not found) |
 | C9 | `text-index.test.ts` > "keeps the start of a long text and replaces a key that crosses the cut whole", "reads only the start of a very long message" |
@@ -65,20 +65,20 @@ Modules: `packages/agent-remote-protocol/src/message-search.ts` (the route's con
 | C16 | `search-routes.test.ts` > "says the answer may miss chats when a Host cannot be searched or the Relay keeps no journals" |
 | C17 | `CommandPalette.test.tsx` > "message text" > "is searched a moment after typing, listed after the names with the words marked, and opens its chat", "sends one search for a word typed quickly, and aborts the search of a query that changed", "is not searched for one character, and says when only this device was searched" |
 | C18 | `message-search.test.ts` (client) > "reads every record of the Relay, from memory and from disk, newest first, and keeps what it read from disk out of memory", "answers from the device when the Relay cannot be reached, and adds the device to a partial answer, each message once", "stops when the search was given up"; `CommandPalette.test.tsx` > "is not searched for one character, and says when only this device was searched" |
-| C19 | `SessionWorkbench.test.tsx` > "an entry a message search asks to reveal" > "loads older pages one at a time until the timeline holds the entry, then shows it", "stops when a page brings nothing older"; E-flow E46 |
-| C20 | the lab build's bundle budget (`message-search-sources` is its own chunk); E46 |
+| C19 | `SessionWorkbench.test.tsx` > "an entry a message search asks to reveal" > "loads older pages one at a time until the timeline holds the entry, then shows it", "stops when a page brings nothing older"; E-flow E48 |
+| C20 | the lab build's bundle budget (`message-search-sources` is its own chunk); E48 |
 
 Gaps: none.
 
 ## What the index covers
 The index holds the text of what the journal holds: every message written while a session was published (appended live), and the
-newest window a Controller offers when a session opens (200 rows in E46), plus the older pages a reader loaded. Native history older
+newest window a Controller offers when a session opens (200 rows in E48), plus the older pages a reader loaded. Native history older
 than that window, never opened through the Relay, is not indexed until a page loads it; on a device without a connection, the device
 store covers the chats it keeps. Publishing a session's whole native history into the journal in the background would close this,
 and is a Controller change outside this component.
 
 ## Measurements
-E46 on this Mac (2026-12-12), a chat of 600 rows with the match 150 rows from the end, 100 rows on its first screen:
+E48 on this Mac (2026-12-12), a chat of 600 rows with the match 150 rows from the end, 100 rows on its first screen:
 
 | Browser | Relay search (`GET /v1/search`) | Palette result after typing (includes the 200 ms pause) | Open at the match (loads older rows) |
 |---|---:|---:|---:|

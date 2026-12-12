@@ -1,4 +1,4 @@
-// E46, the read position of a chat on two devices of one account (conversation-column.md V18), through the real page, Relay and
+// E47, the read position of a chat on two devices of one account (conversation-column.md V18), through the real page, Relay and
 // Controller. The owner has read Chief on a desktop and keeps a phone on the Chats list. A message the owner sends from the command
 // line, the stand-in for a third device, never marks Chief unread on either device while Chief works; Chief's reply does. The phone
 // opens Chief at the latest message with a "New messages" divider above the reply, and the desktop's row is read again at once.
@@ -34,7 +34,7 @@ const CHIEF = () => `${stack.hostId}/${stack.provider.providerId}/chief`;
 const row = (page: Page, name: string) => page.locator('.lab-bot-row:visible', { hasText: name }).first();
 const unread = async (page: Page, name: string) => await row(page, name).getAttribute('data-unread') === 'true';
 
-it('E46: your own message from another device never marks a chat unread; the reply does, and the chat opens at a "New messages" divider', async () => {
+it('E47: your own message from another device never marks a chat unread; the reply does, and the chat opens at a "New messages" divider', async () => {
   const desktop = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 } });
   await team(stack, desktop.context);
   const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

@@ -80,6 +80,8 @@ export interface ScriptedSessionHandle {
 }
 
 export interface ScriptedProviderOptions {
+  /** The adapter reads a session's history without opening it (`readNativeTimeline`), so the Controller's history backfill runs. */
+  nativeTimeline?: boolean;
   /** Sessions that exist when the Controller starts, with their history. */
   sessions?: Record<string, { title: string; history: HistoryEntry[] }>;
   providerId?: string;
@@ -359,6 +361,15 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   const adapter: AgentProviderAdapter = {
     descriptor: { providerId, displayName: options.displayName ?? 'Scripted', ...(options.readOnly ? { sessionAccess: { readOnly: true as const } } : {}), ...(options.nativeGoals ? { sessionGoals: { native: true as const, origins: ['user', 'automatic'] as const } } : {}), ...(options.tools ? { sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'live' as const } } : options.succession ? { sessionExtensions: { instructions: true, tools: true } } : {}) },
     journal: { itemIdentity: 1 as const },
+    // Reads a session's history without opening it, newest page first, with the item identities a reopen gives (history backfill).
+    ...(options.nativeTimeline ? { readNativeTimeline: async (nativeSessionId: string, read: { cursor?: string; limit?: number } = {}) => {
+      const saved = known.get(nativeSessionId);
+      if (!saved) throw new AgentRuntimeError('native_session_unavailable', `No scripted session ${nativeSessionId}.`);
+      const end = read.cursor === undefined ? saved.history.length : Number(read.cursor);
+      const start = Math.max(0, end - (read.limit ?? 200));
+      const observations = saved.history.slice(start, end).map((entry, at) => observation(nativeSessionId, entry, start + at + 1, 'history'));
+      return { observations, ...(start > 0 ? { olderCursor: String(start) } : {}) };
+    } } : {}),
     ...(options.succession ? { readSessionHistory: async () => ({ entries: [] }), nativeEvidence: {
       availability: () => ({ status: 'configured' as const, version: 2 as const }),
       createEmpty: async () => {

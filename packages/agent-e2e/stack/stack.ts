@@ -30,6 +30,8 @@ const WORKBENCH_DIST = resolve(import.meta.dirname, '../../agent-remote-lab/dist
 export interface StackOptions extends Omit<ScriptedProviderOptions, 'succession' | 'workspaceRoot'> {
   /** The Controller keeps its background resource summary, sampling every this many milliseconds (30 s in an installed Controller). */
   summaryIntervalMs?: number;
+  /** The pace of the Controller's history backfill (idle time, step interval); its defaults when absent. */
+  backfillLimits?: { idleMs?: number; stepIntervalMs?: number; pollMs?: number; stepItems?: number };
   /** Where the built Workbench is; the default is the checkout's. */
   webDist?: string;
   installationId?: string;
@@ -115,7 +117,7 @@ export async function startStack(options: StackOptions = {}) {
     controller = createAgentHost({ ...(options.incidents ? { incidents: { stateDir: join(state, 'incidents'), controllerVersion: runningVersion ?? '0.0.0-e2e' } } : {}), ...(options.summaryIntervalMs ? { summarySampling: true as const, summaryIntervalMs: options.summaryIntervalMs } : {}), ...(options.maintenance ? { maintenance: { stateDir: join(state, 'maintenance'), startedAt: Date.now(), ...(options.maintenance.supervisor ? { supervisor: { kind: 'launchd' as const } } : {}), exit: () => { maintenance.exits += 1; }, config: () => ({}), versions: () => ({}), log: () => undefined } } : {}), ...(options.teams ? { team: { stateDirectory: join(state, 'teams') } } : {}), ...(identity ? { controller: { identity, stateDir: join(state, 'controller'),
       restart: async (version: string) => { updates.restarts.push(version); }, release: async () => update!.release,
       install: async (release: ControllerRelease) => { updates.installed.push(release.version); } } } : {}), ...(options.succession ? { succession: { controllerId: installationId, stateDirectory: join(state, 'succession'), enrollment: true as const } } : {}),
-      ...(options.succession || options.workspaces ? { executionPolicy: { defaultWorkspace: workspace, allowedWorkspaceRoots: [workspace], lockPermissions: false } } : {}), preview: { stateDirectory: join(state, 'controller') }, registrations: [provider.registration, ...otherProviders.map(other => other.registration)], installationId, name: 'E2E Host', uplink: { url: `ws://127.0.0.1:${port}/ws/remote-host`, remoteKey: credential ?? connection.remoteKey, onCredential: async issued => { credential = issued; } } });
+      ...(options.succession || options.workspaces ? { executionPolicy: { defaultWorkspace: workspace, allowedWorkspaceRoots: [workspace], lockPermissions: false } } : {}), ...(options.backfillLimits ? { historyBackfillLimits: options.backfillLimits } : {}), preview: { stateDirectory: join(state, 'controller') }, registrations: [provider.registration, ...otherProviders.map(other => other.registration)], installationId, name: 'E2E Host', uplink: { url: `ws://127.0.0.1:${port}/ws/remote-host`, remoteKey: credential ?? connection.remoteKey, onCredential: async issued => { credential = issued; } } });
     hostId = (await controller.ready).hostId;
   };
   const stopController = async () => { const running = controller; controller = undefined; await running?.close(); };

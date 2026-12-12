@@ -179,6 +179,8 @@ export interface AgentHostRuntimeOptions {
   sessionRepliesFile?: string;
   /** Where the history backfill remembers the sessions it finished (history-backfill.md C5); without it there is no backfill. */
   historyBackfillFile?: string;
+  /** The backfill's pace (idle time, step interval, rate); the defaults of `HISTORY_BACKFILL_LIMITS` when absent. */
+  historyBackfillLimits?: Partial<import('../publisher/history-backfill.js').HistoryBackfillLimits>;
   /** Where the secret of stable resource ids is kept; without it resource ids are random per process. */
   resourceIdKeyFile?: string;
   /** Where the resources that stay readable across a restart are remembered; used only with `resourceIdKeyFile`. */

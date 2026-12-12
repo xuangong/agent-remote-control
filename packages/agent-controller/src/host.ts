@@ -830,7 +830,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     now: Date.now,
     schedule: (callback, delayMs) => { const timer = setTimeout(callback, delayMs); timer.unref?.(); return timer; },
     cancel: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
-  }) : undefined;
+  }, options.historyBackfillLimits) : undefined;
   return { ...(observability ? { observability } : {}), relay, sessionStates, journals, ...(historyBackfill ? { historyBackfill } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
     sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) {
       configuredResidentCap = warm.residentCap;

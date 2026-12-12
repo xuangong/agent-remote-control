@@ -953,6 +953,13 @@ describe('older history and fills the Relay asks for', () => {
     expect(await publisher.backfillStep('fake:thread-1', 10, 5)).toMatchObject({ status: 'done' });
     expect(relay.publishes().at(-1)!.entries[0].items.map((value: Wire) => value.row.itemKey)).toEqual(['m0']);
     expect(relay.model().map(entry => entry.itemKey)).toEqual(['m0', 'm1', 'c1', 'm3']);
+    // A fill of the step restores it whole, with the digest the backfill published.
+    relay.send({ uplinkVersion: 2, type: 'journal_fill_request', requestId: 'fill-1', sessionKey: 'fake:thread-1', itemKeys: ['c1'] });
+    await until(() => relay.written.some(message => message.type === 'journal_fill'), 'the fill');
+    const filled = relay.written.find(message => message.type === 'journal_fill')!.items[0];
+    expect(filled.digest).toBe(stub.digest ?? prepend.items[1].digest);
+    expect(filled.row.item.result).toEqual({ content: [{ type: 'text', text: 'a.txt' }] });
+    expect(filled.row.detail).toBeUndefined();
   });
 
   it('stops a session\'s backfill when the Relay refuses it for its budget, and leaves the session published', async () => {

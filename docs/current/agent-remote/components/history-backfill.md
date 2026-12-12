@@ -20,7 +20,7 @@ search), the palette's status line.
 | Native files | 6,019 MiB | 259 KiB | 1.3 MiB | 24.8 MiB | 3,409 MiB |
 | Journal with every body (text, tool input and output, reasoning, 300 B an item) | 2,495 MiB | 6 KiB | 305 KiB | 10.7 MiB | 1,547 MiB |
 | of which tool input and output | 2,394 MiB (96 %) | 0 | 202 KiB | 10.6 MiB | 1,521 MiB |
-| Journal with message bodies only, tool calls as detail-less items | 100 MiB | 5 KiB | 94 KiB | 0.8 MiB | 26 MiB |
+| Journal with message bodies only, tool calls as detail-less items (estimated before the build, 300 B an item; see below) | 100 MiB | 5 KiB | 94 KiB | 0.8 MiB | 26 MiB |
 | Text the index takes (the person's and the agents' prose) | 29.5 MiB | 3 KiB | 37 KiB | 0.2 MiB | 3.3 MiB |
 
 Measured once built (`readNativeTimeline` of the Claude Code adapter over all 945 of this Mac's Claude Code sessions under 200 MB, each
@@ -43,7 +43,11 @@ blocks. Codex was not measured this way: reading its 367 threads goes through th
 What follows from it:
 - With every body, one Host's backfill is 2.4 GiB: over the journal's 1 GiB per Host (journal C14), and 12 sessions are over the
   Cloudflare partition's 12 MiB per session. Tool output is 96 % of it and nobody searches by it.
-- With tool calls as detail-less items the whole history of this Mac is 100 MiB, and 99 % of sessions are under 1 MiB.
+- With tool calls as detail-less items the whole history of this Mac is about 57 MiB, recomputed with the measured sizes: Claude Code
+  22.4 MiB measured; Codex about 34.5 MiB from its counts (13,518 tool calls at 687 B, 22,859 reasoning items at 393 B, 8,504
+  messages with 14.2 MiB of text and about 350 B of row each; an upper bound, as Codex's messages include the instructions it is
+  given). 99 % of Claude Code sessions are under 0.4 MiB. The first estimate, 100 MiB, counted every content block of the raw files
+  as an item.
 - The text index of eight months of this Mac is 29.5 MiB, near the 32 MiB a Host has today (message-search C13).
 
 ## Rules
@@ -69,7 +73,7 @@ What follows from it:
 - C7. **Per session:** a backfill stops at 8 MiB of journal for the session (the Cloudflare partition allows 12 MiB; 4 MiB stays for
   live work). Measured: 99 % of sessions need under 1 MiB this way.
 - C8. **Per Host:** backfilled history counts against a backfill budget of 256 MiB of the Host's 1 GiB journal budget, so live and
-  opened sessions keep 768 MiB. Reason: this Mac's whole history is 100 MiB, so 256 MiB is about 20 months at today's rate; when it is
+  opened sessions keep 768 MiB. Reason: this Mac's eight months of history is about 57 MiB, so 256 MiB is about three years at today's rate; when it is
   full the oldest sessions stay out, and the page says how far search reaches (C11).
 - C9. **The index:** text only, as today (message-search C7, C8). Its budget per Host rises from 32 to 64 MiB: eight months of this
   Mac's text is 29.5 MiB plus keys, so 32 MiB would start dropping the oldest messages within weeks. An account's bound is the sum over

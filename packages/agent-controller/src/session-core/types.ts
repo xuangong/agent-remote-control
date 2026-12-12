@@ -177,6 +177,8 @@ export interface AgentHostRuntimeOptions {
   inputResources?: InputResourceStoreOptions;
   /** Where each session's latest reply is kept across restarts; without it, replies are known only while this process runs. */
   sessionRepliesFile?: string;
+  /** Where the history backfill remembers the sessions it finished (history-backfill.md C5); without it there is no backfill. */
+  historyBackfillFile?: string;
   /** Where the secret of stable resource ids is kept; without it resource ids are random per process. */
   resourceIdKeyFile?: string;
   /** Where the resources that stay readable across a restart are remembered; used only with `resourceIdKeyFile`. */
@@ -221,6 +223,8 @@ export interface AgentHostRuntime {
   readonly sessionStates: SessionStatePublisher;
   /** Publishes the sessions of providers that declare journal support to their journals on the Relay. */
   readonly journals: JournalPublisher;
+  /** Publishes the older history of every session into its journal while the Host is idle; absent without `historyBackfillFile`. */
+  readonly historyBackfill?: import('../publisher/history-backfill.js').HistoryBackfill;
   /** The Host's sessions as session commands read them. */
   readonly sessionCatalog: SessionCallerCatalog;
   /** The sessions each session refers to, for session commands; absent without a reference store. */

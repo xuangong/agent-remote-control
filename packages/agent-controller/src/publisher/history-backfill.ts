@@ -129,8 +129,10 @@ export function createHistoryBackfill(ports: HistoryBackfillPorts, overrides: Pa
     if (stopped) return;
     try {
       if (!ports.granted()) { later(limits.pollMs); return; }
+      // A turn seen running restarts the quiet period, so the backfill also pauses for turns nobody announced.
+      if (ports.hostBusy()) { lastActivity = ports.now(); later(limits.pollMs); return; }
       const quiet = ports.now() - lastActivity;
-      if (ports.hostBusy() || quiet < limits.idleMs) { later(Math.max(limits.idleMs - quiet, limits.pollMs)); return; }
+      if (quiet < limits.idleMs) { later(limits.idleMs - quiet); return; }
       const rateWait = waitForRate();
       if (rateWait > 0) { later(rateWait); return; }
       if (!queue) {

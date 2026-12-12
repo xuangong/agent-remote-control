@@ -3,9 +3,10 @@
  * - The shell is the page (`/`) and the bundles it starts with; each build lists them and names its version (app-shell-plugin.ts). The
  *   worker stores the whole shell at install, so a build's page and its bundles always belong together.
  * - Opening the page answers from the stored shell at once, cache first: a slow or hung network never delays the first paint. The page is
- *   not refreshed from the network. A new build is found by the browser's own check of `/sw.js` (at every navigation, and when the app
- *   comes back to the front, register.ts); its worker stores its shell in a cache of its own while this one keeps serving, and the next
- *   launch starts from it. An open page is never swapped: it keeps loading its own build's bundles from the build's cache.
+ *   not refreshed from the network. A new build is found by the browser's own check of `/sw.js` (at every navigation, and while the
+ *   page is open, register.ts); its worker stores its shell in a cache of its own while this one keeps serving, and the next start is
+ *   from it. An open page is not swapped under the person: it keeps loading its own build's bundles from the build's cache until it
+ *   restarts onto the new build at a quiet moment (new-version.ts).
  * - Built bundles are immutable (their names carry a content hash): the cache answers first and the network fills it. Only a whole
  *   bundle is kept, never an error or an HTML fallback, so a missing chunk still fails and the chunk recovery reloads (O27, O54).
  * - Other navigations (sign-in, previews, the file frame) come from the network and are never kept.

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { readWorkspaceAccess, rememberWorkspaceAccess, forgetWorkspaceAccess, claimAutomaticSignIn, workspaceFetch, setWorkspaceReady } from './workspace-access.js';
+import { readWorkspaceAccess, rememberWorkspaceAccess, forgetWorkspaceAccess, claimAutomaticSignIn, workspaceFetch, workspaceWritesInFlight, setWorkspaceReady } from './workspace-access.js';
 const path = '/u/' + 'a'.repeat(64) + '/';
 const access = () => ({ basePath: path, expiresAt: Date.now() + 60000, user: { id: 'alice' } });
 afterEach(() => { forgetWorkspaceAccess(); sessionStorage.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -70,4 +70,24 @@ it('discards suspended reads when their account is retired', async () => {
   await expect(read).rejects.toThrow(/retired/i);
   setWorkspaceReady(path, true);
   expect(fetcher).not.toHaveBeenCalled();
+});
+it('counts writes until the Relay answers or the request fails; reads are not counted', async () => {
+  let answer!: (response: Response) => void, fail!: (error: Error) => void;
+  const fetcher = vi.fn()
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { answer = resolve; }))
+    .mockImplementationOnce(() => new Promise<Response>((_, reject) => { fail = reject; }))
+    .mockImplementation(() => new Promise<Response>(() => undefined));
+  vi.stubGlobal('fetch', fetcher);
+  setWorkspaceReady(path, true);
+  const send = workspaceFetch(new URL(path + 'v1/outbox', location.origin), { method: 'POST' });
+  const draft = workspaceFetch(new URL(path + 'v1/session-drafts', location.origin), { method: 'POST' });
+  void workspaceFetch(new URL(path + 'v1/providers', location.origin));
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+  expect(workspaceWritesInFlight()).toBe(2);
+  answer(Response.json({}));
+  await send;
+  expect(workspaceWritesInFlight()).toBe(1);
+  fail(new Error('offline'));
+  await expect(draft).rejects.toThrow('offline');
+  expect(workspaceWritesInFlight()).toBe(0);
 });

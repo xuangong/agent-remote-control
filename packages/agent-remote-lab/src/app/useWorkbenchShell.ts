@@ -7,6 +7,7 @@ import { HttpWebSocketTransport } from '@orchardworks/agent-client';
 import { ReadingPositions } from '../kernel/conversation-recovery.js';
 import { useVisualViewport } from '../kernel/useVisualViewport.js';
 import { arrangeFloatingEntries } from '../kernel/useTrackingPosition.js';
+import { useNewVersions } from '../app-shell/useNewVersions.js';
 import type { LabTransport } from './types.js';
 import type { AppInputs } from './types.js';
 
@@ -60,6 +61,8 @@ export function useWorkbenchShell(scope: Pick<AppInputs, 'baseUrl' | 'injectedTr
       });
     };
   }, [transport, injectedTransport]);
+  // The page moves to a new build at a quiet moment, and at once when the Relay answers in a protocol it cannot read.
+  useNewVersions(transport);
   const relayLink = useContext(RelayLinkReport);
   useEffect(() => {
     if (!transport.relayLink || !transport.subscribeRelayLink) return;

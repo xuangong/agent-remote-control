@@ -79,7 +79,7 @@ function AskConversationContent({ docked, dockControls, onAdditionalWidthChange,
       {input.text}<button type="button" aria-label={t('team.ask.discardQuestion')} onClick={() => onDiscardInput(input.id)}>{t('team.ask.discard')}</button>
     </div>)}</div> : null}
     {entry.error ? <div className="lab-ask-error" role="alert">{storedWords(entry.error, t)}<button type="button" disabled={busy} onClick={onRetry}>{t('common.retry')}</button></div> : null}</>;
-  return <div className="lab-ask-viewport"><section className="lab-ask-window lab-session-pane-selection" role="dialog" aria-label="Ask" aria-modal="false" tabIndex={-1} ref={panel}
+  return <div className="lab-ask-viewport"><section className="lab-ask-window lab-session-pane-selection" role="dialog" data-restored-after-update="" aria-label="Ask" aria-modal="false" tabIndex={-1} ref={panel}
     data-selected={selected || undefined} aria-current={selected ? 'true' : undefined}>
     {isAskAttached(entry) ? <AskChat key={askParticipantKey(entry.record!)} record={entry.record!} executionTarget={entry.executionTarget} inputs={entry.error ? undefined : entry.inputs} onSendInput={onSendInput} replica={replica} transport={transport}
       storageScope={storageScope} navigation={navigation} onToggleEnabled={onToggleEnabled} busy={busy} draftBinding={draftBinding} tools={tools} notice={notice} onAdditionalWidthChange={onAdditionalWidthChange} {...storageBindings} /> : <>

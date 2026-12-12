@@ -36,7 +36,8 @@ function directRoutes(event: InstallEvent): Promise<void> {
     .catch(() => undefined);
 }
 
-// A new build takes over as soon as its shell is stored. The next page opens from it; pages already open keep their own build's bundles.
+// A new build takes over as soon as its shell is stored. The next page opens from it; pages already open keep their own build's bundles
+// until they restart onto it at a quiet moment (new-version.ts, told by `controllerchange`).
 scope.addEventListener('install', event => event.waitUntil(Promise.all([directRoutes(event), worker.install()]).then(() => scope.skipWaiting())));
 scope.addEventListener('activate', event => event.waitUntil(worker.activate()));
 scope.addEventListener('fetch', event => {

@@ -57,4 +57,5 @@ export const common = {
   'common.disable': 'Turn off',
   'common.expand': 'Expand',
   'common.collapse': 'Collapse',
+  'common.updatedDraftsKept': 'Updated to the new version. Your drafts are kept.',
 } as const satisfies Readonly<Record<string, Message>>;

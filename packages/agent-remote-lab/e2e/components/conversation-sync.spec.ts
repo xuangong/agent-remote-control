@@ -56,12 +56,16 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       await shoot(page, 'caught-up');
     });
 
-    test('says Preparing apart from Syncing while the Controller starts the runtime, and the composer stays usable', async ({ page }) => {
+    test('keeps the assistant\'s own words in the header while the Controller starts the runtime, never a runtime state, and the composer stays usable', async ({ page }) => {
       const { bot, sentence } = await open(page);
       await arrive(page, 1);
       await expect(sentence).not.toHaveText(words.syncing);
+      const settled = await sentence.textContent();
       await page.evaluate(() => (window as unknown as { syncing: { prepare(on: boolean): void } }).syncing.prepare(true));
-      await expect(sentence).toHaveText(words.preparing);
+      await expect(page.locator('[data-workbench-mode="bot"] [data-testid="prompt-input"], [data-workbench-mode="bot"] [role="textbox"]').first()).toBeVisible();
+      await expect(sentence).toHaveText(settled ?? '');
+      await expect(sentence).not.toHaveText(words.preparing);
+      await expect(sentence).not.toHaveAttribute('data-sync');
       await shoot(page, 'preparing');
       const input = bot.locator('[data-testid="prompt-input"], [role="textbox"]').first();
       await input.click();
@@ -73,6 +77,7 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       await expect(bot.locator('[data-testid="pending-send"]')).toHaveCount(1);
       await page.evaluate(() => (window as unknown as { syncing: { prepare(on: boolean): void } }).syncing.prepare(false));
       await expect(sentence).not.toHaveText(words.preparing);
+      await expect(sentence).not.toHaveAttribute('data-sync');
     });
 
     test('says the computer is not connected, not Syncing, while the saved copy waits and the computer is away', async ({ page }) => {

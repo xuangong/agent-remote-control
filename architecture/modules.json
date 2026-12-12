@@ -375,7 +375,8 @@
         "E42",
         "E43",
         "E44",
-        "E45"
+        "E45",
+        "E46"
       ],
       "invariants": [
         "lease-single-owner",
@@ -475,7 +476,8 @@
         "E42",
         "E43",
         "E44",
-        "E45"
+        "E45",
+        "E46"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -895,7 +897,8 @@
         "E41",
         "E42",
         "E44",
-        "E45"
+        "E45",
+        "E46"
       ],
       "invariants": [
         "draft-ownership",

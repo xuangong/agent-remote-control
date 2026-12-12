@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 
-import { HOST_ID, PUBLIC_ID, sleep, startRelay } from './test-utils/journal-session-fixture.js';
+import { HOST_ID, PUBLIC_ID, sleep, startRelay, until } from './test-utils/journal-session-fixture.js';
 
 /**
  * Opening a session the Relay reads from its journal does not wait for the Controller. The page gets its agent id at once, opens its stream, reads the first journal page, and is told
@@ -74,6 +74,54 @@ it('tells the page why the CLI refused the Controller, through the stream and no
   page.send({ type: 'negotiate' });
   const state = await page.take(message => message.type === 'session_control' && message.payload.nativeRefusal !== undefined, 'the refusal');
   expect(state.payload).toMatchObject({ nativeRefusal: { reason: 'writer_elsewhere' }, access: 'read_only' });
+});
+
+it('answers the attach of a journal-served session without waiting for the Controller at all, even one that refuses at once', async () => {
+  const r = await relay();
+  const nativeOwner = { kind: 'native_cli', generation: '11111111-1111-4111-8111-111111111111' };
+  await served(r, { attach: { status: 409, body: { code: 'native_session_owned', nativeOwner } } });
+  const answer = (await attach(r))!;
+  expect(answer.status).toBe(200);
+  expect(await answer.json()).toEqual({ agentId: PUBLIC_ID, nativeSessionId: 'native-session' });
+});
+
+it('tells a page that opens a session a terminal holds about the terminal without a send, when the attach in the background found it', async () => {
+  const r = await relay();
+  const nativeOwner = { kind: 'native_cli', generation: '11111111-1111-4111-8111-111111111111' };
+  const controller = await served(r, { attach: { status: 409, body: { code: 'native_session_owned', nativeOwner } } });
+  await attach(r);
+  await until(() => controller.attaches.length > 0 ? true : undefined, 'the attach in the background');
+  await sleep(20);
+  const page = await r.openBrowser();
+  page.send({ type: 'negotiate' });
+  expect(await page.take(message => message.type === 'session_control' && message.payload.nativeOwner !== undefined, 'the owner')).toMatchObject({ payload: { access: 'read_only', available: false, nativeOwner } });
+  expect(controller.streams).toHaveLength(0);
+});
+
+it('tells a page already open on the session about the terminal an attach finds later', async () => {
+  const r = await relay();
+  const nativeOwner = { kind: 'native_cli', generation: '11111111-1111-4111-8111-111111111111' };
+  const controller = await served(r, { holdAttach: true });
+  await attach(r);
+  const page = await r.openBrowser();
+  page.send({ type: 'negotiate' });
+  await page.take(message => message.type === 'session_control', 'the control state');
+  controller.send({ type: 'rpc_response', requestId: controller.attaches[0]!.requestId, status: 409, body: JSON.stringify({ code: 'native_session_owned', nativeOwner }) });
+  expect(await page.take(message => message.type === 'session_control' && message.payload.nativeOwner !== undefined, 'the owner')).toMatchObject({ payload: { access: 'read_only', available: false, nativeOwner } });
+});
+
+it('tells a page that opens a session its Host no longer has, and the next attach takes the Host\'s own refusal', async () => {
+  const r = await relay();
+  const controller = await served(r, { attach: { status: 404, body: { code: 'native_session_unavailable', error: 'The native runtime could not find this session.' } } });
+  expect((await attach(r))!.status).toBe(200);
+  await until(() => controller.attaches.length > 0 ? true : undefined, 'the attach in the background');
+  await sleep(20);
+  const page = await r.openBrowser();
+  page.send({ type: 'negotiate' });
+  expect(await page.take(message => message.type === 'protocol_error', 'the missing session')).toMatchObject({ payload: { code: 'native_session_unavailable', recoverable: false } });
+  const again = (await attach(r))!;
+  expect(again.status).toBe(404);
+  expect(await again.json()).toMatchObject({ code: 'native_session_unavailable' });
 });
 
 it('does not answer for a session without a journal head: it waits for the Host and fails while the Host is away', async () => {

@@ -128,6 +128,8 @@ export function SessionConversation(props: SessionConversationProps) {
   const localDirectory = useMemo(() => new SessionDirectoryClient(baseUrl, undefined, currentTarget.hostId), [baseUrl, currentTarget.hostId]);
   const directory = props.directoryFor?.(currentTarget.hostId) ?? localDirectory;
   const [session, setSession] = useState<OpenedSession | undefined>(props.attachedSession), [error, setError] = useState(''), [attempt, setAttempt] = useState(0);
+  /** The session whose Host was heard, on its stream, not to have it; its next open asks the Host (see `watchMissing`). */
+  const missingReported = useRef<string>();
   const targetKey = sessionKey(currentTarget);
   const endedWork = useContext(EndedWorkSessionsContext);
   const ended = !currentTarget.parentNativeSessionId && endedWork.endedAt(currentTarget) !== undefined;
@@ -173,9 +175,11 @@ export function SessionConversation(props: SessionConversationProps) {
     if (!enabled || !canAttach) return;
     let stopped = false; const abort = new AbortController(); setError('');
     if (attachmentError) { setError(synchronizing ? '' : attachmentError); return; }
-    if (!discardedAttachment.current && props.attachedSession && sessionKey(props.attachedSession) === sessionKey(currentTarget) && !historyRoleId) { setSession(props.attachedSession); return; }
+    // A session its Host was heard not to have is asked of the Host again, past the attachment and connection this page holds for it.
+    const reportedMissing = missingReported.current === targetKey;
+    if (!reportedMissing && !discardedAttachment.current && props.attachedSession && sessionKey(props.attachedSession) === sessionKey(currentTarget) && !historyRoleId) { setSession(props.attachedSession); return; }
     if (session && sessionKey(session) === targetKey && !historyRoleId) return;
-    const cached = connections?.find(currentTarget);
+    const cached = reportedMissing ? undefined : connections?.find(currentTarget);
     if (cached && !historyRoleId) { setSession({ ...currentTarget, agentId: cached.agentId }); return () => { stopped = true; abort.abort(); }; }
     // A Host known to be offline is not asked: the conversation says so and opens by itself when the Host is back (below).
     if (props.offline) return;
@@ -191,6 +195,7 @@ export function SessionConversation(props: SessionConversationProps) {
     void attachment.then(value => {
       if (stopped || !availability.current.enabled || availability.current.targetKey !== targetKey) return;
       if (value.nativeSessionId && value.nativeSessionId !== currentTarget.nativeSessionId) throw new Error(t('sessions.conversation.differentSessionReopen'));
+      if (missingReported.current === targetKey) missingReported.current = undefined;
       setSession({ ...currentTarget, agentId: value.agentId }); setNativeOwner(undefined);
     }).catch(error => {
       // A person who lost access to a conversation keeps nothing of it on this device.
@@ -205,6 +210,16 @@ export function SessionConversation(props: SessionConversationProps) {
     });
     return () => { stopped = true; abort.abort(); };
   }, [baseUrl, currentTarget.hostId, currentTarget.providerId, currentTarget.nativeSessionId, currentTarget.parentNativeSessionId, historyRoleId, attachmentError, attempt, connections, enabled, canAttach, directory, props.attachedSession?.agentId, props.attachmentManaged, disconnected, ended]);
+  // A journal-served open is answered before its Host is asked. A Host that turns out not to have the session says so on the session's
+  // stream; the view then attaches again, and that attach answers with the Host's own refusal, which shows as for any open.
+  const openedKey = session && sessionKey(session) === targetKey ? targetKey : undefined;
+  useEffect(() => {
+    if (!openedKey || !session || !connections || historyRoleId || props.attachmentManaged) return undefined;
+    return connections.watchMissing(session, () => {
+      missingReported.current = openedKey;
+      setSession(undefined); setAttempt(value => value + 1);
+    });
+  }, [connections, openedKey, session?.agentId, historyRoleId, props.attachmentManaged]);
   // A Host that comes back opens the conversation again when an attempt failed, or none was made, while it was away.
   const wasOffline = useRef(props.offline);
   useEffect(() => {

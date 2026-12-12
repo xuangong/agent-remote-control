@@ -40,7 +40,7 @@ function ports(overrides: { transport?: Partial<RemoteAgentTransport>; attach?: 
   const stopFeed = vi.fn();
   const attach = vi.fn(overrides.attach ?? (async () => ({ agentId: 'agent-A' })));
   const callbacks = { retireNative: vi.fn(), bindNative: vi.fn(), confirmed: vi.fn(), failed: vi.fn() };
-  const connections = { find: () => undefined, acquire: vi.fn(() => lease), subscribe: vi.fn(() => () => {}), takeControlAfterNativeResume: vi.fn() };
+  const connections = { find: () => undefined, acquire: vi.fn(() => lease), subscribe: vi.fn(() => () => {}), watchMissing: vi.fn(() => () => {}), takeControlAfterNativeResume: vi.fn() };
   return { lease, transport, stopFeed, attach, callbacks, connections };
 }
 

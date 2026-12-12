@@ -229,7 +229,6 @@ export const conversation = {
   'assistant.header.needsYou': 'Waiting for you',
   'assistant.header.syncing': 'Syncing…',
   'assistant.header.offlineSaved': 'Offline, showing saved history',
-  'assistant.header.preparing': 'Preparing…',
   'assistant.header.hostOffline': 'Computer offline',
   'assistants.empty': 'No assistants in this group yet.',
   'assistants.hiddenEmpty': 'Its assistants are hidden in Bot mode.',

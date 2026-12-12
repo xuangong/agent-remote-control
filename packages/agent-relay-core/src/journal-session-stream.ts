@@ -29,6 +29,12 @@ const READ_PATH_FRAMES = new Set([
 const NEGOTIATE_FRAME = JSON.stringify({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate' });
 const encoder = new TextEncoder();
 
+/**
+ * What the attach in the background of a journal-served open found that the page would otherwise have heard from the attach itself:
+ * a terminal holds the session (`owned`), or the Host no longer has the session (`missing`, the Controller's `native_session_unavailable`).
+ */
+export type AttachFinding = { kind: 'owned'; owner: NativeSessionOwner } | { kind: 'missing'; message: string };
+
 type TimelineRequestPayload = Extract<ClientMessage, { type: 'timeline_request' }>['payload'];
 type Phase = 'new' | 'negotiating' | 'live' | 'closed';
 
@@ -63,6 +69,11 @@ export interface JournalSessionStreamOptions {
   shown?(shown: boolean): void;
   /** The CLI's refusal of the Controller as a client of the session when the stream negotiates, if any (O48). */
   nativeRefusal?(): NativeRefusal | undefined;
+  /**
+   * What the attach in the background of the open found, when the stream negotiates. The attach of a journal-served session answers before the
+   * Controller does, so the page learns here, without having to send, of a terminal holding the session or of a session its Host no longer has.
+   */
+  attachFinding?(): AttachFinding | undefined;
   /** Whether the Controller is starting the session's runtime when the stream negotiates. */
   preparing?(): boolean;
   /** Asks the Relay to attach the refused session again, when the page asks for control; the outcome arrives through `nativeRefused`. */
@@ -76,6 +87,11 @@ export interface JournalSessionStream {
   deliver(result: JournalPublished): void;
   /** The CLI refuses the Controller as a client of the session, and why, or no longer does: the stream's control state follows. */
   nativeRefused(refusal: NativeRefusal | undefined): void;
+  /**
+   * The attach in the background found something the page must hear: a terminal holding the session makes the stream read-only with control on
+   * offer, as when the Controller refuses a message for it; a session its Host no longer has is told as a `native_session_unavailable` error.
+   */
+  attachFound(finding: AttachFinding): void;
   /** The Controller is starting the session's runtime, or finished: the stream's control state tells the page. */
   preparing(on: boolean): void;
   /** The owner let the runtime sleep: the Controller stream ends unless a message waits for it; the browser's stream stays and its next message opens a new one. */
@@ -289,11 +305,19 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       if (refusal) control.nativeRefused(refusal);
       if (tellsPreparing && options.preparing?.()) control.preparing(true);
       control.announce();
+      const finding = options.attachFinding?.();
+      if (finding) tellFinding(finding);
     }
     if (!isPhase('negotiating')) return;
     phase = 'live';
     if (stale) { stale = false; refreshHead().catch(readFailure); }
     for (const item of queued.splice(0)) receive(item.raw);
+  }
+
+  /** What the attach in the background found, as the page hears it. */
+  function tellFinding(finding: AttachFinding): void {
+    if (finding.kind === 'owned') control.controllerRefused('native_session_owned', finding.owner);
+    else sendServer(protocolError('native_session_unavailable', finding.message, false));
   }
 
   /** Answers each request with the refusal. The browser stream stays: the next message tries again. */
@@ -512,5 +536,5 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     dropHostStream();
   }
 
-  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, preparing: on => { if (!isPhase('closed') && tellsPreparing) control.preparing(on); }, releaseHost, close: () => shutdown() };
+  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, attachFound: finding => { if (isPhase('live') && !activityOnly) tellFinding(finding); }, preparing: on => { if (!isPhase('closed') && tellsPreparing) control.preparing(on); }, releaseHost, close: () => shutdown() };
 }

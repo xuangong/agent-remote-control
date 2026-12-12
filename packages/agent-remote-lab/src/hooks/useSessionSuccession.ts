@@ -7,7 +7,7 @@ import { nativeSessionRefKey, type SessionSuccessionCurrent, type SessionSuccess
 import { canonicalJson, canPruneSession, classifyFailure, committedRefreshOf, compositionStillChanging, continuesRole, errorWords, handoffOutcome, latestReplayByRole, nativeNotConfirmed, newerFavoritesHints, notificationNeedsDiscovery, reduceRefresh, remoteSessionState, resolveLocator, restoredSourceOf, roleContextOf, sessionSuccessionHistory, settlementOf, sourceStaleness, successionDeadlines, unconfirmedOutcome, watchFeedRefresh, watchPageResume, type AgentReplica, type AgentReplicaState, type RefreshEffect, type RefreshEvent, type RemoteAgentTransport, type RemoteSessionClient, type RemoteSessionState, type RoleProgress, type SessionSuccessionHistoryNavigation, type SourceStaleness } from '@orchardworks/agent-client';
 import type { ImageDraftRecipient } from '@orchardworks/agent-client-web/browser';
 import type { ControllerLocation } from '@orchardworks/agent-remote-protocol/model';
-import { SessionDirectoryClient, type OpenedSession, type SuccessionActionResult } from '../kernel/directory-client.js';
+import { DirectoryError, SessionDirectoryClient, type OpenedSession, type SuccessionActionResult } from '../kernel/directory-client.js';
 import { restoreSession } from '../kernel/session-restoration.js';
 import { SessionLocatorSynchronizingError } from '../conversation/session-view-operations.js';
 import { sessionKey, type SessionEntry } from '../kernel/session-tree.js';
@@ -484,6 +484,14 @@ export function useSessionSuccession(options: SuccessionOptions) {
       runtime.binding = binding;
       stops.push(lease.replica.subscribe(update));
       stops.push(lease.client.subscribeSessionState(update));
+      // A journal-served open is answered before the Host is asked. A Host that turns out not to have the session says so on its stream, and
+      // the view fails as an attach the Host refused for that reason does.
+      stops.push(latest.current.connections.watchMissing(session, message => {
+        if (stopped || !current()) return;
+        const error = new DirectoryError(message, 'native_session_unavailable', 404);
+        retireBinding(); runtime.error = errorWords(error, t, 'sessions.connection.openFailed');
+        latest.current.failed(error, { hostId: desired.target.hostId, ...desired.target.native, title: desired.title }); publish();
+      }));
       update();
       if (takeover && current()) {
         takeover.restored?.();

@@ -28,9 +28,6 @@ it('says it is syncing, or that it shows saved history offline, in place of the 
   expect(sentence(syncing)).toBe('Syncing…');
   expect(syncing.querySelector('.lab-assistant-sentence')?.getAttribute('data-sync')).toBe('syncing');
   expect(sentence(await render(withSync('offline_saved')))).toBe('Offline, showing saved history');
-  const preparing = await render(withSync('preparing'));
-  expect(sentence(preparing)).toBe('Preparing…');
-  expect(preparing.querySelector('.lab-assistant-sentence')?.getAttribute('data-sync')).toBe('preparing');
   expect(sentence(await render(withSync('host_offline')))).toBe('Computer offline');
   const caughtUp = await render(withSync(undefined));
   expect(sentence(caughtUp)).toBe('Waiting for you');
@@ -67,5 +64,13 @@ it('says the presence word under the name, with the reason in the tooltip, and t
 it('says it in Chinese, adds the Resting mark, and lets the sync words take over while they apply', async () => {
   expect(sentence(await render(<LocaleContext.Provider value="zh">{presentBar(viewOf({ residency: { resident: false } }, 'zh'))}</LocaleContext.Provider>))).toBe('休眠');
   expect(sentence(await render(presentBar(viewOf({ residency: { resident: false }, asleep: true }))))).toBe('Dormant · Resting');
-  expect(sentence(await render(presentBar(viewOf({}), 'preparing')))).toBe('Preparing…');
+  expect(sentence(await render(presentBar(viewOf({}), 'syncing')))).toBe('Syncing…');
+});
+
+it('names no runtime state: a dormant bot whose runtime is starting is Dormant until its presence changes, and the sync words have no word for a runtime', async () => {
+  const dormant = await render(presentBar(viewOf({ residency: { resident: false } })));
+  expect(sentence(dormant)).toBe('Dormant');
+  expect(dormant.querySelector('.lab-assistant-sentence')?.getAttribute('data-presence')).toBe('dormant');
+  expect(dormant.querySelector('.lab-assistant-sentence')?.hasAttribute('data-sync')).toBe(false);
+  expect(sentence(await render(presentBar(viewOf({}))))).toBe('Online');
 });

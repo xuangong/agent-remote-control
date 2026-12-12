@@ -395,14 +395,19 @@ test('prints a usage line when no instance directory is given', { timeout: 30000
   assert.match(output, /Usage: node scripts\/local\/runner\.mjs <instance directory>/);
 });
 
-test('asks the server to keep Host journals only when ARC_LOCAL_JOURNALS is 1', { timeout: 30000 }, async t => {
-  const off = await fixture(t);
-  await off.start();
-  assert.equal(off.received.at(-1).journals, undefined);
+test('asks the server to keep Host journals, as production does, unless ARC_LOCAL_JOURNALS is 0', { timeout: 30000 }, async t => {
+  const plain = await fixture(t);
+  delete plain.environment.ARC_LOCAL_JOURNALS;
+  await plain.start();
+  assert.equal(plain.received.at(-1).journals, true);
   const on = await fixture(t);
   on.environment.ARC_LOCAL_JOURNALS = '1';
   await on.start();
   assert.equal(on.received.at(-1).journals, true);
+  const off = await fixture(t);
+  off.environment.ARC_LOCAL_JOURNALS = '0';
+  await off.start();
+  assert.equal(off.received.at(-1).journals, undefined);
 });
 
 test('hands the site the journal limits of ARC_LOCAL_JOURNAL_LIMITS', { timeout: 30000 }, async t => {

@@ -475,7 +475,8 @@
         "E42",
         "E43",
         "E44",
-        "E45"
+        "E45",
+        "E46"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -672,7 +673,8 @@
         "E29",
         "E34",
         "E35",
-        "E45"
+        "E45",
+        "E46"
       ],
       "invariants": [
         "replica-absorb-by-key",
@@ -704,7 +706,8 @@
         "E2",
         "E3",
         "E9",
-        "E22"
+        "E22",
+        "E46"
       ],
       "invariants": [
         "replica-absorb-by-key"
@@ -895,7 +898,8 @@
         "E41",
         "E42",
         "E44",
-        "E45"
+        "E45",
+        "E46"
       ],
       "invariants": [
         "draft-ownership",
@@ -918,7 +922,8 @@
         "E2",
         "E3",
         "E5",
-        "E6"
+        "E6",
+        "E46"
       ],
       "invariants": []
     },
@@ -940,7 +945,8 @@
         "E3",
         "E5",
         "E10",
-        "E22"
+        "E22",
+        "E46"
       ],
       "invariants": [
         "recovery-notice"

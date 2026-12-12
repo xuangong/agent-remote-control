@@ -7,6 +7,7 @@
   "scripts": {
     "smoke": "node scripts/run-smoke.mjs",
     "smoke:quick": "node scripts/run-smoke.mjs --quick",
+    "timing:compare": "node scripts/timing-compare.mjs",
     "test:installer:windows": "node scripts/run-tests.mjs installer-windows",
     "start": "node scripts/start.mjs",
     "dev": "node scripts/dev.mjs",

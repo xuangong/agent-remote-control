@@ -1,5 +1,5 @@
 import { act, useState } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PROTOCOL_VERSION, type AgentChildSession } from '@orchardworks/agent-remote-protocol';
 import { AgentReplica } from '@orchardworks/agent-client';
 import { App, type LabTransport } from './App.js';
@@ -8,6 +8,10 @@ import { render, unmount } from './test/setup.js';
 import { nextPopstate } from './test/wait.js';
 import { replicaState } from './test/fixtures.js';
 import * as workbenchComponents from './conversation/LabWorkbench.js';
+import { loadScreens } from './app/lazy-screens.js';
+
+// The succession dialog and the previews are chunks the page warms when idle; a test opens them as a settled page would.
+beforeAll(() => loadScreens());
 
 const realWorkbench = workbenchComponents.LabWorkbench;
 

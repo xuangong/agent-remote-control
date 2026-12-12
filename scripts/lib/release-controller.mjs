@@ -2,6 +2,7 @@
 // thing, prints what it did, and is recorded in the release state, so a rerun skips what is done and continues at the failed step.
 // Commands go through injected ports, so the steps run in tests against stubs and under --dry-run print instead of running.
 import { receiptProblems, relayDeployNeeded, releasedBase } from './release-gate.mjs';
+import { TIMING_BASELINE_ASSET, timingBaseline } from './timing-baseline.mjs';
 
 export const STEPS = ['preconditions', 'bump', 'gate', 'push', 'deploy', 'release', 'report'];
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -53,7 +54,8 @@ function deployRelay(ctx) {
  * ctx ports: `read(argv)` runs a read-only command and returns `{ status, stdout }`; `exec(argv, { env })` runs a command with effects
  * (under --dry-run it only prints, and `ctx.dry` is true); `capture(argv)` is `exec` with the output returned; `confirm(what)` returns
  * whether an external effect may go ahead; `state` is `{ get(), set(patch) }`; `log(line)`; `exists(path)`; `now()`;
- * `readVersion()` and `writeVersion(version)` of packages/agent-controller/package.json; `readText(path)`.
+ * `readVersion()` and `writeVersion(version)` of packages/agent-controller/package.json; `readText(path)`; `writeText(path, text)`;
+ * `localReceipts(commit)`, the gate receipts this machine kept for a commit.
  * options: `version`, `summary`, `gatePassed` (a gate log path, or gate receipts `receipt.json` separated by commas), `dry`.
  */
 export async function runRelease(ctx, options, { only } = {}) {
@@ -139,7 +141,14 @@ export async function runRelease(ctx, options, { only } = {}) {
         const missing = assetsOf(version).filter(name => !ctx.exists(`dist/agent-remote-controller/${name}`));
         if (!ctx.dry && missing.length) refuse(`The build did not produce: ${missing.join(', ')}.`);
         const sha = out('rev-parse', 'HEAD') ?? '<HEAD>';
-        ctx.exec(['gh', 'release', 'create', tag, ...assetsOf(version).map(name => `dist/agent-remote-controller/${name}`), '--target', sha, '--title', `Controller ${version}`, '--notes', notes]);
+        // The timings the gate measured go with the release, so a gate anywhere compares with them (scripts/lib/timing-baseline.mjs).
+        const receipts = [...gateEvidence(options.gatePassed ?? ctx.state.get().gateLog).filter(path => path.endsWith('.json')).map(path => JSON.parse(ctx.readText(path))),
+          ...(ctx.localReceipts?.(sha) ?? [])];
+        const baseline = timingBaseline(receipts, { release: tag, commit: sha });
+        const baselinePath = `dist/agent-remote-controller/${TIMING_BASELINE_ASSET}`;
+        if (baseline) { ctx.writeText(baselinePath, `${JSON.stringify(baseline, null, 1)}\n`); ctx.log(`Timing baseline for ${Object.keys(baseline.platforms).join(', ')}.`); }
+        else ctx.log(`No gate receipt kept timings; ${tag} has no ${TIMING_BASELINE_ASSET}, and the next gate compares with this machine's receipts only.`);
+        ctx.exec(['gh', 'release', 'create', tag, ...assetsOf(version).map(name => `dist/agent-remote-controller/${name}`), ...(baseline ? [baselinePath] : []), '--target', sha, '--title', `Controller ${version}`, '--notes', notes]);
         ctx.log(`Created ${tag} at ${sha.slice(0, 8)}.`);
       },
     },

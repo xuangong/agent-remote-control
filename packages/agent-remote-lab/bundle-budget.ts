@@ -12,17 +12,27 @@ export interface MeasuredChunk { fileName: string; name: string; isEntry: boolea
  */
 export const gzipSize = (code: string): number => gzip(code, { level: 9 }).byteLength;
 
-/** Gzip sizes of the JavaScript chunks, and a message for each budget a chunk exceeds. */
-export function measureBundle(chunks: ReadonlyArray<{ fileName: string; name: string; isEntry: boolean; code: string }>, budgets: readonly BundleBudget[]): { chunks: MeasuredChunk[]; exceeded: string[] } {
+/**
+ * Below this many bytes left under its budget, a chunk that still passes is a warning, so a slow growth shows long before a build
+ * fails: about 1.6 % of the workbench's budget, a few features' worth.
+ */
+export const BUNDLE_HEADROOM_WARNING_BYTES = 10_000;
+
+/** Gzip sizes of the JavaScript chunks, a message for each budget a chunk exceeds, and a warning for each within `BUNDLE_HEADROOM_WARNING_BYTES` of its budget. */
+export function measureBundle(chunks: ReadonlyArray<{ fileName: string; name: string; isEntry: boolean; code: string }>, budgets: readonly BundleBudget[]): { chunks: MeasuredChunk[]; exceeded: string[]; warnings: string[] } {
   const measured = chunks.map(chunk => ({ fileName: chunk.fileName, name: chunk.name, isEntry: chunk.isEntry, gzipBytes: gzipSize(chunk.code) }));
-  const exceeded: string[] = [];
+  const exceeded: string[] = [], warnings: string[] = [];
   for (const budget of budgets) {
     const matching = measured.filter(chunk => budget.chunk === 'entry' ? chunk.isEntry : chunk.name === budget.chunk);
     if (!matching.length) exceeded.push(`No chunk ${budget.chunk} to measure: update the bundle budget with the chunk it means.`);
-    for (const chunk of matching) if (chunk.gzipBytes > budget.gzipBytes)
-      exceeded.push(`${chunk.fileName} is ${kilobytes(chunk.gzipBytes)} gzip, over its ${kilobytes(budget.gzipBytes)} budget (${budget.chunk}). Load what it gained on demand, or raise the budget deliberately.`);
+    for (const chunk of matching) {
+      if (chunk.gzipBytes > budget.gzipBytes)
+        exceeded.push(`${chunk.fileName} is ${kilobytes(chunk.gzipBytes)} gzip, over its ${kilobytes(budget.gzipBytes)} budget (${budget.chunk}). Load what it gained on demand, or raise the budget deliberately.`);
+      else if (budget.gzipBytes - chunk.gzipBytes < BUNDLE_HEADROOM_WARNING_BYTES)
+        warnings.push(`${chunk.fileName} is ${kilobytes(chunk.gzipBytes)} gzip, ${kilobytes(budget.gzipBytes - chunk.gzipBytes)} under its ${kilobytes(budget.gzipBytes)} budget (${budget.chunk}), less than ${kilobytes(BUNDLE_HEADROOM_WARNING_BYTES)}: load what the first screen does not show on demand.`);
+    }
   }
-  return { chunks: measured, exceeded };
+  return { chunks: measured, exceeded, warnings };
 }
 const kilobytes = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
 
@@ -40,7 +50,8 @@ export function bundleBudget(budgets: readonly BundleBudget[]): Plugin {
       order: 'post',
       handler(_options, bundle) {
         const chunks = Object.values(bundle).flatMap(item => item.type === 'chunk' ? [{ fileName: item.fileName, name: item.name, isEntry: item.isEntry, code: item.code }] : []);
-        const { exceeded } = measureBundle(chunks, budgets);
+        const { exceeded, warnings } = measureBundle(chunks, budgets);
+        for (const warning of warnings) this.warn(warning);
         if (exceeded.length) this.error(exceeded.join('\n'));
       },
     },

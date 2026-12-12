@@ -4,7 +4,7 @@
 // deploying and creating the GitHub release each need --yes or an interactive yes; --dry-run prints every command and runs none.
 // Progress is kept in the git directory, so rerunning the same command skips finished steps and continues.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +53,13 @@ const ctx = {
   state: { get: () => dry ? {} : load(), set(patch) { if (dry) return; mkdirSync(dirname(statePath), { recursive: true }); writeFileSync(statePath, JSON.stringify({ ...load(), ...patch }, null, 2)); } },
   exists: path => existsSync(resolve(root, path)),
   readText: path => readFileSync(resolve(root, path), 'utf8'),
+  writeText: (path, text) => { console.log(`write ${path}`); if (!dry) { mkdirSync(dirname(resolve(root, path)), { recursive: true }); writeFileSync(resolve(root, path), text); } },
+  localReceipts: commit => {
+    const runs = join(root, '.artifacts/gate-release');
+    return (existsSync(runs) ? readdirSync(runs) : []).flatMap(run => {
+      try { const receipt = JSON.parse(readFileSync(join(runs, run, 'receipt.json'), 'utf8')); return receipt.commit === commit ? [receipt] : []; } catch { return []; }
+    });
+  },
   now: () => new Date(),
   readVersion: () => JSON.parse(readFileSync(manifest, 'utf8')).version,
   writeVersion: next => {

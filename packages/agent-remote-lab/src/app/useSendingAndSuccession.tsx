@@ -5,7 +5,7 @@ import type { SessionViewNavigation } from '../kernel/session-view-navigation.js
 import { SessionHandoffRejectedError, RemoteOperationError, RemoteSessionClient } from '@orchardworks/agent-client';
 import { SessionControlNotice } from '../conversation/SessionControlNotice.js';
 import { loadSuccessionIntent, saveSuccessionIntent, clearSuccessionIntent, type SessionSuccessionIntent } from '../session-succession-intent.js';
-import { SessionSuccessionDialog } from '../conversation/SessionSuccessionDialog.js';
+import { LazySessionSuccessionDialog } from '../conversation/LazySessionSuccessionDialog.js';
 import { useSuccessionContext } from '../conversation/useSuccessionContext.js';
 import { handoffCommand, handoffProvider } from '../handoff-command.js';
 import type { ScannedSession } from '../kernel/session-transfer.js';
@@ -125,7 +125,7 @@ export function useSendingAndSuccession(scope: Pick<AppInputs & ConversationConn
   // conversation keeps its last render (stage 6), so Details stopped opening in Window mode.
   const botHandoff = !!successionDialog && (!!(successionDialog.source as OpenedSession & { bot?: unknown }).bot || !!(successionDialog.source as OpenedSession & { fallback?: boolean }).fallback);
 
-  const successionProgress = successionDialog ? <SessionSuccessionDialog
+  const successionProgress = successionDialog ? <LazySessionSuccessionDialog
     source={successionDialog.source} directory={successionDialog.directory}
     progressPortal={botHandoff}
     blockedReason={successionInputReason}

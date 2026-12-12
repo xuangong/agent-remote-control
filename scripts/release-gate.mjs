@@ -9,7 +9,8 @@
 // the receipts together cover the plan at the release commit. `--workers components=8,e2e-chromium=16` raises a tier's worker ceiling
 // on a larger machine (the Mac's is two). `--max-cores 28` caps the cores the gate keeps busy in whole cores instead of 60 percent of
 // them (off by default). Smoke writes its report beside the logs; its timing budgets are printed and kept in the receipt with their
-// headroom, and one with less than 10 percent left is a warning.
+// headroom, and one with less than 10 percent left is a warning. Each is compared with the last release's timings (its
+// timing-baseline.json release asset, else its receipt on this machine), and one that rose by more than 20 ms is a warning too.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -22,6 +23,7 @@ import { DEFAULT_LIMITS, runSchedule, tierCommand, withWorkerCeilings } from './
 import { processTreeMiB, readMachine } from './lib/machine-state.mjs';
 import { describeBudgets, describeGate, planGate, releasedBase, scopeTiers, selectTiers, timingBudgets } from './lib/release-gate.mjs';
 import { packageFiles, readModules, workspacePackages } from './lib/test-selection.mjs';
+import { compareWithLastRelease, downloadJson } from './lib/timing-baseline.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const git = (...args) => { const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' }); return result.status === 0 ? result.stdout.trim() : null; };
@@ -135,10 +137,26 @@ for (const id of notStarted) console.log(`  ${id.padEnd(16)} not started`);
 console.log(`  wall time ${Math.round((Date.now() - started) / 1000)} s; lowest available memory ${(observed.minAvailableMiB / 1024).toFixed(1)} GiB; worst pressure ${observed.worstPressure}`);
 const smokeReport = join(smokeDirectory, 'report.json');
 const budgets = existsSync(smokeReport) ? timingBudgets(JSON.parse(readFileSync(smokeReport, 'utf8'))) : [];
+let comparedWith;
 if (budgets.length) {
   const { lines, warnings } = describeBudgets(budgets);
   console.log(`\nTiming budgets measured by smoke (${smokeReport})\n${lines.join('\n')}`);
   for (const warning of warnings) console.warn(warning);
+  // The same timings at the last release: its timing-baseline.json asset for this platform, else its receipt on this machine. A rise
+  // over the tolerance is a warning.
+  const gateRuns = join(root, '.artifacts/gate-release');
+  const localReceipts = (existsSync(gateRuns) ? readdirSync(gateRuns) : []).flatMap(run => {
+    try { return [JSON.parse(readFileSync(join(gateRuns, run, 'receipt.json'), 'utf8'))]; } catch { return []; }
+  });
+  const tags = (git('tag', '--list', 'controller-v*', '--sort=-v:refname') ?? '').split('\n').filter(Boolean);
+  const comparison = await compareWithLastRelease(budgets, { tags, tagCommit: tag => git('rev-parse', '--verify', '--quiet', `${tag}^{commit}`), head,
+    platform: platform(), remote: git('remote', 'get-url', 'origin'), download: url => downloadJson(url), localReceipts });
+  if (comparison.missing) console.log(`\nTiming budgets not compared: ${comparison.missing}.`);
+  else {
+    console.log(`\nTiming budgets against ${comparison.source}\n${comparison.lines.join('\n')}`);
+    for (const warning of comparison.warnings) console.warn(warning);
+    comparedWith = comparison.record;
+  }
 }
 const failed = results.filter(result => result.code !== 0);
 if (failed.length) { console.error(`\nFAILED at ${failed.map(result => result.tier).join(', ')}; logs: ${failed.map(result => logOf(result.tier)).join(', ')}`); process.exit(1); }
@@ -146,7 +164,7 @@ if (notStarted.length) { console.error(`\nFAILED: ${notStarted.join(', ')} never
 const sha256 = path => existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : null;
 const playwright = (() => { try { return JSON.parse(readFileSync(join(root, 'packages/agent-remote-lab/node_modules/@playwright/test/package.json'), 'utf8')).version; } catch { return null; } })();
 const receipt = {
-  version: 1, commit: head, tree: git('rev-parse', `${head}^{tree}`), dirty: Boolean(git('status', '--porcelain', '--untracked-files=no')), base, baseCommit, plan: plan.tiers.map(tier => tier.id), browsers, covers, deferred, maxCores: limits.maxCores ?? null, budgets,
+  version: 1, commit: head, tree: git('rev-parse', `${head}^{tree}`), dirty: Boolean(git('status', '--porcelain', '--untracked-files=no')), base, baseCommit, plan: plan.tiers.map(tier => tier.id), browsers, covers, deferred, maxCores: limits.maxCores ?? null, budgets, ...(comparedWith ? { comparedWith } : {}),
   tiers: results.map(result => ({ tier: result.tier, code: result.code, seconds: result.seconds, logSha256: sha256(logOf(result.tier)) })),
   machine: { platform: platform(), release: release(), arch: arch(), node: process.versions.node, playwright }, finishedAt: new Date().toISOString(),
 };

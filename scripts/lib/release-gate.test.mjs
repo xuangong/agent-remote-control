@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { describeBudgets, describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, timingBudgets } from './release-gate.mjs';
+import { compareBudgets, describeBudgets, describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, timingBudgets } from './release-gate.mjs';
 import { readModules } from './test-selection.mjs';
 
 const root = join(import.meta.dirname, '../..');
@@ -215,4 +215,18 @@ test('the timing budgets of a smoke report are listed with their headroom, and a
   assert.deepEqual(warnings, ['WARNING: M1 first-paint-from-device-store (revisit, claude 300 ms 2%) has 1.3% headroom, under 10%: 296 ms of 300 ms']);
   assert.deepEqual(timingBudgets(undefined), []);
   assert.deepEqual(describeBudgets([]), { lines: [], warnings: [] });
+});
+
+test('each timing is compared with the last release, and a rise over 20 ms is a warning', () => {
+  const at = (label, valueMs) => ({ scenario: 'M1', check: 'first-paint-from-device-store', label, valueMs, budgetMs: 300 });
+  const previous = [at('claude 300 ms 2% loss', 261), at('codex 300 ms 2% loss', 266)];
+  const now = [at('claude 300 ms 2% loss', 285), at('codex 300 ms 2% loss', 286), at('claude 1500 ms 10% loss', 280)];
+  const { compared, lines, warnings } = compareBudgets(now, previous, { release: 'controller-v0.3.49' });
+  assert.deepEqual(compared.map(item => [item.label, item.previousMs, item.riseMs]), [['claude 300 ms 2% loss', 261, 24], ['codex 300 ms 2% loss', 266, 20]]);
+  assert.equal(lines[0], '  M1 first-paint-from-device-store (claude 300 ms 2% loss): 285 ms, controller-v0.3.49 261 ms, +24 ms');
+  assert.deepEqual(warnings, ['WARNING: M1 first-paint-from-device-store (claude 300 ms 2% loss) rose 24 ms over controller-v0.3.49 (261 -> 285 ms), more than 20 ms']);
+  assert.deepEqual(compareBudgets(now, undefined).compared, []);
+  const median = timingBudgets({ scenarios: [{ scenario: 'M1', measurements: { budgets: [{ ...at('claude 300 ms 2% loss', 270), samplesMs: [262, 270, 301, 255, 274] }] } }] });
+  assert.deepEqual(median.map(item => [item.valueMs, item.samplesMs]), [[270, [262, 270, 301, 255, 274]]]);
+  assert.equal(compareBudgets([at('claude 300 ms 2% loss', 250)], previous).lines[0], '  M1 first-paint-from-device-store (claude 300 ms 2% loss): 250 ms, last release 261 ms, -11 ms');
 });

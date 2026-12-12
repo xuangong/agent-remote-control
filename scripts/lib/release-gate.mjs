@@ -216,8 +216,8 @@ export const HEADROOM_WARNING = 0.1;
  * `headroom`, the share of the budget left. The budgets are product targets; the gate reports them and never changes them.
  */
 export function timingBudgets(report) {
-  return (report?.scenarios ?? []).flatMap(scenario => (scenario.measurements?.budgets ?? []).map(({ check, label, valueMs, budgetMs }) => ({
-    scenario: scenario.scenario, check, label, valueMs, budgetMs, headroom: Math.round(((budgetMs - valueMs) / budgetMs) * 1000) / 1000,
+  return (report?.scenarios ?? []).flatMap(scenario => (scenario.measurements?.budgets ?? []).map(({ check, label, valueMs, budgetMs, samplesMs }) => ({
+    scenario: scenario.scenario, check, label, valueMs, budgetMs, headroom: Math.round(((budgetMs - valueMs) / budgetMs) * 1000) / 1000, ...(samplesMs ? { samplesMs } : {}),
   })));
 }
 
@@ -229,5 +229,29 @@ export function describeBudgets(budgets) {
     lines: budgets.map(item => `  ${name(item)}: ${item.valueMs} ms of ${item.budgetMs} ms, ${percent(item.headroom)} headroom`),
     warnings: budgets.filter(item => item.headroom < HEADROOM_WARNING)
       .map(item => `WARNING: ${name(item)} has ${percent(item.headroom)} headroom, under ${percent(HEADROOM_WARNING)}: ${item.valueMs} ms of ${item.budgetMs} ms`),
+  };
+}
+
+/** A timing that rose by more than this over the last release's, on the same machine, is a warning even with headroom left. */
+export const BUDGET_RISE_WARNING_MS = 20;
+
+/**
+ * Each timing next to the last release's (matched by scenario, check and label), and a warning for each that rose by more than
+ * `toleranceMs`, so a slow creep shows release by release before the budget fails.
+ */
+export function compareBudgets(budgets, previous, { release, toleranceMs = BUDGET_RISE_WARNING_MS } = {}) {
+  const keyOf = item => `${item.scenario}\0${item.check}\0${item.label}`;
+  const before = new Map((previous ?? []).map(item => [keyOf(item), item]));
+  const name = item => `${item.scenario} ${item.check} (${item.label})`;
+  const compared = budgets.flatMap(item => {
+    const earlier = before.get(keyOf(item));
+    return earlier ? [{ ...item, previousMs: earlier.valueMs, riseMs: item.valueMs - earlier.valueMs }] : [];
+  });
+  const signed = ms => `${ms >= 0 ? '+' : ''}${ms} ms`;
+  return {
+    compared,
+    lines: compared.map(item => `  ${name(item)}: ${item.valueMs} ms, ${release ?? 'last release'} ${item.previousMs} ms, ${signed(item.riseMs)}`),
+    warnings: compared.filter(item => item.riseMs > toleranceMs)
+      .map(item => `WARNING: ${name(item)} rose ${item.riseMs} ms over ${release ?? 'the last release'} (${item.previousMs} -> ${item.valueMs} ms), more than ${toleranceMs} ms`),
   };
 }

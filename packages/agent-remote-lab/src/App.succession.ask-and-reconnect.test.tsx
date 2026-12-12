@@ -2,7 +2,7 @@ import { writeDeviceProcessMode } from './conversation/useProcessMode.js';
 import 'fake-indexeddb/auto';
 import { type ComponentProps } from 'react';
 import { WebSocket } from 'ws';
-import { expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { createWindowView, type WorkspaceWindow, type ProjectedTimelineEntry, type SessionSuccessionReplay, type Team } from '@orchardworks/agent-remote-protocol';
 import { App } from './App.js';
 import { type OpenedSession, type SuccessionDescription } from './kernel/directory-client.js';
@@ -19,6 +19,10 @@ import * as remoteReact from '@orchardworks/agent-client-web/react';
 import * as imageDrafts from '@orchardworks/agent-client-web/browser';
 import * as managerComponents from './features/sessions/ChatSessionManager.js';
 import { act, cleanups, committed, editVisiblePrompt, failureFixture, native, setGlobalAskVisible, settleApp, settleAppEagerly, testDeadline, visibleQuery, waitFor } from './App.succession.fixture.js';
+import { loadScreens } from './app/lazy-screens.js';
+
+// The succession dialog and the previews are chunks the page warms when idle; a test opens them as a settled page would.
+beforeAll(() => loadScreens());
 
 it('keeps post-upgrade view preferences and owners when opening the same Window in a new tab', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });

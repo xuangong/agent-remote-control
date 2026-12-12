@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { FilePreview } from './FilePreview.js';
+import { LazyFilePreview } from './lazy-previews.js';
 import { FilePreviewContext, type FilePreviewRequest } from './FilePreviewContext.js';
 
 interface SelectedFile {
@@ -54,6 +54,6 @@ export function FilePreviewOutlet() {
   const file = workspace?.file;
   if (!file) return null;
   return <FilePreviewContext.Provider value={{ scopeKey: file.scope, open: request => workspace.open(request, file.owner, file.scope) }}>
-    <FilePreview key={file.version} request={file.request} onClose={() => workspace.close(file.owner, file.scope)} />
+    <LazyFilePreview key={file.version} request={file.request} onClose={() => workspace.close(file.owner, file.scope)} />
   </FilePreviewContext.Provider>;
 }

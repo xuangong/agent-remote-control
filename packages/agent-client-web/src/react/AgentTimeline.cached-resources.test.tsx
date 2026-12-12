@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { ResourceResponseState } from '@orchardworks/agent-remote-protocol';
 import { render, rerender } from '../test/setup.js';
 import { AgentTimeline } from './AgentTimeline.js';
 import { createReplicaState } from '@orchardworks/agent-client';
+import { preloadPreviews } from './lazy-previews.js';
+
+// The previews are a chunk the page warms when idle; a test opens them as a settled page would.
+beforeAll(() => preloadPreviews());
 
 const binding = { locator: 'native-image:cached', resourceId: 'picture', status: 'available' as const };
 const bytes = { status: 'available' as const, mediaType: 'image/png', byteLength: 1, sha256: 'picture', contentBase64: 'AA==' };

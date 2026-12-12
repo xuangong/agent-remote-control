@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { page, tailPage, transcript } from './builders.js';
-import { firstPaintFromDeviceStore, messagesSettleOnce, noDuplicateItemKey } from './delivery.js';
+import { firstPaintFromDeviceStore, median, messagesSettleOnce, noDuplicateItemKey } from './delivery.js';
 
 const send = (t: number, requestId: string, operationId = `op-${requestId}`) => ({ t, requestId, operationId });
 
@@ -17,6 +17,21 @@ describe('first paint from the device store', () => {
   it('fails when a page shows no rows within its deadline', () => {
     const verdict = firstPaintFromDeviceStore(page({ paints: [{ label: 'revisit', ms: 90_000, fromDeviceStore: false, timedOut: true }] }));
     expect(verdict.violations[0]?.message).toMatch(/no rows within 90000 ms/);
+  });
+  it('judges several revisits by their median, so one slow sample of five passes and a slow middle fails', () => {
+    const revisits = (...ms: number[]) => page({ paints: ms.map((value, at) => ({ label: `revisit ${at + 1}`, ms: value, fromDeviceStore: true })) });
+    expect(firstPaintFromDeviceStore(revisits(250, 900, 260, 240, 270)).status).toBe('passed');
+    const slow = firstPaintFromDeviceStore(revisits(250, 310, 320, 240, 330));
+    expect(slow.status).toBe('failed');
+    expect(slow.violations[0]?.message).toBe('first rows from the device store took a median of 310 ms after the document arrived over 5 revisits (250, 310, 320, 240, 330 ms), over 300 ms');
+  });
+  it('fails a set of revisits when any one of them did not paint from the store', () => {
+    const mixed = firstPaintFromDeviceStore(page({ paints: [
+      { label: 'revisit 1', ms: 200, fromDeviceStore: true }, { label: 'revisit 2', ms: 210, fromDeviceStore: false }, { label: 'revisit 3', ms: 220, fromDeviceStore: true }] }));
+    expect(mixed.violations.map(violation => violation.message)).toEqual([expect.stringMatching(/^revisit 2: the first rows came 210 ms after the document/)]);
+  });
+  it('takes the middle value, or the mean of the two middle ones', () => {
+    expect([median([]), median([5]), median([9, 1, 5]), median([4, 1, 3, 2])]).toEqual([undefined, 5, 5, 3]);
   });
   it('is not exercised without a revisit', () => {
     expect(firstPaintFromDeviceStore(page({ paints: [{ label: 'first open', ms: 4000, fromDeviceStore: false }] })).status).toBe('not_exercised');

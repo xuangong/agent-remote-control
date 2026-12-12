@@ -1,18 +1,22 @@
 import { startLatencyProxy } from '../../faults/latency-proxy.mjs';
-import { FIRST_SCREEN_BUDGET_MS, firstPaintFromDeviceStore, journalSequencesContiguous, messagesSettleOnce, noDuplicateItemKey, noSessionConnectionLabel, type InvariantResult } from '../invariants/index.js';
-import { PageProbe, withContext } from '../lib/probe.js';
+import { FIRST_SCREEN_BUDGET_MS, firstPaintFromDeviceStore, median, journalSequencesContiguous, messagesSettleOnce, noDuplicateItemKey, noSessionConnectionLabel, type InvariantResult } from '../invariants/index.js';
+import { PageProbe, withContext, type Paint } from '../lib/probe.js';
 import type { Provider } from '../lib/sessions.js';
 import { mergeInvariantResults, type TimingBudget } from '../report.js';
 import type { Scenario } from '../scenario.js';
 
 interface Condition { provider: Provider; rttMs: number; lossRate: number }
 
+/** Revisits per condition: one sample moved by up to 17 ms between two runs of the same build (0.3.49 and 0.3.50), so M1 takes the median of five. */
+const REVISITS = 5;
+
 const label = (condition: Condition) => `${condition.provider} ${condition.rttMs} ms ${Math.round(condition.lossRate * 100)}% loss`;
 
 /**
- * M1: the page opens a session twice (so the second open has a device store to paint from) and sends a real message while the
- * proxy delays, jitters and drops traffic. `--condition claude:1500:0.1` (repeatable) replaces the default conditions. The first rows of the revisit must come from the device store, and the message,
- * sent at once while the session opens, must leave the page and settle exactly once.
+ * M1: the page opens a session, then revisits it `--revisits` times (5 by default), each time in a new page that paints from the device
+ * store the first open kept, while the proxy delays, jitters and drops traffic. `--condition claude:1500:0.1` (repeatable) replaces the
+ * default conditions. The first rows of every revisit must come from the device store, their median within the first screen's budget;
+ * the last revisit sends a real message at once while the session opens, which must leave the page and settle exactly once.
  */
 export const badNetwork: Scenario = {
   id: 'M1',
@@ -23,6 +27,9 @@ export const badNetwork: Scenario = {
     const conditions: Condition[] = chosen.length > 0 ? chosen.map(text => { const [provider, rttMs, lossRate] = text.split(':'); return { provider: provider as Provider, rttMs: Number(rttMs), lossRate: Number(lossRate) }; }) : context.quick
       ? [{ provider: 'claude', rttMs: 300, lossRate: 0.02 }, { provider: 'codex', rttMs: 300, lossRate: 0.02 }]
       : [...[50, 300, 1500].flatMap(rttMs => [0.02, 0.1].map(lossRate => ({ provider: 'claude' as const, rttMs, lossRate }))), { provider: 'codex', rttMs: 300, lossRate: 0.02 }];
+    // `--revisits N`: how many revisits make one measurement of the first rows (their median); 5 unless named.
+    const revisitsArgument = process.argv.indexOf('--revisits');
+    const revisits = revisitsArgument >= 0 ? Math.max(1, Math.floor(Number(process.argv[revisitsArgument + 1]))) || REVISITS : REVISITS;
     const schedule = context.evidence.schedule;
     const results = context.evidence.conditions;
     const budgets: TimingBudget[] = [];
@@ -48,16 +55,26 @@ export const badNetwork: Scenario = {
           const kept = firstOpen.timedOut || await first.waitForKeptRecord();
           await first.close();
           if (!kept) context.log(`M1: ${name}: the first open left no record on the device`);
+          // The earlier revisits each open a page of their own and close it; the last one stays and sends.
+          const samples: Paint[] = [];
+          for (let round = 1; round < revisits && !firstOpen.timedOut; round += 1) {
+            const sample = await PageProbe.create(browserContext, recorder.origin);
+            context.evidence.step(`condition ${name}: revisit ${round} of ${revisits}`);
+            samples.push(await sample.open(viaProxy, `revisit ${round}, ${name}`, { rowsDeadlineMs: 90_000 }));
+            await sample.close();
+            if (samples.at(-1)!.timedOut) break;
+          }
           const probe = await PageProbe.create(browserContext, recorder.origin);
-          context.evidence.step(`condition ${name}: revisit`);
-          const revisit = firstOpen.timedOut ? firstOpen : await probe.open(viaProxy, `revisit, ${name}`, { rowsDeadlineMs: 90_000 });
+          context.evidence.step(`condition ${name}: revisit ${revisits} of ${revisits}`);
+          const revisit = firstOpen.timedOut ? firstOpen : samples.at(-1)?.timedOut ? samples.at(-1)! : await probe.open(viaProxy, `revisit ${revisits}, ${name}`, { rowsDeadlineMs: 90_000 });
+          if (!revisit.timedOut || samples.length === 0) samples.push(revisit);
           const ready = !revisit.timedOut && await probe.page.waitForFunction(() => (window as any).__smoke.read().composer === 'enabled', undefined, { timeout: 90_000 }).then(() => true, () => false);
           if (!ready) {
             // The person meant to send the message: a composer that never took it fails message-settles-once, as a held one does.
             recorder.mark('turn-sent', { condition: name, word, composer: revisit.timedOut ? 'no rows' : 'never enabled' });
             const page = await probe.report();
             await probe.close();
-            return { revisit, replied: false, page: { ...page, paints: [...page.paints, ...(revisit.timedOut ? [revisit] : [])] } };
+            return { revisit, samples, replied: false, page: { ...page, paints: [...samples.slice(0, -1), ...page.paints, ...(revisit.timedOut ? [revisit] : [])] } };
           }
           recorder.mark('turn-sent', { condition: name, word });
           schedule.push({ t: recorder.clock(), action: 'send', detail: { word } });
@@ -67,7 +84,7 @@ export const badNetwork: Scenario = {
           await probe.snapshotKeys();
           const page = await probe.report();
           await probe.close();
-          return { revisit, replied, page };
+          return { revisit, samples, replied, page: { ...page, paints: [...samples.slice(0, -1), ...page.paints] } };
         });
         const transcript = recorder.transcript();
         const forCondition = transcript.filter(entry => entry.t >= conditionStart);
@@ -80,9 +97,12 @@ export const badNetwork: Scenario = {
           noSessionConnectionLabel(condition_.page),
         ];
         results.push({ label: name, results: verdicts });
-        context.log(`M1: ${name}: first rows on revisit ${condition_.revisit.ms} ms, replied ${condition_.replied}`);
-        (measurements.conditions as unknown[]).push({ name, revisit: condition_.revisit, replied: condition_.replied, retransmits: proxy.counts.retransmits, webSocketsCrossed: proxy.counts.webSocketsCrossed });
-        if (condition_.revisit.fromDeviceStore && !condition_.revisit.timedOut) budgets.push({ check: 'first-paint-from-device-store', label: name, valueMs: condition_.revisit.ms, budgetMs: FIRST_SCREEN_BUDGET_MS });
+        const painted = condition_.samples.filter(paint => paint.fromDeviceStore && !paint.timedOut).map(paint => paint.ms);
+        const firstRowsMs = median(painted);
+        context.log(`M1: ${name}: first rows on revisit, median ${firstRowsMs ?? 'none'} ms of ${condition_.samples.map(paint => paint.timedOut ? 'timed out' : paint.ms).join(', ')}, replied ${condition_.replied}`);
+        (measurements.conditions as unknown[]).push({ name, revisit: condition_.revisit, revisits: condition_.samples, firstRowsMedianMs: firstRowsMs, replied: condition_.replied, retransmits: proxy.counts.retransmits, webSocketsCrossed: proxy.counts.webSocketsCrossed });
+        // The budget's value is the median of every revisit that painted from the store, compared by the release gate with the last release's.
+        if (firstRowsMs !== undefined && painted.length === condition_.samples.length) budgets.push({ check: 'first-paint-from-device-store', label: name, valueMs: firstRowsMs, budgetMs: FIRST_SCREEN_BUDGET_MS, samplesMs: painted });
         if (!condition_.revisit.timedOut && proxy.counts.webSocketsCrossed === 0) throw new Error(`No WebSocket crossed the proxy for ${name}; these would not be network results.`);
       } finally { await proxy.close(); }
     }

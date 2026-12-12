@@ -4,11 +4,25 @@ import { markers, payloadOf, received, sent } from './wire.js';
 /** M1's first screen: the product target for the first rows of a revisit from the device store. */
 export const FIRST_SCREEN_BUDGET_MS = 300;
 
-/** M1: a revisit paints its first rows from the device store within the limit of the document's arrival (the document's own trip takes as long as the network does), whatever the network does. An open that shows no rows at all within its deadline fails too. */
+/** The middle value, the mean of the two middle ones for an even count; undefined for none. */
+export function median(values: readonly number[]): number | undefined {
+  if (!values.length) return undefined;
+  const sorted = [...values].sort((a, b) => a - b), middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle]! : Math.round((sorted[middle - 1]! + sorted[middle]!) / 2);
+}
+
+/**
+ * M1: a revisit paints its first rows from the device store within the limit of the document's arrival (the document's own trip takes
+ * as long as the network does), whatever the network does. Several revisits are one measurement, their median: one sample moves by
+ * tens of milliseconds from run to run on the same build. Every revisit must still paint from the store, and an open that shows no
+ * rows at all within its deadline fails too.
+ */
 export function firstPaintFromDeviceStore(page: PageReport, limitMs = FIRST_SCREEN_BUDGET_MS): InvariantResult {
   const stored = page.paints.filter(paint => paint.fromDeviceStore);
-  const violations: Violation[] = stored.filter(paint => paint.ms > limitMs)
-    .map(paint => ({ message: `${paint.label}: first rows from the device store took ${paint.ms} ms after the document arrived, over ${limitMs} ms`, detail: paint }));
+  const middle = median(stored.map(paint => paint.ms));
+  const violations: Violation[] = middle === undefined || middle <= limitMs ? [] : [stored.length === 1
+    ? { message: `${stored[0]!.label}: first rows from the device store took ${middle} ms after the document arrived, over ${limitMs} ms`, detail: stored[0] }
+    : { message: `first rows from the device store took a median of ${middle} ms after the document arrived over ${stored.length} revisits (${stored.map(paint => paint.ms).join(', ')} ms), over ${limitMs} ms`, detail: stored }];
   const timedOut = page.paints.filter(paint => paint.timedOut);
   for (const paint of timedOut) violations.push({ message: `${paint.label}: no rows within ${paint.ms} ms`, detail: paint });
   const slowRevisits = page.paints.filter(paint => !paint.fromDeviceStore && !paint.timedOut && /revisit/.test(paint.label));

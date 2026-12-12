@@ -52,6 +52,7 @@ export interface SocketEdgePorts {
   runtimeAgentId: SessionBindings['runtimeAgentId'];
   recoverBinding: SessionBindings['recoverBinding'];
   nativeRefusal: SessionBindings['nativeRefusal'];
+  nativeOwner: SessionBindings['nativeOwner'];
   isPreparing: SessionBindings['isPreparing'];
   activeStreamCount(subject: string): number;
   admitClientMessages: ReturnType<typeof createClientAdmission>;
@@ -59,7 +60,7 @@ export interface SocketEdgePorts {
 
 export function createSocketEdge(ports: SocketEdgePorts) {
   const { brokerState, options, now, ids, scheduler, origin, hostStreamLimit, sessionAllowed, requireHost, permitted, keyHash, track, credentialExpiry,
-    register, send, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, isPreparing, activeStreamCount, admitClientMessages } = ports;
+    register, send, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, nativeOwner, isPreparing, activeStreamCount, admitClientMessages } = ports;
   const setTimeout = scheduler.setTimeout.bind(scheduler);
   const clearTimeout = scheduler.clearTimeout.bind(scheduler);
   /**
@@ -106,6 +107,8 @@ export function createSocketEdge(ports: SocketEdgePorts) {
         readNativeOwner: () => readNativeOwner(host, binding),
         // The CLI's refusal of the Controller, and a retry of the attach it refused, which tells every stream of the session the outcome.
         nativeRefusal: () => nativeRefusal(binding.agentId),
+        // The terminal an attach in the background found holding the session, which the page hears without having to send.
+        nativeOwner: () => nativeOwner(binding.agentId),
         preparing: () => isPreparing(binding.agentId),
         retryNative: () => { if (endedWorkSession(brokerState.teams, binding)) return; void (async () => { requireHost(host.id); await recoverBinding(host, binding, true); })().catch(() => undefined); },
         hostStreams: createHostStreamOpener({

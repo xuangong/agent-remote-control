@@ -53,7 +53,7 @@ export async function startScriptedHost(instance: Pick<Instance, 'origin'>, opti
   try {
     await actAsLocalUser(instance.origin, async request => {
       const response = await request('PUT', `v1/remote/hosts/${hostId}/smart-reading`, { providerId: provider.providerId, enabled: true });
-      // 409: the instance runs without journals (start it with ARC_LOCAL_JOURNALS=1).
+      // 409: the instance runs without journals (it was started with ARC_LOCAL_JOURNALS=0).
       if (!response.ok) throw new Error(`Smart reading could not be turned on for the scripted Host (${response.status}).`);
     });
   } catch (error) {

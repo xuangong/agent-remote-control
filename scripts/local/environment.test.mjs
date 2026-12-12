@@ -73,7 +73,8 @@ test('journal limits come only from a valid ARC_LOCAL_JOURNAL_LIMITS with journa
   assert.equal(journalLimitsFrom({ ARC_LOCAL_JOURNALS: '1', ARC_LOCAL_JOURNAL_LIMITS: '' }), undefined);
   assert.deepEqual(journalLimitsFrom({ ARC_LOCAL_JOURNALS: '1', ARC_LOCAL_JOURNAL_LIMITS: '{"sessionBytes":262144,"hostBytes":8388608,"liveOnlyItems":4}' }),
     { sessionBytes: 262144, hostBytes: 8388608, liveOnlyItems: 4 });
-  assert.throws(() => journalLimitsFrom({ ARC_LOCAL_JOURNAL_LIMITS: '{"sessionBytes":1}' }), /needs ARC_LOCAL_JOURNALS=1/);
+  assert.deepEqual(journalLimitsFrom({ ARC_LOCAL_JOURNAL_LIMITS: '{"sessionBytes":1}' }), { sessionBytes: 1 });
+  assert.throws(() => journalLimitsFrom({ ARC_LOCAL_JOURNALS: '0', ARC_LOCAL_JOURNAL_LIMITS: '{"sessionBytes":1}' }), /needs journals/);
   const refused = text => () => journalLimitsFrom({ ARC_LOCAL_JOURNALS: '1', ARC_LOCAL_JOURNAL_LIMITS: text });
   assert.throws(refused('not json'), /JSON object/);
   assert.throws(refused('[1]'), /JSON object/);

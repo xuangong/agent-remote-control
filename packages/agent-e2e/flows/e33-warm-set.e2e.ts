@@ -1,6 +1,7 @@
 // E33, the Host side kept ready ahead of the person. Two bots are opened once, so the Relay knows them. The Controller restarts with a slow native resume: it resumes the bots
 // itself, without a page, and the page that opens one later finds it resident (no second resume, no wait). Then warming is turned off and the Controller restarts again: the page
-// that opens a bot reads its history from the Relay's journal at once, hears "Preparing…" while the native resume runs, types, and the message is delivered when the runtime is ready.
+// that opens a bot reads its history from the Relay's journal at once, sees the bot Dormant (its presence, never a runtime state) while the native resume runs, types, and the
+// message is delivered when the runtime is ready.
 // Timings are printed (`E33 timings`). Desktop viewport; `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -78,14 +79,23 @@ describe('E33 the Host side is kept ready', () => {
     await sleep(1500);
     // Off means off: the Controller resumed nothing on its own.
     const opensBefore = stack.provider.opens('chief');
+    const away = stack.provider.session('chief');
+    // Every word the bot's header says, from the first frame: the header speaks of the bot's presence, never of its runtime starting.
+    await context.addInitScript(() => {
+      const said: string[] = [];
+      const look = () => { const words = document.querySelector('.lab-bot-conversation .lab-assistant-sentence')?.textContent?.trim(); if (words && said.at(-1) !== words) said.push(words); };
+      new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true });
+      (window as unknown as { headerSaid: string[] }).headerSaid = said;
+    });
     const { page } = await openPageIn(context, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 } });
     const began = Date.now();
     await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
     await showsText(page, 'Chief is ready.');
     timings.coldOpenToHistoryMs = Date.now() - began;
     const sentence = page.locator('.lab-bot-conversation .lab-assistant-sentence');
-    await expect.poll(async () => (await sentence.textContent()) ?? '', { timeout: 10_000 }).toBe('Preparing…');
-    timings.coldPreparingShownMs = Date.now() - began;
+    // While the native resume runs the bot is dormant, and its header says so from its presence.
+    await expect.poll(async () => [await sentence.textContent(), await sentence.getAttribute('data-presence')], { timeout: 10_000 }).toEqual(['Dormant', 'dormant']);
+    expect(stack.provider.session('chief')).toBe(away);
     // The native resume is still running; the page is usable now.
     expect(timings.coldOpenToHistoryMs).toBeLessThan(RESUME_MS);
     await page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first().click();
@@ -96,8 +106,11 @@ describe('E33 the Host side is kept ready', () => {
     await showsText(page, 'Echo: Typed while preparing', RESUME_MS + 25_000);
     timings.coldMessageDeliveredMs = Date.now() - began;
     expect(timings.coldMessageDeliveredMs).toBeGreaterThanOrEqual(RESUME_MS - 500);
-    await expect.poll(async () => (await sentence.textContent()) ?? '').not.toMatch(/Syncing|Preparing/);
-    process.stderr.write(`E33 timings ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', ...timings, resumeMs: RESUME_MS })}\n`);
+    await expect.poll(async () => (await sentence.textContent()) ?? '').not.toMatch(/Syncing|Preparing|Dormant/);
+    expect(await sentence.getAttribute('data-presence')).not.toBeNull();
+    const said = await page.evaluate(() => (window as unknown as { headerSaid: string[] }).headerSaid);
+    expect(said.filter(words => /Preparing|正在准备/.test(words))).toEqual([]);
+    process.stderr.write(`E33 timings ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', ...timings, said, resumeMs: RESUME_MS })}\n`);
     await context.close();
   }, 180_000);
 });

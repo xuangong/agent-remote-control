@@ -41,15 +41,11 @@ describe('conversationSync', () => {
     expect(conversationSync(replica({ restoredFromDevice: true }), { online: false, hostOnline: false })).toBe('offline_saved');
   });
 
-  it('says the Controller is preparing once the page is read and the runtime starts, apart from syncing', () => {
+  it('is not behind while the Controller starts the runtime of a conversation read from the Relay: a starting runtime is no state of the conversation', () => {
     const preparing = { ...replica(), sessionControl: { access: 'control' as const, available: true, preparing: true as const } };
-    expect(conversationSync(preparing, { online: true })).toBe('preparing');
-    expect(conversationSync({ ...preparing, timeline: { ...preparing.timeline, restoredFromDevice: true } }, { online: true })).toBe('syncing');
-    expect(conversationSync({ ...preparing, sessionControl: { access: 'control', available: true } }, { online: true })).toBeUndefined();
-  });
-
-  it('says nothing of preparing while the device is offline: the saved copy is all there is', () => {
-    const preparing = { ...replica(), sessionControl: { access: 'control' as const, available: true, preparing: true as const } };
+    expect(conversationSync(preparing, { online: true })).toBeUndefined();
+    expect(conversationSync(preparing, { online: true, hostOnline: true })).toBeUndefined();
     expect(conversationSync(preparing, { online: false })).toBeUndefined();
+    expect(conversationSync({ ...preparing, timeline: { ...preparing.timeline, restoredFromDevice: true } }, { online: true })).toBe('syncing');
   });
 });

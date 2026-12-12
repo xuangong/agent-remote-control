@@ -108,7 +108,7 @@ write `.arc-local/smoke/<date>/report.json`, a `summary.txt` and the wire transc
 never gate a task and are not part of `pnpm test`.
 
 ```bash
-ARC_LOCAL_JOURNALS=1 pnpm local up        # the instance the run uses; a restart fault runs `up --no-build` with the same variable
+pnpm local up                             # the instance the run uses, with journals (the default); a restart fault runs `up --no-build`
 pnpm smoke:quick                           # M1, M2, M4 and M7 in a few minutes
 pnpm smoke M3 --seed 7 --rounds 4          # one scenario, a replayable seed
 pnpm smoke M4 M5 --seed 7                  # quota pressure and 200 sessions: a scripted Host (no model turns) pairs with the instance; M4 restarts it with tiny journal limits and restores the defaults
@@ -304,8 +304,8 @@ Set these in the shell that runs `pnpm local`.
 | `ARC_LOCAL_READY_TIMEOUT_MS` | How long `up` waits for the site and the Controller registration, as a positive whole number of milliseconds. | `90000` |
 | `ARC_LOCAL_BIN_DIR` | Directory where `up` installs `agent-remote-controller-dev`. | `~/.local/bin` |
 | `ARC_LOCAL_WEB_DIST` | Absolute path of the website build the instance serves; `up --no-build` checks it for `index.html`. `up` does not build into it. The tests use it. | `dist/relay/web` in the checkout |
-| `ARC_LOCAL_JOURNALS` | Set to `1` before `up` to store Host session journals in `relay/relay/journals.sqlite` of the instance (the runner's state directory is `relay/`, and the server keeps its Relay files in a `relay/` inside it). Off by default. Copilot sessions are published from the development Controller once the Host's smart-reading switch names `copilot` (`PUT /v1/remote/hosts/<hostId>/smart-reading`). Export it for every `up`: a restart without it turns journals off. | unset |
-| `ARC_LOCAL_JOURNAL_LIMITS` | JSON object of positive whole numbers that replaces the Relay's journal limits for a run that needs a quota to bite (the smoke scenario M4): `sessionBytes`, `hostBytes`, `liveOnlyItems`. Needs `ARC_LOCAL_JOURNALS=1`. Export it for every `up` that should keep it; the defaults return when it is absent. | unset |
+| `ARC_LOCAL_JOURNALS` | The instance stores Host session journals in `relay/relay/journals.sqlite` (the runner's state directory is `relay/`, and the server keeps its Relay files in a `relay/` inside it), as production keeps them, so a session opens from its journal without waiting for its runtime and local timings match production. Set to `0` before `up` to run without journals, where every open waits for the runtime to start. On by default. Copilot sessions are published from the development Controller once the Host's smart-reading switch names `copilot` (`PUT /v1/remote/hosts/<hostId>/smart-reading`). Export `0` for every `up` that should stay without them: a restart without it turns journals on. | unset (journals on) |
+| `ARC_LOCAL_JOURNAL_LIMITS` | JSON object of positive whole numbers that replaces the Relay's journal limits for a run that needs a quota to bite (the smoke scenario M4): `sessionBytes`, `hostBytes`, `liveOnlyItems`. Needs journals (refused with `ARC_LOCAL_JOURNALS=0`). Export it for every `up` that should keep it; the defaults return when it is absent. | unset |
 
 ## Shared native profiles
 

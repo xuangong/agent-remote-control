@@ -41,7 +41,7 @@ export interface Scenario {
   title: string;
   /** Part of `pnpm smoke:quick`. */
   quick: boolean;
-  /** Pairs a scripted Host that publishes journals, so the instance must run with `ARC_LOCAL_JOURNALS=1`. */
+  /** Pairs a scripted Host that publishes journals, so the instance must keep journals (the default; not `ARC_LOCAL_JOURNALS=0`). */
   journals?: boolean;
   /** Minutes the scenario may run, when its rounds need more than the run's default (8 quick, 40 full). */
   deadlineMinutes?: { quick: number; full: number };

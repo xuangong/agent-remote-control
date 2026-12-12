@@ -36,8 +36,8 @@ timer.unref();
 const git = (...gitArgs: string[]) => execFileSync('git', gitArgs, { cwd: checkout, encoding: 'utf8' }).trim();
 // The scripted Hosts turn smart reading on, which an instance started without journals refuses; say so before anything runs.
 const needsJournals = selected.filter(item => item.journals).map(item => item.id);
-if (needsJournals.length > 0 && process.env.ARC_LOCAL_JOURNALS !== '1') {
-  throw new Error(`${needsJournals.join(', ')} need an instance with journals: export ARC_LOCAL_JOURNALS=1, run pnpm local up, then run the smoke again with it exported.`);
+if (needsJournals.length > 0 && process.env.ARC_LOCAL_JOURNALS === '0') {
+  throw new Error(`${needsJournals.join(', ')} need an instance with journals: unset ARC_LOCAL_JOURNALS=0, run pnpm local up, then run the smoke again.`);
 }
 // Scenarios send through the command line, and a restart can leave it signed out.
 await ensureCommandLineSignedIn({ checkout });

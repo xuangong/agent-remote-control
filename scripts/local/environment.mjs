@@ -41,14 +41,22 @@ export function controllerEnvironment(parent, instance) {
 const journalLimitNames = ['sessionBytes', 'hostBytes', 'liveOnlyItems'];
 
 /**
+ * Whether the instance's Relay keeps Host session journals, as production does: on unless `ARC_LOCAL_JOURNALS` is `0`. Without them every
+ * open of a session waits for its runtime, which production never does, so a local measurement would not match production.
+ */
+export function journalsOn(environment) {
+  return environment.ARC_LOCAL_JOURNALS !== '0';
+}
+
+/**
  * The Relay's journal limits for a run that needs a quota to bite: `ARC_LOCAL_JOURNAL_LIMITS` is a JSON object of positive whole
  * numbers named `sessionBytes`, `hostBytes` or `liveOnlyItems`. Absent, the Relay keeps its production defaults. The limits mean
- * nothing without journals, so they are refused unless `ARC_LOCAL_JOURNALS` is `1`.
+ * nothing without journals, so they are refused when `ARC_LOCAL_JOURNALS` is `0`.
  */
 export function journalLimitsFrom(environment) {
   const text = environment.ARC_LOCAL_JOURNAL_LIMITS;
   if (text === undefined || text === '') return undefined;
-  if (environment.ARC_LOCAL_JOURNALS !== '1') throw new Error('ARC_LOCAL_JOURNAL_LIMITS needs ARC_LOCAL_JOURNALS=1.');
+  if (!journalsOn(environment)) throw new Error('ARC_LOCAL_JOURNAL_LIMITS needs journals: unset ARC_LOCAL_JOURNALS=0.');
   let limits;
   try { limits = JSON.parse(text); } catch { throw new Error('ARC_LOCAL_JOURNAL_LIMITS must be a JSON object.'); }
   if (!limits || typeof limits !== 'object' || Array.isArray(limits)) throw new Error('ARC_LOCAL_JOURNAL_LIMITS must be a JSON object.');

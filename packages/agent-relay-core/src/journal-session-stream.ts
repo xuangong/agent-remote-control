@@ -63,6 +63,11 @@ export interface JournalSessionStreamOptions {
   shown?(shown: boolean): void;
   /** The CLI's refusal of the Controller as a client of the session when the stream negotiates, if any (O48). */
   nativeRefusal?(): NativeRefusal | undefined;
+  /**
+   * The terminal that an attach of the session found holding it, when the stream negotiates. The attach of a journal-served session answers
+   * before the Controller does, so the page learns of the terminal here, without having to send.
+   */
+  nativeOwner?(): NativeSessionOwner | undefined;
   /** Whether the Controller is starting the session's runtime when the stream negotiates. */
   preparing?(): boolean;
   /** Asks the Relay to attach the refused session again, when the page asks for control; the outcome arrives through `nativeRefused`. */
@@ -76,6 +81,8 @@ export interface JournalSessionStream {
   deliver(result: JournalPublished): void;
   /** The CLI refuses the Controller as a client of the session, and why, or no longer does: the stream's control state follows. */
   nativeRefused(refusal: NativeRefusal | undefined): void;
+  /** An attach found a terminal holding the session: the stream is read-only with control on offer, as when the Controller refuses a message for it. */
+  nativeOwned(owner: NativeSessionOwner): void;
   /** The Controller is starting the session's runtime, or finished: the stream's control state tells the page. */
   preparing(on: boolean): void;
   /** The owner let the runtime sleep: the Controller stream ends unless a message waits for it; the browser's stream stays and its next message opens a new one. */
@@ -289,6 +296,8 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       if (refusal) control.nativeRefused(refusal);
       if (tellsPreparing && options.preparing?.()) control.preparing(true);
       control.announce();
+      const owner = options.nativeOwner?.();
+      if (owner) control.controllerRefused('native_session_owned', owner);
     }
     if (!isPhase('negotiating')) return;
     phase = 'live';
@@ -512,5 +521,5 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     dropHostStream();
   }
 
-  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, preparing: on => { if (!isPhase('closed') && tellsPreparing) control.preparing(on); }, releaseHost, close: () => shutdown() };
+  return { receive, deliver, nativeRefused: refusal => { if (!isPhase('closed')) control.nativeRefused(refusal); }, nativeOwned: owner => { if (isPhase('live') && !activityOnly) control.controllerRefused('native_session_owned', owner); }, preparing: on => { if (!isPhase('closed') && tellsPreparing) control.preparing(on); }, releaseHost, close: () => shutdown() };
 }

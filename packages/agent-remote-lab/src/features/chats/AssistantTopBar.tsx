@@ -10,7 +10,7 @@ import type { PresenceView } from '../../kernel/bot-presence-view.js';
  * assistant's name; the state describes it ("Working", "Idle", "Waiting for you") and never repeats a message, which is the roster
  * row's line. `leading` holds the phone's way back to the list, `trailing` the conversation's own actions.
  */
-const SYNC_WORDS = { syncing: 'assistant.header.syncing', offline_saved: 'assistant.header.offlineSaved', host_offline: 'assistant.header.hostOffline', preparing: 'assistant.header.preparing' } as const;
+const SYNC_WORDS = { syncing: 'assistant.header.syncing', offline_saved: 'assistant.header.offlineSaved', host_offline: 'assistant.header.hostOffline' } as const;
 
 export const AssistantTopBar = forwardRef<HTMLButtonElement, {
   id: string; picture?: WindowBotDetails['picture']; name: string; status?: Pick<AssistantStatus, 'state' | 'sentence' | 'mood'>;

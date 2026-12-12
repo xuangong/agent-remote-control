@@ -187,9 +187,10 @@ export function createHostBroker(options: HostBrokerOptions) {
     ownerSubject: options.ownerSubject, rpcTimeoutMs: options.rpcTimeoutMs,
     readableWithoutController: async binding => !!journalSessions && await journalSessions.serves(binding.hostId, binding.providerId, journalSessionKey(binding.providerId, binding.nativeSessionId)).catch(() => false),
     nativeRefusalChanged: (binding, refusal) => journalSessions?.refused(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId), refusal),
+    nativeOwnerFound: (binding, owner) => journalSessions?.owned(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId), owner),
     ...(options.preparingAfterMs === undefined ? {} : { preparingAfterMs: options.preparingAfterMs }),
     preparingChanged: (binding, on) => journalSessions?.preparing(binding.hostId, journalSessionKey(binding.providerId, binding.nativeSessionId), on) });
-  const { runtimeAgentId, sessionRead, recoverBinding, waitForCreation, userMutation, sharedCatalog, nativeRefusal, isPreparing, attachFromJournal } = sessionBindings;
+  const { runtimeAgentId, sessionRead, recoverBinding, waitForCreation, userMutation, sharedCatalog, nativeRefusal, nativeOwner, isPreparing, attachFromJournal } = sessionBindings;
   /**
    * Visibility: tells a Host's Controller the complete set of its sessions that pages show (`journal_shown`), when it registers and
    * whenever the set changes, and attaches each shown session the Controller does not hold on this connection, so that every session a
@@ -244,7 +245,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     throw new BrokerError(404, 'route_not_found', 'Unknown Remote Host route.');
   }
   const socketEdge = createSocketEdge({ brokerState, options, now, ids, scheduler, origin, hostStreamLimit, sessionAllowed, requireHost, permitted, keyHash, track, credentialExpiry,
-    register, send, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, isPreparing, activeStreamCount,
+    register, send, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, nativeOwner, isPreparing, activeStreamCount,
     admitClientMessages: createClientAdmission({ now, owner }) });
   const routes: RouteGroup[] = [
     createControllerRoutes({ access, brokerState, rpc, successionAction: succession.action, options }),

@@ -8,11 +8,13 @@ import { createRoot } from 'react-dom/client';
 import { WorkspaceShell } from './features/windows/WorkspaceShell.js';
 import { GatewayController } from './GatewayController.js';
 import { keepInstallPrompt } from './kernel/app-install.js';
-import { registerAppShell } from './app-shell/register.js';
+import { followNewVersions, registerAppShell } from './app-shell/register.js';
 // The browser may offer installation before anything renders; Settings offers it from then on.
 keepInstallPrompt();
-// A production build starts from its stored shell whatever the network does, and takes a new build at the next launch (app-shell.ts).
-registerAppShell(window, import.meta.env.PROD);
+// A production build starts from its stored shell whatever the network does (app-shell.ts), and an open page moves to a new build at a
+// quiet moment (new-version.ts).
+const appShell = registerAppShell(window, import.meta.env.PROD);
+if (appShell) followNewVersions(window, appShell);
 const App = lazy(() => appModule ?? loadApp());
 import { trackFocusModality } from './kernel/focus-modality.js';
 import './session-view-styles.js';

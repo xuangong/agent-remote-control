@@ -128,8 +128,13 @@ export const workspaceFetch: typeof fetch = async (input, init) => {
     });
   }
   signal?.throwIfAborted();
-  return globalThis.fetch(input, init);
+  if (method === 'GET' || method === 'HEAD') return globalThis.fetch(input, init);
+  writes += 1;
+  try { return await globalThis.fetch(input, init); } finally { writes -= 1; }
 };
+let writes = 0;
+/** Writes to the Relay (a send, a queued message, a saved draft) whose answer has not arrived; a new build waits for them (app-shell). */
+export function workspaceWritesInFlight(): number { return writes; }
 
 /** Frames a socket may hold while access is confirmed; beyond them it closes and its owner reconnects. */
 const HELD_FRAMES = 256, HELD_BYTES = 4 * 1024 * 1024;

@@ -57,4 +57,5 @@ export const common: AreaMessages<typeof english> = {
   'common.disable': '关闭',
   'common.expand': '展开',
   'common.collapse': '收起',
+  'common.updatedDraftsKept': '已更新到新版本，草稿都还在。',
 };

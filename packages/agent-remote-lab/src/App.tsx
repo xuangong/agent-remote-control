@@ -35,6 +35,8 @@ import { useViewModel } from './app/useViewModel.js';
 import { useSessionUse } from './app/useSessionUse.js';
 import { takeSessionUse } from './features/sessions/session-use-page.js';
 import { WorkbenchView } from './app/WorkbenchView.js';
+import { UpdateNotice } from './app-shell/UpdateNotice.js';
+import { restartReason } from './app-shell/register.js';
 import type { AppInputs, AppLate, AppProps } from './app/types.js';
 export type { AppActions, AppProps, LabTransport } from './app/types.js';
 
@@ -93,7 +95,7 @@ function AppContent({
 
   const scope31 = { ...scope30, ...useSessionUse(scope30, openedUse) };
 
-  return <WorkbenchView scope={scope31} />;
+  return <><WorkbenchView scope={scope31} /><UpdateNotice reason={restartReason()} /></>;
 }
 
 

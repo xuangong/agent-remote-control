@@ -1,0 +1,7 @@
+/* One quiet line above the bottom edge after a demanded update; it takes no input and leaves on its own. */
+.lab-update-notice {
+  position: fixed; z-index: 150; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  max-width: calc(100vw - 32px); margin: 0; padding: 6px 14px; pointer-events: none;
+  border-radius: var(--orchard-radius-pill); background: var(--orchard-fill-strong); color: var(--orchard-text-secondary);
+  font-size: var(--orchard-type-footnote-size); line-height: 1.4; text-align: center;
+}

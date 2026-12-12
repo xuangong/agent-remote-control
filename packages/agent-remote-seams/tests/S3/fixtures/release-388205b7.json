@@ -4,7 +4,7 @@
   "relayWorker": "15f8edd8",
   "recordedOn": "2026-11-22",
   "recordedWith": "decodeSessionChannelClientMessage (the Relay side) and decodeSessionChannelServerMessage (the client side) of a temporary git worktree of 388205b7, fed the frames this tree emits (release-skew.fixture.ts) plus ready frames with a flag no release knows",
-  "relayChannelDecoder": "verdict of the Relay of that release on a frame a client sends; a refused frame closes the whole channel with 1008. The two `negotiate` frames with `preparing` are refused because that release's NegotiateRequest is strict (`git show 388205b7:packages/agent-remote-protocol/src/messages.ts`) and has no such field",
+  "relayChannelDecoder": "verdict of the Relay of that release on a frame a client sends; a refused frame closes the whole channel with 1008. The two `negotiate` frames with `preparing` are refused because that release's NegotiateRequest is strict (`git show 388205b7:packages/agent-remote-protocol/src/messages.ts`) and has no such field. The same two with `itemDetail` are refused for the same reason",
   "clientReadyDecoder": "verdict of the client of that release on a ready frame; a refused frame fails the channel"
  },
  "relayChannelDecoder": [
@@ -416,6 +416,39 @@
      "protocolVersion": "1.8.0",
      "type": "negotiate",
      "itemKeys": true,
+     "preparing": true
+    },
+    "idleMs": 11
+   },
+   "verdict": "refused"
+  },
+  {
+   "frame": {
+    "protocolVersion": "1.8.0",
+    "type": "subscribe",
+    "subscriptionId": 1,
+    "agentId": "a",
+    "message": {
+     "protocolVersion": "1.8.0",
+     "type": "negotiate",
+     "itemKeys": true,
+     "itemDetail": true,
+     "preparing": true
+    }
+   },
+   "verdict": "refused"
+  },
+  {
+   "frame": {
+    "protocolVersion": "1.8.0",
+    "type": "subscribe",
+    "subscriptionId": 5,
+    "agentId": "b",
+    "message": {
+     "protocolVersion": "1.8.0",
+     "type": "negotiate",
+     "itemKeys": true,
+     "itemDetail": true,
      "preparing": true
     },
     "idleMs": 11

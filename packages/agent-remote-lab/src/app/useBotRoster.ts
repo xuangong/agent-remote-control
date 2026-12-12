@@ -41,8 +41,13 @@ export function useBotRoster(scope: Pick<AppInputs & WorkbenchRecordsSlice & Foc
   const visibleBots = !windowMode && accessReady && selectedBot.slot && botBinding && displayedBot && botConnection
     && (!compactLayout || !navigation.rosterVisible) && connections.shown(botBinding, botConnection.agentId) ? [displayedBot] : [];
 
+  // The selected bot's conversation is on screen as soon as it shows, before its runtime answers: a dormant bot's history comes from the
+  // Relay at once, and the owner reads it there (conversation-column V18).
+  const readableBots = !windowMode && accessReady && selectedBot.slot && botBinding && displayedBot
+    && (!compactLayout || !navigation.rosterVisible) && navigation.page?.destination !== 'settings' ? [displayedBot] : [];
+
   const latestEligible = useRef(new Set<string>());
-  return { botTargets, botBinding, visibleBots, latestEligible };
+  return { botTargets, botBinding, visibleBots, readableBots, latestEligible };
 }
 
 export type BotRosterSlice = ReturnType<typeof useBotRoster>;

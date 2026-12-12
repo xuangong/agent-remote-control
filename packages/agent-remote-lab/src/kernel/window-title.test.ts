@@ -21,6 +21,14 @@ it.each([
 });
 
 it.each([
+  ['unread chats before the name', 'Chief', 2, '(2) Chief · Orchard'],
+  ['unread chats with no name', undefined, 1, '(1) Orchard'],
+  ['nothing unread', 'Chief', 0, 'Chief · Orchard'],
+] as const)('starts a tab\'s title with %s', (_case, shown, unread, title) => {
+  expect(windowTitle(shown, unread)).toBe(title);
+});
+
+it.each([
   ['a bot by its name, not its session\'s title', { kind: 'bot', groupId: 'notes', viewId: 'chief' }, true, 'Chief'],
   ['a session by its assistant\'s generated name, never the prompt', { kind: 'session', session }, true, names.session(session)],
   ['a group\'s list', { kind: 'section', groupId: 'notes' }, true, undefined],

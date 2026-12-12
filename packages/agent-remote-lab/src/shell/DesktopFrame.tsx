@@ -11,6 +11,7 @@ import { GROWS_RIGHTWARD, keyedWidth, layoutPanels, withPanelWidth, type Resizab
 import { usePanelWidths, useViewportWidth } from '../kernel/usePanelWidths.js';
 import { useTitleBarArea, type TitleBarArea } from '../kernel/useTitleBarArea.js';
 import { PRODUCT_NAME, windowTitle } from '../kernel/window-title.js';
+import { useUnreadInTitle } from '../kernel/app-badge.js';
 import './panels.css';
 
 export { useDetailsBeside } from '../kernel/usePanelWidths.js';
@@ -38,7 +39,8 @@ export function DesktopFrame({ surface, phone, windowBeside = 0, title, style, c
   // Bot mode's panels keep their layout under a page, so its details are where they were when the page closes.
   const bot = layoutPanels(store.widths, phone ? { mode: 'phone' } : { mode: 'bot', viewport });
   const layout = surface === 'bot' || phone ? bot : layoutPanels(store.widths, { mode: 'window', viewport, beside: surface === 'window' ? windowBeside : 0 });
-  useEffect(() => { document.title = windowTitle(title); }, [title]);
+  const unread = useUnreadInTitle();
+  useEffect(() => { document.title = windowTitle(title, unread); }, [title, unread]);
   useEffect(() => () => { document.title = PRODUCT_NAME; }, []);
   const lengths = {
     ...style, '--lab-panel-rail': `${layout.widths.rail}px`, '--lab-panel-sidebar': `${bot.widths.sidebar}px`, '--lab-panel-details': `${bot.widths.details}px`,

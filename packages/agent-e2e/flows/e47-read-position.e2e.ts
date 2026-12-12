@@ -2,8 +2,11 @@
 // Controller. The owner has read Chief on a desktop and keeps a phone on the Chats list. A message the owner sends from the command
 // line, the stand-in for a third device, never marks Chief unread on either device while Chief works; Chief's reply does. The phone
 // opens Chief at the latest message with a "New messages" divider above the reply, and the desktop's row is read again at once.
-// Desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
-import type { Browser, Page } from '@playwright/test';
+// E47b (V18, V20): a reply that arrives while its chat is on the phone's screen stays read on both devices however soon the owner leaves;
+// a dormant chat lists its last message and time on a second phone that never saw it, opening it there reads it on every device, and the
+// owner's own message that wakes the bot marks nothing while it works. The catalog lists no state for sessions it does not hold, as
+// Claude Code's does, so a dormant bot is known only by what its Controller remembers. Desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
+import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
@@ -19,7 +22,8 @@ async function send(page: Page, text: string): Promise<void> {
 const REPLY = 'The build is green.';
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
-  stack = await startStack({ teams: true,
+  // The catalog lists sessions it does not hold open with no state, as Claude Code's does: a dormant bot is known only by what its Controller remembers.
+  stack = await startStack({ teams: true, catalogState: 'unknown',
     turns: text => text.includes('Write the notes.') ? [{ reply: 'Notes written.', streamMs: 1000 }]
       : text.includes('Check the build.') ? [{ tool: 'Bash', input: 'npm run build', output: 'built', ms: 3000 }, { reply: REPLY }] : undefined,
     sessions: {
@@ -97,3 +101,80 @@ it('E47: your own message from another device never marks a chat unread; the rep
     await expect.poll(() => unread(desktop.page, 'Chief'), { timeout: 10_000 }).toBe(false);
   } finally { await phoneContext.close(); await desktop.context.close(); }
 });
+
+const dot = (page: Page, name: string) => row(page, name).locator('.orchard-presence-dot').getAttribute('data-presence');
+
+it('E47b: a reply read while its chat is on screen stays read; a dormant chat lists its last message on a new device, opening it there reads it, and your own message that wakes it marks nothing', async () => {
+  const desktop = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 } });
+  await team(stack, desktop.context);
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  let laterContext: BrowserContext | undefined;
+  try {
+    const phone = await openPageIn(phoneContext, stack.origin + '/?mode=bot', { viewport: { width: 390, height: 844 }, mobile: true });
+    await row(desktop.page, 'Chief').click();
+    await showsText(desktop.page, 'Chief is ready.');
+    // The phone shows Tracker when the owner asks it for notes from the command line: the reply arrives on screen, and the owner
+    // goes back to the list as soon as it shows.
+    await row(phone.page, 'Tracker').click();
+    await showsText(phone.page, 'Tracker is ready.');
+    const TRACKER = `${stack.hostId}/${stack.provider.providerId}/tracker`;
+    expect((await stack.sessionCommand(['send', TRACKER, 'Write the notes.'])).code).toBe(0);
+    await showsText(phone.page, 'Notes written.');
+    await phone.page.locator('.lab-bot-back').first().click();
+    await row(phone.page, 'Tracker').waitFor();
+    // Read where it arrived: neither device ever shows Tracker unread for it.
+    const marked: string[] = [];
+    const started = Date.now();
+    while (!(await row(desktop.page, 'Tracker').innerText()).includes('Notes written.') || Date.now() - started < 3_000) {
+      if (Date.now() - started > 15_000) throw new Error('The reply never reached the desktop list.');
+      for (const [name, page] of [['phone', phone.page], ['desktop', desktop.page]] as const) if (await unread(page, 'Tracker')) marked.push(`${name} at ${Date.now() - started} ms`);
+      await phone.page.waitForTimeout(100);
+    }
+    expect(marked).toEqual([]);
+
+    // The owner asks Tracker to check the build on the desktop and moves to Chief before it answers: its reply is unread.
+    await row(desktop.page, 'Tracker').click();
+    await showsText(desktop.page, 'Notes written.');
+    await send(desktop.page, 'Check the build.');
+    await expect.poll(() => stack.provider.session('tracker')?.sent.some(text => text.includes('Check the build.')) ?? false, { timeout: 10_000 }).toBe(true);
+    await row(desktop.page, 'Chief').click();
+    await showsText(desktop.page, 'Chief is ready.');
+    await expect.poll(() => row(desktop.page, 'Tracker').innerText(), { timeout: 20_000 }).toContain(REPLY);
+    await expect.poll(() => unread(desktop.page, 'Tracker'), { timeout: 10_000 }).toBe(true);
+    // Tracker sleeps: the Host keeps no bot warm and its Controller starts again, so Tracker's runtime is closed and its Host no longer lists it as open.
+    const base = stack.origin + ((await (await desktop.context.request.get(stack.origin + '/auth/status')).json()) as { basePath: string }).basePath;
+    expect((await desktop.context.request.put(`${base}v1/remote/hosts/${stack.hostId}/warm`, { headers: { origin: stack.origin }, data: { limit: 0 } })).ok()).toBe(true);
+    await stack.stopController();
+    // Its next open takes 8 s, as a cold native resume does: whatever opens it, the chat is dormant meanwhile.
+    stack.provider.slowResume(8_000);
+    await stack.startController();
+    await expect.poll(() => dot(desktop.page, 'Tracker'), { timeout: 15_000 }).toBe('dormant');
+
+    // A second phone that never saw Tracker lists the dormant chat with its last message and time, unread, as its history has it.
+    laterContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const later = await openPageIn(laterContext, stack.origin + '/?mode=bot', { viewport: { width: 390, height: 844 }, mobile: true });
+    await expect.poll(() => row(later.page, 'Tracker').innerText(), { timeout: 3_000 }).toContain(REPLY);
+    expect(await dot(later.page, 'Tracker')).toBe('dormant');
+    expect(await row(later.page, 'Tracker').locator('.lab-bot-time').count()).toBe(1);
+    expect(await unread(later.page, 'Tracker')).toBe(true);
+    // Opened there while it sleeps, Tracker is read on every device.
+    await row(later.page, 'Tracker').click();
+    await showsText(later.page, REPLY);
+    await expect.poll(() => unread(desktop.page, 'Tracker'), { timeout: 10_000 }).toBe(false);
+    await expect.poll(() => unread(phone.page, 'Tracker'), { timeout: 10_000 }).toBe(false);
+    await later.page.locator('.lab-bot-back').first().click();
+    await row(later.page, 'Chief').waitFor();
+
+    stack.provider.slowResume(0);
+    // The owner's own message from the command line wakes Tracker: no device marks it unread while it works, until its reply.
+    expect((await stack.sessionCommand(['send', TRACKER, 'Check the build.'])).code).toBe(0);
+    const ownSend: string[] = [];
+    const sent = Date.now();
+    while (Date.now() - sent < 2_800) {
+      for (const [name, page] of [['later', later.page], ['desktop', desktop.page], ['phone', phone.page]] as const) if (await unread(page, 'Tracker')) ownSend.push(`${name} at ${Date.now() - sent} ms`);
+      await later.page.waitForTimeout(100);
+    }
+    expect(ownSend).toEqual([]);
+    await expect.poll(() => unread(later.page, 'Tracker'), { timeout: 15_000 }).toBe(true);
+  } finally { await laterContext?.close(); await phoneContext.close(); await desktop.context.close(); }
+}, 60_000);

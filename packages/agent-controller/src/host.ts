@@ -412,6 +412,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       return liveSessionStates();
     },
     replies: session => sessionReplies.facts(session),
+    remembered: () => sessionReplies.remembered().filter(session => options.providerEnabled?.(session.providerId) !== false),
     // A member the keeper gave up on cannot be opened either, even when no open said why.
     openFailures: session => openFailures.codeOf(session) ?? (warmKeeper.capped(`${session.providerId}:${session.nativeSessionId}`) ? 'session_attach_failed' : undefined),
     catalogs: () => providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false)
@@ -562,6 +563,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     available: () => !admission.stopped,
     supportedProviders: () => providers.all().filter(({ adapter }) => options.providerEnabled?.(adapter.descriptor.providerId) !== false
       && adapter.descriptor.sessionExtensions?.instructions && adapter.descriptor.sessionExtensions?.tools).map(({ adapter }) => adapter.descriptor.providerId),
+    resident: (providerId, nativeSessionId) => { const binding = sessions.byNative(providerId, nativeSessionId); return !!binding && !!liveAgent(binding.agentId); },
     async acquire(providerId, nativeSessionId) {
       if (admission.stopped || options.providerEnabled?.(providerId) === false) throw new Error('Session provider is unavailable.');
       const binding = await tracked(project(providerId, randomUUID(), nativeSessionId));

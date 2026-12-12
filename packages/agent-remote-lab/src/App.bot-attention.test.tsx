@@ -71,6 +71,31 @@ it("shows each bot's latest reply and time, a dot while it is unread, and marks 
   } finally { await app.close(); }
 });
 
+it('marks a reply read as its conversation on screen renders it, before its Host shares the reply, at the time the Host dates it', async () => {
+  const scope = 'http://localhost/u/bot-read-on-render/';
+  seedGroup(scope, botGroup('A')); history.replaceState(null, '', '/?window=A');
+  const repliedAt = Date.parse('2026-12-12T22:34:27.921Z');
+  const entry = (seq: number, type: 'user_message' | 'assistant_message', text: string, timestamp: string) => ({ providerId: 'recorded', seqStart: seq, seqEnd: seq, timestamp, turnId: 'A1-turn',
+    resources: [], collapsed: [], sourceSeqRanges: [{ startSeq: seq, endSeq: seq }], item: { type, text } });
+  const app = await mountBotApp(scope, { hosted: true, timeline: [entry(1, 'user_message', 'Reply with ARRIVAL.', '2026-12-12T22:34:25.000Z'),
+    entry(2, 'assistant_message', 'ARRIVAL', '2026-12-12T22:34:27.921Z'), entry(3, 'assistant_message', '  ', '2026-12-12T22:34:29.000Z')] });
+  const row = (name: string) => [...app.container.querySelectorAll<HTMLElement>('[aria-label="Chats"] .lab-bot-row')]
+    .find(item => item.querySelector('.lab-bot-name')?.textContent === name);
+  try {
+    await until(() => expect(app.workspace().window?.id).toBe('A'));
+    await app.switchMode('bot');
+    await act(async () => app.emitReads({ snapshot: true, since: repliedAt - 60_000, reads: [] }));
+    await act(async () => row('A1')!.click());
+    // No reply facts have arrived: the rendered reply is the position, so another device or a later visit never sees it unread.
+    await until(() => expect(app.markedReads).toEqual([{ nativeSessionId: 'A1', readAt: repliedAt }]));
+    // The Host's facts for the same reply move nothing.
+    await act(async () => app.emitStates({ snapshot: true, hosts: [host], states: [state('A1', 'idle', { replyAt: repliedAt, preview: 'ARRIVAL' })] }));
+    await until(() => expect(row('A1')?.querySelector('.lab-bot-sentence')?.textContent).toBe('ARRIVAL'));
+    expect(row('A1')!.dataset.unread).toBeUndefined();
+    expect(app.markedReads).toEqual([{ nativeSessionId: 'A1', readAt: repliedAt }]);
+  } finally { await app.close(); }
+});
+
 it('shows the live line while a bot works, in its conversation, and says it in its row and its top bar', async () => {
   const scope = 'http://localhost/u/bot-typing/';
   seedGroup(scope, botGroup('A')); history.replaceState(null, '', '/?window=A');

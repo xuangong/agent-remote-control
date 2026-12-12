@@ -10,7 +10,7 @@ search), the palette's status line.
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 14 | 14 | 0 | 0 |
+| 14 | 14 | 14 | 0 |
 
 ## Cost, measured on the owner's sessions (this Mac, 2026-12-12)
 1,314 native sessions (947 Claude Code, 367 Codex), April to December 2026, 246,369 items. Sizes in UTF-8, per session:
@@ -89,8 +89,27 @@ What follows from it:
   would be without a backfill (the publisher's lane serializes them, as `answerOlder` does).
 - C14. Nothing a backfill publishes reaches the index except message text, with credentials replaced (message-search C7, C8).
 
-## Tests (planned)
-Unit: the scheduler's order, idle gate, throttle and resume with a fake clock and a stub source; the detail-less item through the
-publisher, the Relay journal and the fill; the budgets. Contract: the detail-less item and `reach` in the fixtures. E-flow: a Host with
-a long dormant session is idle, search reaches a word from its oldest page, the palette says how far it reached until the backfill ends,
-and the session opens from the journal with the Controller's reader stubbed out.
+## Tests
+
+| Clause | Test(s) that prove it |
+|---|---|
+| C1 | protocol `item-detail.test.ts` (fixture `item-detail.v1.json`, every kind); Controller `journal-publisher.test.ts` > "backfills older history before the journal's oldest item: messages whole, a step without its detail, marked backfill" (and a fill restores it whole with the same digest); journal `journal-detail.test.ts`; Relay `journal-session-detail.test.ts` (detail request online and with the Controller away); client and timeline row tests (loading, on the computer, filled); E47 (a step opened reads its output from the computer) |
+| C2 | `history-backfill.test.ts` > "waits for the Host to be idle 30 s, then backfills the most recently active session first and the oldest last" |
+| C3 | `history-backfill.test.ts` > "pauses while a turn runs and starts again only after 30 s of quiet" |
+| C4 | `history-backfill.test.ts` > "takes a step every 2 s at most, and no more than 4 MiB a minute"; provider tests: Claude `history-timeline.test.ts` (no query port, catalog only), Codex `native-timeline.test.ts` (only initialize, thread/read, thread/turns/list) and the Codex native check (no resume, no turn) |
+| C5 | `history-backfill.test.ts` > "goes on from the ledger after a restart", "the backfill ledger in a file"; the acknowledgement's `oldestItemKey` (Relay and Cloudflare tests, uplink transcripts) |
+| C6 | `history-backfill.test.ts` > "steps a session a runtime already publishes through that publication, and opens none", "moves on from a session whose journal does not go live" |
+| C7, C8, C10 | Relay `host-journals-backfill.test.ts` (8 MiB a session, 256 MiB a Host, refusal leaves the journal whole); Controller "stops a session's backfill when the Relay refuses it for its budget" |
+| C9 | message-search.md C13 (64 MiB per Host) |
+| C11 | Relay search-routes reach tests; `history-backfill.test.ts` > "reports how far it reached"; palette reach tests (en, zh, other year); E47 (no reach once done) |
+| C12 | Relay: a session bound from its journal head opens at once; E47 (the session never opened shows its first rows in about 0.1 s, its runtime started only after) |
+| C13 | journal-publisher tests (prepends in the lane, live rows unchanged) |
+| C14 | message-search C7, C8 (the index takes message text only) |
+
+## Measured end to end (E47, this Mac, 2026-12-12)
+A session of 600 rows nobody opened, with a command among its oldest rows:
+
+| Browser | Searchable after the Controller connected (idle wait 500 ms) | Opened from the journal: first rows | At the match | 
+|---|---:|---:|---:|
+| Chromium | 661 ms | 94 ms | 516 ms |
+| WebKit | 1,832 ms | 123 ms | 751 ms |

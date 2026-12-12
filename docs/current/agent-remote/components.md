@@ -43,6 +43,7 @@ new file and a row here.
 | Stop everything a bot runs | [bot-stop.md](components/bot-stop.md) |
 | Live missions: a chief sets its staff bot's mission and guidance | [bot-mission.md](components/bot-mission.md) |
 | Event routines: sources, signatures and quiet runs | [routine-events.md](components/routine-events.md) |
+| App shell: the installed app's start and its move to a new build | [app-shell.md](components/app-shell.md) |
 
 Every clause now names the tests that prove it (220 clauses on 2026-11-22, without the CLI simulator's). The 43 gaps were closed on 2026-11-21 (each component's "Gaps closed"): 42 by a
 unit test, a vector row or a seam test with mock data, each under 300 ms and each failing when the rule it proves is broken (by a

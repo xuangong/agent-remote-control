@@ -895,7 +895,8 @@
         "E41",
         "E42",
         "E44",
-        "E45"
+        "E45",
+        "E46"
       ],
       "invariants": [
         "draft-ownership",

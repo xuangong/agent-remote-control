@@ -4,7 +4,7 @@
  * the script at every navigation, bypassing its HTTP cache. A refused registration leaves the page as it was.
  */
 import { SERVICE_WORKER_PATH } from '@orchardworks/agent-relay-core/static-site';
-import { adoptNewVersions, takeRestartReason, type NewVersions, type RestartReason } from './new-version.js';
+import type { NewVersions } from './new-version.js';
 
 export interface AppShellHost {
   readonly navigator: { readonly serviceWorker?: { register(url: string, options: RegistrationOptions): Promise<{ update(): Promise<unknown> } | void> } };
@@ -52,9 +52,6 @@ export interface WorkbenchState { writesInFlight(): number; saveState(): void }
 const noWorkbench: WorkbenchState = { writesInFlight: () => 0, saveState: () => undefined };
 let workbench = noWorkbench;
 let versions: NewVersions | undefined;
-let startedBy: RestartReason | undefined;
-/** Why this page started: a restart onto a new build (`quiet` or `demanded`), or a launch. */
-export function restartReason(): RestartReason | undefined { return startedBy; }
 
 /** The workbench lends its state while it runs; before it has started there is nothing to save. */
 export function lendWorkbenchState(state: WorkbenchState): () => void {
@@ -62,11 +59,12 @@ export function lendWorkbenchState(state: WorkbenchState): () => void {
   return () => { if (workbench === state) workbench = noWorkbench; };
 }
 /** The Relay sent something this page cannot read: take the new build now (new-version.ts). */
-export function demandNewVersion(): void { versions?.demand(); }
+export function demandNewVersion(): void { if (versions) versions.demand(); else demandedEarly = true; }
+let demandedEarly = false;
 
-/** Moves this browser page to each new build at a quiet moment. */
-export function followNewVersions(page: Window, shell: AppShell): void {
-  startedBy = takeRestartReason(sessionStorageOf(page));
+/** Moves this browser page to each new build at a quiet moment; the rules load after the page has started (new-version.ts). */
+export async function followNewVersions(page: Window, shell: AppShell): Promise<void> {
+  const { adoptNewVersions } = await import('./new-version.js');
   versions = adoptNewVersions({
     document: page.document,
     ...(page.navigator.serviceWorker ? { serviceWorker: page.navigator.serviceWorker } : {}),
@@ -81,6 +79,7 @@ export function followNewVersions(page: Window, shell: AppShell): void {
     check: shell.check,
     now: Date.now,
   });
+  if (demandedEarly) versions.demand();
 }
 
 function sessionStorageOf(page: Window): Storage | undefined {

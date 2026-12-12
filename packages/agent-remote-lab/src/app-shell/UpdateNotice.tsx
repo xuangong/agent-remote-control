@@ -4,10 +4,21 @@
  */
 import { useEffect, useState } from 'react';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import type { RestartReason } from './new-version.js';
+import { takeRestartReason, type RestartReason } from './new-version.js';
 import './update-notice.css';
 
 export const UPDATE_NOTICE_MS = 5_000;
+
+let startedBy: RestartReason | undefined | null = null;
+/** Why this page started, read once from the tab's record: a restart onto a new build, or a launch (`undefined`). */
+export function restartReason(): RestartReason | undefined {
+  if (startedBy === null) {
+    let storage: Storage | undefined;
+    try { storage = window.sessionStorage; } catch { /* No record: a launch. */ }
+    startedBy = takeRestartReason(storage);
+  }
+  return startedBy;
+}
 
 export function UpdateNotice({ reason }: { reason: RestartReason | undefined }) {
   const t = useTranslate();

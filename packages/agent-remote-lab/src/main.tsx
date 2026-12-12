@@ -14,7 +14,7 @@ keepInstallPrompt();
 // A production build starts from its stored shell whatever the network does (app-shell.ts), and an open page moves to a new build at a
 // quiet moment (new-version.ts).
 const appShell = registerAppShell(window, import.meta.env.PROD);
-if (appShell) followNewVersions(window, appShell);
+if (appShell) void followNewVersions(window, appShell);
 const App = lazy(() => appModule ?? loadApp());
 import { trackFocusModality } from './kernel/focus-modality.js';
 import './session-view-styles.js';

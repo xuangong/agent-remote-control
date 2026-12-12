@@ -53,11 +53,20 @@ const inView = (page: Page, text: string) => page.evaluate(needle => {
   return inner.bottom > outer.top && inner.top < outer.bottom;
 }, text);
 
+/** Whether the entry with `text` is the one the timeline marks as revealed (`data-inspected`), and the only one. */
+const highlighted = (page: Page, text: string) => page.evaluate(needle => {
+  const marked = [...document.querySelectorAll<HTMLElement>('.agent-timeline-entry[data-inspected="true"]')];
+  return marked.length === 1 && !!marked[0]!.textContent?.includes(needle);
+}, text);
+
 it('E47: a session never opened is backfilled while the Host is idle, search finds its oldest rows, and it opens from the journal at the match', async () => {
   const { context, page } = await openPage(browser, stack.sessionUrl('other'));
   try {
     await waitForEntries(page, 2);
     await expect.poll(async () => (await relaySearch(page, 'pelican')).matches.map(match => match.nativeSessionId), { timeout: 60_000, interval: 250 }).toEqual(['dormant']);
+    // The match is older than the newest 200 rows a Controller offers when a chat opens: only the backfill put it in the index.
+    expect(ROWS - WORD_ROW).toBeGreaterThan(200);
+    expect((await relaySearch(page, 'pelican')).matches.map(match => match.itemKey)).toEqual([`dormant:r${WORD_ROW}`]);
     const backfillMs = performance.now() - stackReadyAt;
     // Every session is in: the answer no longer says how far search reached.
     await expect.poll(async () => (await relaySearch(page, 'pelican')).reach, { timeout: 30_000 }).toBeUndefined();
@@ -73,6 +82,8 @@ it('E47: a session never opened is backfilled while the Host is idle, search fin
     await page.locator('.agent-timeline-entry').first().waitFor({ timeout: 20_000 });
     const firstRowsMs = performance.now() - chosen;
     await expect.poll(() => inView(page, 'Pelican crossing approved'), { timeout: 30_000 }).toBe(true);
+    // The chat marks the message the search found.
+    await expect.poll(() => highlighted(page, 'Pelican crossing approved'), { timeout: 10_000 }).toBe(true);
     const atMatchMs = performance.now() - chosen;
     // The command came without its output; opening it asks the computer, which is online, for the output.
     await chooseProcessMode(page, 'Full');

@@ -48,6 +48,12 @@ const inView = (page: Page, text: string) => page.evaluate(needle => {
   return inner.bottom > outer.top && inner.top < outer.bottom;
 }, text);
 
+/** Whether the entry with `text` is the one the timeline marks as revealed (`data-inspected`), and the only one. */
+const highlighted = (page: Page, text: string) => page.evaluate(needle => {
+  const marked = [...document.querySelectorAll<HTMLElement>('.agent-timeline-entry[data-inspected="true"]')];
+  return marked.length === 1 && !!marked[0]!.textContent?.includes(needle);
+}, text);
+
 it('E46: search finds a word written 20 minutes ago in a chat of 600 rows, and opens that chat at the message', async () => {
   const { context, page } = await openPage(browser, stack.sessionUrl('long'));
   try {
@@ -81,6 +87,8 @@ it('E46: search finds a word written 20 minutes ago in a chat of 600 rows, and o
     const chosen = performance.now();
     await result.click();
     await expect.poll(() => inView(page, 'We met Shannon at the station'), { timeout: 20_000 }).toBe(true);
+    // The chat marks the message the search found.
+    await expect.poll(() => highlighted(page, 'We met Shannon at the station'), { timeout: 10_000 }).toBe(true);
     const openMs = performance.now() - chosen;
     process.stderr.write(`E46 latency (${process.env.E2E_BROWSER ?? 'chromium'}, chat of ${ROWS} rows, ${firstRows} on its first screen, the match ${ROWS - WORD_ROW} rows from the end): Relay search ${relayMs.toFixed(0)} ms, palette result after typing ${resultMs.toFixed(0)} ms (200 ms of it the typing pause), open at the match ${openMs.toFixed(0)} ms\n`);
   } finally { await context.close(); }

@@ -1,9 +1,7 @@
 import { expect, it } from 'vitest';
 import { render } from '../../test/setup.js';
 import type { ConversationSync } from '@orchardworks/agent-client';
-import { translator } from '@orchardworks/agent-client';
 import { AssistantTopBar } from './AssistantTopBar.js';
-import { presenceView } from '../../kernel/bot-presence-view.js';
 import type { ConnectionView } from '../../kernel/connection-title.js';
 
 const bar = (status: { state: 'idle' | 'working' | 'needs_you' | 'failed' | 'unknown'; sentence: string }) =>

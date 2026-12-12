@@ -106,7 +106,8 @@ it('opens a session in the view that shows it, in the current Window or in anoth
       field(app.container).dispatchEvent(new Event('input', { bubbles: true }));
     });
     const result = palette(app.container).querySelector('[role="group"][aria-label="Sessions"] [role="option"]');
-    expect(result?.querySelector('.lab-command-title')?.textContent).toBe('R1');
+    // R1 has no title of its own: its native ID finds it, and the palette names it without showing the ID.
+    expect(result?.querySelector('.lab-command-title')?.textContent).toBe('Untitled session');
     expect(result?.querySelector('.lab-command-subtitle')?.textContent).toBe('Lab server · Recorded Provider');
     await search(app.container, 'R1');
     await until(() => expect(app.workspace().window?.id).toBe('R'));
@@ -237,5 +238,28 @@ it('finds a chat by its latest reply and names its group, the default one for an
     expect([result?.querySelector('.lab-command-title')?.textContent, result?.querySelector('.lab-command-subtitle')?.textContent]).toEqual(['Pebble', 'Ungrouped']);
     await act(async () => { field(app.container).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
     await until(() => expect(currentBot(app.container)).toBe('Pebble'));
+  } finally { await app.close(); }
+});
+
+it('lists the groups people made under Groups by name, never an assistant\'s own group named after its session or its native ID', async () => {
+  const scope = 'http://localhost/u/palette-groups/';
+  seedGroup(scope, section('S', 'Support', 'Helper'));
+  // Two groups New assistant made: one named after a first prompt, one still named after its session's native ID.
+  for (const [id, title, name] of [['P', 'Draft the notes', 'Pebble'], ['Q', '01a26a97-5c1e-4a52-9d2f-8f0e2b7c4d11', 'Quill']] as const) {
+    const own = botGroup(id); own.window.views = [createWindowView(`${id}1`, { ...botTarget(`${id}1`), title }, 'primary')];
+    own.window.title = title; own.window.selectedPrimaryViewId = `${id}1`; own.window.selectedViewId = `${id}1`; own.bots = { rank: id === 'P' ? 'y' : 'z', members: { [`${id}1`]: { name } } };
+    seedGroup(scope, own);
+  }
+  history.replaceState(null, '', '/?mode=bot');
+  const app = await mountBotApp(scope, { hosted: true });
+  try {
+    await app.switchMode('bot');
+    await until(() => expect(app.container.querySelectorAll('.lab-bot-roster-list .lab-bot-row').length).toBeGreaterThanOrEqual(3));
+    await shortcut();
+    const titles = (group: string) => [...palette(app.container).querySelectorAll(`[role="group"][aria-label="${group}"] .lab-command-title`)].map(node => node.textContent);
+    expect(titles('Groups')).toContain('Support');
+    expect(titles('Groups')).not.toContain('Draft the notes');
+    expect(palette(app.container).textContent).not.toContain('01a26a97');
+    expect(titles('Assistants')).toEqual(expect.arrayContaining(['Pebble', 'Quill']));
   } finally { await app.close(); }
 });

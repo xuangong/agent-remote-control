@@ -403,3 +403,41 @@ describe('an entry a message search asks to reveal', () => {
     expect(container.querySelector('.agent-timeline-entry[data-inspected="true"]')).toBeNull();
   });
 });
+
+describe('the control that loads earlier activity', () => {
+  const entry = (seq: number) => ({ providerId: 'recorded', itemKey: `item-${seq}`, seqStart: seq, seqEnd: seq, timestamp: '2026-10-03T00:00:00Z',
+    sourceSeqRanges: [], collapsed: [], resources: [], item: { type: 'assistant_message' as const, text: `Reply ${seq}` } });
+  const from = (first: number): AgentReplicaState => ({ ...replicaState, timeline: { ...replicaState.timeline, hasOlder: true,
+    entries: Array.from({ length: 7 - first }, (_, index) => entry(first + index)) } });
+
+  function Harness({ initial, older }: { initial: AgentReplicaState; older(state: AgentReplicaState): AgentReplicaState | Error }) {
+    const [state, setState] = useState(initial);
+    return <SessionWorkbench state={state} sessionStatus="ready" headingMode="toolbar"
+      actions={{ loadOlder: async () => { const next = older(state); if (next instanceof Error) throw next; setState(next); } }} />;
+  }
+  const button = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('.agent-load-older');
+  const press = async (container: HTMLElement) => { await act(async () => { button(container)!.click(); }); await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); };
+
+  it('stays while a read brings older rows and the Relay says there are more', async () => {
+    const container = await render(<Harness initial={from(5)} older={state => from(state.timeline.entries[0]!.seqStart - 2)} />);
+    expect(button(container)?.textContent).toBe('Load earlier activity');
+    await press(container);
+    expect(container.querySelector('.agent-timeline-entry[data-entry-key="item-3"]')).not.toBeNull();
+    expect(button(container)?.textContent).toBe('Load earlier activity');
+  });
+
+  it('is gone once a read brings nothing older, though the page still claims older history', async () => {
+    const container = await render(<Harness initial={from(1)} older={state => ({ ...state, timeline: { ...state.timeline, entries: [...state.timeline.entries] } })} />);
+    await press(container);
+    expect(button(container)).toBeNull();
+    expect(container.querySelector('.agent-history-controls')).toBeNull();
+    expect(container.querySelector('.agent-timeline-entry[data-entry-key="item-1"]')).not.toBeNull();
+  });
+
+  it('stays with the failure when a read fails, so it can be tried again', async () => {
+    const container = await render(<Harness initial={from(5)} older={() => new Error('The Host is offline.')} />);
+    await press(container);
+    expect(button(container)?.textContent).toBe('Load earlier activity');
+    expect(container.querySelector('.agent-history-error')?.textContent).toBe('The Host is offline.');
+  });
+});

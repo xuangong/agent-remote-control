@@ -75,6 +75,8 @@ export interface AgentTimelineProps {
   readonly onOpenChildSession?: (child: AgentChildSessionView) => void | Promise<void>;
   readonly historyLoading?: boolean;
   readonly historyError?: string;
+  /** The last older read brought nothing older: the start is reached as far as it can be read now, so no control to load more shows. */
+  readonly historyAtStart?: boolean;
   readonly onLoadOlder?: () => void | Promise<void>;
   readonly onInteractionResponse?: (requestId: string, response: AgentInteractionResponse) => Promise<void>;
   /** An answer was refused as no longer pending; the card became a notice. `held` are the requests the timeline still showed as waiting. */
@@ -120,6 +122,7 @@ export function AgentTimeline({
   onLoadOlder,
   historyLoading,
   historyError,
+  historyAtStart = false,
   onOpenChildSession,
   onInteractionResponse,
   onInteractionStale,
@@ -310,9 +313,10 @@ export function AgentTimeline({
   const subSessions = directory && nativeSessionId && state.agent?.providerId ? directory.owned({ providerId: state.agent.providerId, nativeSessionId }) : undefined;
   children.sort((a, b) => (Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? ''))
     || discovered.current.order.get(a.nativeSessionId)! - discovered.current.order.get(b.nativeSessionId)!);
+  const olderToRead = state.timeline.hasOlder && !historyAtStart;
   return <ItemDetailContext.Provider value={onReadDetail}><ResourceDownloadContext.Provider value={onDownloadResource}><section className="agent-remote-surface" aria-label={t('timeline.label')}>
 
-    {state.timeline.hasOlder ? <HistoryControls loading={historyLoading} error={historyError}
+    {olderToRead ? <HistoryControls loading={historyLoading} error={historyError}
       key={JSON.stringify([state.agent?.id])}
       onLoadOlder={onLoadOlder}
     /> : timelineStart ?? null}
@@ -323,7 +327,7 @@ export function AgentTimeline({
       {turns.length === 0 && outgoing.length === 0
         // Until the timeline's first page or the device's copy arrived, nothing is known of it: the shape of a conversation shows, never that it is empty.
         ? !state.timeline.initialized ? <TimelineSkeleton />
-          : timelineStart && !state.timeline.hasOlder ? null : <EmptyState className="agent-timeline-empty" title={t('timeline.empty')} />
+          : timelineStart && !olderToRead ? null : <EmptyState className="agent-timeline-empty" title={t('timeline.empty')} />
         : blocks.map(block => {
             if (block.kind === 'activity') {
               const rows = block.entries.map(entry => ({ entry, key: timelineEntryKey(entry) }));

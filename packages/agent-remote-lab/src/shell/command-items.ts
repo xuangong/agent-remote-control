@@ -22,6 +22,12 @@ export function commandSessions(...sources: readonly (readonly SessionSource[])[
   return [...sessions.values()].map(session => session.title ? session : { ...session, title: session.nativeSessionId });
 }
 
+/** The name the palette shows for a session: its title, or "Untitled session" while its title is only its native ID, which is never shown as a name. */
+export function sessionName(session: Pick<CommandSession, 'title' | 'nativeSessionId'>, t: Translate = translator('en')): string {
+  const title = session.title.trim();
+  return title && title !== session.nativeSessionId ? title : t('details.untitledSession');
+}
+
 /** "Host · Provider": the Host's name ("Lab server" for this server) and the provider's name when the Host reports it. */
 export function sessionSubtitle(session: Pick<CommandSession, 'hostId' | 'providerId'>, hosts: readonly RemoteHost[], localProviders: readonly Pick<AgentProviderDescriptor, 'providerId' | 'displayName'>[], t: Translate = translator('en')): string | undefined {
   const host = hosts.find(candidate => candidate.id === session.hostId);

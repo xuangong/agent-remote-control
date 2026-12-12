@@ -77,7 +77,9 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   const loading = useRef<{ identity: string; promise: Promise<void> }>();
   const attemptedCursor = useRef<string>();
   const historyIntent = useRef(false);
-  const [historyState, setHistoryState] = useState<{ identity: string; pending: boolean; error?: string }>();
+  // `from`: the first row's cursor when the last older read began. A read that settled without error and left the first row where it was
+  // brought nothing older: the start is as far as the conversation can be read now, and nothing at the top offers to load more.
+  const [historyState, setHistoryState] = useState<{ identity: string; pending: boolean; error?: string; from?: string }>();
 
   // Bottom-origin viewports use column-reverse around one normally ordered content
   // element. Zero stays at the latest content as the browser lays out new dimensions.
@@ -464,8 +466,9 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     following.current = false;
     captureAnchor();
     captureReadingContinuity();
-    attemptedCursor.current = historyRef.current?.cursor;
-    setHistoryState({ identity: requestIdentity, pending: true });
+    const from = historyRef.current?.cursor;
+    attemptedCursor.current = from;
+    setHistoryState({ identity: requestIdentity, pending: true, ...(from === undefined ? {} : { from }) });
     const promise = Promise.resolve().then(() => {
       if (currentIdentity.current === requestIdentity && loading.current?.promise === promise) return action();
     }).catch((error: unknown) => {
@@ -535,6 +538,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     firstUnread: firstUnread?.identity === identity ? firstUnread.key : undefined, revealFirstUnread,
     historyLoading: historyState?.identity === identity && historyState.pending,
     historyError: historyState?.identity === identity ? historyState.error : undefined,
+    historyAtStart: historyState?.identity === identity && !historyState.pending && historyState.error === undefined
+      && historyState.from !== undefined && historyState.from === history?.cursor,
     onWheel, onPointerDown, onKeyDown, onFocus,
     onTouchStart: (event: TouchEvent<HTMLDivElement>) => { touchY.current = event.touches[0]?.clientY; },
     onTouchMove,

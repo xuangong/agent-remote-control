@@ -3,7 +3,7 @@ Module: `agent-client/src/client/session-presentation.ts` and `agent-client/src/
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 23 | 4 | 4 | 0 |
+| 24 | 4 | 4 | 0 |
 
 ## Purpose
 - C1. One pure function set says what a person sees of a session: its one business notice (`sessionNotice`), whether the composer takes input and whether a send goes now (`composerAvailability`), and the activity label (`sessionActivityLabel`). Views read these and never read connection phase, control check, synchronization or runtime recovery for words or enablement (target T5).
@@ -39,6 +39,7 @@ Module: `agent-client/src/client/session-presentation.ts` and `agent-client/src/
 - C21. A failed or unavailable session's notice carries the name of the Host it is on when the Relay gave one (`hostName`), and its words end with "This happened on <Host>." (zh: "问题出在 <Host> 上。"); the composer's disabled words say the same. Without a Host name the words are as before. (Tests: `session-presentation.test.ts`, the vector rows "Host named".)
 - C22. The notice of a session that failed to open (`SessionConnectionNotice`, in the lab) names the computer the request was sent to in the same words, using the page's label of that computer (equal names told apart); a request with no known computer says nothing. For the failure codes `native_unresponsive`, `native_session_owned`, `native_owner_changed`, `native_stop_unconfirmed`, `resume_rejected`, `session_attach_failed`, `session_extensions_mismatch` and `provider_unavailable` the notice is the page's own words (`sessions.failure.*`, en and zh), saying what happened and what to do, naming the coding agent and the computer and never sending the person to a Controller log; any other code keeps the words the Controller sent (the incident dialog keeps `sessionErrorWords`, which is for the owner diagnosing). (Tests: `SessionConnectionNotice.test.tsx`, `host-runs-on.spec.ts`.)
 - C23. A session found in the command palette shows "<computer> · <agent>" under its title, the computer written as the computers list writes it (two equal names carry the last four characters of the id). (Test: `command-items.test.ts`.)
+- C24. The command palette names things, never shows an id. A session whose title is empty or only its native ID reads "Untitled session" / "未命名会话" (`sessionName`), and its native ID still finds it without being shown. Groups lists the groups people made and plain Windows; an assistant's own group (`isPersonalGroup`: named after its one session, a first prompt or a native ID) is not listed, because the palette already finds it once, as its assistant in Bot mode and as its session in Window mode. (Tests: `command-items.test.ts` > "names a session by its title ...", `App.command-palette.test.tsx` > "lists the groups people made under Groups by name ...", "opens a session in the view that shows it ...".)
 
 | Clause | Test(s) that prove it |
 |---|---|

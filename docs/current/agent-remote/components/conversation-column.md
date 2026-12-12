@@ -3,7 +3,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 18 | 0 | 18 | 0 |
+| 19 | 0 | 19 | 0 |
 
 ## Purpose
 - V1. A roster row is the avatar and two lines of one height (64 px). Line one is the name, a star after it for the primary assistant, and the time at its end; line two is the sentence, led by the role, label, chief mark or a directory mark as quiet text. A name is cut only by its own length, never by a tag, at 390, 768 and 1440 px; a row with no message says so ("No messages yet"), so the list never jumps. An empty roster offers "Start an assistant"; the touch welcome names no keyboard shortcut. (Tests: `BotRoster.test.tsx`, `roster-rows.spec.ts`.)
@@ -24,6 +24,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 
 - V14. A bot's presence is drawn once per surface from one rule (`presenceView` over `botPresence`, the shared `derivePresence`): the dot on the avatar of its roster row and of the header, and the header's second line, which says the same word (with the Resting mark after it; the offline reason is the line's tooltip). While the conversation is behind the Relay the sync words (Syncing, Computer offline, the device-offline words) take the line, as in V13, and the dot stays; no runtime state ever takes it (host-warm-set W16). A row that needs the owner shows the raised hand on its avatar in place of the old ringed dot (`data-needs-you` stays); the unread dot is another signal and stays; presence is unchanged by Resting or a pause: the Resting tag stays beside the name as the one paused mark, and the row's sentence does not repeat it (a resting bot's sentence is its last message, else the presence word, never "Resting. Wakes when you need it"), so a row never carries two marks or two statements for one fact; every offline row's dot name and row description carry the reason from `presenceTitle`. A bot whose Controller has not said whether its runtime is resident has no dot and keeps the older words. (Tests: `BotRoster.test.tsx`, `AssistantTopBar.test.tsx`, `presence.spec.ts`.)
 
+- V19. The control at the top of the conversation, "Load earlier activity" / "加载更早的内容", shows only while there may be older rows to read: the replica's `hasOlder` says so and the last older read did not come back empty. An older read (by scrolling up or by the control) that settled without an error and left the first row where it was brought nothing older, though the page still claimed older history (a Relay whose journal starts there and could not ask the Host, which is offline): the start is as far as the conversation can be read now, the control is gone, and what is shown before the first message (earlier sessions after a handoff) shows. A read that brought older rows keeps the control while more are claimed; a read that failed keeps it with the failure, to be tried again. A new first row (a page that replaced the window) offers older history again. (Tests: `SessionWorkbench.test.tsx` > "the control that loads earlier activity" (3).)
 ## Errors and refusals
 - V10. A failed goal action stays visible in a narrow column, where the rest of the summary is dropped. (Tests: `ConversationPins.test.tsx`, `session-goal-pinned.spec.ts`.)
 - V11. A conversation whose first page arrived and that holds nothing shows the kit's EmptyState, centred in the column; before the first page it shows the skeleton, never this. (Tests: `AgentTimeline.unloaded.test.tsx`.)
@@ -52,6 +53,7 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 | V15 | agent-client `exchanges.test.ts`, `activity-runs.test.ts`, `AgentTimeline.exchanges.test.tsx`, `two-party-threads.spec.ts` (phone 320 and 390, desktop; light and dark), E42 |
 | V17 | `useTimelineScroll.test.tsx` (opening a conversation, top and bottom origin), `reading-restore.test.ts`, `chat-reopen.spec.ts` (chromium-desktop, chromium-mobile, webkit-desktop, webkit-mobile; en and zh) |
 | V18 | agent-controller `session-replies.test.ts` (a session read again: the same message dated later or earlier, a new message, the same words in a new message, no ids; across restarts), agent-client `unread-divider.test.ts` (11 vectors), `phone-unread-divider.spec.ts` (orchard-phone-chromium, orchard-phone-webkit; en and zh), E47 (a desktop and a phone page of one account; Chromium and WebKit) |
+| V19 | `SessionWorkbench.test.tsx` > "the control that loads earlier activity" > "stays while a read brings older rows ...", "is gone once a read brings nothing older ...", "stays with the failure when a read fails ..." |
 | V16 | agent-client `two-party-thread.test.ts`, `AgentTimeline.exchanges.test.tsx`, `two-party-threads.spec.ts`, E42 |
 | V17 | agent-client `turns.test.ts` > "content only (withRemarksShown)", `process-mode.test.ts` > "workDisclosure"; `AgentTimeline.turns.test.tsx` > "content only (Concise) shows every word the assistant wrote" (text, tool, text, tool, text; ended and running; Process and Full unchanged); `phone-content-only.spec.ts` (phone 390, Chromium and WebKit) |
 
@@ -69,3 +71,4 @@ Module: roster `agent-remote-lab/src/features/chats/BotRoster.tsx` (rows on `ui/
 | V18 | a reply read again takes its new time (`remember` keeps the reading's `replyAt`) | `session-replies.test.ts` (2 vectors); E47 marks Chief unread on both devices 1.4 s after the command-line send, as the audit measured |
 | V18 | the owner's latest message reads nothing before it (`firstUnreadEntry` starts at the first turn) | `unread-divider.test.ts` (3 vectors) |
 | V18 | an opening never lands on the divider (`landOnFirstUnread` not called) | `phone-unread-divider.spec.ts` "more than a screen" (en and zh) |
+| V19 | the start never reached (`historyAtStart` not passed to the timeline) | `SessionWorkbench.test.tsx` "is gone once a read brings nothing older ..." |

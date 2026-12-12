@@ -156,6 +156,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
               searchRequestId={searchSelection?.request}
               historyLoading={scroll.historyLoading}
               historyError={scroll.historyError}
+              historyAtStart={scroll.historyAtStart}
               onOpenChildSession={onOpenChildSession}
               childrenFor={childrenFor}
               resolveSessionLink={resolveSessionLink}

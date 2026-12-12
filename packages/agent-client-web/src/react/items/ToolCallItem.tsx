@@ -6,7 +6,8 @@ import { useItemDisclosure } from '../TimelineDisplay.js';
 import { ToolResultPreview } from './ToolResultPreview.js';
 import { ContentPreview } from './ContentPreview.js';
 import { useTranslate } from '../locale.js';
-import type { AgentTimelineItem, AgentToolDetail, AgentToolResult } from '@orchardworks/agent-remote-protocol';
+import { ItemDetailNote, useItemDetail } from '../ItemDetail.js';
+import type { AgentTimelineItem, AgentToolDetail, AgentToolResult, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 
 const statusKeys = {
   running: 'timeline.state.running', completed: 'timeline.state.completed', failed: 'timeline.state.failed', canceled: 'timeline.state.canceled',
@@ -14,10 +15,11 @@ const statusKeys = {
 
 export type SessionLinkResolver = (nativeSessionId: string) => { href: string; title?: string; open(): Promise<void> } | undefined;
 
-export function ToolCallItem({ item, resolveSessionLink }: { readonly item: Extract<AgentTimelineItem, { type: 'tool_call' }>; resolveSessionLink?: SessionLinkResolver }) {
+export function ToolCallItem({ item, entry, resolveSessionLink }: { readonly item: Extract<AgentTimelineItem, { type: 'tool_call' }>; readonly entry?: ProjectedTimelineEntry; resolveSessionLink?: SessionLinkResolver }) {
   const t = useTranslate();
   const { expanded, preview, toggle } = useItemDisclosure();
   const detailsId = useId();
+  const detailState = useItemDetail(entry, expanded);
   const error = distinctToolError(item.error, item.result);
   const [failure, setFailure] = useState<string>();
   const reference = item.detail.type === 'other' ? item.detail.sessionReference : undefined;
@@ -78,6 +80,7 @@ export function ToolCallItem({ item, resolveSessionLink }: { readonly item: Extr
     </div> : null}
     <div id={detailsId} className="agent-tool-details" hidden={!expanded}>
       {expanded ? <><ToolCallDetails detail={item.detail} />
+      {detailState !== 'whole' ? <ItemDetailNote state={detailState} /> : null}
       {item.result ? <ToolResultView result={item.result} fileEdit={item.detail.type === 'edit' || item.detail.type === 'write'} /> : null}
       {error ? <pre className="agent-tool-error" role="alert" tabIndex={0}>{error}</pre> : null}</> : null}
     </div>

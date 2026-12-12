@@ -56,6 +56,7 @@ export const navigation: AreaMessages<typeof english> = {
   'navigation.palette.groupMessage': '消息',
   'navigation.palette.searchingMessages': '正在搜索消息…',
   'navigation.palette.messagesFromDevice': '离线：只搜索本设备上的消息',
+  'navigation.palette.searchedBackTo': '已搜索到 {date}',
   'navigation.palette.newAssistant': '新建助手',
   'navigation.palette.openInBotMode': '在 Bot 模式中打开',
   'navigation.palette.pinToWindow': '固定到工作台',

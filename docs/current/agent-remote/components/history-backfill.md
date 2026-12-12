@@ -76,6 +76,12 @@ What follows from it:
   Temporary files a killed write left are removed when the ledger is opened again.
 - W4. **Live sessions.** A session a runtime publishes is not followed (its publication appends what it writes); its cursor moves to the
   transcript's end, so the watcher starts after it once the runtime is released.
+- W13. **An append describes the session, not itself.** The head an append publishes is what the session's pages read until a runtime
+  publishes again, so it says what the session is, not what the append can do: it takes messages (a page's message opens its runtime,
+  `host-warm-set.md` W14) unless its provider's sessions are read-only, and its runtime is not unavailable, as the append's source keeps
+  its stream open until the append is released. An append often lands just after a bot was let sleep (what it wrote since the last pass,
+  W4): a head that said "takes no messages" or "agent unavailable" refused or stranded the owner's next message while the header said
+  Online (audit N2). E52 sends at the moment of the release, ten times in each engine.
 - W5. **What cannot be followed.** A transcript rewritten or truncated, a branch switch or a compaction answers `reset`: the cursor moves to
   the end, and what changed reaches the journal when the session is next opened, whose window replaces it.
 - W6. **Pace.** The watcher lists the sessions every 10 minutes (a Claude Code listing reads every transcript's head: about 0.8 s of CPU and
@@ -115,6 +121,7 @@ What follows from it:
 | W1, W2 | `transcript-watcher.test.ts` > "starts an old session at its current end, so old history is never read ...", "reads a session created after it began from its start, in calls of bounded size", "coverage" > "claims nothing until every session's start is recorded ...", "records where an older session first seen late starts ..."; the providers' follow tests (no read before the cursor) |
 | W3 | `transcript-watcher.test.ts` > "resumes after a restart at the cursor it saved, and appends nothing twice", "keeps its cursor when an append fails ...", "the watcher ledger" (digest, previous cursor, lost), "a lost cursor" (read again from the start); journal `journal-extend.test.ts` (extend is idempotent by item); `host-transcript-watcher.test.ts` (atomic writes, temporary files removed when the ledger opens); `journal-publisher.test.ts` > "opens with the items a transcript watcher read as one extend, with no window, then the head"; E51 `e51-watcher-crash.e2e.ts` (200 kills) |
 | W4 | `transcript-watcher.test.ts` > "does not follow a session a runtime publishes, and starts after what the runtime wrote once it is released" |
+| W13 | `host-transcript-watcher.test.ts` > "the head an append publishes" (takes messages and is not unavailable; a read-only provider's takes none); E52 `e52-send-at-release.e2e.ts` (Chromium and WebKit) |
 | W5 | `transcript-watcher.test.ts` > "moves to the end of a transcript that cannot be followed ..."; the providers' reset tests |
 | W6 | `TRANSCRIPT_WATCHER_LIMITS`; E50 with a 200 ms poll |
 | W7 | the providers' follow-equals-reread tests |

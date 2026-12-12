@@ -43,5 +43,5 @@ scope.addEventListener('fetch', event => {
   const answer = worker.respond(event.request, { origin: scope.location.origin, waitUntil: work => event.waitUntil(work) });
   if (answer) event.respondWith(answer);
 });
-// A push shows its reminder and sets the badge's dot; a click focuses the page that shows the conversation, or opens it.
+// A push shows its reminder and sets the badge's number; a click focuses the page that shows the conversation, or opens it.
 installPushEvents(scope);

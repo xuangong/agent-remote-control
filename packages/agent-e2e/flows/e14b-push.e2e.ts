@@ -2,7 +2,7 @@
 // services. A person turns on "Notify me on this device" in Settings > Assistants. While the page shows the assistant, it asks for an
 // approval: the page shows it and no push goes out. The person allows it and the app is ended by the operating system; the assistant
 // asks again with no page running: exactly one push reaches the push service, signed by the Relay for it, which the browser's keys
-// decrypt to the assistant's name and "needs you", and nothing of the conversation. A headless browser has no push service, so the
+// decrypt to the assistant's name, "needs you", the start of its message and the badge's count (R5). A headless browser has no push service, so the
 // browser's push manager hands out the simulator's subscription and its permission prompt is answered "allow".
 // `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser } from '@playwright/test';
@@ -71,6 +71,7 @@ it('E14b: a need with no page running sends exactly one push, named for the assi
     vapid: { publicKey: relay.publicKey, claims: { aud: push.origin } } });
   const [delivered] = await push.delivered(subscription.endpoint);
   const reminder = JSON.parse(delivered!.payload!) as Record<string, unknown>;
-  expect(reminder).toEqual({ v: 1, kind: 'needs_you', name, locale: 'en', url: expect.stringMatching(/^\/\?mode=bot&section=[^&]+&bot=[^&]+$/), tag: received[0]!.headers.topic, at: expect.any(Number) });
-  expect(delivered!.payload).not.toMatch(/Deploy|deploy|Publish|Site|Ready/);
+  expect(reminder).toEqual({ v: 1, kind: 'needs_you', name, locale: 'en', url: expect.stringMatching(/^\/\?mode=bot&section=[^&]+&bot=[^&]+$/), tag: received[0]!.headers.topic, at: expect.any(Number),
+    // The start of the message the chat row shows, and the unread chats for the badge (R5); only the browser's keys decrypt them.
+    text: 'Ready to deploy.', badge: 1 });
 });

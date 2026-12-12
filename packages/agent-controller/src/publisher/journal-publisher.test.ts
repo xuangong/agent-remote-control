@@ -58,9 +58,7 @@ function scriptedRelay(options: { watermark?: number; holdOpened?: boolean; refu
       // As the Relay does: entries at or below the watermark are duplicates and are ignored, and the rest must start exactly after it.
       const fresh: Wire[] = message.entries.filter((value: Wire) => value.sequence > held.applied);
       const last = message.entries.at(-1).sequence as number;
-      // As the Relay does: the acknowledgement names the oldest item the journal holds.
-      const ackTo = (watermark: number): void => send({ uplinkVersion: 2, type: 'journal_ack', sessionKey: message.sessionKey, generation: generationOf, watermark, cursor: { epoch: 'epoch-1', seq: watermark },
-        ...(held.model[0] ? { oldestItemKey: held.model[0].itemKey } : {}) });
+      const ackTo = (watermark: number): void => send({ uplinkVersion: 2, type: 'journal_ack', sessionKey: message.sessionKey, generation: generationOf, watermark, cursor: { epoch: 'epoch-1', seq: watermark } });
       if (fresh.length === 0) { ackTo(last); return; }
       if (fresh[0]!.sequence !== held.applied + 1) {
         refusedAt.push(clock.now());

@@ -14,7 +14,7 @@ export interface MessageSearchAnswer {
   source: MessageSearchSource;
   /** False when some chats may be missing: a Host the Relay could not search, or only what this device keeps. */
   complete: boolean;
-  /** While a Host's history backfill has not reached every chat's start: the time back to which the Relay searched every chat whole (ms). Absent when the search is whole. */
+  /** The time from which a Host's transcript watcher covers every chat, back to which the Relay searched (ms). Absent when the search is whole. */
   reach?: number | undefined;
 }
 

@@ -12,7 +12,7 @@ const answerWith = (extra: Record<string, unknown>) => vi.stubGlobal('fetch', vi
 }), { status: 200 })));
 
 describe('the palette\'s message results from the Relay', () => {
-  it('carry the reach of a search while a backfill has not reached every chat\'s start', async () => {
+  it('carry the reach of a search, the time from which a transcript watcher covers every chat', async () => {
     answerWith({ reach: 1_700_000_000_000 });
     const answer = await searchMessageResults('x', new AbortController().signal, () => scope, () => undefined);
     expect(answer).toMatchObject({ offline: false, reach: 1_700_000_000_000 });

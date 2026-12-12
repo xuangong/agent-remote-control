@@ -144,8 +144,7 @@
         "epoch": "<epoch>",
         "seq": 1
       },
-      "hasHead": true,
-      "oldestItemKey": "m1"
+      "hasHead": true
     }
   },
   {
@@ -174,8 +173,7 @@
         "epoch": "<epoch>",
         "seq": 1
       },
-      "hasHead": true,
-      "oldestItemKey": "m1"
+      "hasHead": true
     }
   },
   {
@@ -219,8 +217,7 @@
         "epoch": "<epoch>",
         "seq": 1
       },
-      "hasHead": true,
-      "oldestItemKey": "m1"
+      "hasHead": true
     }
   },
   {
@@ -760,8 +757,7 @@
         "epoch": "<epoch>",
         "seq": 1
       },
-      "hasHead": true,
-      "oldestItemKey": "m2"
+      "hasHead": true
     }
   },
   {

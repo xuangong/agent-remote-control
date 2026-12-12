@@ -277,8 +277,8 @@ describe('the default limits', () => {
     expect([kept[0], kept.at(-1)]).toEqual(['l1', 'l2000']);
   });
 
-  it('has the documented defaults: 64 MiB a session, 1 GiB a Host, 2000 live-only items, 8 MiB of backfill a session and 256 MiB a Host', () => {
-    expect(HOST_JOURNAL_LIMITS).toEqual({ sessionBytes: 64 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024, liveOnlyItems: 2000, backfillHostBytes: 256 * 1024 * 1024, backfillSessionBytes: 8 * 1024 * 1024 });
+  it('has the documented defaults: 64 MiB a session, 1 GiB a Host, 2000 live-only items', () => {
+    expect(HOST_JOURNAL_LIMITS).toEqual({ sessionBytes: 64 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024, liveOnlyItems: 2000 });
   });
 
   it.each([[0, true], [1, false]])('admits a publication that needs the room the Host default leaves, and refuses one byte more (%i byte over: admitted %s)', async (over, admitted) => {

@@ -168,7 +168,7 @@ export function createJournalConnection(options: JournalConnectionOptions): Jour
           if (result.refusal?.reason === 'quota_exceeded') options.diagnostic?.('journal_quota_exceeded');
           if (!options.current()) return;
           if (result.cursor && stored) {
-            send({ uplinkVersion: REMOTE_HOST_UPLINK_VERSION, type: 'journal_ack', sessionKey, generation, watermark: result.watermark, cursor: result.cursor, ...(result.oldestItemKey === undefined ? {} : { oldestItemKey: result.oldestItemKey }) });
+            send({ uplinkVersion: REMOTE_HOST_UPLINK_VERSION, type: 'journal_ack', sessionKey, generation, watermark: result.watermark, cursor: result.cursor });
           }
           if (result.refusal) {
             refuse(sessionKey, generation, result.refusal.sequence, result.refusal.reason);

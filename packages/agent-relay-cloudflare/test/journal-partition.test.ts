@@ -83,8 +83,8 @@ test('answers every recorded call of the partition contract through Durable Obje
 });
 
 
-test('bounds a session of a Host partition to 12 MiB and the Host to 1 GiB, and its history backfill to 8 MiB a session and 256 MiB a Host', async () => {
-  expect(JOURNAL_PARTITION_LIMITS).toEqual({ sessionBytes: 12 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024, backfillSessionBytes: 8 * 1024 * 1024, backfillHostBytes: 256 * 1024 * 1024 });
+test('bounds a session of a Host partition to 12 MiB and the Host to 1 GiB', async () => {
+  expect(JOURNAL_PARTITION_LIMITS).toEqual({ sessionBytes: 12 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024 });
   const f = partitions();
   await f.call('host-1', 'open', 'host-1', SESSION, 'controller-1');
   const refused = await f.call('host-1', 'publish', 'host-1', SESSION, 1, [{ sequence: 1, op: 'append', row: row('big', 'x'.repeat(12 * 1024 * 1024 + 1)) }]);
@@ -92,17 +92,4 @@ test('bounds a session of a Host partition to 12 MiB and the Host to 1 GiB, and 
   await f.call('host-2', 'open', 'host-2', SESSION, 'controller-1');
   const kept = await f.call('host-2', 'publish', 'host-2', SESSION, 1, [{ sequence: 1, op: 'append', row: row('fits', 'x'.repeat(11 * 1024 * 1024)) }]);
   expect(kept.refusal).toBeUndefined();
-});
-
-test('counts what a history backfill prepended per session in the partition\'s storage, so the 8 MiB cap holds after a restart', async () => {
-  const f = partitions();
-  await f.call('host-1', 'open', 'host-1', SESSION, 'controller-1');
-  await f.call('host-1', 'publish', 'host-1', SESSION, 1, [{ sequence: 1, op: 'append', row: row('live', 'hello') }]);
-  const older = (sequence: number, key: string) => ({ sequence, op: 'prepend', backfill: true, items: [{ row: row(key, 'x'.repeat(5 * 1024 * 1024), 0), digest: `digest-${key}` }] });
-  expect((await f.call('host-1', 'publish', 'host-1', SESSION, 1, [older(2, 'b1')])).refusal).toBeUndefined();
-  expect(await f.call('host-1', 'inspect', 'SELECT bytes FROM journal_backfill')).toEqual([{ bytes: expect.any(Number) }]);
-  f.restart();
-  await f.call('host-1', 'open', 'host-1', SESSION, 'controller-1');
-  expect((await f.call('host-1', 'publish', 'host-1', SESSION, 2, [older(3, 'b2')])).refusal).toMatchObject({ sequence: 3, reason: 'quota_exceeded' });
-  expect(await f.call('host-1', 'items', 'host-1', SESSION, ['b1', 'b2'])).toMatchObject({ entries: [{ itemKey: 'b1' }], unknown: ['b2'] });
 });

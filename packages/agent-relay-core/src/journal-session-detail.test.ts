@@ -27,7 +27,7 @@ const wholeCall = (itemKey: string, output: string, turn = 0) => ({
 });
 const outputs: Record<string, string> = { c1: 'Tests 971 passed', c2: 'No such file', c3: 'live output' };
 
-/** A journal served from the Relay's real journal service: c1 and c2 were backfilled without their detail, c3 is a whole live call. */
+/** A journal served from the Relay's real journal service: c1 and c2 were prepended without their detail, c3 is a whole live call. */
 async function relay(options: { fill?: 'online' | 'away' | 'refused' | 'mismatch-c2' } = {}) {
   const journals = createHostJournals({ store: new MemoryJournalStore() });
   const opened = await journals.open(HOST, SESSION, 'controller-1', {});
@@ -35,7 +35,7 @@ async function relay(options: { fill?: 'online' | 'away' | 'refused' | 'mismatch
   const hollow = (key: string) => ({ ...wholeCall(key, outputs[key]!), item: withoutDetail(wholeCall(key, outputs[key]!).item), detail: 'host' as const });
   const entries: JournalPublishEntry[] = [
     { sequence: 1, op: 'append', row: wholeCall('c3', outputs.c3!, 1) },
-    { sequence: 2, op: 'prepend', backfill: true, items: ['c1', 'c2'].map(key => ({ row: hollow(key), digest: `digest-${key}` })) },
+    { sequence: 2, op: 'prepend', items: ['c1', 'c2'].map(key => ({ row: hollow(key), digest: `digest-${key}` })) },
     { sequence: 3, op: 'head', head: { snapshot, observedAt: 1 } },
   ];
   await journals.publish(HOST, SESSION, opened.generation, entries);

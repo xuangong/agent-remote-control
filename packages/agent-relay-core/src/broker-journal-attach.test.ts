@@ -126,7 +126,7 @@ it('does not tell a page that did not ask: an older page decodes session control
   expect(state.payload).not.toHaveProperty('preparing');
 });
 
-/** A Relay that knows no binding of the session, as it is when the history backfill published its journal and no page ever opened it. */
+/** A Relay that knows no binding of the session, as it is when a Controller published a journal and no page ever opened it. */
 async function unbound() {
   const value = await startRelay({ broker: { preparingAfterMs: 20 }, state: saved => ({ ...saved, bindings: [] }) });
   started.push(value);

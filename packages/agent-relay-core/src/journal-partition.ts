@@ -11,8 +11,6 @@ export const JOURNAL_PARTITION_CACHE = { maxJournals: 2, maxBytes: 20 * 1024 * 1
 /** The growth limits of a partition; the per-Host quota is the one of the object's SQLite storage. */
 export const JOURNAL_PARTITION_LIMITS = {
   sessionBytes: 12 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024,
-  /** A session's history backfill stays at 8 MiB, which leaves 4 MiB of the partition's 12 for live work; the Host's backfill budget is the journal service's. */
-  backfillSessionBytes: 8 * 1024 * 1024, backfillHostBytes: 256 * 1024 * 1024,
 } as const;
 /** A reply whose estimated clone size passes this is answered again with fewer entries: a Workers RPC message may not exceed 32 MiB. A session holds at most 12 MiB of UTF-8, so one entry at two bytes per character stays well below the message limit. */
 const REPLY_MAX_BYTES = 24 * 1024 * 1024;
@@ -132,7 +130,7 @@ export function createPartitionJournals(options: PartitionJournalsOptions): Host
   const verified = new Set<string>();
   const heads = new JournalHeadIndex();
   const chains = new Map<string, Promise<void>>();
-  /** How far each Host's history backfill reached. It lives with the `primary` that holds the Host's uplink and answers searches, so a partition holds no copy of it. */
+  /** The time from which each Host's transcript watcher covers every chat. It lives with the `primary` that holds the Host's uplink and answers searches, so a partition holds no copy of it. */
   const reaches = new Map<string, number>();
   const loading = new Map<string, Promise<void>>();
   /** Inside the Host's queue. An answer other than the Relay's version, or none, is not cached: the next open asks again. */

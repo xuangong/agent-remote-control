@@ -13,7 +13,7 @@ import { type RouteGroup } from './request-input.js';
  * Contract: the answer is `MessageSearchResult` (`agent-remote-protocol/message-search.ts`). Each Host the caller may use is
  * searched in its journal's text index, in parallel and in that Host's queue; the matches of all Hosts are merged newest
  * first and cut to the limit. The owner sees every chat of a Host; a person a Host is lent to sees only the chats they
- * started. `reach` is the latest reach a Host's Controller told for its history backfill, among the Hosts searched; absent when none told one. A Host whose search fails, or a Relay without journals, makes the answer `complete: false` instead of failing it.
+ * started. `reach` is the latest time a Host's Controller told from which its transcript watcher covers every chat, among the Hosts searched; absent when none told one. A Host whose search fails, or a Relay without journals, makes the answer `complete: false` instead of failing it.
  *
  * Ports: access, brokerState, journals. It keeps no state.
  */
@@ -53,7 +53,7 @@ export function createSearchRoutes({ access, brokerState, journals }: SearchRout
       .slice(0, search.limit);
     // Access is asked again after the Hosts answered, as a session read does: a Host taken back meanwhile shows nothing.
     const allowed = matches.filter(match => access.hostAllowed(match.hostId, subject));
-    // While a Host's history backfill has not reached every chat's start, its chats are searched back to its reach; the latest reach of the Hosts searched is what the page says.
+    // Chats are searched back to the time from which a Host's transcript watcher covers them; the latest reach of the Hosts searched is what the page says.
     const reaches = hostIds.filter(hostId => access.hostAllowed(hostId, subject)).flatMap(hostId => journals.backfillReach(hostId) ?? []);
     const reach = reaches.length > 0 ? Math.max(...reaches) : undefined;
     return json(200, { matches: allowed, complete: answers.every(answer => answer.status === 'fulfilled'), ...(reach === undefined ? {} : { reach }) } satisfies MessageSearchResult);

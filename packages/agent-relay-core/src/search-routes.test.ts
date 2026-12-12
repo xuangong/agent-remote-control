@@ -89,7 +89,7 @@ describe('GET /v1/search', () => {
     expect((await (await relay({ journals: null })).get('q=shannon')).body).toEqual({ matches: [], complete: false });
   });
 
-  it('says how far a Host\'s history backfill reached: the latest reach of the Hosts searched, nothing once it is done or when none told one', async () => {
+  it('says from when a Host\'s transcript watcher covers every chat: the latest reach of the Hosts searched, nothing once it is cleared or when none told one', async () => {
     const { get, journals, lent } = await relay();
     expect((await get('q=shannon')).body).not.toHaveProperty('reach');
     journals!.setBackfillReach('host-1', 1_720_000_000_000);

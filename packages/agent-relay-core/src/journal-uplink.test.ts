@@ -420,8 +420,8 @@ const detailFixture = JSON.parse(readFileSync(new URL('../../agent-remote-protoc
   uplink: { valid: Array<Record<string, unknown>>; invalid: Array<Record<string, unknown>> };
 };
 
-describe('the history backfill over a journal connection', () => {
-  it('keeps the reach the Controller tells for its Host, replaces it, and forgets it once the backfill is done', async () => {
+describe('the reach of the transcript watcher over a journal connection', () => {
+  it('keeps the reach the Controller tells for its Host, replaces it, and forgets it when it is null', async () => {
     const f = fixture();
     for (const message of detailFixture.uplink.valid) {
       const fields = { ...message } as Record<string, unknown>;
@@ -439,34 +439,18 @@ describe('the history backfill over a journal connection', () => {
     for (const message of detailFixture.uplink.invalid) expect(decodeRemoteHostUplinkMessage(JSON.stringify(message)).status).toBe('rejected');
   });
 
-  it('names the journal\'s oldest item in every acknowledgement, which is where a backfill prepends', async () => {
-    const f = fixture();
-    await f.open();
-    await f.publish([{ sequence: 1, op: 'append', row: row('m2', 'Later') }]);
-    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', watermark: 1, oldestItemKey: 'm2' });
-    await f.publish([{ sequence: 2, op: 'prepend', backfill: true, items: [{ row: row('m1', 'Earlier'), digest: DIGEST }] }]);
-    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', watermark: 2, oldestItemKey: 'm1' });
-    await f.publish([{ sequence: 3, op: 'append', row: row('m3', 'Newest') }]);
-    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', oldestItemKey: 'm1' });
-  });
-
-  it('takes an item without its detail from a prepend and acknowledges it, and refuses a backfill that passes a budget without touching the journal', async () => {
+  it('takes an item without its detail from a prepend and acknowledges it', async () => {
     const store = new MemoryJournalStore();
-    const small = createHostJournals({ store, limits: { backfillSessionBytes: 1500 } });
-    const f = fixture({ journals: small });
+    const f = fixture({ journals: createHostJournals({ store }) });
     await f.open();
     const call = {
       itemKey: 'c1', providerId: 'codex', sourceKey: 'c1', occurredAt: 1_725_000_000_000, turnId: 'turn-0', detail: 'host',
       item: { type: 'tool_call', callId: 'c1', name: 'Bash', status: 'completed', error: null, detail: { type: 'shell', command: 'pnpm test' } },
     };
     await f.publish([{ sequence: 1, op: 'append', row: row('m9', 'Live') }]);
-    await f.publish([{ sequence: 2, op: 'prepend', backfill: true, items: [{ row: call, digest: DIGEST }] }]);
-    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', watermark: 2, oldestItemKey: 'c1' });
-    const items = Array.from({ length: 8 }, (_, at) => ({ row: { ...call, itemKey: `c-${at}`, turnId: `turn-${at}-` }, digest: DIGEST }));
-    await f.publish([{ sequence: 3, op: 'prepend', backfill: true, items }]);
-    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_refused', sequence: 3, reason: 'quota_exceeded' });
+    await f.publish([{ sequence: 2, op: 'prepend', items: [{ row: call, digest: DIGEST }] }]);
+    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', watermark: 2 });
+    expect(f.sent.at(-1)).not.toHaveProperty('oldestItemKey');
     expect((await store.load(`host-1:${SESSION}`))?.items.map(item => item.itemKey)).toEqual(['c1', 'm9']);
-    await f.publish([{ sequence: 3, op: 'append', row: row('m10', 'Still served') }]);
-    expect(f.sent.at(-1)).toMatchObject({ type: 'journal_ack', watermark: 3 });
   });
 });

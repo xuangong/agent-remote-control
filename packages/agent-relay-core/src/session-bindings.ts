@@ -590,8 +590,8 @@ export function createSessionBindings(ports: SessionBindingPorts) {
    * The attach of a session the Relay can read without its Controller, answered at once: a known binding of a session with a journal head is the page's to open
    * from the journal, so its agent id does not wait for a slow Controller. The Controller attaches in the background (the page is told it is preparing, and a refusal
    * reaches it through the stream's notices); an attach it settles within the preparing threshold answers as the ordinary attach does, and a Host that is away does not stop the answer. A takeover, a child, a session the Relay does not know and a
-   * session without a journal head take the ordinary attach. The one exception to "a session the Relay does not know": the owner opens a session of a Host whose journal holds its head (a history
-   * backfill published it) and the Relay binds it itself, with an agent id it draws, and attaches it in the background as it does a known binding that is not attached yet.
+   * session without a journal head take the ordinary attach. The one exception to "a session the Relay does not know": the owner opens a session of a Host whose journal holds its head (a transcript
+   * watcher published it) and the Relay binds it itself, with an agent id it draws, and attaches it in the background as it does a known binding that is not attached yet.
    * A read-only attach (`readOnly: true`, an ended sub-session) is answered from the journal alone and never asks the Controller to
    * resume the session; a session the Relay cannot read that way is refused with `session_history_unavailable`.
    */

@@ -3,6 +3,7 @@ import type { JournalPublishEntry } from '@orchardworks/agent-remote-protocol';
 import { describe, expect, it } from 'vitest';
 
 import { createHostJournals, type HostJournals, type JournalOpened } from './host-journals.js';
+import { createPartitionJournals, serveJournalPartition } from './journal-partition.js';
 import { sequentialEpochs } from '@orchardworks/agent-remote-journal/testing';
 
 const HOST = 'host-1';
@@ -378,5 +379,24 @@ describe('createHostJournals', () => {
     expect((await memory.load(KEY))?.items.map(({ itemKey }) => itemKey)).toEqual(['m1']);
     expect(await openSession(journals, HOST, SESSION, 'controller-1')).toMatchObject({ generation: 3, watermark: 2 });
     expect(await journals.publish(HOST, SESSION, 3, [append(3, 'm3', 'Again')])).toMatchObject({ watermark: 3 });
+  });
+});
+
+describe('the reach of the transcript watcher', () => {
+  it('is kept in memory per Host by the in-process service and by the primary over partitions, and dropped with the Host', async () => {
+    const inProcess = createHostJournals({ store: new MemoryJournalStore() });
+    const overPartitions = createPartitionJournals({ partition: () => serveJournalPartition(createHostJournals({ store: new MemoryJournalStore() })) });
+    for (const journals of [inProcess, overPartitions]) {
+      expect(journals.backfillReach(HOST)).toBeUndefined();
+      journals.setBackfillReach(HOST, 1_720_000_000_000);
+      journals.setBackfillReach('host-2', 1_700_000_000_000);
+      expect(journals.backfillReach(HOST)).toBe(1_720_000_000_000);
+      journals.setBackfillReach(HOST, 1_710_000_000_000);
+      expect(journals.backfillReach(HOST)).toBe(1_710_000_000_000);
+      await journals.deleteHost(HOST);
+      expect(journals.backfillReach(HOST)).toBeUndefined();
+      journals.setBackfillReach('host-2', null);
+      expect(journals.backfillReach('host-2')).toBeUndefined();
+    }
   });
 });

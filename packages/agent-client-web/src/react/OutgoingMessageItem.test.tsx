@@ -46,3 +46,17 @@ it('explains a retry the Host could not settle in plain words, as the message re
   expect(host.textContent).not.toContain('native runtime');
   await act(async () => root.unmount()); host.remove();
 });
+
+it('says a message that has not reached the Relay waits for the network while the device has none, and Sending… again when it is back', async () => {
+  const { SendNetworkContext } = await import('./send-network.js');
+  const message = { id: 'queued', agentId: 'one', text: 'On the train', status: 'sending' as const, afterKey: 'epoch-start:epoch' };
+  const offline = await render(<SendNetworkContext.Provider value="offline"><OutgoingMessageItem message={message} /></SendNetworkContext.Provider>);
+  const entry = offline.querySelector('.agent-outgoing-message')!;
+  expect(entry.querySelector('[role="status"]')?.textContent).toBe('Waiting for network');
+  expect(entry.getAttribute('data-waiting')).toBe('true');
+  // The composer's message stays pending, never failed, while it waits.
+  expect(entry.getAttribute('data-delivery-state')).toBe('pending');
+  const online = await render(<SendNetworkContext.Provider value="online"><OutgoingMessageItem message={message} /></SendNetworkContext.Provider>);
+  expect(online.querySelector('[role="status"]')?.textContent).toBe('Sending…');
+  expect(online.querySelector('.agent-outgoing-message')?.hasAttribute('data-waiting')).toBe(false);
+});

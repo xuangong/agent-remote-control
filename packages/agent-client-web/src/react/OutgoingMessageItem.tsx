@@ -1,5 +1,6 @@
 import type { MarkdownResourceContext } from './markdown-resources.js';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { SendNetworkContext } from './send-network.js';
 import { useTranslate } from './locale.js';
 import { UserMessageItem } from './items/MessageItem.js';
 import { errorWords, isUncertainSend, sendState, storedWords, type OutgoingMessage } from '@orchardworks/agent-client';
@@ -14,7 +15,7 @@ export function OutgoingMessageItem({ message, onRetry, onDelete, resourceContex
   const [busy, setBusy] = useState(false);
   const [details, setDetails] = useState(false);
   const [error, setError] = useState<string>();
-  const { label, settled, deliveryState } = sendState.describe(message.status, message.delivery, t);
+  const { label, settled, deliveryState, waiting } = sendState.describe(message.status, message.delivery, t, useContext(SendNetworkContext));
   const recorded = message.error ? storedWords(message.error, t) : undefined;
   async function retry(): Promise<void> {
     if (!onRetry || busy) return;
@@ -28,7 +29,7 @@ export function OutgoingMessageItem({ message, onRetry, onDelete, resourceContex
     finally { setBusy(false); }
   }
   return <div className="agent-timeline-entry agent-outgoing-message" data-entry-key={message.id}
-    data-delivery-state={deliveryState} aria-busy={!settled}>
+    data-delivery-state={deliveryState} data-waiting={waiting || undefined} aria-busy={!settled}>
     <UserMessageItem item={{ type: 'user_message', text: message.text, ...(message.content ? { content: message.content.map(part => part.type === 'text' ? part : part.type === 'resource' ? { type: 'text' as const, text: `[${part.label}]` } : { type: 'image' as const, locator: `input-image:${part.attachmentId}`, label: part.label }) } : {}) }} resourceContext={resourceContext} />
     <div className="agent-message-delivery" role={settled ? 'alert' : 'status'}>
       {settled ? <button type="button" className="agent-delivery-error-toggle" aria-label={t('timeline.outgoing.error')} aria-expanded={details} title={error || recorded || label} onClick={() => setDetails(value => !value)}><svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="10" cy="10" r="8" /><path d="M10 5v6m0 3v1" /></svg></button>

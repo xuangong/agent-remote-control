@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { render } from '../../test/setup.js';
 import type { ConversationSync } from '@orchardworks/agent-client';
 import { AssistantTopBar } from './AssistantTopBar.js';
+import type { ConnectionView } from '../../kernel/connection-title.js';
 
 const bar = (status: { state: 'idle' | 'working' | 'needs_you' | 'failed' | 'unknown'; sentence: string }) =>
   <AssistantTopBar id="a" name="Chief" status={{ ...status, mood: 'idle' }} detailsOpen={false} onToggleDetails={() => {}} />;
@@ -73,4 +74,28 @@ it('names no runtime state: a dormant bot whose runtime is starting is Dormant u
   expect(dormant.querySelector('.lab-assistant-sentence')?.getAttribute('data-presence')).toBe('dormant');
   expect(dormant.querySelector('.lab-assistant-sentence')?.hasAttribute('data-sync')).toBe(false);
   expect(sentence(await render(presentBar(viewOf({}))))).toBe('Online');
+});
+
+it('says the connection in the title while it is down, never Working, and keeps the state as the last one known with its age', async () => {
+  const lastLiveAt = Date.UTC(2026, 11, 12, 8, 0);
+  const presence = presenceView({ activity: 'running', asleep: false, residency: { resident: true }, host: { online: true } }, translator('en'));
+  const withConnection = (connection?: ConnectionView) => <AssistantTopBar id="a" name="Chief" status={{ state: 'working', sentence: 'Working on it', mood: 'working' }}
+    {...(presence ? { presence } : {})} {...(connection ? { connection } : {})} detailsOpen={false} onToggleDetails={() => {}} />;
+  expect(presence?.label).toBe('Working');
+  const waiting = await render(withConnection({ state: 'waiting_network', lastLiveAt, now: lastLiveAt + 150_000 }));
+  const line = waiting.querySelector('.lab-assistant-sentence')!;
+  expect(line.textContent).toBe('Waiting for network…');
+  expect(line.getAttribute('data-connection')).toBe('waiting_network');
+  expect(line.hasAttribute('data-presence')).toBe(false);
+  expect(line.getAttribute('title')).toBe('Last known: Working, 2 min ago');
+  // The button is described by the connection and the last known state; the dot's name says it is the last known one too.
+  const button = waiting.querySelector('button')!;
+  expect(document.getElementById(button.getAttribute('aria-describedby')!)?.getAttribute('aria-description')).toBe('Last known: Working, 2 min ago');
+  expect(waiting.querySelector('.orchard-presence-dot')?.getAttribute('aria-label')).toMatch(/^Last known: Working/);
+  expect(waiting.textContent).not.toContain('Working');
+  expect(sentence(await render(withConnection({ state: 'connecting', lastLiveAt, now: lastLiveAt + 10_000 })))).toBe('Connecting…');
+  // Back online, the state is current again.
+  const live = await render(withConnection(undefined));
+  expect(sentence(live)).toBe('Working');
+  expect(live.querySelector('.lab-assistant-sentence')?.getAttribute('data-presence')).toBe('working');
 });

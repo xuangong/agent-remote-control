@@ -1,7 +1,10 @@
-import { forwardRef, useId, type ReactNode } from 'react';
+import { forwardRef, useContext, useId, type ReactNode } from 'react';
 import type { WindowBotDetails } from '@orchardworks/agent-remote-protocol';
 import type { AssistantStatus, ConversationSync } from '@orchardworks/agent-client';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
+import { dateLocale } from '../../kernel/reply-time.js';
+import { ConnectionTitle } from '../../kernel/ConnectionTitle.js';
+import { lastKnownWords, type ConnectionView } from '../../kernel/connection-title.js';
 import { BotPicture } from '../../kernel/BotPicture.js';
 import type { PresenceView } from '../../kernel/bot-presence-view.js';
 
@@ -21,23 +24,31 @@ export const AssistantTopBar = forwardRef<HTMLButtonElement, {
   leading?: ReactNode; trailing?: ReactNode;
   /** The conversation is behind the Relay: its words replace the state, which is the saved copy's and may be old. */
   sync?: ConversationSync;
-}>(function AssistantTopBar({ id, picture, name, status, presence, sync, detailsOpen, detailsId, onToggleDetails, leading, trailing }, ref) {
+  /**
+   * The device's connection is down: the title says so ("Waiting for network…") in place of the state, which cannot be confirmed,
+   * and the state is read as the last one known, with its age, in the line's description and on the dot.
+   */
+  connection?: ConnectionView;
+}>(function AssistantTopBar({ id, picture, name, status, presence, sync, connection, detailsOpen, detailsId, onToggleDetails, leading, trailing }, ref) {
   const sentenceId = useId();
   const t = useTranslate();
+  const locale = dateLocale(useContext(LocaleContext));
   // A quiet assistant's sentence is its latest reply; the bar says the state instead.
   const sentence = sync ? t(SYNC_WORDS[sync]) : presence ? [presence.label, presence.delegated, presence.presence.asleep ? t('navigation.resting') : undefined].filter(Boolean).join(' · ') : !status ? undefined : status.state === 'idle' || status.state === 'unknown' ? t('assistant.header.idle')
     : status.state === 'working' ? t('assistant.header.working') : status.state === 'needs_you' ? t('assistant.header.needsYou') : status.sentence;
+  const lastKnown = connection && sentence ? lastKnownWords(sentence, connection, t, locale) : undefined;
   const content = <>
-    <BotPicture id={id} picture={picture} size={28} mood={sync ? 'idle' : status?.mood ?? 'idle'} {...(presence ? { presence: presence.picture } : {})} />
+    <BotPicture id={id} picture={picture} size={28} mood={sync || connection ? 'idle' : status?.mood ?? 'idle'} {...(presence ? { presence: lastKnown ? { ...presence.picture, label: lastKnownWords(presence.title, connection!, t, locale) } : presence.picture } : {})} />
     <span className="lab-assistant-title-text">
       <span className="lab-assistant-name">{name}</span>
-      {sentence ? <span id={sentenceId} className="lab-assistant-sentence" data-state={status?.state ?? 'unknown'} {...(presence && !sync ? { 'data-presence': presence.presence.state, title: presence.title } : {})} {...(sync ? { 'data-sync': sync } : {})}>{sentence}</span> : null}
+      {connection ? <span id={sentenceId} className="lab-assistant-sentence" data-connection={connection.state} {...(lastKnown ? { title: lastKnown, 'aria-description': lastKnown } : {})}><ConnectionTitle connection={connection} /></span>
+        : sentence ? <span id={sentenceId} className="lab-assistant-sentence" data-state={status?.state ?? 'unknown'} {...(presence && !sync ? { 'data-presence': presence.presence.state, title: presence.title } : {})} {...(sync ? { 'data-sync': sync } : {})}>{sentence}</span> : null}
     </span>
   </>;
   return <header className="lab-assistant-top-bar">
     <div className="lab-assistant-top-bar-leading">{leading}</div>
     <h2 className="lab-assistant-heading">
-      {onToggleDetails ? <button ref={ref} type="button" className="lab-assistant-title" aria-label={name} aria-describedby={sentence ? sentenceId : undefined}
+      {onToggleDetails ? <button ref={ref} type="button" className="lab-assistant-title" aria-label={name} aria-describedby={sentence || connection ? sentenceId : undefined}
         aria-expanded={detailsOpen} aria-controls={detailsId} onClick={onToggleDetails}>{content}</button>
         : <span className="lab-assistant-title">{content}</span>}
     </h2>

@@ -33,6 +33,7 @@ import { botViews, type BotPicture, type WindowGroupOperation } from '@orchardwo
 import { errorWords, type ConversationSync } from '@orchardworks/agent-client';
 import { OpeningReplyContext, TimelineSkeleton, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
 import { AssistantTopBar } from './AssistantTopBar.js';
+import { useConnectionTitle } from '../../kernel/ConnectionTitle.js';
 import { presenceView } from '../../kernel/bot-presence-view.js';
 import { AssistantDetailsHostContext, type AssistantDetailsHost } from '../../conversation/assistant/details-host.js';
 import { useAssistantNames } from '../../kernel/names-context.js';
@@ -283,7 +284,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
     {phone ? <div ref={stack.scrim} className="lab-bot-scrim" aria-hidden="true" /> : null}
     <section ref={stack.conversation} className="lab-bot-conversation orchard-panel" aria-label={t('navigation.botConversation')} hidden={phone && !panelShown}>
       {phone && !stack.systemSwipe ? <div ref={stack.edge} className="lab-bot-edge" aria-hidden="true" /> : null}
-      {panelConversation ? <SharedTopBar ref={title} place={panelPlace} row={botRow} project={projectRoster} name={name} sync={sync}
+      {panelConversation ? <SharedTopBar ref={title} shown={visible && !covered && panelShown} place={panelPlace} row={botRow} project={projectRoster} name={name} sync={sync}
         detailsOpen={detailsShown} detailsId={detailsId} onToggleDetails={panelDescriptor ? () => setDetailsOpen(open => !open) : undefined}
         leading={phone ? <Button ref={backButton} variant="plain" className="lab-bot-back" aria-label={t('assistants.back')} onClick={back}><Icon name="chevron-left" size={20} />{t('assistants.backShort')}</Button> : undefined}
         trailing={<span ref={setToolsSlot} className="lab-assistant-tools" />} /> : null}
@@ -327,11 +328,14 @@ function SharedBotRoster({ model, project, ...props }: ComponentProps<typeof Bot
 /** The conversation's top bar says the same sentence as the assistant's row, from the same shared feeds. */
 const SharedTopBar = forwardRef<HTMLButtonElement, Omit<ComponentProps<typeof AssistantTopBar>, 'id' | 'picture' | 'status' | 'name'> & {
   place: BotPlace; row?: BotRow; project?(shared: SharedFeedsSnapshot): BotRosterModel; name: string;
-}>(function SharedTopBar({ place, row, project, name, ...props }, ref) {
+  /** The bar is on screen, so its title carries the connection state rather than the page's top. */
+  shown: boolean;
+}>(function SharedTopBar({ place, row, project, name, shown, ...props }, ref) {
+  const connection = useConnectionTitle(shown);
   const shared = useSharedFeed(snapshot => project && row ? snapshot : undefined);
   const current = useMemo(() => row && project && shared ? projectShared(project, shared).sections.find(section => section.groupId === row.groupId)?.rows.find(item => item.viewId === row.viewId) ?? row : row, [row, project, shared]);
   const t = useTranslate();
   const presence = current ? presenceView(current.presenceFacts, t, current.assistant.state === 'needs_you' || !!current.staffNeedsYou) : undefined;
   const id = place.kind === 'bot' ? place.viewId : place.kind === 'session' ? `${place.session.providerId}:${place.session.nativeSessionId}` : place.groupId;
-  return <AssistantTopBar ref={ref} id={id} picture={current?.details.picture} name={current ? current.name : name} status={current?.assistant} {...(presence ? { presence } : {})} {...props} />;
+  return <AssistantTopBar ref={ref} id={id} picture={current?.details.picture} name={current ? current.name : name} status={current?.assistant} {...(presence ? { presence } : {})} {...(connection ? { connection } : {})} {...props} />;
 });

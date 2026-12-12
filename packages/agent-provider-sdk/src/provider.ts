@@ -232,13 +232,14 @@ export interface AgentProviderAdapter {
   /**
    * Follows a native session's transcript as it is written, without its runtime: no agent process is started, no thread is resumed,
    * and old history is never read again. The first call (no cursor) starts at the transcript's current end and returns nothing; each
-   * later call returns the complete items written since its cursor, in transcript order, with the item identities, source keys, turn
+   * later call returns the complete items written since its cursor (`fromStart` without a cursor: since the transcript began, for a session
+   * created after the watcher began), in transcript order, with the item identities, source keys, turn
    * ids and content a reread of the resumed session gives for them, and a new cursor. Work and memory are proportional to the bytes
    * written since the cursor, at most `maxBytes` a call (`more` when bytes are left). A transcript that changed in a way an append
    * cannot follow (rewritten, truncated, a branch switch, a compaction) answers `reset` with no observations and a cursor at its end.
    * The Controller's transcript watcher calls it (history-backfill.md); the cursor is opaque, bounded and safe to persist.
    */
-  followNativeTimeline?(nativeSessionId: string, options?: { cursor?: string; maxBytes?: number }): Promise<AgentNativeTimelineFollow>;
+  followNativeTimeline?(nativeSessionId: string, options?: { cursor?: string; maxBytes?: number; fromStart?: true }): Promise<AgentNativeTimelineFollow>;
 }
 
 /** What `followNativeTimeline` read since its cursor. */

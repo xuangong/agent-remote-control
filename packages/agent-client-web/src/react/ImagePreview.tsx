@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ImageViewport } from './ImageViewport.js';
+import { LazyImageViewport } from './lazy-previews.js';
 import { FilePreviewContext } from './FilePreviewContext.js';
 import { useTranslate } from './locale.js';
 import type { ImageDismissMotion } from './useImageDismiss.js';
@@ -75,7 +75,7 @@ export function ImagePreview({ blob, src, label: labelProp, status, error, progr
     }}>
     <div className="agent-image-preview-backdrop" aria-hidden="true" />
     <button type="button" className="agent-image-preview-close" onClick={close} aria-label={t('timeline.image.close')}>×</button>
-    {url ? <ImageViewport key={url} src={url} label={label} onClose={close} onDismissMotion={showMotion} />
+    {url ? <LazyImageViewport key={url} src={url} label={label} onClose={close} onDismissMotion={showMotion} />
       : <div className="agent-image-preview-stage"><span>{blob || src ? t('timeline.image.loading') : t('timeline.image.localUnavailable')}</span></div>}
     {status || error || actions ? <footer className="agent-image-preview-footer">
       <div className="agent-image-preview-status" data-error={Boolean(error)}>

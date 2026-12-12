@@ -1,5 +1,5 @@
 import { act, useContext, type ComponentProps } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SessionSuccessionReplay, Team } from '@orchardworks/agent-remote-protocol';
 import { RemoteTeamClient } from '@orchardworks/agent-client';
 import * as workbench from './conversation/LabWorkbench.js';
@@ -11,6 +11,10 @@ import { SessionViewOperationsContext, type SessionViewOperations } from './conv
 import { botGroup, botTarget, mountBotApp, seedGroup, until, visibleButton } from './test/bot-mode-fixtures.js';
 import { setPromptText } from './test/setup.js';
 import { sessionKey } from './kernel/session-tree.js';
+import { loadScreens } from './app/lazy-screens.js';
+
+// The succession dialog and the previews are chunks the page warms when idle; a test opens them as a settled page would.
+beforeAll(() => loadScreens());
 
 const native = (nativeSessionId: string) => ({ controllerId: 'installation', providerId: 'recorded', nativeSessionId });
 const description: SuccessionDescription = { role: { id: 'B-role', revision: 1, origin: native('B1'), current: native('B1'), workspace: { controllerId: 'installation', canonicalCwd: '/fixture' } }, targets: [{ providerId: 'recorded', displayName: 'Recorded Provider' }], eligibility: { status: 'ready' } };

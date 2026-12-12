@@ -3,6 +3,10 @@ import { act } from 'react';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { render, unmount } from '../test/setup.js';
 import { ImagePreview } from './ImagePreview.js';
+import { preloadPreviews } from './lazy-previews.js';
+
+// The previews are a chunk the page warms when idle; a test opens them as a settled page would.
+beforeAll(() => preloadPreviews());
 
 beforeAll(() => {
   Object.defineProperties(HTMLDialogElement.prototype, {

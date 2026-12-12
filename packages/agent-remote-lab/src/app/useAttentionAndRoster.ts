@@ -22,6 +22,7 @@ import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { compositionSelection } from '../kernel/session-composition.js';
 import { SessionDirectoryClient } from '../kernel/directory-client.js';
 import { viewKey } from './helpers.js';
+import { subscribeAfterPaint } from './after-paint.js';
 import type { WorkbenchShellSlice } from './useWorkbenchShell.js';
 import type { SideNavigationSlice } from './useSideNavigation.js';
 import type { SessionSuccessionBindingSlice } from './useSessionSuccessionBinding.js';
@@ -214,14 +215,14 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     const badge = browserBadge();
     if (!badge || !accessReady) return;
     let shown: boolean | undefined;
-    const update = () => {
+    // The whole roster is projected again for the dot, so it runs after the paint of the first rows and of each push's rows,
+    // at most once a frame however many pushes arrive.
+    return subscribeAfterPaint(sharedFeeds.subscribe, () => {
       const next = appBadgeShown(projectedRoster.current(sharedFeeds.get()).sections.flatMap(section => section.rows));
       if (next === shown) return;
       shown = next;
       void (next ? badge.set() : badge.clear()).catch(() => undefined);
-    };
-    update();
-    return sharedFeeds.subscribe(update);
+    }, { initial: true });
   }, [sharedFeeds, accessReady, windowWorkspace.groups]);
   /** Everyone: every assistant of the account, the hidden and resting ones included (the Hidden section of Chats lists what Chats leaves out). */
   const projectSharedDirectory = (shared: SharedFeedsSnapshot) => anythingHiddenInChats(windowWorkspace.groups)

@@ -1,4 +1,4 @@
-// `pnpm smoke [scenario ...] [--seed N] [--quick] [--rounds N] [--page-rounds N] [--deadline-seconds N]`: runs the smoke scenarios against this checkout's local instance
+// `pnpm smoke [scenario ...] [--seed N] [--quick] [--rounds N] [--page-rounds N] [--revisits N] [--deadline-seconds N]`: runs the smoke scenarios against this checkout's local instance
 // and writes `.arc-local/smoke/<date>/report.json`, `summary.txt` and the wire transcripts. It exits 1 when a scenario failed a check
 // or errored; the release gate's smoke tier relies on that, and no task gate runs it.
 import { execFileSync } from 'node:child_process';
@@ -15,7 +15,7 @@ const args = process.argv.slice(2);
 const option = (name: string) => { const at = args.indexOf(name); return at === -1 ? undefined : args[at + 1]; };
 const quick = args.includes('--quick');
 const seed = Number(option('--seed') ?? Date.now() % 100_000);
-const named = args.filter((arg, at) => !arg.startsWith('--') && !['--seed', '--out', '--rounds', '--page-rounds', '--condition', '--sessions', '--actions', '--duration', '--deadline-seconds'].includes(args[at - 1] ?? ''));
+const named = args.filter((arg, at) => !arg.startsWith('--') && !['--seed', '--out', '--rounds', '--page-rounds', '--condition', '--sessions', '--actions', '--duration', '--deadline-seconds', '--revisits'].includes(args[at - 1] ?? ''));
 const checkout = resolve(process.cwd());
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const runDirectory = resolve(option('--out') ?? join(checkout, '.arc-local/smoke', stamp));

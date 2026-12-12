@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { gzipSize, measureBundle } from '../bundle-budget.js';
+import { BUNDLE_HEADROOM_WARNING_BYTES, gzipSize, measureBundle } from '../bundle-budget.js';
 
 // Random text does not compress, so its gzip size is close to its length.
 const code = (bytes: number) => randomBytes(bytes).toString('base64').slice(0, bytes);
@@ -45,4 +45,17 @@ it('measures the same bytes to the same size on every platform, so a budget pass
   // The size of this input under pako's level-9 gzip. Node's zlib gives another number on macOS (40,987 there) and on other builds.
   expect(gzipSize(seededCode())).toBe(40_994);
   expect(measureBundle([{ fileName: 'a.js', name: 'App', isEntry: false, code: seededCode() }], []).chunks[0]!.gzipBytes).toBe(40_994);
+});
+
+it('warns on a chunk within its budget but less than the headroom under it, and not on one with room', () => {
+  const [, app] = measureBundle(chunks, []).chunks;
+  const close = measureBundle(chunks, [{ chunk: 'App', gzipBytes: app!.gzipBytes + BUNDLE_HEADROOM_WARNING_BYTES - 1 }]);
+  expect(close.exceeded).toEqual([]);
+  expect(close.warnings).toHaveLength(1);
+  expect(close.warnings[0]).toMatch(/^assets\/App-b\.js is \d+\.\d KB gzip, 10\.0 KB under its \d+\.\d KB budget \(App\), less than 10\.0 KB/);
+  const roomy = measureBundle(chunks, [{ chunk: 'App', gzipBytes: app!.gzipBytes + BUNDLE_HEADROOM_WARNING_BYTES }]);
+  expect(roomy.warnings).toEqual([]);
+  const over = measureBundle(chunks, [{ chunk: 'App', gzipBytes: app!.gzipBytes - 1 }]);
+  expect(over.exceeded).toHaveLength(1);
+  expect(over.warnings).toEqual([]);
 });

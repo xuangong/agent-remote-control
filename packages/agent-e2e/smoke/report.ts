@@ -22,7 +22,7 @@ export interface Finding {
 }
 
 /** A timing a scenario measured next to its product budget; a scenario lists them in `measurements.budgets`, and the release gate reports their headroom. */
-export interface TimingBudget { check: string; label: string; valueMs: number; budgetMs: number }
+export interface TimingBudget { check: string; label: string; valueMs: number; budgetMs: number; /** The samples `valueMs` is the median of. */ samplesMs?: number[] }
 
 export interface ScenarioReport {
   scenario: string;

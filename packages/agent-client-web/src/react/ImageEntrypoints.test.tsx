@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { render, rerender } from '../test/setup.js';
 import { FilePreview } from './FilePreview.js';
 import { FilePreviewContext, type FilePreviewRequest } from './FilePreviewContext.js';
@@ -8,6 +8,10 @@ import { MarkdownContent } from './MarkdownContent.js';
 import { ResourceCard } from './ResourceCard.js';
 import { PreviewWorkspace } from './PreviewWorkspace.js';
 import type { ResourceResponseState } from '@orchardworks/agent-remote-protocol';
+import { preloadPreviews } from './lazy-previews.js';
+
+// The previews are a chunk the page warms when idle; a test opens them as a settled page would.
+beforeAll(() => preloadPreviews());
 
 beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });

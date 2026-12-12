@@ -3,7 +3,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import type { ProjectedTimelineEntry, SessionExcerpt } from '@orchardworks/agent-remote-protocol';
 import { preparePromptDraft, useTranslate, withoutSessionExcerpts } from '@orchardworks/agent-client-web/react';
 import { inspectImageDraft, readImageDraft, type ImageDraftBinding, type ImageDraftRecipient } from '@orchardworks/agent-client-web/browser';
-import { SessionSuccessionDialog } from './SessionSuccessionDialog.js';
+import { LazySessionSuccessionDialog } from './LazySessionSuccessionDialog.js';
 import { ComposerDraftOwner, type DraftOwnerToken } from './composer-draft-owner.js';
 import type { DraftBinding } from '../kernel/draft-store.js';
 import { SessionViewOperationsContext, type SessionOperationBinding } from './session-view-operations.js';
@@ -101,7 +101,7 @@ export function usePromptEditOperation(binding: SessionOperationBinding | undefi
       if (!binding.scope!.isCurrent() || !actual) throw new Error(t('sessions.promptEdit.notInView'));
       setSelection({ identity, lifetime: { active: true }, entry: actual, binding, access, recipient: explicitRecipient, text, image });
     } : undefined;
-  const notice = source && directory && environment && scope && key && preparation ? <SessionSuccessionDialog key={identity}
+  const notice = source && directory && environment && scope && key && preparation ? <LazySessionSuccessionDialog key={identity}
     source={source} directory={directory} preparation={preparation} autoPrepare resume={intent?.operation} resumeCancellation={intent?.cancelRequested}
     assertAccess={assertAccess} assertSource={assertSource}
     onPreparing={async operation => {

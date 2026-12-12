@@ -1,7 +1,7 @@
 import { notifyFeedReopened } from '@orchardworks/agent-client';
 import 'fake-indexeddb/auto';
 import { type ComponentProps } from 'react';
-import { expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { HttpWebSocketTransport } from '@orchardworks/agent-client';
 import { type SuccessionActionResult } from './kernel/directory-client.js';
 import { DraftStore } from './kernel/draft-store.js';
@@ -12,6 +12,10 @@ import * as historyHooks from './hooks/useConversationHistory.js';
 import * as directoryComponents from './features/sessions/SessionDirectory.js';
 import { saveStoredDisplay } from './kernel/stored-display.js';
 import { act, cachedConversation, cleanups, committed, editVisiblePrompt, failureFixture, handoffCommandFixture, native, openSessions, settleApp, settleAppEagerly, successionHistoryLink, testDeadline, visibleQuery, visibleText, waitFor, windowHandoffFixture } from './App.succession.fixture.js';
+import { loadScreens } from './app/lazy-screens.js';
+
+// The succession dialog and the previews are chunks the page warms when idle; a test opens them as a settled page would.
+beforeAll(() => loadScreens());
 
 it.each(['recovering', 'attach-failed', 'identity-mismatch'] as const)('keeps sharing the selected session while %s', async phase => {
   const modal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');

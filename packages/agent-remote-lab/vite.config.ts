@@ -20,7 +20,7 @@ export default defineConfig({
   // first shows it (about 2.7 KB). Sizes are measured with pako's gzip, so the Mac and Linux report the same number: App 607.6 KB, entry 69.3 KB.
   plugins: [react(), startChunkStyles('App'), launchScreen(), bundleBudget([{ chunk: 'entry', gzipBytes: 70_000 }, { chunk: 'App', gzipBytes: 610_000 }]),
     // The installed app's service worker (/sw.js) with this build's shell: the entry, the App chunk it loads at once and the screens the first paint leaves for later.
-    appShellWorker({ worker: fileURLToPath(new URL('./src/app-shell/service-worker.ts', import.meta.url)), startChunks: ['App', 'SettingsPage', 'TraceView', 'ReplicaInspector', 'BoardList'] }), {
+    appShellWorker({ worker: fileURLToPath(new URL('./src/app-shell/service-worker.ts', import.meta.url)), startChunks: ['App', 'SettingsPage', 'TraceView', 'ReplicaInspector', 'BoardList', 'SessionSuccessionDialog', 'FilePreview', 'ImageViewport', 'PreviewBrowser'] }), {
     name: 'agent-file-frame',
     configureServer(server) {
       server.middlewares.use(FILE_FRAME_PATH, (_request, response) => { response.writeHead(200, fileFrameHeaders); response.end(fileFrameDocument); });

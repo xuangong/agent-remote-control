@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import type { PreviewController } from './PreviewActions.js';
 import { previewRegistrationKey, usePreviewRenewal } from './usePreviewRenewal.js';
-import { PreviewBrowser } from './PreviewBrowser.js';
+import { LazyPreviewBrowser } from './lazy-previews.js';
 import { useTranslate } from './locale.js';
 import { PreviewWorkspaceContext } from './PreviewWorkspace.js';
 import { FilePreviewProvider } from './FilePreviewScope.js';
@@ -191,7 +191,7 @@ export function PreviewProvider({ client, hostId, canManage, polling = true, ena
         : !selected && !currentState.loading && !canManage ? t('timeline.preview.registrationGone') : undefined;
       const notice = renewal?.message ?? (!selected || selected.status === 'expired' ? t('timeline.preview.renewing')
         : selected.availability !== 'online' ? t('timeline.preview.reconnecting') : undefined);
-      return <PreviewBrowser container={container} key={browser.key} browserKey={browser.key} visible={activeKey === browser.key}
+      return <LazyPreviewBrowser container={container} key={browser.key} browserKey={browser.key} visible={activeKey === browser.key}
         url={browser.url} target={browser.target} notice={notice} error={unavailable ?? browser.error} returnFocus={browser.returnFocus}
         onMinimize={minimizeBrowser} onClose={() => closeBrowser(browser.key)} />;
     })}

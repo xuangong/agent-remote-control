@@ -1,9 +1,13 @@
 import { act } from 'react';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { beforeAll, afterEach, beforeEach, expect, it } from 'vitest';
 import { App } from './App.js';
 import { loadSuccessionIntent, saveSuccessionIntent } from './session-succession-intent.js';
 import { replicaState } from './test/fixtures.js';
 import { render, unmount } from './test/setup.js';
+import { loadScreens } from './app/lazy-screens.js';
+
+// The succession dialog and the previews are chunks the page warms when idle; a test opens them as a settled page would.
+beforeAll(() => loadScreens());
 afterEach(() => sessionStorage.clear());
 beforeEach(() => { Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true; } }); });
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === name)!;

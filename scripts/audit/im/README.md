@@ -29,6 +29,10 @@ Evidence goes to `.tmp/audit/`.
 | `scroll-unread.mjs` | Reading position across switches, an arrival while scrolled up, and unread after the owner's own message (gaps B1 and G1). | `node scripts/audit/im/scroll-unread.mjs <engine> <layout> $ADDR_A` |
 | `firstsend.mjs` | WebSocket and HTTP traffic around a first send from a new device. Writes `.tmp/audit/firstsend.json`. | `node scripts/audit/im/firstsend.mjs [name] [delay ms]` |
 | `resume.mjs` | Chromium phone only: a cold start and a reopen at 4× CPU, and a frozen page that is resumed. CDP freeze keeps the WebSocket open, so the freeze result is weak. | `node scripts/audit/im/resume.mjs $ADDR_A` |
+| `sleep.mjs` | Puts assistants to sleep with "Let it sleep", so the next probe opens dormant assistants (gap A1). Wait 20 s before sending to one: a send in the seconds after is the slow path N2 of the re-measure. | `node scripts/audit/im/sleep.mjs $CHAT_A $CHAT_B` |
+| `phone-position.mjs` | Gap G1: the phone's reading position across a switch, scrolled with wheel input. A script that sets `scrollTop` is reset on the phone layout, so `audit.mjs` and `scroll-unread.mjs` cannot measure it there. | `node scripts/audit/im/phone-position.mjs <engine>` |
+| `history.mjs` | Gap G2: a chat longer than one page, scrolled to its start with the wheel; times each older page. Give the chat more than 100 rows first. | `node scripts/audit/im/history.mjs <engine> <layout> $CHAT_B` |
+| `rows.mjs` | The chat list on a new device: each row's state, sentence and time at 0.5 s and 8 s. | `node scripts/audit/im/rows.mjs <engine> <layout>` |
 
 ## Notes
 

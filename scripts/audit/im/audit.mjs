@@ -227,7 +227,7 @@ try {
       log('unread', { remoteSendToWorkingMs: workingMs, remoteSendToUnreadDotMs: unreadMs, titleBefore: title0, titleAfter: title, listOrderAfter: order, sentence: await rowByName(A).innerText() });
       await shot(page, '06-unread');
       await openChat(A, 'open-unread-A');
-      log('open-unread-A', { firstUnreadMarker: await page.locator('.lab-first-unread, .lab-first-unread-row').count(), unreadAfterOpen: await rowByName(A).getAttribute('data-unread', { timeout: 300 }).catch(() => 'n/a') });
+      log('open-unread-A', { firstUnreadMarker: await page.locator('.agent-unread-divider, .lab-first-unread').count(), unreadAfterOpen: await rowByName(A).getAttribute('data-unread', { timeout: 300 }).catch(() => 'n/a') });
       await shot(page, '07-open-unread');
     }
   }
@@ -241,7 +241,7 @@ try {
     const t = Date.now(); let offlineLabelMs = null, label = null;
     while (Date.now() - t < 20000) {
       const text = await page.locator('body').innerText();
-      const m = text.match(/(offline|reconnect|connecting|no connection|not connected|离线|连接)[^\n]{0,60}/i);
+      const m = text.match(/(waiting for network|offline|reconnect|connecting|no connection|not connected|离线|连接)[^\n]{0,60}/i);
       if (m) { offlineLabelMs = Date.now() - t; label = m[0]; break; }
       await page.waitForTimeout(200);
     }
@@ -259,7 +259,7 @@ try {
     const t2 = Date.now(); let deliveredMs = null, labelGoneMs = null, replyMs = null;
     while (Date.now() - t2 < 120000) {
       const text = await page.locator('body').innerText();
-      if (labelGoneMs === null && !/(offline|reconnecting|no connection|not connected)/i.test(text)) labelGoneMs = Date.now() - t2;
+      if (labelGoneMs === null && !/(waiting for network|offline|reconnecting|no connection|not connected)/i.test(text)) labelGoneMs = Date.now() - t2;
       const st = await statusTexts();
       if (deliveredMs === null && st && !/not sent|sending|queued|waiting|没发出去|发送中/i.test(st)) deliveredMs = Date.now() - t2;
       if (await page.locator('.lab-bot-conversation .agent-message-assistant:visible').last().innerText({ timeout: 100 }).then(x => x.includes(word)).catch(() => false)) { replyMs = Date.now() - t2; break; }
@@ -288,9 +288,14 @@ try {
     await page.waitForTimeout(500);
     let opened = await page.getByRole('dialog').isVisible().catch(() => false);
     if (!opened) { await page.getByRole('button', { name: 'Search' }).first().click().catch(() => {}); await page.waitForTimeout(500); }
-    const box = page.getByRole('combobox').or(page.getByRole('searchbox')).or(page.locator('input[type="search"], [role="dialog"] input')).first();
-    await box.fill(term).catch(() => {});
-    await page.waitForTimeout(1500);
+    const box = page.locator('.lab-command-input:visible, input[type="search"]:visible').first();
+    const filled = await box.fill(term, { timeout: 3000 }).then(() => true, () => false);
+    const t = Date.now(); let hitMs = null;
+    while (Date.now() - t < 5000) {
+      if (await page.getByRole('dialog').innerText({ timeout: 200 }).then(x => x.includes(term)).catch(() => false)) { hitMs = Date.now() - t; break; }
+      await page.waitForTimeout(100);
+    }
+    log('search', { filled, hitMs });
     const found = await page.getByRole('dialog').innerText().catch(() => page.locator('body').innerText());
     log('search', { term, found: found.replace(/\s+/g, ' ').slice(0, 400) });
     await shot(page, '12-search');

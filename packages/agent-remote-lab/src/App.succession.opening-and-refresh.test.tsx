@@ -11,7 +11,7 @@ import * as workbenchComponents from './conversation/LabWorkbench.js';
 import * as historyHooks from './hooks/useConversationHistory.js';
 import * as directoryComponents from './features/sessions/SessionDirectory.js';
 import { saveStoredDisplay } from './kernel/stored-display.js';
-import { act, cachedConversation, cleanups, committed, editVisiblePrompt, failureFixture, handoffCommandFixture, native, openSessions, settleApp, settleAppEagerly, successionHistoryLink, testDeadline, visibleQuery, visibleText, waitFor, windowHandoffFixture } from './App.succession.fixture.js';
+import { act, cachedConversation, cleanups, committed, editVisiblePrompt, failureFixture, handoffCommandFixture, holdTimers, native, openSessions, settleApp, settleAppEagerly, successionHistoryLink, testDeadline, visibleQuery, visibleText, waitFor, windowHandoffFixture } from './App.succession.fixture.js';
 import { loadScreens } from './app/lazy-screens.js';
 
 // The succession dialog and the previews are chunks the page warms when idle; a test opens them as a settled page would.
@@ -429,11 +429,13 @@ it('allows a manual refresh to confirm the retained source after a native restor
     record: { operationId: 'cancelled-op', roleId: 'primary', expectedRevision: 1, from: native('A'), phase: 'cancelled', startedAt: 'now', updatedAt: 'now' } };
   await act(async () => f.updatesByAgent.get('agent-A')!('A', 'restoring'));
   await settleAppEagerly(() => expect(binding.client.getSessionState().recovering).toBe(true));
-  const timeout = globalThis.setTimeout;
-  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: TimerHandler, delay?: number, ...args: unknown[]) =>
-    timeout(callback, delay === 16000 ? 100 : delay, ...args)) as typeof setTimeout);
+  // The 16 s wait for the native session's confirmation passes while the session is still restoring.
+  const confirmation = holdTimers([16000]);
   let outcome = 'pending', failure: unknown;
   await act(async () => { void succession.refreshSettled(result, source).then(() => { outcome = 'confirmed'; }, error => { outcome = 'failed'; failure = error; }); });
+  await settleAppEagerly(() => expect(confirmation.count(16000)).toBe(1));
+  expect(outcome).toBe('pending');
+  await act(async () => confirmation.pass());
   await settleAppEagerly(() => expect(outcome).toBe('failed'));
   expect(failure).toBeInstanceOf(Error);
   expect((failure as Error).message).toContain('Retry the session connection');

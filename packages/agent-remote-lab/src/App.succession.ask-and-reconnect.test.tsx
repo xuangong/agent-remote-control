@@ -18,7 +18,7 @@ import { saveTrackedSessions } from './kernel/tracking-state.js';
 import * as remoteReact from '@orchardworks/agent-client-web/react';
 import * as imageDrafts from '@orchardworks/agent-client-web/browser';
 import * as managerComponents from './features/sessions/ChatSessionManager.js';
-import { act, cleanups, committed, editVisiblePrompt, failureFixture, native, setGlobalAskVisible, settleApp, settleAppEagerly, testDeadline, visibleQuery, waitFor } from './App.succession.fixture.js';
+import { act, cleanups, committed, editVisiblePrompt, failureFixture, holdTimers, native, setGlobalAskVisible, settleApp, settleAppEagerly, testDeadline, visibleQuery, waitFor } from './App.succession.fixture.js';
 import { loadScreens } from './app/lazy-screens.js';
 
 // The succession dialog and the previews are chunks the page warms when idle; a test opens them as a settled page would.
@@ -55,14 +55,11 @@ it('keeps a synchronized native binding alive while composition replay is pendin
   const real = successionHooks.useSessionSuccession;
   let succession!: ReturnType<typeof real>, options!: Parameters<typeof real>[0];
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { options = args[0]; succession = real(...args); return succession; });
-  const f = await failureFixture(false, 'B');
+  const f = await failureFixture(false, 'B', false, '', { holdAttachInitially: 'B' });
   const releaseAttach = f.holdAttach('B');
   let releaseCurrent = () => {};
-  const nativeSetTimeout = globalThis.setTimeout;
-  const deadlineSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, delay, ...args) => {
-    if (delay === 15000) return nativeSetTimeout(callback, 200, ...args);
-    return nativeSetTimeout(callback, delay, ...args);
-  });
+  // A 15 s deadline would end the wait for this session; it passes once the session has synchronized.
+  const deadlines = holdTimers([15000]);
   try {
     await settleAppEagerly(() => expect(f.requests.some(request => request.url.endsWith('/attach') && request.body?.nativeSessionId === 'B')).toBe(true));
     releaseCurrent = f.holdCurrent();
@@ -81,10 +78,9 @@ it('keeps a synchronized native binding alive while composition replay is pendin
       expect(nativeConnection()?.client.getSessionState().recovering).toBe(false);
     });
     const synchronizedConnection = nativeConnection()!;
-    deadlineSpy.mockRestore();
     expect(outcome).toBe('pending');
     expect(succession.binding).toBeUndefined();
-    await act(async () => { await new Promise(resolve => nativeSetTimeout(resolve, 250)); });
+    await act(async () => deadlines.pass());
     expect(succession.error).toBeUndefined();
     expect(outcome).toBe('pending');
     expect(nativeConnection()).toBe(synchronizedConnection);
@@ -96,7 +92,7 @@ it('keeps a synchronized native binding alive while composition replay is pendin
     expect(succession.binding?.session.nativeSessionId).toBe('B');
     expect(succession.document.roles[0]?.appliedRevision).toBe(2);
     expect(f.requests.filter(request => request.url.endsWith('/attach') && request.body?.nativeSessionId === 'B')).toHaveLength(1);
-  } finally { deadlineSpy.mockRestore(); releaseAttach(); releaseCurrent(); }
+  } finally { releaseAttach(); releaseCurrent(); }
 }, testDeadline);
 
 
@@ -104,9 +100,8 @@ it.each(['history', 'control', 'runtime'] as const)('keeps a matching session al
   const real = successionHooks.useSessionSuccession;
   let succession!: ReturnType<typeof real>, options!: Parameters<typeof real>[0];
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { options = args[0]; succession = real(...args); return succession; });
-  const nativeSetTimeout = globalThis.setTimeout;
-  vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, delay, ...args) =>
-    nativeSetTimeout(callback, delay === 15000 ? 200 : delay, ...args));
+  // A 15 s deadline would end the wait for this session; it passes while the session is still recovering.
+  const deadlines = holdTimers([15000]);
   const f = await failureFixture(false, 'B', false, '', {
     holdTimelineInitially: phase === 'history', holdAccessInitially: phase === 'control',
     nativeConnection: phase === 'runtime' ? 'restoring' : 'connected',
@@ -114,7 +109,7 @@ it.each(['history', 'control', 'runtime'] as const)('keeps a matching session al
   const connection = () => options.connections.find({ hostId: 'host', providerId: 'recorded', nativeSessionId: 'B' });
   await settleAppEagerly(() => expect(connection()?.replica.getState().agent?.runtimeInfo.sessionId).toBe('B'));
   const initial = connection()!;
-  await act(async () => { await new Promise(resolve => nativeSetTimeout(resolve, 300)); });
+  await act(async () => deadlines.pass());
   expect(succession.error).toBeUndefined();
   // A restoring runtime does not hide which session this is: the view binds to show it, but grants nothing.
   if (phase === 'runtime') expect(succession.binding?.client).toBe(initial.client);
@@ -140,27 +135,11 @@ it('reconnects automatically when the initial snapshot does not arrive before th
   let succession!: ReturnType<typeof real>;
   vi.spyOn(successionHooks, 'useSessionSuccession').mockImplementation((...args) => { succession = real(...args); return succession; });
   // The attach (15 s) and synchronization (20 s) deadlines wait on a held clock that the test runs out once the subscription is sent.
-  const nativeSetTimeout = globalThis.setTimeout, nativeClearTimeout = globalThis.clearTimeout;
-  const deadlines = new Map<object, { delay: number; run(): void }>();
-  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: (...values: unknown[]) => void, delay?: number, ...args: unknown[]) => {
-    if (delay !== 15000 && delay !== 20000) return nativeSetTimeout(callback, delay, ...args);
-    const handle = { ref() { return handle; }, unref() { return handle; }, hasRef: () => false };
-    deadlines.set(handle, { delay, run: () => callback(...args) });
-    return handle;
-  }) as typeof setTimeout);
-  vi.spyOn(globalThis, 'clearTimeout').mockImplementation(handle => {
-    if (handle && typeof handle === 'object' && deadlines.delete(handle)) return;
-    nativeClearTimeout(handle);
-  });
-  const passDeadlines = () => {
-    const due = [...deadlines].sort(([, a], [, b]) => a.delay - b.delay);
-    deadlines.clear();
-    for (const [, deadline] of due) deadline.run();
-  };
+  const deadlines = holdTimers([15000, 20000]);
   const f = await failureFixture(false, 'B', false, '', { holdSnapshotInitially: true });
   await settleAppEagerly(() => expect(f.frames.some(frame => frame.type === 'subscribe' && frame.agentId === 'agent-B')).toBe(true));
   expect(succession.sessionState.connection).not.toBe('disconnected');
-  await act(async () => passDeadlines());
+  await act(async () => deadlines.pass());
   await settleAppEagerly(() => expect(succession.sessionState.connection).toBe('disconnected'));
   expect(succession.error).toBeUndefined();
   expect(succession.binding).toBeUndefined();

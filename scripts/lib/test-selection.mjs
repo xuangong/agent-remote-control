@@ -65,7 +65,8 @@ export function dependentTests({ changed, files, modules, graph, limit = DEPENDE
  *   to its non-test files runs that package's whole suite and its seams; test support elsewhere (e2e pages, fixture
  *   packages) runs the module's own tests. A changed seam test runs its seam's suite.
  * - A package file outside every module (a manifest or a configuration) runs that package's whole suite.
- * - Documents and files outside `packages/` run nothing here.
+ * - A file outside `packages/` in a module that names a root `suite` (the repository's scripts: `test:setup`) runs that suite once;
+ *   documents and other files outside `packages/` run nothing here.
  * - With an import `graph`, the unit tests of the modules that import a changed module run too, when they reach the changed
  *   file (`dependentTests`); `dependents` reports how many and whether the limit cut some.
  * `files` are all files under `packages/`, repository-relative; `modules` and `packages` come from the module map and the manifests.
@@ -77,8 +78,15 @@ export function planTests({ changed, files, modules, packages, graph, dependentL
   const flows = new Set();
   const moduleNames = new Set();
   const run = directory => { let entry = runs.get(directory); if (!entry) runs.set(directory, entry = { all: false, files: new Set() }); return entry; };
+  const suites = new Set();
   for (const file of changed) {
     const directory = packageDirectory(file);
+    // A module outside packages/ (the repository's scripts) names the root suite that holds its tests.
+    if (!directory && !file.endsWith('.md')) {
+      const module = assigned.get(file);
+      if (module?.suite) { moduleNames.add(module.name); suites.add(module.suite); }
+      continue;
+    }
     if (!directory || !packages[directory] || file.endsWith('.md')) continue;
     if (directory === SEAMS_DIRECTORY) {
       const seam = seamOf(file);
@@ -112,10 +120,11 @@ export function planTests({ changed, files, modules, packages, graph, dependentL
     if (existing) existing.files = [...new Set([...existing.files, ...seamFiles])].sort();
     else plan.push({ directory: SEAMS_DIRECTORY, name: packages[SEAMS_DIRECTORY].name, script: packages[SEAMS_DIRECTORY].script, all: false, files: seamFiles });
   }
-  // The modules' own tests first, the seam suites last.
+  // The modules' own tests first, the seam suites last, the root suites after them.
   const order = entry => `${entry.directory === SEAMS_DIRECTORY ? 1 : 0}${entry.directory}`;
   const byNumber = (a, b) => a.localeCompare(b, 'en', { numeric: true });
-  return { dependents: { count: dependents.files.length, reached: dependents.reached, capped: dependents.capped }, modules: [...moduleNames].sort(), seams: [...seams].sort(), flows: [...flows].sort(byNumber), runs: plan.sort((a, b) => order(a).localeCompare(order(b))) };
+  const rootRuns = [...suites].sort().map(script => ({ directory: '.', name: 'workspace root', script, all: true, files: [], root: true }));
+  return { dependents: { count: dependents.files.length, reached: dependents.reached, capped: dependents.capped }, modules: [...moduleNames].sort(), seams: [...seams].sort(), flows: [...flows].sort(byNumber), runs: [...plan.sort((a, b) => order(a).localeCompare(order(b))), ...rootRuns] };
 }
 
 /** Every workspace package by directory, with the script that holds its unit tests (`test:unit` where a package has one). */
@@ -144,9 +153,18 @@ export function readModules(root) {
 export function describePlan(plan) {
   if (!plan.runs.length) return 'No module test changed, so no unit test runs.';
   const lines = [`Modules: ${plan.modules.join(', ') || 'none'}; seams: ${plan.seams.join(', ') || 'none'}.`];
-  for (const entry of plan.runs) lines.push(`  ${entry.name}: ${entry.all ? 'the whole unit suite' : `${entry.files.length} test ${entry.files.length === 1 ? 'path' : 'paths'}`}`);
+  for (const entry of plan.runs) lines.push(`  ${entry.name}: ${entry.root ? `pnpm ${entry.script}` : entry.all ? 'the whole unit suite' : `${entry.files.length} test ${entry.files.length === 1 ? 'path' : 'paths'}`}`);
   if (plan.dependents?.count) lines.push(`Dependent modules: ${plan.dependents.count} test files reach the changed files${plan.dependents.capped ? ` (the ${plan.dependents.count} nearest of ${plan.dependents.reached}; the full verify runs the rest)` : ''}.`);
   // E2E flows never run here (section 5.9): the step's end runs them.
   if (plan.flows?.length) lines.push(`Flows these modules take part in, for the step's end: ${plan.flows.join(', ')}.`);
   return lines.join('\n');
+}
+
+/**
+ * The setup suite (`pnpm test:setup`): every test of the repository's scripts (`scripts/**\/*.test.mjs`) but the ones `elsewhere`
+ * matches, which need a native CLI, Windows, a built package or a running local instance and run in suites of their own. A new
+ * script test joins the suite by existing.
+ */
+export function setupTests(scriptTests, elsewhere) {
+  return scriptTests.filter(file => !elsewhere.some(pattern => pattern.test(file))).sort();
 }

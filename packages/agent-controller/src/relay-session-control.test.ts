@@ -128,7 +128,9 @@ describe.each([['journal-served', true], ['crude', false]] as const)('taking a %
     await r.terminalTakes();
     const refused = await r.attach('22222222-2222-4222-8222-222222222222');
     expect(refused.body.code).toBe('native_owner_changed');
-    expect((await r.attach()).body.code).toBe('native_session_owned');
+    // The terminal still holds the session with its generation: a take-over that names it is the one that succeeds. A plain attach is
+    // not the probe: a journal-served one is answered from the journal without asking the Controller (host-warm-set W14).
+    expect((await r.attach(TERMINAL)).status).toBe(200);
   });
 
   it('shows no owner on a new stream after the terminal exits, and on its own stream after the next acquire', async () => {

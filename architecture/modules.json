@@ -258,7 +258,8 @@
         "S4"
       ],
       "flows": [
-        "E3"
+        "E3",
+        "E46"
       ],
       "invariants": [
         "contiguous-sequence",
@@ -274,7 +275,9 @@
       "seams": [
         "S4"
       ],
-      "flows": [],
+      "flows": [
+        "E46"
+      ],
       "invariants": [
         "durable-before-ack"
       ]
@@ -375,7 +378,8 @@
         "E42",
         "E43",
         "E44",
-        "E45"
+        "E45",
+        "E46"
       ],
       "invariants": [
         "lease-single-owner",
@@ -672,7 +676,8 @@
         "E29",
         "E34",
         "E35",
-        "E45"
+        "E45",
+        "E46"
       ],
       "invariants": [
         "replica-absorb-by-key",
@@ -895,7 +900,8 @@
         "E41",
         "E42",
         "E44",
-        "E45"
+        "E45",
+        "E46"
       ],
       "invariants": [
         "draft-ownership",

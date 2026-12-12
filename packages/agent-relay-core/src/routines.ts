@@ -10,7 +10,7 @@
  * A due time that finds the run working is skipped. A routine with its own daily limit stops there.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { WORK_BASE_MINUTES, WORK_JUDGED_LIMIT, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { WORK_BASE_MINUTES, WORK_JUDGED_LIMIT, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, routineTroubleText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { assertTeamQueueCapacity, pendingTeamMessage, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
@@ -307,6 +307,7 @@ export class BotRoutines {
         const own = !followOn && run.state !== 'done' && run.state !== 'failed';
         if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
         if (own && run.state === 'failed' && run.outcome === 'triage') unjudge(routine, run.n);
+        if (own && run.state === 'failed') this.trouble(team, routine, run, now);
         // The run's own cost is settled: its record has a follow-on figure from now on, empty until a later turn of its chain ends.
         if (own) run.followOn ??= { turns: 0, tokens: 0, usd: 0 };
         if (used && routine.work) routine.usage = addUsage(routine.usage, dayKey(now, this.zone(routine)), { usd: used.usd, tokens: used.tokens });
@@ -470,6 +471,22 @@ export class BotRoutines {
   private skip(routine: Routine, dueAt: number, now: number, reason: string, trigger: RoutineRun['trigger'] = 'schedule'): void {
     routine.runs = [...routine.runs, { n: ++routine.runCount, trigger, dueAt, state: 'skipped' as const, endedAt: now, reason, ...(routine.work ? { outcome: 'skipped' as const } : {}) }].slice(-ROUTINE_RUNS_KEPT);
   }
+  /**
+   * A run of a routine failed, or a due time was skipped because the run before it was still at work: the bot is told once for that cause, with what
+   * fixes it, until a run ends otherwise. A skip the person's settings caused (a pause, a budget) and the Relay's own routines tell the bot nothing.
+   * Inside a change.
+   */
+  private trouble(inbox: SavedTeam, routine: Routine, run: RoutineRun, now: number): void {
+    if (routine.by === 'system' || (run.state !== 'failed' && run.state !== 'skipped')) return;
+    const index = routine.runs.indexOf(run), told = (item: RoutineRun) => item.state === 'failed' || item.state === 'skipped' && item.reason === 'overlap';
+    const last = routine.runs.slice(0, index < 0 ? routine.runs.length : index).reverse().find(item => item.state === 'done' || told(item));
+    if (last && told(last) && last.state === run.state && last.reason === run.reason) return;
+    const seat = inbox.members[0]!, cause = run.reason ?? (run.state === 'failed' ? 'the run failed' : 'skipped');
+    const text = routineTroubleText({ name: routine.name, outcome: run.state, run: run.n, cause, fix: troubleFix(cause, routine) });
+    const message = { id: digest(['routine-trouble', inbox.id, routine.id, run.n]), from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now };
+    if (inbox.messages.some(item => item.id === message.id)) return;
+    try { assertTeamQueueCapacity(inbox, message); inbox.messages.push(message); } catch { /* A full queue already has the bot's attention; the run stays recorded. */ }
+  }
   /** Starts the sub-sessions of the runs the last change decided on; one that cannot start ends its run as failed. */
   private async startSubs(): Promise<void> {
     const subs = this.subs; this.subs = [];
@@ -485,17 +502,17 @@ export class BotRoutines {
         const reason = (error instanceof Error ? error.message : 'could not start').slice(0, 100);
         // A Host that is away keeps the run waiting: it is tried again, and the due times that pass meanwhile count as missed.
         const away = /offline|unavailable|not connected/i.test(reason);
-        await this.changeRun(item.chain, (run, now, routine) => { if (away) run.tried = now; else { delete run.tried; delete run.payloads; run.state = 'failed'; run.endedAt = now; run.reason = reason; if (run.outcome === 'triage') unjudge(routine, run.n); } });
+        await this.changeRun(item.chain, (run, now, routine, inbox) => { if (away) run.tried = now; else { delete run.tried; delete run.payloads; run.state = 'failed'; run.endedAt = now; run.reason = reason; if (run.outcome === 'triage') unjudge(routine, run.n); this.trouble(inbox, routine, run, now); } });
       }
     }
   }
   /** Changes one run, found by its chain. */
-  private async changeRun(chain: string, update: (run: RoutineRun, now: number, routine: Routine) => void): Promise<void> {
+  private async changeRun(chain: string, update: (run: RoutineRun, now: number, routine: Routine, inbox: SavedTeam) => void): Promise<void> {
     await this.broker.change(teams => {
       const now = this.broker.ports.now();
       for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
         const run = routine.runs.find(candidate => candidate.chain === chain);
-        if (run) { update(run, now, routine); team.revision++; team.updatedAt = now; }
+        if (run) { update(run, now, routine, team); team.revision++; team.updatedAt = now; }
       }
     });
     this.arm();
@@ -598,7 +615,9 @@ export class BotRoutines {
         // A routine past its end is dropped without waking the bot.
         box.routines = box.routines!.filter(routine => routine.endsAt === undefined || routine.endsAt > now);
         for (const routine of box.routines.filter(item => stirsAt(item) <= now)) {
+          const before = new Map(routine.runs.map(run => [run.n, run.state]));
           routine.runs = settledRuns(inbox, routine, now);
+          for (const run of routine.runs) if (run.state === 'failed' && before.get(run.n) !== 'failed' && run.reason !== 'withdrawn') this.trouble(inbox, routine, run, now);
           // A run that could not start in its sub-session is tried again, with the due times that passed since counted in it.
           const retry = routine.runs.find(run => run.state === 'waiting' && run.tried !== undefined && run.tried + SUB_RETRY_MS <= now);
           if (retry && routine.review && now - retry.dueAt > REVIEW_HOST_AWAY_MS) {
@@ -635,7 +654,7 @@ export class BotRoutines {
           const waiting = quiet ? undefined : routine.runs.find(run => run.state === 'waiting'), working = quiet ? undefined : routine.runs.find(run => run.state === 'running');
           const message = waiting && inbox.messages.find(item => item.chain === waiting.chain);
           if (waiting && (message?.status === 'queued' || waiting.tried !== undefined)) { waiting.missed = (waiting.missed ?? 0) + 1; if (message) message.text = this.frame(inbox, teams, routine, waiting, now); continue; }
-          if (waiting || working) { this.skip(routine, dueAt, now, 'overlap'); continue; }
+          if (waiting || working) { this.skip(routine, dueAt, now, 'overlap'); this.trouble(inbox, routine, routine.runs.at(-1)!, now); continue; }
           const refused = this.options.refuse?.(inbox, routine, now);
           if (refused) { this.skip(routine, dueAt, now, refused); continue; }
           if (routine.maxRunsPerDay !== undefined && routine.runs.filter(run => run.state !== 'skipped' && now - run.dueAt < DAY_MS).length >= routine.maxRunsPerDay) { this.limited(inbox, routine, dueAt, now); continue; }
@@ -661,4 +680,13 @@ export function capBelowSchedule(routine: Pick<Routine, 'schedule' | 'maxRunsPer
   const due = runsPerDay(routine.schedule);
   if (routine.maxRunsPerDay === undefined || due === undefined || routine.maxRunsPerDay >= due) return undefined;
   return `This schedule is due ${due} times a day but max_runs_per_day is ${routine.maxRunsPerDay}: ${due - routine.maxRunsPerDay} due times a day will be skipped.`;
+}
+/** What fixes a routine's run that failed or was skipped, by its cause. */
+function troubleFix(cause: string, routine: Routine): string {
+  if (cause === 'overlap') return 'The run before it was still at work at this due time. Give the routine a longer schedule, or a prompt that finishes sooner, with set_routine.';
+  if (cause === 'no result') return `The run gave no result within ${ROUTINE_RUN_TIMEOUT_MS / 3_600_000} hours. Make its prompt one piece of work that ends with a result; read its sub-session (read_sub_session) when it worked in one.`;
+  if (cause === 'interrupted') return 'Its turn was interrupted, by a restart of its computer\'s Controller or a stop. Nothing is needed if the next due time runs; tell the person if it keeps happening.';
+  if (/offline|unavailable|not connected/i.test(cause)) return 'The computer the routine runs on was away. Nothing is needed once it is back; tell the person if it stays away.';
+  if (routine.model && /model/i.test(cause)) return `The model "${routine.model}" did not run. Set a model your provider offers with set_routine (model), or leave the model out so the routine runs in your own session.`;
+  return 'Change the routine with set_routine, pause it with pause_routine, or tell the person when only they can fix it.';
 }

@@ -522,3 +522,89 @@ describe('a webhook routine', () => {
     expect(await f.broker.fireHook(rotated.hook.token, 'x')).toMatchObject({ status: 'accepted' });
   });
 });
+
+describe('a routine that runs in a sub-session of its own', () => {
+  // Every message that reached the bot's own session, from its inbox and from the sub-sessions it owns.
+  const toBot = (f: ReturnType<typeof fixture>) => f.state().flatMap(team => team.inbox?.botId === ids.chief ? team.messages : team.task ? team.messages.filter(message => message.to === team.members[1]!.id) : []).map(message => message.text);
+  const fill = async (f: ReturnType<typeof fixture>) => {
+    for (let index = 0; index < 8; index++) await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: `w${index}`, name: `Work ${index}`, prompt: 'Work.' });
+    await expect(f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'w9', name: 'One more', prompt: 'Work.' })).rejects.toThrow('You already have 8 live sub-sessions');
+  };
+  const runSub = (f: ReturnType<typeof fixture>) => f.state().find(team => team.task && team.operationId.startsWith('routine:') && team.task.state !== 'ended')!;
+
+  it('runs while the bot holds its 8 work sub-sessions, ends by itself with its turn, and hands the bot its result with nothing about who ended it', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Progress', schedule: everyTen, prompt: 'Sum up the day on your page.', model: 'claude-haiku-4-5' });
+    await fill(f); f.read();
+    f.advance(600_000); await f.fire();
+    const sub = runSub(f);
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'running' });
+    // The run is not one of the bot's sub-sessions: the bot's list shows its 8, and its limit still stands at 8.
+    const listed = await f.broker.hostCall('mac', { action: 'get_sub_session_status', owner: f.as('chief') }) as { sub_sessions: Array<{ title: string }> };
+    expect(listed.sub_sessions.map(item => item.title)).not.toContain('Progress');
+    expect(listed.sub_sessions).toHaveLength(8);
+    f.settleSubs();
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome: 'finished', text: 'The page is current.' });
+    const ended = f.state().find(team => team.id === sub.id)!;
+    expect(ended.task).toMatchObject({ state: 'ended', endedBy: 'chain', result: { outcome: 'finished', text: 'The page is current.' } });
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done' });
+    const texts = toBot(f).filter(text => text.includes('Progress'));
+    expect(texts).toEqual([expect.stringContaining('The page is current.')]);
+    expect(texts[0]).toContain('Its sub-session ended on its own with its turn');
+    expect(texts[0]).not.toContain('stop_sub_session');
+    expect(toBot(f).join('\n')).not.toContain('The person ended this sub-session');
+  });
+
+  it('tells the bot once when its runs fail for one cause, with the cause and the fix, and again only after a run that finished', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Progress', schedule: everyTen, prompt: 'Sum up.', model: 'no-such-model' });
+    await fill(f); f.read();
+    const turn = async (outcome: 'finished' | 'failed', text: string) => {
+      f.advance(600_000); await f.fire(); f.settleSubs();
+      const sub = runSub(f);
+      await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome, text });
+      expect(f.state().find(team => team.id === sub.id)!.task).toMatchObject({ state: 'ended', endedBy: 'chain' });
+    };
+    const notices = () => toBot(f).filter(text => text.startsWith('[Routine "Progress" · run'));
+    await turn('failed', 'There is an issue with the selected model (no-such-model).');
+    await turn('failed', 'There is an issue with the selected model (no-such-model).');
+    expect(f.broker.routines(ids.chief)[0]!.runs.map(run => run.state)).toEqual(['failed', 'failed']);
+    expect(notices()).toEqual([expect.stringContaining('run 1 failed')]);
+    expect(notices()[0]).toContain('Cause: There is an issue with the selected model (no-such-model).');
+    expect(notices()[0]).toContain('Fix: The model "no-such-model" did not run. Set a model your provider offers with set_routine (model)');
+    // A failed run is told by its routine, not as a failed sub-session result too.
+    expect(toBot(f).filter(text => text.includes('· failed · Progress'))).toEqual([]);
+    await turn('finished', 'Done.');
+    await turn('failed', 'There is an issue with the selected model (no-such-model).');
+    expect(notices()).toEqual([expect.stringContaining('run 1 failed'), expect.stringContaining('run 4 failed')]);
+  });
+
+  it('tells the bot when a run cannot start, and when a run gives no result in time', async () => {
+    const f = fixture(true);
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Progress', schedule: everyTen, model: 'claude-haiku-4-5' });
+    f.read(); f.advance(600_000); await f.fire();
+    expect(toBot(f).filter(text => text.startsWith('[Routine "Progress"'))).toEqual([expect.stringMatching(/run 1 failed[\s\S]*Cause: This Host cannot start sub-sessions\./)]);
+    const g = fixture();
+    await g.broker.hostCall('mac', { action: 'set_routine', owner: g.as('chief'), name: 'Progress', schedule: { kind: 'once', at: 1_000_000 + 600_000 }, model: 'claude-haiku-4-5' });
+    g.read(); g.advance(600_000); await g.fire();
+    const sub = runSub(g);
+    g.advance(3 * 3_600_000); await g.fire();
+    expect(g.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'failed', reason: 'no result' });
+    expect(g.state().find(team => team.id === sub.id)!.task).toMatchObject({ state: 'ended', endedBy: 'chain' });
+    expect(toBot(g).filter(text => text.startsWith('[Routine "Progress"'))).toEqual([expect.stringMatching(/run 1 failed[\s\S]*Cause: no result[\s\S]*Fix: The run gave no result within 2 hours/)]);
+  });
+
+  it('tells the bot once when its due times are skipped because the run before was still at work', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Check', schedule: everyTen, prompt: 'Look.' });
+    f.read(); f.advance(600_000); await f.fire(); f.read();
+    f.advance(600_000); await f.fire(); f.advance(600_000); await f.fire();
+    expect(f.broker.routines(ids.chief)[0]!.runs.map(run => run.state)).toEqual(['running', 'skipped', 'skipped']);
+    expect(f.inbox().messages.map(message => message.text).filter(text => text.startsWith('[Routine "Check" · run'))).toEqual([expect.stringMatching(/run 2 skipped[\s\S]*Cause: overlap[\s\S]*Fix: The run before it was still at work/)]);
+  });
+
+  it('keeps the routine operation id for the Relay: a bot cannot start a sub-session that its limit would not count', async () => {
+    const f = fixture();
+    await expect(f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'routine:mine', name: 'Sneaky', prompt: 'Work.' })).rejects.toThrow('Only a routine\'s run has a routine operation id.');
+  });
+});

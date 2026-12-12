@@ -125,12 +125,16 @@ describe.each([['journal-served', true], ['crude', false]] as const)('taking a %
 
   it('refuses a take-over with a stale generation and changes nothing', async () => {
     const r = await relay(journalServed);
+    const page = await r.openPage();
+    const token = await page.controlled();
     await r.terminalTakes();
     const refused = await r.attach('22222222-2222-4222-8222-222222222222');
     expect(refused.body.code).toBe('native_owner_changed');
-    // The terminal still holds the session with its generation: a take-over that names it is the one that succeeds. A plain attach is
-    // not the probe: a journal-served one is answered from the journal without asking the Controller (host-warm-set W14).
-    expect((await r.attach(TERMINAL)).status).toBe(200);
+    // The terminal still holds the session with its generation: a send is refused with it as the owner. A plain attach is not the
+    // probe: a journal-served one is answered from the journal without asking the Controller (host-warm-set W14).
+    expect((await page.sendText(token, 'after the refusal')).payload.code).toBe('native_session_owned');
+    const state = await page.take(frame => frame.type === 'session_control' && !frame.payload.requestId && frame.payload.nativeOwner, 'the owner');
+    expect(state.payload.nativeOwner).toMatchObject({ kind: 'native_cli', generation: TERMINAL });
   });
 
   it('shows no owner on a new stream after the terminal exits, and on its own stream after the next acquire', async () => {

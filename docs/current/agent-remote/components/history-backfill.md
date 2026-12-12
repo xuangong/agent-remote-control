@@ -135,8 +135,8 @@ message, a repeated uuid. A cursor made at the end of a transcript carries no st
 in a turn that began before the cursor can be given whole); `fromStart` has the whole state from the first byte.
 Equality with the reread (SDK session read, transcript extras, turn ids, projection): the unit tests feed synthetic transcripts (parallel tools,
 messages of several rows, folded input, a result in a later call than its tool) in chunks of many sizes and compare; two real transcripts of this Mac
-(7.0 MB and 3.7 MB) followed in uneven chunks give exactly the reread's items; a third (17 MB) answers reset three times, each when a newer branch end
-replaced the one already given (an aborted message retried from the same parent), and every item it gave is one the reread holds.
+(7.0 MB and 3.7 MB) followed in uneven chunks give exactly the reread's items; a third (17 MB) answers reset three times (twice because a newer branch end replaced a row already given, once because the recent entries held no
+main-thread branch end), and all 1,154 items it gave are items the reread holds, identical.
 
 A synthetic transcript of 563 MB (tool outputs of 40 to 760 KB, thinking, text, a tool call per turn), grown in the temp directory by 20 appends
 of 25 to 31 MB and followed by a process of its own after each (`ARC_FOLLOW_MEASURE=1`, `transcript-follow.local.test.ts`), and deleted after:

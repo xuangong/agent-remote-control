@@ -42,9 +42,8 @@ import { syncSkillLibrary, type LibrarySkill } from './skill-library.js';
 import { botFiles } from './bot-files.js';
 import { createControllerPreviews } from './previews.js';
 import { createVscodeTunnelManager, type VscodeTunnelOptions } from './vscode-tunnel.js';
-import { AgentManager, createOperationCache, OperationCacheError } from '@orchardworks/agent-session-runtime';
+import { createOperationCache, OperationCacheError } from '@orchardworks/agent-session-runtime';
 import { mkdir, readFile } from 'node:fs/promises';
-import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWriteFile } from '@orchardworks/agent-platform';
 import { WorkInFlight } from './session-core/work-in-flight.js';
@@ -71,8 +70,7 @@ import { createSessionCommands } from './session-core/session-commands.js';
 import type { SessionCoreContext } from './session-core/context.js';
 import { createSuccessionWiring } from './session-core/succession-wiring.js';
 import { createJournalPublisher } from './publisher/journal-publisher.js';
-import { createHistoryBackfill, fileBackfillLedger, type BackfillCandidate } from './publisher/history-backfill.js';
-import { NativeHistorySession } from './publisher/native-history-session.js';
+import { createHostHistoryBackfill } from './publisher/host-history-backfill.js';
 import { loadResourceIdKey } from './resource-id-key.js';
 import { FileResourceIdIndex } from './resource-id-index-file.js';
 import { type SessionCallerCatalog } from './session-callers.js';
@@ -791,46 +789,11 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     workerExtensions: successionWiring.workerExtensions, markShared: successionWiring.markShared, originalCreation, originalNativePrefix, assertHandoffState, acquireSession,
   } satisfies SessionCoreContext);
   for (const value of providers.all()) successionWiring.bindProvider(value);
-  /**
-   * The history backfill (history-backfill.md): every native session of a provider that reads history without its runtime is
-   * published into its journal, newest activity first, while no turn runs on the Host.
-   */
-  const historyBackfill = options.historyBackfillFile ? createHistoryBackfill({
-    candidates: async () => {
-      const found: BackfillCandidate[] = [];
-      for (const { adapter, directory } of providers.all()) {
-        if (!adapter.readNativeTimeline || adapter.journal === undefined || options.providerEnabled?.(directory.providerId) === false) continue;
-        const summaries = await Promise.resolve(directory.list()).catch(() => []);
-        for (const summary of summaries) {
-          const updatedAt = Date.parse(summary.updatedAt);
-          found.push({ providerId: summary.providerId, nativeSessionId: summary.nativeSessionId, updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0 });
-        }
-      }
-      return found;
-    },
+  const historyBackfill = options.historyBackfillFile ? createHostHistoryBackfill({
+    file: options.historyBackfillFile, ...(options.historyBackfillLimits ? { limits: options.historyBackfillLimits } : {}), journals,
+    registrations: () => providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false),
     hostBusy: () => sessions.all().some(binding => liveAgent(binding.agentId)?.snapshot().payload.activeTurn != null),
-    granted: () => journals.granted(),
-    publisherOf: key => journals.publisherOf(key),
-    backfillStep: (key, limit, pages) => journals.backfillStep(key, limit, pages),
-    reportBackfill: reach => journals.reportBackfill(reach),
-    openHistory: async candidate => {
-      const registration = providers.all().find(({ adapter }) => adapter.descriptor.providerId === candidate.providerId);
-      if (!registration) throw new Error('The provider of a backfilled session is not registered.');
-      const agentId = `history-${randomUUID()}`;
-      const manager = await AgentManager.attach({ agentId, provider: registration.adapter.descriptor, journalContract: true, epoch: `history-${randomUUID()}`,
-        session: new NativeHistorySession(registration.adapter, candidate.providerId, candidate.nativeSessionId) });
-      await manager.ready;
-      journals.attach({ agentId, providerId: candidate.providerId, nativeSessionId: candidate.nativeSessionId, source: manager });
-      return { close: async () => { await journals.release(agentId).catch(() => false); await manager.close().catch(() => undefined); } };
-    },
-    ledger: fileBackfillLedger(options.historyBackfillFile, {
-      read: path => { try { return readFileSync(path, 'utf8'); } catch { return undefined; } },
-      write: (path, text) => { writeFileSync(path, text, { mode: 0o600 }); },
-    }),
-    now: Date.now,
-    schedule: (callback, delayMs) => { const timer = setTimeout(callback, delayMs); timer.unref?.(); return timer; },
-    cancel: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
-  }, options.historyBackfillLimits) : undefined;
+  }) : undefined;
   return { ...(observability ? { observability } : {}), relay, sessionStates, journals, ...(historyBackfill ? { historyBackfill } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
     sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) {
       configuredResidentCap = warm.residentCap;

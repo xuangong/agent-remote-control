@@ -26,6 +26,8 @@ export interface SessionViewActions {
   respondToInteraction?(requestId: string, response: AgentInteractionResponse): Promise<void>;
   requestResource?(binding: ResourceBinding): Promise<void | ResourceResponseState>;
   resolveResource?(locator: string, sourceLocator?: string): Promise<ResourceBinding>;
+  /** Reads the detail of steps whose detail stays on the computer (`client.readDetail`). */
+  readDetail?(itemKeys: readonly string[]): Promise<{ readonly onHost: readonly string[] }>;
   setPlanning?(active: boolean): Promise<void>;
   setSessionSetting?(id: string, value: string): Promise<void>;
   listCommands?(): Promise<AgentCommand[]>;

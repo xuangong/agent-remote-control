@@ -1,5 +1,5 @@
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { commandKinds, searchCommands, type CommandItem, type CommandKind } from './command-search.js';
 import { excerptParts, MESSAGE_SEARCH_DELAY_MS, searchesMessages, type MessageResult, type MessageResults, type SearchMessages } from './message-results.js';
 import { applePlatform } from '../kernel/platform.js';
@@ -7,6 +7,9 @@ import { keyPressOf, shellShortcut } from '../kernel/shortcuts.js';
 import './shell.css';
 
 const groupKeys = { action: 'navigation.palette.groupAction', window: 'navigation.palette.groupWindow', bot: 'navigation.palette.groupBot', session: 'navigation.palette.groupSession', message: 'navigation.palette.groupMessage' } as const satisfies Record<CommandKind | 'message', string>;
+
+// The words for how far a search reached load with the first answer that says so.
+const SearchReach = lazy(() => import('./SearchReach.js'));
 
 /** One option of the palette: a command, or a message found in some chat. */
 type PaletteEntry = CommandItem | (MessageResult & { kind: 'message' });
@@ -28,7 +31,7 @@ function useMessageResults(query: string, search: SearchMessages | undefined): M
     return () => { clearTimeout(timer); controller.abort(); };
   }, [search, wanted, query]);
   const current = wanted && answer?.query === query ? answer.results : undefined;
-  return { results: current?.results ?? [], offline: current?.offline ?? false, pending: wanted && !current };
+  return { results: current?.results ?? [], offline: current?.offline ?? false, reach: current?.reach, pending: wanted && !current };
 }
 
 /**
@@ -133,6 +136,8 @@ function PaletteBody({ items, searchMessages, input, onClose }: { items: readonl
       </div>)}
     </div>
     <p className="lab-command-empty" role="status">{messages.pending ? t('navigation.palette.searchingMessages')
-      : messages.offline ? t('navigation.palette.messagesFromDevice') : shown.length ? '' : t('navigation.palette.noResults')}</p>
+      : messages.offline ? t('navigation.palette.messagesFromDevice')
+      : messages.reach !== undefined ? <Suspense fallback={null}><SearchReach reach={messages.reach} empty={!shown.length} /></Suspense>
+      : shown.length ? '' : t('navigation.palette.noResults')}</p>
   </div>;
 }

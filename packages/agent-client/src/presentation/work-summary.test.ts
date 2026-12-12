@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentToolDetail } from '@orchardworks/agent-remote-protocol';
+import { withoutDetail, type AgentToolDetail } from '@orchardworks/agent-remote-protocol';
 import { buildEveryKindConversation, TimelineRows } from '../testing/index.js';
 import { translator } from './messages.js';
 import { foldTurns, type Turn } from './turns.js';
@@ -123,5 +123,20 @@ describe('workSummary of a turn whose answer follows five tool calls and ends in
   it('adds no clause for the answer, which is outside the work', () => {
     expect(turn().work.some(step => step.kind === 'narration')).toBe(false);
     expect(turn().answer).toHaveLength(2);
+  });
+});
+
+describe('a work line over steps without their detail', () => {
+  it('says what it says over the whole steps, in both languages', () => {
+    const rows = new TimelineRows();
+    rows.user('Go', { key: 'u1', turnId: 't1' });
+    rows.tool('Bash', shell('pnpm test'));
+    rows.tool('Read', read('/repo/notes.md'));
+    rows.tool('Grep', { type: 'search', query: 'x' });
+    rows.reasoning('Weighing the options');
+    const without = rows.entries.map(entry => ({ ...entry, item: withoutDetail(entry.item), detail: 'host' as const }));
+    const wholeTurn = foldTurns(rows.entries, null, 'idle')[0]!, lessTurn = foldTurns(without, null, 'idle')[0]!;
+    for (const t of [en, zh]) expect(workSummary(lessTurn.work, t)).toEqual(workSummary(wholeTurn.work, t));
+    expect(workSummary(lessTurn.work, en).text).toBe('Ran a command, read notes.md, searched once, and 1 more');
   });
 });

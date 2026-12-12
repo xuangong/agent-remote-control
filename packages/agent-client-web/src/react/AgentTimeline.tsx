@@ -1,4 +1,5 @@
 import { ResourceDownloadContext, type DownloadResource } from './ResourceDownload.js';
+import { ItemDetailContext, type ItemDetailReader } from './ItemDetail.js';
 import { EmptyState } from '../primitives/EmptyState.js';
 import { TimelineSkeleton } from './TimelineSkeleton.js';
 import type { ResourceResponseState } from '@orchardworks/agent-remote-protocol';
@@ -87,6 +88,8 @@ export interface AgentTimelineProps {
   readonly interactionsReadOnly?: boolean;
   readonly onResourceRequest?: (binding: ResourceBinding) => Promise<void | ResourceResponseState>;
   readonly onResourceResolve?: (locator: string, sourceLocator?: string) => Promise<ResourceBinding>;
+  /** Reads the detail of a step whose detail stays on the computer, when the person opens it. */
+  readonly onReadDetail?: ItemDetailReader;
   readonly questionDrafts?: Readonly<Record<string, QuestionDraft>>;
   readonly onQuestionDraftChange?: (requestId: string, draft: QuestionDraft) => void;
   readonly previewController?: PreviewController;
@@ -126,6 +129,7 @@ export function AgentTimeline({
   onDownloadResource,
   onResourceRequest,
   onResourceResolve,
+  onReadDetail,
   questionDrafts,
   onQuestionDraftChange,
   previewController,
@@ -298,7 +302,7 @@ export function AgentTimeline({
   const subSessions = directory && nativeSessionId && state.agent?.providerId ? directory.owned({ providerId: state.agent.providerId, nativeSessionId }) : undefined;
   children.sort((a, b) => (Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? ''))
     || discovered.current.order.get(a.nativeSessionId)! - discovered.current.order.get(b.nativeSessionId)!);
-  return <ResourceDownloadContext.Provider value={onDownloadResource}><section className="agent-remote-surface" aria-label={t('timeline.label')}>
+  return <ItemDetailContext.Provider value={onReadDetail}><ResourceDownloadContext.Provider value={onDownloadResource}><section className="agent-remote-surface" aria-label={t('timeline.label')}>
 
     {state.timeline.hasOlder ? <HistoryControls loading={historyLoading} error={historyError}
       key={JSON.stringify([state.agent?.id])}
@@ -369,7 +373,7 @@ export function AgentTimeline({
     <AgentChildSessionList childrenFor={childrenFor} key={identity} children={children} collapsible onOpenChildSession={onOpenChildSession}
       {...(subSessions ? { subSessions, label: t('timeline.delegated.label'), onOpenSubSession: (taskId: string) => directory!.open(taskId), canOpenSubSession: (taskId: string) => directory!.canOpen(taskId) } : { label: t('timeline.subagents') })} />
 
-  </section></ResourceDownloadContext.Provider>;
+  </section></ResourceDownloadContext.Provider></ItemDetailContext.Provider>;
 }
 
 /**

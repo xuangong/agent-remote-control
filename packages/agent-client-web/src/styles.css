@@ -578,6 +578,7 @@
 .agent-tool-result-block { min-width: 0; margin-top: 8px; }
 .agent-tool-result-block pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; padding: 10px; background: var(--agent-code-background); border-radius: var(--orchard-radius-control); font-size: var(--orchard-type-caption-size); line-height: 1.5; }
 .agent-tool-result-note { font-size: var(--orchard-type-caption-size); }
+.agent-detail-note { margin: 8px 0 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-caption-size); }
 
 .agent-file-changes { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; }
 .agent-tool-preview, .agent-tool-result-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }

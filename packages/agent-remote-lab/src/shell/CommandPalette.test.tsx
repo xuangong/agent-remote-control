@@ -54,9 +54,10 @@ function Harness({ items: initialItems, initiallyOpen = true, searchMessages }: 
     <CommandPalette open={open} items={items} searchMessages={searchMessages} onClose={() => { log.push('close'); set(false); }} /></>;
 }
 
-async function palette(items: readonly CommandItem[] = allKinds, initiallyOpen = true, searchMessages?: SearchMessages) {
+async function palette(items: readonly CommandItem[] = allKinds, initiallyOpen = true, searchMessages?: SearchMessages, locale?: 'en' | 'zh') {
   log.length = 0;
-  const container = await render(<Harness items={items} initiallyOpen={initiallyOpen} searchMessages={searchMessages} />);
+  const harness = <Harness items={items} initiallyOpen={initiallyOpen} searchMessages={searchMessages} />;
+  const container = await render(locale ? <LocaleContext.Provider value={locale}>{harness}</LocaleContext.Provider> : harness);
   return { container, dialog: container.querySelector<HTMLDialogElement>('dialog[aria-label="Search"]')! };
 }
 const combobox = () => document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
@@ -327,6 +328,42 @@ describe('message text', () => {
     await type('shann');
     expect(signals[0]!.aborted).toBe(true);
     expect(titles()).toEqual([]);
+  });
+
+  describe('how far it searched', () => {
+    const answered = (reach?: number): SearchMessages => async () => ({ ...found(), ...(reach === undefined ? {} : { reach }) });
+    const searched = async (search: SearchMessages, locale?: 'en' | 'zh') => {
+      await palette(allKinds, true, search, locale);
+      await type('shannon'); await wait(200);
+      await act(async () => { await vi.dynamicImportSettled(); });
+    };
+    const thisYear = new Date().getFullYear();
+
+    it('says the day it searched back to, in month and day, under the results', async () => {
+      await searched(answered(new Date(thisYear, 11, 3, 12).getTime()));
+      expect(titles()).toEqual(['Gummies']);
+      expect(status()).toBe('Searched back to 3 Dec');
+    });
+
+    it('adds the year when the day is not in this year', async () => {
+      await searched(answered(new Date(2020, 11, 3, 12).getTime()));
+      expect(status()).toBe('Searched back to 3 Dec 2020');
+    });
+
+    it('says it in Chinese for a Chinese page', async () => {
+      await searched(answered(new Date(thisYear, 11, 3, 12).getTime()), 'zh');
+      expect(status()).toBe('已搜索到12月3日');
+    });
+
+    it('says nothing extra when the answer has no reach', async () => {
+      await searched(answered());
+      expect(status()).toBe('');
+    });
+
+    it('keeps saying no results beside the reach when nothing matched', async () => {
+      await searched(async () => ({ results: [], offline: false, reach: new Date(thisYear, 11, 3, 12).getTime() }));
+      expect(status()).toBe('No results. Searched back to 3 Dec');
+    });
   });
 
   it('is not searched for one character, and says when only this device was searched', async () => {

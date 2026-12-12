@@ -15,7 +15,7 @@ async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'arc-native-preflight-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await mkdir(join(directory, 'scripts/lib'), { recursive: true });
-  for (const file of ['scripts/run-tests.mjs', 'scripts/lib/package-manager.mjs', 'scripts/lib/native-test-versions.mjs', 'scripts/lib/test-selection.mjs', 'scripts/lib/arch-check.mjs', 'scripts/lib/test-inventory.mjs', 'scripts/lib/test-tiers.mjs']) {
+  for (const file of ['scripts/run-tests.mjs', 'scripts/lib/display-awake.mjs', 'scripts/lib/package-manager.mjs', 'scripts/lib/native-test-versions.mjs', 'scripts/lib/test-selection.mjs', 'scripts/lib/arch-check.mjs', 'scripts/lib/test-inventory.mjs', 'scripts/lib/test-tiers.mjs']) {
     await cp(join(root, file), join(directory, file));
   }
   const bin = join(directory, 'bin'); await mkdir(bin);

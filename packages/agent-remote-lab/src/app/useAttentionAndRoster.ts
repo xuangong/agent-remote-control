@@ -10,7 +10,7 @@ import { anythingHiddenInChats } from '../kernel/hidden-in-chats.js';
 import { assistantReminders, type Reminder } from '../kernel/assistant-groups.js';
 import { sharedReminders } from '../features/chats/bot-attention.js';
 import { appBadgeShown, browserBadge } from '../kernel/app-badge.js';
-import { useSharedFeedOf, type SharedFeedsSnapshot } from '../kernel/shared-feeds.js';
+import { sessionReadKey, useSharedFeedOf, type SharedFeedsSnapshot } from '../kernel/shared-feeds.js';
 import { sessionActivity } from '../kernel/session-activity-status.js';
 import { hostCondition, type SessionStateRef } from '@orchardworks/agent-client';
 import { type SessionEntry, sessionKey } from '../kernel/session-tree.js';
@@ -239,6 +239,7 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
 
   useEffect(() => {
     if (!pageVisible || !transport.markSessionRead) return;
+    const before = sharedFeeds.positionsBeforeReading, keys = new Set<string>();
     // Marks as the shared states and read positions arrive, without rendering App for them.
     const mark = () => {
       const { states, reads } = sharedFeeds.get();
@@ -246,11 +247,15 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
       for (const session of readableSessions) {
         const ref = { hostId: session.hostId ?? 'local', providerId: session.providerId, nativeSessionId: session.nativeSessionId };
         const reply = states?.reply(ref);
-        if (reply && reads.unread(ref, reply.replyAt)) transport.markSessionRead!(ref, reply.replyAt);
+        if (!reply || !reads.unread(ref, reply.replyAt)) continue;
+        const key = sessionReadKey(ref), from = reads.readAt(ref) ?? reads.since;
+        if (!before.has(key) && from !== undefined) { before.set(key, from); keys.add(key); }
+        transport.markSessionRead!(ref, reply.replyAt);
       }
     };
     mark();
-    return sharedFeeds.subscribe(mark);
+    const stop = sharedFeeds.subscribe(mark);
+    return () => { stop(); for (const key of keys) before.delete(key); };
   }, [pageVisible, readableKeys, sharedFeeds, transport]);
 
   const botPlace = navigation.place?.kind === 'bot' ? navigation.place : undefined;

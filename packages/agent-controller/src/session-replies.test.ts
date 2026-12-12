@@ -18,7 +18,7 @@ function entry(item: ProjectedTimelineEntry['item'], timestamp: string): Project
   seq++;
   return { providerId: 'codex', item, timestamp, seqStart: seq, seqEnd: seq, sourceSeqRanges: [], collapsed: [], resources: [] } as ProjectedTimelineEntry;
 }
-const reply = (text: string, timestamp: string) => entry({ type: 'assistant_message', text } as ProjectedTimelineEntry['item'], timestamp);
+const reply = (text: string, timestamp: string, messageId?: string) => entry({ type: 'assistant_message', text, ...(messageId ? { messageId } : {}) } as ProjectedTimelineEntry['item'], timestamp);
 const request = (text: string, timestamp: string) => entry({ type: 'user_message', text } as ProjectedTimelineEntry['item'], timestamp);
 function source(entries: ProjectedTimelineEntry[], cursor: TimelineCursor = { epoch: 'e', seq: 1 }, hasOlder = false) {
   const state = { entries, cursor, reads: 0, hasOlder };
@@ -62,6 +62,33 @@ it("remembers a session's latest reply, reading its tail only when its timeline 
   replies.close();
 });
 
+// What a session read again says of a reply it already knew: [case, first reading, the reading after a reopen, the facts kept].
+const rereads: Array<[string, [string, string, string?], [string, string, string?], { replyAt: string; preview: string }]> = [
+  ['the same message dated later by its transcript keeps its first time', ['Notes', '10:01:00.000', 'm1'], ['Notes written.', '10:01:02.500', 'm1'], { replyAt: '10:01:00.000', preview: 'Notes written.' }],
+  ['the same message dated earlier keeps its first time', ['Done.', '10:01:00.000', 'm1'], ['Done.', '10:00:59.900', 'm1'], { replyAt: '10:01:00.000', preview: 'Done.' }],
+  ['a new message is a new reply', ['Done.', '10:01:00.000', 'm1'], ['Shipped.', '10:05:00.000', 'm2'], { replyAt: '10:05:00.000', preview: 'Shipped.' }],
+  ['a new message with the same words is a new reply', ['PONG', '10:01:00.000', 'm1'], ['PONG', '10:05:00.000', 'm2'], { replyAt: '10:05:00.000', preview: 'PONG' }],
+  ['without message ids a later time is a new reply', ['Done.', '10:01:00.000'], ['Done.', '10:05:00.000'], { replyAt: '10:05:00.000', preview: 'Done.' }],
+];
+it.each(rereads)('a session read again: %s', (_case, [firstText, firstAt, firstId], [againText, againAt, againId], kept) => {
+  const replies = createSessionReplies(), at = (time: string) => `2026-11-14T${time}Z`;
+  replies.observe(ref, 'agent', source([reply(firstText, at(firstAt), firstId)], { epoch: 'live', seq: 1 }));
+  replies.observe(ref, 'agent', source([request('Plan it', at('10:00:00.000')), reply(againText, at(againAt), againId)], { epoch: 'reopened', seq: 2 }));
+  expect(replies.facts(ref)).toEqual({ replyAt: Date.parse(at(kept.replyAt)), preview: kept.preview });
+  replies.close();
+});
+
+it('keeps the first time of a remembered message across restarts', async () => {
+  const path = await file();
+  const first = createSessionReplies({ file: path, saveDelayMs: 0 });
+  first.observe(ref, 'agent', source([reply('Shipped.', '2026-11-14T10:01:00.000Z', 'm1')]));
+  first.close();
+  const second = createSessionReplies({ file: path });
+  second.observe(ref, 'agent', source([reply('Shipped.', '2026-11-14T10:01:03.000Z', 'm1')], { epoch: 'reopened', seq: 1 }));
+  expect(second.facts(ref)?.replyAt).toBe(Date.parse('2026-11-14T10:01:00.000Z'));
+  second.close();
+});
+
 it('keeps the most recent replies within its limit', () => {
   const replies = createSessionReplies({ limit: 2 });
   for (const [index, minute] of [[1, '01'], [2, '02'], [3, '03']] as const) {
@@ -78,7 +105,7 @@ it('keeps replies on disk across restarts and ignores a damaged file', async () 
   first.observe(ref, 'agent', source([reply('Shipped.', '2026-11-14T10:01:00.000Z')]));
   await first.flush();
   first.close();
-  expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ version: 1 });
+  expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ version: 2 });
   const second = createSessionReplies({ file: path });
   expect(second.facts(ref)).toEqual({ replyAt: Date.parse('2026-11-14T10:01:00.000Z'), preview: 'Shipped.' });
   second.close();

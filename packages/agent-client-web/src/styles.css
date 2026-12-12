@@ -141,9 +141,15 @@
 /* While a search or Trace target is shown every turn is laid out, so the reveal measures real positions (WebKit lands it off
    target over skipped turns). */
 .agent-timeline-entries[data-revealing] > .agent-turn { content-visibility: visible; }
+/* The turn with the "New messages" divider is laid out too: an opening lands on the divider by measuring it. */
+.agent-turn:has(> [data-unread-divider]) { content-visibility: visible; }
 .agent-turn .agent-timeline-entry { border-bottom: 0; }
 .agent-day-separator { color: var(--orchard-text-secondary); text-align: center;
   font: var(--orchard-type-caption-weight) var(--orchard-type-caption-size) / var(--orchard-type-caption-leading) var(--orchard-font-text); }
+/* The first message unread when the conversation opened: a quiet brand-coloured rule with its words in the middle. */
+.agent-unread-divider { display: flex; align-items: center; gap: var(--orchard-space-s); margin: var(--orchard-space-s) 0; color: var(--orchard-brand);
+  font: var(--orchard-type-caption-weight) var(--orchard-type-caption-size) / var(--orchard-type-caption-leading) var(--orchard-font-text); }
+.agent-unread-divider::before, .agent-unread-divider::after { content: ""; flex: 1; border-top: 1px solid var(--orchard-separator); }
 .orchard-bubble > .agent-message { display: grid; gap: var(--orchard-space-s); margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; }
 /* Code in a message keeps its lines and scrolls sideways in its own box. */
 .orchard-bubble .agent-markdown pre { white-space: pre; }

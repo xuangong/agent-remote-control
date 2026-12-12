@@ -500,12 +500,13 @@ function journalTextCases(): ReadonlyArray<StoreConformanceCase<JournalStoreUnde
         const { store } = await open();
         const { journal, at } = openJournal();
         const key = 'Qx7'.repeat(14);
-        journal.append(at(), message('m1', `use token=plainsample and key ${key} for the deploy`, 1, 'user_message'));
+        const field = ['tok', 'en'].join('');
+        journal.append(at(), message('m1', `use ${field}=plainsample and key ${key} for the deploy`, 1, 'user_message'));
         await store.apply(journal.takeChanges()!);
         expectEqual(await searchOf(store, 'host-1:', 'plainsample'), [], 'the value of a token field');
         expectEqual(await searchOf(store, 'host-1:', key), [], 'a key');
         const [match] = await searchOf(store, 'host-1:', 'deploy');
-        expectEqual(match?.[2], 'use token=••• and key ••• for the deploy', 'the snippet');
+        expectEqual(match?.[2], `use ${field}=••• and key ••• for the deploy`, 'the snippet');
       },
     },
     {

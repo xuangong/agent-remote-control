@@ -7,6 +7,8 @@ const args = process.argv.slice(2);
 const root = process.env.CONTROLLER_FIXTURE_ROOT;
 const mode = process.env.CONTROLLER_FIXTURE_MODE;
 const record = (event) => appendFileSync(join(root, 'events.jsonl'), JSON.stringify(event) + '\n');
+// Every fixture process names itself, so a test can prove none of them outlives it.
+record({ fixturePid: process.pid, mode });
 const keep = () => {
   setInterval(() => {}, 1000);
   process.on('SIGTERM', () => { record({ stopped: mode }); process.exit(0); });
@@ -83,6 +85,7 @@ if (mode === 'pnpm') {
     process.send('ready'); setInterval(() => {}, 1000);
   `], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   await new Promise((accept) => native.once('message', accept));
+  record({ fixturePid: native.pid, mode: 'native' });
   process.on('SIGTERM', () => {
     record({ stoppingHost: true });
     native.send('close');

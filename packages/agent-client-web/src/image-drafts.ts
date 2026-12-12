@@ -1,5 +1,6 @@
 import { clearResourceDraftScope } from './resource-drafts.js';
 import { requestBrowserDatabase } from './browser-database.js';
+import { imageDraftsPersistent as persistentDrafts } from './image-draft-persistence.js';
 import type { ImageUploadReceipt } from '@orchardworks/agent-remote-protocol';
 import type { DraftPart } from './react/composer-document.js';
 
@@ -110,7 +111,6 @@ export async function inspectImageDraft(binding: ImageDraftBinding): Promise<Ima
   };
 }
 
-let persistentDrafts = () => true;
 let persistenceGeneration = 0;
 const memoryDrafts = new Map<string, ImageDraft>();
 const privateDraftKeys = new Set<string>();
@@ -124,8 +124,7 @@ function accessDraft<T>(key: string, action: () => Promise<T>): Promise<T> {
   draftAccess.set(key, settled);
   return pending;
 }
-/** The embedding application owns the device's retention preference. */
-export function configureImageDraftPersistence(persistent: () => boolean): void { persistentDrafts = persistent; }
+export { configureImageDraftPersistence } from './image-draft-persistence.js';
 /** Remove disk copies without interrupting editors or their in-memory retry state. */
 export async function clearPersistedImageDrafts(): Promise<void> {
   persistenceGeneration++;

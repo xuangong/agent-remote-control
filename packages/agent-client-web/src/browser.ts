@@ -3,7 +3,11 @@ import './page/browser-environment.js';
 import { APPEARANCE_STORAGE_KEY, applyAppearance, readAppearance, type Appearance, type AppearancePort } from './theme/appearance.js';
 import { MOTION_STORAGE_KEY, readMotionChoice, reducesMotion, type MotionChoice } from './theme/motion.js';
 import { effectiveLocale, LANGUAGE_STORAGE_KEY, readLanguageChoice, type LanguageChoice, type Locale } from '@orchardworks/agent-client/locale';
-export { clearImageDraftScope, configureImageDraftPersistence, clearPersistedImageDrafts } from './image-drafts.js';
+export { configureImageDraftPersistence } from './image-draft-persistence.js';
+/** Clears the drafts of a signed-out account; the drafts' store loads on this first call, so the sign-in entry does not carry it. */
+export async function clearImageDraftScope(scope: string): Promise<void> { await (await import('./image-drafts.js')).clearImageDraftScope(scope); }
+/** Removes the disk copies of drafts; the drafts' store loads on this first call, so the sign-in entry does not carry it. */
+export async function clearPersistedImageDrafts(): Promise<void> { await (await import('./image-drafts.js')).clearPersistedImageDrafts(); }
 export type { ImageDraftBinding, ImageDraftRecipient } from './image-drafts.js';
 export { inspectImageDraft, readImageDraft, writeImageDraft, releaseImageDraft } from './image-drafts.js';
 export type { ImageDraft, ImageDraftStorageHandle, ImageDraftStorageSnapshot, ImageDraftApplication, ImageDraftReplacement } from './image-drafts.js';

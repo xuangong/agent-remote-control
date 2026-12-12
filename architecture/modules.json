@@ -789,6 +789,9 @@
       "paths": [
         "packages/agent-provider-opencode/src/**"
       ],
+      "scriptTests": [
+        "scripts/opencode-*.test.mjs"
+      ],
       "seams": [
         "S1"
       ],

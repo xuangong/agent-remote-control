@@ -73,6 +73,7 @@
     "relay:local": "node scripts/relay-local.mjs",
     "build:agent-remote-controller": "node scripts/build-agent-host.mjs",
     "test:agent-remote-controller-package": "node scripts/run-tests.mjs host-package",
+    "test:debugger-package": "node scripts/run-tests.mjs debugger-package",
     "test:platform": "node scripts/test-platform.mjs",
     "test:platform:windows": "node scripts/test-platform.mjs windows",
     "test:platform:macos": "node scripts/test-platform.mjs macos",

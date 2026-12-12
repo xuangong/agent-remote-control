@@ -4,7 +4,7 @@
 // nearest first and at most DEPENDENT_TEST_LIMIT of them; the seams, the type check and the step's full `pnpm verify` cover the rest.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assignModules } from './arch-check.mjs';
+import { assignModules, globToRegExp } from './arch-check.mjs';
 import { listFiles } from './test-inventory.mjs';
 
 const TEST_SUPPORT_LAYER = 5;
@@ -16,6 +16,8 @@ const packageDirectory = file => /^packages\/[^/]+/.exec(file)?.[0];
 export const SEAMS_DIRECTORY = 'packages/agent-remote-seams';
 const seamOf = file => new RegExp(`^${SEAMS_DIRECTORY}/tests/(S\\d+)/`).exec(file)?.[1];
 
+/** The per-test deadline of the script tests a module names; native ones take up to two minutes and skip without their CLI. */
+export const SCRIPT_TEST_TIMEOUT_MS = 150_000;
 /** The most test files of dependent modules one change runs; beyond it the nearest to the changed file run first. */
 export const DEPENDENT_TEST_LIMIT = 80;
 const isProductionFile = (file, module) => module.layer !== TEST_SUPPORT_LAYER && !isTestFile(file) && !/(^|\/)(test|e2e|test-utils)\//.test(file) && !/\.(test-fixture|fixture)\.tsx?$/.test(file);
@@ -65,18 +67,25 @@ export function dependentTests({ changed, files, modules, graph, limit = DEPENDE
  *   to its non-test files runs that package's whole suite and its seams; test support elsewhere (e2e pages, fixture
  *   packages) runs the module's own tests. A changed seam test runs its seam's suite.
  * - A package file outside every module (a manifest or a configuration) runs that package's whole suite.
+ * - A module's `scriptTests` (globs under scripts/, such as the OpenCode native checks, which skip without their CLI) run when the
+ *   module changes or one of them changes; `scriptFiles` are the files under scripts/, repository-relative.
  * - A file outside `packages/` in a module that names a root `suite` (the repository's scripts: `test:setup`) runs that suite once;
  *   documents and other files outside `packages/` run nothing here.
  * - With an import `graph`, the unit tests of the modules that import a changed module run too, when they reach the changed
  *   file (`dependentTests`); `dependents` reports how many and whether the limit cut some.
  * `files` are all files under `packages/`, repository-relative; `modules` and `packages` come from the module map and the manifests.
  */
-export function planTests({ changed, files, modules, packages, graph, dependentLimit }) {
+export function planTests({ changed, files, modules, packages, graph, dependentLimit, scriptFiles = [] }) {
   const { assigned } = assignModules([...new Set([...files, ...changed])], modules);
   const runs = new Map();
   const seams = new Set();
   const flows = new Set();
   const moduleNames = new Set();
+  // Script tests a module names (`scriptTests`, globs under scripts/) run when the module changes, and a changed one runs too.
+  const scriptTestsOf = module => (module?.scriptTests ?? []).map(globToRegExp);
+  const scriptTests = new Set();
+  const addScriptTests = module => { for (const pattern of scriptTestsOf(module)) for (const file of scriptFiles) if (pattern.test(file)) scriptTests.add(file); };
+  for (const file of changed) for (const module of modules) if (scriptTestsOf(module).some(pattern => pattern.test(file))) { scriptTests.add(file); moduleNames.add(module.name); }
   const run = directory => { let entry = runs.get(directory); if (!entry) runs.set(directory, entry = { all: false, files: new Set() }); return entry; };
   const suites = new Set();
   for (const file of changed) {
@@ -96,6 +105,7 @@ export function planTests({ changed, files, modules, packages, graph, dependentL
     const module = assigned.get(file);
     if (!module) { run(directory).all = true; continue; }
     moduleNames.add(module.name);
+    addScriptTests(module);
     for (const seam of module.seams ?? []) seams.add(seam);
     for (const flow of module.flows ?? []) flows.add(flow);
     if (module.layer === TEST_SUPPORT_LAYER && !isTestFile(file) && file.startsWith(`${directory}/src/`)) { run(directory).all = true; continue; }
@@ -124,6 +134,8 @@ export function planTests({ changed, files, modules, packages, graph, dependentL
   const order = entry => `${entry.directory === SEAMS_DIRECTORY ? 1 : 0}${entry.directory}`;
   const byNumber = (a, b) => a.localeCompare(b, 'en', { numeric: true });
   const rootRuns = [...suites].sort().map(script => ({ directory: '.', name: 'workspace root', script, all: true, files: [], root: true }));
+  if (scriptTests.size) rootRuns.push({ directory: '.', name: 'script tests', all: false, files: [...scriptTests].sort(), root: true,
+    command: ['exec', 'node', '--test', `--test-timeout=${SCRIPT_TEST_TIMEOUT_MS}`, '--test-concurrency=1', ...[...scriptTests].sort()] });
   return { dependents: { count: dependents.files.length, reached: dependents.reached, capped: dependents.capped }, modules: [...moduleNames].sort(), seams: [...seams].sort(), flows: [...flows].sort(byNumber), runs: [...plan.sort((a, b) => order(a).localeCompare(order(b))), ...rootRuns] };
 }
 
@@ -153,7 +165,7 @@ export function readModules(root) {
 export function describePlan(plan) {
   if (!plan.runs.length) return 'No module test changed, so no unit test runs.';
   const lines = [`Modules: ${plan.modules.join(', ') || 'none'}; seams: ${plan.seams.join(', ') || 'none'}.`];
-  for (const entry of plan.runs) lines.push(`  ${entry.name}: ${entry.root ? `pnpm ${entry.script}` : entry.all ? 'the whole unit suite' : `${entry.files.length} test ${entry.files.length === 1 ? 'path' : 'paths'}`}`);
+  for (const entry of plan.runs) lines.push(`  ${entry.name}: ${entry.command ? entry.files.join(', ') : entry.root ? `pnpm ${entry.script}` : entry.all ? 'the whole unit suite' : `${entry.files.length} test ${entry.files.length === 1 ? 'path' : 'paths'}`}`);
   if (plan.dependents?.count) lines.push(`Dependent modules: ${plan.dependents.count} test files reach the changed files${plan.dependents.capped ? ` (the ${plan.dependents.count} nearest of ${plan.dependents.reached}; the full verify runs the rest)` : ''}.`);
   // E2E flows never run here (section 5.9): the step's end runs them.
   if (plan.flows?.length) lines.push(`Flows these modules take part in, for the step's end: ${plan.flows.join(', ')}.`);

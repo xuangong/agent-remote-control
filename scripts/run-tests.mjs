@@ -96,9 +96,10 @@ function unitPackageRuns(selector, args) {
 function changedRuns(base) {
   const changed = execFileSync('git', ['diff', '--name-only', base, 'HEAD'], { encoding: 'utf8' }).split('\n').filter(Boolean);
   const graph = importGraph({ root: '.', config: readModuleMap('architecture/modules.json') });
-  const plan = planTests({ changed, files: packageFiles('.'), modules: readModules('.'), packages: workspacePackages('.'), graph });
+  const scriptFiles = listFiles('scripts').map(file => `scripts/${file.split('\\').join('/')}`);
+  const plan = planTests({ changed, files: packageFiles('.'), modules: readModules('.'), packages: workspacePackages('.'), graph, scriptFiles });
   console.log(describePlan(plan));
-  return plan.runs.map(entry => entry.root ? ['run', entry.script] : ['--filter', entry.name, 'run', entry.script, ...entry.files, '--passWithNoTests']);
+  return plan.runs.map(entry => entry.command ?? (entry.root ? ['run', entry.script] : ['--filter', entry.name, 'run', entry.script, ...entry.files, '--passWithNoTests']));
 }
 const plannedRuns = mode === 'changed' ? changedRuns(process.argv[3]) : mode === 'unit-package' ? unitPackageRuns(process.argv[3], process.argv.slice(4)) : undefined;
 if (plannedRuns && !plannedRuns.length) process.exit(0);
@@ -119,6 +120,9 @@ const commands = {
   // Extra arguments pass to Vitest, as `--testNamePattern` for one browser engine's part (scripts/lib/release-gate.mjs).
   'preview-browser': ['--filter', '@orchardworks/agent-remote-lab', 'exec', 'vitest', 'run', '--config=vitest.preview.config.ts', '--testTimeout=30000', '--hookTimeout=15000', ...process.argv.slice(3)],
   'codex-shared': ['--filter', '@orchardworks/agent-provider-codex', 'exec', 'vitest', 'run', 'src/shared-runtime.local.test.ts', '--testTimeout=30000', '--hookTimeout=15000', '--maxWorkers=1'],
+  // The debugger package packed and installed with npm into a fresh prefix: it needs the npm registry, so it runs by hand before the
+  // package is published, never in verify.
+  'debugger-package': ['exec', 'node', '--test', '--test-timeout=400000', 'scripts/agent-remote-debugger-package.test.mjs'],
   'host-package': ['exec', 'node', '--test', '--test-timeout=180000', 'scripts/agent-host-cli.test.mjs', 'scripts/agent-host-package.test.mjs'],
   'host-windows': ['--filter', '@orchardworks/agent-remote-controller', 'exec', 'vitest', 'run', 'src/windows.test.ts', 'src/connection-config.test.ts', '--testTimeout=15000', '--hookTimeout=15000'],
   'codex-transport': ['--filter', '@orchardworks/codex-daemon-client', 'exec', 'vitest', 'run', 'src/app-server-transport.test.ts', '--testTimeout=15000', '--hookTimeout=15000'],
@@ -163,9 +167,11 @@ const commands = {
 };
 if (!(mode in commands) && mode !== 'changed') throw new Error(`Unknown test suite: ${mode}`);
 if (mode === 'setup') {
-  // The script tests that run in suites of their own: native OpenCode (`native-opencode`, `opencode-*`), the standalone package
-  // and Windows installer (`host-package`, `installer-windows`, the release workflows) and the local instance's command (`local-env`).
-  const elsewhere = [/^scripts\/opencode-/, /^scripts\/agent-host-(cli|package)\.test\.mjs$/, /^scripts\/controller\/install-windows\.test\.mjs$/, /^scripts\/local\/command\.test\.mjs$/];
+  // The script tests that run in suites of their own: native OpenCode (`native-opencode`, `opencode-*`, and through the module
+  // provider-opencode), the standalone package and Windows installer (`host-package`, `installer-windows`, the release workflows),
+  // the debugger package installed from the npm registry (`debugger-package`), and the local instance's command (`local-env`).
+  const elsewhere = [/^scripts\/opencode-/, /^scripts\/agent-host-(cli|package)\.test\.mjs$/, /^scripts\/controller\/install-windows\.test\.mjs$/,
+    /^scripts\/agent-remote-debugger-package\.test\.mjs$/, /^scripts\/local\/command\.test\.mjs$/];
   commands.setup.push(...setupTests(listFiles('scripts').map(file => `scripts/${file.split('\\').join('/')}`).filter(file => file.endsWith('.test.mjs')), elsewhere));
 }
 await verifyNativeTestVersions(mode);

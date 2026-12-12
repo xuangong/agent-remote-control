@@ -91,6 +91,20 @@ test('a file under scripts/ runs the root suite its module names, once for many 
   assert.deepEqual(planTests({ changed: ['scripts/README.md'], files, modules: withScripts, packages }).runs, []);
 });
 
+test("a module's script tests run when the module changes and when one of them changes, once, with the module's own tests", () => {
+  const withScripts = [...modules.map(module => module.name === 'client-rules' ? { ...module, scriptTests: ['scripts/client-*.test.mjs'] } : module),
+    { name: 'repository-scripts', layer: 5, paths: ['scripts/**'], suite: 'test:setup', seams: [] }];
+  const scriptFiles = ['scripts/client-native.test.mjs', 'scripts/client-steer.test.mjs', 'scripts/client-tool.mjs', 'scripts/other.test.mjs'];
+  const scripts = changed => planTests({ changed, files, modules: withScripts, packages, scriptFiles }).runs.find(entry => entry.command);
+  const ofModule = scripts(['packages/client/src/rules/rule.ts']);
+  assert.deepEqual(ofModule.files, ['scripts/client-native.test.mjs', 'scripts/client-steer.test.mjs']);
+  assert.deepEqual(ofModule.command, ['exec', 'node', '--test', '--test-timeout=150000', '--test-concurrency=1', 'scripts/client-native.test.mjs', 'scripts/client-steer.test.mjs']);
+  const ofTest = planTests({ changed: ['scripts/client-steer.test.mjs'], files, modules: withScripts, packages, scriptFiles });
+  assert.deepEqual(ofTest.runs.find(entry => entry.command).files, ['scripts/client-steer.test.mjs']);
+  assert.deepEqual(ofTest.modules, ['client-rules', 'repository-scripts']);
+  assert.equal(scripts(['packages/client/src/index.ts']), undefined);
+});
+
 test('the setup suite is every script test but the ones that run elsewhere, so a new script test joins it', () => {
   const scriptTests = ['scripts/lib/b.test.mjs', 'scripts/a.test.mjs', 'scripts/opencode-native.test.mjs', 'scripts/controller/install-windows.test.mjs', 'scripts/new.test.mjs'];
   assert.deepEqual(setupTests(scriptTests, [/^scripts\/opencode-/, /^scripts\/controller\/install-windows\.test\.mjs$/]), ['scripts/a.test.mjs', 'scripts/lib/b.test.mjs', 'scripts/new.test.mjs']);

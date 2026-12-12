@@ -3,7 +3,7 @@ import type { AgentTimelineItem } from './timeline.js';
 
 /**
  * An item without its detail: the same item, kept to what names it and says how it went. One rule for every place that keeps
- * or shows work without its content: the journal's older history (a backfill, and the bodies it lets go of), a bot's content
+ * or shows work without its content: the journal's older history (the bodies it lets go of), a bot's content
  * read and a page that shows a step whose detail stays on the computer.
  *
  * - The person's and the agents' words (`user_message`, `assistant_message`, `agent_communication`), questions and their

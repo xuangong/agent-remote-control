@@ -82,8 +82,8 @@ export const JournalPublishEntry = Type.Union([
    * live (its declared `reread.order`), so the Relay compares the siblings of each turn as a set; absent, the window is in the live order.
    */
   Type.Object({ sequence, op: Type.Literal('window'), items, order: Type.Optional(Type.Literal('siblings_unordered')) }, object),
-  /** Older items, oldest first. `backfill`: published by the Controller's history backfill, not asked for by a reader; it counts against the Host's backfill budget. */
-  Type.Object({ sequence, op: Type.Literal('prepend'), items, backfill: Type.Optional(Type.Literal(true)) }, object),
+  /** Older items, oldest first, asked for by a reader. */
+  Type.Object({ sequence, op: Type.Literal('prepend'), items }, object),
   Type.Object({ sequence, op: Type.Literal('head'), head: JournalHead }, object),
   /** A resource binding of an item was replaced; the journal replaces it in place and tells subscribers. */
   Type.Object({ sequence, op: Type.Literal('rebind'), itemKey, previous: ResourceBinding, replacement: ResourceBinding }, object),
@@ -102,8 +102,8 @@ export const JournalPublish = Type.Object({ sessionKey, generation, entries: Typ
 export const JournalFill = Type.Object({ requestId, sessionKey, items: Type.Array(CompleteItemInput, { maxItems: JOURNAL_FILL_MAX_ITEMS }) }, object);
 export const JournalOlderDone = Type.Object({ requestId, sessionKey, olderAvailable: Type.Boolean() }, object);
 /**
- * How far the Controller's history backfill reached: every native session of the Host is in the journal back to `reach` (ms since
- * the epoch); `reach` null: the backfill is done, every session whole or at its cap.
+ * The time (ms since the epoch) from which the Controller's transcript watcher covers every chat of the Host: what was written
+ * since then is in the journals. The watcher always sends a time; `null` clears what an earlier message told.
  */
 export const JournalBackfill = Type.Object({ reach: Type.Union([milliseconds, Type.Null()]) }, object);
 /**
@@ -123,11 +123,7 @@ export const JOURNAL_OPEN_REFUSAL_REASONS = ['unavailable'] as const;
 export type JournalOpenRefusalReason = (typeof JOURNAL_OPEN_REFUSAL_REASONS)[number];
 /** The Relay could not open the session's journal: no generation was claimed and the session stays unopened. */
 export const JournalOpenRefused = Type.Object({ requestId, sessionKey, reason: Type.Union(JOURNAL_OPEN_REFUSAL_REASONS.map(reason => Type.Literal(reason))) }, object);
-/**
- * `oldestItemKey`: the oldest item the journal holds after the publication, so a Controller's history backfill knows where to
- * prepend (history-backfill.md C5); absent when the journal holds no item.
- */
-export const JournalAck = Type.Object({ sessionKey, generation, watermark: SafeNonNegativeInteger, cursor: TimelineCursor, oldestItemKey: Type.Optional(itemKey) }, object);
+export const JournalAck = Type.Object({ sessionKey, generation, watermark: SafeNonNegativeInteger, cursor: TimelineCursor }, object);
 export const JournalRefused = Type.Object({ sessionKey, generation, sequence: SafeNonNegativeInteger, reason: JournalRefusalReason }, object);
 export const JournalFillRequest = Type.Object({ requestId, sessionKey, itemKeys: Type.Array(itemKey, { minItems: 1, maxItems: JOURNAL_FILL_MAX_ITEMS }) }, object);
 /** `beforeItemKey` is the journal's oldest item that is not live-only: the Controller answers with the complete items older than it. */

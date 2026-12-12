@@ -41,7 +41,7 @@ export interface MessageSearchMatch {
 export interface MessageSearchResult {
   matches: MessageSearchMatch[];
   complete: boolean;
-  /** While a Host's history backfill has not reached every chat's start: the time back to which every chat is searched (ms). */
+  /** The time from which a Host's transcript watcher covers every chat, back to which every chat is searched (ms). */
   reach?: number;
 }
 

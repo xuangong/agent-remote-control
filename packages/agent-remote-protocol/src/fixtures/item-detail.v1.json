@@ -1,5 +1,5 @@
 {
-  "description": "Items without their detail (item-detail.ts): what withoutDetail keeps of each kind, the detail request and answer of a page, and the backfill messages of the Host uplink. Consumed by the protocol, the Relay, the Controller and the client.",
+  "description": "Items without their detail (item-detail.ts): what withoutDetail keeps of each kind, the detail request and answer of a page, and the reach message of the Host uplink. Consumed by the protocol, the Relay, the Controller and the client.",
   "withoutDetail": [
     { "name": "a person's message is its own detail",
       "item": { "type": "user_message", "text": "Ship the release today", "messageId": "m1" },

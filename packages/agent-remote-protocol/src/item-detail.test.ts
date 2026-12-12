@@ -35,7 +35,7 @@ describe('the messages of details on the computer', () => {
     for (const message of fixture.detailAnswer.invalid) expect(Value.Check(TimelineDetail, message)).toBe(false);
   });
 
-  it('decodes the backfill messages of the Host uplink, and none of the invalid ones', () => {
+  it('decodes the reach messages of the Host uplink, and none of the invalid ones', () => {
     for (const message of fixture.uplink.valid) expect(decodeRemoteHostUplinkMessage(JSON.stringify(message)).status).toBe('ok');
     for (const message of fixture.uplink.invalid) expect(decodeRemoteHostUplinkMessage(JSON.stringify(message)).status).toBe('rejected');
   });

@@ -7,8 +7,9 @@ import type { AgentNativeTimelineFollow, ProviderObservation } from '@orchardwor
  * in which case it is read from its start (all of it is new).
  *
  * Contract.
- * - Each pass (every `pollMs`) lists the sessions and follows those whose update time moved since this process last followed them
- *   (all of them at the first pass), so a quiet session costs nothing but its line in the listing. A follow reads only what was
+ * - The sessions are listed every `listMs` (a listing can be costly: Claude Code's reads every transcript's head). Each pass (every
+ *   `pollMs`) follows the sessions active within `activeMs` and those whose listed update time moved since this process last followed
+ *   them (all of them at the first pass); a dormant session is seen at the next listing. A follow reads only what was
  *   written since the session's cursor (`followNativeTimeline`), at most `maxBytes` a call, again at once while `more`.
  * - A session a runtime publishes now is not followed: its publication appends what it writes. Its cursor moves to the transcript's
  *   end, so nothing is appended twice once it is released.
@@ -47,8 +48,8 @@ export interface TranscriptWatcherPorts {
   cancel(timer: unknown): void;
 }
 
-export interface TranscriptWatcherLimits { pollMs: number; maxBytes: number }
-export const TRANSCRIPT_WATCHER_LIMITS: TranscriptWatcherLimits = { pollMs: 30_000, maxBytes: 4 * 1024 * 1024 };
+export interface TranscriptWatcherLimits { pollMs: number; listMs: number; activeMs: number; maxBytes: number }
+export const TRANSCRIPT_WATCHER_LIMITS: TranscriptWatcherLimits = { pollMs: 30_000, listMs: 10 * 60_000, activeMs: 24 * 60 * 60_000, maxBytes: 4 * 1024 * 1024 };
 
 const keyOf = (session: Pick<WatchedSession, 'providerId' | 'nativeSessionId'>) => `${session.providerId}:${session.nativeSessionId}`;
 
@@ -69,6 +70,8 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
   let running: Promise<void> | undefined;
   /** The update time each session had when this process last followed it to its end. */
   const followedAt = new Map<string, number>();
+  let listedAt = Number.NEGATIVE_INFINITY;
+  let known: readonly WatchedSession[] = [];
 
   const coveredSince = (): number => {
     const at = ports.ledger.coveredSince();
@@ -102,10 +105,11 @@ export function createTranscriptWatcher(ports: TranscriptWatcherPorts, overrides
   async function runPass(): Promise<void> {
     if (!ports.granted()) return;
     const since = coveredSince();
-    for (const session of await ports.sessions()) {
+    if (ports.now() - listedAt >= limits.listMs) { known = await ports.sessions(); listedAt = ports.now(); }
+    for (const session of known) {
       if (stopped) return;
       const key = keyOf(session);
-      if (followedAt.get(key) === session.updatedAt) continue;
+      if (followedAt.get(key) === session.updatedAt && ports.now() - session.updatedAt >= limits.activeMs) continue;
       // A session that cannot be followed now (unreadable, an append refused) is tried again at the next pass from the same cursor.
       try { await followOne(session, since); followedAt.set(key, session.updatedAt); } catch { /* The next pass tries again. */ }
     }

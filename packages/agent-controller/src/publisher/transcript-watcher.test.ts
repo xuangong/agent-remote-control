@@ -60,16 +60,26 @@ describe('the transcript watcher', () => {
     expect(h.reads.every(read => read.from >= 3)).toBe(true);
   });
 
-  it('follows a session only when its update time moved since the last follow', async () => {
+  it('follows a dormant session only when a listing shows its update time moved', async () => {
     const h = harness([session('quiet'), session('busy')]);
     h.files.set('claude:quiet', ['q']); h.files.set('claude:busy', ['b']);
-    const watcher = createTranscriptWatcher(h.ports);
+    const watcher = createTranscriptWatcher(h.ports, { listMs: 0, activeMs: 0 });
     await watcher.pass();
     const first = h.reads.length;
     h.files.get('claude:busy')!.push('b2');
     await watcher.pass();
     expect(h.reads.slice(first).map(read => read.key)).toEqual(['claude:busy']);
     expect(h.appended).toEqual(['busy:b2']);
+  });
+
+  it('follows a session active within a day at every pass, between listings', async () => {
+    const h = harness([session('active')]);
+    h.files.set('claude:active', ['a']);
+    const watcher = createTranscriptWatcher(h.ports, { listMs: 60_000 });
+    await watcher.pass();
+    h.files.get('claude:active')!.push('a2');
+    await watcher.pass();
+    expect(h.appended).toEqual(['active:a2']);
   });
 
   it('reads a session created after it began from its start, in calls of bounded size', async () => {

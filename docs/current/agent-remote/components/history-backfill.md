@@ -68,8 +68,10 @@ What follows from it:
   transcript's end, so the watcher starts after it once the runtime is released.
 - W5. **What cannot be followed.** A transcript rewritten or truncated, a branch switch or a compaction answers `reset`: the cursor moves to
   the end, and what changed reaches the journal when the session is next opened, whose window replaces it.
-- W6. **Pace.** The watcher lists the sessions every 5 minutes and follows each known session every 30 s; a follow with nothing new only
-  checks the transcript's size.
+- W6. **Pace.** The watcher lists the sessions every 10 minutes (a Claude Code listing reads every transcript's head: about 0.8 s of CPU and
+  a 465 MB worker for this Mac's 958 sessions, too much every 30 s). Every 30 s it follows the sessions active within the last day, and
+  those whose listed update time moved; a session dormant longer is seen at the next listing. A follow with nothing new only checks the
+  transcript's size (Claude Code) or asks for the thread's newest turn (Codex).
 - W7. **Equality.** The items a follow gives equal what a reread of the resumed session gives for the same rows (item keys, source keys,
   turn ids, content), so a session opened later finds its journal unchanged (journal C7).
 

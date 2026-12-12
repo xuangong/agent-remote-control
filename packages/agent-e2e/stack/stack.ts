@@ -31,7 +31,7 @@ export interface StackOptions extends Omit<ScriptedProviderOptions, 'succession'
   /** The Controller keeps its background resource summary, sampling every this many milliseconds (30 s in an installed Controller). */
   summaryIntervalMs?: number;
   /** The pace of the Controller's transcript watcher (poll and listing intervals); its defaults when absent. */
-  watcherLimits?: { pollMs?: number };
+  watcherLimits?: { pollMs?: number; listMs?: number };
   /** Where the built Workbench is; the default is the checkout's. */
   webDist?: string;
   installationId?: string;

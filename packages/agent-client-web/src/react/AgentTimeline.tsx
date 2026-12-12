@@ -226,8 +226,7 @@ export function AgentTimeline({
   // Rows read through the latest reader; a host that hands a new function on every render does not open every row again.
   const latestReadDetail = useRef(onReadDetail);
   latestReadDetail.current = onReadDetail;
-  const hasDetailReader = !!onReadDetail;
-  const readDetail = useMemo<ItemDetailReader | undefined>(() => hasDetailReader ? itemKeys => latestReadDetail.current!(itemKeys) : undefined, [hasDetailReader]);
+  const readDetail = useCallback<ItemDetailReader>(itemKeys => latestReadDetail.current?.(itemKeys) ?? Promise.resolve({ onHost: itemKeys }), []);
   const hasSessionLinks = !!resolveSessionLink;
   const sessionLinks = useMemo<SessionLinkResolver | undefined>(() => hasSessionLinks ? nativeSessionId => latestSessionLinks.current!(nativeSessionId) : undefined, [hasSessionLinks]);
   const agentId = state.agent?.id, resources = state.resources, selectionLabel = entrySelection?.label;

@@ -335,6 +335,7 @@ describe('message text', () => {
     const searched = async (search: SearchMessages, locale?: 'en' | 'zh') => {
       await palette(allKinds, true, search, locale);
       await type('shannon'); await wait(200);
+      await act(async () => { await vi.dynamicImportSettled(); });
     };
     const thisYear = new Date().getFullYear();
 

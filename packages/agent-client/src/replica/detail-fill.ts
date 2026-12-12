@@ -17,7 +17,7 @@ export function applyDetailFill(state: AgentReplicaState, whole: readonly Projec
     const filled = byKey.get(timelineEntryKey(held));
     if (!filled) return held;
     changed = true;
-    const { detail: _detail, ...rest } = structuredClone(filled);
+    const { detail: _detail, ...rest } = filled;
     return { ...rest, seqStart: held.seqStart, seqEnd: held.seqEnd, sourceSeqRanges: held.sourceSeqRanges };
   });
   return changed ? { ...state, timeline: { ...state.timeline, entries } } : state;

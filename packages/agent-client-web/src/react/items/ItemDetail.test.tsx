@@ -5,6 +5,7 @@ import type { AgentTimelineItem, ProjectedTimelineEntry } from '@orchardworks/ag
 
 import { render, rerender } from '../../test/setup.js';
 import { ItemDetailContext, type ItemDetailReader } from '../ItemDetail.js';
+import '../OpenedItemDetail.js';
 import { ReasoningItem } from './ReasoningItem.js';
 import { ToolCallItem } from './ToolCallItem.js';
 
@@ -15,7 +16,11 @@ const whole: Extract<AgentTimelineItem, { type: 'tool_call' }> = { ...withoutOut
 const row = (item: AgentTimelineItem, detail?: 'host'): ProjectedTimelineEntry => ({
   providerId: 'p', itemKey: 'c1', item, timestamp: '2026-09-02T00:00:00.000Z', seqStart: 1, seqEnd: 1, sourceSeqRanges: [], collapsed: [], resources: [], ...(detail ? { detail } : {}),
 });
-const open = (container: HTMLElement) => act(async () => container.querySelector<HTMLButtonElement>('.agent-tool-toggle, .agent-reasoning-toggle')!.click());
+// The asking code loads with the first step opened, so opening waits for it.
+const open = (container: HTMLElement) => act(async () => {
+  container.querySelector<HTMLButtonElement>('.agent-tool-toggle, .agent-reasoning-toggle')!.click();
+  await vi.dynamicImportSettled();
+});
 const withReader = (read: ItemDetailReader, children: React.ReactNode) => <ItemDetailContext.Provider value={read}>{children}</ItemDetailContext.Provider>;
 
 describe('a step whose detail stays on the computer', () => {

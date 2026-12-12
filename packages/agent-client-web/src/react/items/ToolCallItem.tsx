@@ -6,7 +6,7 @@ import { useItemDisclosure } from '../TimelineDisplay.js';
 import { ToolResultPreview } from './ToolResultPreview.js';
 import { ContentPreview } from './ContentPreview.js';
 import { useTranslate } from '../locale.js';
-import { ItemDetailNote, useItemDetail } from '../ItemDetail.js';
+import { HostItemDetail } from '../ItemDetail.js';
 import type { AgentTimelineItem, AgentToolDetail, AgentToolResult, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 
 const statusKeys = {
@@ -19,7 +19,6 @@ export function ToolCallItem({ item, entry, resolveSessionLink }: { readonly ite
   const t = useTranslate();
   const { expanded, preview, toggle } = useItemDisclosure();
   const detailsId = useId();
-  const detailState = useItemDetail(entry, expanded);
   const error = distinctToolError(item.error, item.result);
   const [failure, setFailure] = useState<string>();
   const reference = item.detail.type === 'other' ? item.detail.sessionReference : undefined;
@@ -80,7 +79,7 @@ export function ToolCallItem({ item, entry, resolveSessionLink }: { readonly ite
     </div> : null}
     <div id={detailsId} className="agent-tool-details" hidden={!expanded}>
       {expanded ? <><ToolCallDetails detail={item.detail} />
-      {detailState !== 'whole' ? <ItemDetailNote state={detailState} /> : null}
+      {entry?.detail === 'host' ? <HostItemDetail entry={entry} /> : null}
       {item.result ? <ToolResultView result={item.result} fileEdit={item.detail.type === 'edit' || item.detail.type === 'write'} /> : null}
       {error ? <pre className="agent-tool-error" role="alert" tabIndex={0}>{error}</pre> : null}</> : null}
     </div>

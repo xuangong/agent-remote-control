@@ -19,13 +19,6 @@ export interface MessageResults {
   reach?: number;
 }
 
-/** The day a search reaches back to, as month and day in the page's language, with the year when it is not this year's. */
-export function reachDay(reach: number, locale: string, now: number = Date.now()): string {
-  const date = new Date(reach);
-  const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  return new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-GB', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) }).format(date);
-}
-
 /** Searches the text of every chat; `signal` aborts a search the next keystroke replaced. */
 export type SearchMessages = (query: string, signal: AbortSignal) => Promise<MessageResults>;
 

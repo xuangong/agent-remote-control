@@ -30,7 +30,6 @@ import {
 } from './reducer.js';
 import type { AgentReplicaState, OutgoingMessage, SnapshotApplicationOptions, TimelineReduction } from './types.js';
 import { anchorNow, PendingMessages } from './pending-messages.js';
-import { applyDetailFill } from './detail-fill.js';
 
 export class AgentReplica {
   private state = createReplicaState();
@@ -130,7 +129,9 @@ export class AgentReplica {
   }
 
   /** Entries read whole replace their detail-less rows, so every view of the replica shows them. */
-  applyDetail(entries: readonly ProjectedTimelineEntry[]): void {
+  async applyDetail(entries: readonly ProjectedTimelineEntry[]): Promise<void> {
+    // Loaded with the first answer, so a page that never meets a step without its detail does not carry it.
+    const { applyDetailFill } = await import('./detail-fill.js');
     this.replace(applyDetailFill(this.state, entries));
   }
 

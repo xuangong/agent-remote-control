@@ -633,9 +633,8 @@ export class RemoteSessionClient {
     if (!this.itemDetailSupported) return { onHost: [...itemKeys] };
     const onHost: string[] = [];
     for (let start = 0; start < itemKeys.length; start += TIMELINE_DETAIL_MAX_ITEMS) {
-      const requestId = this.createRequestId();
       const response = await this.sendOperation({ protocolVersion: PROTOCOL_VERSION, type: 'timeline_detail_request', payload: {
-        requestId, agentId: this.agentId, itemKeys: itemKeys.slice(start, start + TIMELINE_DETAIL_MAX_ITEMS),
+        requestId: this.createRequestId(), agentId: this.agentId, itemKeys: itemKeys.slice(start, start + TIMELINE_DETAIL_MAX_ITEMS),
       } }, 'timeline_detail', (message): message is TimelineDetail => message.type === 'timeline_detail');
       onHost.push(...response.payload.onHost);
     }
@@ -711,8 +710,7 @@ export class RemoteSessionClient {
         return;
       case 'timeline_detail':
         if (message.payload.agentId !== this.agentId) return;
-        this.replica.applyDetail(message.payload.entries);
-        this.resolvePendingOperation(message.payload.requestId, message);
+        void this.replica.applyDetail(message.payload.entries).then(() => { if (generation === this.generation) this.resolvePendingOperation(message.payload.requestId, message); });
         return;
       case 'command_acknowledged':
       case 'command_list':

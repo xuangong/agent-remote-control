@@ -18,6 +18,7 @@ export interface CommunicationLog {
   latestTime: number;
 }
 const MAX_LINE_BYTES = 16 * 1024 * 1024;
+export const MAX_COMMUNICATION_LINE_BYTES = MAX_LINE_BYTES;
 
 /** Only complete local records are evidence. Never parse terminal output or encrypted envelopes. */
 export async function readCommunicationLog(filePath: string, threadId: string, previous?: CommunicationLog,
@@ -66,6 +67,7 @@ export async function readCommunicationLog(filePath: string, threadId: string, p
   } finally { await file.close(); }
 }
 
+export { consume as consumeCommunicationLine };
 function consume(log: CommunicationLog, line: string, threadId: string, end?: CommunicationHistoryBase): void {
   const position = log.lines++;
   let row: unknown;

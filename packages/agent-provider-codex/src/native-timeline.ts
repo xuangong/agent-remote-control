@@ -3,7 +3,8 @@ import type { CodexAppServerTransport } from './app-server-transport.js';
 import { CodexCommunicationHistory } from './communication-history.js';
 import { projectCodexThreadHistory } from './history.js';
 import { CodexImageRegistry } from './images.js';
-import { isRecord } from './native.js';
+import { COMMUNICATION_SEEK_SLACK_MS, communicationFileSize, communicationOffsetAtTime } from './communication-segment.js';
+import { isRecord, readString } from './native.js';
 
 /** Turns one native page holds while the follow catches up from the beginning of a thread. */
 const CATCH_UP_TURNS = 10;
@@ -15,13 +16,16 @@ const FOLLOW_PAGE_TURNS = 10;
  * What the cursor holds, opaque to the caller: the newest turn already given and, while a follow started from the beginning of a thread is
  * still catching up, the native cursor of the next older-to-newer page.
  */
-interface CodexFollowState { v: 1; s: string; /** the last turn given; null before the first */ t: string | null; /** native cursor of the next page of an ascending catch-up */ a?: string }
+interface CodexFollowState {
+  v: 1; s: string; /** the last turn given; null before the first */ t: string | null; /** native cursor of the next page of an ascending catch-up */ a?: string;
+  /** the byte of the thread's rollout where the next turns' records begin: the next scan starts there, and never before */ k?: number;
+}
 
 const encode = (state: CodexFollowState): string => Buffer.from(JSON.stringify(state)).toString('base64url');
 function decode(threadId: string, cursor: string): CodexFollowState | undefined {
   try {
     const state = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as CodexFollowState;
-    return isRecord(state) && state.v === 1 && state.s === threadId && (state.t === null || typeof state.t === 'string') && (state.a === undefined || typeof state.a === 'string') ? state : undefined;
+    return isRecord(state) && state.v === 1 && state.s === threadId && (state.t === null || typeof state.t === 'string') && (state.a === undefined || typeof state.a === 'string') && (state.k === undefined || Number.isSafeInteger(state.k) && state.k >= 0) ? state : undefined;
   } catch { return undefined; }
 }
 
@@ -51,16 +55,25 @@ export async function followCodexNativeTimeline(transport: Pick<CodexAppServerTr
   if (options.cursor !== undefined && (typeof options.cursor !== 'string' || !options.cursor || options.cursor.length > 4096)) throw new Error('Invalid Codex timeline cursor.');
   const metadata = await transport.request('thread/read', { threadId, includeTurns: false });
   if (!isRecord(metadata) || !isRecord(metadata.thread) || metadata.thread.id !== threadId) throw new Error('Codex session metadata is unavailable.');
+  const rolloutPath = readString(metadata.thread.path);
   const atEnd = async (): Promise<CodexFollowState> => {
     const newest = await turnPage(transport, threadId, { limit: FIRST_FOLLOW_TURNS, sortDirection: 'desc', itemsView: 'notLoaded' });
-    return { v: 1, s: threadId, t: newest.turns.find(finished) ? turnId(newest.turns.find(finished)!)! : null };
+    const done = newest.turns.find(finished);
+    // The rollout is followed from where the first unfinished turn began, or from its end when none runs.
+    const path = rolloutPath;
+    const running = newest.turns[0] && !finished(newest.turns[0]) ? newest.turns[0] : undefined;
+    let k: number | undefined;
+    if (path) {
+      try { k = typeof running?.startedAt === 'number' ? await communicationOffsetAtTime(path, running.startedAt * 1000 - COMMUNICATION_SEEK_SLACK_MS) : await communicationFileSize(path); } catch { k = undefined; }
+    }
+    return { v: 1, s: threadId, t: done ? turnId(done)! : null, ...(k === undefined ? {} : { k }) };
   };
   const reset = async (): Promise<AgentNativeTimelineFollow> => ({ observations: [], cursor: encode(await atEnd()), reset: true });
 
   let state: CodexFollowState;
   if (options.cursor === undefined) {
     if (!options.fromStart) return { observations: [], cursor: encode(await atEnd()) };
-    state = { v: 1, s: threadId, t: null };
+    state = { v: 1, s: threadId, t: null, k: 0 };
   } else {
     const decoded = decode(threadId, options.cursor);
     if (!decoded) return reset();
@@ -89,14 +102,16 @@ export async function followCodexNativeTimeline(transport: Pick<CodexAppServerTr
   const given = complete < 0 ? turns : turns.slice(0, complete);
   const waiting = complete >= 0;
   const last = given.length ? turnId(given.at(-1)!)! : state.t;
-  const next: CodexFollowState = { v: 1, s: threadId, t: last, ...(catchUp !== undefined && !waiting ? { a: catchUp } : {}) };
+  const next: CodexFollowState = { v: 1, s: threadId, t: last, ...(catchUp !== undefined && !waiting ? { a: catchUp } : {}), ...(state.k === undefined ? {} : { k: state.k }) };
   if (!given.length) return { observations: [], cursor: options.cursor ?? encode(next), ...(catchUp !== undefined && !waiting ? { more: true as const } : {}) };
 
   const images = new CodexImageRegistry(threadId);
   let observations: ProviderObservation[];
   try {
     const page = { ...metadata, thread: { ...metadata.thread, turns: given } };
-    observations = await communication.supplement(page, projectCodexThreadHistory(page, threadId, { images }));
+    const supplemented = await communication.follow(page, projectCodexThreadHistory(page, threadId, { images }), state.k);
+    observations = supplemented.observations;
+    if (supplemented.next !== undefined) next.k = supplemented.next;
   } finally { images.stop(); }
   return { observations, cursor: encode(next), ...(next.a !== undefined ? { more: true as const } : {}) };
 }

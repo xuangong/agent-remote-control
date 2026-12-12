@@ -123,7 +123,11 @@ export const JOURNAL_OPEN_REFUSAL_REASONS = ['unavailable'] as const;
 export type JournalOpenRefusalReason = (typeof JOURNAL_OPEN_REFUSAL_REASONS)[number];
 /** The Relay could not open the session's journal: no generation was claimed and the session stays unopened. */
 export const JournalOpenRefused = Type.Object({ requestId, sessionKey, reason: Type.Union(JOURNAL_OPEN_REFUSAL_REASONS.map(reason => Type.Literal(reason))) }, object);
-export const JournalAck = Type.Object({ sessionKey, generation, watermark: SafeNonNegativeInteger, cursor: TimelineCursor }, object);
+/**
+ * `oldestItemKey`: the oldest item the journal holds after the publication, so a Controller's history backfill knows where to
+ * prepend (history-backfill.md C5); absent when the journal holds no item.
+ */
+export const JournalAck = Type.Object({ sessionKey, generation, watermark: SafeNonNegativeInteger, cursor: TimelineCursor, oldestItemKey: Type.Optional(itemKey) }, object);
 export const JournalRefused = Type.Object({ sessionKey, generation, sequence: SafeNonNegativeInteger, reason: JournalRefusalReason }, object);
 export const JournalFillRequest = Type.Object({ requestId, sessionKey, itemKeys: Type.Array(itemKey, { minItems: 1, maxItems: JOURNAL_FILL_MAX_ITEMS }) }, object);
 /** `beforeItemKey` is the journal's oldest item that is not live-only: the Controller answers with the complete items older than it. */

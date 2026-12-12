@@ -198,6 +198,8 @@ export async function installLifecycle(page: Page, options: LifecycleOptions = {
       await freeze();
       await page.evaluate(() => { (window as unknown as { __arcLifecycle: PageState }).__arcLifecycle.ended = true; });
       await page.close();
+      // Playwright's clock belongs to the browser context, not the page: the next launch in this context runs in real time again.
+      await page.context().clock.resume();
     },
     persistRequests: () => page.evaluate(() => (window as unknown as { __arcLifecycle: PageState }).__arcLifecycle.persistRequests),
     async setTitleBar(area) {

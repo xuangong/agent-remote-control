@@ -1,5 +1,5 @@
 # History backfill: every chat's history in the journal
-Status: design, written 2026-12-12 before the build; the cost numbers below were measured first. Follows `message-search.md` ("What the
+Status: built 2026-12-12; the cost numbers below were measured before the build and corrected after it. Follows `message-search.md` ("What the
 index covers"): search must reach every chat the person can open, as IM apps do. It also answers the owner's question B: a session whose
 history is in the journal opens from the journal, without its Controller reading native history first.
 
@@ -22,6 +22,23 @@ search), the palette's status line.
 | of which tool input and output | 2,394 MiB (96 %) | 0 | 202 KiB | 10.6 MiB | 1,521 MiB |
 | Journal with message bodies only, tool calls as detail-less items | 100 MiB | 5 KiB | 94 KiB | 0.8 MiB | 26 MiB |
 | Text the index takes (the person's and the agents' prose) | 29.5 MiB | 3 KiB | 37 KiB | 0.2 MiB | 3.3 MiB |
+
+Measured once built (`readNativeTimeline` of the Claude Code adapter over all 945 of this Mac's Claude Code sessions under 200 MB, each
+item as the backfill publishes it, row and digest):
+
+| Item | Items | Kept, an item | Whole, an item |
+|---|---:|---:|---:|
+| Tool call without its detail | 18,630 | 687 B | 3,317 B |
+| Agent's message | 6,684 | 715 B | 715 B |
+| Person's message | 4,387 | 1,275 B | 1,275 B |
+| Reasoning without its text | 814 | 393 B | 534 B |
+| All | 30,515 | 770 B | 2,379 B |
+
+The 300 B an item first estimated was low: a tool call without its detail is about 690 B, as its row carries the item key, source key,
+turn, time, digest and the cut command or path. Kept per session: median 5 KiB, p90 51 KiB, p99 0.4 MiB, largest 1.1 MiB; all of
+them 22.4 MiB, against 69.2 MiB whole. The adapter reads what a resumed session shows (Claude Code's current conversation, so rows
+before a compaction or on an abandoned branch are not read), which is why it finds about 30,000 items where the raw files hold more
+blocks. Codex was not measured this way: reading its 367 threads goes through the app-server, and its text-only figures above stand.
 
 What follows from it:
 - With every body, one Host's backfill is 2.4 GiB: over the journal's 1 GiB per Host (journal C14), and 12 sessions are over the

@@ -229,6 +229,21 @@ export interface AgentProviderAdapter {
   createSession(config: AgentSessionConfig): Promise<AgentSession>;
   resumeSession(handle: AgentPersistenceHandle, extensions?: AgentSessionExtensions, options?: AgentSessionResumeOptions): Promise<AgentSession>;
   readSessionHistory?(nativeSessionId: string, query: AgentHistoryQuery): Promise<AgentHistoryPage>;
+  /**
+   * Reads a native session's timeline without its runtime: no agent process is started and no thread is resumed. A page holds
+   * the observations a reread of the resumed session gives for that range (the same item identities and order, `delivery:
+   * 'history'`), oldest first; the first read (no cursor) is the newest page, and `olderCursor` reads the page before it. The
+   * Controller's history backfill reads with it (history-backfill.md C1, C4); present only on an adapter whose reread is proven
+   * equal to it by its continuity fixtures.
+   */
+  readNativeTimeline?(nativeSessionId: string, options?: { cursor?: string; limit?: number }): Promise<AgentNativeTimelinePage>;
+}
+
+/** A page of `readNativeTimeline`. */
+export interface AgentNativeTimelinePage {
+  observations: import('./observation.js').ProviderObservation[];
+  /** Absent at the start of the session's history. */
+  olderCursor?: string;
 }
 
 export interface AgentMessageOptions {

@@ -82,6 +82,14 @@ async function readAgain(provider: ClaudeAgentProvider, handle: NonNullable<Awai
   await history.ready();
   const reread = history.history().filter(journalObservation);
   await resumed.dispose(); await history.done;
+  // The timeline read without the runtime holds the same observations as the reread, page by page, oldest page first.
+  const pages: ProviderObservation[][] = [];
+  for (let cursor: string | undefined, page = await provider.readNativeTimeline(handle.sessionId, { limit: 3 }); ; page = await provider.readNativeTimeline(handle.sessionId, { cursor, limit: 3 })) {
+    pages.unshift(page.observations); cursor = page.olderCursor;
+    if (!cursor) break;
+  }
+  const withoutTime = (observations: ProviderObservation[]) => observations.map(({ occurredAt: _occurredAt, ...rest }) => rest);
+  expect(withoutTime(pages.flat().filter(journalObservation)), 'readNativeTimeline pages against the reread').toEqual(withoutTime(reread));
   return reread;
 }
 

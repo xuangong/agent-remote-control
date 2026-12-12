@@ -1,11 +1,12 @@
 import { basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
-import type { AgentHistoryPage, AgentHistoryQuery, AgentNativePrefixCapability, AgentNativePrefixTarget, AgentPersistenceHandle, AgentProviderAdapter, AgentSession, AgentSessionConfig, AgentSessionExtensions, AgentSessionResumeOptions, AgentProviderNativeEvidence } from '@orchardworks/agent-provider-sdk';
+import type { AgentNativeTimelinePage, AgentHistoryPage, AgentHistoryQuery, AgentNativePrefixCapability, AgentNativePrefixTarget, AgentPersistenceHandle, AgentProviderAdapter, AgentSession, AgentSessionConfig, AgentSessionExtensions, AgentSessionResumeOptions, AgentProviderNativeEvidence } from '@orchardworks/agent-provider-sdk';
 import { createClaudeCatalog, type ClaudeCatalog } from './catalog.js';
 import { ClaudeShutdownError, ClaudeAgentSession, type ClaudeSessionConfig, type ClaudeSessionOptions } from './session.js';
 import { isResumableClaudePermissionMode, type ResumableClaudePermissionMode } from './permission-modes.js';
 import { record } from './projector.js';
+import { pageClaudeTimeline, readClaudeTimelineObservations, ClaudeTimelineError } from './history-timeline.js';
 import { claudeBehaviour } from './behaviour.js';
 import { closeWithin } from './native-process.js';
 import { claudeWriters, endClaudeWriters, psProcessControl, writersGeneration, type ProcessControl } from './native-writers.js';
@@ -78,6 +79,14 @@ export class ClaudeAgentProvider implements AgentProviderAdapter {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) throw new Error('Invalid Claude session identity.');
     if (!this.catalog.history) throw new Error('Claude source history is unsupported by this catalog.');
     return this.catalog.history(sessionId, query);
+  }
+
+  /** A page of the session's timeline newest first, read from its transcript rows by the catalog; no Claude Code process starts. */
+  async readNativeTimeline(sessionId: string, options: { cursor?: string; limit?: number } = {}): Promise<AgentNativeTimelinePage> {
+    if (!validClaudeId(sessionId)) throw new ClaudeTimelineError('Invalid Claude session identity.');
+    if (!await this.catalog.info(sessionId)) throw new ClaudeTimelineError('Claude native session is unavailable.');
+    const messages = await (this.catalog.timelineMessages?.(sessionId) ?? this.catalog.messages(sessionId));
+    return pageClaudeTimeline(sessionId, readClaudeTimelineObservations(sessionId, messages, this.options.onDiagnostic), options);
   }
 
   async renameSession(sessionId: string, title: string): Promise<string> {

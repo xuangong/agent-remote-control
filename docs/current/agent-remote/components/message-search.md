@@ -68,7 +68,7 @@ Modules: `packages/agent-remote-protocol/src/message-search.ts` (the route's con
 | C18 | `message-search.test.ts` (client) > "reads every record of the Relay, from memory and from disk, newest first, and keeps what it read from disk out of memory", "answers from the device when the Relay cannot be reached, and adds the device to a partial answer, each message once", "stops when the search was given up"; `CommandPalette.test.tsx` > "is not searched for one character, and says when only this device was searched" |
 | C19 | `SessionWorkbench.test.tsx` > "an entry a message search asks to reveal" > "loads older pages one at a time until the timeline holds the entry, then shows it", "stops when a page brings nothing older"; E-flow E46 |
 | C20 | the lab build's bundle budget (`message-search-sources` is its own chunk); E46 |
-| C21 | `search-routes.test.ts` > "says how far a Host's history backfill reached ..."; `journal-uplink.test.ts` > "keeps the reach the Controller tells for its Host, replaces it, and forgets it once the backfill is done"; `host-journals-backfill.test.ts` > "the reach of a backfill"; Cloudflare `journal-partition.workers.test.ts` > "takes a history backfill with items without their detail ..." |
+| C21 | `search-routes.test.ts` > "says from when a Host's transcript watcher covers every chat ..."; `journal-uplink.test.ts` > "keeps the reach the Controller tells for its Host, replaces it, and forgets it when it is null"; `host-journals.test.ts` > "the reach of the transcript watcher"; Cloudflare `journal-partition.workers.test.ts` > "takes a prepend with items without their detail ..." |
 
 Gaps: none.
 

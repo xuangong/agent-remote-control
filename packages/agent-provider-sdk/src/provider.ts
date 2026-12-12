@@ -230,20 +230,25 @@ export interface AgentProviderAdapter {
   resumeSession(handle: AgentPersistenceHandle, extensions?: AgentSessionExtensions, options?: AgentSessionResumeOptions): Promise<AgentSession>;
   readSessionHistory?(nativeSessionId: string, query: AgentHistoryQuery): Promise<AgentHistoryPage>;
   /**
-   * Reads a native session's timeline without its runtime: no agent process is started and no thread is resumed. A page holds
-   * the observations a reread of the resumed session gives for that range (the same item identities and order, `delivery:
-   * 'history'`), oldest first; the first read (no cursor) is the newest page, and `olderCursor` reads the page before it. The
-   * Controller's history backfill reads with it (history-backfill.md C1, C4); present only on an adapter whose reread is proven
-   * equal to it by its continuity fixtures.
+   * Follows a native session's transcript as it is written, without its runtime: no agent process is started, no thread is resumed,
+   * and old history is never read again. The first call (no cursor) starts at the transcript's current end and returns nothing; each
+   * later call returns the complete items written since its cursor, in transcript order, with the item identities, source keys, turn
+   * ids and content a reread of the resumed session gives for them, and a new cursor. Work and memory are proportional to the bytes
+   * written since the cursor, at most `maxBytes` a call (`more` when bytes are left). A transcript that changed in a way an append
+   * cannot follow (rewritten, truncated, a branch switch, a compaction) answers `reset` with no observations and a cursor at its end.
+   * The Controller's transcript watcher calls it (history-backfill.md); the cursor is opaque, bounded and safe to persist.
    */
-  readNativeTimeline?(nativeSessionId: string, options?: { cursor?: string; limit?: number }): Promise<AgentNativeTimelinePage>;
+  followNativeTimeline?(nativeSessionId: string, options?: { cursor?: string; maxBytes?: number }): Promise<AgentNativeTimelineFollow>;
 }
 
-/** A page of `readNativeTimeline`. */
-export interface AgentNativeTimelinePage {
+/** What `followNativeTimeline` read since its cursor. */
+export interface AgentNativeTimelineFollow {
   observations: import('./observation.js').ProviderObservation[];
-  /** Absent at the start of the session's history. */
-  olderCursor?: string;
+  cursor: string;
+  /** More was written than one call reads: call again at once. */
+  more?: true;
+  /** The transcript cannot be followed from the cursor; the follow starts again at its current end. */
+  reset?: true;
 }
 
 export interface AgentMessageOptions {

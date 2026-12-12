@@ -3,13 +3,17 @@ import type { CompleteItemInput, JournalPublishEntry } from '@orchardworks/agent
 
 import { JOURNAL_VERSION } from '@orchardworks/agent-remote-protocol';
 
-import { type HostJournals, type JournalFilled, type JournalTextMatch, type JournalOpened, type JournalOpenRefusal, type JournalPublished, type JournalStatus } from './host-journals.js';
+import { type HostJournals, type JournalFilled, type JournalItems, type JournalTextMatch, type JournalOpened, type JournalOpenRefusal, type JournalPublished, type JournalStatus } from './host-journals.js';
 import { JournalHeadIndex } from './journal-head-index.js';
 
 /** What a journal partition keeps in memory: a Durable Object has 128 MB, so only the journal in use stays. */
 export const JOURNAL_PARTITION_CACHE = { maxJournals: 2, maxBytes: 20 * 1024 * 1024 } as const;
 /** The growth limits of a partition; the per-Host quota is the one of the object's SQLite storage. */
-export const JOURNAL_PARTITION_LIMITS = { sessionBytes: 12 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024 } as const;
+export const JOURNAL_PARTITION_LIMITS = {
+  sessionBytes: 12 * 1024 * 1024, hostBytes: 1024 * 1024 * 1024,
+  /** A session's history backfill stays at 8 MiB, which leaves 4 MiB of the partition's 12 for live work; the Host's backfill budget is the journal service's. */
+  backfillSessionBytes: 8 * 1024 * 1024, backfillHostBytes: 256 * 1024 * 1024,
+} as const;
 /** A reply whose estimated clone size passes this is answered again with fewer entries: a Workers RPC message may not exceed 32 MiB. A session holds at most 12 MiB of UTF-8, so one entry at two bytes per character stays well below the message limit. */
 const REPLY_MAX_BYTES = 24 * 1024 * 1024;
 
@@ -40,6 +44,8 @@ export interface JournalPartitionApi {
   fill(hostId: string, sessionKey: string, items: CompleteItemInput[], read?: JournalPartitionRead): Promise<JournalFilled>;
   page(hostId: string, sessionKey: string, request: JournalPageRequest, olderBeyondJournal: boolean): Promise<JournalPageResult | undefined>;
   status(hostId: string, sessionKey: string): Promise<JournalStatus | undefined>;
+  /** Reads items by key (`HostJournals.items`). */
+  items(hostId: string, sessionKey: string, itemKeys: string[]): Promise<JournalItems | undefined>;
   /** The Controller of `generation` can no longer keep the session's journal current: clears its head. */
   unserveHead(hostId: string, sessionKey: string, generation: number): Promise<JournalPublished | undefined>;
   /** The Host's sessions that have a head. */
@@ -101,6 +107,7 @@ export function serveJournalPartition(journals: HostJournals, options: { replyMa
       }
     },
     status: (hostId, sessionKey) => journals.status(hostId, sessionKey),
+    items: (hostId, sessionKey, itemKeys) => journals.items(hostId, sessionKey, itemKeys),
     unserveHead: (hostId, sessionKey, generation) => journals.unserveHead(hostId, sessionKey, generation),
     servedSessions: hostId => journals.servedSessions(hostId),
     deleteHost: hostId => journals.deleteHost(hostId),
@@ -125,6 +132,8 @@ export function createPartitionJournals(options: PartitionJournalsOptions): Host
   const verified = new Set<string>();
   const heads = new JournalHeadIndex();
   const chains = new Map<string, Promise<void>>();
+  /** How far each Host's history backfill reached. It lives with the `primary` that holds the Host's uplink and answers searches, so a partition holds no copy of it. */
+  const reaches = new Map<string, number>();
   const loading = new Map<string, Promise<void>>();
   /** Inside the Host's queue. An answer other than the Relay's version, or none, is not cached: the next open asks again. */
   async function ensureVersion(hostId: string): Promise<boolean> {
@@ -186,6 +195,8 @@ export function createPartitionJournals(options: PartitionJournalsOptions): Host
 
     status: (hostId, sessionKey) => serialized(hostId, () => partition(hostId).status(hostId, sessionKey)),
 
+    items: (hostId, sessionKey, itemKeys) => serialized(hostId, () => partition(hostId).items(hostId, sessionKey, [...itemKeys])),
+
     unserveHead: (hostId, sessionKey, generation) => serialized<JournalPublished | undefined>(hostId, async () => {
       const result = await partition(hostId).unserveHead(hostId, sessionKey, generation);
       if (result) heads.remove(hostId, sessionKey);
@@ -207,9 +218,16 @@ export function createPartitionJournals(options: PartitionJournalsOptions): Host
 
     async loadAllServed() { /* A Host's sessions load when the first stream for it needs them. */ },
 
+    setBackfillReach(hostId, reach) {
+      if (reach === null) reaches.delete(hostId); else reaches.set(hostId, reach);
+    },
+
+    backfillReach: hostId => reaches.get(hostId),
+
     deleteHost: hostId => serialized<void>(hostId, async () => {
       await partition(hostId).deleteHost(hostId);
       heads.clearHost(hostId);
+      reaches.delete(hostId);
     }),
 
     // A search waits behind the Host's earlier publications, as a page does.

@@ -37,8 +37,8 @@ export function createClientAdmission(ports: ClientAdmissionPorts) {
         || publicMessage?.type === 'resource_resolve_request' || publicMessage?.type === 'resource_request') {
         const bytes = Buffer.byteLength(raw.toString()); resourceBytes += bytes;
         if (bytes > 48 * 1024 || ++resourceCount > 8192 || resourceBytes > 192 * 1024 * 1024) return refuse(1008, 'Resource transfer rate exceeded');
-      } else if (publicMessage?.type === 'timeline_request') {
-        // Searching and reading older history take one page per request over the session wire; they are reads, not control messages.
+      } else if (publicMessage?.type === 'timeline_request' || publicMessage?.type === 'timeline_detail_request') {
+        // Searching and reading older history take one page per request over the session wire, and a step's detail one request; they are reads, not control messages.
         if (++timelineCount > 600) return refuse(1008, 'Timeline request rate exceeded');
       } else if (++messageCount > 120) return refuse(1008, 'Control message rate exceeded');
       // The Host owner changes permissions without a recent sign-in; a guest's session runs on the owner's computer, so a guest still needs one.

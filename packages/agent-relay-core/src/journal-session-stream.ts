@@ -4,7 +4,7 @@ import {
   type AgentSnapshotPayload, type AgentStatus, type BackgroundActivity, type ClientMessage, type HistoryPage, type NativeRefusal, type NativeSessionOwner, type ServerMessage, type TimelineCursor,
 } from '@orchardworks/agent-remote-protocol';
 
-import type { JournalPublished, JournalStatus } from './host-journals.js';
+import type { JournalItems, JournalPublished, JournalStatus } from './host-journals.js';
 import type { HostStream, HostStreamOpener } from './journal-host-stream.js';
 import { createStreamControl, requestIdOf } from './stream-control.js';
 import { BROKER_MAX_FRAME_BYTES, RELAY_SOCKET_OPEN, type BrokerScheduler, type RelaySocket } from './transport.js';
@@ -30,6 +30,7 @@ const NEGOTIATE_FRAME = JSON.stringify({ protocolVersion: PROTOCOL_VERSION, type
 const encoder = new TextEncoder();
 
 type TimelineRequestPayload = Extract<ClientMessage, { type: 'timeline_request' }>['payload'];
+type TimelineDetailRequestPayload = Extract<ClientMessage, { type: 'timeline_detail_request' }>['payload'];
 type Phase = 'new' | 'negotiating' | 'live' | 'closed';
 
 /** What one stream reads from its session's journal; the shared state behind it lives in journal-sessions.ts. */
@@ -42,6 +43,11 @@ export interface JournalReads {
    * step as it took the bodies, and rejects when it cannot be done.
    */
   fill(itemKeys: string[], request: JournalPageRequest): Promise<JournalPageResult | undefined>;
+  /**
+   * Reads items whole by key; the ones the journal holds without their detail are filled by the Controller first, as far as it can.
+   * What is left in `hollow` could not be read (the Controller is away or refused). Undefined when the session has no journal.
+   */
+  detail(itemKeys: string[]): Promise<JournalItems | undefined>;
   /** Asks the Controller to read up to `limit` older items and publish them; rejects when it cannot be done. */
   older(limit: number): Promise<void>;
   olderBeyondJournal(): boolean;
@@ -128,6 +134,8 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
   let activityOnly = false;
   /** The client asked for item keys: its pages and live events carry them, and it is told so. */
   let keyed = false;
+  /** The client asked for entries without their detail to say so and may ask for the detail (`negotiate.itemDetail`). */
+  let detailed = false;
   /** The page asked to be told that the Controller is starting the session's runtime (`negotiate.preparing`). */
   let tellsPreparing = false;
   let subscribed = false;
@@ -280,7 +288,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     const status = await reads.status();
     if (!isPhase('negotiating')) return;
     if (!status?.head) { reads.noHead?.(); shutdown(1012, 'Session journal unavailable'); return; }
-    sendServer({ protocolVersion: PROTOCOL_VERSION, type: 'negotiated', sessionControl: true, ...(keyed ? { itemKeys: true as const } : {}) });
+    sendServer({ protocolVersion: PROTOCOL_VERSION, type: 'negotiated', sessionControl: true, ...(keyed ? { itemKeys: true as const } : {}), ...(detailed ? { itemDetail: true as const } : {}) });
     if (activityOnly) {
       observe(status.head.snapshot, status.cursor);
     } else {
@@ -394,7 +402,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       requestId: payload.requestId, agentId: publicAgentId, direction: payload.direction,
       ...(payload.cursor === undefined ? {} : { cursor: payload.cursor }),
       limit: Math.min(payload.limit ?? PAGE_DEFAULT_LIMIT, PAGE_MAX_LIMIT),
-      ...(keyed ? { itemKeys: true } : {}),
+      ...(keyed ? { itemKeys: true } : {}), ...(detailed ? { itemDetail: true } : {}),
     };
     try {
       let result = await reads.page(query);
@@ -421,6 +429,22 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     }
   }
 
+  /** Answers a detail request: the entries read whole in the order asked, and the keys whose detail the Controller could not give. */
+  async function serveDetail(payload: TimelineDetailRequestPayload): Promise<void> {
+    if (payload.agentId !== publicAgentId) {
+      sendServer(protocolError('agent_identity_mismatch', 'Client message identifies a different Agent.', true, payload.requestId));
+      return;
+    }
+    try {
+      const items = await reads.detail([...new Set(payload.itemKeys)]);
+      if (isPhase('closed')) return;
+      if (!items) { sendServer(protocolError('timeline_unavailable', TIMELINE_UNAVAILABLE, true, payload.requestId)); return; }
+      sendServer({ protocolVersion: PROTOCOL_VERSION, type: 'timeline_detail', payload: { requestId: payload.requestId, agentId: publicAgentId, entries: items.entries, onHost: items.hollow } });
+    } catch {
+      if (!isPhase('closed')) sendServer(protocolError('timeline_unavailable', TIMELINE_UNAVAILABLE, true, payload.requestId));
+    }
+  }
+
   function receive(raw: string): void {
     if (isPhase('closed')) return;
     if (isPhase('negotiating')) {
@@ -444,6 +468,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       phase = 'negotiating';
       activityOnly = message.observation === 'activity';
       keyed = message.itemKeys === true && !activityOnly;
+      detailed = message.itemDetail === true && !activityOnly;
       tellsPreparing = message.preparing === true && !activityOnly;
       if (!activityOnly) { showing = true; options.shown?.(true); }
       negotiate().catch(readFailure);
@@ -466,6 +491,10 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       }
       case 'timeline_request':
         void servePage(message.payload);
+        return;
+      case 'timeline_detail_request':
+        if (detailed) void serveDetail(message.payload);
+        else sendServer(protocolError('detail_not_negotiated', 'Negotiate itemDetail before asking for the detail of items.', true, message.payload.requestId));
         return;
       default:
         if (!control.admit(message)) forward(raw, requestIdOf(message));

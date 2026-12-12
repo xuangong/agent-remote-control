@@ -125,3 +125,49 @@ it('does not tell a page that did not ask: an older page decodes session control
   const state = await page.take(message => message.type === 'session_control', 'the control state');
   expect(state.payload).not.toHaveProperty('preparing');
 });
+
+/** A Relay that knows no binding of the session, as it is when the history backfill published its journal and no page ever opened it. */
+async function unbound() {
+  const value = await startRelay({ broker: { preparingAfterMs: 20 }, state: saved => ({ ...saved, bindings: [] }) });
+  started.push(value);
+  return value;
+}
+
+it('binds a session it has no binding for, whose journal has a head, and answers its attach at once, while the Controller holds the attach', async () => {
+  const r = await unbound();
+  const controller = await served(r, { holdAttach: true });
+  const began = Date.now();
+  const answer = (await attach(r))!;
+  expect(answer.status).toBe(200);
+  const body = await answer.json() as { agentId: string; nativeSessionId: string };
+  expect(body.nativeSessionId).toBe('native-session');
+  expect(body.agentId).toMatch(/\S/);
+  expect(Date.now() - began).toBeLessThan(500);
+  const again = await (await attach(r))!.json();
+  expect(again).toEqual(body);
+  const page = await r.openBrowser({}, body.agentId);
+  page.send({ type: 'negotiate', itemKeys: true });
+  expect((await page.take(message => message.type === 'agent_snapshot', 'the first journal page')).payload.id).toBe(body.agentId);
+  await controller.inbox.take(message => message.type === 'rpc_request' && message.path === '/remote/attach', 'the background attach');
+});
+
+it('binds a session it has no binding for from its journal alone while the Host is away', async () => {
+  const r = await unbound();
+  const controller = await served(r);
+  controller.disconnect();
+  await sleep(20);
+  const answer = (await attach(r))!;
+  expect(answer.status).toBe(200);
+  const body = await answer.json() as { agentId: string };
+  const page = await r.openBrowser({}, body.agentId);
+  page.send({ type: 'negotiate' });
+  expect((await page.take(message => message.type === 'agent_snapshot', 'the first journal page')).payload.id).toBe(body.agentId);
+});
+
+it('leaves a session it has no binding for and no journal head to the ordinary attach, which fails while the Host is away', async () => {
+  const r = await unbound();
+  const controller = await r.connectController({ shown: true });
+  controller.disconnect();
+  await sleep(20);
+  expect((await attach(r))!.status).toBeGreaterThanOrEqual(400);
+});

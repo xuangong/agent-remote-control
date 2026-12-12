@@ -44,6 +44,14 @@ describe('client admission', () => {
     expect(s.closed).toEqual([{ code: 1008, reason: 'Timeline request rate exceeded' }]);
   });
 
+  it('counts a detail request with the timeline requests: it is a read, so 600 of them leave control open', () => {
+    const s = stream();
+    expect(admitAll(s, message('timeline_detail_request'), 600)).toBe(600);
+    expect(s.admit(message('send_message'), false)).toBe(true);
+    expect(s.admit(message('timeline_detail_request'), false)).toBe(false);
+    expect(s.closed).toEqual([{ code: 1008, reason: 'Timeline request rate exceeded' }]);
+  });
+
   it('limits an image upload by the size of a chunk, their count and their total bytes', () => {
     const big = stream(); expect(big.admit(message('image_upload_chunk', 48 * KIB), false)).toBe(false);
     expect(big.closed).toEqual([{ code: 1008, reason: 'Image upload rate exceeded' }]);

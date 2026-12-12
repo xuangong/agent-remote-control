@@ -46,7 +46,7 @@ async function relay(options: { journals?: HostJournals | null; bindings?: Bindi
     const response = await route(new Request(url, { method }), {} as never, url, subject);
     return { status: response!.status, body: await response!.json() as unknown };
   };
-  return { get, route, lent };
+  return { get, route, lent, journals };
 }
 
 describe('GET /v1/search', () => {
@@ -87,6 +87,23 @@ describe('GET /v1/search', () => {
     const partial = await relay({ journals: failing });
     expect((await partial.get('q=shannon')).body).toMatchObject({ complete: false, matches: [{ itemKey: 'm1' }] });
     expect((await (await relay({ journals: null })).get('q=shannon')).body).toEqual({ matches: [], complete: false });
+  });
+
+  it('says how far a Host\'s history backfill reached: the latest reach of the Hosts searched, nothing once it is done or when none told one', async () => {
+    const { get, journals, lent } = await relay();
+    expect((await get('q=shannon')).body).not.toHaveProperty('reach');
+    journals!.setBackfillReach('host-1', 1_720_000_000_000);
+    journals!.setBackfillReach('host-2', 1_722_000_000_000);
+    const reached = await get('q=shannon');
+    expect(isMessageSearchResult(reached.body)).toBe(true);
+    expect(reached.body).toMatchObject({ reach: 1_722_000_000_000 });
+    // A person a Host is lent to is told only about the Hosts they may use.
+    expect((await get('q=shannon', 'bob')).body).toMatchObject({ reach: 1_720_000_000_000 });
+    expect(lent.has('host-2')).toBe(false);
+    journals!.setBackfillReach('host-2', null);
+    expect((await get('q=shannon')).body).toMatchObject({ reach: 1_720_000_000_000 });
+    journals!.setBackfillReach('host-1', null);
+    expect((await get('q=shannon')).body).not.toHaveProperty('reach');
   });
 
   it('leaves every other path to the next route group', async () => {

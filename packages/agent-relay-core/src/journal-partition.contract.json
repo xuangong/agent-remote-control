@@ -144,7 +144,8 @@
         "epoch": "<epoch>",
         "seq": 1
       },
-      "hasHead": true
+      "hasHead": true,
+      "oldestItemKey": "m1"
     }
   },
   {
@@ -173,7 +174,8 @@
         "epoch": "<epoch>",
         "seq": 1
       },
-      "hasHead": true
+      "hasHead": true,
+      "oldestItemKey": "m1"
     }
   },
   {
@@ -217,7 +219,8 @@
         "epoch": "<epoch>",
         "seq": 1
       },
-      "hasHead": true
+      "hasHead": true,
+      "oldestItemKey": "m1"
     }
   },
   {
@@ -329,6 +332,46 @@
         "observedAt": 5
       },
       "oldestItemKey": "m1"
+    }
+  },
+  {
+    "method": "items",
+    "args": [
+      "host-1",
+      "codex:thread-1",
+      [
+        "m1",
+        "nope"
+      ]
+    ],
+    "reply": {
+      "entries": [
+        {
+          "providerId": "codex",
+          "itemKey": "m1",
+          "item": {
+            "type": "assistant_message",
+            "text": "Hello",
+            "messageId": "m1"
+          },
+          "turnId": "turn-1",
+          "timestamp": "2024-08-30T06:40:00.000Z",
+          "seqStart": 1,
+          "seqEnd": 1,
+          "sourceSeqRanges": [
+            {
+              "startSeq": 1,
+              "endSeq": 1
+            }
+          ],
+          "collapsed": [],
+          "resources": []
+        }
+      ],
+      "hollow": [],
+      "unknown": [
+        "nope"
+      ]
     }
   },
   {
@@ -717,7 +760,8 @@
         "epoch": "<epoch>",
         "seq": 1
       },
-      "hasHead": true
+      "hasHead": true,
+      "oldestItemKey": "m2"
     }
   },
   {

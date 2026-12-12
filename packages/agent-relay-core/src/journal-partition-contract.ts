@@ -13,7 +13,7 @@ export interface PartitionContractStep {
 export function overStructuredClone(api: JournalPartitionApi): JournalPartitionApi {
   const wrap = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => structuredClone(await call(...structuredClone(args)));
   return {
-    open: wrap(api.open), publish: wrap(api.publish), fill: wrap(api.fill), page: wrap(api.page), status: wrap(api.status), unserveHead: wrap(api.unserveHead),
+    open: wrap(api.open), publish: wrap(api.publish), fill: wrap(api.fill), page: wrap(api.page), status: wrap(api.status), items: wrap(api.items), unserveHead: wrap(api.unserveHead),
     servedSessions: wrap(api.servedSessions), deleteHost: wrap(api.deleteHost), capabilities: wrap(api.capabilities),
     search: wrap(api.search),
   };

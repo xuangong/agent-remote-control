@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { PNPM_VERSION, startProcess, waitFor } from './lib/dsh-debug-runtime.mjs';
+import { PNPM_VERSION, startProcess } from './lib/dsh-debug-runtime.mjs';
 
 const cli = fileURLToPath(new URL('./start.mjs', import.meta.url));
 async function temporary(t) {
@@ -97,34 +97,53 @@ async function workflow(t, failCatalog = false, providers, bundled = false, fail
   await writeFile(join(directory, 'packages/agent-remote-dsh/package.json'), '{"version":"0.1.0"}');
   await mkdir(join(directory, 'node_modules'), { recursive: true });
   if (!bundled) await writeFile(join(directory, 'node_modules/.modules.yaml'), '');
-  const ports = [];
-  const probes = [];
-  for (let i = 0; i < 3; i++) {
-    const probe = createServer(); probe.listen(0, '127.0.0.1'); await once(probe, 'listening');
-    ports.push(probe.address().port); probes.push(probe);
-  }
-  await Promise.all(probes.map((probe) => new Promise((accept) => probe.close(accept))));
+  const ports = await freeFixedPorts(3);
   const config = { codex: './bin/codex', claude: './bin/claude', dsh: './bin/dsh', workspace: '.', stateDir: './state',
     webPort: ports[0], relayPort: ports[1], dshPort: ports[2], ...(providers ? { providers, copilot: bareScript ? 'copilot.mjs' : bundled ? undefined : './bin/copilot', copilotHome: './copilot-home',
       ...Object.fromEntries(['codex', 'claude', 'dsh'].filter((id) => !providers.split(',').includes(id)).map((id) => [id, './missing-' + id])),
       ...(!providers.includes('dsh') ? { dshPort: ports[0] } : {}) } : {}) };
   await writeFile(join(directory, 'config.json'), JSON.stringify(config));
   const output = [];
+  let announced;
+  const said = new Promise((accept) => { announced = accept; });
   const child = startProcess(join(directory, 'bin/node'), [join(directory, 'scripts/start.mjs'), '--config', join(directory, 'config.json')], {
     env: { ...process.env, PATH: join(directory, 'bin') + ':' + process.env.PATH, CONTROLLER_FIXTURE_ROOT: directory,
       CONTROLLER_FIXTURE_FAIL_CATALOG: failCatalog ? '1' : '0', CONTROLLER_FIXTURE_FAIL_HOST: failHost ? '1' : '0' },
-    output: (line) => output.push(line), stopTimeoutMs: 12000,
+    output: (line) => { output.push(line); if (line.startsWith('Remote Controller:')) announced(); }, stopTimeoutMs: 12000,
   });
   t.after(() => child.stop());
-  return { directory, state, output, child, ports };
+  /**
+   * The launcher's outcome: its ready file once it says where the Controller is, or a failure with its output when it exits first.
+   * The launcher's own deadlines decide how long it may take; the test runner's per-test timeout is the outer bound.
+   */
+  const launched = async () => {
+    const first = await Promise.race([said.then(() => 'ready'), child.finished.then(() => 'exited')]);
+    assert.equal(first, 'ready', output.join('\n'));
+    return JSON.parse(await readFile(join(state, 'ready.json'), 'utf8'));
+  };
+  return { directory, state, output, child, ports, launched };
+}
+
+/**
+ * Ports for the launcher's services that no other test can take between this choice and the launcher's bind. A port the system
+ * gives out (`listen(0)`) is an ephemeral one, which any test running beside this one may be given too as soon as the probe closes;
+ * these come from below every system's ephemeral range (Linux starts at 32768, macOS at 49152), where nothing is handed out.
+ */
+async function freeFixedPorts(count) {
+  const ports = [];
+  while (ports.length < count) {
+    const port = 20000 + Math.floor(Math.random() * 12000);
+    if (ports.includes(port)) continue;
+    const probe = createServer();
+    const free = await new Promise((accept) => { probe.once('error', () => accept(false)); probe.listen(port, '127.0.0.1', () => accept(true)); });
+    if (free) { await new Promise((accept) => probe.close(accept)); ports.push(port); }
+  }
+  return ports;
 }
 
 test('builds, pairs each Host, waits for a slower Broker, and prints the ready controller URL', async (t) => {
-  const { directory, state, child, output, ports } = await workflow(t);
-  const ready = await waitFor(async () => {
-    assert.equal(child.running, true, output.join('\n'));
-    try { return JSON.parse(await readFile(join(state, 'ready.json'), 'utf8')); } catch { return false; }
-  }, { timeoutMs: 10000, intervalMs: 30 });
+  const { directory, state, child, output, ports, launched } = await workflow(t);
+  const ready = await launched();
   assert.equal(ready.consoleUrl, `http://127.0.0.1:${ports[0]}`);
   assert.deepEqual(ready.hosts.flatMap((host) => host.providers), ['codex', 'claude', 'dsh']);
   assert.ok(output.some((line) => line === `Remote Controller: ${ready.consoleUrl}`));
@@ -154,11 +173,8 @@ test('a provider catalog failure prevents readiness and cleans up every owned li
 
 for (const providers of ['copilot', 'dsh', 'codex,claude,copilot,dsh']) {
   test(`starts only selected providers: ${providers}`, async (t) => {
-    const { directory, state, child, output } = await workflow(t, false, providers);
-    const ready = await waitFor(async () => {
-      assert.equal(child.running, true, output.join('\n'));
-      try { return JSON.parse(await readFile(join(state, 'ready.json'), 'utf8')); } catch { return false; }
-    }, { timeoutMs: 10000, intervalMs: 30 });
+    const { directory, child, output, launched } = await workflow(t, false, providers);
+    const ready = await launched();
     assert.deepEqual(ready.hosts.flatMap((host) => host.providers), providers.split(','));
     const events = (await readFile(join(directory, 'events.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
     assert.equal(events.some((event) => event.pluginInstalled), providers.includes('dsh'));
@@ -179,11 +195,8 @@ test('provider selections reject unknown, duplicate and empty entries', async ()
 });
 
 test('resolves bundled Copilot only after fresh dependency installation and build', async (t) => {
-  const { directory, state, child, output } = await workflow(t, false, 'copilot', true);
-  await waitFor(async () => {
-    assert.equal(child.running, true, output.join('\n'));
-    try { return await readFile(join(state, 'ready.json')); } catch { return false; }
-  }, { timeoutMs: 10000, intervalMs: 30 });
+  const { directory, child, output, launched } = await workflow(t, false, 'copilot', true);
+  await launched();
   const events = (await readFile(join(directory, 'events.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
   const installed = events.findIndex((event) => event.installed);
   const built = events.findIndex((event) => event.built);
@@ -204,11 +217,8 @@ test('a native Host exit during readiness fails the launcher and cleans up owned
 });
 
 test('resolves a bare readable Copilot JavaScript entry from PATH in the launcher', async (t) => {
-  const { directory, state, child, output } = await workflow(t, false, 'copilot', false, false, true);
-  await waitFor(async () => {
-    assert.equal(child.running, true, output.join('\n'));
-    try { return await readFile(join(state, 'ready.json')); } catch { return false; }
-  }, { timeoutMs: 10000, intervalMs: 30 });
+  const { directory, child, output, launched } = await workflow(t, false, 'copilot', false, false, true);
+  await launched();
   const events = (await readFile(join(directory, 'events.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
   assert.ok(events.some((event) => event.copilot === join(directory, 'bin/copilot.mjs')));
   await child.stop();

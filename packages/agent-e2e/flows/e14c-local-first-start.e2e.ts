@@ -69,7 +69,7 @@ describe.each(variants)('E14c at %s', (_name, view) => {
     await context.close();
   }, 90_000);
 
-  it('E14c: a start with the Relay gone lists the stored chats, opens one read-only with its messages, and says it shows saved chats', async () => {
+  it('E14c: a start with the Relay gone lists the stored chats, opens one read-only with its messages, and its title says it is connecting', async () => {
     const context = await primedDevice(view);
     await watchFalseEmpty(context);
     // The first page of this context has started the app's worker, which keeps the shell for a start with no network.
@@ -85,8 +85,9 @@ describe.each(variants)('E14c at %s', (_name, view) => {
       expect((await rows(page)).sort()).toEqual(['Chief', 'Tracker']);
       await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
       await showsText(page, 'Chief is ready.', 10_000);
-      // The page says, in words and without a dialog, that it shows what the device saved.
-      await expect.poll(() => page.locator('.lab-bot-offline').textContent(), { timeout: 15_000 }).toBe('Offline. Showing saved chats.');
+      // The conversation's title is the page's one connection indicator; no other surface says it again.
+      await expect.poll(() => page.locator('[data-workbench-mode="bot"] .lab-assistant-sentence .lab-connection-title').textContent(), { timeout: 15_000 }).toBe('Connecting…');
+      expect(await page.locator('.lab-connection-title').count()).toBe(1);
       expect(await falseEmpty(page)).toEqual([]);
       await page.close();
     } finally { await context.close(); }

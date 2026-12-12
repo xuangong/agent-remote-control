@@ -1,11 +1,11 @@
 // The connection title on builder states, with no Relay: Bot mode's real layout inside the real gateway, whose access check the spec answers
 // (`page.route('/auth/status')`). The browser's own network events drive it (`context.setOffline`). The conversation holds one message that has
 // not reached the Relay yet, so its words follow the connection. `?bot=<id>` opens a conversation, none shows the list (phone) or the welcome.
+// `?view=details` shows an online assistant's details instead: its card and its status log read the same connection.
 import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { AgentReplica, type AgentReplicaState } from '@orchardworks/agent-client';
+import { AgentReplica, translator, type AgentReplicaState } from '@orchardworks/agent-client';
 import { buildSessionToStore, TimelineRows } from '@orchardworks/agent-client/testing';
-import type { HistoryPage } from '@orchardworks/agent-remote-protocol';
 import { browserLocale, LocaleProvider } from '@orchardworks/agent-client-web/react';
 import { AssistantAvatar, MotionProvider } from '@orchardworks/agent-client-web/primitives';
 import { deviceChoices } from '../../src/kernel/device-choices.js';
@@ -14,6 +14,9 @@ import { ToastProvider } from '../../src/kernel/Toast.js';
 import { GatewayController } from '../../src/GatewayController.js';
 import '../../src/session-view-styles';
 import { BotFixture } from './assistant-layouts.js';
+import { AssistantDetails } from '../../src/conversation/assistant/AssistantDetails.js';
+import { presenceView } from '../../src/kernel/bot-presence-view.js';
+import type { HistoryPage, PresenceRecord } from '@orchardworks/agent-remote-protocol';
 
 const zh = browserLocale() === 'zh';
 document.documentElement.lang = zh ? 'zh-CN' : 'en';
@@ -52,6 +55,16 @@ function Conversation({ headingMode, ...props }: Parameters<Parameters<typeof Bo
     actions={{ respondToInteraction: async () => {}, sendMessage: async () => {}, retryMessage: async () => {}, deleteMessage: () => {}, editPrompt: async () => {}, cancel: async () => {} }} />;
 }
 
+function Details() {
+  const since = Date.now() - 3_600_000;
+  const online: PresenceRecord = { botId: 'b_1', current: { state: 'online', since }, actions: ['release'], history: [{ at: since, from: 'dormant', to: 'online', previousMs: 90_000 }] };
+  const presence = presenceView({ activity: 'idle', asleep: false, host: { name: 'Mac mini', online: true }, residency: { resident: true } }, translator(zh ? 'zh' : 'en'))!;
+  return <aside aria-label="Details" className="lab-assistant-details orchard-panel" style={{ width: 360, height: '100dvh', overflow: 'auto', boxSizing: 'border-box', padding: 0, display: 'flex', flexDirection: 'column' }}>
+    <AssistantDetails surface="panel" onClose={() => {}} assistant={{ id: 'builder', name: 'Builder', presence, statusLog: { read: async () => online, act: async () => online, names: { host: 'Mac mini', provider: 'Claude' } } }} />
+  </aside>;
+}
+
+const details = new URLSearchParams(location.search).get('view') === 'details';
 createRoot(document.getElementById('root')!).render(<LocaleProvider language={deviceChoices().language}><MotionProvider><ToastProvider>
-  <GatewayController automaticAccess>{() => <BotFixture conversation={props => <Conversation {...props} />} />}</GatewayController>
+  <GatewayController automaticAccess>{() => details ? <Details /> : <BotFixture conversation={props => <Conversation {...props} />} />}</GatewayController>
 </ToastProvider></MotionProvider></LocaleProvider>);

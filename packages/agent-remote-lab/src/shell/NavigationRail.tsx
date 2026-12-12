@@ -3,6 +3,7 @@ import { FloatingPanel, OrchardMark } from '@orchardworks/agent-client-web/primi
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { Destination, DestinationPlace } from '../kernel/destinations.js';
 import type { DeviceLinkNotice } from '../kernel/device-link.js';
+import { connectionWords, useConnection } from '../kernel/ConnectionTitle.js';
 import { Icon, type IconName } from '../ui/Icon.js';
 import { DeviceLinkWords } from '../kernel/DeviceLinkIndicator.js';
 import { shortcutKeys } from '../kernel/shortcuts.js';
@@ -60,7 +61,8 @@ function RailAccount({ name, notice, onAccount }: { name?: string; notice?: Devi
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
   }, [open]);
   const who = name || t('navigation.accountUnknown');
-  const status = t(state === 'online' ? 'navigation.linkOnline' : state === 'offline' ? 'navigation.linkOffline' : 'navigation.linkSignIn');
+  const connection = useConnection();
+  const status = state === 'offline' ? connectionWords(connection?.state, t) : t(state === 'online' ? 'navigation.linkOnline' : 'navigation.linkSignIn');
   return <span ref={root} className="lab-rail-account">
     <button type="button" className="lab-rail-button lab-rail-avatar" aria-label={`${t('navigation.account', { name: who })}. ${status}`} aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(value => !value)}>
       {/* An account without a name shows a person, not the initial of a placeholder phrase. */}

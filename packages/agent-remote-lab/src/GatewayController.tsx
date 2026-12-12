@@ -243,7 +243,8 @@ export function GatewayController({ children, navigate = navigateToLogin, automa
     <div className="gateway-private" key={access.basePath} hidden={securityOpen} data-connection={connection?.state} {...(securityOpen ? { inert: '' } : {})}>{children(new URL(access.basePath, window.location.origin).href, account, ready)}</div>
     {connection && !titleClaims && !securityOpen ? <div className="gateway-connection"><Suspense fallback={null}><ConnectionTitle connection={connection} /></Suspense></div> : null}
     {securityOpen ? <Suspense fallback={null}><SecurityPanel onClose={closeSecurity} onSignedOut={signedOut} /></Suspense> : null}
-    {deviceLink.notice && !claims ? <div className="gateway-recovery"><Suspense fallback={null}><DeviceLinkWords notice={deviceLink.notice} /></Suspense></div> : null}
+    {/* Offline is said by the connection title alone; only signing in again needs words of its own where no surface claims them. */}
+    {deviceLink.notice?.state === 'sign_in' && !claims ? <div className="gateway-recovery"><Suspense fallback={null}><DeviceLinkWords notice={deviceLink.notice} /></Suspense></div> : null}
   </SendNetworkContext.Provider></DeviceLinkContext.Provider></RelayLinkReport.Provider></WorkspaceReadable.Provider></WorkspaceReady.Provider>;
   // While the Relay has not answered, the page is the wordless shell, whether or not this device has been here before.
   if (access === undefined) return <WorkspaceShell />;

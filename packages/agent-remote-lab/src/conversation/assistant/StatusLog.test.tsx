@@ -98,3 +98,27 @@ it('words spans in seconds, minutes, hours and days', () => {
   const t = translator('en');
   expect([5_000, 5 * 60_000, 3 * 3_600_000, 3 * 86_400_000].map(ms => spanWords(ms, t))).toEqual(['5 s', '5 min', '3 h', '3 d']);
 });
+
+it('reads the current state as the last one known while the connection is down, offers no action, and is live again when it is back', async () => {
+  const { DeviceLinkContext } = await import('../../kernel/device-link.js');
+  const online = record({ current: { state: 'online', since: NOW }, actions: ['release'] });
+  const link = (connection?: { state: 'waiting_network' | 'connecting'; lastLiveAt: number; now: number }) => ({ claim: () => () => {}, claimTitle: () => () => {}, ...(connection ? { connection } : {}) });
+  const view = (connection?: Parameters<typeof link>[0]) => <DeviceLinkContext.Provider value={link(connection)}><StatusLog log={choice(() => online)} /></DeviceLinkContext.Provider>;
+  const container = await render(view({ state: 'waiting_network', lastLiveAt: NOW - 120_000, now: NOW }));
+  await act(async () => {});
+  const line = container.querySelector('.lab-status-now-line')!;
+  expect(line.querySelector('strong')?.textContent).toBe('Last known: Online, 2 min ago');
+  expect(line.getAttribute('data-connection')).toBe('waiting_network');
+  const release = container.querySelector<HTMLButtonElement>('[data-presence-action="release"]')!;
+  expect(release.disabled).toBe(true);
+  expect(release.title).toBe('Waiting for network…');
+  const cn = await render(<LocaleContext.Provider value="zh">{view({ state: 'connecting', lastLiveAt: NOW, now: NOW })}</LocaleContext.Provider>);
+  await act(async () => {});
+  expect(cn.querySelector('.lab-status-now-line strong')?.textContent).toBe('最后在线时：在线，刚刚');
+  expect(cn.querySelector<HTMLButtonElement>('[data-presence-action="release"]')?.title).toBe('连接中…');
+  const back = await render(view());
+  await act(async () => {});
+  expect(back.querySelector('.lab-status-now-line strong')?.textContent).toBe('Online');
+  expect(back.querySelector('.lab-status-now-line')?.hasAttribute('data-connection')).toBe(false);
+  expect(back.querySelector<HTMLButtonElement>('[data-presence-action="release"]')?.disabled).toBe(false);
+});

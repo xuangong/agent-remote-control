@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { compareBudgets, describeBudgets, describeGate, flowIdOf, lastReleaseReceipt, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, timingBudgets } from './release-gate.mjs';
+import { compareBudgets, describeBudgets, describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, timingBudgets } from './release-gate.mjs';
 import { readModules } from './test-selection.mjs';
 
 const root = join(import.meta.dirname, '../..');
@@ -229,20 +229,4 @@ test('each timing is compared with the last release, and a rise over 20 ms is a 
   const median = timingBudgets({ scenarios: [{ scenario: 'M1', measurements: { budgets: [{ ...at('claude 300 ms 2% loss', 270), samplesMs: [262, 270, 301, 255, 274] }] } }] });
   assert.deepEqual(median.map(item => [item.valueMs, item.samplesMs]), [[270, [262, 270, 301, 255, 274]]]);
   assert.equal(compareBudgets([at('claude 300 ms 2% loss', 250)], previous).lines[0], '  M1 first-paint-from-device-store (claude 300 ms 2% loss): 250 ms, last release 261 ms, -11 ms');
-});
-
-test("the last release's receipt is the newest one with timing budgets for the newest release tag other than HEAD's", () => {
-  const budgets = [{ scenario: 'M1', check: 'first-paint-from-device-store', label: 'claude', valueMs: 270, budgetMs: 300 }];
-  const receipts = [
-    { commit: 'c51', finishedAt: '2026-12-11T10:00:00Z', budgets },
-    { commit: 'c51', finishedAt: '2026-12-11T12:00:00Z', budgets: [] },
-    { commit: 'c51', finishedAt: '2026-12-11T11:00:00Z', budgets },
-    { commit: 'c52', finishedAt: '2026-12-12T10:00:00Z', budgets }];
-  const commits = { 'controller-v0.3.52': 'c52', 'controller-v0.3.51': 'c51', 'controller-v0.3.50': 'c50' };
-  const tagCommit = tag => commits[tag];
-  const tags = Object.keys(commits);
-  assert.deepEqual(lastReleaseReceipt(receipts, { tags, tagCommit, head: 'c52' }), { release: 'controller-v0.3.51', receipt: receipts[2] });
-  assert.deepEqual(lastReleaseReceipt(receipts, { tags, tagCommit, head: 'c53' }), { release: 'controller-v0.3.52', receipt: receipts[3] });
-  assert.deepEqual(lastReleaseReceipt(receipts, { tags: ['controller-v0.3.50'], tagCommit, head: 'c53' }), { release: 'controller-v0.3.50' });
-  assert.deepEqual(lastReleaseReceipt(receipts, { tags: [], tagCommit, head: 'c53' }), {});
 });

@@ -236,22 +236,6 @@ export function describeBudgets(budgets) {
 export const BUDGET_RISE_WARNING_MS = 20;
 
 /**
- * The receipt of the last release on this machine: the newest controller-v* tag other than HEAD's, and the newest passing receipt
- * for its commit that kept timing budgets (a receipt from a machine that ran no smoke keeps none). `receipts` are parsed receipt.json
- * files; `tagCommit(name)` is the commit a tag names.
- */
-export function lastReleaseReceipt(receipts, { tags, tagCommit, head }) {
-  for (const tag of tags) {
-    const commit = tagCommit(tag);
-    if (!commit || commit === head) continue;
-    const kept = receipts.filter(receipt => receipt.commit === commit && receipt.budgets?.length)
-      .sort((a, b) => String(b.finishedAt ?? '').localeCompare(String(a.finishedAt ?? '')));
-    return kept[0] ? { release: tag, receipt: kept[0] } : { release: tag };
-  }
-  return {};
-}
-
-/**
  * Each timing next to the last release's (matched by scenario, check and label), and a warning for each that rose by more than
  * `toleranceMs`, so a slow creep shows release by release before the budget fails.
  */

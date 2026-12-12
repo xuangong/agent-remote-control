@@ -125,6 +125,24 @@ test('--gate-passed with a Linux and a Mac receipt of the release commit skips t
   await assert.rejects(runRelease(harness({ files }).ctx, { ...options, gatePassed: 'linux.json,gate.log' }), /receipts or one gate log, not both/);
 });
 
+test("the release uploads the timings its receipts kept, per platform, as timing-baseline.json; a release whose receipts kept none has no such asset", async () => {
+  const budgets = ms => [{ scenario: 'M1', check: 'first-paint-from-device-store', label: 'claude 300 ms 2% loss', valueMs: ms, budgetMs: 300 }];
+  const receipt = (covers, patch = {}) => JSON.stringify({ version: 1, commit: 'bbb', tree: 'tree-bbb', dirty: false, base: 'controller-v0.3.8', plan: ['verify', 'smoke', 'e2e-webkit'], covers,
+    tiers: covers.map(tier => ({ tier, code: 0 })), ...patch });
+  const files = { 'linux.json': receipt(['verify', 'smoke'], { budgets: budgets(276), machine: { platform: 'linux' }, finishedAt: '2026-12-12T01:00:00Z' }), 'mac.json': receipt(['e2e-webkit'], { budgets: [], machine: { platform: 'darwin' } }) };
+  const h = harness({ files });
+  const written = {};
+  h.ctx.writeText = (path, text) => { written[path] = JSON.parse(text); };
+  await runRelease(h.ctx, { ...options, gatePassed: 'linux.json,mac.json' });
+  assert.deepEqual(written['dist/agent-remote-controller/timing-baseline.json'], { version: 1, release: 'controller-v0.3.9', commit: 'bbb', platforms: { linux: { budgets: budgets(276), finishedAt: '2026-12-12T01:00:00Z' } } });
+  assert.match(h.commands().find(command => command.startsWith('gh release create')), /dist\/agent-remote-controller\/timing-baseline\.json --target bbb/);
+  const none = harness({ files: { 'linux.json': receipt(['verify', 'smoke']), 'mac.json': receipt(['e2e-webkit']) } });
+  none.ctx.writeText = () => assert.fail('no baseline to write');
+  await runRelease(none.ctx, { ...options, gatePassed: 'linux.json,mac.json' });
+  assert.ok(!none.commands().find(command => command.startsWith('gh release create')).includes('timing-baseline'));
+  assert.match(none.lines.join('\n'), /controller-v0\.3\.9 has no timing-baseline\.json/);
+});
+
 test('a rerun skips finished steps and continues where it stopped', async () => {
   const h = harness({ yes: false });
   await assert.rejects(runRelease(h.ctx, options));

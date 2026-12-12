@@ -9,8 +9,8 @@
 // the receipts together cover the plan at the release commit. `--workers components=8,e2e-chromium=16` raises a tier's worker ceiling
 // on a larger machine (the Mac's is two). `--max-cores 28` caps the cores the gate keeps busy in whole cores instead of 60 percent of
 // them (off by default). Smoke writes its report beside the logs; its timing budgets are printed and kept in the receipt with their
-// headroom, and one with less than 10 percent left is a warning. Each is compared with the last release's receipt on this machine, and
-// one that rose by more than 20 ms is a warning too.
+// headroom, and one with less than 10 percent left is a warning. Each is compared with the last release's timings (its
+// timing-baseline.json release asset, else its receipt on this machine), and one that rose by more than 20 ms is a warning too.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -21,8 +21,9 @@ import { parseArgs } from 'node:util';
 import { keepDisplayAwake } from './lib/display-awake.mjs';
 import { DEFAULT_LIMITS, runSchedule, tierCommand, withWorkerCeilings } from './lib/gate-scheduler.mjs';
 import { processTreeMiB, readMachine } from './lib/machine-state.mjs';
-import { compareBudgets, describeBudgets, describeGate, lastReleaseReceipt, planGate, releasedBase, scopeTiers, selectTiers, timingBudgets } from './lib/release-gate.mjs';
+import { describeBudgets, describeGate, planGate, releasedBase, scopeTiers, selectTiers, timingBudgets } from './lib/release-gate.mjs';
 import { packageFiles, readModules, workspacePackages } from './lib/test-selection.mjs';
+import { compareWithLastRelease, downloadJson } from './lib/timing-baseline.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const git = (...args) => { const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' }); return result.status === 0 ? result.stdout.trim() : null; };
@@ -141,19 +142,20 @@ if (budgets.length) {
   const { lines, warnings } = describeBudgets(budgets);
   console.log(`\nTiming budgets measured by smoke (${smokeReport})\n${lines.join('\n')}`);
   for (const warning of warnings) console.warn(warning);
-  // The same timings at the last release, from that release's receipt on this machine: a rise over the tolerance is a warning.
+  // The same timings at the last release: its timing-baseline.json asset for this platform, else its receipt on this machine. A rise
+  // over the tolerance is a warning.
   const gateRuns = join(root, '.artifacts/gate-release');
-  const receipts = (existsSync(gateRuns) ? readdirSync(gateRuns) : []).flatMap(run => {
+  const localReceipts = (existsSync(gateRuns) ? readdirSync(gateRuns) : []).flatMap(run => {
     try { return [JSON.parse(readFileSync(join(gateRuns, run, 'receipt.json'), 'utf8'))]; } catch { return []; }
   });
   const tags = (git('tag', '--list', 'controller-v*', '--sort=-v:refname') ?? '').split('\n').filter(Boolean);
-  const last = lastReleaseReceipt(receipts, { tags, tagCommit: tag => git('rev-parse', '--verify', '--quiet', `${tag}^{commit}`), head });
-  if (!last.receipt) console.log(`\nNo receipt of ${last.release ?? 'a release'} with timing budgets on this machine to compare with.`);
+  const comparison = await compareWithLastRelease(budgets, { tags, tagCommit: tag => git('rev-parse', '--verify', '--quiet', `${tag}^{commit}`), head,
+    platform: platform(), remote: git('remote', 'get-url', 'origin'), download: url => downloadJson(url), localReceipts });
+  if (comparison.missing) console.log(`\nTiming budgets not compared: ${comparison.missing}.`);
   else {
-    const comparison = compareBudgets(budgets, last.receipt.budgets, { release: last.release });
-    console.log(`\nTiming budgets against ${last.release} (${last.receipt.finishedAt ?? 'receipt'})\n${comparison.lines.join('\n')}`);
+    console.log(`\nTiming budgets against ${comparison.source}\n${comparison.lines.join('\n')}`);
     for (const warning of comparison.warnings) console.warn(warning);
-    comparedWith = { release: last.release, commit: last.receipt.commit, rises: comparison.compared.map(({ scenario, check, label, previousMs, valueMs, riseMs }) => ({ scenario, check, label, previousMs, valueMs, riseMs })) };
+    comparedWith = comparison.record;
   }
 }
 const failed = results.filter(result => result.code !== 0);

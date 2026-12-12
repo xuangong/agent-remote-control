@@ -1,12 +1,13 @@
 import { basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
-import type { AgentNativeTimelinePage, AgentHistoryPage, AgentHistoryQuery, AgentNativePrefixCapability, AgentNativePrefixTarget, AgentPersistenceHandle, AgentProviderAdapter, AgentSession, AgentSessionConfig, AgentSessionExtensions, AgentSessionResumeOptions, AgentProviderNativeEvidence } from '@orchardworks/agent-provider-sdk';
+import type { AgentNativeTimelineFollow, AgentHistoryPage, AgentHistoryQuery, AgentNativePrefixCapability, AgentNativePrefixTarget, AgentPersistenceHandle, AgentProviderAdapter, AgentSession, AgentSessionConfig, AgentSessionExtensions, AgentSessionResumeOptions, AgentProviderNativeEvidence } from '@orchardworks/agent-provider-sdk';
 import { createClaudeCatalog, type ClaudeCatalog } from './catalog.js';
 import { ClaudeShutdownError, ClaudeAgentSession, type ClaudeSessionConfig, type ClaudeSessionOptions } from './session.js';
 import { isResumableClaudePermissionMode, type ResumableClaudePermissionMode } from './permission-modes.js';
 import { record } from './projector.js';
-import { pageClaudeTimeline, readClaudeTimelineObservations, ClaudeTimelineError } from './history-timeline.js';
+import { ClaudeTimelineError } from './history-timeline.js';
+import { followClaudeTranscript } from './transcript-follow.js';
 import { claudeBehaviour } from './behaviour.js';
 import { closeWithin } from './native-process.js';
 import { claudeWriters, endClaudeWriters, psProcessControl, writersGeneration, type ProcessControl } from './native-writers.js';
@@ -81,12 +82,15 @@ export class ClaudeAgentProvider implements AgentProviderAdapter {
     return this.catalog.history(sessionId, query);
   }
 
-  /** A page of the session's timeline newest first, read from its transcript rows by the catalog; no Claude Code process starts. */
-  async readNativeTimeline(sessionId: string, options: { cursor?: string; limit?: number } = {}): Promise<AgentNativeTimelinePage> {
+  /**
+   * The complete items written to the session's transcript since the cursor, as a reread of the resumed session gives them; see
+   * `followClaudeTranscript`. The transcript file is read in place: no Claude Code process starts and no catalog process runs.
+   */
+  async followNativeTimeline(sessionId: string, options: { cursor?: string; maxBytes?: number; fromStart?: true } = {}): Promise<AgentNativeTimelineFollow> {
     if (!validClaudeId(sessionId)) throw new ClaudeTimelineError('Invalid Claude session identity.');
-    if (!await this.catalog.info(sessionId)) throw new ClaudeTimelineError('Claude native session is unavailable.');
-    const messages = await (this.catalog.timelineMessages?.(sessionId) ?? this.catalog.messages(sessionId));
-    return pageClaudeTimeline(sessionId, readClaudeTimelineObservations(sessionId, messages, this.options.onDiagnostic), options);
+    const file = await this.catalog.transcript?.(sessionId);
+    if (!file) throw new ClaudeTimelineError('Claude native session is unavailable.');
+    try { return await followClaudeTranscript(file, sessionId, options, this.options.onDiagnostic); } finally { await file.close(); }
   }
 
   async renameSession(sessionId: string, title: string): Promise<string> {

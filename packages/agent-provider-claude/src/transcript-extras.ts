@@ -67,7 +67,7 @@ function inWrittenOrder(messages: SessionMessage[], rows: readonly Row[]): Sessi
 const isConversation = (row: Row | undefined): boolean => row !== undefined && (row.type === 'user' || row.type === 'assistant') && row.isSidechain !== true;
 
 /** The text of folded input, or its content blocks when it carries an image. */
-function foldedContent(prompt: unknown): string | unknown[] | undefined {
+export function foldedContent(prompt: unknown): string | unknown[] | undefined {
   if (typeof prompt === 'string') return prompt.trim() ? prompt : undefined;
   return Array.isArray(prompt) && prompt.some(block => record(block) && (block.type === 'image' || typeof block.text === 'string' && block.text.trim())) ? prompt : undefined;
 }

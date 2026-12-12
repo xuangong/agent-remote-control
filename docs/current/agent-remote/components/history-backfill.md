@@ -111,3 +111,56 @@ A session with 600 old rows nobody opened; a terminal writes two rows to it. Old
 | Browser | Written word searchable (poll 200 ms) | Opened from the journal: first rows | At the match |
 |---|---:|---:|---:|
 | Chromium | 213 ms | 84 ms | 144 ms |
+
+## Following a growing transcript (provider side, measured 2026-12-12)
+`followNativeTimeline` (SDK `AgentNativeTimelineFollow`) is how an adapter hands the Controller's watcher what a native session wrote since
+the last call. Old history is never read again.
+
+**Claude Code** (`packages/agent-provider-claude/src/transcript-follow.ts`). The cursor is opaque base64url JSON: the byte offset after the last
+complete line given, a digest of the 256 bytes before it, and the state a reread would have built for the recent rows: the newest 64 user and
+assistant entries and the newest 32 other entries (uuid, parent, kind, message id, turn, line offset, whether given; entries dropped from
+the middle are linked past), the block counts of the newest 32 messages and the newest 64 tool calls started. A cursor is at most about 25 KB
+(24.5 KB measured after 560 MB), however long the transcript is. A call reads the 256 bytes before the offset together with at most `maxBytes`
+(default 4 MiB) after it, takes only the complete lines, and projects the new rows with the state the cursor carries; a half-written last line
+waits. The leaf, chain and message-sibling rule of the reread is applied to the recent entries and the new rows: a row joins the conversation as
+the reread would put it, and anything else answers `reset` with no observations and a cursor at the current end: a truncated or rewritten file
+(digest), a branch switch or a row hanging from an entry the cursor no longer holds, a compaction boundary, an input folded behind a later
+message, a repeated uuid. A cursor made at the end of a transcript carries no state, so rows are skipped until the first prompt after it (nothing
+in a turn that began before the cursor can be given whole); `fromStart` has the whole state from the first byte.
+Equality with the reread (SDK session read, transcript extras, turn ids, projection): the unit tests feed synthetic transcripts (parallel tools,
+messages of several rows, folded input, a result in a later call than its tool) in chunks of many sizes and compare; two real transcripts of this Mac
+(7.0 MB and 3.7 MB) followed in uneven chunks give exactly the reread's items; a third (17 MB) answers reset three times (twice because a newer branch end replaced a row already given, once because the recent entries held no
+main-thread branch end), and all 1,154 items it gave are items the reread holds, identical.
+
+A synthetic transcript of 563 MB (tool outputs of 40 to 760 KB, thinking, text, a tool call per turn), grown in the temp directory by 20 appends
+of 25 to 31 MB and followed by a process of its own after each (`ARC_FOLLOW_MEASURE=1`, `transcript-follow.local.test.ts`), and deleted after:
+
+| After round | File | Appended | Wall | CPU | CPU per appended MB | Peak RSS | Calls | Cursor |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 25 MB | 25.4 MB | 34 ms | 0.03 s | 0.001 s | 123 MiB | 7 | 19.8 KB |
+| 5 | 142 MB | 30.2 MB | 60 ms | 0.05 s | 0.002 s | 169 MiB | 9 | 24.3 KB |
+| 10 | 285 MB | 31.0 MB | 69 ms | 0.06 s | 0.002 s | 214 MiB | 9 | 24.5 KB |
+| 15 | 424 MB | 25.8 MB | 74 ms | 0.05 s | 0.002 s | 214 MiB | 7 | 24.5 KB |
+| 20 | 563 MB | 26.4 MB | 51 ms | 0.05 s | 0.002 s | 214 MiB | 8 | 24.5 KB |
+
+CPU per appended MB stays between 0.001 and 0.004 s from the first round to the last, with the file 20 times larger; the peak RSS of the follower
+process rises while its heap warms up (the 4 MiB read, the largest lines) and stays at 214 MiB from round 8 to round 20. A fresh process
+given the cursor saved after round 10 (offset 299 MB) followed the remaining 264 MB in 77 calls, 0.99 s wall, 0.63 s CPU, peak RSS 211 MiB, and
+its 2,112 observations hash equal to the uninterrupted run's.
+A test fails if a call reads a byte before its cursor other than the 256 of the digest, and checks the bytes read are the new bytes plus the digest
+and at most one unfinished line (`transcript-follow.test.ts`).
+
+**Codex** (`packages/agent-provider-codex/src/native-timeline.ts`). The cursor is the id of the last turn given (and, while a follow begun with
+`fromStart` catches up, the native cursor of the next ascending page of ten turns). With no cursor it reads one page of two turns without their
+items (`itemsView: notLoaded`) and remembers the newest finished turn. Later calls read newest-first pages (two turns, then ten) until the turn the
+cursor names, with their items, so the work is the new turns plus at most the rest of one page; a turn still in progress waits until it ends; a
+server that no longer holds the cursor's turn answers `reset`. No thread is resumed and no turn starts.
+What the app-server costs per call (codex-cli 0.177.3 on this Mac, a thread whose rollout file is 344 MB, 10,274 lines): the first
+`thread/turns/list` of a new app-server process took 128 ms and the server's RSS went from 62 to 70 MiB; later calls for the newest turn took 1 to 2 ms
+(about 0.6 KB without items, 0.8 KB with them for a small newest turn); a page of ten full turns took 67 ms and returned 4.3 MB (server RSS
+86 MiB). So the server's cost follows the turns it returns, not the file's size; it does not re-read the rollout from its start per page. Each follow
+call connects its own transport (a new app-server process unless the connection is shared), which is the fixed cost of a call.
+Our own code was the one that read the whole rollout: the communication supplement (`communication-history.ts`) scans the rollout file from byte 0
+for the agent-to-agent messages of the turns it projects, and the former reader built it afresh on every page. It is kept per thread now (at most 16
+threads), so it scans the file once per thread per Controller process (344 MB: 0.84 s wall, 0.80 s CPU, about 480 MiB transient RSS) and then only the
+bytes written since (0.2 ms when nothing was). That first scan is the one remaining cost proportional to the file, once per thread per process.

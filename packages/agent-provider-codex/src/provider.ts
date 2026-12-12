@@ -1,9 +1,10 @@
 import { CodexSessionTakeover } from './session-takeover.js';
 import { codexBehaviour } from './behaviour.js';
 import { preparePromptEdit, verifyPromptEditBranch, type CodexPromptEditTarget } from './prompt-edit.js';
-import type { AgentNativePrefixCapability, AgentSessionExtensions, AgentSessionResumeOptions, AgentHistoryQuery, AgentHistoryPage, AgentNativeTimelinePage } from '@orchardworks/agent-provider-sdk';
+import type { AgentNativePrefixCapability, AgentSessionExtensions, AgentSessionResumeOptions, AgentHistoryQuery, AgentHistoryPage, AgentNativeTimelineFollow } from '@orchardworks/agent-provider-sdk';
 import { readSessionHistoryPage } from './reference-history.js';
-import { readCodexNativeTimeline } from './native-timeline.js';
+import { followCodexNativeTimeline } from './native-timeline.js';
+import { CodexCommunicationHistory } from './communication-history.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -294,12 +295,27 @@ export class CodexAppServerProvider implements AgentProviderAdapter {
     } catch (error) { throw runtimeError(error, this.options.connectionMode === 'shared'); } finally { await transport.dispose(); }
   }
 
-  /** A page of the thread's timeline newest first, read from the app-server without resuming the thread or starting a turn. */
-  async readNativeTimeline(nativeSessionId: string, options: { cursor?: string; limit?: number } = {}): Promise<AgentNativeTimelinePage> {
+  /** Per thread, what the follow has read of its rollout's communication log, so a call reads the bytes written since the last and not the file again. */
+  private readonly followedCommunication = new Map<string, { history: CodexCommunicationHistory; transport?: Pick<CodexAppServerTransport, 'request'> }>();
+
+  /**
+   * The turns of the thread finished since the cursor, read from the app-server without resuming the thread or starting a turn; see
+   * `followCodexNativeTimeline`. At most 16 threads keep their communication log between calls; the least recently used is dropped first.
+   */
+  async followNativeTimeline(nativeSessionId: string, options: { cursor?: string; maxBytes?: number; fromStart?: true } = {}): Promise<AgentNativeTimelineFollow> {
     const transport = await this.createTransport();
     try {
       await initializeCodexTransport(transport);
-      return await readCodexNativeTimeline(transport, nativeSessionId, options);
+      const held = this.followedCommunication.get(nativeSessionId) ?? (() => {
+        const entry: { history: CodexCommunicationHistory; transport?: Pick<CodexAppServerTransport, 'request'> } = { history: undefined as never };
+        entry.history = new CodexCommunicationHistory(id => entry.transport!.request('thread/read', { threadId: id, includeTurns: false }));
+        return entry;
+      })();
+      held.transport = transport;
+      this.followedCommunication.delete(nativeSessionId);
+      this.followedCommunication.set(nativeSessionId, held);
+      for (const stale of [...this.followedCommunication.keys()].slice(0, Math.max(0, this.followedCommunication.size - 16))) this.followedCommunication.delete(stale);
+      return await followCodexNativeTimeline(transport, nativeSessionId, options, held.history);
     } catch (error) { throw runtimeError(error, this.options.connectionMode === 'shared'); } finally { await transport.dispose(); }
   }
 

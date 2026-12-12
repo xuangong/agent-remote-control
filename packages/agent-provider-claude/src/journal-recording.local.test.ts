@@ -82,14 +82,16 @@ async function readAgain(provider: ClaudeAgentProvider, handle: NonNullable<Awai
   await history.ready();
   const reread = history.history().filter(journalObservation);
   await resumed.dispose(); await history.done;
-  // The timeline read without the runtime holds the same observations as the reread, page by page, oldest page first.
-  const pages: ProviderObservation[][] = [];
-  for (let cursor: string | undefined, page = await provider.readNativeTimeline(handle.sessionId, { limit: 3 }); ; page = await provider.readNativeTimeline(handle.sessionId, { cursor, limit: 3 })) {
-    pages.unshift(page.observations); cursor = page.olderCursor;
-    if (!cursor) break;
+  // The transcript followed from its beginning, without the runtime, in small reads, holds the same observations as the reread. A scenario
+  // the follow cannot follow (a compaction, a branch) answers reset, which is the contract; it is then not compared.
+  const followed: ProviderObservation[] = [];
+  let reset = false;
+  for (let cursor: string | undefined, more = true; more;) {
+    const step: Awaited<ReturnType<NonNullable<typeof provider.followNativeTimeline>>> = await provider.followNativeTimeline(handle.sessionId, cursor ? { cursor, maxBytes: 2048 } : { fromStart: true, maxBytes: 2048 });
+    cursor = step.cursor; more = step.more === true; reset ||= step.reset === true; followed.push(...step.observations);
   }
   const withoutTime = (observations: ProviderObservation[]) => observations.map(({ occurredAt: _occurredAt, ...rest }) => rest);
-  expect(withoutTime(pages.flat().filter(journalObservation)), 'readNativeTimeline pages against the reread').toEqual(withoutTime(reread));
+  if (!reset) expect(withoutTime(followed.filter(journalObservation)), 'followNativeTimeline against the reread').toEqual(withoutTime(reread));
   return reread;
 }
 

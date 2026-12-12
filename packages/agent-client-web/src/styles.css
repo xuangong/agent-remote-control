@@ -141,6 +141,8 @@
 /* While a search or Trace target is shown every turn is laid out, so the reveal measures real positions (WebKit lands it off
    target over skipped turns). */
 .agent-timeline-entries[data-revealing] > .agent-turn { content-visibility: visible; }
+/* The turn with the "New messages" divider is laid out too: an opening lands on the divider by measuring it. */
+.agent-turn:has(> [data-unread-divider]) { content-visibility: visible; }
 .agent-turn .agent-timeline-entry { border-bottom: 0; }
 .agent-day-separator { color: var(--orchard-text-secondary); text-align: center;
   font: var(--orchard-type-caption-weight) var(--orchard-type-caption-size) / var(--orchard-type-caption-leading) var(--orchard-font-text); }

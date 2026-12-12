@@ -2,9 +2,10 @@
 # Checks what a task changed, on demand: builds and type-checks the changed packages and their dependents, then runs the
 # unit tests of each changed module of architecture/modules.json with the seam suites the module names (`pnpm test:changed`;
 # scripts/lib/test-selection.mjs). The unit tests of modules that import a changed module run too when they reach the changed file
-# (nearest first, at most 80 files); the full `pnpm verify` runs everything at the end of a step. Files outside packages/ run nothing, except that scripts/**/*.test.mjs
-# changed run alone and a change to the root package.json, the lockfile or the workspace file runs the full `pnpm verify`,
-# as releases do.
+# (nearest first, at most 80 files); the full `pnpm verify` runs everything at the end of a step. A change under scripts/ runs the
+# setup suite (`pnpm test:setup`, the module repository-scripts), and a change to the root package.json, the lockfile or the
+# workspace file runs the full `pnpm verify`, as releases do. Other files outside packages/ run nothing. The script tests that need
+# native CLIs, a devbox or Windows run by hand or nightly, through their own suites.
 # The compatibility digest is not checked here: task branches never update it, and `pnpm postmerge` checks it on main.
 # Usage: pnpm verify:changed [base-commit]
 # The base is, in order: the argument, $ARC_TASK_BASE, the commit `pnpm task:start` recorded, the merge base with origin/main.
@@ -24,10 +25,4 @@ if printf '%s\n' "$changed" | grep -qE '^(package\.json|pnpm-lock\.yaml|pnpm-wor
   exec pnpm verify
 fi
 echo "verify:changed: building the packages changed since $(git rev-parse --short "$base") and their dependents, then testing the changed modules." >&2
-script_tests=$(printf '%s\n' "$changed" | grep -E '^scripts/.*\.test\.mjs$' | while read -r file; do [ -f "$file" ] && echo "$file"; done)
 node scripts/run-tests.mjs affected-build "$base" && node scripts/run-tests.mjs affected-typecheck "$base" && node scripts/run-tests.mjs changed "$base" || exit 1
-if [ -n "$script_tests" ]; then
-  echo "verify:changed: running the changed script tests." >&2
-  # shellcheck disable=SC2086
-  exec node --test --test-timeout=60000 $script_tests
-fi

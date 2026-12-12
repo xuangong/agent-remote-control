@@ -17,7 +17,7 @@
     "typecheck": "pnpm -r run typecheck",
     "test": "node scripts/run-tests.mjs unit",
     "test:local": "node scripts/run-tests.mjs local",
-    "verify": "pnpm compatibility:check && pnpm arch:check && pnpm -r run build && pnpm typecheck && pnpm test",
+    "verify": "pnpm compatibility:check && pnpm arch:check && pnpm -r run build && pnpm typecheck && pnpm test && pnpm test:setup",
     "verify:changed": "sh scripts/verify-changed.sh",
     "test:changed": "node scripts/run-tests.mjs changed",
     "task:start": "sh scripts/task-start.sh",

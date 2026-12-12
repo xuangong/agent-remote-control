@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createServer } from 'node:net';
@@ -83,6 +83,13 @@ async function workflow(t, failCatalog = false, providers, bundled = false, fail
   for (const name of ['pnpm', 'codex', 'claude', 'copilot', 'dsh']) await executable(join(directory, 'bin', name), name);
   // The launcher prioritizes Node's directory; keep it inside the fixture toolchain.
   await cp(process.execPath, join(directory, 'bin/node'));
+  // A Node built with a shared libnode (Homebrew's) loads it from ../lib beside its binary; the copy finds it there too.
+  const nodeLibraries = join(dirname(await realpath(process.execPath)), '../lib');
+  for (const name of await readdir(nodeLibraries).catch(() => [])) {
+    if (!/^libnode\./.test(name)) continue;
+    await mkdir(join(directory, 'lib'), { recursive: true });
+    await symlink(join(nodeLibraries, name), join(directory, 'lib', name));
+  }
   await executable(join(directory, 'packages/agent-controller/dist/cli.js'), 'host');
   if (bareScript) await writeFile(join(directory, 'bin/copilot.mjs'), "console.log('GitHub Copilot CLI 1.0.83.');", { mode: 0o600 });
   await executable(join(state, 'dsh/tools', PNPM_VERSION, 'node_modules/.bin/pnpm'), 'pnpm');

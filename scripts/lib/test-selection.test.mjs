@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { describePlan, planTests } from './test-selection.mjs';
+import { describePlan, planTests, setupTests } from './test-selection.mjs';
 
 const packages = {
   'packages/app': { name: '@sample/app', script: 'test' },
@@ -79,6 +79,21 @@ test('a changed seam test runs its seam suite; other seam files run every seam',
 test('a manifest outside every module runs its whole package; documents and files outside packages run nothing', () => {
   assert.equal(run(plan(['packages/app/package.json']), 'packages/app').all, true);
   assert.deepEqual(plan(['packages/app/README.md', 'scripts/tool.mjs', 'docs/note.md']).runs, []);
+});
+
+test('a file under scripts/ runs the root suite its module names, once for many files; documents there run nothing', () => {
+  const withScripts = [...modules, { name: 'repository-scripts', layer: 5, paths: ['scripts/**'], suite: 'test:setup', seams: [] }];
+  const result = planTests({ changed: ['scripts/tool.mjs', 'scripts/lib/tool.test.mjs', 'packages/client/src/rules/rule.ts'], files, modules: withScripts, packages });
+  assert.deepEqual(result.modules, ['client-rules', 'repository-scripts']);
+  assert.deepEqual(result.runs.at(-1), { directory: '.', name: 'workspace root', script: 'test:setup', all: true, files: [], root: true });
+  assert.equal(result.runs.filter(entry => entry.root).length, 1);
+  assert.match(describePlan(result), /workspace root: pnpm test:setup/);
+  assert.deepEqual(planTests({ changed: ['scripts/README.md'], files, modules: withScripts, packages }).runs, []);
+});
+
+test('the setup suite is every script test but the ones that run elsewhere, so a new script test joins it', () => {
+  const scriptTests = ['scripts/lib/b.test.mjs', 'scripts/a.test.mjs', 'scripts/opencode-native.test.mjs', 'scripts/controller/install-windows.test.mjs', 'scripts/new.test.mjs'];
+  assert.deepEqual(setupTests(scriptTests, [/^scripts\/opencode-/, /^scripts\/controller\/install-windows\.test\.mjs$/]), ['scripts/a.test.mjs', 'scripts/lib/b.test.mjs', 'scripts/new.test.mjs']);
 });
 
 test('the plan reads as one line per package, then the flows to run at the step\'s end', () => {

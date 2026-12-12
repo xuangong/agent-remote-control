@@ -6,7 +6,8 @@ import { importGraph, readModuleMap } from './lib/arch-check.mjs';
 import { DISPLAY_AWAKE_MODES, keepDisplayAwake } from './lib/display-awake.mjs';
 import { packageManager } from './lib/package-manager.mjs';
 import { verifyNativeTestVersions } from './lib/native-test-versions.mjs';
-import { describePlan, isUnitTest, packageFiles, planTests, readModules, workspacePackages } from './lib/test-selection.mjs';
+import { describePlan, isUnitTest, packageFiles, planTests, readModules, setupTests, workspacePackages } from './lib/test-selection.mjs';
+import { listFiles } from './lib/test-inventory.mjs';
 
 const mode = process.argv[2] ?? 'unit';
 const successionEvidence = mode === 'claude-succession-evidence';
@@ -97,7 +98,7 @@ function changedRuns(base) {
   const graph = importGraph({ root: '.', config: readModuleMap('architecture/modules.json') });
   const plan = planTests({ changed, files: packageFiles('.'), modules: readModules('.'), packages: workspacePackages('.'), graph });
   console.log(describePlan(plan));
-  return plan.runs.map(entry => ['--filter', entry.name, 'run', entry.script, ...entry.files, '--passWithNoTests']);
+  return plan.runs.map(entry => entry.root ? ['run', entry.script] : ['--filter', entry.name, 'run', entry.script, ...entry.files, '--passWithNoTests']);
 }
 const plannedRuns = mode === 'changed' ? changedRuns(process.argv[3]) : mode === 'unit-package' ? unitPackageRuns(process.argv[3], process.argv.slice(4)) : undefined;
 if (plannedRuns && !plannedRuns.length) process.exit(0);
@@ -131,7 +132,8 @@ const commands = {
   'claude-succession-evidence': ['--filter', '@orchardworks/agent-provider-claude', 'exec', 'vitest', 'run', 'src/native-succession-evidence.local.test.ts', '--testTimeout=30000', '--hookTimeout=10000', '--maxWorkers=1'],
   copilot: ['--filter', '@orchardworks/agent-provider-copilot', 'run', 'test', '--hookTimeout=30000'],
   pi: ['--filter', '@orchardworks/agent-provider-pi', 'run', 'test', '--hookTimeout=30000'],
-  setup: ['exec', 'node', '--test', '--test-timeout=60000', 'scripts/native-test-versions.test.mjs', 'scripts/dsh-debug.test.mjs', 'scripts/start.test.mjs', 'scripts/relay-local.test.mjs', 'scripts/deploy-readiness.test.mjs', 'scripts/prepare-relay-docker-lock.test.mjs', 'scripts/controller/entrypoint.test.mjs', 'scripts/controller/create-host.test.mjs', 'scripts/controller/install.test.mjs', 'scripts/local/instance.test.mjs', 'scripts/local/environment.test.mjs', 'scripts/local/controller.test.mjs', 'scripts/local/session.test.mjs', 'scripts/local/runner.test.mjs', 'scripts/lib/arch-check.test.mjs', 'scripts/lib/test-inventory.test.mjs', 'scripts/lib/fixtures-check.test.mjs', 'scripts/lib/slow-test-reporter.test.mjs', 'scripts/lib/slow-test-allowlist.test.mjs', 'scripts/lib/compatibility.test.mjs', 'scripts/lib/postmerge.test.mjs', 'scripts/lib/open-items.test.mjs', 'scripts/lib/legacy-token-budget.test.mjs', 'scripts/lib/test-selection.test.mjs', 'scripts/lib/release-gate.test.mjs', 'scripts/lib/timing-baseline.test.mjs', 'scripts/lib/display-awake.test.mjs', 'scripts/lib/gate-scheduler.test.mjs', 'scripts/lib/release-controller.test.mjs'],
+  // Every script test but the ones that run in suites of their own (scripts/lib/test-selection.mjs `setupTests`), filled in below.
+  setup: ['exec', 'node', '--test', '--test-timeout=60000'],
   // Each package's Vitest already uses every core; running packages one at a time avoids load-induced timeouts.
   unit: ['-r', '--workspace-concurrency=1', 'run', 'test'],
   // The packages changed since a commit and the packages that depend on them; the workspace root runs everything.
@@ -160,6 +162,12 @@ const commands = {
   'e2e-flows': ['--filter', '@orchardworks/agent-e2e', 'run', 'test:e2e', ...process.argv.slice(3)],
 };
 if (!(mode in commands) && mode !== 'changed') throw new Error(`Unknown test suite: ${mode}`);
+if (mode === 'setup') {
+  // The script tests that run in suites of their own: native OpenCode (`native-opencode`, `opencode-*`), the standalone package
+  // and Windows installer (`host-package`, `installer-windows`, the release workflows) and the local instance's command (`local-env`).
+  const elsewhere = [/^scripts\/opencode-/, /^scripts\/agent-host-(cli|package)\.test\.mjs$/, /^scripts\/controller\/install-windows\.test\.mjs$/, /^scripts\/local\/command\.test\.mjs$/];
+  commands.setup.push(...setupTests(listFiles('scripts').map(file => `scripts/${file.split('\\').join('/')}`).filter(file => file.endsWith('.test.mjs')), elsewhere));
+}
 await verifyNativeTestVersions(mode);
 /**
  * The unit packages whose Vitest cannot use many cores (one worker, or files one at a time). The recursive unit run goes one package

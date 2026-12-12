@@ -1,8 +1,9 @@
 import { CodexSessionTakeover } from './session-takeover.js';
 import { codexBehaviour } from './behaviour.js';
 import { preparePromptEdit, verifyPromptEditBranch, type CodexPromptEditTarget } from './prompt-edit.js';
-import type { AgentNativePrefixCapability, AgentSessionExtensions, AgentSessionResumeOptions, AgentHistoryQuery, AgentHistoryPage } from '@orchardworks/agent-provider-sdk';
+import type { AgentNativePrefixCapability, AgentSessionExtensions, AgentSessionResumeOptions, AgentHistoryQuery, AgentHistoryPage, AgentNativeTimelinePage } from '@orchardworks/agent-provider-sdk';
 import { readSessionHistoryPage } from './reference-history.js';
+import { readCodexNativeTimeline } from './native-timeline.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -290,6 +291,15 @@ export class CodexAppServerProvider implements AgentProviderAdapter {
     try {
       await initializeCodexTransport(transport);
       return await readSessionHistoryPage(transport, nativeSessionId, query);
+    } catch (error) { throw runtimeError(error, this.options.connectionMode === 'shared'); } finally { await transport.dispose(); }
+  }
+
+  /** A page of the thread's timeline newest first, read from the app-server without resuming the thread or starting a turn. */
+  async readNativeTimeline(nativeSessionId: string, options: { cursor?: string; limit?: number } = {}): Promise<AgentNativeTimelinePage> {
+    const transport = await this.createTransport();
+    try {
+      await initializeCodexTransport(transport);
+      return await readCodexNativeTimeline(transport, nativeSessionId, options);
     } catch (error) { throw runtimeError(error, this.options.connectionMode === 'shared'); } finally { await transport.dispose(); }
   }
 

@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { expect, it } from 'vitest';
-import { hiddenConversationUnchanged } from './conversation-props.js';
+import { conversationUnchanged, hiddenConversationUnchanged, useLatestCallbacks } from './conversation-props.js';
+import { renderHook } from '../test/render-hook.js';
 
 const target = () => ({ hostId: 'h', providerId: 'p', nativeSessionId: 's', title: 'One' });
 const props = (extra: Record<string, unknown> = {}) => ({ visible: false, active: true, folded: false, target: target(), entries: [target()],
@@ -32,4 +33,30 @@ it('compares objects other than plain data by identity', () => {
   const replica = new Replica();
   expect(hiddenConversationUnchanged(props({ replica }), props({ replica }))).toBe(true);
   expect(hiddenConversationUnchanged(props({ replica }), props({ replica: new Replica() }))).toBe(false);
+});
+
+it('keeps a shown conversation whose data, handlers and elements are the same, and renders it for any that changed', () => {
+  const onSessionBound = () => {}, sessionPresentation = () => ({});
+  const shown = (extra: Record<string, unknown> = {}) => props({ visible: true, onSessionBound, sessionPresentation, ...extra });
+  expect(conversationUnchanged(shown(), shown())).toBe(true);
+  expect(conversationUnchanged(shown(), shown({ target: { ...target(), title: 'Two' } }))).toBe(false);
+  // A getter read while rendering counts by identity: a new one can give a new presentation.
+  expect(conversationUnchanged(shown(), shown({ sessionPresentation: () => ({}) }))).toBe(false);
+  expect(conversationUnchanged(shown(), shown({ controls: createElement('span', { title: 'other' }) }))).toBe(false);
+  expect(conversationUnchanged(shown(), shown({ controls: createElement('b') }))).toBe(false);
+  expect(conversationUnchanged(shown(), props({ onSessionBound, sessionPresentation }))).toBe(false);
+  // Hidden on both sides it is the hidden rule: functions do not count.
+  expect(conversationUnchanged(props({ sessionPresentation: () => ({}) }), props({ sessionPresentation: () => ({}) }))).toBe(true);
+});
+
+it('keeps event handlers stable and calling the newest one, while other functions keep their own identity', async () => {
+  let step = 1;
+  const getter = () => step;
+  const hook = await renderHook(() => { const at = step; return useLatestCallbacks({ onPick: () => at, presentation: getter, visible: true }); });
+  const first = hook.result.current;
+  step = 2;
+  await hook.rerender();
+  expect(hook.result.current.onPick).toBe(first.onPick);
+  expect(first.onPick()).toBe(2);
+  expect(hook.result.current.presentation).toBe(getter);
 });

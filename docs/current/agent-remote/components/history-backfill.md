@@ -150,17 +150,37 @@ its 2,112 observations hash equal to the uninterrupted run's.
 A test fails if a call reads a byte before its cursor other than the 256 of the digest, and checks the bytes read are the new bytes plus the digest
 and at most one unfinished line (`transcript-follow.test.ts`).
 
-**Codex** (`packages/agent-provider-codex/src/native-timeline.ts`). The cursor is the id of the last turn given (and, while a follow begun with
-`fromStart` catches up, the native cursor of the next ascending page of ten turns). With no cursor it reads one page of two turns without their
-items (`itemsView: notLoaded`) and remembers the newest finished turn. Later calls read newest-first pages (two turns, then ten) until the turn the
-cursor names, with their items, so the work is the new turns plus at most the rest of one page; a turn still in progress waits until it ends; a
-server that no longer holds the cursor's turn answers `reset`. No thread is resumed and no turn starts.
+**Codex** (`packages/agent-provider-codex/src/native-timeline.ts`, `communication-segment.ts`). The cursor is the id of the last turn given, the byte
+`k` of the thread's rollout file where the records of the next turns begin and, while a follow begun with `fromStart` catches up, the native
+cursor of the next ascending page of ten turns. With no cursor it reads one page of two turns without their items (`itemsView: notLoaded`) and
+remembers the newest finished turn, and for `k` the end of the rollout (a stat), or, when the newest turn still runs, where it began (found by the
+timestamps of the lines, a few reads of at most 1 MiB). Later calls read newest-first pages (two turns, then ten) until the turn the cursor names,
+with their items, so the work is the new turns plus at most the rest of one page; a turn still in progress waits until it ends; a server that no
+longer holds the cursor's turn answers `reset`. No thread is resumed and no turn starts. All follows of a provider share one connection: the shared
+app-server's socket, or one app-server process of its own, made by the first follow, kept while follows come and closed after 30 s without one;
+a connection that failed on anything but an answer is replaced by the next follow. A follow with nothing new is one `thread/read` and one
+`thread/turns/list`, never a process.
+The agent-to-agent messages of the turns come from the rollout file (`communication-history.ts`). A follow scans the rollout only from `k` to the
+start of the first later turn (so each byte of a finished turn is scanned once, and a running turn's bytes again when it ends), reads the first line
+of the file for the thread's identity, and never the bytes before `k`; the records it keeps are those of the scanned bytes, never the file. The
+rollouts of peer threads (a parent, sub-agents) are scanned from the moment the page's first turn began, found by time, to their end. A call
+that gives no turn reads no rollout at all. What this leaves out against a whole-file reread: the communication of a fork's inherited base turns
+(only its first line is read, for the agent path) and the unparsable-line diagnostic of the part of a rollout not scanned.
 What the app-server costs per call (codex-cli 0.177.3 on this Mac, a thread whose rollout file is 344 MB, 10,274 lines): the first
-`thread/turns/list` of a new app-server process took 128 ms and the server's RSS went from 62 to 70 MiB; later calls for the newest turn took 1 to 2 ms
-(about 0.6 KB without items, 0.8 KB with them for a small newest turn); a page of ten full turns took 67 ms and returned 4.3 MB (server RSS
-86 MiB). So the server's cost follows the turns it returns, not the file's size; it does not re-read the rollout from its start per page. Each follow
-call connects its own transport (a new app-server process unless the connection is shared), which is the fixed cost of a call.
-Our own code was the one that read the whole rollout: the communication supplement (`communication-history.ts`) scans the rollout file from byte 0
-for the agent-to-agent messages of the turns it projects, and the former reader built it afresh on every page. It is kept per thread now (at most 16
-threads), so it scans the file once per thread per Controller process (344 MB: 0.84 s wall, 0.80 s CPU, about 480 MiB transient RSS) and then only the
-bytes written since (0.2 ms when nothing was). That first scan is the one remaining cost proportional to the file, once per thread per process.
+`thread/turns/list` of a new app-server process took 128 ms and the server's RSS went from 62 to 70 MiB; later calls for the newest turn took 1 to 2 ms;
+a page of ten full turns took 67 ms and returned 4.3 MB (server RSS 86 MiB). So the server's cost follows the turns it returns, not the file's size;
+it does not re-read the rollout from its start per page. Our own code, measured on the same 344 MB thread through the real app-server
+(`/tmp` script, not in the tests):
+
+| Call | Wall | CPU | Process RSS |
+|---|---:|---:|---:|
+| First follow, no cursor (starts the app-server, one page of two turns, a stat of the rollout) | 582 ms | 0.01 s | 62 MiB |
+| A follow with nothing new, the first | 12 ms | 0.00 s | 63 MiB |
+| A follow with nothing new, steady state (mean of 50) | 4.7 ms | 2.5 ms | 93 MiB |
+| Time search for where a turn began in the 344 MB file | 2 to 9 ms | 0.00 s | 99 MiB |
+| A follow giving the 3 newest turns, which hold 83 MB of the rollout (177 observations), scanning from byte 260,868,292 | 294 ms | 0.26 s | 333 MiB peak 337 |
+
+The previous reader scanned the whole file on its first call per thread per process (0.84 s wall, 0.80 s CPU, about 480 MiB) and each cache miss
+again. Now no call reads the file from its start: the scan covers the 83 MB of the turns given and nothing else, and the same call runs under
+`node --max-old-space-size=96` (the RSS above is buffers of the lines scanned, freed after; the heap stays under 96 MiB). The 2.5 ms CPU of an idle
+follow is the two requests and their parsing.

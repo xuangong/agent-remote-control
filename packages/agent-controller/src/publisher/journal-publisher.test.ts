@@ -58,7 +58,9 @@ function scriptedRelay(options: { watermark?: number; holdOpened?: boolean; refu
       // As the Relay does: entries at or below the watermark are duplicates and are ignored, and the rest must start exactly after it.
       const fresh: Wire[] = message.entries.filter((value: Wire) => value.sequence > held.applied);
       const last = message.entries.at(-1).sequence as number;
-      const ackTo = (watermark: number): void => send({ uplinkVersion: 2, type: 'journal_ack', sessionKey: message.sessionKey, generation: generationOf, watermark, cursor: { epoch: 'epoch-1', seq: watermark } });
+      // As the Relay does: the acknowledgement names the oldest item the journal holds.
+      const ackTo = (watermark: number): void => send({ uplinkVersion: 2, type: 'journal_ack', sessionKey: message.sessionKey, generation: generationOf, watermark, cursor: { epoch: 'epoch-1', seq: watermark },
+        ...(held.model[0] ? { oldestItemKey: held.model[0].itemKey } : {}) });
       if (fresh.length === 0) { ackTo(last); return; }
       if (fresh[0]!.sequence !== held.applied + 1) {
         refusedAt.push(clock.now());
@@ -928,6 +930,39 @@ describe('older history and fills the Relay asks for', () => {
     expect(prepend.items.map((value: Wire) => value.row.itemKey)).toEqual(['m0', 'm1', 'm2']);
     expect(written.find(message => message.type === 'journal_older_done')).toMatchObject({ requestId: 'older-1', olderAvailable: true });
     expect(manager.hasOlderHistory()).toBe(true);
+  });
+
+  it('backfills older history before the journal\'s oldest item: messages whole, a step without its detail, marked backfill', async () => {
+    const relay = scriptedRelay();
+    const publisher = publisherFor(relay);
+    const tool = { ...item('history', 'c1', ''), event: { type: 'timeline', provider: 'fake', turnId: 'turn-1',
+      item: { type: 'tool_call', callId: 'c1', name: 'Bash', status: 'completed', error: null, detail: { type: 'shell', command: 'ls' }, result: { content: [{ type: 'text', text: 'a.txt' }] } } } } as Observation;
+    await attachSession(publisher, [item('history', 'm3', 'Three')], [
+      { observations: [item('history', 'm1', 'One'), tool], nextCursor: 'older-2' },
+      { observations: [item('history', 'm0', 'Zero')] },
+    ]);
+    await live(relay);
+    expect(await publisher.backfillStep('fake:thread-1', 10, 5)).toMatchObject({ status: 'more' });
+    const prepend = relay.publishes().at(-1)!.entries[0];
+    expect(prepend).toMatchObject({ op: 'prepend', backfill: true });
+    expect(prepend.items.map((value: Wire) => value.row.itemKey)).toEqual(['m1', 'c1']);
+    const stub = prepend.items[1].row;
+    expect(stub).toMatchObject({ detail: 'host', item: { type: 'tool_call', name: 'Bash', detail: { type: 'shell', command: 'ls' } } });
+    expect(stub.item.result).toBeUndefined();
+    expect(prepend.items[0].row.detail).toBeUndefined();
+    expect(await publisher.backfillStep('fake:thread-1', 10, 5)).toMatchObject({ status: 'done' });
+    expect(relay.publishes().at(-1)!.entries[0].items.map((value: Wire) => value.row.itemKey)).toEqual(['m0']);
+    expect(relay.model().map(entry => entry.itemKey)).toEqual(['m0', 'm1', 'c1', 'm3']);
+  });
+
+  it('stops a session\'s backfill when the Relay refuses it for its budget, and leaves the session published', async () => {
+    const relay = scriptedRelay({ onPublish: (message, answer) => { if (message.entries.some((value: Wire) => value.op === 'prepend')) answer.refuse('quota_exceeded'); else answer.ack(); } });
+    const publisher = publisherFor(relay);
+    await attachSession(publisher, [item('history', 'm2', 'Two')], [{ observations: [item('history', 'm1', 'One')] }]);
+    await live(relay);
+    expect(await publisher.backfillStep('fake:thread-1', 10, 5)).toMatchObject({ status: 'capped', bytes: 0 });
+    expect(await publisher.backfillStep('fake:unknown', 10, 5)).toEqual({ status: 'not_live' });
+    expect(publisher.publisherOf('fake:thread-1')).toBe('agent-1');
   });
 
   it('says that no older history is left once native history is read to its start', async () => {

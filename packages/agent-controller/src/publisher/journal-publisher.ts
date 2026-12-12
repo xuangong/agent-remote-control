@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { encodeRemoteHostUplinkMessage, REMOTE_HOST_UPLINK_VERSION, type JournalRelayMessage } from '@orchardworks/agent-remote-protocol';
 
 import {
-  DEFAULT_PUBLISHER_LIMITS, SessionPublication, type JournalPublisherDiagnostic, type JournalSource, type PublicationContext, type PublisherLimits,
+  DEFAULT_PUBLISHER_LIMITS, SessionPublication, type BackfillStep, type JournalPublisherDiagnostic, type JournalSource, type PublicationContext, type PublisherLimits,
 } from './journal-publication.js';
 
-export type { JournalPublisherDiagnostic, JournalSource, PublisherLimits } from './journal-publication.js';
+export type { BackfillStep, JournalPublisherDiagnostic, JournalSource, PublisherLimits } from './journal-publication.js';
 
 /** The connection's way to write journal messages, held while the Relay's grant holds. */
 interface JournalWriter { send(json: string): void }
@@ -47,6 +47,12 @@ export interface JournalPublisher {
   granted(): boolean;
   /** Waits until every session has published what it holds, for at most `timeoutMs` each. */
   drain(timeoutMs: number): Promise<void>;
+  /** The agent id that publishes a session now, if any (`providerId:nativeSessionId`). */
+  publisherOf(sessionKey: string): string | undefined;
+  /** One history backfill step of a published session (`SessionPublication.backfillStep`); `not_live` for a session not followed or not live. */
+  backfillStep(sessionKey: string, limit: number, pages: number): Promise<BackfillStep>;
+  /** Tells the Relay how far the history backfill reached (`journal_backfill`); false when there is no connection. */
+  reportBackfill(reach: number | null): boolean;
   close(): void;
 }
 
@@ -176,6 +182,22 @@ export function createJournalPublisher(options: JournalPublisherOptions): Journa
     },
 
     granted() { return writer !== undefined; },
+
+    publisherOf(sessionKey) {
+      const publication = byKey.get(sessionKey);
+      if (!publication) return undefined;
+      for (const [agentId, candidate] of sessions) if (candidate === publication) return agentId;
+      return undefined;
+    },
+
+    async backfillStep(sessionKey, limit, pages) {
+      const publication = byKey.get(sessionKey);
+      return publication ? publication.backfillStep(limit, pages) : { status: 'not_live' };
+    },
+
+    reportBackfill(reach) {
+      return context.send({ uplinkVersion: REMOTE_HOST_UPLINK_VERSION, type: 'journal_backfill', reach }, 'unknown') === 'sent';
+    },
 
     async drain(timeoutMs) {
       await Promise.all([...sessions.values()].map(session => session.drain(timeoutMs)));

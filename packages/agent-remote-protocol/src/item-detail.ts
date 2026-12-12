@@ -15,7 +15,7 @@ import type { AgentTimelineItem } from './timeline.js';
  * A row carries `detail: 'host'` when its item is without its detail; the digest stays the digest of the whole item, so a
  * reader that compares the two finds them equal, and a fill with the whole item restores it.
  */
-export const ITEM_DETAIL_ON_HOST = 'host';
+export const ITEM_DETAIL_ON_HOST = 'host' as const;
 export type ItemDetailPlace = typeof ITEM_DETAIL_ON_HOST;
 export const ITEM_TITLE_MAX_CHARS = 200;
 

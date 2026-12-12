@@ -265,3 +265,22 @@ it('reports every conversation as unused while Settings covers the workbench, an
     shown.release();
   } finally { connections.clear(); }
 });
+
+it('tells a view once its connection hears that the Host no longer has the session, and not for what the replica heard before', async () => {
+  const f = await fixture();
+  try {
+    const replica = new AgentReplica();
+    replica.reportDiagnostic('native_session_unavailable', 'An earlier open found it missing.', false);
+    const heard: string[] = [];
+    const stop = f.connections.watchMissing(f.session, message => heard.push(message));
+    const lease = f.connections.acquire('agent', replica, f.session);
+    replica.reportDiagnostic('session_capacity', 'Busy.', true);
+    expect(heard).toEqual([]);
+    replica.reportDiagnostic('native_session_unavailable', 'The native runtime could not find this session.', false);
+    expect(heard).toEqual(['The native runtime could not find this session.']);
+    stop();
+    replica.reportDiagnostic('native_session_unavailable', 'Again.', false);
+    expect(heard).toHaveLength(1);
+    lease.release();
+  } finally { await f.close(); }
+});

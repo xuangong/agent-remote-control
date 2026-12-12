@@ -86,6 +86,32 @@ export class ConversationConnections {
     } };
   }
 
+  /**
+   * Calls `missing` once the connection of `session` hears that its Host no longer has the session (`native_session_unavailable` on its
+   * stream). A journal-served open is answered before the Host is asked, so this is where a page learns it. What the connection's replica
+   * heard before the watch began does not count.
+   */
+  watchMissing(session: Identity, missing: (message: string) => void): () => void {
+    let replica: AgentReplica | undefined, heard = 0, stopReplica = () => {};
+    const listen = () => {
+      const diagnostics = replica!.getState().diagnostics;
+      const found = diagnostics.slice(heard).find(diagnostic => diagnostic.code === 'native_session_unavailable');
+      heard = diagnostics.length;
+      if (found) missing(found.message);
+    };
+    const follow = () => {
+      const next = this.find(session)?.replica;
+      if (next === replica) return;
+      stopReplica();
+      replica = next;
+      heard = replica?.getState().diagnostics.length ?? 0;
+      stopReplica = replica ? replica.subscribe(listen) : () => {};
+    };
+    follow();
+    const stopConnections = this.subscribe(follow);
+    return () => { stopConnections(); stopReplica(); };
+  }
+
   /** Conversations a view shows now. */
   shownSessions(): Identity[] {
     return [...this.connections.values()].flatMap(connection => connection.shown && connection.session ? [connection.session] : []);

@@ -116,7 +116,7 @@ describe.each(variants)('E46 at %s', (name, view) => {
       await showsText(page, 'Chief is ready.', 1_000);
       // The terminal's ownership reaches the page through its stream, not through the attach.
       await showsText(page, 'Read only');
-      expect(await page.getByRole('button', { name: 'Interrupt and take control', exact: true }).count()).toBe(1);
+      await expect.poll(() => page.getByRole('button', { name: 'Interrupt and take control', exact: true }).count()).toBe(1);
     } finally { await context.close(); }
   }, 30_000);
 });

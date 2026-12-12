@@ -3,7 +3,7 @@ import type { NativeRefusal, NativeSessionOwner } from '@orchardworks/agent-remo
 
 import type { HostJournals, JournalFilled, JournalPublished, JournalReadRequest } from './host-journals.js';
 import type { HostStreamOpener } from './journal-host-stream.js';
-import { createJournalSessionStream, type JournalReads, type JournalSessionStream } from './journal-session-stream.js';
+import { createJournalSessionStream, type AttachFinding, type JournalReads, type JournalSessionStream } from './journal-session-stream.js';
 import type { BrokerScheduler, RelaySocket } from './transport.js';
 
 /** The key of a session's journal within its Host. */
@@ -45,8 +45,8 @@ export interface JournalSessionAttachment {
   readNativeOwner(): Promise<NativeSessionOwner | undefined>;
   /** The CLI's refusal of the Controller as a client of the session now, if any; see `JournalSessionStreamOptions`. */
   nativeRefusal?(): NativeRefusal | undefined;
-  /** The terminal an attach found holding the session, if any; see `JournalSessionStreamOptions`. */
-  nativeOwner?(): NativeSessionOwner | undefined;
+  /** What the attach in the background found, if anything; see `JournalSessionStreamOptions`. */
+  attachFinding?(): AttachFinding | undefined;
   /** Whether the Controller is starting the session's runtime now; see `JournalSessionStreamOptions`. */
   preparing?(): boolean;
   /** Asks the Relay to attach the refused session again; see `JournalSessionStreamOptions`. */
@@ -72,8 +72,8 @@ export interface JournalSessions {
   shown(hostId: string): string[];
   /** Tells the streams of a session that the CLI refuses the Controller as its client, and why, or that it no longer does. */
   refused(hostId: string, sessionKey: string, refusal: NativeRefusal | undefined): void;
-  /** Tells the streams of a session that an attach found a terminal holding it. */
-  owned(hostId: string, sessionKey: string, owner: NativeSessionOwner): void;
+  /** Tells the streams of a session what the attach in the background found. */
+  found(hostId: string, sessionKey: string, finding: AttachFinding): void;
   /** Tells the streams of a session that the Controller is starting its runtime, or that it finished. */
   preparing(hostId: string, sessionKey: string, on: boolean): void;
   /** The owner let the session's runtime sleep: each stream ends its Controller stream, so no page holds the runtime, and keeps reading the journal. */
@@ -182,14 +182,14 @@ export function createJournalSessions(options: JournalSessionsOptions): JournalS
         }
       };
       const stream = createJournalSessionStream({ publicAgentId: attachment.publicAgentId, client: attachment.client, reads, hostStreams: attachment.hostStreams, readNativeOwner: attachment.readNativeOwner, scheduler: options.scheduler, shown,
-        ...(attachment.nativeRefusal ? { nativeRefusal: attachment.nativeRefusal } : {}), ...(attachment.nativeOwner ? { nativeOwner: attachment.nativeOwner } : {}), ...(attachment.retryNative ? { retryNative: attachment.retryNative } : {}), ...(attachment.preparing ? { preparing: attachment.preparing } : {}) });
+        ...(attachment.nativeRefusal ? { nativeRefusal: attachment.nativeRefusal } : {}), ...(attachment.attachFinding ? { attachFinding: attachment.attachFinding } : {}), ...(attachment.retryNative ? { retryNative: attachment.retryNative } : {}), ...(attachment.preparing ? { preparing: attachment.preparing } : {}) });
       shared.streams.add(stream);
       shared.clients.set(stream, attachment.client);
       return {
         receive: stream.receive,
         deliver: stream.deliver,
         nativeRefused: stream.nativeRefused,
-        nativeOwned: stream.nativeOwned,
+        attachFound: stream.attachFound,
         preparing: stream.preparing,
         releaseHost: stream.releaseHost,
         close() {
@@ -209,10 +209,10 @@ export function createJournalSessions(options: JournalSessionsOptions): JournalS
       }
     },
 
-    owned(hostId, sessionKey, owner) {
+    found(hostId, sessionKey, finding) {
       const shared = sessions.get(keyOf(hostId, sessionKey));
       for (const stream of [...shared?.streams ?? []]) {
-        try { stream.nativeOwned(owner); }
+        try { stream.attachFound(finding); }
         catch { /* One stream's failure does not stop the others. */ }
       }
     },

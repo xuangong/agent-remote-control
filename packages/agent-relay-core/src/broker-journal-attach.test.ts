@@ -110,6 +110,20 @@ it('tells a page already open on the session about the terminal an attach finds 
   expect(await page.take(message => message.type === 'session_control' && message.payload.nativeOwner !== undefined, 'the owner')).toMatchObject({ payload: { access: 'read_only', available: false, nativeOwner } });
 });
 
+it('tells a page that opens a session its Host no longer has, and the next attach takes the Host\'s own refusal', async () => {
+  const r = await relay();
+  const controller = await served(r, { attach: { status: 404, body: { code: 'native_session_unavailable', error: 'The native runtime could not find this session.' } } });
+  expect((await attach(r))!.status).toBe(200);
+  await until(() => controller.attaches.length > 0 ? true : undefined, 'the attach in the background');
+  await sleep(20);
+  const page = await r.openBrowser();
+  page.send({ type: 'negotiate' });
+  expect(await page.take(message => message.type === 'protocol_error', 'the missing session')).toMatchObject({ payload: { code: 'native_session_unavailable', recoverable: false } });
+  const again = (await attach(r))!;
+  expect(again.status).toBe(404);
+  expect(await again.json()).toMatchObject({ code: 'native_session_unavailable' });
+});
+
 it('does not answer for a session without a journal head: it waits for the Host and fails while the Host is away', async () => {
   const r = await relay();
   const controller = await r.connectController({ shown: true });

@@ -7,6 +7,7 @@ import { sessionAttachFailure } from '@orchardworks/agent-remote-protocol/model'
 import { HostSharing, SharingError } from './host-sharing.js';
 import { required, requiredHostIdentity, creationFingerprintSettings, optionalSettings, sameBinding } from './request-input.js';
 import { endedWorkSession } from './sub-session-registry.js';
+import type { AttachFinding } from './journal-session-stream.js';
 import { BrokerError, type Binding, type Host, type RemoteHostBrokerState, type RpcResponse, type SharedCreation } from './broker-types.js';
 import { type BrokerState } from './broker-state.js';
 import { type Access } from './access.js';
@@ -56,8 +57,8 @@ export interface SessionBindingPorts {
   readableWithoutController?(binding: Binding): Promise<boolean>;
   /** Told when the CLI starts or stops refusing the Controller as a client of a bound session. */
   nativeRefusalChanged?(binding: Binding, refusal: NativeRefusal | undefined): void;
-  /** Told when an attach of a bound session finds a terminal holding it, with the terminal. */
-  nativeOwnerFound?(binding: Binding, owner: NativeSessionOwner): void;
+  /** Told what the attach in the background of a journal-served open found that the page must hear: a terminal holding the session, or the session gone from its Host. */
+  attachFound?(binding: Binding, finding: AttachFinding): void;
   /** The Controller started or finished starting a bound session's runtime. */
   preparingChanged?(binding: Binding, on: boolean): void;
   /** How long a start takes before the page is told the Controller is preparing the session. */
@@ -69,7 +70,7 @@ export type SessionBindings = ReturnType<typeof createSessionBindings>;
 export const PREPARING_AFTER_MS = 250;
 
 export function createSessionBindings(ports: SessionBindingPorts) {
-  const { brokerState, access, succession, rpc, ids, now, scheduler, enrollmentEnabled, savedAssociations, ownerSubject, rpcTimeoutMs, readableWithoutController, nativeRefusalChanged, nativeOwnerFound, preparingChanged } = ports;
+  const { brokerState, access, succession, rpc, ids, now, scheduler, enrollmentEnabled, savedAssociations, ownerSubject, rpcTimeoutMs, readableWithoutController, nativeRefusalChanged, attachFound, preparingChanged } = ports;
   const { owner, requireAccess, sessionAllowed } = access;
   const { assertCapacity: assertAssociationCapacity, assertCreationOpen: assertAssociationCreationOpen, source: associationSource, rpc: associationRpc } = succession;
   const setTimeout = scheduler.setTimeout.bind(scheduler);
@@ -83,8 +84,8 @@ export function createSessionBindings(ports: SessionBindingPorts) {
   const sharedCreates = new Map<string, { fingerprint: string; result: Promise<Binding> }>();
   /** The refusal of the CLI for each binding it refuses now, by public agent id. */
   const nativeRefusals = new Map<string, NativeRefusal>();
-  /** The terminal that holds each binding, as its last attach found, until an attach succeeds, by public agent id. */
-  const nativeOwners = new Map<string, NativeSessionOwner>();
+  /** What the attach in the background of a journal-served open found, until an attach succeeds, by public agent id. */
+  const findings = new Map<string, AttachFinding>();
   /** The bindings whose runtime the Controller is starting now, by public agent id. */
   const preparingAgents = new Set<string>();
   const preparingTimers = new Map<string, unknown>();
@@ -107,11 +108,11 @@ export function createSessionBindings(ports: SessionBindingPorts) {
     if (refusal) nativeRefusals.set(binding.agentId, refusal); else nativeRefusals.delete(binding.agentId);
     try { nativeRefusalChanged?.(binding, refusal); } catch { /* Telling the streams never changes the binding. */ }
   }
-  /** What the last attach of a binding found of a terminal holding it; a new holder is told to the streams, which read it again when they open. */
-  function held(binding: Binding, owner: NativeSessionOwner | undefined): void {
-    if (!owner) { nativeOwners.delete(binding.agentId); return; }
-    nativeOwners.set(binding.agentId, owner);
-    try { nativeOwnerFound?.(binding, owner); } catch { /* Telling the streams never changes the binding. */ }
+  /** Records what a background attach found and tells the streams, which read it again when they open; none clears it. */
+  function found(binding: Binding, finding: AttachFinding | undefined): void {
+    if (!finding) { findings.delete(binding.agentId); return; }
+    findings.set(binding.agentId, finding);
+    try { attachFound?.(binding, finding); } catch { /* Telling the streams never changes the binding. */ }
   }
   for (const binding of brokerState.bindings.values()) attached.set(JSON.stringify([binding.hostId, binding.providerId, binding.nativeSessionId]), Promise.resolve(binding));
   for (const [key, value] of brokerState.completedCreations) creations.set(key, { fingerprint: value.fingerprint, result: Promise.resolve(brokerState.bindings.get(value.agentId)!) });
@@ -168,7 +169,6 @@ export function createSessionBindings(ports: SessionBindingPorts) {
         if (result.status >= 300) {
           const failure = sessionAttachFailure(result.body);
           if (failure.nativeRefusal) refused(binding, failure.nativeRefusal);
-          if (failure.code === 'native_session_owned' && failure.nativeOwner) held(binding, failure.nativeOwner);
           throw new BrokerError(result.status, failure.code, failure.error, false, result.requestId, failure.nativeOwner, failure.nativeRefusal, failure.resetsAt);
         }
         if (host.generation !== generation) throw new BrokerError(503, 'host_reconnected', 'The Remote Host changed while the session was reattaching.');
@@ -189,7 +189,7 @@ export function createSessionBindings(ports: SessionBindingPorts) {
           binding.generation = generation;
           return { value: undefined, unchanged: true, publish() {} };
         });
-        refused(binding, undefined); held(binding, undefined);
+        refused(binding, undefined); found(binding, undefined);
       })();
       setPreparing(binding, true);
       void binding.recovery.finally(() => { binding.recovery = undefined; setPreparing(binding, false); }).catch(() => undefined);
@@ -426,7 +426,7 @@ export function createSessionBindings(ports: SessionBindingPorts) {
       if (binding.parentNativeSessionId !== parentNativeSessionId) {
         throw new BrokerError(409, 'session_binding_conflict', 'The native session parent conflicts with its existing binding.');
       }
-      assertMutationAccess(); await recoverBinding(host, binding); refused(binding, undefined); held(binding, undefined); return binding;
+      assertMutationAccess(); await recoverBinding(host, binding); refused(binding, undefined); found(binding, undefined); return binding;
     }
     let existing = creations.get(key);
     if (existing && existing.fingerprint !== fingerprint) throw new BrokerError(409, 'request_conflict', 'This request identity was already used with different settings.');
@@ -588,7 +588,7 @@ export function createSessionBindings(ports: SessionBindingPorts) {
   /** The Host's bindings and creation records leave with the Host; called inside the publish of the revoke commit. */
   function forgetHost(hostId: string) {
     for (const [id, binding] of brokerState.bindings) if (binding.hostId === hostId) {
-      brokerState.bindings.delete(id); runtimeBindings.delete(id); nativeRefusals.delete(id); nativeOwners.delete(id); const key = JSON.stringify([hostId, binding.providerId, binding.nativeSessionId]);
+      brokerState.bindings.delete(id); runtimeBindings.delete(id); nativeRefusals.delete(id); findings.delete(id); const key = JSON.stringify([hostId, binding.providerId, binding.nativeSessionId]);
       brokerState.nativeBindings.delete(key); attached.delete(key);
     }
     for (const [key, value] of brokerState.completedCreations) if (!brokerState.bindings.has(value.agentId)) { brokerState.completedCreations.delete(key); creations.delete(key); }
@@ -596,12 +596,13 @@ export function createSessionBindings(ports: SessionBindingPorts) {
     for (const key of attachmentRequests.keys()) if (JSON.parse(JSON.parse(key)[0])[0] === hostId) attachmentRequests.delete(key);
   }
   /** The Relay shuts down: its saved records and the runtime ledgers are dropped. */
-  function clear() { runtimeBindings.clear(); attached.clear(); creations.clear(); nativeRefusals.clear(); nativeOwners.clear(); preparingAgents.clear(); preparingTimers.clear(); }
+  function clear() { runtimeBindings.clear(); attached.clear(); creations.clear(); nativeRefusals.clear(); findings.clear(); preparingAgents.clear(); preparingTimers.clear(); }
   /**
    * The attach of a session the Relay can read without its Controller, answered at once: a known binding of a session with a journal head is the page's to open
    * from the journal, so its agent id never waits for the Controller: reading history never waits for a runtime. The Controller attaches in the background; what it
-   * answers reaches the page through the stream (a CLI's refusal as a notice, a terminal that owns the session when the page asks for control, any other refusal
-   * when the page sends). A Host that is away does not stop the answer. A takeover, a child, a session the Relay does not know and a session without a journal
+   * answers reaches the page through the stream: a CLI's refusal as a notice, a terminal that holds the session as the control state, a session its Host no
+   * longer has as a `native_session_unavailable` error (the page attaches again, and that attach, ordinary now, answers with the Host's refusal), any other
+   * refusal when the page sends. A Host that is away does not stop the answer. A takeover, a child, a session the Relay does not know and a session without a journal
    * head take the ordinary attach.
    * A read-only attach (`readOnly: true`, an ended sub-session) is answered from the journal alone and never asks the Controller to
    * resume the session; a session the Relay cannot read that way is refused with `session_history_unavailable`.
@@ -615,19 +616,24 @@ export function createSessionBindings(ports: SessionBindingPorts) {
     if (!binding || binding.parentNativeSessionId !== undefined || !sessionAllowed(binding, subject) || !await readableWithoutController?.(binding)) return readOnly ? unavailable() : undefined;
     // An ended sub-session is read from the journal alone, whoever opens it.
     if (readOnly || endedWorkSession(brokerState.teams, binding)) return binding;
+    // A session its Host was found not to have takes the ordinary attach, which answers with the Host's own refusal.
+    if (findings.get(binding.agentId)?.kind === 'missing') return undefined;
     const host = brokerState.hosts.get(hostId);
     if (!host?.ready || host.socket?.readyState !== RELAY_SOCKET_OPEN) return binding;
     const recovering = recoverBinding(host, binding, true);
     recovering.then(() => refused(binding, undefined), error => {
-      if (error instanceof BrokerError && error.nativeRefusal) refused(binding, error.nativeRefusal);
+      if (!(error instanceof BrokerError)) return;
+      if (error.nativeRefusal) refused(binding, error.nativeRefusal);
+      else if (error.code === 'native_session_owned' && error.nativeOwner) found(binding, { kind: 'owned', owner: error.nativeOwner });
+      else if (error.code === 'native_session_unavailable') found(binding, { kind: 'missing', message: error.message });
     }).catch(() => undefined);
     return binding;
   }
   return { runtimeAgentId, sessionRead, recoverBinding, attachFromJournal, mutate, waitForCreation, userMutation, sharedCatalog, hasCreation: (key: string) => creations.has(key), forgetHost, clear,
     /** The CLI's refusal of the Controller for a bound session, while it lasts. */
     nativeRefusal: (agentId: string): NativeRefusal | undefined => nativeRefusals.get(agentId),
-    /** The terminal the last attach of a bound session found holding it, until an attach succeeds. */
-    nativeOwner: (agentId: string): NativeSessionOwner | undefined => nativeOwners.get(agentId),
+    /** What the attach in the background of a journal-served open found, until an attach succeeds. */
+    attachFinding: (agentId: string): AttachFinding | undefined => findings.get(agentId),
     /** Whether the Controller is starting the session's runtime now. */
     isPreparing: (agentId: string): boolean => preparingAgents.has(agentId) };
 }

@@ -25,6 +25,7 @@ import { useWindowModeActions } from './app/useWindowModeActions.js';
 import { useSideNavigation } from './app/useSideNavigation.js';
 import { useAttentionAndRoster } from './app/useAttentionAndRoster.js';
 import { useCommandSearch } from './app/useCommandSearch.js';
+import { useMessageSearch } from './app/useMessageSearch.js';
 import { useSessionTitles } from './app/useSessionTitles.js';
 import { useTraceNavigation } from './app/useTraceNavigation.js';
 import { useCommunicationsAndForks } from './app/useCommunicationsAndForks.js';
@@ -82,7 +83,7 @@ function AppContent({
   const scope20 = { ...scope19, ...useWindowModeActions(scope19) };
   const scope21 = { ...scope20, ...useSideNavigation(scope20) };
   const scope22 = { ...scope21, ...useAttentionAndRoster(scope21, late) };
-  const scope23 = { ...scope22, ...useCommandSearch(scope22) };
+  const scope23 = { ...scope22, ...useCommandSearch(scope22), ...useMessageSearch(scope22) };
   const scope24 = { ...scope23, ...useSessionTitles(scope23) };
   const scope25 = { ...scope24, ...useTraceNavigation(scope24) };
   const scope26 = { ...scope25, ...useCommunicationsAndForks(scope25) };

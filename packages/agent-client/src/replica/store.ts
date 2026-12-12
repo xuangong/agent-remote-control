@@ -4,6 +4,7 @@ import type {
   AgentStreamMessage,
   AgentUpdateMessage,
   HistoryPage,
+  ProjectedTimelineEntry,
   InteractionRequestedMessage,
   InteractionInvalidatedMessage,
   InteractionResolvedMessage,
@@ -29,6 +30,7 @@ import {
 } from './reducer.js';
 import type { AgentReplicaState, OutgoingMessage, SnapshotApplicationOptions, TimelineReduction } from './types.js';
 import { anchorNow, PendingMessages } from './pending-messages.js';
+import { applyDetailFill } from './detail-fill.js';
 
 export class AgentReplica {
   private state = createReplicaState();
@@ -125,6 +127,11 @@ export class AgentReplica {
       for (const listener of this.historyListeners) listener(page.payload.epoch, page.payload.direction);
     }
     return result;
+  }
+
+  /** Entries read whole replace their detail-less rows, so every view of the replica shows them. */
+  applyDetail(entries: readonly ProjectedTimelineEntry[]): void {
+    this.replace(applyDetailFill(this.state, entries));
   }
 
   applyStream(message: AgentStreamMessage): TimelineReduction {

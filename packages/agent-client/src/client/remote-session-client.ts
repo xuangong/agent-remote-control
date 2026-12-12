@@ -25,7 +25,9 @@ import {
   type ResourceResolveResponse,
   type ResourceResponse,
   type TimelineCursor,
+  type TimelineDetail,
   type TimelineDirection,
+  TIMELINE_DETAIL_MAX_ITEMS,
 } from '@orchardworks/agent-remote-protocol';
 
 import { uploadResource, downloadResource, checkResourceAborted, type ResourceTransferOptions, type ResourceUploadRequest } from './resource-upload.js';
@@ -76,7 +78,7 @@ export interface RemoteSessionClientOptions {
   readonly operationId?: () => string;
 }
 
-type RemoteOperationResult = HistoryPage | SessionControlMessage | ImageUploadResult | ResourceUploadResult | ResourceDownloadResult | CommandAcknowledgementMessage | InteractionResolvedMessage | ResourceResponse | ResourceResolveResponse | CommandListResponse | CommandResultResponse;
+type RemoteOperationResult = HistoryPage | TimelineDetail | SessionControlMessage | ImageUploadResult | ResourceUploadResult | ResourceDownloadResult | CommandAcknowledgementMessage | InteractionResolvedMessage | ResourceResponse | ResourceResolveResponse | CommandListResponse | CommandResultResponse;
 
 interface PendingOperation {
   readonly matches: (message: RemoteServerMessage) => message is RemoteOperationResult;
@@ -95,6 +97,8 @@ export class RemoteSessionClient {
   private nativeTakeover?: AbortController;
   private readonly handoff: SessionHandoff;
   private controlSupported = false;
+  /** The Relay echoed `itemDetail`: it marks detail-less entries and answers `timeline_detail_request`. */
+  private itemDetailSupported = false;
   private controlRequested = false;
   private controlAcquiring = false;
   private controlReady?: Promise<void>;
@@ -217,6 +221,7 @@ export class RemoteSessionClient {
     this.stopConnection();
     this.control = undefined;
     this.controlSupported = false;
+    this.itemDetailSupported = false;
     this.controlRequested = false;
     this.controlAcquiring = false;
     if (this.requireSessionControl) this.replica.setSessionControl({ access: 'checking', available: false });
@@ -230,7 +235,7 @@ export class RemoteSessionClient {
       onOpen: () => {
         if (generation !== this.generation) return;
         this.connectionOpen = true;
-        this.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true, ...(NEGOTIATES_PREPARING ? { preparing: true as const } : {}) });
+        this.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true, itemDetail: true, ...(NEGOTIATES_PREPARING ? { preparing: true as const } : {}) });
       },
       onMessage: (message) => this.receive(generation, message),
       onDisconnect: (closure) => {
@@ -619,6 +624,24 @@ export class RemoteSessionClient {
     return response.payload.binding;
   }
 
+  /**
+   * Reads the detail of entries whose detail stays on the computer. Entries read whole replace their rows in the replica; the
+   * answer names the keys whose detail could not be reached (`onHost`). A Relay that did not echo `itemDetail` is never asked:
+   * every key is reported as on the computer.
+   */
+  async readDetail(itemKeys: readonly string[]): Promise<{ readonly onHost: readonly string[] }> {
+    if (!this.itemDetailSupported) return { onHost: [...itemKeys] };
+    const onHost: string[] = [];
+    for (let start = 0; start < itemKeys.length; start += TIMELINE_DETAIL_MAX_ITEMS) {
+      const requestId = this.createRequestId();
+      const response = await this.sendOperation({ protocolVersion: PROTOCOL_VERSION, type: 'timeline_detail_request', payload: {
+        requestId, agentId: this.agentId, itemKeys: itemKeys.slice(start, start + TIMELINE_DETAIL_MAX_ITEMS),
+      } }, 'timeline_detail', (message): message is TimelineDetail => message.type === 'timeline_detail');
+      onHost.push(...response.payload.onHost);
+    }
+    return { onHost };
+  }
+
   async listCommands(): Promise<AgentCommand[]> {
     const response = await this.sendOperation({ protocolVersion: PROTOCOL_VERSION, type: 'list_commands', payload: { requestId: this.createRequestId(), agentId: this.agentId } }, 'command_list', (message): message is CommandListResponse => message.type === 'command_list' && message.payload.agentId === this.agentId);
     return response.payload.commands;
@@ -641,6 +664,7 @@ export class RemoteSessionClient {
     switch (message.type) {
       case 'negotiated':
         this.controlSupported = message.sessionControl === true;
+        this.itemDetailSupported = message.itemDetail === true;
         if (this.controlSupported) {
           this.controlReady = new Promise(resolve => { this.resolveControlReady = resolve; });
           this.replica.setSessionControl({ access: 'checking', available: false });
@@ -683,6 +707,11 @@ export class RemoteSessionClient {
       case 'agent_session':
         return;
       case 'timeline_page':
+        this.resolvePendingOperation(message.payload.requestId, message);
+        return;
+      case 'timeline_detail':
+        if (message.payload.agentId !== this.agentId) return;
+        this.replica.applyDetail(message.payload.entries);
         this.resolvePendingOperation(message.payload.requestId, message);
         return;
       case 'command_acknowledged':

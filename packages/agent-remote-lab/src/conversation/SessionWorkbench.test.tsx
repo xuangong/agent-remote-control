@@ -1,6 +1,6 @@
 import { act, useState } from 'react';
 import { SESSION_CONNECTION_PATTERN } from '@orchardworks/agent-client/testing';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, setPromptText } from '../test/setup.js';
 import { replicaState } from '../test/fixtures.js';
 import { SessionWorkbench } from './ConversationSurface.js';
@@ -371,4 +371,35 @@ it("says the account's usage limit and when it resets beside the composer, which
   const reset: AgentReplicaState = { ...replicaState, agent: { ...replicaState.agent!, runtimeInfo: { ...replicaState.agent!.runtimeInfo, usageLimit: { resetsAt: Date.now() - 1 } } } };
   const after = await render(<SessionWorkbench state={reset} sessionStatus="ready" actions={{ sendMessage: vi.fn() }} />);
   expect(after.querySelector('.lab-composer-host-notice')).toBeNull();
+});
+
+describe('an entry a message search asks to reveal', () => {
+  const entry = (seq: number) => ({ providerId: 'recorded', itemKey: `item-${seq}`, seqStart: seq, seqEnd: seq, timestamp: '2026-10-03T00:00:00Z',
+    sourceSeqRanges: [], collapsed: [], resources: [], item: { type: 'assistant_message' as const, text: `Reply ${seq}` } });
+  const from = (first: number): AgentReplicaState => ({ ...replicaState, timeline: { ...replicaState.timeline, hasOlder: first > 1,
+    entries: Array.from({ length: 7 - first }, (_, index) => entry(first + index)) } });
+
+  function Harness({ initial, reveal, older }: { initial: AgentReplicaState; reveal: string; older(state: AgentReplicaState): AgentReplicaState }) {
+    const [state, setState] = useState(initial);
+    return <SessionWorkbench state={state} sessionStatus="ready" headingMode="toolbar" revealEntry={{ key: reveal, requestId: 1, align: 'center', loadOlder: true }}
+      actions={{ loadOlder: async () => { loaded.push(state.timeline.entries[0]!.seqStart); setState(older(state)); } }} />;
+  }
+  const loaded: number[] = [];
+
+  it('loads older pages one at a time until the timeline holds the entry, then shows it', async () => {
+    loaded.length = 0;
+    const container = await render(<Harness initial={from(5)} reveal="item-1" older={state => from(Math.max(1, state.timeline.entries[0]!.seqStart - 2))} />);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(loaded).toEqual([5, 3]);
+    expect(container.querySelector<HTMLElement>('.agent-timeline-entry[data-entry-key="item-1"]')?.dataset.inspected).toBe('true');
+  });
+
+  it('stops when a page brings nothing older', async () => {
+    loaded.length = 0;
+    const container = await render(<Harness initial={from(5)} reveal="item-0" older={state => ({ ...state, timeline: { ...state.timeline, entries: [...state.timeline.entries] } })} />);
+    for (let turn = 0; turn < 3; turn++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(loaded).toEqual([5]);
+    expect(container.querySelector('.agent-timeline-entry[data-inspected="true"]')).toBeNull();
+  });
 });

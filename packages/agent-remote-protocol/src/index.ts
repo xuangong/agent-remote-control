@@ -27,6 +27,7 @@ export * from './main-session-busy.js';
 export * from './bot-migration.js';
 export * from './move-readiness.js';
 export * from './session-reads.js';
+export * from './message-search.js';
 export * from './session-drafts.js';
 export * from './session-outbox.js';
 export * from './session-channel-wire.js';

@@ -1,0 +1,63 @@
+{
+  "request": {
+    "valid": [
+      { "query": "q=Shannon", "request": { "query": "Shannon", "limit": 20 } },
+      { "query": "q=%20old%20note%20&limit=5", "request": { "query": "old note", "limit": 5 } },
+      { "query": "q=%E5%BC%80%E4%BC%9A&limit=50", "request": { "query": "开会", "limit": 50 } }
+    ],
+    "invalid": [
+      "",
+      "q=",
+      "q=%20%20",
+      "q=a&limit=0",
+      "q=a&limit=51",
+      "q=a&limit=1.5",
+      "q=a&limit=-1",
+      "q=a&q=b",
+      "q=a&limit=1&limit=2",
+      "q=a&scope=all",
+      "q=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ]
+  },
+  "result": {
+    "valid": [
+      { "matches": [], "complete": true },
+      { "matches": [], "complete": false },
+      {
+        "matches": [
+          { "hostId": "host-1", "providerId": "codex", "nativeSessionId": "thread-1", "itemKey": "m1", "at": 1725000000000, "snippet": { "text": "…met Shannon at the station", "highlights": [[5, 12]] } }
+        ],
+        "complete": true
+      }
+    ],
+    "invalid": [
+      { "matches": [] },
+      { "matches": [], "complete": true, "total": 3 },
+      { "matches": [{ "hostId": "host-1", "providerId": "codex", "nativeSessionId": "thread-1", "itemKey": "m1", "at": 1.5, "snippet": { "text": "x", "highlights": [] } }], "complete": true },
+      { "matches": [{ "hostId": "", "providerId": "codex", "nativeSessionId": "thread-1", "itemKey": "m1", "at": 1, "snippet": { "text": "x", "highlights": [] } }], "complete": true },
+      { "matches": [{ "hostId": "host-1", "providerId": "codex", "nativeSessionId": "thread-1", "itemKey": "m1", "at": 1, "snippet": { "text": "abc", "highlights": [[1, 5]] } }], "complete": true },
+      { "matches": [{ "hostId": "host-1", "providerId": "codex", "nativeSessionId": "thread-1", "itemKey": "m1", "at": 1, "snippet": { "text": "abcdef", "highlights": [[3, 5], [0, 2]] } }], "complete": true },
+      { "matches": [{ "hostId": "host-1", "providerId": "codex", "nativeSessionId": "thread-1", "itemKey": "m1", "at": 1, "snippet": { "text": "abc", "highlights": [] }, "title": "Secret" }], "complete": true }
+    ]
+  },
+  "exchange": {
+    "hostId": "host-1",
+    "sessions": [
+      { "providerId": "codex", "nativeSessionId": "thread-1", "rows": [
+        { "itemKey": "m1", "occurredAt": 1725000060000, "type": "user_message", "text": "We met Shannon at the station" },
+        { "itemKey": "m2", "occurredAt": 1725000120000, "type": "assistant_message", "text": "Nothing here" }
+      ] },
+      { "providerId": "claude", "nativeSessionId": "thread-2", "rows": [
+        { "itemKey": "b1", "occurredAt": 1725001200000, "type": "assistant_message", "text": "shannon entropy is 1.5 bits" }
+      ] }
+    ],
+    "query": "q=shannon&limit=10",
+    "response": {
+      "matches": [
+        { "hostId": "host-1", "providerId": "claude", "nativeSessionId": "thread-2", "itemKey": "b1", "at": 1725001200000, "snippet": { "text": "shannon entropy is 1.5 bits", "highlights": [[0, 7]] } },
+        { "hostId": "host-1", "providerId": "codex", "nativeSessionId": "thread-1", "itemKey": "m1", "at": 1725000060000, "snippet": { "text": "We met Shannon at the station", "highlights": [[7, 14]] } }
+      ],
+      "complete": true
+    }
+  }
+}

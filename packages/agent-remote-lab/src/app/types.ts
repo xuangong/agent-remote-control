@@ -33,6 +33,7 @@ import type { WindowModeActionsSlice } from './useWindowModeActions.js';
 import type { SideNavigationSlice } from './useSideNavigation.js';
 import type { AttentionAndRosterSlice } from './useAttentionAndRoster.js';
 import type { CommandSearchSlice } from './useCommandSearch.js';
+import type { MessageSearchSlice } from './useMessageSearch.js';
 import type { SessionTitlesSlice } from './useSessionTitles.js';
 import type { TraceNavigationSlice } from './useTraceNavigation.js';
 import type { CommunicationsAndForksSlice } from './useCommunicationsAndForks.js';
@@ -121,4 +122,4 @@ export interface AppInputs {
 }
 
 /** Everything the hooks produced, in the order they ran. */
-export type AppScope = AppInputs & WorkbenchShellSlice & RequestedSessionSlice & WorkbenchRecordsSlice & ConversationConnectionsSlice & ViewTargetsSlice & ProviderStateSlice & SessionSuccessionBindingSlice & DocksAndBotSelectionSlice & ViewSessionStateSlice & PanelsAndShortcutsSlice & RemoteHostStateSlice & SideSelectionSlice & ProviderCreationSlice & ActiveSessionSlice & WindowViewActionsSlice & SharedFeedsSlice & HostAndStackSlice & SessionOpeningSlice & FocusedAskSlice & WindowModeActionsSlice & SideNavigationSlice & AttentionAndRosterSlice & CommandSearchSlice & SessionTitlesSlice & TraceNavigationSlice & CommunicationsAndForksSlice & SendingAndSuccessionSlice & QuotesAndReferencesSlice & SessionViewPresentationSlice & ViewModelSlice & SessionUseSlice;
+export type AppScope = AppInputs & WorkbenchShellSlice & RequestedSessionSlice & WorkbenchRecordsSlice & ConversationConnectionsSlice & ViewTargetsSlice & ProviderStateSlice & SessionSuccessionBindingSlice & DocksAndBotSelectionSlice & ViewSessionStateSlice & PanelsAndShortcutsSlice & RemoteHostStateSlice & SideSelectionSlice & ProviderCreationSlice & ActiveSessionSlice & WindowViewActionsSlice & SharedFeedsSlice & HostAndStackSlice & SessionOpeningSlice & FocusedAskSlice & WindowModeActionsSlice & SideNavigationSlice & AttentionAndRosterSlice & CommandSearchSlice & MessageSearchSlice & SessionTitlesSlice & TraceNavigationSlice & CommunicationsAndForksSlice & SendingAndSuccessionSlice & QuotesAndReferencesSlice & SessionViewPresentationSlice & ViewModelSlice & SessionUseSlice;

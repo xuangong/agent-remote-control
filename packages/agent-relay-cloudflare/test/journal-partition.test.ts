@@ -77,7 +77,7 @@ test('keeps each Host in its own object and deletes the journals of one Host wit
 
 test('answers every recorded call of the partition contract through Durable Object RPC', async () => {
   const f = partitions();
-  const api = Object.fromEntries(['open', 'publish', 'fill', 'page', 'status', 'unserveHead', 'servedSessions', 'deleteHost', 'capabilities']
+  const api = Object.fromEntries(['open', 'publish', 'fill', 'page', 'status', 'unserveHead', 'servedSessions', 'deleteHost', 'capabilities', 'search']
     .map(method => [method, async (...args: unknown[]) => (await f.call('host-1', method, ...args)) ?? undefined])) as unknown as JournalPartitionApi;
   await replayPartitionContract(api, contract as PartitionContractStep[]);
 });

@@ -1,6 +1,6 @@
 import {
   bodyFromRow, JournalFencedError, JournalInvalidPublicationError, JournalSequenceGapError, SessionJournal, utf8ByteLength,
-  type JournalHead, type JournalListing, type JournalPageRequest, type JournalPageResult, type JournalPublication, type JournalRow, type JournalStore, type ReplacementReason,
+  type JournalHead, type JournalListing, type JournalPageRequest, type JournalPageResult, type JournalPublication, type JournalRow, type JournalStore, type ReplacementReason, type TextSnippet,
 } from '@orchardworks/agent-remote-journal';
 import { JOURNAL_MESSAGE_MAX_BYTES, type BackgroundActivity, type CompleteItemInput, type JournalPublishEntry, type JournalRefusalReason, type ResourceBinding, type TimelineCursor } from '@orchardworks/agent-remote-protocol';
 
@@ -172,6 +172,20 @@ export interface HostJournals {
   unserveHead(hostId: string, sessionKey: string, generation: number): Promise<JournalPublished | undefined>;
   /** Deletes every journal of the Host, in the order of the Host's other calls. Repeating it is harmless. */
   deleteHost(hostId: string): Promise<void>;
+  /**
+   * The messages of the Host's journals that contain every word of `query`, newest first, at most `limit`, read in the
+   * Host's queue after the publications before it. Empty when the store keeps no text index.
+   */
+  search(hostId: string, query: string, limit: number): Promise<JournalTextMatch[]>;
+}
+
+/** One message of a Host's journals that matches a search. */
+export interface JournalTextMatch {
+  sessionKey: string;
+  itemKey: string;
+  /** When the message was written, in ms since the epoch. */
+  at: number;
+  snippet: TextSnippet;
 }
 
 /** A growing entry the journal's limits do not allow. */
@@ -638,6 +652,12 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       heads.clearHost(hostId);
       usage.set(hostId, { total: 0, sessions: new Map() });
       hostsLoaded.add(hostId);
+    }),
+
+    search: (hostId, query, limit) => serialized(hostId, async () => {
+      const prefix = hostPrefix(hostId);
+      const matches = await store.text?.search(prefix, query, limit) ?? [];
+      return matches.map(match => ({ sessionKey: match.scope.slice(prefix.length), itemKey: match.key, at: match.at, snippet: match.snippet }));
     }),
   };
 }

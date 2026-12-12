@@ -180,6 +180,8 @@
 .lab-command-title { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lab-command-subtitle { flex: 1; min-width: 0; overflow: hidden; color: var(--ui-label-secondary); font-size: var(--ui-size-callout); text-overflow: ellipsis; white-space: nowrap; }
 .lab-command-shortcut { flex: none; margin-inline-start: auto; color: var(--ui-label-secondary); font: var(--ui-size-caption)/1 var(--ui-font); }
+/* A message found in some chat: the chat's name, then an excerpt with the query's words marked. */
+.lab-command-excerpt > mark { color: var(--orchard-text-strong); background: none; font-weight: 600; }
 .lab-command-empty { margin: 0; padding: 20px 18px; color: var(--ui-label-secondary); font: var(--ui-size-body)/1.3 var(--ui-font); text-align: center; }
 .lab-command-empty:empty { display: none; }
 /* Forced colors drop the shadow and the selection fill: keep the dialog's edge and mark the active option with system colors. */

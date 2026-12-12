@@ -1,4 +1,9 @@
-import type { JournalCatalog, JournalChanges, JournalItem, JournalMeta, JournalState, JournalStore } from '@orchardworks/agent-remote-journal';
+import {
+  applyJournalText, backfillJournalText, JOURNAL_TEXT_BACKFILL_SESSIONS,
+  type JournalCatalog, type JournalChanges, type JournalItem, type JournalMeta, type JournalState, type JournalStore, type JournalTextSearch,
+} from '@orchardworks/agent-remote-journal';
+
+import { keyPrefixRange, SqlTextIndex } from './sql-text-index.js';
 
 export type SqlValue = string | number | null | Uint8Array;
 
@@ -39,11 +44,12 @@ function joinChunks(chunks: readonly Uint8Array[]): unknown {
 
 const TABLES = ['journal_chunks', 'journal_items', 'journal_sessions'] as const;
 
-/** The key range of a prefix: every key from the prefix up to, not including, the prefix with its last character raised. */
-function prefixRange(prefix: string): { where: string; params: string[] } {
-  if (prefix === '') return { where: '1 = 1', params: [] };
-  const end = prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
-  return { where: 'session_key >= ? AND session_key < ?', params: [prefix, end] };
+const prefixRange = (prefix: string) => keyPrefixRange('session_key', prefix);
+
+export interface SqlJournalStoreOptions {
+  chunkBytes?: number;
+  /** The message text index: the byte budget of each Host's text, and whether FTS5 is used (tests turn it off to prove the LIKE path). */
+  text?: { maxGroupBytes?: number; fullText?: boolean };
 }
 
 /**
@@ -64,11 +70,26 @@ export class SqlJournalStore implements JournalStore {
       const { where, params } = prefixRange(prefix);
       this.db.transaction(() => {
         for (const table of TABLES) this.db.run(`DELETE FROM ${table} WHERE ${where}`, ...params);
+        this.index.removePrefix(prefix);
       });
     },
   };
 
-  constructor(private readonly db: JournalSqlDatabase, options: { chunkBytes?: number } = {}) {
+  /** The text of messages, indexed in the transaction that stores them. */
+  readonly index: SqlTextIndex;
+
+  readonly text: JournalTextSearch = {
+    search: async (prefix, query, limit) => {
+      const { where, params } = prefixRange(prefix);
+      const indexed = this.index.indexedScopes(prefix);
+      const waiting = this.db.all<{ session_key: string }>(`SELECT session_key FROM journal_sessions WHERE ${where} ORDER BY session_key`, ...params)
+        .map(row => row.session_key).filter(sessionKey => !indexed.has(sessionKey)).slice(0, JOURNAL_TEXT_BACKFILL_SESSIONS);
+      for (const sessionKey of waiting) this.db.transaction(() => backfillJournalText(this.index, sessionKey, this.storedItems(sessionKey)));
+      return this.index.search(prefix, query, limit);
+    },
+  };
+
+  constructor(private readonly db: JournalSqlDatabase, options: SqlJournalStoreOptions = {}) {
     this.chunkBytes = options.chunkBytes ?? JOURNAL_CHUNK_BYTES;
     if (!Number.isInteger(this.chunkBytes) || this.chunkBytes < 1 || this.chunkBytes > JOURNAL_CHUNK_BYTES) {
       throw new RangeError(`The journal chunk size must be an integer from 1 to ${JOURNAL_CHUNK_BYTES}.`);
@@ -91,6 +112,7 @@ export class SqlJournalStore implements JournalStore {
         throw new Error(`The journal database has schema version ${String(schema.version)}; this build reads version ${String(SCHEMA_VERSION)}.`);
       }
     });
+    this.index = new SqlTextIndex(db, { name: 'journal_text', ...options.text });
   }
 
   async load(sessionKey: string): Promise<JournalState | undefined> {
@@ -104,17 +126,32 @@ export class SqlJournalStore implements JournalStore {
     }
     const meta = parts.get(META_PART);
     if (!meta) throw new Error(`The stored journal of ${sessionKey} has no meta.`);
-    const items = this.db.all<{ item_key: string }>('SELECT item_key FROM journal_items WHERE session_key = ? ORDER BY seq_start', sessionKey).map(({ item_key }) => {
+    return { meta: joinChunks(meta) as JournalMeta, items: this.itemsOf(sessionKey, parts) };
+  }
+
+  private itemsOf(sessionKey: string, parts: Map<string, Uint8Array[]>): JournalItem[] {
+    return this.db.all<{ item_key: string }>('SELECT item_key FROM journal_items WHERE session_key = ? ORDER BY seq_start', sessionKey).map(({ item_key }) => {
       const chunks = parts.get(itemPart(item_key));
       if (!chunks) throw new Error(`The stored journal of ${sessionKey} has no record of item ${item_key}.`);
       return joinChunks(chunks) as JournalItem;
     });
-    return { meta: joinChunks(meta) as JournalMeta, items };
+  }
+
+  /** The items stored for a session, without its meta. */
+  private storedItems(sessionKey: string): JournalItem[] {
+    const parts = new Map<string, Uint8Array[]>();
+    for (const chunk of this.db.all<{ part: string; bytes: Uint8Array }>('SELECT part, bytes FROM journal_chunks WHERE session_key = ? AND part <> ? ORDER BY part, ordinal', sessionKey, META_PART)) {
+      const list = parts.get(chunk.part);
+      if (list) list.push(chunk.bytes);
+      else parts.set(chunk.part, [chunk.bytes]);
+    }
+    return this.itemsOf(sessionKey, parts);
   }
 
   async apply(changes: JournalChanges): Promise<void> {
     const sessionKey = changes.meta.sessionKey;
     this.db.transaction(() => {
+      applyJournalText(this.index, changes, () => this.storedItems(sessionKey));
       if (changes.replaced) {
         this.db.run('DELETE FROM journal_chunks WHERE session_key = ? AND part <> ?', sessionKey, META_PART);
         this.db.run('DELETE FROM journal_items WHERE session_key = ?', sessionKey);
@@ -141,6 +178,7 @@ export class SqlJournalStore implements JournalStore {
   async delete(sessionKey: string): Promise<void> {
     this.db.transaction(() => {
       for (const table of TABLES) this.db.run(`DELETE FROM ${table} WHERE session_key = ?`, sessionKey);
+      this.index.removeScope(sessionKey);
     });
   }
 

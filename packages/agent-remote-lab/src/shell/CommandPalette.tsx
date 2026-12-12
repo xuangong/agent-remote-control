@@ -1,20 +1,44 @@
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { commandKinds, searchCommands, type CommandItem, type CommandKind } from './command-search.js';
+import { excerptParts, MESSAGE_SEARCH_DELAY_MS, searchesMessages, type MessageResult, type MessageResults, type SearchMessages } from './message-results.js';
 import { applePlatform } from '../kernel/platform.js';
 import { keyPressOf, shellShortcut } from '../kernel/shortcuts.js';
 import './shell.css';
 
-const groupKeys = { action: 'navigation.palette.groupAction', window: 'navigation.palette.groupWindow', bot: 'navigation.palette.groupBot', session: 'navigation.palette.groupSession' } as const satisfies Record<CommandKind, string>;
+const groupKeys = { action: 'navigation.palette.groupAction', window: 'navigation.palette.groupWindow', bot: 'navigation.palette.groupBot', session: 'navigation.palette.groupSession', message: 'navigation.palette.groupMessage' } as const satisfies Record<CommandKind | 'message', string>;
+
+/** One option of the palette: a command, or a message found in some chat. */
+type PaletteEntry = CommandItem | (MessageResult & { kind: 'message' });
 
 /**
- * ⌘K: search actions, Windows, Bots and known sessions, and run one. A modal dialog with a combobox and a listbox; the
+ * The messages that match the query, searched a moment after the last keystroke; a newer query aborts the search before it.
+ * `pending` is true from the keystroke until its search answers, so the list never shows the messages of another query.
+ */
+function useMessageResults(query: string, search: SearchMessages | undefined): MessageResults & { pending: boolean } {
+  const [answer, setAnswer] = useState<{ query: string; results: MessageResults }>();
+  const wanted = !!search && searchesMessages(query);
+  useEffect(() => {
+    if (!search || !wanted) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      search(query.trim(), controller.signal).then(results => { if (!controller.signal.aborted) setAnswer({ query, results }); },
+        () => { if (!controller.signal.aborted) setAnswer({ query, results: { results: [], offline: true } }); });
+    }, MESSAGE_SEARCH_DELAY_MS);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [search, wanted, query]);
+  const current = wanted && answer?.query === query ? answer.results : undefined;
+  return { results: current?.results ?? [], offline: current?.offline ?? false, pending: wanted && !current };
+}
+
+/**
+ * ⌘K: search actions, Windows, Bots, known sessions and the text of every chat's messages, and run one. A modal dialog with a combobox and a listbox; the
  * owner's `open` drives it. Escape and a press on the backdrop ask the owner to close it through `onClose`, and choosing an
  * item calls `onClose` before the item runs, so an item can open another dialog. Closing the modal returns focus to
  * whatever had it when the palette opened. The shell's ⌘K (Ctrl+K elsewhere) stands aside while a dialog is open, so the
  * palette handles it itself: pressed again, it closes.
  */
-export function CommandPalette({ open, items, onClose }: { open: boolean; items: readonly CommandItem[]; onClose(): void }) {
+export function CommandPalette({ open, items, searchMessages, onClose }: { open: boolean; items: readonly CommandItem[]; searchMessages?: SearchMessages; onClose(): void }) {
   const t = useTranslate();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -45,25 +69,29 @@ export function CommandPalette({ open, items, onClose }: { open: boolean; items:
       pressedBackdrop.current = false;
       if (backdrop) onClose();
     }}>
-    {open ? <PaletteBody items={items} input={input} onClose={onClose} /> : null}
+    {open ? <PaletteBody items={items} searchMessages={searchMessages} input={input} onClose={onClose} /> : null}
   </dialog>;
 }
 
-function PaletteBody({ items, input, onClose }: { items: readonly CommandItem[]; input: RefObject<HTMLInputElement>; onClose(): void }) {
+function PaletteBody({ items, searchMessages, input, onClose }: { items: readonly CommandItem[]; searchMessages: SearchMessages | undefined; input: RefObject<HTMLInputElement>; onClose(): void }) {
   const t = useTranslate();
   const listId = useId();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   // Results show grouped by kind, which can reorder them across scores; `shown` is the order on screen, and the active
   // option, aria-activedescendant and the keys all use indices into it.
+  // Messages come last, after the names: they answer later, so the commands above them never move.
+  const messages = useMessageResults(query, searchMessages);
   const groups = useMemo(() => {
     const results = searchCommands(items, query);
-    return commandKinds.map(kind => ({ kind, entries: results.filter(item => item.kind === kind) })).filter(group => group.entries.length);
-  }, [items, query]);
+    const commands: Array<{ kind: CommandKind | 'message'; entries: PaletteEntry[] }> = commandKinds.map(kind => ({ kind, entries: results.filter(item => item.kind === kind) }));
+    commands.push({ kind: 'message', entries: messages.results.map(result => ({ ...result, kind: 'message' as const })) });
+    return commands.filter(group => group.entries.length);
+  }, [items, query, messages.results]);
   const shown = useMemo(() => groups.flatMap(group => group.entries), [groups]);
   const current = Math.min(active, shown.length - 1);
   const optionId = (index: number) => `${listId}-option-${index}`;
-  const choose = (item: CommandItem | undefined) => { if (!item) return; onClose(); item.run(); };
+  const choose = (item: PaletteEntry | undefined) => { if (!item) return; onClose(); item.run(); };
   const move = (next: number) => { if (shown.length) setActive((next + shown.length) % shown.length); };
   // Only when the active option or the query changes: a list the reader scrolled stays where it is as the page renders.
   useEffect(() => { if (current >= 0) document.getElementById(optionId(current))?.scrollIntoView?.({ block: 'nearest' }); }, [current, query]);
@@ -88,6 +116,13 @@ function PaletteBody({ items, input, onClose }: { items: readonly CommandItem[];
         <div className="lab-command-group-title" aria-hidden="true">{t(groupKeys[group.kind])}</div>
         {group.entries.map(item => {
           const position = index++;
+          if (item.kind === 'message') {
+            return <div key={item.id} id={optionId(position)} role="option" aria-selected={position === current} className="lab-command-option lab-command-message"
+              onPointerMove={() => setActive(position)} onClick={() => choose(item)}>
+              <span className="lab-command-title">{item.title}</span>
+              <span className="lab-command-subtitle lab-command-excerpt">{excerptParts(item.excerpt).map((part, at) => part.marked ? <mark key={at}>{part.text}</mark> : part.text)}</span>
+            </div>;
+          }
           return <div key={item.id} id={optionId(position)} role="option" aria-selected={position === current} aria-keyshortcuts={item.keyShortcuts} className="lab-command-option"
             onPointerMove={() => setActive(position)} onClick={() => choose(item)}>
             <span className="lab-command-title">{item.title}</span>
@@ -97,6 +132,7 @@ function PaletteBody({ items, input, onClose }: { items: readonly CommandItem[];
         })}
       </div>)}
     </div>
-    <p className="lab-command-empty" role="status">{shown.length ? '' : t('navigation.palette.noResults')}</p>
+    <p className="lab-command-empty" role="status">{messages.pending ? t('navigation.palette.searchingMessages')
+      : messages.offline ? t('navigation.palette.messagesFromDevice') : shown.length ? '' : t('navigation.palette.noResults')}</p>
   </div>;
 }

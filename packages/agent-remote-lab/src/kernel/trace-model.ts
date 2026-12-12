@@ -1,7 +1,11 @@
 import type { AgentTimelineItem, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 import type { MessageKey, Translate } from '@orchardworks/agent-client';
 
-export interface TraceEntryRequest { readonly key: string; readonly requestId: number; readonly align?: 'start' | 'center' }
+/**
+ * A request to show one entry of a timeline. With `loadOlder`, a timeline that does not hold the entry yet loads older pages,
+ * one at a time, until it does or there are none (a message found by search can be far back in its chat).
+ */
+export interface TraceEntryRequest { readonly key: string; readonly requestId: number; readonly align?: 'start' | 'center'; readonly loadOlder?: boolean }
 
 const traceItemLabelKeys: Record<AgentTimelineItem['type'], MessageKey> = {
   agent_communication: 'diagnostics.event.agentCommunication', user_message: 'diagnostics.event.userMessage', assistant_message: 'diagnostics.event.assistantMessage',

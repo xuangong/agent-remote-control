@@ -142,6 +142,25 @@ export class DeviceStore {
   }
 
   /**
+   * Every record of the Relay, newest first: those in memory, then those on disk, which are read one at a time and not kept
+   * in memory. For a search while the Relay cannot be reached; `visit` returns false to stop.
+   */
+  async scan(relayUrl: string, visit: (record: StoredRecord) => boolean | void): Promise<void> {
+    const seen = new Set<string>();
+    const held = [...this.records.values()].filter(record => record.relayUrl === relayUrl).sort((left, right) => right.updatedAt - left.updatedAt);
+    for (const record of held) { seen.add(record.key); if (visit(record) === false) return; }
+    if (!this.diskAllowed()) return;
+    await this.enqueueDisk(async database => {
+      await this.loadIndex(database);
+      const rows = [...this.index.values()].filter(row => row.relayUrl === relayUrl && !seen.has(row.key)).sort((left, right) => right.updatedAt - left.updatedAt);
+      for (const row of rows) {
+        const record = await database.read(row.key);
+        if (record && record.relayUrl === relayUrl && visit(record) === false) return;
+      }
+    }, undefined);
+  }
+
+  /**
    * Keeps a record: in memory at once, and on disk by a write that starts before this task ends, so a page that leaves or is ended right
    * after still keeps it. The records kept in one task go in one write; nothing waits for it. The last write wins.
    */

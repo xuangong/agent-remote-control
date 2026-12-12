@@ -58,11 +58,21 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
   // A message's context menu: Copy with its formatting, Quote into the composer, Resend a message not sent.
   const messageMenu = useMessageMenu({ state, ...(onQuote ? { onQuote } : {}), ...(actions.retryMessage && !readOnly ? { onResend: actions.retryMessage } : {}) });
   const consumedReveal = useRef<string>();
+  // The cursor a reveal last loaded older history from: a page that brought nothing older ends the reveal's loading.
+  const revealCursor = useRef<{ request: string; cursor: number }>();
   useLayoutEffect(() => {
     if (!visible || !revealEntry) return;
     const request = JSON.stringify([state?.agent?.id, state?.timeline.epoch, revealEntry.requestId]);
-    if (consumedReveal.current !== request && scroll.revealEntry(revealEntry.key, revealEntry.align)) consumedReveal.current = request;
-  }, [visible, revealEntry, state?.agent?.id, state?.timeline.epoch, state?.timeline.entries, display, lettersVisible]);
+    if (consumedReveal.current === request) return;
+    if (scroll.revealEntry(revealEntry.key, revealEntry.align)) { consumedReveal.current = request; return; }
+    const timeline = state?.timeline;
+    const cursor = timeline?.entries[0]?.seqStart;
+    if (!revealEntry.loadOlder || !actions.loadOlder || !timeline?.initialized || !timeline.hasOlder || cursor === undefined) return;
+    if (timeline.entries.some(entry => timelineEntryKey(entry) === revealEntry.key)) return;
+    if (revealCursor.current?.request === request && revealCursor.current.cursor <= cursor) return;
+    revealCursor.current = { request, cursor };
+    void scroll.loadOlder(actions.loadOlder).catch(() => {});
+  }, [visible, revealEntry, state?.agent?.id, state?.timeline.epoch, state?.timeline.entries, state?.timeline.hasOlder, display, lettersVisible]);
   // The search panel floats over the top of the timeline. While it shows a chosen result, the timeline gets that much room
   // above its oldest entry, so that the result is revealed below the panel, the first one included. Opening the panel and
   // searching leave the reading position alone.

@@ -14,14 +14,14 @@ export interface UnreadWindow { readonly after: number; readonly until: number }
  * dated after the read position and no later than the latest message at opening. A message that arrives while the conversation is
  * open never starts a divider. `turns` are the turns as shown (remarks among the answers where the process mode shows them so).
  */
-export function firstUnreadEntry(turns: readonly Turn[], window: UnreadWindow | undefined): ProjectedTimelineEntry | undefined {
-  if (!window) return undefined;
+export function firstUnreadEntry(turns: readonly Turn[], unread: UnreadWindow | undefined): ProjectedTimelineEntry | undefined {
+  if (!unread) return undefined;
   let from = 0;
   for (let index = turns.length - 1; index >= 0; index--) if (turns[index]!.prompt) { from = index; break; }
   for (const turn of turns.slice(from)) for (const entry of turn.answer) {
     if (entry.item.type !== 'assistant_message') continue;
     const at = Date.parse(entry.timestamp);
-    if (at > window.after) return at <= window.until ? entry : undefined;
+    if (at > unread.after) return at <= unread.until ? entry : undefined;
   }
   return undefined;
 }

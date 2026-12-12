@@ -115,7 +115,7 @@ describe(`the installed Codex CLI (${installed ?? 'no version'}) against the dec
       expect(diagnostics.flatMap(line => { const unknown = readUnknownNativeEvent(line); return unknown ? [`${unknown.delivery} ${unknown.kind}`] : []; }), 'events of a kind the adapter does not know').toEqual([]);
     } finally { await f.close(); }
   }, 90_000);
-  it("reads a thread's timeline from the app-server without resuming it, equal to what the resumed session reread shows (readNativeTimeline)", async () => {
+  it("reads a thread's timeline from the app-server without resuming it, equal to what the resumed session reread shows (followNativeTimeline)", async () => {
     const f = await startResponsesFixture((request, index) => index === 0 ? shell('c1', 'printf NATIVE_OK') : message('m1', 'DONE'));
     const provider = new CodexAppServerProvider({ executable, env: f.env, requestTimeoutMs: 20_000 });
     const methods: string[] = [];
@@ -139,11 +139,11 @@ describe(`the installed Codex CLI (${installed ?? 'no version'}) against the dec
       const again = await provider.resumeSession(handle);
       const rereadSeen = await opened(again);
       await again.dispose(); await rereadSeen.done;
-      const page = await reader.readNativeTimeline(handle.sessionId);
+      const followed = await reader.followNativeTimeline(handle.sessionId, { fromStart: true });
       const withoutTime = (observations: ProviderObservation[]) => observations.map(({ occurredAt: _occurredAt, ...rest }) => rest);
-      expect(page.olderCursor, 'a short thread is one page').toBeUndefined();
-      expect(page.observations.length).toBeGreaterThan(0);
-      expect(withoutTime(page.observations), 'readNativeTimeline against the reread').toEqual(withoutTime(rereadSeen.history()));
+      expect(followed.more, 'a short thread is one page').toBeUndefined();
+      expect(followed.observations.length).toBeGreaterThan(0);
+      expect(withoutTime(followed.observations), 'followNativeTimeline against the reread').toEqual(withoutTime(rereadSeen.history()));
       expect(methods.filter(method => /^(thread\/(resume|start|fork)|turn\/)/.test(method)), 'a timeline read resumes nothing and starts no turn').toEqual([]);
       expect(methods, 'the read asks the app-server for the thread and its turns').toContain('thread/turns/list');
     } finally { await f.close(); }

@@ -1,43 +1,102 @@
-import { readCodexHistoryPage } from '@orchardworks/codex-daemon-client';
-import type { AgentNativeTimelinePage, ProviderObservation } from '@orchardworks/agent-provider-sdk';
+import type { AgentNativeTimelineFollow, ProviderObservation } from '@orchardworks/agent-provider-sdk';
 import type { CodexAppServerTransport } from './app-server-transport.js';
 import { CodexCommunicationHistory } from './communication-history.js';
 import { projectCodexThreadHistory } from './history.js';
 import { CodexImageRegistry } from './images.js';
 import { isRecord } from './native.js';
 
-/** The page size of `readNativeTimeline` when the caller names none. */
-export const DEFAULT_NATIVE_TIMELINE_ITEMS = 200;
-const MAX_NATIVE_TIMELINE_ITEMS = 1000;
+/** Turns one native page holds while the follow catches up from the beginning of a thread. */
+const CATCH_UP_TURNS = 10;
+/** Turns the first read after a cursor asks for: the newest turn, and the one the cursor names, which is usually the next. */
+const FIRST_FOLLOW_TURNS = 2;
+const FOLLOW_PAGE_TURNS = 10;
 
 /**
- * One page of a thread's timeline newest first, read from the Host's app-server with `thread/read` (metadata) and `thread/turns/list`
- * (the turns, natively paged, newest first). The thread is never resumed and no turn starts. Each native page of turns is projected as
- * the resumed session projects it (`projectCodexThreadHistory`, then the communication supplement), so the observations equal what a
- * reread gives for those turns. A page is whole native pages of turns, read until it holds `limit` items: it may hold up to one native
- * page (ten turns) more, and a turn is never split. A server without turn pagination answers the first read with the whole thread,
- * which is then the only page.
+ * What the cursor holds, opaque to the caller: the newest turn already given and, while a follow started from the beginning of a thread is
+ * still catching up, the native cursor of the next older-to-newer page.
  */
-export async function readCodexNativeTimeline(transport: Pick<CodexAppServerTransport, 'request'>, threadId: string,
-  options: { cursor?: string; limit?: number } = {}): Promise<AgentNativeTimelinePage> {
-  const limit = options.limit ?? DEFAULT_NATIVE_TIMELINE_ITEMS;
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_NATIVE_TIMELINE_ITEMS) throw new Error('Invalid Codex timeline page limit.');
+interface CodexFollowState { v: 1; s: string; /** the last turn given; null before the first */ t: string | null; /** native cursor of the next page of an ascending catch-up */ a?: string }
+
+const encode = (state: CodexFollowState): string => Buffer.from(JSON.stringify(state)).toString('base64url');
+function decode(threadId: string, cursor: string): CodexFollowState | undefined {
+  try {
+    const state = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as CodexFollowState;
+    return isRecord(state) && state.v === 1 && state.s === threadId && (state.t === null || typeof state.t === 'string') && (state.a === undefined || typeof state.a === 'string') ? state : undefined;
+  } catch { return undefined; }
+}
+
+interface TurnPage { turns: Record<string, unknown>[]; next?: string }
+const finished = (turn: Record<string, unknown>): boolean => turn.status !== 'inProgress';
+const turnId = (turn: Record<string, unknown>): string | undefined => typeof turn.id === 'string' ? turn.id : undefined;
+
+async function turnPage(transport: Pick<CodexAppServerTransport, 'request'>, threadId: string, params: Record<string, unknown>): Promise<TurnPage> {
+  const page = await transport.request('thread/turns/list', { threadId, ...params });
+  if (!isRecord(page) || !Array.isArray(page.data) || page.data.some(turn => !isRecord(turn) || typeof turn.id !== 'string' || !Array.isArray(turn.items))) throw new Error('Codex returned an invalid turn history page');
+  return { turns: page.data as Record<string, unknown>[], ...(typeof page.nextCursor === 'string' && page.nextCursor ? { next: page.nextCursor } : {}) };
+}
+
+/**
+ * The turns of a thread written after a cursor, from the Host's app-server with `thread/read` (metadata) and `thread/turns/list`; the thread
+ * is never resumed and no turn starts. A turn is given once it is no longer in progress, whole, projected as the resumed session projects it
+ * (`projectCodexThreadHistory`, then the communication supplement), so the observations equal what a reread gives for those turns.
+ *
+ * - No cursor: the cursor is the newest finished turn; only that page, without its items, is read. `fromStart`: the follow begins before the
+ *   thread's first turn and catches up in ascending pages of ten turns, `more` while pages are left.
+ * - A cursor: newest-first pages are read until the turn the cursor names; the turns before it are never read. A server that no longer holds
+ *   that turn answers `reset`, as does a cursor this adapter did not make.
+ */
+export async function followCodexNativeTimeline(transport: Pick<CodexAppServerTransport, 'request'>, threadId: string,
+  options: { cursor?: string; maxBytes?: number; fromStart?: true } = {}, communication = new CodexCommunicationHistory(id => transport.request('thread/read', { threadId: id, includeTurns: false }))): Promise<AgentNativeTimelineFollow> {
+  if (options.maxBytes !== undefined && (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 1)) throw new Error('Invalid Codex timeline follow size.');
   if (options.cursor !== undefined && (typeof options.cursor !== 'string' || !options.cursor || options.cursor.length > 4096)) throw new Error('Invalid Codex timeline cursor.');
   const metadata = await transport.request('thread/read', { threadId, includeTurns: false });
   if (!isRecord(metadata) || !isRecord(metadata.thread) || metadata.thread.id !== threadId) throw new Error('Codex session metadata is unavailable.');
-  const communication = new CodexCommunicationHistory(id => transport.request('thread/read', { threadId: id, includeTurns: false }));
+  const atEnd = async (): Promise<CodexFollowState> => {
+    const newest = await turnPage(transport, threadId, { limit: FIRST_FOLLOW_TURNS, sortDirection: 'desc', itemsView: 'notLoaded' });
+    return { v: 1, s: threadId, t: newest.turns.find(finished) ? turnId(newest.turns.find(finished)!)! : null };
+  };
+  const reset = async (): Promise<AgentNativeTimelineFollow> => ({ observations: [], cursor: encode(await atEnd()), reset: true });
+
+  let state: CodexFollowState;
+  if (options.cursor === undefined) {
+    if (!options.fromStart) return { observations: [], cursor: encode(await atEnd()) };
+    state = { v: 1, s: threadId, t: null };
+  } else {
+    const decoded = decode(threadId, options.cursor);
+    if (!decoded) return reset();
+    state = decoded;
+  }
+
+  let turns: Record<string, unknown>[];
+  let catchUp: string | undefined;
+  if (state.a !== undefined || options.cursor === undefined) {
+    const page = await turnPage(transport, threadId, { limit: CATCH_UP_TURNS, sortDirection: 'asc', itemsView: 'full', ...(state.a === undefined ? {} : { cursor: state.a }) });
+    turns = page.turns; catchUp = page.next;
+  } else {
+    // Newest first until the turn the cursor names; the turns found are those after it.
+    const found: Record<string, unknown>[] = [];
+    let known = state.t === null;
+    for (let cursor: string | undefined, first = true; !known; first = false) {
+      const page = await turnPage(transport, threadId, { limit: first ? FIRST_FOLLOW_TURNS : FOLLOW_PAGE_TURNS, sortDirection: 'desc', itemsView: 'full', ...(cursor === undefined ? {} : { cursor }) });
+      for (const turn of page.turns) { if (turnId(turn) === state.t) { known = true; break; } found.push(turn); }
+      cursor = page.next;
+      if (!known && !cursor) return reset();
+    }
+    turns = found.reverse();
+  }
+  // A turn still in progress waits; only the newest turn can be.
+  const complete = turns.findIndex(turn => !finished(turn));
+  const given = complete < 0 ? turns : turns.slice(0, complete);
+  const waiting = complete >= 0;
+  const last = given.length ? turnId(given.at(-1)!)! : state.t;
+  const next: CodexFollowState = { v: 1, s: threadId, t: last, ...(catchUp !== undefined && !waiting ? { a: catchUp } : {}) };
+  if (!given.length) return { observations: [], cursor: options.cursor ?? encode(next), ...(catchUp !== undefined && !waiting ? { more: true as const } : {}) };
+
   const images = new CodexImageRegistry(threadId);
-  const keys = new Set<string>();
-  let observations: ProviderObservation[] = [];
-  let cursor = options.cursor;
+  let observations: ProviderObservation[];
   try {
-    do {
-      const page = await readCodexHistoryPage(transport, threadId, { ...(cursor === undefined ? {} : { cursor }), metadata });
-      const projected = await communication.supplement(page, projectCodexThreadHistory(page, threadId, { images }));
-      observations = [...projected, ...observations];
-      for (const observation of projected) keys.add(observation.itemIdentity?.key ?? observation.sourceKey);
-      cursor = page.historyCursor;
-    } while (cursor !== undefined && keys.size < limit);
+    const page = { ...metadata, thread: { ...metadata.thread, turns: given } };
+    observations = await communication.supplement(page, projectCodexThreadHistory(page, threadId, { images }));
   } finally { images.stop(); }
-  return { observations, ...(cursor === undefined ? {} : { olderCursor: cursor }) };
+  return { observations, cursor: encode(next), ...(next.a !== undefined ? { more: true as const } : {}) };
 }

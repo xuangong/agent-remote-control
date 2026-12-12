@@ -18,6 +18,7 @@ import type { RemoteHostStateSlice } from './useRemoteHostState.js';
 import type { ProviderCreationSlice } from './useProviderCreation.js';
 import type { ProviderStateSlice } from './useProviderState.js';
 import type { SharedFeedsSlice } from './useSharedFeeds.js';
+import { useStableValue } from '../kernel/stable-value.js';
 
 // Which sessions of the stack are expanded, and the layout the opened view is remembered by.
 export function useStackSelection(scope: Pick<AppInputs & HostAndStackSlice & ViewSessionStateSlice & SideSelectionSlice & SessionSuccessionBindingSlice & PanelsAndShortcutsSlice & ActiveSessionSlice & WorkbenchRecordsSlice & RequestedSessionSlice & ConversationConnectionsSlice & WorkbenchShellSlice & ViewTargetsSlice & WindowViewActionsSlice & RemoteHostStateSlice & ProviderCreationSlice & ProviderStateSlice & SharedFeedsSlice, 'compactLayout' | 'sharedViewForSlot' | 'sharedWindow' | 'sideAnchor' | 'sideFocus' | 'sideSelections' | 'sideSessions' | 'sideTitle' | 'stackPath' | 'trackedViews' | 'visibleStackRoot'>, late: AppLate) {
@@ -37,7 +38,7 @@ export function useStackSelection(scope: Pick<AppInputs & HostAndStackSlice & Vi
   const sharedDesktopAnchor = sharedWindow && !compactLayout && selectedPathIndex >= 0
     ? stackPath[Math.min(stackPath.length - 1, selectedPathIndex + 1)] : undefined;
 
-  const stackRange = expandedSideRange(stackPath, compactLayout ? sideFocus : sharedDesktopAnchor ? viewKey(sharedDesktopAnchor) : sideAnchor, compactLayout ? 1 : 2, viewKey);
+  const stackRange = useStableValue(expandedSideRange(stackPath, compactLayout ? sideFocus : sharedDesktopAnchor ? viewKey(sharedDesktopAnchor) : sideAnchor, compactLayout ? 1 : 2, viewKey));
 
   const expandedKeys = new Set(stackPath.slice(stackRange.start, stackRange.end + 1).filter(session => !sharedViewForSlot(viewKey(session))?.collapsed).map(viewKey));
   late.expandedKeys = expandedKeys;

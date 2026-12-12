@@ -17,6 +17,7 @@ import type { WorkbenchRecordsSlice } from './useWorkbenchRecords.js';
 import type { RequestedSessionSlice } from './useRequestedSession.js';
 import type { SideSelectionSlice } from './useSideSelection.js';
 import type { AppInputs } from './types.js';
+import { useStableValue } from '../kernel/stable-value.js';
 
 export function useActiveSession(scope: Pick<AppInputs & PanelsAndShortcutsSlice & WorkbenchShellSlice & SessionSuccessionBindingSlice & ViewSessionStateSlice & WorkbenchRecordsSlice & RequestedSessionSlice & SideSelectionSlice, 'activeView' | 'attachingAgentId' | 'baseUrl' | 'compactLayout' | 'confirmedTitles' | 'dispatchPanels' | 'initialState' | 'openedSessions' | 'pageOpen' | 'panels' | 'setOpenedSessions' | 'sharedWindow' | 'sideActivity' | 'sideSessions' | 'state' | 'succession' | 'windowMode' | 'windowSession' | 'windowWorkspace'>) {
   const { activeView, attachingAgentId, baseUrl, compactLayout, confirmedTitles, dispatchPanels, initialState, openedSessions, pageOpen, panels, setOpenedSessions, sharedWindow, sideActivity, sideSessions, state, succession, windowMode, windowSession, windowWorkspace } = scope;
@@ -73,7 +74,7 @@ export function useActiveSession(scope: Pick<AppInputs & PanelsAndShortcutsSlice
 
   const observedSessionEntries = useSessionEntries(openedSessions, state, confirmedTitles);
 
-  const sessionEntries = useMemo(() => {
+  const sessionEntries = useStableValue(useMemo(() => {
     const entries = new Map(observedSessionEntries.map(entry => [sessionKey(entry), entry]));
     for (const session of sideSessions) {
       if (session.agentId === state?.agent?.id) continue;
@@ -82,7 +83,7 @@ export function useActiveSession(scope: Pick<AppInputs & PanelsAndShortcutsSlice
       entries.set(key, { ...observed, ...session, status: sideActivity[session.agentId] ?? observed?.status });
     }
     return [...entries.values()];
-  }, [observedSessionEntries, sideSessions, sideActivity, state?.agent?.id]);
+  }, [observedSessionEntries, sideSessions, sideActivity, state?.agent?.id]));
 
   // What the titles below read: a render that rebuilds the same entries neither updates titles nor renders App again (stage 6).
   const sessionTitlesKey = JSON.stringify(sessionEntries.map(item => [sessionKey(item), item.title, item.parentNativeSessionId ?? null]));

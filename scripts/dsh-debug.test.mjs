@@ -68,7 +68,9 @@ test('stopping a managed process leaves an independently started service running
 
 test('guided setup installs into one home, pairs, starts, and preserves a reused workbench on exit', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-setup-workflow-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  // Setup stops before its directory goes: it writes its log there.
+  let child;
+  t.after(async () => { await child?.stop(); await rm(directory, { recursive: true, force: true }); });
   let host;
   let installation;
   const key = 'arc_workflow-private';
@@ -111,8 +113,7 @@ const post = (path, body) => fetch(process.env.TEST_SERVER + path, {method:'POST
   const portProbe = createServer(); portProbe.listen(0, '127.0.0.1'); await once(portProbe, 'listening');
   const port = portProbe.address().port; await new Promise((accept) => portProbe.close(accept));
   const output = [];
-  const child = startProcess(process.execPath, [fileURLToPath(new URL('./dsh-debug.mjs', import.meta.url)), '--yes', '--dsh', dsh, '--state-dir', directory, '--workspace', directory, '--server-url', url, '--console-url', url, '--dsh-port', String(port)], { env: { ...process.env, TEST_SERVER: url }, output: (line) => output.push(line) });
-  t.after(() => child.stop());
+  child = startProcess(process.execPath, [fileURLToPath(new URL('./dsh-debug.mjs', import.meta.url)), '--yes', '--dsh', dsh, '--state-dir', directory, '--workspace', directory, '--server-url', url, '--console-url', url, '--dsh-port', String(port)], { env: { ...process.env, TEST_SERVER: url }, output: (line) => output.push(line) });
   await waitFor(async () => {
     assert.equal(child.running, true, output.join('\n'));
     try { return JSON.parse(await readFile(join(directory, 'last-run.json'), 'utf8')); } catch { return false; }

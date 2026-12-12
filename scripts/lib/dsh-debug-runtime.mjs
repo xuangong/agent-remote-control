@@ -58,8 +58,57 @@ export async function waitFor(check, { timeoutMs = 60000, intervalMs = 500, sign
   throw new Error(`Timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
 }
 
+/**
+ * Ends the process groups this process started once this process is gone, however it ends (an exception, a signal, SIGKILL).
+ * Each managed process runs in a group of its own, out of reach of a signal to its owner's group, so without this a launcher or a
+ * test killed midway leaves its services running. The guardian is a detached process that reads the owned groups from a pipe
+ * (`+<group> <grace ms>` when one starts, `-<group>` when it is gone); the pipe closes when the owner exits, and the guardian then
+ * sends SIGTERM to every group still listed, SIGKILL to those still alive after the longest grace, and exits.
+ */
+const GUARDIAN = `
+const groups = new Map();
+let pending = '';
+const alive = (group) => { try { process.kill(-group, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+const signal = (group, name) => { try { process.kill(-group, name); } catch {} };
+let reaping = false;
+async function reap() {
+  if (reaping) return; reaping = true;
+  const owned = [...groups.keys()];
+  for (const group of owned) signal(group, 'SIGTERM');
+  const deadline = Date.now() + Math.max(0, ...groups.values());
+  while (owned.some(alive) && Date.now() < deadline) await new Promise((accept) => setTimeout(accept, 50));
+  for (const group of owned) if (alive(group)) signal(group, 'SIGKILL');
+  process.exit(0);
+}
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  pending += chunk;
+  for (let end = pending.indexOf('\\n'); end >= 0; end = pending.indexOf('\\n')) {
+    const [change, group, grace] = pending.slice(0, end).split(' ');
+    pending = pending.slice(end + 1);
+    if (change === '+') groups.set(Number(group), Number(grace)); else groups.delete(Number(group));
+  }
+});
+process.stdin.on('end', reap);
+process.stdin.on('error', reap);
+`;
+let guardian;
+function guard(line) {
+  if (process.platform === 'win32') return;
+  if (!guardian) {
+    guardian = spawn(process.execPath, ['-e', GUARDIAN], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+    guardian.on('error', () => {});
+    guardian.stdin.on('error', () => {});
+    // The guardian never keeps its owner alive; the pipe it reads closes only when the owner exits.
+    guardian.unref();
+    guardian.stdin.unref();
+  }
+  guardian.stdin.write(`${line}\n`);
+}
+
 export function startProcess(command, args, { cwd, env, logFile, secrets = [], output = console.log, stopTimeoutMs = 3000, stopLeaderFirst = false } = {}) {
   const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+  if (child.pid) guard(`+ ${child.pid} ${stopTimeoutMs}`);
   let running = true;
   let stopping;
   const emit = (line) => {
@@ -68,9 +117,15 @@ export function startProcess(command, args, { cwd, env, logFile, secrets = [], o
     output(line);
   };
   for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on('line', emit);
+  const groupAlive = () => {
+    if (!child.pid || process.platform === 'win32') return false;
+    try { process.kill(-child.pid, 0); return true; }
+    catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+  };
+  const released = () => { if (child.pid) guard(`- ${child.pid}`); };
   const finished = new Promise((accept) => {
     child.once('error', (error) => { running = false; accept({ code: 1, error }); });
-    child.once('close', (code, signal) => { running = false; accept({ code, signal }); });
+    child.once('close', (code, signal) => { running = false; if (!groupAlive()) released(); accept({ code, signal }); });
   });
   function kill(signal, leaderOnly = false) {
     if (!child.pid) return;
@@ -81,16 +136,18 @@ export function startProcess(command, args, { cwd, env, logFile, secrets = [], o
   }
   return {
     get running() { return running; },
+    get pid() { return child.pid; },
     finished,
     stop() {
       stopping ??= (async () => {
-        if (!running) return;
+        // A leader that already exited may leave descendants in its group; those are reaped too.
+        if (!running && !groupAlive()) { released(); return; }
         async function waitForExit() {
           let timer;
           await Promise.race([finished, new Promise((accept) => { timer = setTimeout(accept, stopTimeoutMs); })]);
           clearTimeout(timer);
         }
-        if (stopLeaderFirst) {
+        if (stopLeaderFirst && running) {
           kill('SIGTERM', true);
           await waitForExit();
         }
@@ -98,10 +155,6 @@ export function startProcess(command, args, { cwd, env, logFile, secrets = [], o
         kill('SIGTERM');
         if (process.platform !== 'win32') {
           const deadline = Date.now() + stopTimeoutMs;
-          const groupAlive = () => {
-            try { process.kill(-child.pid, 0); return true; }
-            catch (error) { if (error.code === 'ESRCH') return false; throw error; }
-          };
           while ((running || groupAlive()) && Date.now() < deadline) await delay(20);
           if (running || groupAlive()) kill('SIGKILL');
         } else {
@@ -109,6 +162,7 @@ export function startProcess(command, args, { cwd, env, logFile, secrets = [], o
           if (running) kill('SIGKILL');
         }
         if (running) await finished;
+        released();
       })();
       return stopping;
     },

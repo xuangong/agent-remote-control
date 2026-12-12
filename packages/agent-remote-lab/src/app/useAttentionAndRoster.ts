@@ -45,6 +45,7 @@ import type { RemoteHostStateSlice } from './useRemoteHostState.js';
 import type { DocksAndBotSelectionSlice } from './useDocksAndBotSelection.js';
 import type { AppInputs } from './types.js';
 import type { AppLate } from './types.js';
+import { useKeyedCallback } from '../kernel/keyed-callback.js';
 
 export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlice & SideNavigationSlice & SessionSuccessionBindingSlice & WindowModeActionsSlice & PanelsAndShortcutsSlice & SideSelectionSlice & FocusedAskSlice & SessionOpeningSlice & ConversationConnectionsSlice & RequestedSessionSlice & WindowViewActionsSlice & ProviderCreationSlice & ViewSessionStateSlice & WorkbenchRecordsSlice & ViewTargetsSlice & SharedFeedsSlice & ProviderStateSlice & RemoteHostStateSlice & DocksAndBotSelectionSlice, 'accessReady' | 'canRead' | 'activated' | 'addressSession' | 'ask' | 'askActivitySessions' | 'baseUrl' | 'beginCatchUp' | 'bindDirectorySession' | 'botBinding' | 'botTargets' | 'closeContext' | 'closeInspector' | 'compactLayoutRef' | 'connections' | 'currentBotSession' | 'directory' | 'directoryDestination' | 'earlierBotSessions' | 'latestEligible' | 'letterRequest' | 'navigation' | 'openAsk' | 'openSession' | 'openWindows' | 'pageVisible' | 'providers' | 'rememberTrackedView' | 'remoteHosts' | 'replicaFor' | 'revealSession' | 'selectedBot' | 'selectedHost' | 'setDetachedSideRoot' | 'setFailure' | 'setNativeTakeover' | 'setSessionNotice' | 'sharedFeeds' | 'showView' | 'sourceStateFor' | 'succession' | 'teamRoster' | 'trackEntryId' | 'trackedViews' | 'transitionRef' | 'transport' | 'userScoped' | 'visibleBots' | 'visibleWindows' | 'windowMode' | 'windowModeRef' | 'windowWorkspace'>, late: AppLate) {
   const { accessReady, canRead, activated, addressSession, ask, askActivitySessions, baseUrl, beginCatchUp, bindDirectorySession, botBinding, botTargets, closeContext, closeInspector, compactLayoutRef, connections, currentBotSession, directory, directoryDestination, earlierBotSessions, latestEligible, letterRequest, navigation, openAsk, openSession, openWindows, pageVisible, providers, rememberTrackedView, remoteHosts, replicaFor, revealSession, selectedBot, selectedHost, setDetachedSideRoot, setFailure, setNativeTakeover, setSessionNotice, sharedFeeds, showView, sourceStateFor, succession, teamRoster, trackEntryId, trackedViews, transitionRef, transport, userScoped, visibleBots, visibleWindows, windowMode, windowModeRef, windowWorkspace } = scope;
@@ -175,8 +176,8 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
   const t = useTranslate();
   // Who the bots are, for App's own use (search, the selected bot), named in the reader's words as the roster on screen names
   // them; the roster on screen adds the shared IM state itself.
-  const botRoster = projectBotRoster(windowWorkspace.groups, otherSessions.sessions, { status: () => 'unknown',
-    current: currentBotSession, earlier: earlierBotSessions, t });
+  const botRoster = useMemo(() => projectBotRoster(windowWorkspace.groups, otherSessions.sessions, { status: () => 'unknown',
+    current: currentBotSession, earlier: earlierBotSessions, t }), [windowWorkspace.groups, otherSessions.sessions, currentBotSession, earlierBotSessions, t]);
 
   // A muted assistant or group sends no reminders, and a group set to "needs you" only that one, in either mode.
   const reminderRules = useRef(new Map<string, readonly Reminder[]>());
@@ -220,7 +221,10 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     current: currentBotSession, earlier: earlierBotSessions, reply: session => shared.states?.reply(session) ?? lastReply(session), unread: (session, replyAt) => !!shared.reads?.unread(session, replyAt),
     draft: session => shared.drafts?.draft(session)?.text, waiting: session => (shared.outbox?.entries(session).length ?? 0) > 0,
     activityAt: session => latestOf(shared.states?.state(session).updatedAt, (shared.states?.reply(session) ?? lastReply(session))?.replyAt) });
-  const projectSharedRoster = (shared: SharedFeedsSnapshot) => projectBotRoster(windowWorkspace.groups, otherSessions.sessions, rosterOptions(shared));
+  // The roster's projections change with what they read; the shared IM state is their argument, read where they are shown.
+  const rosterKeys = [windowWorkspace.groups, otherSessions.sessions, endedWork, tracking.liveObservations, remoteHosts, teamRoster, baseUrl,
+    currentBotSession, earlierBotSessions, lastReply, t];
+  const projectSharedRoster = useKeyedCallback((shared: SharedFeedsSnapshot) => projectBotRoster(windowWorkspace.groups, otherSessions.sessions, rosterOptions(shared)), rosterKeys);
   // The app badge's number follows the shared state (unread chats and needs you) while the page runs; the service worker sets it with each push.
   const projectedRoster = useRef(projectSharedRoster); projectedRoster.current = projectSharedRoster;
   useEffect(() => {
@@ -237,8 +241,8 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     }, { initial: true });
   }, [sharedFeeds, accessReady, windowWorkspace.groups]);
   /** Everyone: every assistant of the account, the hidden and resting ones included (the Hidden section of Chats lists what Chats leaves out). */
-  const projectSharedDirectory = (shared: SharedFeedsSnapshot) => anythingHiddenInChats(windowWorkspace.groups)
-    ? projectBotRoster(windowWorkspace.groups, [], { ...rosterOptions(shared), everyone: true }) : { sections: [], other: [] };
+  const projectSharedDirectory = useKeyedCallback((shared: SharedFeedsSnapshot) => anythingHiddenInChats(windowWorkspace.groups)
+    ? projectBotRoster(windowWorkspace.groups, [], { ...rosterOptions(shared), everyone: true }) : { sections: [], other: [] }, rosterKeys);
 
   // A conversation on screen, with the page visible, is read up to its latest reply on every device. In Bot mode it
   // continues into the session before a handoff, whose last reply may still be the latest.

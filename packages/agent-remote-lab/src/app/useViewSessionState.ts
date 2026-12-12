@@ -83,9 +83,7 @@ export function useViewSessionState(scope: Pick<AppInputs & SessionSuccessionBin
     return { ...session, viewId: slot.id };
   }, [succession.revision]);
 
-  function draftOwnerBinding(owner: StoreOwner) {
-    return { store: storeFor(draftStores, owner.scope, scope => new DraftStore(scope)), key: owner.key };
-  }
+  const draftOwnerBinding = useKeyedCallback((owner: StoreOwner) => ({ store: storeFor(draftStores, owner.scope, scope => new DraftStore(scope)), key: owner.key }), [draftStores]);
 
   function draftBindingFor(session: OpenedSession) {
     const owner = succession.document.slots.find(slot => slot.id === viewKey(session))!.owners.text;

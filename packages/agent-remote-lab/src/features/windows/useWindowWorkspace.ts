@@ -15,6 +15,7 @@ import { applyGroupOperation, applyWindowOperation, createWindowView, decodeWind
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { advanceKnowledge, type Knowledge, type KnowledgeEvent } from '../../kernel/known-list.js';
 import { readCatalogCache, writeCatalogCache } from '../../kernel/window-catalog-cache.js';
+import { useLatestHandlers } from '../../kernel/keyed-callback.js';
 
 interface PendingCreation { request: WindowCreateRequest; candidate: WorkspaceWindow; bindings: Array<[string, string]> }
 interface CreatedWindow { candidate: WorkspaceWindow; snapshot: WindowSnapshot }
@@ -653,9 +654,10 @@ export function useWindowWorkspace(scope: string, hosted: boolean, enabled: bool
   };
   const hasActiveWindow = confirmed && !unavailable;
   const deletedWindowIds = useMemo(() => [...selection.deleted] as readonly string[], [selection, selection.deleted.size]);
-  return { window, group, windows, groups, groupsKnowledge, error, client, deleted, deletedWindowIds, hasActiveWindow, saveState, provisional: !!window && provisional,
+  // The workspace's actions belong to its scope: ones kept from a scope that was left stay bound to it.
+  const actions = useLatestHandlers({
     retrySave: () => currentStore.current?.retry() ?? Promise.resolve(),
-    sectionCreationState, retrySection: () => createSectionRequest(undefined, true),
+    retrySection: () => createSectionRequest(undefined, true),
     acquireGroup, readGroup, operateGroup, refreshGroups,
     /** Starts a group from a session: its Window holds the session as the primary view, and it shows in both modes, named after the session; a `name` is the bot's own name, else it gets one. */
     async createBotGroup(binding: WindowSessionBinding, name?: string): Promise<{ groupId: string; viewId: string }> {
@@ -707,13 +709,7 @@ export function useWindowWorkspace(scope: string, hosted: boolean, enabled: bool
       } else conversationLocalStorage.removeItem(`${key}:${id}`);
       forgetDeletedWindow(id);
     },
-    discardLocalChanges: () => currentStore.current?.discardPendingChanges() ?? Promise.resolve(), unavailable: participating && enabled && unavailable, operate, readWindow,
-    authority: window && !unavailable ? {
-      window, readWindow,
-      operate: dispatch,
-      resolveViewId: (id: string) => resolveCompositionWindowViewId(composition, window, id),
-    } : undefined,
-    sessionBridge: window && !unavailable ? createWindowSessionBridge(composition, window) : undefined,
+    discardLocalChanges: () => currentStore.current?.discardPendingChanges() ?? Promise.resolve(), operate, readWindow, dispatch,
     async open(id: string) {
       if (deletions.has(id)) throw keyedError('windows.error.unsettledWindowDeletion');
       const generation = ++selection.generation;
@@ -808,5 +804,17 @@ export function useWindowWorkspace(scope: string, hosted: boolean, enabled: bool
       } else conversationLocalStorage.removeItem(`${key}:${id}`);
       forgetDeletedWindow(id);
     },
-  };
+  }, [scope, hosted]);
+  const authority = useMemo(() => window && !unavailable ? {
+    window, readWindow: actions.readWindow,
+    operate: actions.dispatch,
+    resolveViewId: (id: string) => resolveCompositionWindowViewId(composition, window, id),
+  } : undefined, [window, unavailable, composition, actions]);
+  const sessionBridge = useMemo(() => window && !unavailable ? createWindowSessionBridge(composition, window) : undefined, [window, unavailable, composition]);
+  const shownProvisional = !!window && provisional, shownUnavailable = participating && enabled && unavailable;
+  // One workspace while what it holds is unchanged; any change of its Windows, groups or state gives a new one.
+  return useMemo(() => ({ window, group, windows, groups, groupsKnowledge, error, client, deleted, deletedWindowIds, hasActiveWindow, saveState,
+    provisional: shownProvisional, sectionCreationState, unavailable: shownUnavailable, authority, sessionBridge, ...actions }),
+  [window, group, windows, groups, groupsKnowledge, error, client, deleted, deletedWindowIds, hasActiveWindow, saveState, shownProvisional,
+    sectionCreationState, shownUnavailable, authority, sessionBridge, actions]);
 }

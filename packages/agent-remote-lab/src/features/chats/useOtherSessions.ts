@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorWords } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { DirectoryError, type SessionCatalogPage, type SessionDirectoryClient } from '../../kernel/directory-client.js';
 import { sortDirectorySessions } from '../../kernel/bot-roster.js';
+import { useLatestHandlers } from '../../kernel/keyed-callback.js';
+import { useStableValue } from '../../kernel/stable-value.js';
 
 export interface OtherSessionSource { id: string; hostId: string; providerId: string; directory: SessionDirectoryClient; online: boolean }
 export interface OtherSessionSourceState extends OtherSessionSource { loading: boolean; hasMore: boolean; error?: string; expired: boolean }
@@ -60,10 +62,12 @@ export function useOtherSessions(sources: readonly OtherSessionSource[], enabled
     const entry = cache.current.get(source.id);
     return { ...source, loading: enabled && !!entry?.loading, hasMore: !!entry?.pages.at(-1)?.hasMore, expired: !!entry?.expired, ...(entry?.error !== undefined ? { error: errorWords(entry.error, t, 'sessions.directory.loadFailed') } : {}) };
   });
-  const sessions = sortDirectorySessions(sources.flatMap(source => {
+  const sessions = useStableValue(sortDirectorySessions(sources.flatMap(source => {
     const entry = cache.current.get(source.id);
     if (!entry || entry.source.directory !== source.directory || entry.source.hostId !== source.hostId || entry.source.providerId !== source.providerId) return [];
     return entry.pages.flatMap(page => page.items.map(({ state: _, ...session }) => ({ ...session, hostId: source.hostId, providerId: source.providerId })));
-  }));
-  return { sessions, sources: states, refresh: async (id?: string) => { await Promise.all((id ? [id] : latest.current.sources.map(source => source.id)).map(id => readPage(id, false))); }, loadMore: (id: string) => readPage(id, true) };
+  })));
+  const shownSources = useStableValue(states);
+  const actions = useLatestHandlers({ refresh: async (id?: string) => { await Promise.all((id ? [id] : latest.current.sources.map(source => source.id)).map(id => readPage(id, false))); }, loadMore: (id: string) => readPage(id, true) });
+  return useMemo(() => ({ sessions, sources: shownSources, ...actions }), [sessions, shownSources, actions]);
 }

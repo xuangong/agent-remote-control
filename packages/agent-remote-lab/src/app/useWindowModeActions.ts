@@ -65,14 +65,14 @@ export function useWindowModeActions(scope: Pick<AppInputs & SessionSuccessionBi
   }, [succession.revision]);
 
   /** A bot's sessions before its handoffs, most recent first, where this page knows its chain. */
-  function earlierBotSessions(groupId: string, viewId: string, binding: WindowSessionBinding): BotSessionRef[] {
+  const earlierBotSessions = useKeyedCallback((groupId: string, viewId: string, binding: WindowSessionBinding): BotSessionRef[] => {
     const hostId = binding.hostId ?? 'local';
     const slotId = succession.document.windowBindings?.find(entry => entry.windowId === groupId && entry.viewId === viewId && entry.bindingKey === windowBindingKey(binding))?.slotId;
     const current = currentBotSession(groupId, viewId, binding);
     const chain = slotId ? succession.historyNavigationFor({ ...current, title: binding.title, viewId: slotId }) : undefined;
     const earlier = chain?.predecessor && !chain.history ? [chain.predecessor, ...chain.ancestors] : [];
     return earlier.map(session => ({ hostId: session.hostId ?? hostId, providerId: session.providerId, nativeSessionId: session.nativeSessionId }));
-  }
+  }, [succession.revision, currentBotSession]);
 
   /** Selects a view of the open Window as its sidebar row does: expanded, selected and scrolled into view, in place of a page. */
   function selectWindowView(view: WindowView) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { botViews, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import type { SessionReply, SessionStateRef } from '@orchardworks/agent-client';
 import { readStoredReplies, writeStoredReplies } from '../kernel/stored-replies.js';
@@ -30,5 +30,6 @@ export function useLastKnownReplies(scope: string, canRead: boolean, groups: rea
     const stop = feeds.subscribe(remember);
     return () => { stop(); if (queued !== undefined) { clearTimeout(queued); writeStoredReplies(scope, replies); } };
   }, [feeds, scope, canRead, replies]);
-  return session => { const reply = replies.get(sessionKey(session)); return reply && { ...reply }; };
+  // The replies are kept in place as the feeds report them, and the roster reads them again with each feed change.
+  return useCallback((session: SessionStateRef) => { const reply = replies.get(sessionKey(session)); return reply && { ...reply }; }, [replies]);
 }

@@ -58,7 +58,7 @@ function Conversation({ headingMode, ...props }: Parameters<Parameters<typeof Bo
 function Details() {
   const since = Date.now() - 3_600_000;
   const online: PresenceRecord = { botId: 'b_1', current: { state: 'online', since }, actions: ['release'], history: [{ at: since, from: 'dormant', to: 'online', previousMs: 90_000 }] };
-  const presence = presenceView({ activity: 'idle', asleep: false, host: { id: 'mac', name: 'Mac mini', online: true }, residency: { resident: true } }, translator(zh ? 'zh' : 'en'))!;
+  const presence = presenceView({ activity: 'idle', asleep: false, host: { name: 'Mac mini', online: true }, residency: { resident: true } }, translator(zh ? 'zh' : 'en'))!;
   return <aside aria-label="Details" className="lab-assistant-details orchard-panel" style={{ width: 360, height: '100dvh', overflow: 'auto', boxSizing: 'border-box', padding: 0, display: 'flex', flexDirection: 'column' }}>
     <AssistantDetails surface="panel" onClose={() => {}} assistant={{ id: 'builder', name: 'Builder', presence, statusLog: { read: async () => online, act: async () => online, names: { host: 'Mac mini', provider: 'Claude' } } }} />
   </aside>;

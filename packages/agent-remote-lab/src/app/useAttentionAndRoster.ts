@@ -4,6 +4,7 @@ import { attentionDestination, attentionSets, botDirectorySources as botDirector
 import { botViews, windowPrimaryViewId, type SubSessionLive, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { useOtherSessions, type OtherSessionSource } from '../features/chats/useOtherSessions.js';
 import { projectBotRoster, type BotRosterOptions } from '../kernel/bot-roster.js';
+import { projectShared } from '../features/chats/shared-roster.js';
 import { endedWorkSessions } from '../kernel/ended-work-sessions.js';
 import { mainSessionBusyMinutes, workingSubSessions } from '../features/tasks/task-directory.js';
 import { anythingHiddenInChats } from '../kernel/hidden-in-chats.js';
@@ -223,7 +224,9 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
   const projectSharedRoster = (shared: SharedFeedsSnapshot) => projectBotRoster(windowWorkspace.groups, otherSessions.sessions, rosterOptions(shared));
   // The app badge's number follows the shared state (unread chats and needs you) while the page runs; the service worker sets it with each push.
   // In a browser tab the title carries the same number; the installed app's title does not, as its icon's badge shows it.
-  const projectedRoster = useRef(projectSharedRoster); projectedRoster.current = projectSharedRoster;
+  // The committed render's projection, the one the roster on screen holds, so the count reuses the roster's projection of a snapshot.
+  const projectedRoster = useRef(projectSharedRoster);
+  useLayoutEffect(() => { projectedRoster.current = projectSharedRoster; });
   useEffect(() => {
     if (!accessReady) return;
     const badge = browserBadge(), inTab = !installedApp();
@@ -231,7 +234,8 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     // The whole roster is projected again for the count, so it runs after the paint of the first rows and of each push's rows,
     // at most once a frame however many pushes arrive.
     const stop = subscribeAfterPaint(sharedFeeds.subscribe, () => {
-      const next = appBadgeCount(projectedRoster.current(sharedFeeds.get()).sections.flatMap(section => section.rows));
+      // The roster on screen projected this snapshot with this render's inputs already; the count reads that projection.
+      const next = appBadgeCount(projectShared(projectedRoster.current, sharedFeeds.get()).sections.flatMap(section => section.rows));
       if (next === shown) return;
       shown = next;
       if (inTab) unreadInTitle.set(next);

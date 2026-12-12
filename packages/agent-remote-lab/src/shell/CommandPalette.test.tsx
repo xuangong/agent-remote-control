@@ -1,10 +1,11 @@
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleContext } from '@orchardworks/agent-client-web/react';
 import { render } from '../test/setup.js';
 import type { CommandItem } from './command-search.js';
 import { CommandPalette } from './CommandPalette.js';
+import type { MessageResults, SearchMessages } from './message-results.js';
 
 // jsdom has no modal dialogs. Like browsers, the stub ignores closing a closed dialog and queues the close event as a task.
 // The stubs are removed after each test.
@@ -44,18 +45,18 @@ const allKinds = [
 
 let setOpen: (open: boolean) => void = () => {};
 let setItems: (items: readonly CommandItem[]) => void = () => {};
-function Harness({ items: initialItems, initiallyOpen = true }: { items: readonly CommandItem[]; initiallyOpen?: boolean }) {
+function Harness({ items: initialItems, initiallyOpen = true, searchMessages }: { items: readonly CommandItem[]; initiallyOpen?: boolean; searchMessages?: SearchMessages }) {
   const [open, set] = useState(initiallyOpen);
   const [items, changeItems] = useState(initialItems);
   setOpen = set;
   setItems = changeItems;
   return <><button type="button" className="opener" onClick={() => set(true)}>Search</button>
-    <CommandPalette open={open} items={items} onClose={() => { log.push('close'); set(false); }} /></>;
+    <CommandPalette open={open} items={items} searchMessages={searchMessages} onClose={() => { log.push('close'); set(false); }} /></>;
 }
 
-async function palette(items: readonly CommandItem[] = allKinds, initiallyOpen = true) {
+async function palette(items: readonly CommandItem[] = allKinds, initiallyOpen = true, searchMessages?: SearchMessages) {
   log.length = 0;
-  const container = await render(<Harness items={items} initiallyOpen={initiallyOpen} />);
+  const container = await render(<Harness items={items} initiallyOpen={initiallyOpen} searchMessages={searchMessages} />);
   return { container, dialog: container.querySelector<HTMLDialogElement>('dialog[aria-label="Search"]')! };
 }
 const combobox = () => document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
@@ -287,4 +288,54 @@ it('speaks Chinese: the dialog, the field, the groups and the empty result', asy
   expect([...document.querySelectorAll('.lab-command-group-title')].map(title => title.textContent)).toEqual(['操作', '分组', '助手', '会话']);
   await type('zzzz-nothing');
   expect(document.querySelector('.lab-command-empty')!.textContent).toBe('没有找到');
+});
+
+describe('message text', () => {
+  const found = (offline = false): MessageResults => ({ offline, results: [{ id: 'm1', title: 'Gummies', at: 1, excerpt: { text: 'We met Shannon at the station', highlights: [[7, 14]] },
+    run: () => { log.push('run m1'); } }] });
+  const status = () => document.querySelector('.lab-command-empty')!.textContent;
+  const wait = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); await Promise.resolve(); });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is searched a moment after typing, listed after the names with the words marked, and opens its chat', async () => {
+    const search = vi.fn<SearchMessages>(async () => found());
+    await palette(allKinds, true, search);
+    await type('shannon');
+    expect(status()).toBe('Searching messages…');
+    await wait(199);
+    expect(search).not.toHaveBeenCalled();
+    await wait(1);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search.mock.calls[0]![0]).toBe('shannon');
+    expect([...document.querySelectorAll('[role="group"]')].map(group => group.getAttribute('aria-label'))).toEqual(['Messages']);
+    expect(titles()).toEqual(['Gummies']);
+    expect(document.querySelector('.lab-command-excerpt mark')!.textContent).toBe('Shannon');
+    expect(document.querySelector('.lab-command-excerpt')!.textContent).toBe('We met Shannon at the station');
+    expect(status()).toBe('');
+    await press('Enter');
+    expect(log).toEqual(['close', 'run m1']);
+  });
+
+  it('sends one search for a word typed quickly, and aborts the search of a query that changed', async () => {
+    const signals: AbortSignal[] = [];
+    const search = vi.fn<SearchMessages>(async (_query, signal) => { signals.push(signal); return found(); });
+    await palette(allKinds, true, search);
+    await type('sh'); await wait(100); await type('sha'); await wait(100); await type('shan');
+    await wait(200);
+    expect(search.mock.calls.map(call => call[0])).toEqual(['shan']);
+    await type('shann');
+    expect(signals[0]!.aborted).toBe(true);
+    expect(titles()).toEqual([]);
+  });
+
+  it('is not searched for one character, and says when only this device was searched', async () => {
+    const search = vi.fn<SearchMessages>(async () => ({ results: [], offline: true }));
+    await palette([], true, search);
+    await type('s'); await wait(400);
+    expect(search).not.toHaveBeenCalled();
+    expect(status()).toBe('No results');
+    await type('sx'); await wait(200);
+    expect(status()).toBe('Offline: only messages on this device');
+  });
 });

@@ -98,7 +98,10 @@ The regenerated compatibility digest alone changes nothing. Run the gate on the 
 
 The Mac runs WebKit; a Linux test Host runs everything else (its Host note has the commands). `--browsers chromium` runs every part
 that needs no WebKit: `verify`, `smoke`, `e2e-chromium`, and the Chromium part of `components` (`--project=*chromium*`) and of
-`preview-browser` (the tests whose name does not say `webkit`); `--browsers webkit` runs only the WebKit parts. `--workers
+`preview-browser` (the tests whose name does not say `webkit`); `--browsers webkit` runs only the WebKit parts, and `components:visual`:
+the visual-regression scene (`visual-surfaces.spec.ts`) on chromium-desktop against its darwin baselines, which only the Mac has.
+That part runs with `ARC_VISUAL_BASELINES=required` and `--update-snapshots=none`, so a missing baseline fails it instead of
+skipping; the component shards leave the scene out. No other component or preview test skips on a missing platform file. `--workers
 components=8,e2e-chromium=16` raises a tier's worker ceiling on a larger machine; the room the scheduler measures still decides.
 `--max-cores 28` caps the cores the gate keeps busy in whole cores (the Host's load limit) instead of 60 percent of them. With
 it, the preview tier runs beside the components; the flows never do, on any machine, and run before or after them. Verify runs

@@ -155,9 +155,11 @@ test('the bot flows run in Chromium only: WebKit drops them from a selection and
 test('a Linux machine without WebKit runs every Chromium part and leaves the WebKit parts', () => {
   const { run, covers, deferred } = scopeTiers(plan([], true).tiers, 'chromium');
   assert.deepEqual(run.map(tier => tier.id), ['verify', 'components', 'preview-browser', 'e2e-chromium', 'smoke']);
-  for (const step of run.find(tier => tier.id === 'components').steps) assert.deepEqual(step.command.slice(-1), ['--project=*chromium*']);
+  const components = run.find(tier => tier.id === 'components').steps;
+  assert.equal(components.length, 3);
+  for (const step of components) assert.deepEqual(step.command.slice(-2), ['--grep-invert=visual surfaces ', '--project=*chromium*']);
   assert.deepEqual(run.find(tier => tier.id === 'preview-browser').steps[0].command.slice(-1), ['--testNamePattern=^(?!.*webkit)']);
-  assert.deepEqual(deferred, ['components:webkit', 'preview-browser:webkit', 'e2e-webkit']);
+  assert.deepEqual(deferred, ['components:webkit', 'components:visual', 'preview-browser:webkit', 'e2e-webkit']);
   assert.deepEqual([...covers, ...deferred].sort(), partsOf(plan([], true).tiers.map(tier => tier.id)).sort());
 });
 
@@ -165,8 +167,13 @@ test('the Mac with --browsers webkit runs only the WebKit parts, and all is the 
   const full = plan([], true).tiers;
   const webkit = scopeTiers(full, 'webkit');
   assert.deepEqual(webkit.run.map(tier => tier.id), ['components', 'preview-browser', 'e2e-webkit']);
-  assert.deepEqual(webkit.covers, ['components:webkit', 'preview-browser:webkit', 'e2e-webkit']);
+  assert.deepEqual(webkit.covers, ['components:webkit', 'components:visual', 'preview-browser:webkit', 'e2e-webkit']);
   assert.deepEqual(webkit.run[1].steps[0].command.slice(-1), ['--testNamePattern=webkit']);
+  // The Mac also runs the visual scene on Chromium against the darwin baselines, whole, failing on a missing baseline.
+  const [shard, , , visual] = webkit.run[0].steps;
+  assert.deepEqual(shard.command.slice(-1), ['--project=*webkit*']);
+  assert.deepEqual(visual.command, ['pnpm', 'test:components', 'e2e/components/visual-surfaces.spec.ts', '--project=chromium-desktop', '--update-snapshots=none']);
+  assert.deepEqual(visual.env, { ARC_VISUAL_BASELINES: 'required' });
   assert.deepEqual(scopeTiers(full, 'all').run, full);
   assert.throws(() => scopeTiers(full, 'firefox'), /--browsers is one of all, chromium, webkit/);
 });
@@ -181,7 +188,7 @@ const at = { head: 'c1', tree: 't1', base: 'controller-v0.3.38' };
 test('a Linux receipt and a Mac WebKit receipt together cover a full plan; either alone does not', () => {
   assert.deepEqual(receiptProblems([receiptOf('chromium'), receiptOf('webkit')], at), []);
   assert.deepEqual(receiptProblems([receiptOf('all')], at), []);
-  assert.deepEqual(receiptProblems([receiptOf('chromium')], at), ['No receipt covers components:webkit, preview-browser:webkit, e2e-webkit.']);
+  assert.deepEqual(receiptProblems([receiptOf('chromium')], at), ['No receipt covers components:webkit, components:visual, preview-browser:webkit, e2e-webkit.']);
   assert.deepEqual(receiptProblems([receiptOf('webkit')], at), ['No receipt covers verify, components:chromium, preview-browser:chromium, e2e-chromium, smoke.']);
 });
 

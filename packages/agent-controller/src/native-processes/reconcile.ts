@@ -8,8 +8,10 @@ import { parseLaunchMarker, type LaunchMarker } from './launch-marker.js';
  * - Q1 A process is ours only by parent pid and launch marker, never by name: an `untracked` child has this Controller as its parent, carries this
  *   run's marker, is not in the registry, and has run at least `graceMs` (so a spawn whose registration is under way is left alone). A child whose
  *   start time is unknown is left alone.
- * - Q2 An `orphan` has lost its parent (pid 1, or a parent that is no process of the table) and carries this Controller's marker: from an earlier run
- *   (a Controller that crashed or updated), at once; from this run (what a CLI that died left behind), once it is unregistered past `graceMs`.
+ * - Q2 An `orphan` carries this Controller's marker and has lost the process that started it. From an earlier run (a Controller that crashed or
+ *   updated) it is ended at once whatever adopted it: pid 1, no process of the table, or a process without that run's marker, as a Linux subreaper
+ *   (`systemd --user`) adopts what a killed Controller left; one whose parent carries the same marker goes with its parent's group. From this run
+ *   (what a CLI that died left behind), it must be parentless (pid 1 or no process of the table) and unregistered past `graceMs`.
  * - Q3 A process with no marker, another Controller's marker, this Controller's own pid, or a pid under 2 is never chosen.
  * - Q4 `gone` lists the registered pids the table no longer shows.
  */
@@ -31,16 +33,20 @@ export function planReconcile(input: { rows: readonly ReconcileRow[]; markers: R
     if (!marker || marker.controller !== input.marker.controller) continue;
     const thisRun = marker.launch === input.marker.launch;
     const unregisteredPastGrace = !input.registered.has(row.pid) && row.started !== undefined && input.now - row.started >= graceMs;
+    const parentless = row.ppid === 1 || !present.has(row.ppid);
     if (row.ppid === input.controllerPid) { if (thisRun && unregisteredPastGrace) end.push({ pid: row.pid, why: 'untracked' }); }
-    else if ((row.ppid === 1 || !present.has(row.ppid)) && (!thisRun || unregisteredPastGrace)) end.push({ pid: row.pid, why: 'orphan' });
+    else if (thisRun ? parentless && unregisteredPastGrace : parentless || input.markers.get(row.ppid) !== input.markers.get(row.pid)) end.push({ pid: row.pid, why: 'orphan' });
   }
   return { end, gone: [...input.registered].filter(pid => !present.has(pid)) };
 }
 
-/** The pids whose marker is worth reading: this Controller's children and processes whose parent is gone. */
-export function markerCandidates(rows: readonly ReconcileRow[], controllerPid: number): number[] {
+/**
+ * The pids whose marker is worth reading: this Controller's children and processes whose parent is gone; `every` reads every process but the
+ * Controller, which the first pass does, so an earlier run's CLI a subreaper adopted is found too (the platform reads only the markers it may).
+ */
+export function markerCandidates(rows: readonly ReconcileRow[], controllerPid: number, every = false): number[] {
   const present = new Set(rows.map(row => row.pid));
-  return rows.filter(row => row.pid > 1 && row.pid !== controllerPid && (row.ppid === controllerPid || row.ppid === 1 || !present.has(row.ppid))).map(row => row.pid);
+  return rows.filter(row => row.pid > 1 && row.pid !== controllerPid && (every || row.ppid === controllerPid || row.ppid === 1 || !present.has(row.ppid))).map(row => row.pid);
 }
 
 /** The children of this run of the Controller that carry its marker: what a clean stop ends. */

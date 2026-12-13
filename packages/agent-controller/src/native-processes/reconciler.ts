@@ -11,7 +11,8 @@ import type { NativeProcessRegistry } from './registry.js';
  *   entries whose process is gone, counts each case and logs one line per process ended. One pass runs at a time; a pass that fails changes nothing.
  * - P2 `endChildren` ends every child of this run that carries its marker, each with SIGTERM then SIGKILL on its group, and counts them as `restart`
  *   releases: what a stop or an update leaves behind is nothing.
- * - P3 `start` runs a pass at once (an earlier run's orphans go first) and then every `RECONCILE_INTERVAL_MS`; `close` stops it.
+ * - P3 `start` runs a pass at once (an earlier run's orphans go first), which reads the marker of every process so it also finds those a subreaper
+ *   adopted, and then a pass every `RECONCILE_INTERVAL_MS` that reads only the candidates' markers; `close` stops it.
  * - P4 `earlierRunEnded` resolves once that first pass is over (at once before `start`, and whether the pass ended anything or failed), so a session
  *   open that waits for it never finds a CLI an earlier run left writing and takes it for a terminal outside the Controller.
  *
@@ -38,9 +39,9 @@ export function createNativeReconciler(ports: NativeReconcilerPorts) {
   let firstPass: Promise<void> = Promise.resolve();
   const log = (event: Parameters<NonNullable<NativeReconcilerPorts['diagnostic']>>[0]) => { try { ports.diagnostic?.(event); } catch { /* Logging never changes what is ended. */ } };
 
-  async function once(): Promise<void> {
+  async function once(every: boolean): Promise<void> {
     const rows = await ports.rows();
-    const markers = await ports.markers(markerCandidates(rows, ports.controllerPid));
+    const markers = await ports.markers(markerCandidates(rows, ports.controllerPid, every));
     const registered = new Set(ports.registry.list().map(entry => entry.pid));
     const plan = planReconcile({ rows, markers, controllerPid: ports.controllerPid, marker: ports.marker, registered, now: ports.now(), ...(ports.graceMs === undefined ? {} : { graceMs: ports.graceMs }) });
     for (const pid of plan.gone) { ports.registry.unregister(pid); counts.gone += 1; }
@@ -53,7 +54,8 @@ export function createNativeReconciler(ports: NativeReconcilerPorts) {
     }
     counts.passes += 1;
   }
-  const pass = (): Promise<void> => running ??= once().catch(() => undefined).finally(() => { running = undefined; });
+  const run = (every: boolean): Promise<void> => running ??= once(every).catch(() => undefined).finally(() => { running = undefined; });
+  const pass = (): Promise<void> => run(false);
   return {
     pass,
     async endChildren(): Promise<number> {
@@ -73,7 +75,7 @@ export function createNativeReconciler(ports: NativeReconcilerPorts) {
     earlierRunEnded: (): Promise<void> => firstPass,
     start(): void {
       if (cancel) return;
-      firstPass = pass();
+      firstPass = run(true);
       const schedule = ports.schedule ?? ((run, ms) => { const timer = setInterval(run, ms); timer.unref?.(); return () => clearInterval(timer); });
       cancel = schedule(() => { void pass(); }, RECONCILE_INTERVAL_MS);
     },

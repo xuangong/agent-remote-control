@@ -62,8 +62,14 @@ describe('reconciliation (Q1 to Q4)', () => {
       .toEqual([{ pid: 601, why: 'orphan' }, { pid: 602, why: 'orphan' }]);
     expect(plan([{ pid: 603, ppid: 1, started: NOW - GRACE }], { 603: mine }).end).toEqual([{ pid: 603, why: 'orphan' }]);
     expect(plan([{ pid: 603, ppid: 1, started: NOW }], { 603: mine }).end).toEqual([]);
-    // An earlier run's child whose parent still runs belongs to that parent until it exits.
-    expect(plan([{ pid: 700, ppid: 1, started: NOW }, { pid: 701, ppid: 700, started: NOW }], { 701: earlier }).end).toEqual([]);
+    // An earlier run's child whose parent carries the same marker goes with its parent's group.
+    expect(plan([{ pid: 700, ppid: 1, started: NOW }, { pid: 701, ppid: 700, started: NOW }], { 700: earlier, 701: earlier }).end).toEqual([{ pid: 700, why: 'orphan' }]);
+  });
+  it('ends at once what an earlier run left behind and a Linux subreaper adopted, and leaves an orphan of this run with a live parent', () => {
+    // The killed Controller's CLI was adopted by `systemd --user` (pid 900, no marker), which runs on: it is still the earlier run's orphan.
+    expect(plan([{ pid: 900, ppid: 1, started: NOW }, { pid: 901, ppid: 900, started: NOW }], { 901: earlier }).end).toEqual([{ pid: 901, why: 'orphan' }]);
+    expect(plan([{ pid: 900, ppid: 1, started: NOW }, { pid: 902, ppid: 900, started: NOW - GRACE }], { 902: mine }).end).toEqual([]);
+    expect(plan([{ pid: 900, ppid: 1, started: NOW }, { pid: 903, ppid: 900, started: NOW }], { 903: other }).end).toEqual([]);
   });
   it('drops registry entries whose process is gone', () => {
     expect(plan([{ pid: 501, ppid: CONTROLLER, started: NOW }], { 501: mine }, [501, 502]).gone).toEqual([502]);
@@ -105,6 +111,22 @@ describe('the reconciler (P1, P2)', () => {
     table([{ pid: 601, ppid: 1, started: 0 }]);
     await reconciler.earlierRunEnded();
     expect(ended).toEqual([601]);
+  });
+  it('reads every marker on its first pass, so it ends an earlier run\'s CLI a subreaper adopted, and only the candidates\' after it', async () => {
+    const registry = createNativeProcessRegistry(), ended: number[] = [], asked: number[][] = [];
+    let scheduled!: () => void;
+    const rows: ReconcileRow[] = [{ pid: 900, ppid: 1, started: 0 }, { pid: 901, ppid: 900, started: 0 }, { pid: 902, ppid: 1, started: 0 }];
+    const reconciler = createNativeReconciler({ controllerPid: CONTROLLER, marker: mine, registry, now: () => NOW, graceMs: GRACE,
+      rows: async () => rows.filter(row => !ended.includes(row.pid)),
+      markers: async pids => { asked.push([...pids]); return new Map(pids.filter(pid => pid === 901).map(pid => [pid, formatLaunchMarker(earlier)] as const)); },
+      end: async pid => { ended.push(pid); return 'terminated'; }, schedule: pass => { scheduled = pass; return () => {}; } });
+    reconciler.start();
+    await reconciler.earlierRunEnded();
+    expect(ended).toEqual([901]);
+    expect(asked[0]).toEqual([900, 901, 902]);
+    scheduled();
+    await reconciler.pass();
+    expect(asked[1]).toEqual([900, 902]);
   });
   it('leaves no child of this run when the Controller stops, registered or not, and nothing of another Controller', async () => {
     const h = harness([{ pid: 501, ppid: CONTROLLER, started: NOW }, { pid: 502, ppid: CONTROLLER, started: NOW }, { pid: 503, ppid: CONTROLLER, started: NOW }, { pid: 504, ppid: CONTROLLER, started: NOW }],

@@ -19,6 +19,8 @@ test('the list marks the open chat beside it on a desktop and nothing after Back
     await expect(bot.locator('[data-bot-place][aria-current]')).toHaveCount(1);
     return;
   }
+  // While the chat is open over the list its row stays current, as the rows of its subagents and work sessions do.
+  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
   await bot.getByRole('button', { name: 'Back to chats' }).first().click();
   await expect(rows.nth(1)).toBeVisible();
   await expect(bot.locator('[data-bot-place][aria-current]')).toHaveCount(0);

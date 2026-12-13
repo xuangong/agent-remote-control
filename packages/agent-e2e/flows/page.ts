@@ -136,6 +136,39 @@ export const rowOffset = (page: Page, text: string): Promise<number | undefined>
 }, text);
 
 /**
+ * Where the row that shows `text` sits once the timeline has stopped moving: the same offset over `frames` animation frames in a row, with
+ * nothing rendering it as `undefined`. A wheel's scroll and the rows it loads land over several frames, later on a loaded machine.
+ */
+export const settledRowOffset = (page: Page, text: string, frames = 6): Promise<number | undefined> => page.evaluate(async ({ needle, frames }) => {
+  const offset = () => {
+    const viewport = document.querySelector('[data-testid="timeline"]');
+    const entry = [...document.querySelectorAll('.agent-timeline-entry')].find(node => (node.textContent ?? '').includes(needle));
+    return viewport && entry ? Math.round(entry.getBoundingClientRect().top - viewport.getBoundingClientRect().top) : undefined;
+  };
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  let last = offset(), still = 0;
+  while (still < frames) { await frame(); const next = offset(); still = next === last ? still + 1 : 0; last = next; }
+  return last;
+}, { needle: text, frames });
+
+/**
+ * Wheels the timeline until the row that shows `text` rests between `from` and `to` pixels below its top, and resolves with where it rests.
+ * Each step waits for the timeline to stop moving before it reads the row, and wheels back when a step went past, so a slow frame never
+ * carries the reader beyond the row.
+ */
+export async function readTo(page: Page, text: string, { from = 100, to = 500, step = 250, timeout = 20_000 } = {}): Promise<number> {
+  await timelineScroll(page).hover();
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const offset = await settledRowOffset(page, text);
+    if (offset !== undefined && offset > from && offset < to) return offset;
+    if (Date.now() > deadline) throw new Error(`"${text}" did not rest between ${from} and ${to} px (last at ${offset ?? 'not rendered'})`);
+    // A row above the band, or not rendered yet, is further up the history; a row below the band was passed.
+    await page.mouse.wheel(0, offset !== undefined && offset >= to ? Math.min(step, offset - (from + to) / 2) : -step);
+  }
+}
+
+/**
  * Passes the page's WebSockets through to the Relay and lets a flow cut them, as a network drop does: `drop()` closes every open socket
  * of the page, and the page opens new ones by itself. With `held`, the Relay's first timeline page of a session, and every frame after it
  * on that socket, waits until `release()` (with `'agent_snapshot'`, the first snapshot of the session instead of the first timeline page); the page has by then everything else (the account, the Hosts, the subscription) but no

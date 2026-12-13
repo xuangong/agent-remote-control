@@ -98,10 +98,12 @@ function preparePage({ standalone, titleBar }: { standalone: boolean; titleBar: 
   for (const type of ['visibilitychange', 'pagehide', 'beforeunload', 'unload', 'freeze']) {
     window.addEventListener(type, event => { if (state.ended) event.stopImmediatePropagation(); }, true);
   }
-  const storage = navigator.storage as StorageManager | undefined;
-  if (storage?.persist) {
-    const persist = storage.persist.bind(storage);
-    storage.persist = () => { state.persistRequests += 1; return persist(); };
+  // Counted on the prototype: WebKit may hand the page a new `navigator.storage` object after a garbage collection, which would drop a
+  // method set on the instance the init script saw, and the page's request would go uncounted.
+  const manager = (window as { StorageManager?: { prototype: StorageManager } }).StorageManager?.prototype;
+  if (manager?.persist) {
+    const persist = manager.persist;
+    manager.persist = function (this: StorageManager) { state.persistRequests += 1; return persist.call(this); };
   }
   if (!standalone && !titleBar) return;
   if (standalone) Object.defineProperty(Navigator.prototype, 'standalone', { configurable: true, enumerable: true, get: () => true });

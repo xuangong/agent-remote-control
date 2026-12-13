@@ -8,10 +8,11 @@ import { frameShape, relayReadyFrames, runScriptedSession, scriptedRelay, settle
 
 /**
  * S3, the session wire across a deploy. A Worker and its Durable Object are deployed independently, and pages keep running the bundle
- * they loaded, so for minutes (phones: days) the release in production and the next one meet on one wire. Both sides decode strictly:
- * the Relay closes the channel with 1008 on a client frame with a field it does not know, and the client fails the channel on a
- * server frame with one. A release may therefore add a field or frame only once the other side of the previous release decodes it
- * (the release before 388205b7 did not decode `settle`, which is why this rule exists).
+ * they loaded, so for minutes (phones: days) the release in production and the next one meet on one wire. The Relay decodes strictly: it
+ * closes the channel with 1008 on a client frame with a field it does not know. Clients up to Controller 0.3.56 fail the channel on a
+ * server frame with one; the client of this tree reads past it and drops it (protocol.md, "Additive fields"). A release may therefore
+ * add a client field, or a server field old clients receive, only once the other side of the previous release decodes it (the release
+ * before 388205b7 did not decode `settle`, which is why this rule exists).
  *
  * `fixtures/release-388205b7.json` holds the verdicts of production's decoders (provenance in the file) on the frames this tree sends.
  * The tests play the verdicts: no frame of this tree may be one that production refuses.
@@ -101,7 +102,11 @@ describe('the client in production against the Relay of this tree', () => {
     const unknown = recording.clientReadyDecoder.filter(({ frame }) => 'settlement' in frame || 'futureFeature' in frame);
     expect(unknown.length).toBeGreaterThan(0);
     expect(unknown.every(({ verdict }) => verdict === 'refused')).toBe(true);
-    // The tree's own client agrees about a flag it does not know: the recorded rule holds for the current decoder too.
-    for (const { frame } of unknown) expect(decodeSessionChannelServerMessage(JSON.stringify(frame)).status).toBe('rejected');
+    // The tree's own client reads past a flag it does not know: it takes the frame without it, so once production runs this client a
+    // later Relay may add one.
+    for (const { frame } of unknown) {
+      const { settlement: _settlement, futureFeature: _future, ...known } = frame;
+      expect(decodeSessionChannelServerMessage(JSON.stringify(frame))).toEqual({ status: 'ok', value: known });
+    }
   });
 });

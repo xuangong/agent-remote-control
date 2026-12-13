@@ -396,7 +396,7 @@
         "E53",
         "E54",
         "E55",
-        "E56"
+        "E57"
       ],
       "invariants": [
         "lease-single-owner",
@@ -507,7 +507,7 @@
         "E53",
         "E54",
         "E55",
-        "E56"
+        "E57"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -958,7 +958,7 @@
         "E52b",
         "E52c",
         "E55",
-        "E56"
+        "E57"
       ],
       "invariants": [
         "draft-ownership",

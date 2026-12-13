@@ -1,4 +1,4 @@
-// E56, a sub-session's own subagents (item 97): the real page, Relay and Controller with a scripted provider. A bot starts a sub-session with
+// E57, a sub-session's own subagents (item 97): the real page, Relay and Controller with a scripted provider. A bot starts a sub-session with
 // create_sub_session; the sub-session then starts a native subagent, as Claude Code's Task tool does. Opened from the bot's conversation, the
 // sub-session shows that subagent's row in the same delegated-work fold a bot's main session has, and the row opens the subagent's own
 // conversation. One rule for every conversation, at a desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
@@ -26,7 +26,7 @@ async function openDelegated(page: Page, row: string): Promise<void> {
   await target.click();
 }
 
-describe.each(variants)('E56 at %s', (_name, view) => {
+describe.each(variants)('E57 at %s', (_name, view) => {
   let stack: Stack;
   beforeAll(async () => {
     stack = await startStack({ teams: true, tools: true, children: {}, turns: text => text.includes('Find the flaky test.') ? [{ reply: 'Probing the flaky test.' }] : undefined, sessions: {
@@ -35,7 +35,7 @@ describe.each(variants)('E56 at %s', (_name, view) => {
   });
   afterAll(async () => { await stack?.close(); });
 
-  it('E56: a sub-session shows the subagent it started as a row of its delegated work, and the row opens the subagent', async () => {
+  it('E57: a sub-session shows the subagent it started as a row of its delegated work, and the row opens the subagent', async () => {
     const { context, page } = await openPage(browser, stack.sessionUrl('chief'), view);
     try {
       await team(stack, context);

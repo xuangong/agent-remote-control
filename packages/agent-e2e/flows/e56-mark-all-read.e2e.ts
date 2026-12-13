@@ -2,7 +2,7 @@
 // the real page, Relay and Controller with a scripted provider. Chief and Tracker reply to the owner's messages from the command line, so
 // both chats are unread on a desktop and on a phone: each tab's title starts with "(2)" and each app badge says 2. "Mark all as read" in
 // the desktop list's menu takes the rows, the titles and both badges to nothing. A long press on the phone marks Tracker unread, which the
-// desktop shows at once; "Read all" in the phone's Edit mode reads it again everywhere. The page's badge calls are recorded in place of
+// desktop shows at once and keeps after a reload; "Read all" in the phone's Edit mode reads it again everywhere. The badge calls are recorded in place of
 // the Badging API. `E2E_BROWSER=webkit` runs both devices in WebKit.
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -83,6 +83,10 @@ it('E56: Mark all as read on a desktop clears every row, the titles and the badg
     await expect.poll(() => menu.getByRole('menuitem').first().innerText(), { timeout: 5_000 }).toBe('Mark as unread');
     await menu.getByRole('menuitem', { name: 'Mark as unread', exact: true }).click();
     for (const page of [phone.page, desktop.page]) await expect.poll(() => shows(page), { timeout: 10_000 }).toEqual([['Tracker'], 1, 1]);
+    // The mark is the account's: a desktop page loaded again finds Tracker still unread, counted in its title and badge.
+    await desktop.page.reload({ waitUntil: 'domcontentloaded' });
+    await row(desktop.page, 'Tracker').waitFor();
+    await expect.poll(() => shows(desktop.page), { timeout: 10_000 }).toEqual([['Tracker'], 1, 1]);
     // The long press opened nothing else: the phone is still on its list.
     expect(await phone.page.locator('.lab-bot-conversation:visible').count()).toBe(0);
 

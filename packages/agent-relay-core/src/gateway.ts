@@ -120,7 +120,9 @@ export function createHostedRelay(options: HostedRelayOptions) {
   type StateFeed = { snapshot: boolean; facts: boolean; hosts: Map<string, string>; entries: Map<string, string> };
   /** What a channel was last sent of its account's read positions; a fresh feed starts with a snapshot. */
   /** What a channel was last told of each read position: its time, and `!` after it while it is marked unread. */
-  type ReadFeed = { snapshot: boolean; since?: number; positions: Map<string, string> };
+  // `marks`: the channel asked for `reads=2`, so its frames carry the owner's marks as unread; a page built before marks asked for
+  // `reads=1` and reads positions alone, since its schema rejects a field it does not know.
+  type ReadFeed = { snapshot: boolean; marks: boolean; since?: number; positions: Map<string, string> };
   /** What a channel was last sent of each draft: its revision. */
   type DraftFeed = { snapshot: boolean; revisions: Map<string, number> };
   /** What a channel was last sent of each outbox entry, encoded. */
@@ -182,7 +184,8 @@ export function createHostedRelay(options: HostedRelayOptions) {
   function publishReads(socket: RelaySocket, channel: { subject: string; reads?: ReadFeed }) {
     const feed = channel.reads;
     if (!feed || socket.readyState !== 1) return;
-    const current = sessionReads.read(channel.subject);
+    const kept = sessionReads.read(channel.subject);
+    const current = feed.marks ? kept : { ...kept, reads: kept.reads.map(({ markedUnread: _mark, ...position }) => position) };
     const key = (read: { hostId: string; providerId: string; nativeSessionId: string }) => JSON.stringify([read.hostId, read.providerId, read.nativeSessionId]);
     const told = (read: SessionRead) => `${read.readAt}${read.markedUnread ? '!' : ''}`;
     const advanced = feed.snapshot ? current.reads : current.reads.filter(read => feed.positions.get(key(read)) !== told(read));
@@ -1142,7 +1145,7 @@ export function createHostedRelay(options: HostedRelayOptions) {
         if (count() >= 16) { socket.close(1013, 'Channel capacity reached'); return; }
         browserChannels.set(socket, { subject: grant.subject, expiresAt: () => sessions.expiresAt(request, grant), ...(route.searchParams.get('migrations') === '1' ? { migrations: new Set<string>() } : {}), ...(route.searchParams.get('titles') === '1' ? { titles: new Map<string, string>() } : {}), ...(route.searchParams.get('successions') === '1' ? { successions: new Set<string>() } : {}),
           ...(['1', '2'].includes(route.searchParams.get('states') ?? '') ? { states: { snapshot: true, facts: route.searchParams.get('states') === '2', hosts: new Map<string, string>(), entries: new Map<string, string>() } } : {}),
-          ...(route.searchParams.get('reads') === '1' ? { reads: { snapshot: true, positions: new Map<string, string>() } } : {}),
+          ...(['1', '2'].includes(route.searchParams.get('reads') ?? '') ? { reads: { snapshot: true, marks: route.searchParams.get('reads') === '2', positions: new Map<string, string>() } } : {}),
           ...(route.searchParams.get('drafts') === '1' ? { drafts: { snapshot: true, revisions: new Map<string, number>() } } : {}),
           ...(route.searchParams.get('outbox') === '1' ? { outbox: { snapshot: true, entries: new Map<string, string>() } } : {}),
           ...(route.searchParams.get('groups') === '1' ? { groups: { snapshot: true, revisions: new Map<string, number>() } } : {}) });

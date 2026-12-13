@@ -56,9 +56,11 @@ it('round trips native title updates and bounds their identity and revision', ()
   const encoded = protocol.encodeSessionChannelServerMessage(message as never);
   expect(encoded.status).toBe('ok');
   if (encoded.status === 'ok') expect(protocol.decodeSessionChannelServerMessage(encoded.json)).toEqual({ status: 'ok', value: message });
-  for (const invalid of [{ ...session, hostId: '' }, { ...session, title: 'x'.repeat(513) }, { ...session, revision: -1 }, { ...session, revision: Number.MAX_SAFE_INTEGER + 1 }, { ...session, extra: true }]) {
+  for (const invalid of [{ ...session, hostId: '' }, { ...session, title: 'x'.repeat(513) }, { ...session, revision: -1 }, { ...session, revision: Number.MAX_SAFE_INTEGER + 1 }]) {
     expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('session_title_updated', { session: invalid }))).status).toBe('rejected');
   }
+  // A field a newer Relay added is read past and dropped (protocol.md, "Additive fields").
+  expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('session_title_updated', { session: { ...session, extra: true } })))).toEqual({ status: 'ok', value: message });
 });
 
 it('round trips the groups feed, a snapshot and a change with deletions, and refuses a group without its revision', () => {
@@ -67,7 +69,10 @@ it('round trips the groups feed, a snapshot and a change with deletions, and ref
     expect(encoded.status).toBe('ok');
     if (encoded.status === 'ok') expect(protocol.decodeSessionChannelServerMessage(encoded.json)).toEqual({ status: 'ok', value: message });
   }
-  for (const groups of [[{ id: 'release' }], [{ id: '', revision: 1 }], [{ id: 'release', revision: -1 }], [{ id: 'release', revision: 1, title: 'Release' }]]) {
+  for (const groups of [[{ id: 'release' }], [{ id: '', revision: 1 }], [{ id: 'release', revision: -1 }]]) {
     expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('window_groups', { groups }))).status).toBe('rejected');
   }
+  // A field a newer Relay added is read past and dropped, whatever it holds.
+  expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('window_groups', { groups: [{ id: 'release', revision: 1, title: 'Release' }] }))))
+    .toEqual({ status: 'ok', value: frame('window_groups', { groups: [{ id: 'release', revision: 1 }] }) });
 });

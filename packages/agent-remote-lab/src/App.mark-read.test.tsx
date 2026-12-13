@@ -80,3 +80,37 @@ it('marks one chat read or unread from its menu and every chat read from the lis
     expect(items().map(item => item.textContent)).not.toContain('Mark as read');
   } finally { await app.close(); delete (navigator as { setAppBadge?: unknown }).setAppBadge; delete (navigator as { clearAppBadge?: unknown }).clearAppBadge; }
 });
+
+it('marks one group\'s chats read from its menu and leaves the other groups unread', async () => {
+  const scope = 'http://localhost/u/bot-mark-group-read/';
+  seedGroup(scope, botGroup('A')); seedGroup(scope, botGroup('B')); history.replaceState(null, '', '/?window=A');
+  const app = await mountBotApp(scope, { hosted: true });
+  const row = (name: string) => [...app.container.querySelectorAll<HTMLElement>('[aria-label="Chats"] .lab-bot-row')]
+    .find(item => item.querySelector('.lab-bot-name')?.textContent === name)!;
+  const unread = () => ['A1', 'A2', 'B1', 'B2'].filter(name => row(name)?.dataset.unread === 'true');
+  const menu = async (group: string) => {
+    const button = [...app.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.getAttribute('aria-label') === `Group actions: ${group}`);
+    expect(button, group).toBeDefined();
+    await act(async () => button!.click());
+    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  };
+  try {
+    await until(() => expect(app.workspace().window?.id).toBe('A'));
+    await app.switchMode('bot');
+    const at = Date.now();
+    await act(async () => {
+      app.emitReads({ snapshot: true, since: at - 60_000, reads: [] });
+      app.emitStates({ snapshot: true, hosts: [host], states: ['A1', 'A2', 'B1', 'B2'].map((id, index) => state(id, { replyAt: at - 1_000 * (index + 1), preview: `From ${id}.` })) });
+    });
+    await until(() => expect(unread()).toEqual(['A1', 'A2', 'B1', 'B2']));
+    // B's menu starts with Mark as read: B's chats move to their latest replies; A's stay unread.
+    const items = await menu('B');
+    expect(items[0]!.textContent).toBe('Mark as read');
+    await act(async () => items[0]!.click());
+    expect(app.markedReads).toEqual(expect.arrayContaining([{ nativeSessionId: 'B1', readAt: at - 3_000 }, { nativeSessionId: 'B2', readAt: at - 4_000 }]));
+    expect(app.markedReads).toHaveLength(2);
+    await until(() => expect(unread()).toEqual(['A1', 'A2']));
+    // With nothing unread in it, B's menu no longer offers it.
+    expect((await menu('B')).map(item => item.textContent)).not.toContain('Mark as read');
+  } finally { await app.close(); }
+});

@@ -30,14 +30,11 @@ export async function release(stack: Stack, context: BrowserContext, botId: stri
  * Types `text` and presses Enter, and resolves with the milliseconds from Enter until the bubble shows, until the reply shows, and every
  * word the page said meanwhile that a refused or stuck send says. Measured in the page, from mutations, so no polling adds to them.
  */
-/** A chip still beside the composer this long after Enter is a message held there. */
-const HELD_AFTER_MS = 500;
-
 export async function sendAndTime(page: Page, text: string, reply: string): Promise<{ bubbleMs: number; replyMs: number; refusals: string[]; held: boolean }> {
   const input = page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first();
   await input.focus();
   await page.keyboard.insertText(text);
-  await page.evaluate(({ text, reply, HELD_AFTER_MS }) => {
+  await page.evaluate(({ text, reply }) => {
     const conversation = document.querySelector('.lab-bot-conversation')!;
     const refusals = new Set<string>();
     const bad = /Not sent|does not take messages|Waiting for (?!network)|Waiting to send|没发出去|不接收消息/;
@@ -52,16 +49,16 @@ export async function sendAndTime(page: Page, text: string, reply: string): Prom
         const words = (conversation as HTMLElement).innerText.match(bad);
         if (words) refusals.add(words[0]);
         if (bubbleMs < 0 && bubble()) bubbleMs = performance.now() - start;
-        // Whether the message waited beside the composer: still a chip half a second after Enter. The frames the queue takes to dispatch
-        // it are not, also on a machine that runs flows in parallel, where they took up to 180 ms.
-        if (performance.now() - start > HELD_AFTER_MS && [...conversation.querySelectorAll<HTMLElement>('[data-testid="pending-send"]')].some(chip => chip.innerText.includes(text))) held = true;
+        // Whether the composer ever put the message into the chip beside it, the place of a message held for the session: watched from
+        // before Enter, on every change of the conversation, so no frame of it is missed.
+        if ([...conversation.querySelectorAll<HTMLElement>('[data-testid="pending-send"]')].some(chip => chip.innerText.includes(text))) held = true;
         if (bubbleMs >= 0 && answered()) { observer.disconnect(); clearTimeout(limit); done({ bubbleMs, replyMs: performance.now() - start, refusals: [...refusals], held }); }
       };
       const observer = new MutationObserver(check);
       observer.observe(conversation, { subtree: true, childList: true, characterData: true, attributes: true });
       const limit = setTimeout(() => { observer.disconnect(); done({ bubbleMs, replyMs: -1, refusals: [...refusals], held }); }, 30_000);
     });
-  }, { text, reply, HELD_AFTER_MS });
+  }, { text, reply });
   await page.keyboard.press('Enter');
   return await page.evaluate(() => (window as unknown as { e52: Promise<{ bubbleMs: number; replyMs: number; refusals: string[]; held: boolean }> }).e52);
 }
@@ -81,4 +78,21 @@ export async function settled(page: Page, text: string, reply: string): Promise<
     const pending = [...conversation.querySelectorAll<HTMLElement>('.agent-outgoing-message')].some(row => row.innerText.includes(text));
     return !pending && [...conversation.querySelectorAll<HTMLElement>('.agent-message-assistant')].some(row => row.innerText.includes(reply));
   }, { text, reply }, { timeout: 10_000, polling: 'raf' });
+}
+
+/** Records in each page of `context` when a `send_message` frame leaves it (`sentAt`), by the wall clock the flow also reads. */
+export async function recordSends(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const sent: Array<{ at: number; text: string }> = [];
+    (window as unknown as { e52Sends: typeof sent }).e52Sends = sent;
+    const original = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (this: WebSocket, data: string | ArrayBufferLike | Blob | ArrayBufferView) {
+      if (typeof data === 'string' && data.includes('"type":"send_message"')) sent.push({ at: Date.now(), text: data });
+      return original.call(this, data);
+    };
+  });
+}
+/** When the page's `send_message` frame carrying `text` left it, if it did. */
+export async function sentAt(page: Page, text: string): Promise<number | undefined> {
+  return page.evaluate(needle => (window as unknown as { e52Sends: Array<{ at: number; text: string }> }).e52Sends.find(frame => frame.text.includes(needle))?.at, JSON.stringify(text).slice(1, -1));
 }

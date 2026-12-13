@@ -1,15 +1,16 @@
 // E52b, a message sent while a new page wakes a bot let sleep (client-presentation.md C8, im-standard audit N2). The owner lets Chief sleep;
 // a little later a new page opens it, and that open resumes the runtime slowly, so the Relay says the Controller is preparing it; the page
-// sends while it prepares. Over many rounds, the owner's own bubble shows in the conversation at once, not beside the composer until the
-// runtime is up; the message is delivered once and answered, and after the reply there is still one bubble and one reply. "The bubble"
-// is the owner's own message row in the timeline (send-at-release.ts). Desktop viewport; `E2E_BROWSER=webkit` runs it in WebKit.
+// sends while it prepares. Over many rounds the owner's own bubble shows in the conversation at once: the composer never draws the message
+// as a chip beside it, and the message leaves the page before the runtime is ready. It is delivered once and answered, and after the reply
+// there is still one bubble and one reply. "The bubble" is the owner's own message row in the timeline (send-at-release.ts). Desktop
+// viewport; `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser, Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage, openPageIn } from './browser.js';
 import { holdsText } from './page.js';
-import { SEND_AT_RELEASE_SESSIONS, chiefId, ownBubbles, presenceOf, release, replies, sendAndTime, settled } from './send-at-release.js';
+import { SEND_AT_RELEASE_SESSIONS, chiefId, ownBubbles, presenceOf, recordSends, release, replies, sendAndTime, sentAt, settled } from './send-at-release.js';
 
 /** How long after the release each round opens the bot in a new page, and how long the cold resume of that open takes. */
 const REOPEN_DELAYS_MS = [0, 200, 500, 1_000, 2_000, 0, 300, 800, 1_500, 0] as const;
@@ -28,6 +29,7 @@ describe('E52b send while the bot wakes', () => {
   it('E52b: a message sent while a new page opens the slept bot and its runtime prepares shows its bubble at once and is delivered once', async () => {
     const { context, page: first } = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
     await team(stack, context);
+    await recordSends(context);
     const chief = await chiefId(stack, context);
     await first.close();
     let page: Page | undefined;
@@ -55,14 +57,19 @@ describe('E52b send while the bot wakes', () => {
       const shown = await openChief();
       // The owner sends once the open has started the runtime again, while it is still resuming.
       await expect.poll(() => stack.provider.opens('chief'), { timeout: 10_000 }).toBeGreaterThan(opens);
+      // The runtime is ready when its resume ends.
+      const runtimeReady = stack.provider.resumesEnded().then(() => Date.now());
       await startingShown(shown);
       const text = `Sent while it wakes ${round}.`;
       const timed = await sendAndTime(shown, text, `Echo: ${text}`);
       stack.provider.slowResume(0);
       rounds.push({ round, delayMs, ...timed });
-      process.stderr.write(`E52b round ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', round, delayMs, ...timed })}\n`);
+      const left = await sentAt(shown, text), ready = await runtimeReady;
+      process.stderr.write(`E52b round ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', round, delayMs, ...timed, leftBeforeReadyMs: left === undefined ? null : ready - left })}\n`);
       expect(timed.refusals, `round ${round}: nothing refused or held the message`).toEqual([]);
       expect(timed.held, `round ${round}: the message never waited beside the composer`).toBe(false);
+      expect(left, `round ${round}: the page sent the message`).toBeDefined();
+      expect(left!, `round ${round}: the message left the page before the runtime was ready`).toBeLessThan(ready);
       expect(timed.bubbleMs, `round ${round}: the bubble showed at once`).toBeGreaterThanOrEqual(0);
       expect(timed.bubbleMs, `round ${round}: the bubble showed at once`).toBeLessThan(1_000);
       expect(timed.replyMs, `round ${round}: the message was answered`).toBeGreaterThan(0);

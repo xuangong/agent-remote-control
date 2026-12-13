@@ -318,6 +318,12 @@ export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppli
   const outgoing = state?.outgoingMessages;
   const latest = useRef({ waitsWhileOpening, agentId, draftOnly, mutationBlocked, dispatchReady, sendAllowed, queueAllowed, pendingFirstInputContext, onSendMessage, onSendMessageContent, onUploadImage, imageRecipient, heldUntil, outgoing });
   latest.current = { waitsWhileOpening, agentId, draftOnly, mutationBlocked, dispatchReady, sendAllowed, queueAllowed, pendingFirstInputContext, onSendMessage, onSendMessageContent, onUploadImage, imageRecipient, heldUntil, outgoing };
+  // A plain message the session takes now is on its way to the conversation, where its bubble appears as it leaves (in this render's
+  // microtask): it is never drawn as a chip beside the composer, not even for a render. A chip is a message that waits: for the session,
+  // behind one still in flight, or for its images (N2).
+  const leaving = waiting.items[0];
+  const chipItems = leaving && !leaving.payload.containsImages && (leaving.phase === 'waiting' || leaving.phase === 'preparing') && readyToDeliver(leaving.payload)
+    ? waiting.items.filter(item => item !== leaving) : waiting.items;
   // A message waits for its session until the session is ready, however long it takes to open. It stops as Not sent, and is
   // never sent unasked later, only when the session cannot take it: a business reason, or a view that could not open it.
   const unsendable = availability.input === 'disabled' && !draftOnly ? availability.words : openFailed ? t('composer.openFailed') : undefined;
@@ -768,7 +774,7 @@ export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppli
       if (filePickerAgent.current !== agentId) return;
       try { editorRef.current?.insertParts(resourceDraft.add(files)); } catch (error) { currentDraft.feedback = { kind: 'error', message: errorWords(error, t, 'composer.resourceSelectionFailed') }; refresh(value => value + 1); }
     }} /> : null}
-    <PendingSendQueue items={waiting.items} onCancel={waiting.cancel} onRetry={waiting.retry} />
+    <PendingSendQueue items={chipItems} onCancel={waiting.cancel} onRetry={waiting.retry} />
     {/* What the composer says stands above the capsule, where the keyboard never covers it. */}
     {laterBlocked ? <p className="agent-composer-note" role="status">{laterBlocked}</p> : null}
     {waiting.items[0]?.phase === 'error' ? <p className="agent-composer-note" role="alert">

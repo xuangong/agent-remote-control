@@ -20,7 +20,7 @@ Module: `agent-client/src/replica/` (`send-state.ts`, `pending-messages.ts`, `st
 - C8. A history rewrite that removes the anchor row makes `sending` and `awaiting_echo` `unconfirmed` with the "history changed" words; `unconfirmed` and `failed` are left as they are. Applied by `PendingMessages.reconcile` only after the timeline is initialized and no replacement epoch is pending.
 - C9. A ledger loaded from storage becomes `unconfirmed` with the reload words (a saved error is kept); `failed` stays `failed`. A ledger written before row keys is read once as `unconfirmed` and written back in the new form.
 - C10. Only `failed` and `unconfirmed` may be retried or deleted (`canSettle`); retry moves to `sending`, clears the error and the new-attempt debt. Only `awaiting_echo` waits for an echo (`awaitsEcho`).
-- C11. Composer queue item phases: `waiting` -> `preparing` -> `sending` (dispatched) -> removed, or `error`. The composer chip is hidden once dispatched, so the conversation shows one "Sending" (`PendingSendQueue.tsx`).
+- C11. Composer queue item phases: `waiting` -> `preparing` -> `sending` (dispatched) -> removed, or `error`. The composer chip is hidden once dispatched, so the conversation shows one "Sending" (`PendingSendQueue.tsx`), and a plain message the session takes now is never drawn as a chip, not even for the render before its dispatch: a chip is a message that waits (for the session, behind one in flight, or for its images; `AgentComposer` `chipItems`).
 
 ## Limits
 - C12. A message's echo is a later `user_message` row after its anchor row (`afterKey`: row key, `epoch-start:<epoch>`, or `epoch-seq:<epoch>:<seq>` for streams without item keys); an older row with the same text is never taken (`pending-messages.ts`).

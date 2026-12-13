@@ -6,7 +6,8 @@
 // to the reply, and whether the message opened the runtime again (`reopened`). E52b opens the slept bot in a new page, whose open starts the
 // runtime again (a cold resume, so the Relay says the Controller is preparing it), and sends while it prepares: the owner's own bubble shows
 // in the conversation at once, not beside the composer until the runtime is up (client-presentation.md C8, im-standard audit N2).
-// "The bubble" is the owner's own message row in the conversation's timeline. Desktop viewport; `E2E_BROWSER=webkit` runs it in WebKit.
+// E52c sends into a wake that fails, or hangs past the open's deadline: the bubble stays, says Not sent with Retry, and a retry delivers it
+// once, also after the hung wake ends. "The bubble" is the owner's own message row in the conversation's timeline. Desktop viewport; `E2E_BROWSER=webkit` runs it in WebKit.
 import type { BrowserContext, Browser, Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
@@ -19,6 +20,8 @@ const DELAYS_MS = [0, 0, 50, 150, 300, 600, 1_000, 0, 250, 0] as const;
 /** E52b: how long after the release each round opens the bot in a new page, and how long the cold resume of that open takes. */
 const REOPEN_DELAYS_MS = [0, 200, 500, 1_000, 2_000, 0, 300, 800, 1_500, 0] as const;
 const COLD_RESUME_MS = 3_000;
+/** E52c: a wake that hangs this long, past the open's deadline. */
+const HUNG_WAKE_MS = 75_000;
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
   stack = await startStack({ teams: true, nativeTimeline: true, watcherLimits: { pollMs: 150, listMs: 150 }, sessions: {
@@ -79,6 +82,10 @@ async function sendAndTime(page: Page, text: string, reply: string): Promise<{ b
   await page.keyboard.press('Enter');
   return await page.evaluate(() => (window as unknown as { e52: Promise<{ bubbleMs: number; replyMs: number; refusals: string[]; held: boolean }> }).e52);
 }
+
+/** How many of the owner's own bubbles, and how many replies, hold `text`: a duplicate shows as two. */
+const ownBubbles = (page: Page, text: string) => page.locator('.lab-bot-conversation .agent-message-user', { hasText: text }).count();
+const replies = (page: Page, text: string) => page.locator('.lab-bot-conversation .agent-message-assistant', { hasText: text }).count();
 
 describe('E52 send at the release moment', () => {
   it('E52: a message sent as the bot goes to sleep shows at once, is never refused, and is delivered once and answered', async () => {
@@ -164,6 +171,11 @@ describe('E52 send at the release moment', () => {
       expect(timed.bubbleMs, `round ${round}: the bubble showed at once`).toBeLessThan(1_000);
       expect(timed.replyMs, `round ${round}: the message was answered`).toBeGreaterThan(0);
       expect((stack.provider.session('chief')?.sent ?? []).filter(sent => sent === text), `round ${round}: delivered once`).toHaveLength(1);
+      // After the reply, and once the page has settled: still one bubble and one reply, and nothing sent again.
+      await shown.waitForTimeout(1_000);
+      expect(await ownBubbles(shown, text), `round ${round}: one bubble after the reply`).toBe(1);
+      expect(await replies(shown, `Echo: ${text}`), `round ${round}: one reply`).toBe(1);
+      expect((stack.provider.session('chief')?.sent ?? []).filter(sent => sent === text), `round ${round}: still delivered once`).toHaveLength(1);
     }
     const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
     const median = (values: number[]) => sorted(values)[Math.floor(values.length / 2)]!;
@@ -172,4 +184,46 @@ describe('E52 send at the release moment', () => {
       replyMedianMs: Math.round(median(rounds.map(round => round.replyMs))), replyMaxMs: Math.round(Math.max(...rounds.map(round => round.replyMs))) })}\n`);
     await context.close();
   }, 400_000);
+
+  it.each([['fails', 'fail'], ['hangs', 'hang']] as const)('E52c: a message sent into a wake that %s shows at once, ends visibly Not sent with Retry, and a retry delivers it once', async (how, fault) => {
+    const { context, page } = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+    await team(stack, context);
+    const chief = await chiefId(context);
+    await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
+    await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await holdsText(page, 'Chief is ready.');
+    const warmup = `Warm up c ${fault}.`;
+    expect((await sendAndTime(page, warmup, `Echo: ${warmup}`)).replyMs, 'the warm-up was answered').toBeGreaterThan(0);
+    await expect.poll(() => presenceOf(context, chief), { timeout: 10_000 }).toBe('online');
+    await release(context, chief);
+    await expect.poll(() => presenceOf(context, chief), { timeout: 10_000 }).not.toBe('online');
+    const text = `Sent into a wake that ${how}.`;
+    const row = page.locator('.lab-bot-conversation .agent-outgoing-message', { hasText: text });
+    const retry = row.getByRole('button', { name: 'Retry message' });
+    // The wake the message asks for fails at once, or hangs past the open's deadline and only ends later.
+    const hangStarted = Date.now();
+    if (fault === 'fail') stack.provider.failOpens('chief', 'native_unresponsive'); else stack.provider.slowResume(HUNG_WAKE_MS);
+    try {
+      const input = page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first();
+      await input.focus();
+      await page.keyboard.insertText(text);
+      await page.keyboard.press('Enter');
+      await row.waitFor({ state: 'visible', timeout: 1_000 });
+      // Not lost: the owner's bubble stays, says Not sent, and offers Retry.
+      await expect.poll(() => row.getAttribute('data-delivery-state'), { timeout: 75_000, interval: 200 }).toBe('failed');
+      expect(await row.innerText()).toMatch(/Not sent/);
+      expect(await retry.isEnabled(), 'Retry is offered').toBe(true);
+      expect(stack.provider.session('chief')?.sent.filter(sent => sent === text) ?? [], 'nothing reached the runtime').toHaveLength(0);
+    } finally { stack.provider.failOpens('chief'); stack.provider.slowResume(0); }
+    await retry.click();
+    await showsText(page, `Echo: ${text}`, 30_000);
+    // A hung wake that ends after the retry never delivers the first attempt as well.
+    if (fault === 'hang') await page.waitForTimeout(Math.max(0, hangStarted + HUNG_WAKE_MS + 2_000 - Date.now()));
+    else await page.waitForTimeout(1_000);
+    // Counted in the session's native history: a wake that ends late opens a runtime of its own, whose `sent` starts empty.
+    expect(stack.provider.history('chief').filter(entry => entry.role === 'user' && entry.text === text), 'delivered once').toHaveLength(1);
+    expect(await ownBubbles(page, text), 'one bubble').toBe(1);
+    expect(await replies(page, `Echo: ${text}`), 'one reply').toBe(1);
+    await context.close();
+  }, 150_000);
 });

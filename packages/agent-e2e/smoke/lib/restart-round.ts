@@ -1,5 +1,6 @@
 import { startLatencyProxy } from '../../faults/latency-proxy.mjs';
 import { noBlankFrame, noDuplicateItemKey, noSessionConnectionLabel, journalSequencesContiguous, messagesSettleOnce, oneReplacementPerRestart, turnRowsCompleteAfterReturn, type InvariantResult, type MarkerName } from '../invariants/index.js';
+import { result } from '../invariants/types.js';
 import type { ScheduleStep } from '../report.js';
 import type { RunContext } from '../scenario.js';
 import { TranscriptRecorder } from '../transcript.js';
@@ -100,6 +101,8 @@ export async function runRestartRound(context: RunContext, plan: RoundPlan, reco
     const results = [
       oneReplacementPerRestart(wire), journalSequencesContiguous(wire), messagesSettleOnce(wire, { final: false }), noDuplicateItemKey(wire, outcome),
       noBlankFrame(outcome), noSessionConnectionLabel(outcome),
+      // A page that never recovers never sends the follow-up turn: this names that cause before the missing turn below.
+      result('page-recovers-after-restart', 1, measurements.pageRecovered ? [] : [{ message: 'the page did not show the conversation live again within 120 s of the restart', detail: measurements.pageAtRecoveryDeadline }]),
       // Each turn is found by the word only its own prompt carries: the rounds of a run ask the same questions.
       turnRowsCompleteAfterReturn(outcome, [{ prompt: word, requireReply: false }, { prompt: `Reply with the single word ${after}` }]),
     ];

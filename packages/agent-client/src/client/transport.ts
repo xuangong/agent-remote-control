@@ -111,8 +111,11 @@ export interface RemoteAgentTransport {
   reopenRelayLink?(): void;
   /** The account's read positions, shared by every device; the listener receives the current view at once and on each change. */
   watchSessionReads?(listener: (reads: import('./session-reads.js').SessionReadsView) => void): () => void;
-  /** Records that the owner has seen a session's replies up to readAt; positions never move back. */
-  markSessionRead?(session: import('./session-states.js').SessionStateRef, readAt: number): void;
+  /**
+   * Records that the owner has seen a session's replies up to readAt and clears its mark as unread, or sets the mark with
+   * `unread`; positions never move back.
+   */
+  markSessionRead?(session: import('./session-states.js').SessionStateRef, readAt: number, options?: { unread?: boolean }): void;
   /** The account's drafts, shared by every device; the listener receives the current view at once and on each change. */
   watchSessionDrafts?(listener: (drafts: import('./session-drafts.js').SessionDraftsView) => void): () => void;
   /** Saves a session's draft for every device (an empty text clears it) and resolves with the revision it got. */

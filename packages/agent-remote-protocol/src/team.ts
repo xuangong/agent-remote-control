@@ -6,7 +6,7 @@ import { HOST_NOTE_LIMIT, HOST_NOTE_WHY_LIMIT } from './host-notes.js';
 import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttachment, BotId, BotFact, BotGuidance, BotMission, BotName, BotPersonality, STYLE_LIMIT, Board, BOARD_ITEM_LIMIT, BOARD_PLAN_LIMIT, BoardItem, BoardItemEdit, BoardPlanEdit, Page, PageId, PAGES_PER_BOT } from './bots.js';
 import { ChainId, StandingApproval, TurnCause } from './chains.js';
 import { BotSaid } from './bot-thread.js';
-import { Routine, ROUTINES_PER_BOT, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT } from './routines.js';
+import { Routine, ROUTINES_PER_BOT, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT, ROUTINE_USD_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
 import { MemoryShelf, MemoryTier, NOTE_DAYS_MAX, RECALL_MAX } from './memory-tiers.js';
 import { BotMove, BOT_MOVES_KEPT, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT } from './bot-migration.js';
@@ -391,7 +391,9 @@ export const TeamHostCall = Type.Union([
   // A standing bot's chief moves it to another standing bot, or to the person (`chief` person).
   Type.Object({ action: Type.Literal('set_chief'), owner: BotCaller, bot: Type.String({ minLength: 1, maxLength: 300 }), chief: Type.String({ minLength: 1, maxLength: 300 }) }, object),
   // A bot reads its own board, or the board of a standing bot it is chief of (read only); item names one item with its whole brief.
-  Type.Object({ action: Type.Literal('board'), owner: BotCaller, bot: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), item: Type.Optional(BoardItem.properties.key), workLog: Type.Optional(Type.Literal(true)) }, object),
+  // since: only the items and plan that changed after this time (ms), with how many others stand unchanged.
+  Type.Object({ action: Type.Literal('board'), owner: BotCaller, bot: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), item: Type.Optional(BoardItem.properties.key), workLog: Type.Optional(Type.Literal(true)),
+    since: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })) }, object),
   // Every write names the version it read (bots design 6.1). A new item names none; `assignee` is a bot by name or id, or self. parent null clears it.
   Type.Object({ action: Type.Literal('update_board'), owner: BotCaller,
     items: Type.Optional(Type.Array(BoardItemEdit, { minItems: 1, maxItems: 10 })), plan: Type.Optional(BoardPlanEdit) }, object),
@@ -401,6 +403,7 @@ export const TeamHostCall = Type.Union([
   // A bot sets one of its routines by name (replacing the one of that name); a bot's routine runs in its own session, or in a sub-session when it names another model.
   Type.Object({ action: Type.Literal('set_routine'), owner: BotCaller, name: Routine.properties.name, schedule: RoutineSchedule, prompt: Type.Optional(Type.String({ minLength: 1, maxLength: ROUTINE_PROMPT_LIMIT })),
     model: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })), maxRunsPerDay: Type.Optional(Type.Integer({ minimum: 1, maximum: ROUTINE_RUNS_PER_DAY_LIMIT })),
+    maxUsdPerDay: Type.Optional(Type.Number({ minimum: 0.01, maximum: ROUTINE_USD_PER_DAY_LIMIT })),
     /** The routine ends by itself after this many minutes from now. */
     untilMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 * 24 * 60 })),
     /** What started the turn the call is made in: an unattended chain sets no routines. */

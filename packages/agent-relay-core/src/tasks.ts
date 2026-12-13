@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { BOT_MESSAGE_LIMIT, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
+import { BOT_MESSAGE_LIMIT, routineSilent, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
   type TeamHostCall, type TeamMember, type TeamTask, type TaskGoalAsk, type TaskGoalReport, type TaskGoalView, type TaskOutcome, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
@@ -338,9 +338,10 @@ export class TaskGroups {
       touch(team, item, now);
       // A self-review and a work triage end silently: the line is the run's record, and neither starts a turn of its bot.
       // A routine's run that did not finish is told by its routine, once for its cause (`BotRoutines`), not as a result.
-      // A routine run's result is in the run's chain: the bot's turn that reads it is the turn the run woke.
+      // A routine run's result is in the run's chain: the bot's turn that reads it is the turn the run woke. A run that found nothing for its bot
+      // ends with `[SILENT]`: its result stays on the sub-session and the run, and the bot is not woken.
       const runChain = routineRunChain(team);
-      if (!item.review && !item.triage && !item.quiet && !(runChain && call.outcome !== 'finished')) { const sent = enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now); if (runChain && sent.status === 'queued') sent.chain ??= runChain; }
+      if (!item.review && !item.triage && !item.quiet && !(runChain && (call.outcome !== 'finished' || routineSilent(item.result?.text)))) { const sent = enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now); if (runChain && sent.status === 'queued') sent.chain ??= runChain; }
       return { taskId: team.id, state: item.state };
     });
   }

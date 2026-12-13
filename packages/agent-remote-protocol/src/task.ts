@@ -401,13 +401,23 @@ function eventLines(events: readonly string[], dropped: number): string[] {
  * The frame of a routine's run, written from the record. detail: what the Relay says about this run (`quiet`, `run 14 · due 08:30 · started 09:20`,
  * `test`, `event 3`). prompt: the routine's own text. events: the payloads a webhook received, as fenced data. items and subSessions: the bot's open work, listed on a quiet run. missed: the runs this one stands for.
  */
-export function routineText(input: { name: string; detail: string; quiet: boolean; prompt?: string; missed?: { count: number; since: string }; events?: readonly string[]; eventsDropped?: number; items?: ReadonlyArray<{ title: string; status: string; report?: string }>; subSessions?: readonly RoutineSubSession[] }): string {
+export function routineText(input: { name: string; detail: string; quiet: boolean; prompt?: string; missed?: { count: number; since: string }; events?: readonly string[]; eventsDropped?: number; items?: ReadonlyArray<{ title: string; status: string; report?: string }>; subSessions?: readonly RoutineSubSession[];
+  /** What the last finished run of this routine found and when it read up to, as the Relay's clock text and epoch ms. */
+  carry?: { run: number; since: string; sinceMs: number; summary: string };
+  /** The run works in a sub-session of its own: it may end silently. */
+  sub?: true }): string {
   const subs = (input.subSessions ?? []).map(sub => quoteFrames(`Sub-session "${heading(sub.name).replace(/"/g, "'")}" · ${sub.idle ? `idle ${sub.idle}` : 'working'}${sub.lastWork ? ` · last: ${heading(sub.lastWork)}` : ''}${sub.step ? ` · now: ${heading(sub.step)}` : ''}`));
   return [`[Routine "${heading(input.name).replace(/"/g, "'")}" · ${heading(input.detail)}]`, ...(input.prompt ? input.prompt.split('\n').map(line => quoteFrames(line)) : []),
     ...(input.missed ? [quoteFrames(`${input.missed.count} earlier ${input.missed.count === 1 ? 'run was' : 'runs were'} missed while you could not be reached, the first due ${heading(input.missed.since)}.`)] : []),
     ...(input.events?.length ? eventLines(input.events, input.eventsDropped ?? 0) : []),
-    ...(input.items ?? []).map(item => quoteFrames(`${heading(item.title)} · ${item.status}${item.report ? ` · ${item.report}` : ''}`)), ...subs, input.quiet ? QUIET_GUIDANCE : ROUTINE_GUIDANCE].join('\n');
+    ...(input.items ?? []).map(item => quoteFrames(`${heading(item.title)} · ${item.status}${item.report ? ` · ${item.report}` : ''}`)), ...subs,
+    ...(input.carry ? [`Run ${input.carry.run} of this routine read up to ${heading(input.carry.since)} and found:`, ...input.carry.summary.split('\n').map(line => `> ${quoteFrames(line)}`), carryGuidance(input.carry.sinceMs)] : []),
+    input.quiet ? QUIET_GUIDANCE : ROUTINE_GUIDANCE, ...(input.sub ? [ROUTINE_SILENT_GUIDANCE] : [])].join('\n');
 }
+/** How a run builds on what the run before it carried: it reads only what changed since then. */
+export const carryGuidance = (sinceMs: number) => `Build on that and read only what changed since: board with since ${sinceMs}; read_bot and read_sub_session give only what you have not read yet. Do not read everything again.`;
+/** What a run in a sub-session of its own ends with when its bot needs nothing: the marker alone, which keeps its bot asleep. */
+export const ROUTINE_SILENT_GUIDANCE = 'If nothing changed that your bot needs to know or act on, end with only [SILENT] as your final text (or final_summary): your bot is not woken. Otherwise end with only what changed.';
 /** The line that names the board item a message serves, written by the Relay from the record: `[Item 7 "Run the regression" · from Chief]`. */
 export function itemTagText(input: { key: number; title: string; from: string }): string {
   return `[Item ${input.key} "${heading(input.title).replace(/"/g, "'")}" · from ${heading(input.from)}]`;

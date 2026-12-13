@@ -30,6 +30,23 @@ export const WORK_BASE_MINUTES = 5;
 export const WORK_WAITING_MINUTES = 30;
 export const WORK_MAX_MINUTES = 120;
 export const WORK_USAGE_DAYS = 35;
+/** Wakes of the main session the work routine asks for within this many minutes of its last one wait and go as one, unless a signal is urgent. */
+export const WORK_BATCH_MINUTES = 30;
+/** A routine's daily ≈$ cap when it sets none: the self-review's, and every other routine's. */
+export const REVIEW_USD_PER_DAY = 1;
+export const ROUTINE_USD_PER_DAY = 5;
+export const ROUTINE_USD_PER_DAY_LIMIT = 10_000;
+/** What a run carries to the next run of its routine: its summary, at most this long. */
+export const ROUTINE_CARRY_CHARS = 1500;
+/**
+ * The marker a run in a sub-session of its own ends with when it found nothing that needs its bot: its result is kept on the run and never
+ * reaches the bot (as Hermes Agent's cron does). It counts when it is the whole final text, or its first or last line.
+ */
+export const ROUTINE_SILENT = '[SILENT]';
+export function routineSilent(text: string | undefined): boolean {
+  const lines = (text ?? '').trim().split('\n').map(line => line.trim()).filter(Boolean);
+  return lines.length > 0 && (lines[0] === ROUTINE_SILENT || lines.at(-1) === ROUTINE_SILENT);
+}
 /** The most items the heartbeat remembers as named: a board's open items. */
 export const WORK_JUDGED_LIMIT = 50;
 /** What a work run did: nothing (no signal), a triage that woke nobody, or woke the bot's main session. */
@@ -96,14 +113,25 @@ export const Routine = Type.Object({
    */
   beat: Type.Optional(Type.Object({ watch: Type.String({ pattern: '^[0-9a-f]{16}$' }), step: Type.Integer({ minimum: 0, maximum: 10 }), checkedAt: Type.Optional(time), wokeAt: Type.Optional(time),
     judged: Type.Optional(Type.Array(Type.Object({ key: Type.Integer({ minimum: 1 }), at: time, run: Type.Integer({ minimum: 1 }) }, strict), { maxItems: WORK_JUDGED_LIMIT })) }, strict)),
-  /** What the routine's runs cost by local day (the latest WORK_USAGE_DAYS), from recorded usage and the price table. */
+  /** What the routine's runs cost by local day (the latest WORK_USAGE_DAYS), from recorded usage and the price table: every routine keeps one, for its daily cap. */
   usage: Type.Optional(Type.Array(Type.Object({ day: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }), usd: Type.Number({ minimum: 0 }), tokens: count, runs: count }, strict), { maxItems: WORK_USAGE_DAYS })),
   anchor: time, dueAt: Type.Optional(time), endsAt: Type.Optional(time), missed: Type.Optional(Type.Integer({ minimum: 1 })),
   maxRunsPerDay: Type.Optional(Type.Integer({ minimum: 1, maximum: ROUTINE_RUNS_PER_DAY_LIMIT })),
+  /** The routine's own daily ≈$ cap: once its tally for the local day reaches it, its due times are skipped until the next day. `routineDailyCap` when none is set. */
+  maxUsdPerDay: Type.Optional(Type.Number({ minimum: 0.01, maximum: ROUTINE_USD_PER_DAY_LIMIT })),
+  /**
+   * What the last finished run carries to the next one (design E): its summary and the time it read up to. The next run reads only what changed
+   * since then (board since, unread content of sessions) and builds on the summary instead of reading everything again.
+   */
+  carry: Type.Optional(Type.Object({ run: Type.Integer({ minimum: 1 }), at: time, summary: Type.String({ minLength: 1, maxLength: ROUTINE_CARRY_CHARS }) }, strict)),
   runCount: count, runs: Type.Array(RoutineRun, { maxItems: ROUTINE_RUNS_KEPT }),
 }, strict);
 export type Routine = Static<typeof Routine>;
 export const isRoutine = (value: unknown): value is Routine => Value.Check(Routine, value);
+/** A routine's daily ≈$ cap: its own, else the self-review's or every other routine's default. */
+export const routineDailyCap = (routine: Pick<Routine, 'maxUsdPerDay' | 'review'>): number => routine.maxUsdPerDay ?? (routine.review ? REVIEW_USD_PER_DAY : ROUTINE_USD_PER_DAY);
+/** What a routine spent on a local day, from its tally. */
+export const routineSpent = (routine: Pick<Routine, 'usage'>, day: string): number => routine.usage?.find(row => row.day === day)?.usd ?? 0;
 
 /**
  * When the Relay began to keep a run's own turn apart from its chain's follow-on work: 0.3.49 reached the Relay at 2026-12-11 11:42:34 UTC.

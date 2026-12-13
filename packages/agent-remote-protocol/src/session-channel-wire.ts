@@ -33,6 +33,8 @@ export const SESSION_CHANNEL_IDLE_TIMEOUT_MS = 5 * 60_000;
 export const SESSION_CAPACITY_CLOSE_CODE = 4029;
 /** A subscription closed so that one in more recent use could open; the client resumes it when it is in use again. */
 export const SESSION_PREEMPTED_CLOSE_CODE = 4030;
+/** A subscription refused because another native client (a terminal, or a CLI an earlier Controller left) holds the session; the refusal lasts only while it does, so the client checks again. */
+export const SESSION_OWNED_CLOSE_CODE = 4031;
 const PREEMPTED_REASON = 'Paused to free a connection for a window used more recently. Return to this window to resume.';
 
 /** An open subscription the Relay may close so that one in more recent use can open. */

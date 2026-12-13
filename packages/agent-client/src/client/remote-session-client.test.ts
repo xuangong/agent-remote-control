@@ -422,6 +422,40 @@ describe('RemoteSessionClient', () => {
     client.stop();
   });
 
+  it('checks a session another native client holds again while it is shown, quietly, and comes back once that client is gone', async () => {
+    const transport = new FakeTransport();
+    const replica = new AgentReplica();
+    const checks: Array<{ delayMs: number; run: () => void }> = [];
+    const client = new RemoteSessionClient('agent-one', transport, replica, { scheduleReconnect: (delayMs, run) => { checks.push({ delayMs, run }); return () => {}; } });
+    const statuses: string[] = [];
+    client.subscribeStatus(status => statuses.push(status));
+    client.start();
+    const reason = 'This session is controlled by another native client. Take control to interrupt it and resume here.';
+    transport.disconnect({ permanent: true, owned: true, reason });
+    await transport.settle();
+    expect(client.getSessionState().connection).toBe('unavailable');
+    expect(checks.map(check => check.delayMs)).toEqual([2_000]);
+    // The client still holds the session: the check finds it, the page stays as it was and says nothing new.
+    checks.shift()!.run();
+    expect(transport.connections).toBe(2);
+    transport.disconnect({ permanent: true, owned: true, reason });
+    await transport.settle();
+    expect(statuses).toEqual(['idle', 'connecting', 'unavailable']);
+    expect(replica.getState().diagnostics.filter(diagnostic => diagnostic.code === 'session_unavailable')).toHaveLength(1);
+    // A session the page does not show is not checked until it is shown.
+    client.setActive(false);
+    checks.shift()!.run();
+    expect(transport.connections).toBe(2);
+    client.setActive(true);
+    checks.shift()!.run();
+    expect(transport.connections).toBe(3);
+    // That client ended: the Relay admits the session and the page is live again.
+    transport.open();
+    transport.emit({ protocolVersion: '1.8.0', type: 'negotiated' });
+    expect(statuses.at(-1)).toBe('catching_up');
+    client.stop();
+  });
+
   it('reconnects from the retained cursor and keeps the existing Timeline during Snapshot refresh', async () => {
     const transport = new FakeTransport();
     const replica = new AgentReplica();

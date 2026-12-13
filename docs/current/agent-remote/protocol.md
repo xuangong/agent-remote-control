@@ -159,6 +159,8 @@ Normal negotiation remains unchanged. Opening a tracked session establishes the 
 
 A browser multiplexes its session and activity subscriptions over two session channels. Every subscription holds one Relay stream, and an account may hold at most 64 streams across all its browsers, devices and Hosts; a Host accepts at most 128. A subscription refused at either limit closes with code 4029 and a reason that says what frees a slot. Clients keep retrying it and show the reason instead of only reporting a reconnect; older clients treat the code as a retryable refusal.
 
+A subscription refused because another native client holds the session (a terminal, or a CLI a killed Controller left) closes with code 4031 and the `native_session_owned` reason. Clients show the session as unavailable with the offer to take control, and check again every 2 seconds while the session is shown, without leaving that state, so the page is live again within 2 seconds of that client ending. Other refusals that retrying cannot help still close with 1008. Clients that do not know 4031 treat it as a retryable refusal.
+
 Clients ping every 30 seconds while their page is visible and every minute while it is hidden, without requiring replies while hidden. The Relay closes a channel that has sent nothing for five minutes, which releases the streams of pages a browser froze or a device dropped without closing their connections. A page that resumes after that probes its channel and reconnects.
 
 ### Allocation by recent use

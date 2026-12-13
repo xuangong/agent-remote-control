@@ -48,7 +48,10 @@ import {
 import { withMessageKey } from '../presentation/locale-choice.js';
 import type { MessageKey } from '../presentation/messages.js';
 
-/** unavailable: the Relay refused the session (for example a native client owns it); it is not retried until the page resumes or the session reopens. */
+/**
+ * unavailable: the Relay refused the session; it is not retried until the page resumes or the session reopens, except while another native client
+ * holds it, which the client checks again every `OWNED_RECHECK_MS` while the session is shown, without leaving the state.
+ */
 /**
  * Whether the page asks to be told that the Controller is preparing a session (`negotiate.preparing`). The page and the Relay deploy together, so only the instant of a deploy puts a new page
  * on an older Relay, which refuses the field and ends the channel with 1008; the channel pool then leaves the field out and negotiates again (`session-channel-transport.ts`).
@@ -88,6 +91,8 @@ interface PendingOperation {
 }
 
 const TAIL_LIMIT_MAX = 200;
+/** How often a shown session another native client holds is checked again: it returns within this long of that client ending. */
+export const OWNED_RECHECK_MS = 2_000;
 /** How many connections may ask whether one unconfirmed message arrived, so a connection that drops on the question cannot loop. */
 const SETTLEMENT_ASKS = 3;
 
@@ -143,6 +148,8 @@ export class RemoteSessionClient {
   private inactiveSince?: number;
   /** The Relay closed the subscription for one in more recent use; it reconnects when it is in use again. */
   private paused = false;
+  /** The session is unavailable because another native client holds it, so it is checked again. */
+  private ownedRefusal = false;
   /** Unconfirmed messages whose settlement is being asked, and how often each was asked, by message id. */
   private readonly settling = new Set<string>();
   private readonly settlementAsks = new Map<string, number>();
@@ -208,7 +215,8 @@ export class RemoteSessionClient {
     this.connect();
   }
 
-  private connect(): void {
+  /** `quiet`: a check of a session another native client holds, which keeps the page's state until the Relay admits the session. */
+  private connect(quiet = false): void {
     const generation = ++this.generation;
     if (this.connection) {
       this.rejectPendingOperations(
@@ -224,8 +232,11 @@ export class RemoteSessionClient {
     this.itemDetailSupported = false;
     this.controlRequested = false;
     this.controlAcquiring = false;
-    if (this.requireSessionControl) this.replica.setSessionControl({ access: 'checking', available: false });
-    this.setStatus('connecting');
+    if (!quiet) {
+      this.ownedRefusal = false;
+      if (this.requireSessionControl) this.replica.setSessionControl({ access: 'checking', available: false });
+      this.setStatus('connecting');
+    }
     this.armConnectionDeadline(generation);
     this.unsubscribeDiagnostic = this.transport.onDiagnostic((diagnostic) => {
       if (generation !== this.generation) return;
@@ -240,7 +251,7 @@ export class RemoteSessionClient {
       onMessage: (message) => this.receive(generation, message),
       onDisconnect: (closure) => {
         if (generation !== this.generation) return;
-        if (closure?.permanent) this.refuseDisconnected(generation, closure.reason);
+        if (closure?.permanent) this.refuseDisconnected(generation, closure.reason, closure.owned === true);
         // A session nobody uses waits for its next use instead of competing for a stream.
         else if (closure?.preempted || closure?.capacity && (!this.active || this.pageHidden)) this.pauseDisconnected(generation, closure.reason);
         else {
@@ -930,13 +941,26 @@ export class RemoteSessionClient {
     if (this.active && !this.pageHidden) queueMicrotask(() => { if (this.active && !this.pageHidden) this.resume(); });
   }
 
-  private refuseDisconnected(generation: number, reason: string): void {
+  private refuseDisconnected(generation: number, reason: string, owned = false): void {
     if (generation !== this.generation) return;
+    // A check that finds the native client still there says nothing new.
+    const again = owned && this.ownedRefusal && this.currentStatus === 'unavailable';
     this.generation += 1;
     this.rejectPendingOperations('session_unavailable', reason || 'The session is unavailable.', false, reason ? undefined : 'client.error.sessionUnavailable');
     this.stopConnection();
-    this.replica.reportDiagnostic('session_unavailable', reason || 'The session is unavailable.', false);
+    if (!again) this.replica.reportDiagnostic('session_unavailable', reason || 'The session is unavailable.', false);
+    this.ownedRefusal = owned;
     this.setStatus('unavailable');
+    if (owned) this.recheckOwned(this.generation);
+  }
+
+  /** Checks again, while the session is shown, whether the native client that held it is gone. */
+  private recheckOwned(generation: number): void {
+    this.cancelReconnect = this.scheduleReconnectTask(OWNED_RECHECK_MS, () => {
+      this.cancelReconnect = undefined;
+      if (generation !== this.generation) return;
+      if (this.active && !this.pageHidden) this.connect(true); else this.recheckOwned(generation);
+    });
   }
 
   private scheduleRestart(generation: number): void {

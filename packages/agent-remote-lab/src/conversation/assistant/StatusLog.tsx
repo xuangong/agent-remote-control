@@ -7,7 +7,6 @@ import { Button } from '../../ui/Button.js';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
 import type { PresenceView } from '../../kernel/bot-presence-view.js';
 import { connectionWords, useConnection } from '../../kernel/ConnectionTitle.js';
-import { lastKnownWords } from '../../kernel/connection-title.js';
 import { DetailsBody, DetailsRows } from './details-kit.js';
 
 /** What the details need to show a bot's status log: where the record comes from, and what its words name. */
@@ -80,7 +79,8 @@ export function StatusLog({ log, presence }: { log: StatusLogChoice; presence?: 
     {!record.current && firstReply ? <DetailsBody className="lab-status-now">{firstReply}</DetailsBody> : null}
     {record.current && now ? <DetailsBody className="lab-status-now">
       <p className="lab-status-now-line" data-abnormal={record.current.abnormal ?? undefined} {...(connection ? { 'data-connection': connection.state } : {})}>
-        <span className="lab-status-chip" data-presence={record.current.state}><strong>{connection ? lastKnownWords(now.label, connection, t, dateLocale(locale)) : now.label}</strong></span>
+        {/* While the connection is down the card above says the last known state once; the log does not say it again. */}
+        {connection ? null : <span className="lab-status-chip" data-presence={record.current.state}><strong>{now.label}</strong></span>}
         {now.detail && !connection ? <span className="lab-status-reason">{now.detail}</span> : null}
         <span className="lab-status-since">{t('presence.log.since', { time: time(record.current.since) })}</span>
       </p>

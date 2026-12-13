@@ -41,7 +41,9 @@
 .lab-rail-account { position: relative; display: grid; }
 .lab-rail-initial { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--orchard-text-strong); background: var(--orchard-fill-strong); font: 600 13px/1 var(--orchard-font-text); }
 .lab-link-dot { position: absolute; right: 3px; bottom: 3px; width: 9px; height: 9px; border: 2px solid var(--orchard-surface); border-radius: 50%; background: var(--orchard-online); box-sizing: content-box; }
-.lab-link-dot[data-link="offline"], .lab-link-dot[data-link="sign_in"] { background: var(--orchard-danger-text); }
+/* Offline the page title already says so: the dot only dims, as it does in the notice's grace. Only a link that needs the person is red. */
+.lab-link-dot[data-link="offline"] { background: var(--orchard-control-border); }
+.lab-link-dot[data-link="sign_in"] { background: var(--orchard-danger-text); }
 .lab-rail-popover.orchard-panel.orchard-panel { position: fixed; z-index: 150; bottom: var(--orchard-space-l); left: calc(var(--lab-rail-width) + var(--orchard-space-s)); display: grid; gap: var(--orchard-space-m); width: 260px; padding: var(--orchard-space-xl);
   border: 1px solid var(--orchard-separator); box-shadow: var(--orchard-elevation-popover); }
 .lab-rail-popover > .lab-device-link { margin: 0; }

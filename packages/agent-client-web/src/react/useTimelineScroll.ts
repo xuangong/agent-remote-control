@@ -229,7 +229,8 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     if (textLineHeld && anchorRestored) captureReadingContinuity(readingOffset(viewport));
     // While the line waits for the rows at the top to render, the frame it waits for takes it.
     else if (!pendingCapture.current && (following.current || !anchor.current || (anchorRestored && anchorRendered))) captureAnchor(!following.current && !!anchor.current);
-    updateLatest(viewport);
+    // Nor does a scroll range collapsed under unrendered rows say the reader reached the latest message: Back to latest stays.
+    if (anchorRendered) updateLatest(viewport);
   }
   /**
    * Opening lands on the latest message unless nothing arrived since the reader left further back: a restored place is checked against

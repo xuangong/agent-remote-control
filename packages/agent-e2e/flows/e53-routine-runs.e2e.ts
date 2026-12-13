@@ -1,7 +1,7 @@
 // E53, a routine's run in a sub-session of its own behaves as a one-off job: the real page, Relay and Controller, with a scripted provider. The bot holds
 // its 8 work sub-sessions; a routine that names a model still runs, its sub-session ends by itself with its turn, and the bot reads the result with
 // nothing saying someone ended it. A run whose turn fails tells the bot once, with the cause and the fix; a second failure for the same cause is only
-// recorded. `E2E_BROWSER=webkit` runs it in WebKit.
+// recorded. A run that ends [SILENT] wakes nobody, and carries what it found to the next run (W31, W35). `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { ChainView } from '@orchardworks/agent-remote-protocol';
@@ -9,11 +9,11 @@ import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools, inputs, team } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
 
-const SUMMARY = 'Sum up the day on the page.', BROKEN = 'Sum up with a model that does not run.', MODEL_ERROR = 'There is an issue with the selected model (no-such-model).';
+const SUMMARY = 'Sum up the day on the page.', QUIET = 'Say what changed since the last run.', BROKEN = 'Sum up with a model that does not run.', MODEL_ERROR = 'There is an issue with the selected model (no-such-model).';
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
   stack = await startStack({ teams: true, tools: true,
-    turns: text => text.includes(BROKEN) ? [{ fail: MODEL_ERROR }] : text.includes(SUMMARY) ? [{ reply: 'The page is current.' }] : text.includes('Hold this.') ? [{ reply: 'Holding.' }] : undefined,
+    turns: text => text.includes(BROKEN) ? [{ fail: MODEL_ERROR }] : text.includes(QUIET) ? [{ reply: 'Read the board since the last run.\n[SILENT]' }] : text.includes(SUMMARY) ? [{ reply: 'The page is current.' }] : text.includes('Hold this.') ? [{ reply: 'Holding.' }] : undefined,
     sessions: { chief: { title: 'Chief', history: [{ role: 'user', text: 'Plan the release.' }, { role: 'assistant', text: 'Chief is ready.' }] },
       tracker: { title: 'Tracker', history: [{ role: 'user', text: 'Track the build.' }, { role: 'assistant', text: 'Tracker is ready.' }] } } });
   browser = await launchBrowser();
@@ -65,5 +65,16 @@ it('E53: a routine with a model runs while its bot holds 8 sub-sessions, ends by
   await expect.poll(() => inputs(stack, 'chief').filter(input => input.kind === 'done' && input.title === 'Progress').length, { timeout: 30_000 }).toBe(2);
   expect(notices()).toHaveLength(1);
   expect(inputs(stack, 'chief').filter(input => input.kind === 'failed' && input.title === 'Broken')).toEqual([]);
+
+  // A run that ends [SILENT] wakes nobody (W31): its run says so, and once a later result has reached the bot, nothing of it came before.
+  // The next run of that routine is given what it found and the time to read the board since (W35); every routine has its daily cap (W34).
+  await act({ action: 'routine_set', botId, name: 'Quiet', schedule: { kind: 'every', minutes: 60 }, prompt: QUIET, model: 'claude-haiku-4-5', maxUsdPerDay: 2 });
+  await act({ action: 'routine_test', botId, name: 'Quiet' });
+  await expect.poll(async () => (await runs('Quiet'))[0], { timeout: 30_000 }).toMatchObject({ state: 'done', reason: 'silent: nothing for the bot' });
+  await act({ action: 'routine_test', botId, name: 'Progress' });
+  await expect.poll(() => inputs(stack, 'chief').filter(input => input.kind === 'done' && input.title === 'Progress').length, { timeout: 30_000 }).toBe(3);
+  expect(inputs(stack, 'chief').filter(input => 'title' in input && input.title === 'Quiet')).toEqual([]);
+  const quiet = ((await view()).routines?.[botId] ?? []).find(routine => routine.name === 'Quiet')!;
+  expect(quiet).toMatchObject({ maxUsdPerDay: 2, carry: { run: 1, summary: 'Nothing to report.' } });
   await context.close();
 });

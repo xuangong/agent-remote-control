@@ -41,7 +41,15 @@ function fixture(brokenSeats = false) {
   const claimInbox = (botId: string) => { state = committed.produce(state, draft => { const team = draft.find(item => item.inbox?.botId === botId)!, message = team.messages.filter(item => item.status === 'queued').at(-1);
     if (message) { message.status = 'accepted'; message.acceptance = 'handled'; if (message.chain) team.members[0]!.chain = { id: message.chain, at: now }; } }); };
   const edit = (change: (draft: SavedTeam[]) => void) => { state = committed.produce(state, change); };
-  return { host, models, broker, as, inbox, routineInputs, read, fire, state: () => state, settleSubs, claimSub, claimInbox, edit, seats, advance: (ms: number) => { now += ms; } };
+  /** The Host hands every message queued for a session to it, as its Controller does between turns: the Relay's own claim decides the session's chain. */
+  const take = async (nativeSessionId: string) => {
+    // A bot's seat is ready once its Host has attached the session.
+    state = committed.produce(state, draft => { for (const team of draft) for (const member of team.members) if (member.nativeSessionId === nativeSessionId) member.creation = 'ready'; });
+    for (const team of state) for (const member of team.members) if (member.nativeSessionId === nativeSessionId)
+      for (const message of team.messages.filter(item => item.to === member.id && item.status === 'queued'))
+        await broker.hostCall('mac', { action: 'claim', teamId: team.id, memberId: member.id, messageId: message.id, expectedNativeSessionId: nativeSessionId });
+  };
+  return { host, models, broker, as, inbox, routineInputs, read, take, fire, state: () => state, settleSubs, claimSub, claimInbox, edit, seats, advance: (ms: number) => { now += ms; } };
 }
 const everyTen = { kind: 'every', minutes: 10 } as const;
 describe('a standing bot\'s routines', () => {
@@ -225,7 +233,8 @@ describe('a standing bot\'s routines', () => {
   it('refuses new starts once the budget is spent, lets the run that spent it finish, and shows what it cost', async () => {
     const f = fixture();
     await f.broker.chainAction({ action: 'set_unattended', patch: { budget: { perDay: 1 } } });
-    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Often', schedule: everyTen });
+    // The routine's own daily cap is above what it spends here, so only the account's budget decides.
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Often', schedule: everyTen, maxUsdPerDay: 100 });
     f.advance(600_000); await f.fire(); f.read();
     // The run's turn costs about $18 on Sonnet: one million input and one million output tokens. The cap is $1, and the run is done all the same.
     await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 2_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 1_000_000, cacheCreation: 0, cachedInput: 0 } });
@@ -277,17 +286,70 @@ describe('a standing bot\'s routines', () => {
     await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
     expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ tokens: 19_797_692, usd: 18.84, followOn: { turns: 1, tokens: 1_000_000, usd: 3 } });
   });
-  it('gives a run the cost of its own turn, and the later turns of its chain as follow-on work apart from it', async () => {
+  it('gives a run the cost of its own turn and none of the bot\'s later turns: they are the bot\'s own work, outside the chain and the unattended budget', async () => {
     const f = fixture();
     await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen });
-    f.advance(600_000); await f.fire(); f.read();
+    f.advance(600_000); await f.fire(); await f.take('chief');
     const sonnet = (million: number) => ({ tokens: million * 1_000_000, usage: { model: 'sonnet', input: million * 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
-    // The run's own turn: $3. Then two more turns of the bot in the same chain, the work the summary led to: $6 and $9.
+    // The run's own turn: $3. Then two more turns of the bot with input the Relay framed outside any chain (a sub-session's result, a notice): $6 and $9.
     for (const million of [1, 2, 3]) await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, ...sonnet(million) });
-    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done', usd: 3, tokens: 1_000_000, followOn: { turns: 2, usd: 15, tokens: 5_000_000 } });
-    // The chain and the unattended budget still hold all of it.
-    expect(f.broker.chains.list().find(chain => chain.cause === 'routine')!.usage).toMatchObject({ estimatedUsd: 18, tokens: 6_000_000 });
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done', usd: 3, tokens: 1_000_000, followOn: { turns: 0, usd: 0, tokens: 0 } });
+    expect(f.broker.chains.list().find(chain => chain.cause === 'routine')!.usage).toMatchObject({ estimatedUsd: 3, tokens: 1_000_000 });
+    expect(f.broker.chainView().unattended!.today.usd).toBeCloseTo(3, 6);
+    // A person's turn in between changes nothing: the next run starts a chain of its own and its turn is its own.
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'person', messageId: 'u1' }, ...sonnet(4) });
+    f.advance(600_000); await f.fire(); await f.take('chief');
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, ...sonnet(1) });
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, ...sonnet(2) });
+    expect(f.broker.routines(ids.chief)[0]!.runs.map(run => [run.usd, run.followOn?.usd])).toEqual([[3, 0], [3, 0]]);
+    expect(f.broker.chainView().unattended!.today.usd).toBeCloseTo(6, 6);
+  });
+  it('counts what the woken turn set off as follow-on work, and not the bot\'s turn a reply to it starts, nor what that turn sets off', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen });
+    f.advance(600_000); await f.fire(); await f.take('chief');
+    const chain = f.broker.chains.list().find(item => item.cause === 'routine')!.id;
+    const sonnet = (million: number) => ({ tokens: million * 1_000_000, usage: { model: 'sonnet', input: million * 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+    // The woken turn asks the tracker and a sub-session, then ends: $3, the run's own.
+    await f.broker.hostCall('mac', { action: 'bot_message', owner: f.as('chief'), cause: { kind: 'framed' }, operationId: 'ask', to: 'Tracker', text: 'Cut at noon?' });
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), cause: { kind: 'framed' }, operationId: 'a', name: 'Collect logs', prompt: 'Collect them.' });
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, ...sonnet(1) });
+    // The tracker takes the question in the run's chain and answers in its turn: $6 of follow-on work.
+    await f.take('tracker');
+    expect(f.inbox(ids.tracker).members[0]!.chain?.id).toBe(chain);
+    await f.broker.hostCall('mac', { action: 'bot_message', owner: f.as('tracker'), cause: { kind: 'framed' }, operationId: 'answer', to: 'Chief', text: 'Yes.' });
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('tracker'), cause: { kind: 'framed' }, ...sonnet(2) });
+    // The sub-session's turn on the work the woken turn handed it: $9 of follow-on work.
+    const sub = f.state().find(team => team.task)!;
+    await f.take(sub.members[0]!.nativeSessionId!);
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome: 'finished', cause: { kind: 'framed' }, text: 'Collected.', ...sonnet(3) });
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ usd: 3, followOn: { turns: 2, usd: 15, tokens: 5_000_000 } });
+    // The bot takes the tracker's answer and the sub-session's result in a turn of its own work, and asks the tracker again from it.
+    await f.take('chief');
+    expect(f.inbox().members[0]!.chain).toBeUndefined();
+    await f.broker.hostCall('mac', { action: 'bot_message', owner: f.as('chief'), cause: { kind: 'framed' }, operationId: 'again', to: 'Tracker', text: 'And the notes?' });
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, ...sonnet(4) });
+    await f.take('tracker');
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('tracker'), cause: { kind: 'framed' }, ...sonnet(5) });
+    // None of it is the run's: its figures, its chain and the unattended budget stay at what the woken turn set off.
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ usd: 3, followOn: { turns: 2, usd: 15, tokens: 5_000_000 } });
+    expect(f.broker.chains.list().find(item => item.id === chain)!.usage).toMatchObject({ estimatedUsd: 18, tokens: 6_000_000 });
     expect(f.broker.chainView().unattended!.today.usd).toBeCloseTo(18, 6);
+  });
+  it('counts the bot\'s turn that reads the result of a run in a sub-session of its own as the turn the run woke, and none after it', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen, model: 'haiku' });
+    f.read(); f.advance(600_000); await f.fire();
+    const run = f.state().find(team => team.task)!;
+    await f.take(run.members[0]!.nativeSessionId!);
+    const sonnet = (million: number) => ({ tokens: million * 1_000_000, usage: { model: 'sonnet', input: million * 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: run.id, memberId: run.members[0]!.id, outcome: 'finished', text: 'Summary.', ...sonnet(1) });
+    // The result reaches the bot in the run's chain: the turn that reads it is follow-on work, and the bot's next turn is its own.
+    await f.take('chief');
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, ...sonnet(2) });
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, ...sonnet(3) });
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done', usd: 3, followOn: { turns: 1, usd: 6, tokens: 2_000_000 } });
+    expect(f.broker.chainView().unattended!.today.usd).toBeCloseTo(9, 6);
   });
   it('counts another bot\'s turn in a run\'s chain as follow-on work even when it ends before the run\'s own turn', async () => {
     const f = fixture();
@@ -358,6 +420,65 @@ describe('a standing bot\'s routines', () => {
     const plain = f.state().find(team => team.task && team.id !== run.id)!;
     expect(f.seats.find(seat => seat.teamId === plain.id)!.task!.routine).toBeUndefined();
     await expect(f.broker.hostCall('mac', { action: 'write_page', owner: f.as(plain.members[0]!.nativeSessionId!), title: 'x', contents: 'y' })).rejects.toThrow('A sub-session does not write pages');
+  });
+  it('keeps a run that ends [SILENT] from its bot: no result reaches the main session, and the run says it was silent (W31)', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen, prompt: 'Summarise what changed.', model: 'claude-haiku-4-5' });
+    f.read(); f.advance(600_000); await f.fire();
+    const first = f.state().find(team => team.task)!;
+    expect(first.task!.brief).toContain('end with only [SILENT]');
+    f.settleSubs();
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: first.id, memberId: first.members[0]!.id, outcome: 'finished', text: 'Checked the board and the staff.\n[SILENT]' });
+    expect(f.inbox().messages.filter(message => message.status === 'queued')).toEqual([]);
+    expect(f.state().find(team => team.id === first.id)!.messages.filter(message => message.status === 'queued')).toEqual([]);
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done', reason: 'silent: nothing for the bot' });
+    // A run that found something reaches the bot as before.
+    f.advance(600_000); await f.fire();
+    const second = f.state().filter(team => team.task).at(-1)!;
+    f.settleSubs();
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: second.id, memberId: second.members[0]!.id, outcome: 'finished', text: 'Item 4 is blocked on review.' });
+    expect(f.state().find(team => team.id === second.id)!.messages.filter(message => message.status === 'queued' && message.text.includes('Item 4 is blocked'))).toHaveLength(1);
+  });
+  it('carries what a run found, and the time it read up to, to the next run, which reads only what changed since (W35)', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen, prompt: 'Summarise what changed.', model: 'claude-haiku-4-5' });
+    f.read(); f.advance(600_000); await f.fire();
+    const end = async (text: string) => { const sub = f.state().filter(team => team.task).at(-1)!; f.settleSubs(); await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome: 'finished', text }); };
+    const firstRead = 1_000_000 + 600_000;
+    expect(f.state().filter(team => team.task).at(-1)!.task!.brief).not.toContain('read up to');
+    await end('Items 1-3 open; item 2 waits on the tracker.');
+    expect(f.broker.routines(ids.chief)[0]!.carry).toEqual({ run: 1, at: firstRead, summary: 'Items 1-3 open; item 2 waits on the tracker.' });
+    f.advance(600_000); await f.fire();
+    const brief = f.state().filter(team => team.task).at(-1)!.task!.brief;
+    expect(brief).toContain('Run 1 of this routine read up to');
+    expect(brief).toContain('> Items 1-3 open; item 2 waits on the tracker.');
+    expect(brief).toContain(`board with since ${firstRead}`);
+    // A silent run read up to its own start and keeps the summary it built on.
+    await end('[SILENT]');
+    expect(f.broker.routines(ids.chief)[0]!.carry).toEqual({ run: 2, at: firstRead + 600_000, summary: 'Items 1-3 open; item 2 waits on the tracker.' });
+    // A new prompt starts over.
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen, prompt: 'Summarise the releases.', model: 'claude-haiku-4-5' });
+    expect(f.broker.routines(ids.chief)[0]!.carry).toBeUndefined();
+  });
+  it('skips a routine\'s due times once its tally for the day reaches its daily cap, says so once, and runs again the next day (W34)', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Often', schedule: everyTen, maxUsdPerDay: 2 });
+    f.advance(600_000); await f.fire(); await f.take('chief');
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+    for (let tick = 0; tick < 3; tick++) { f.advance(600_000); await f.fire(); }
+    expect(f.broker.routines(ids.chief)[0]!.runs.map(run => [run.state, run.reason])).toEqual([['done', undefined], ['skipped', 'daily cap']]);
+    expect(f.broker.routines(ids.chief)[0]!.usage).toEqual([expect.objectContaining({ usd: 3, runs: 1 })]);
+    f.advance(24 * 3_600_000); await f.fire();
+    expect(f.broker.routines(ids.chief)[0]!.runs.at(-1)).toMatchObject({ state: 'waiting' });
+  });
+  it('reads a board since a time: the items and plan changed after it, and how many others stand unchanged', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'One' }, { title: 'Two' }, { title: 'Three' }], plan: { text: 'Ship it.', why: 'start' } });
+    const mark = 1_000_000;
+    f.advance(60_000);
+    await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ key: 2, version: 1, status: 'working' }] });
+    expect(await f.broker.hostCall('mac', { action: 'board', owner: f.as('chief'), since: mark })).toEqual({ bot: 'Chief', items: [expect.objectContaining({ key: 2, status: 'working' })], since: mark, unchanged: 2 });
+    expect(await f.broker.hostCall('mac', { action: 'board', owner: f.as('chief') })).toMatchObject({ plan: { text: 'Ship it.' }, items: [{ key: 1 }, { key: 2 }, { key: 3 }] });
   });
   it('sends a run that names another model to a sub-session of that model, never switching the bot\'s own session, and ends the run with the sub-session\'s turn', async () => {
     const f = fixture();

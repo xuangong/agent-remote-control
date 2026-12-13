@@ -62,6 +62,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
     ...(directory.hookUrl ? { hookUrl: directory.hookUrl } : {}),
     save: async spec => hookOf(await directory.routineAct!({ action: 'routine_set', botId, ...spec })),
     rotateHook: async name => hookOf(await directory.routineAct!({ action: 'routine_rotate_hook', botId, name })), pause: async (name, paused) => { await directory.routineAct!({ action: 'routine_pause', botId, name, paused }); },
+    setWorkCap: async usd => { await directory.routineAct!({ action: 'routine_set', botId, name: 'work', schedule: { kind: 'quiet', minutes: 5 }, ...(usd !== undefined ? { maxUsdPerDay: usd } : {}) }); },
     remove: async name => { await directory.routineAct!({ action: 'routine_delete', botId, name }); }, test: async name => { await directory.routineAct!({ action: 'routine_test', botId, name }); } } : undefined;
   const reviewRoutine = routinesOf?.find(routine => routine.review);
   const review: ReviewChoice | undefined = routines && botId && directory?.routineAct ? { bot: details?.name ?? assistant?.name ?? t('conversation.assistant'), ...(reviewRoutine ? { routine: reviewRoutine } : {}), entries: directory.reviewOf?.(botId) ?? [], ...(models?.length ? { models } : {}),

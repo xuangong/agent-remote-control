@@ -61,4 +61,12 @@ describe('the next run and the runs in words', () => {
     expect(runWords(run({ outcome: 'woke', usd: 0.0021, followOn: { turns: 20, tokens: 21_500_000, usd: 22.76 } }), 'UTC', 'zh', zh)).toContain('后续工作 ≈ $23');
     expect(runWords(run({ state: 'skipped', outcome: 'skipped', reason: 'no signal' }), 'UTC', 'zh', zh)).toContain('没有需要查看的变化');
   });
+  it('says why a run cost nothing: held for the next wake, silent, past its daily cap, or no cheap model (W31–W34)', () => {
+    const run = (extra: Partial<RoutineRun>): RoutineRun => ({ n: 4, trigger: 'schedule', dueAt: Date.parse('2026-11-30T10:00:00Z'), state: 'skipped', ...extra });
+    expect(runWords(run({ reason: 'held for the next wake' }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · skipped: held to go with the next wake');
+    expect(runWords(run({ reason: 'daily cap' }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · skipped: daily ≈$ cap reached');
+    expect(runWords(run({ reason: 'no cheap model (no priced model)' }), 'UTC', 'en', en)).toBe('Run 4 · Mon 10:00 · skipped: no cheap model (no priced model)');
+    expect(runWords(run({ state: 'done', reason: 'silent: nothing for the bot' }), 'UTC', 'zh', zh)).toBe('第 4 次 · 周一10:00 · 没有新情况，没有唤醒机器人');
+    expect(runWords(run({ reason: 'daily cap' }), 'UTC', 'zh', zh)).toContain('已达每日 ≈$ 上限');
+  });
 });

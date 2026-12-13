@@ -25,7 +25,7 @@ import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './cha
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, withoutUnsettledApproval, type TaskPorts } from './tasks.js';
-import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, routineSilent, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
 export interface TeamBrokerPorts {
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
@@ -331,15 +331,21 @@ export class TeamBroker {
     if (!this.bots || !worker.nativeSessionId || (!call.tokens && !call.usage)) return;
     let bot: string | undefined;
     try { bot = this.bots.callerKey(seat.hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' }); } catch { return; }
-    const found = this.chains.known(this.ports.read(), { hostId: worker.hostId, providerId: worker.providerId, nativeSessionId: worker.nativeSessionId }, call.cause ?? { kind: 'framed' });
+    const worked = { hostId: worker.hostId, providerId: worker.providerId, nativeSessionId: worker.nativeSessionId };
+    const found = this.chains.known(this.ports.read(), worked, call.cause ?? { kind: 'framed' });
     if (!found) return;
     const estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings()), tokens = estimate.tokens || call.tokens || 0;
     await this.chains.record(chainScope(found.id), { cause: found.cause, bot }, { tokens, estimatedUsd: estimate.usd });
     if (!this.chains.unattended(found.id)) return;
     await this.unattended.record(bot, estimate, call.usage?.model);
-    await this.work?.turnEnded(found.id, { tokens, usd: estimate.usd, flags: estimate.flags }, 'finished', undefined, true);
+    await this.work?.turnEnded(found.id, { tokens, usd: estimate.usd, flags: estimate.flags }, 'finished', undefined, 'other');
+    await this.leaveRunChain(worked);
     const session = this.botSession(bot), day = this.unattended.view().day;
     if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
+  }
+  /** A session's turn ended: it leaves the routine run's (or event's) chain that held that turn, so its later turns are its own work (`BotChains.leave`). */
+  private async leaveRunChain(session: { hostId: string; providerId: string; nativeSessionId: string }): Promise<void> {
+    if (this.chains.holds(this.ports.read(), session)) await this.ports.change(teams => this.chains.leave(teams, session));
   }
   /**
    * Whether a standing approval covers tool use in this folder: one of the turn's chain, or one the caller holds as a sub-session,
@@ -415,7 +421,10 @@ export class TeamBroker {
           await this.chains.record(chainScope(chainId), { cause: 'routine', bot }, { tokens: call.tokens ?? 0, estimatedUsd: estimate.usd }).catch(() => undefined);
           await this.unattended.record(bot, estimate, call.usage?.model).catch(() => undefined);
         }
-        await this.work?.turnEnded(chainId, { tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd, flags: estimate.flags }, call.outcome, call.text);
+        // A finished run carries its result (the sub-session's final summary, or its turn's text) to the next run; a run that ended `[SILENT]` woke nobody.
+        const found = call.outcome === 'finished' ? this.ports.read().find(item => item.id === call.teamId)?.task?.result?.text ?? call.text : call.text;
+        await this.work?.turnEnded(chainId, { tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd, flags: estimate.flags }, call.outcome, found);
+        if (call.outcome === 'finished' && routineSilent(found)) await this.work?.noteRun(chainId, 'silent: nothing for the bot');
         // The sub-session did its one piece of work: it ends with its run, by itself, and its conversation stays readable. Its bot has the result (or its
         // routine's notice of a failure) and nothing that says someone ended it.
         await this.change(teams => { const own = find(teams, call.teamId); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), 'chain'); }).catch(() => undefined);
@@ -443,13 +452,14 @@ export class TeamBroker {
         await this.unattended.record(bot, estimate, call.usage?.model);
         // Another bot's turn in a run's chain is follow-on work of the run; the turn of the bot whose routine started it may be the run's own.
         const started = this.chains.list().find(chain => chain.id === found.id)?.bot;
-        await this.work?.turnEnded(found.id, { tokens: estimate.tokens || call.tokens, usd: estimate.usd, flags: estimate.flags }, 'finished', undefined, started !== undefined && started !== bot);
+        await this.work?.turnEnded(found.id, { tokens: estimate.tokens || call.tokens, usd: estimate.usd, flags: estimate.flags }, 'finished', undefined, started !== undefined && started !== bot ? 'other' : 'main');
         const session = this.botSession(bot), day = this.unattended.view().day;
         if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
       }
       else { const assistant = this.ports.assistants ? accountDirectory(this.ports.assistants.groups()).find(item => item.key === bot && bot.startsWith('b_')) : undefined; if (assistant) await this.work?.countTurn(assistant).catch(() => undefined);
         // A turn the person started in a bot's main session: how long they waited for its first word (`first-reply.ts`).
         if (assistant && call.cause.kind === 'person' && call.firstReplyMs !== undefined) await this.inboxes?.firstReplied(assistant, call.firstReplyMs).catch(() => undefined); }
+      await this.leaveRunChain({ hostId, ...call.owner });
       return { chain: found.id }; }
     if (call.action === 'provider_limit') {
       const bots = this.bots ?? fail(unavailableAssistants), bot = bots.callerKey(hostId, call.owner), provider = `${hostId}/${call.owner.providerId}`;
@@ -526,7 +536,7 @@ export class TeamBroker {
           this.ports.assertRecipient?.(target);
           message.resolvedTarget = structuredClone(target); message.status = 'dispatching'; if (self.activity !== 'busy') { delete self.busySince; recordActivity(team, self, 'busy', now); } self.activity = 'busy';
           // The session now works in this message's chain (bots design 7).
-          if (message.chain) self.chain = { id: message.chain, at: now };
+          if (message.chain && this.chains.enters(teams, message.chain, { hostId: self.hostId, providerId: self.providerId, nativeSessionId: target.nativeSessionId })) self.chain = { id: message.chain, at: now };
         }
         else { if (call.resolvedTarget && (!message.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(message.resolvedTarget))) fail('Team receipt recipient changed.'); if (message.status !== 'dispatching' && message.status !== 'unknown' && message.status !== call.outcome && !withdrawable(message, call.outcome)) fail('Message is already settled.'); message.status = call.outcome; if (message.acceptance !== 'started' && message.acceptance !== 'handled') message.acceptance = call.acceptance; message.error = call.error; }
         if (call.action === 'settle') { taskSettled(team, message, now); recordReceipt(team, message, now); }

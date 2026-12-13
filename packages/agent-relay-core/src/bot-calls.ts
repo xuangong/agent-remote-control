@@ -570,9 +570,9 @@ export class BotCalls {
   /** A standing bot keeps its routines by name (routines design 6): set, listed, paused and deleted by the bot itself. */
   private routineOwner(hostId: string, owner: { providerId: string; nativeSessionId: string }) { return this.main(hostId, owner).standing ?? fail('Only a standing bot keeps routines.'); }
   async setRoutine(hostId: string, call: Call<'set_routine'>, unattended: boolean) {
-    const { name, schedule, prompt, model, maxRunsPerDay, untilMinutes } = call;
+    const { name, schedule, prompt, model, maxRunsPerDay, maxUsdPerDay, untilMinutes } = call;
     return this.work.setRoutine(this.routineOwner(hostId, call.owner), { name, schedule, ...(prompt !== undefined ? { prompt } : {}), ...(model !== undefined ? { model } : {}),
-      ...(maxRunsPerDay !== undefined ? { maxRunsPerDay } : {}), ...(untilMinutes !== undefined ? { untilMinutes } : {}) }, 'bot', unattended);
+      ...(maxRunsPerDay !== undefined ? { maxRunsPerDay } : {}), ...(maxUsdPerDay !== undefined ? { maxUsdPerDay } : {}), ...(untilMinutes !== undefined ? { untilMinutes } : {}) }, 'bot', unattended);
   }
   /** The caller's routines, or another bot's for the primary bot (read only). */
   async listRoutines(hostId: string, call: Call<'list_routines'>) {
@@ -636,8 +636,12 @@ export class BotCalls {
     const board = this.board.read(target), items = board?.items ?? [];
     const readOnly = !!call.bot && target.key !== self.key && !self.task;
     if (call.item !== undefined) return { bot: name, item: items.find(entry => entry.key === call.item) ?? fail(`No item ${call.item} on that board.`), ...(readOnly ? { readOnly } : {}) };
-    const ordered = [...items.filter(entry => boardItemOpen(entry.status)), ...items.filter(entry => !boardItemOpen(entry.status))];
-    return { bot: name, ...(board?.plan ? { plan: board.plan } : {}), items: ordered.map(entry => ({ ...entry, ...(entry.brief ? { brief: clip(entry.brief, 120) } : {}) })), ...(readOnly ? { readOnly } : {}) };
+    // since: only what changed after that time, and how many items stand unchanged, so a reader that keeps what it read before reads the change.
+    const since = call.since, changed = since === undefined ? items : items.filter(entry => entry.updatedAt > since);
+    const ordered = [...changed.filter(entry => boardItemOpen(entry.status)), ...changed.filter(entry => !boardItemOpen(entry.status))];
+    const plan = board?.plan && (since === undefined || (board.plan.changes.at(-1)?.at ?? 0) > since) ? board.plan : undefined;
+    return { bot: name, ...(plan ? { plan } : {}), items: ordered.map(entry => ({ ...entry, ...(entry.brief ? { brief: clip(entry.brief, 120) } : {}) })),
+      ...(since !== undefined ? { since, unchanged: items.length - changed.length } : {}), ...(readOnly ? { readOnly } : {}) };
   }
   /** Writes the caller's own board, or, for a sub-session, the items it owns on its bot's board; the owners of the items a write changes are told. */
   async updateBoard(hostId: string, call: Call<'update_board'>) {

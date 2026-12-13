@@ -45,7 +45,7 @@ export class BotChains {
   find(teams: readonly SavedTeam[], session: Session & { hostId: string }, cause: TurnCause | undefined): { id: string; cause: BotChain['cause'] } {
     return this.known(teams, session, cause) ?? { id: chainId(['bot', randomUUID()]), cause: 'bot' };
   }
-  /** The chain of a bot's turn when the turn has one: the person's input names it, or the Relay framed the input of a message in it. */
+  /** The chain of a bot's turn when the turn has one: the person's input names it, or the Relay framed the input of a message in it (see `enters`). */
   known(teams: readonly SavedTeam[], session: Session & { hostId: string }, cause: TurnCause | undefined): { id: string; cause: BotChain['cause'] } | undefined {
     if (cause?.kind === 'person') return { id: personChainId(session, cause.messageId), cause: 'person' };
     let latest: { id: string; at: number } | undefined;
@@ -54,6 +54,29 @@ export class BotChains {
       if (this.sameSession({ hostId: member.hostId, providerId: member.providerId, nativeSessionId: member.nativeSessionId }, session)) latest = member.chain;
     }
     return latest ? { id: latest.id, cause: 'bot' } : undefined;
+  }
+  /**
+   * Whether a session that takes a message of a chain works in that chain. A routine run's bot takes one turn in the run's chain in its main
+   * session, the turn the run woke; once that turn has ended, a later message of the chain (a reply to what the turn asked) starts the bot's
+   * own work, not the run's.
+   */
+  enters(teams: readonly SavedTeam[], chainId: string, session: Session & { hostId: string }): boolean {
+    return !teams.some(team => {
+      const seat = team.inbox ? team.members[0] : undefined;
+      return !!seat?.nativeSessionId && team.inbox!.routines?.some(routine => routine.runs.some(run => run.chain === chainId && run.wokenTurnEndedAt !== undefined))
+        && this.sameSession({ hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId }, session);
+    });
+  }
+  /**
+   * A session's turn ended: it leaves the chain an unattended cause started (a routine's run, an event), which held only that turn. Its next turn
+   * belongs to the chain of the message that starts it, or to a chain of its own; a person's chain and a bot's chain stay with the session.
+   */
+  leave(teams: SavedTeam[], session: Session & { hostId: string }): void { for (const member of this.held(teams, session)) delete member.chain; }
+  /** Whether the session works in a chain an unattended cause started, which it leaves when its turn ends. */
+  holds(teams: readonly SavedTeam[], session: Session & { hostId: string }): boolean { return this.held(teams, session).length > 0; }
+  private held<T extends SavedTeam>(teams: readonly T[], session: Session & { hostId: string }): T['members'] {
+    return teams.flatMap(team => team.members.filter(member => !!member.chain && !!member.nativeSessionId && this.unattended(member.chain.id)
+      && this.sameSession({ hostId: member.hostId, providerId: member.providerId, nativeSessionId: member.nativeSessionId }, session)));
   }
   /** Adds what a call in a chain did, starting the chain at this bot if it is new. */
   async record(scope: ChainScope, start: { cause: BotChain['cause']; bot: string }, turn?: { tokens: number; costUsd?: number; estimatedUsd?: number }): Promise<void> {

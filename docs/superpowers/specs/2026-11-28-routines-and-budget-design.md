@@ -317,6 +317,17 @@ nothing followed. A run settled before 0.3.49 reached the Relay (`FOLLOW_ON_SINC
 figures; it is shown as one figure for its whole chain ("whole chain ≈ $…", `wholeChain` in `list_routines`), decided by its settle time, never
 as one run's cost. No stored record is rewritten. The work routine's daily tally and the unattended budget hold both.
 
+**Where a run's chain ends (decided 2026-12-13).** The follow-on work is what the run set off, not everything its bot does afterwards: the turn
+the run woke in the bot's main session, and the turns of other bots and sub-sessions on what a turn of the chain handed them. Each session
+leaves the chain when its turn ends; the bot's main session enters it once, so a reply, a sub-session's result or the person starting a new
+turn begins the bot's own work. Those later turns are attended work: outside the run, the routine's tally and the unattended budget
+(component `bot-work-routine`, W30).
+
+**What a run may cost (decided 2026-12-14, after Hermes Agent's cron).** A run in a sub-session of its own that finds nothing ends `[SILENT]`
+and wakes nobody; a triage runs on a cheap priced model or is skipped; work wakes within 30 minutes go as one unless a message is urgent;
+every routine has a daily ≈$ cap ($5, self-review $1, settable); a run carries its summary and read time to the next, which reads only
+what changed. The design never compacts or shortens a bot's main session. Component `bot-work-routine`, W31 to W35.
+
 What each adapter reports today (`packages/agent-provider-*/src`):
 
 | Provider | input | cache read | cache write | output | Notes |

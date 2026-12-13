@@ -1,4 +1,4 @@
-// E54, clearing unread chats in one step on two devices of one account (conversation-column.md V21, push-notifications.md N3), through
+// E54, clearing unread chats in one step on two devices of one account (conversation-column.md V22, push-notifications.md N3), through
 // the real page, Relay and Controller with a scripted provider. Chief and Tracker reply to the owner's messages from the command line, so
 // both chats are unread on a desktop and on a phone: each tab's title starts with "(2)" and each app badge says 2. "Mark all as read" in
 // the desktop list's menu takes the rows, the titles and both badges to nothing. A long press on the phone marks Tracker unread, which the

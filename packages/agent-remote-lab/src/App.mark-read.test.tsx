@@ -12,7 +12,7 @@ const state = (id: string, extra: { replyAt?: number; preview?: string } = {}) =
 };
 const rightClick = (target: Element) => target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
 
-// Conversation-column V21: Mark read, Mark unread and Mark all read move the shared read positions, so the rows, the tab's title and
+// Conversation-column V22: Mark read, Mark unread and Mark all read move the shared read positions, so the rows, the tab's title and
 // the app badge follow at once.
 it('marks one chat read or unread from its menu and every chat read from the list\'s, and the rows, the title and the badge follow', async () => {
   const scope = 'http://localhost/u/bot-mark-read/';

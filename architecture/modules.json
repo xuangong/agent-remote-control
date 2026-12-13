@@ -389,6 +389,8 @@
         "E50",
         "E51",
         "E52",
+        "E52b",
+        "E52c",
         "E53"
       ],
       "invariants": [
@@ -495,6 +497,8 @@
         "E50",
         "E51",
         "E52",
+        "E52b",
+        "E52c",
         "E53"
       ],
       "invariants": [
@@ -517,7 +521,9 @@
         "E2",
         "E50",
         "E51",
-        "E52"
+        "E52",
+        "E52b",
+        "E52c"
       ],
       "invariants": [
         "journal-reopen-recovery"
@@ -733,7 +739,9 @@
         "E22",
         "E47",
         "E50",
-        "E52"
+        "E52",
+        "E52b",
+        "E52c"
       ],
       "invariants": [
         "replica-absorb-by-key"
@@ -935,7 +943,9 @@
         "E48",
         "E49",
         "E50",
-        "E52"
+        "E52",
+        "E52b",
+        "E52c"
       ],
       "invariants": [
         "draft-ownership",

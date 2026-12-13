@@ -19,7 +19,7 @@
  * `failOpens(id, code)` makes every later open of that session fail with the runtime error `code`, as a CLI that does not answer does; no code lets it open again.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { AgentRuntimeError, type AgentMessageOptions, type AgentRuntimeErrorCode, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import { AgentRuntimeError, UNDECLARED_PROVIDER_BEHAVIOUR, type AgentMessageOptions, type AgentRuntimeErrorCode, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import type { AgentHostDirectory, AgentHostProviderRegistration } from '@orchardworks/agent-remote-controller';
 import { NativeSessionOwnerError, type NativeOwnerIdentity } from '@orchardworks/agent-remote-controller/testing';
 import { ScriptedSession } from '@orchardworks/agent-remote-fixtures';
@@ -95,6 +95,8 @@ export interface ScriptedProviderOptions {
   /** Steps of the turn a sent text starts; when it returns steps, they replace `answer` for that text, and undefined leaves the text to `answer`. */
   turns?(text: string): ScriptedStep[] | undefined;
   replyDelayMs?: number;
+  /** How long a resume may take before the Controller gives it up, declared as the adapter's `behaviour.resume.deadlineMs`; unset declares nothing (30 s). */
+  resumeDeadlineMs?: number;
   /** The state the directory's catalog lists a session it does not hold open with: `idle` by default, or `unknown`, as Claude Code's catalog lists every session. */
   catalogState?: 'idle' | 'unknown';
   /** Answer in two pieces, as a model streams: the page shows the first before the second arrives. */
@@ -149,6 +151,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   /** How many times the Controller opened each session, and how long an open takes (`slowResume`). */
   const opened = new Map<string, number>();
   let resumeDelayMs = 0;
+  /** The slow resumes still running, which `resumesEnded()` waits for. */
+  const resuming = new Set<Promise<void>>();
   /** Sessions whose opens fail, with the runtime error code they fail with (`failOpens`). */
   const failing = new Map<string, AgentRuntimeErrorCode>();
   /** Subagents: opened through their parent only, and never listed. */
@@ -377,7 +381,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   };
 
   const adapter: AgentProviderAdapter = {
-    descriptor: { providerId, displayName: options.displayName ?? 'Scripted', ...(options.readOnly ? { sessionAccess: { readOnly: true as const } } : {}), ...(options.nativeGoals ? { sessionGoals: { native: true as const, origins: ['user', 'automatic'] as const } } : {}), ...(options.tools ? { sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'live' as const } } : options.succession ? { sessionExtensions: { instructions: true, tools: true } } : {}) },
+    descriptor: { providerId, displayName: options.displayName ?? 'Scripted', ...(options.resumeDeadlineMs ? { behaviour: { ...UNDECLARED_PROVIDER_BEHAVIOUR, resume: { ...UNDECLARED_PROVIDER_BEHAVIOUR.resume, deadlineMs: options.resumeDeadlineMs } } } : {}), ...(options.readOnly ? { sessionAccess: { readOnly: true as const } } : {}), ...(options.nativeGoals ? { sessionGoals: { native: true as const, origins: ['user', 'automatic'] as const } } : {}), ...(options.tools ? { sessionExtensions: { instructions: true, tools: true, toolNamespaces: 'live' as const } } : options.succession ? { sessionExtensions: { instructions: true, tools: true } } : {}) },
     journal: { itemIdentity: 1 as const },
     // Follows a session's history as it grows without opening it, with the item identities a reopen gives (the transcript watcher).
     // The cursor is the number of rows read; with neither a cursor nor `fromStart` the follow starts at the end.
@@ -439,7 +443,11 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       opened.set(nativeSessionId, (opened.get(nativeSessionId) ?? 0) + 1);
       const failure = failing.get(nativeSessionId);
       if (failure) throw new AgentRuntimeError(failure, `The scripted session ${nativeSessionId} does not open.`);
-      if (resumeDelayMs > 0) await new Promise<void>(resolve => { const timer = setTimeout(resolve, resumeDelayMs); timer.unref?.(); });
+      if (resumeDelayMs > 0) {
+        const resumed = new Promise<void>(resolve => { const timer = setTimeout(resolve, resumeDelayMs); timer.unref?.(); });
+        resuming.add(resumed);
+        try { await resumed; } finally { resuming.delete(resumed); }
+      }
       return open(nativeSessionId);
     },
     ...(options.children ? { async openChild(parentNativeSessionId: string, nativeSessionId: string) {
@@ -503,6 +511,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     },
     /** Makes every later open of a session take `ms`, as a cold native resume does; 0 makes it instant again. */
     slowResume(ms: number) { resumeDelayMs = ms; },
+    /** Resolves once every slow resume running now has ended, those the Controller already gave up included. */
+    resumesEnded: async () => { await Promise.all([...resuming]); },
     /** Makes every later open of the session fail with the runtime error `code`; no code lets it open again. */
     failOpens(nativeSessionId: string, code?: AgentRuntimeErrorCode) { if (code) failing.set(nativeSessionId, code); else failing.delete(nativeSessionId); },
     /** How many times the Controller opened the session (a resume of its native session). */

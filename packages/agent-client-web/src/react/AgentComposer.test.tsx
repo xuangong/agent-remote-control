@@ -75,6 +75,20 @@ describe('while the Controller prepares the runtime', () => {
     expect(container.querySelectorAll('[data-testid="pending-send"]')).toHaveLength(0);
     expect(input.value).toBe('');
   });
+  it.each(['the button', 'Enter'] as const)('never draws the message as a chip beside the composer, not even for a render, when %s sends it (N2)', async way => {
+    const { container, input, send } = await typed(`Never a chip by ${way}`);
+    let chips = 0;
+    const observer = new MutationObserver(() => { chips += container.querySelectorAll('[data-testid="pending-send"]').length; });
+    observer.observe(container, { subtree: true, childList: true, attributes: true, characterData: true });
+    await act(async () => {
+      if (way === 'Enter') input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      else container.querySelector<HTMLButtonElement>('[data-testid="prompt-submit"]')!.click();
+    });
+    await act(async () => {});
+    observer.disconnect();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(chips).toBe(0);
+  });
 });
 
 it('keeps a message sent at the start of an open waiting while the first Snapshot, which describes a runtime that died, arrives before control, and sends it once when control is granted, while the runtime prepares', async () => {

@@ -51,7 +51,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
   useLayoutEffect(() => { setSearchSelection(undefined); }, [lettersVisible]);
   const contentRevision = useMemo(() => ({}), [state, display, lettersVisible, notice, questionDrafts, childrenFor]);
   const lastEntry = state?.timeline.entries.at(-1);
-  const unread = useUnreadAtOpening(JSON.stringify([state?.agent?.id]), hostId, state, syncing);
+  const unread = useUnreadAtOpening(JSON.stringify([state?.agent?.id]), !!visible, hostId, state, syncing);
   const scroll = useTimelineScroll(JSON.stringify([state?.agent?.id]), visible, readingPositions, undefined,
     actions.loadOlder ? { hasOlder: state?.timeline.hasOlder === true, cursor: state?.timeline.entries[0]?.seqStart.toString(), load: actions.loadOlder } : undefined, contentRevision, 'bottom',
     lastEntry ? timelineEntryKey(lastEntry) : undefined, syncing);
@@ -205,9 +205,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
 /**
  * What of the conversation was unread as it opened, from the account's read position (`firstUnreadEntry` places the divider): the
  * position the reader came with, before this opening marked it read, up to the latest message once the rows are confirmed. Taken once
- * per opening; none where the account keeps no positions.
+ * per opening; none where the account keeps no positions. The chat list keeps recent conversations mounted while they are parked, so
+ * each time a conversation shows again is an opening of its own.
  */
-function useUnreadAtOpening(identity: string, hostId: string | undefined, state: SessionWorkbenchProps['state'], syncing: boolean): UnreadWindow | undefined {
+function useUnreadAtOpening(identity: string, visible: boolean, hostId: string | undefined, state: SessionWorkbenchProps['state'], syncing: boolean): UnreadWindow | undefined {
   const feeds = useContext(SharedFeedsContext);
   const nativeSessionId = state?.agent?.runtimeInfo.sessionId, providerId = state?.agent?.providerId;
   const session = nativeSessionId && providerId ? { hostId: hostId ?? 'local', providerId, nativeSessionId } : undefined;
@@ -215,8 +216,9 @@ function useUnreadAtOpening(identity: string, hostId: string | undefined, state:
     if (!session || !snapshot.reads) return undefined;
     return feeds?.positionsBeforeReading.get(sessionReadKey(session)) ?? snapshot.reads.readAt(session) ?? snapshot.reads.since ?? null;
   });
-  const opening = useRef<{ identity: string; after?: number | null; window?: UnreadWindow | null }>();
-  if (opening.current?.identity !== identity) opening.current = { identity };
+  const opening = useRef<{ identity: string; visible: boolean; after?: number | null; window?: UnreadWindow | null }>();
+  if (opening.current?.identity !== identity || (visible && !opening.current.visible)) opening.current = { identity, visible };
+  opening.current.visible = visible;
   const current = opening.current;
   if (current.after === undefined && position !== undefined) current.after = position;
   const last = state?.timeline.entries.at(-1);

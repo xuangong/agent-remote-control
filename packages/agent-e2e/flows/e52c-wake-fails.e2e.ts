@@ -38,6 +38,7 @@ describe('E52c send into a wake that fails', () => {
     const row = page.locator('.lab-bot-conversation .agent-outgoing-message', { hasText: text });
     const retry = row.getByRole('button', { name: 'Retry message' });
     // The wake the message asks for fails at once, or hangs past the open's deadline and only ends later.
+    const releasedBefore = stack.provider.releases('chief'), opensBefore = stack.provider.opens('chief');
     if (fault === 'fail') stack.provider.failOpens('chief', 'native_unresponsive'); else stack.provider.slowResume(HUNG_WAKE_MS);
     try {
       const input = page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first();
@@ -51,13 +52,23 @@ describe('E52c send into a wake that fails', () => {
       expect(await retry.isEnabled(), 'Retry is offered').toBe(true);
       expect(stack.provider.session('chief')?.sent.filter(sent => sent === text) ?? [], 'nothing reached the runtime').toHaveLength(0);
     } finally { stack.provider.failOpens('chief'); stack.provider.slowResume(0); }
+    // The opens the hung wake made (the Controller may try again once the first is given up), each a runtime handed over late.
+    const hungOpens = stack.provider.opens('chief') - opensBefore;
     await retry.click();
     await showsText(page, `Echo: ${text}`, 30_000);
     await settled(page, text, `Echo: ${text}`);
-    // A hung wake that ends after the retry never delivers the first attempt as well: the counts are read once it has ended.
-    await stack.provider.resumesEnded();
-    // Counted in the session's native history: a wake that ends late opens a runtime of its own, whose `sent` starts empty.
-    expect(stack.provider.history('chief').filter(entry => entry.role === 'user' && entry.text === text), 'delivered once').toHaveLength(1);
+    // The runtime the retry opened and delivered to.
+    const delivering = stack.provider.session('chief');
+    if (fault === 'hang') {
+      // A hung wake that ends after the retry never delivers the first attempt as well. The counts are read once it has really ended:
+      // its resumes returned, and the Controller, which gave each up at the deadline, disposed every runtime they handed over late.
+      await stack.provider.resumesEnded();
+      expect(hungOpens, 'the hung wake opened the runtime').toBeGreaterThan(0);
+      await expect.poll(() => stack.provider.releases('chief'), { timeout: 10_000, interval: 50 }).toBe(releasedBefore + hungOpens);
+    }
+    expect(delivering?.sent.filter(sent => sent === text), 'delivered once').toHaveLength(1);
+    // One native record: the late runtime of a hung wake has a `sent` of its own, so the session's native history is what counts.
+    expect(stack.provider.history('chief').filter(entry => entry.role === 'user' && entry.text === text), 'one native record').toHaveLength(1);
     expect(await ownBubbles(page, text), 'one bubble').toBe(1);
     expect(await replies(page, `Echo: ${text}`), 'one reply').toBe(1);
     await context.close();

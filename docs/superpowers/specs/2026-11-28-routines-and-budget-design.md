@@ -317,6 +317,12 @@ nothing followed. A run settled before 0.3.49 reached the Relay (`FOLLOW_ON_SINC
 figures; it is shown as one figure for its whole chain ("whole chain ≈ $…", `wholeChain` in `list_routines`), decided by its settle time, never
 as one run's cost. No stored record is rewritten. The work routine's daily tally and the unattended budget hold both.
 
+**Where a run's chain ends (decided 2026-12-13).** The follow-on work is what the run set off, not everything its bot does afterwards: the turn
+the run woke in the bot's main session, and the turns of other bots and sub-sessions on what a turn of the chain handed them. Each session
+leaves the chain when its turn ends; the bot's main session enters it once, so a reply, a sub-session's result or the person starting a new
+turn begins the bot's own work. Those later turns are attended work: outside the run, the routine's tally and the unattended budget
+(component `bot-work-routine`, W30).
+
 What each adapter reports today (`packages/agent-provider-*/src`):
 
 | Provider | input | cache read | cache write | output | Notes |

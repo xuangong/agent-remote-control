@@ -42,6 +42,8 @@ const surfaces: Surface[] = [
   { name: 'bot-audit', url: '/e2e/fixtures/bot-audit.html' },
 ];
 
+/** Set by the release gate's half that owns the baselines of this platform; a missing baseline then fails instead of skipping. */
+const baselinesRequired = process.env.ARC_VISUAL_BASELINES === 'required';
 const platformFolder = (spec: string) => join(dirname(spec), '__screenshots__', process.platform, 'visual-surfaces.spec.ts');
 const FIXED_TIME = new Date('2026-11-30T09:00:00Z');
 
@@ -65,16 +67,19 @@ test.describe('visual surfaces', () => {
   test.beforeEach(({}, testInfo) => {
     testInfo.skip(testInfo.project.name !== 'chromium-desktop', 'one scene, recorded on Chromium');
     const recording = testInfo.config.updateSnapshots === 'all' || testInfo.config.updateSnapshots === 'changed';
-    testInfo.skip(!recording && !existsSync(platformFolder(testInfo.file)), `no baselines recorded for ${process.platform}: record them with --update-snapshots`);
+    // A gate that owns this scene (ARC_VISUAL_BASELINES=required, the Mac half) fails on a missing baseline instead of skipping it.
+    testInfo.skip(!recording && !baselinesRequired && !existsSync(platformFolder(testInfo.file)), `no baselines recorded for ${process.platform}: record them with --update-snapshots`);
   });
 
   for (const surface of surfaces) {
     for (const size of Object.keys(sizes) as (keyof typeof sizes)[]) {
       for (const theme of ['light', 'dark'] as const) {
         for (const locale of surface.zh ? ['en-US', 'zh-CN'] as const : ['en-US'] as const) {
-          test(`${surface.name} ${size} ${theme} ${locale === 'zh-CN' ? 'zh' : 'en'}`, async ({ browser, baseURL }) => {
+          test(`${surface.name} ${size} ${theme} ${locale === 'zh-CN' ? 'zh' : 'en'}`, async ({ browser, baseURL }, testInfo) => {
+            const name = `${surface.name}-${size}-${theme}-${locale === 'zh-CN' ? 'zh' : 'en'}.png`;
+            if (baselinesRequired) expect(existsSync(testInfo.snapshotPath(name)), `no ${process.platform} baseline ${name}: record it with --update-snapshots`).toBe(true);
             const shot = await capture(browser, surface, size, theme, locale, baseURL!);
-            expect(shot).toMatchSnapshot(`${surface.name}-${size}-${theme}-${locale === 'zh-CN' ? 'zh' : 'en'}.png`);
+            expect(shot).toMatchSnapshot(name);
           });
         }
       }

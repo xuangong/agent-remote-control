@@ -39,6 +39,13 @@ export function categorize(changed) {
 export const relayDeployNeeded = changed => { const { client, relay, protocol, manifests } = categorize(changed); return client || relay || protocol || manifests; };
 
 const pnpm = (...args) => ['pnpm', ...args];
+/** The describe title of the visual-regression scene (visual-surfaces.spec.ts); no other component test has it in its title. */
+const VISUAL_TITLE = 'visual surfaces ';
+/**
+ * The visual-regression scene against the baselines kept for darwin, in the one project it is recorded in. A missing baseline fails
+ * (`ARC_VISUAL_BASELINES=required`) and nothing is written (`--update-snapshots=none`), so the scene cannot pass by being skipped.
+ */
+const VISUAL_STEP = { part: 'visual', command: pnpm('test:components', 'e2e/components/visual-surfaces.spec.ts', '--project=chromium-desktop', '--update-snapshots=none'), env: { ARC_VISUAL_BASELINES: 'required' } };
 /** The smoke run needs the local instance with journals on; the script sets that itself and restores the instance afterwards. */
 const SMOKE_ENVIRONMENT = { ARC_LOCAL_JOURNALS: '1' };
 
@@ -61,7 +68,9 @@ export function planGate({ changed, files, modules, packages, flowFiles, force =
   const cause = force ? '--full' : [touched.client && 'client', touched.protocol && 'protocol', touched.manifests && 'root manifests'].filter(Boolean).join(', ');
   if (wide) {
     // The suite outgrew one 25-minute run at the two workers it may have, so it runs as three shards, each under that run's own deadline.
-    tiers.push({ id: 'components', why: `${cause} changed: every tier runs`, steps: [pnpm('test:components', '--shard=1/3'), pnpm('test:components', '--shard=2/3'), pnpm('test:components', '--shard=3/3')], deadlineMs: 70 * 60_000 });
+    // The visual-regression scene has baselines for the Mac only, so it is a part of its own (VISUAL_STEP), left out of the shards.
+    const shard = index => pnpm('test:components', `--shard=${index}/3`, `--grep-invert=${VISUAL_TITLE}`);
+    tiers.push({ id: 'components', why: `${cause} changed: every tier runs`, steps: [shard(1), shard(2), shard(3), VISUAL_STEP], deadlineMs: 80 * 60_000 });
     tiers.push({ id: 'preview-browser', why: `${cause} changed: every tier runs`, steps: [pnpm('test:preview-browser')], deadlineMs: 15 * 60_000 });
   }
   const e2eChanged = changed.filter(file => file.startsWith('packages/agent-e2e/'));
@@ -146,12 +155,14 @@ export function releasedBase(git, { exclude } = {}) {
  * `smoke` are one part each; `components` and `preview-browser` have a Chromium part and a WebKit part.
  */
 export const BROWSERS = ['all', 'chromium', 'webkit'];
-const ENGINE_PARTS = { components: ['chromium', 'webkit'], 'preview-browser': ['chromium', 'webkit'] };
+const ENGINE_PARTS = { components: ['chromium', 'webkit', 'visual'], 'preview-browser': ['chromium', 'webkit'] };
 const ENGINE_OF = { 'e2e-chromium': 'chromium', 'e2e-webkit': 'webkit' };
-/** The parts of a list of tier ids, such as `components:chromium`, `components:webkit`, `verify`. */
+/** The visual scene's baselines are darwin's, so its part runs on the Mac, which is the WebKit half. */
+const HALF_OF = { visual: 'webkit' };
+/** The parts of a list of tier ids, such as `components:chromium`, `components:webkit`, `components:visual`, `verify`. */
 export const partsOf = tierIds => tierIds.flatMap(id => ENGINE_PARTS[id] ? ENGINE_PARTS[id].map(engine => `${id}:${engine}`) : [id]);
-/** Which engine a part needs: `chromium`, `webkit`, or `any` for verify and smoke. */
-const engineOfPart = part => part.includes(':') ? part.split(':')[1] : ENGINE_OF[part] ?? 'any';
+/** Which half a part runs on: `chromium`, `webkit`, or `any` for verify and smoke. */
+const engineOfPart = part => { const engine = part.includes(':') ? part.split(':')[1] : ENGINE_OF[part] ?? 'any'; return HALF_OF[engine] ?? engine; };
 /** The Playwright projects of an engine in the component config (`*chromium*`, `*webkit*` match their names). */
 const componentProjects = engine => [`--project=*${engine}*`];
 /** The preview tests of an engine, by name: every WebKit preview test names its engine; the others run in Chromium. */
@@ -174,7 +185,9 @@ export function scopeTiers(tiers, browsers = 'all') {
     covers.push(...here);
     if (!ENGINE_PARTS[tier.id]) { run.push(tier); continue; }
     const extra = tier.id === 'components' ? componentProjects(browsers) : previewTests(browsers);
-    run.push({ ...tier, why: `${tier.why} (${browsers} part)`, steps: tier.steps.map(step => ({ ...step, command: [...step.command, ...extra] })) });
+    // A step of a part of its own (the visual scene) runs whole on its half; the others run this engine's projects or tests.
+    const steps = tier.steps.filter(step => !step.part || runsHere(`${tier.id}:${step.part}`)).map(step => step.part ? step : { ...step, command: [...step.command, ...extra] });
+    run.push({ ...tier, why: `${tier.why} (${browsers} part)`, steps });
   }
   return { run, covers, deferred };
 }

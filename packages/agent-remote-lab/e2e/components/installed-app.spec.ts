@@ -21,8 +21,10 @@ const chrome = (page: Page) => page.evaluate(() => [...document.querySelectorAll
 test('opens standalone as Orchard, with the light ground as its launch colour', async ({ page, request }) => {
   const lifecycle = await installed(page);
   await page.goto('/');
-  // WebKit deletes a site's storage after seven days without a visit unless the app asked to keep it: the installed app asks once at start.
-  await expect.poll(() => lifecycle.persistRequests()).toBe(1);
+  // WebKit deletes a site's storage after seven days without a visit unless the app asked to keep it: the installed app asks once at start,
+  // as its entry runs and before it renders, so once the app has drawn the count is final however long the first load took.
+  await page.locator('#root > *').first().waitFor();
+  expect(await lifecycle.persistRequests()).toBe(1);
   await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
   await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'Orchard');
   await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'default');
@@ -100,6 +102,8 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('launch')!).backgroundColor)).toBe(rgb(GROUND[scheme]));
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe(rgb(GROUND[scheme]));
     release?.();
-    await expect(launch).toBeHidden();
+    // The launch screen gives way by its own style rule the moment the app draws into #root: wait for that draw, however long the entry takes.
+    await page.locator('#root > :not(.gateway-workspace-shell)').first().waitFor({ state: 'attached' });
+    expect(await launch.isHidden()).toBe(true);
   });
 }

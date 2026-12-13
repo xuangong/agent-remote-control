@@ -59,10 +59,15 @@ export const RoutineRun = Type.Object({
   /** What the run's own turn used: tokens, the estimated cost in ≈$, and where the estimate is soft. */
   tokens: Type.Optional(count), usd: Type.Optional(Type.Number({ minimum: 0 })), flags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { maxItems: 6 })),
   /**
-   * The run's follow-on work: the other turns of its chain (the bot's later turns, other bots, the sub-sessions it started), counted apart from the
+   * The run's follow-on work: the other turns of its chain (the turn it woke in the bot's main session, the other bots and sub-sessions that turn set to work), counted apart from the
    * run's own turn. Every run settled since the split has it, zero when nothing followed; a settled run with a cost and none recorded its whole chain.
    */
   followOn: Type.Optional(Type.Object({ turns: count, tokens: count, usd: Type.Number({ minimum: 0 }) }, strict)),
+  /**
+   * When the turn the run woke in its bot's main session ended (the run's own turn, or the turn that read its triage's wake or its sub-session's
+   * result). The run's follow-on work ends there for that session: its later turns, whatever message starts them, are not the run's.
+   */
+  wokenTurnEndedAt: Type.Optional(time),
 }, strict);
 export type RoutineRun = Static<typeof RoutineRun>;
 

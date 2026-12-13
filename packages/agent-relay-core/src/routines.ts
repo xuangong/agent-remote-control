@@ -294,17 +294,20 @@ export class BotRoutines {
     return result;
   }
   /**
-   * A turn of a routine's chain ended. The run's own turn (the first one the run's own session ends) settles the run and is its cost; any other
-   * turn of the chain, one it led to in the bot's main session, another bot or a sub-session, is the run's follow-on work and is counted apart.
-   * Both count in the work routine's daily tally, which is what the routine spent.
+   * A turn of a routine's chain ended, in the run's own sub-session (`run`), in the main session of the bot whose routine it is (`main`), or in
+   * another session (`other`: another bot, a sub-session). The run's own turn (the first one the run's own session ends) settles the run and is
+   * its cost; any other turn of the chain is the run's follow-on work and is counted apart. Both count in the work routine's daily tally, which is
+   * what the routine spent. The chain holds only what the run set off: the turn it woke in the bot's main session ends the main session's part
+   * (`wokenTurnEndedAt`), and every session leaves the chain when its turn ends (`BotChains.enters`, `BotChains.leave`).
    */
-  async turnEnded(chainId: string, used?: { tokens: number; usd: number; flags: string[] }, outcome: 'finished' | 'failed' | 'interrupted' = 'finished', reason?: string, followOn = false): Promise<void> {
+  async turnEnded(chainId: string, used?: { tokens: number; usd: number; flags: string[] }, outcome: 'finished' | 'failed' | 'interrupted' = 'finished', reason?: string, by: 'run' | 'main' | 'other' = 'run'): Promise<void> {
     await this.broker.change(teams => {
       const now = this.broker.ports.now();
       for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
         const run = routine.runs.find(item => item.chain === chainId);
         if (!run) continue;
-        const own = !followOn && run.state !== 'done' && run.state !== 'failed';
+        const own = by !== 'other' && run.state !== 'done' && run.state !== 'failed';
+        if (by === 'main') run.wokenTurnEndedAt ??= now;
         if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
         if (own && run.state === 'failed' && run.outcome === 'triage') unjudge(routine, run.n);
         if (own && run.state === 'failed') this.trouble(team, routine, run, now);

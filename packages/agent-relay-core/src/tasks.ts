@@ -338,7 +338,9 @@ export class TaskGroups {
       touch(team, item, now);
       // A self-review and a work triage end silently: the line is the run's record, and neither starts a turn of its bot.
       // A routine's run that did not finish is told by its routine, once for its cause (`BotRoutines`), not as a result.
-      if (!item.review && !item.triage && !item.quiet && !(routineRunChain(team) && call.outcome !== 'finished')) enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now);
+      // A routine run's result is in the run's chain: the bot's turn that reads it is the turn the run woke.
+      const runChain = routineRunChain(team);
+      if (!item.review && !item.triage && !item.quiet && !(runChain && call.outcome !== 'finished')) { const sent = enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now); if (runChain && sent.status === 'queued') sent.chain ??= runChain; }
       return { taskId: team.id, state: item.state };
     });
   }

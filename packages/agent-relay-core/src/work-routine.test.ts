@@ -383,6 +383,22 @@ describe('what a check costs', () => {
     expect(g.work().runs[0]!.usd).toBeUndefined();
     expect(g.work().usage).toBeUndefined();
   });
+  it('charges a wake only the turn it woke: the bot\'s later turns count in neither the run, the routine\'s tally nor the unattended budget', async () => {
+    const f = fixture({ models: ['claude-haiku-4-5'] }); await f.board(working);
+    await f.tick(5 * MIN);
+    await f.wake('An answer is owed.');
+    const haiku = (tokens: number) => ({ model: 'claude-haiku-4-5', input: tokens, output: 0, cacheCreation: 0, cachedInput: 0 });
+    await f.endTriage(haiku(50_000), 50_000);
+    f.read();
+    // The woken turn: $1. Then an hour of the bot's ordinary work, with input the Relay framed outside the run's chain: $2 and $3.
+    for (const million of [1, 2, 3]) await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: million * 1_000_000, usage: haiku(million * 1_000_000) } as never);
+    const run = f.work().runs[0]!;
+    expect(run.usd).toBeCloseTo(0.05, 6);
+    expect(run.followOn).toMatchObject({ turns: 1, tokens: 1_000_000 });
+    expect(run.followOn!.usd).toBeCloseTo(1, 6);
+    expect(f.work().usage![0]!.usd).toBeCloseTo(1.05, 6);
+    expect(f.broker.unattended.usageOf(ids.chief).today.usd).toBeCloseTo(1.05, 6);
+  });
   it('keeps the routine\'s runs and its cost after the last item is finished, and stops checking', async () => {
     const f = fixture(); await f.board(waiting);
     await f.tick(30 * MIN);

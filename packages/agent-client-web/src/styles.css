@@ -733,6 +733,23 @@
 .agent-command-details .agent-markdown h2 { font-size: var(--orchard-type-headline-size); }
 .agent-command-details .agent-markdown h3 { font-size: var(--orchard-type-body-size); }
 
+/* The background-work line above the composer: one quiet line that opens upward into the list of tasks. */
+.agent-background-line { margin: 0 var(--orchard-space-m); color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+.agent-background-summary { display: flex; align-items: center; gap: var(--orchard-space-xs); min-height: 32px; cursor: pointer; list-style: none; }
+.agent-background-summary::-webkit-details-marker { display: none; }
+.agent-background-summary::before { content: ''; width: 6px; height: 6px; border-radius: var(--orchard-radius-pill); background: var(--orchard-brand); flex: none; }
+.agent-background-summary::after { content: '›'; color: var(--orchard-ink-faint); }
+.agent-background-line[open] > .agent-background-summary::after { content: '⌄'; }
+.agent-background-summary:focus-visible { outline: 2px solid var(--orchard-focus); outline-offset: 2px; border-radius: var(--orchard-radius-control); }
+.agent-background-list { list-style: none; margin: 0 0 var(--orchard-space-xs); padding: 0; max-height: 40vh; overflow: auto; border-top: 1px solid var(--orchard-separator); }
+.agent-background-task { display: flex; flex-direction: column; gap: 2px; padding: var(--orchard-space-xs) 0; border-bottom: 1px solid var(--orchard-separator); min-width: 0; }
+.agent-background-title { color: var(--orchard-text); font-family: var(--orchard-font-mono); font-size: var(--orchard-type-caption-size); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.agent-background-facts { font-size: var(--orchard-type-caption-size); }
+.agent-background-task[data-status="running"] .agent-background-status { color: var(--orchard-text-strong); }
+.agent-background-task[data-status="failed"] .agent-background-status { color: var(--orchard-danger-text); }
+@media (prefers-reduced-motion: no-preference) { .agent-background-summary::before { animation: agent-background-pulse 2s var(--orchard-ease-standard) infinite; } }
+@keyframes agent-background-pulse { 50% { opacity: 0.35; } }
+
 .agent-child-sessions { margin: 12px 0 12px 34px; color: var(--agent-ink); } /* on the bubbles' left edge: the avatar column and its gap */
 .agent-child-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); font-weight: 400; }
 summary.agent-child-heading { cursor: pointer; list-style: none; min-height: 32px; }

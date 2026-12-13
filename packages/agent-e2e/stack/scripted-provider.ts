@@ -20,7 +20,7 @@
  * `failOpens(id, code)` makes every later open of that session fail with the runtime error `code`, as a CLI that does not answer does; no code lets it open again.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { AgentRuntimeError, UNDECLARED_PROVIDER_BEHAVIOUR, type AgentMessageOptions, type AgentRuntimeErrorCode, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import { AgentRuntimeError, UNDECLARED_PROVIDER_BEHAVIOUR, type AgentMessageOptions, type AgentRuntimeErrorCode, type AgentBackgroundTask, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import type { AgentHostDirectory, AgentHostProviderRegistration } from '@orchardworks/agent-remote-controller';
 import { NativeSessionOwnerError, type NativeOwnerIdentity } from '@orchardworks/agent-remote-controller/testing';
 import { ScriptedSession } from '@orchardworks/agent-remote-fixtures';
@@ -66,6 +66,8 @@ export type ScriptedStep =
   | { awaitSteer: true }
   /** Background work the turn starts and leaves running (needs `background`): the session counts `tasks` of it until its runtime ends. */
   | { background: number }
+  /** A background task the turn starts and leaves running, listed in the runtime info as a CLI reports it (needs `background`); `endBackground` ends it. */
+  | { backgroundTask: { id: string; title: string; kind?: AgentBackgroundTask['kind'] } }
   /** The turn fails with the CLI's own words, as one that cannot run its model does: `turn_failed` with `fail` as its error ends it. */
   | { fail: string }
   /** What the turn used, reported when it completes (cumulative within the turn). */
@@ -160,8 +162,20 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   const childKnown = new Map<string, Native>();
   const startedAt = Date.parse('2026-11-18T00:00:00.000Z');
   for (const [id, session] of Object.entries(options.sessions ?? {})) known.set(id, { ...session, history: [...session.history], createdAt: new Date(startedAt).toISOString(), updatedAt: new Date(startedAt).toISOString(), diverged: false });
-  for (const children of Object.values(options.children ?? {})) for (const child of children) childKnown.set(child.id, { title: child.title, history: [{ role: 'assistant', text: `${child.title} is working.` }],
+  /** The subagents each session reports, by the parent's native session id: the given ones, and those a flow starts later (`startChild`). */
+  const childrenOf = new Map<string, Array<{ id: string; title: string }>>(Object.entries(options.children ?? {}).map(([parent, children]) => [parent, [...children]]));
+  const knowChild = (child: { id: string; title: string }) => childKnown.set(child.id, { title: child.title, history: [{ role: 'assistant', text: `${child.title} is working.` }],
     createdAt: new Date(startedAt).toISOString(), updatedAt: new Date(startedAt).toISOString(), diverged: false });
+  for (const children of childrenOf.values()) for (const child of children) knowChild(child);
+  /** Each open session's report of a change to its runtime info. */
+  const runtimeReporters = new Map<string, () => void>();
+  /** The background tasks each session lists, by its native session id (`startBackground`, `endBackground`). */
+  const backgroundOf = new Map<string, AgentBackgroundTask[]>();
+  const runningBackground = (id: string) => (backgroundOf.get(id) ?? []).filter(task => task.status === 'running').length;
+  const startBackground = (id: string, task: { id: string; title: string; kind?: AgentBackgroundTask['kind'] }) => {
+    backgroundOf.set(id, [...(backgroundOf.get(id) ?? []).filter(item => item.id !== task.id), { id: task.id, kind: task.kind ?? 'command', title: task.title, startedAt: new Date().toISOString(), status: 'running' }]);
+    runtimeReporters.get(id)?.();
+  };
   const live = new Map<string, ScriptedSessionHandle & ScriptedSession>();
   /** What each session was given by the Controller: its instructions and its tools, as it opened, was created or was changed. */
   const given = new Map<string, { instructions?: string; tools: AgentSessionTool[] }>();
@@ -221,7 +235,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     /** Input that joined the running turn, and the step waiting for it. */
     const steered: string[] = [], joined: string[] = [];
     let steerArrived: (() => void) | undefined;
-    const runtimeInfo = () => ({ providerId, sessionId: nativeSessionId, status, ...(options.children?.[nativeSessionId] ? { childSessions: options.children[nativeSessionId]!.map(child => ({ nativeSessionId: child.id, title: child.title, createdAt: new Date(startedAt).toISOString(), status: 'running' as const, observation: 'live' as const })) } : {}), ...(goals.has(nativeSessionId) ? { goal: structuredClone(goals.get(nativeSessionId)!) } : {}), ...(options.model ? { model: options.model } : {}), ...(options.succession ? { cwd: options.succession.workspace } : options.workspaceRoot ? { cwd: startedIn.get(nativeSessionId) ?? options.workspaceRoot } : options.cwd ? { cwd: startedIn.get(nativeSessionId) ?? options.cwd } : {}),
+    const runtimeInfo = () => ({ providerId, sessionId: nativeSessionId, status, ...(backgroundOf.get(nativeSessionId)?.length ? { backgroundTasks: structuredClone(backgroundOf.get(nativeSessionId)!) } : {}), ...(childrenOf.get(nativeSessionId)?.length ? { childSessions: childrenOf.get(nativeSessionId)!.map(child => ({ nativeSessionId: child.id, title: child.title, createdAt: new Date(startedAt).toISOString(), status: 'running' as const, observation: 'live' as const })) } : {}), ...(goals.has(nativeSessionId) ? { goal: structuredClone(goals.get(nativeSessionId)!) } : {}), ...(options.model ? { model: options.model } : {}), ...(options.succession ? { cwd: options.succession.workspace } : options.workspaceRoot ? { cwd: startedIn.get(nativeSessionId) ?? options.workspaceRoot } : options.cwd ? { cwd: startedIn.get(nativeSessionId) ?? options.cwd } : {}),
       persistence: { providerId, sessionId: nativeSessionId, opaque: '{}' } });
     const playTurn = async (text: string, steps: ScriptedStep[]) => {
       const turnId = `${nativeSessionId}-turn-${++turnCount}`;
@@ -256,6 +270,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         } else if ('reply' in step) message('assistant', step.reply);
         else if ('usage' in step) used = step.usage;
         else if ('background' in step) backgroundTasks = step.background;
+        else if ('backgroundTask' in step) startBackground(nativeSessionId, step.backgroundTask);
         else if ('awaitSteer' in step) {
           while (!steered.length) await new Promise<void>(resolve => { steerArrived = resolve; });
           const input = steered.shift()!;
@@ -293,6 +308,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         event: { type: 'runtime_updated', provider: providerId, runtimeInfo: runtimeInfo(), activeTurnId: null } });
     };
     goalReporters.set(nativeSessionId, reportGoal);
+    runtimeReporters.set(nativeSessionId, () => base.push({ type: 'observation', sourceKey: `live:runtime:${++eventCount}`, occurredAt: Date.now(), delivery: 'live',
+      event: { type: 'runtime_updated', provider: providerId, runtimeInfo: runtimeInfo(), activeTurnId: null } }));
     const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
     let epoch = 0, preparations = 0;
     const evidence = (workspace: string): AgentSessionNativeEvidence => ({
@@ -323,7 +340,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     const backgroundCount = (): AgentSessionNativeEvidence => {
       const unsupported = (): never => { throw new Error('The scripted session only counts its background work.'); };
       return { availability: () => ({ status: 'unavailable', code: 'native_evidence_unsupported', reason: 'The scripted session only counts its background work.' }),
-        inspectReadiness: async () => ({ cwd: options.cwd ?? '', idle: status === 'idle', pendingInputs: 0, pendingInteractions: 0, activeChildren: backgroundTasks }),
+        inspectReadiness: async () => ({ cwd: options.cwd ?? '', idle: status === 'idle', pendingInputs: 0, pendingInteractions: 0, activeChildren: Math.max(backgroundTasks, runningBackground(nativeSessionId)) }),
         prepareInput: async () => unsupported(), dispatchInput: async () => unsupported(), inspectInput: async () => unsupported(), captureValidity: unsupported, isCurrent: () => false };
     };
     const disposeBase = base.dispose.bind(base);
@@ -452,7 +469,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       return open(nativeSessionId);
     },
     ...(options.children ? { async openChild(parentNativeSessionId: string, nativeSessionId: string) {
-      if (!options.children![parentNativeSessionId]?.some(child => child.id === nativeSessionId)) throw new AgentRuntimeError('native_session_unavailable', `${nativeSessionId} is no child of ${parentNativeSessionId}.`);
+      if (!childrenOf.get(parentNativeSessionId)?.some(child => child.id === nativeSessionId)) throw new AgentRuntimeError('native_session_unavailable', `${nativeSessionId} is no child of ${parentNativeSessionId}.`);
       return open(nativeSessionId);
     } } : {}),
     async close() { await Promise.all([...live.values()].map(session => session.dispose())); },
@@ -480,6 +497,25 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       if (patch === null) report(undefined);
       else if (current || patch.objective) report({ ...current, ...patch, updatedAt: Date.now() } as AgentSessionGoal);
       else throw new Error(`Session ${nativeSessionId} has no goal to change.`);
+    },
+    /**
+     * A session starts a native subagent, as Claude Code's Task tool does: it is in the session's runtime info from now on, and an open session reports
+     * the change at once. Needs `children` (an empty record will do), which gives the Host a way to open a child.
+     */
+    startChild(parentNativeSessionId: string, child: { id: string; title: string }) {
+      if (!options.children) throw new Error('The scripted provider takes children only with the children option.');
+      knowChild(child);
+      childrenOf.set(parentNativeSessionId, [...childrenOf.get(parentNativeSessionId) ?? [], child]);
+      runtimeReporters.get(parentNativeSessionId)?.();
+    },
+    /** A session starts a background task, as a CLI's background command starts: its runtime info lists it running, and an open session reports it at once. */
+    startBackground,
+    /** A session's background task ends: its runtime info says how, and its running count falls (with `background`). */
+    endBackground(nativeSessionId: string, id: string, status: Exclude<AgentBackgroundTask['status'], 'running'> = 'completed') {
+      const task = backgroundOf.get(nativeSessionId)?.find(item => item.id === id);
+      if (!task) throw new Error(`Session ${nativeSessionId} has no background task ${id}.`);
+      task.status = status; task.endedAt = new Date().toISOString();
+      runtimeReporters.get(nativeSessionId)?.();
     },
     /** The working directory the page chose for a session it created, by native session id. */
     startedIn: (nativeSessionId: string) => startedIn.get(nativeSessionId),

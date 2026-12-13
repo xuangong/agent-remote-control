@@ -160,8 +160,13 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   const childKnown = new Map<string, Native>();
   const startedAt = Date.parse('2026-11-18T00:00:00.000Z');
   for (const [id, session] of Object.entries(options.sessions ?? {})) known.set(id, { ...session, history: [...session.history], createdAt: new Date(startedAt).toISOString(), updatedAt: new Date(startedAt).toISOString(), diverged: false });
-  for (const children of Object.values(options.children ?? {})) for (const child of children) childKnown.set(child.id, { title: child.title, history: [{ role: 'assistant', text: `${child.title} is working.` }],
+  /** The subagents each session reports, by the parent's native session id: the given ones, and those a flow starts later (`startChild`). */
+  const childrenOf = new Map<string, Array<{ id: string; title: string }>>(Object.entries(options.children ?? {}).map(([parent, children]) => [parent, [...children]]));
+  const knowChild = (child: { id: string; title: string }) => childKnown.set(child.id, { title: child.title, history: [{ role: 'assistant', text: `${child.title} is working.` }],
     createdAt: new Date(startedAt).toISOString(), updatedAt: new Date(startedAt).toISOString(), diverged: false });
+  for (const children of childrenOf.values()) for (const child of children) knowChild(child);
+  /** Each open session's report of a change to its runtime info. */
+  const runtimeReporters = new Map<string, () => void>();
   const live = new Map<string, ScriptedSessionHandle & ScriptedSession>();
   /** What each session was given by the Controller: its instructions and its tools, as it opened, was created or was changed. */
   const given = new Map<string, { instructions?: string; tools: AgentSessionTool[] }>();
@@ -221,7 +226,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     /** Input that joined the running turn, and the step waiting for it. */
     const steered: string[] = [], joined: string[] = [];
     let steerArrived: (() => void) | undefined;
-    const runtimeInfo = () => ({ providerId, sessionId: nativeSessionId, status, ...(options.children?.[nativeSessionId] ? { childSessions: options.children[nativeSessionId]!.map(child => ({ nativeSessionId: child.id, title: child.title, createdAt: new Date(startedAt).toISOString(), status: 'running' as const, observation: 'live' as const })) } : {}), ...(goals.has(nativeSessionId) ? { goal: structuredClone(goals.get(nativeSessionId)!) } : {}), ...(options.model ? { model: options.model } : {}), ...(options.succession ? { cwd: options.succession.workspace } : options.workspaceRoot ? { cwd: startedIn.get(nativeSessionId) ?? options.workspaceRoot } : options.cwd ? { cwd: startedIn.get(nativeSessionId) ?? options.cwd } : {}),
+    const runtimeInfo = () => ({ providerId, sessionId: nativeSessionId, status, ...(childrenOf.get(nativeSessionId)?.length ? { childSessions: childrenOf.get(nativeSessionId)!.map(child => ({ nativeSessionId: child.id, title: child.title, createdAt: new Date(startedAt).toISOString(), status: 'running' as const, observation: 'live' as const })) } : {}), ...(goals.has(nativeSessionId) ? { goal: structuredClone(goals.get(nativeSessionId)!) } : {}), ...(options.model ? { model: options.model } : {}), ...(options.succession ? { cwd: options.succession.workspace } : options.workspaceRoot ? { cwd: startedIn.get(nativeSessionId) ?? options.workspaceRoot } : options.cwd ? { cwd: startedIn.get(nativeSessionId) ?? options.cwd } : {}),
       persistence: { providerId, sessionId: nativeSessionId, opaque: '{}' } });
     const playTurn = async (text: string, steps: ScriptedStep[]) => {
       const turnId = `${nativeSessionId}-turn-${++turnCount}`;
@@ -293,6 +298,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         event: { type: 'runtime_updated', provider: providerId, runtimeInfo: runtimeInfo(), activeTurnId: null } });
     };
     goalReporters.set(nativeSessionId, reportGoal);
+    runtimeReporters.set(nativeSessionId, () => base.push({ type: 'observation', sourceKey: `live:runtime:${++eventCount}`, occurredAt: Date.now(), delivery: 'live',
+      event: { type: 'runtime_updated', provider: providerId, runtimeInfo: runtimeInfo(), activeTurnId: null } }));
     const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
     let epoch = 0, preparations = 0;
     const evidence = (workspace: string): AgentSessionNativeEvidence => ({
@@ -452,7 +459,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       return open(nativeSessionId);
     },
     ...(options.children ? { async openChild(parentNativeSessionId: string, nativeSessionId: string) {
-      if (!options.children![parentNativeSessionId]?.some(child => child.id === nativeSessionId)) throw new AgentRuntimeError('native_session_unavailable', `${nativeSessionId} is no child of ${parentNativeSessionId}.`);
+      if (!childrenOf.get(parentNativeSessionId)?.some(child => child.id === nativeSessionId)) throw new AgentRuntimeError('native_session_unavailable', `${nativeSessionId} is no child of ${parentNativeSessionId}.`);
       return open(nativeSessionId);
     } } : {}),
     async close() { await Promise.all([...live.values()].map(session => session.dispose())); },
@@ -480,6 +487,16 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       if (patch === null) report(undefined);
       else if (current || patch.objective) report({ ...current, ...patch, updatedAt: Date.now() } as AgentSessionGoal);
       else throw new Error(`Session ${nativeSessionId} has no goal to change.`);
+    },
+    /**
+     * A session starts a native subagent, as Claude Code's Task tool does: it is in the session's runtime info from now on, and an open session reports
+     * the change at once. Needs `children` (an empty record will do), which gives the Host a way to open a child.
+     */
+    startChild(parentNativeSessionId: string, child: { id: string; title: string }) {
+      if (!options.children) throw new Error('The scripted provider takes children only with the children option.');
+      knowChild(child);
+      childrenOf.set(parentNativeSessionId, [...childrenOf.get(parentNativeSessionId) ?? [], child]);
+      runtimeReporters.get(parentNativeSessionId)?.();
     },
     /** The working directory the page chose for a session it created, by native session id. */
     startedIn: (nativeSessionId: string) => startedIn.get(nativeSessionId),

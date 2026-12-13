@@ -7,6 +7,7 @@ import { SessionDirectoryClient } from './kernel/directory-client.js';
 import { replicaState } from './test/fixtures.js';
 import { render } from './test/setup.js';
 import { loadScreens } from './app/lazy-screens.js';
+import { nextPopstate, waitFor } from './test/wait.js';
 
 // Settings, the Trace and the Inspector are chunks the page warms when idle; a test opens them as a settled page would.
 beforeAll(() => loadScreens());
@@ -165,7 +166,7 @@ it("controls each Host's tunnel from its own page in Settings > Computers while 
     await act(async () => f.container.querySelector<HTMLButtonElement>(`.lab-host-card[data-host-id="${id}"] .lab-host-open`)!.click());
     await act(async () => [...f.container.querySelectorAll<HTMLButtonElement>('.lab-host-tabs button')].find(tab => tab.textContent === 'Connections')!.click());
   };
-  const back = async () => { await act(async () => f.container.querySelector<HTMLButtonElement>('.lab-host-back')!.click()); await vi.waitFor(() => expect(f.container.querySelector('.lab-host-page')).toBeNull()); };
+  const back = async () => { await act(async () => f.container.querySelector<HTMLButtonElement>('.lab-host-back')!.click()); await waitFor(() => expect(f.container.querySelector('.lab-host-page')).toBeNull()); };
   await openHost('desk');
   expect(panel().textContent).toContain('Desk Host');
   await act(async () => panel().querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
@@ -248,14 +249,16 @@ it('reconciles discovered Providers without switching Hosts or retaining a disab
 
 it('lets conversation history leave an offline Host for a visited session on another Host', async () => {
   const f = await setup('ready', true, true);
+  // Opening a session is asynchronous (attach, snapshot, timeline); the test waits for the address the page writes, not for a time.
+  const addressed = (host: string) => waitFor(async () => {
+    await act(async () => {});
+    expect(new URLSearchParams(location.search).get('host')).toBe(host);
+  });
   const openExisting = async (host: string) => {
     await f.selectHost(host);
     await f.selectProvider('codex');
     await act(async () => [...f.container.querySelectorAll<HTMLButtonElement>('.lab-session-row')].find(button => button.textContent?.includes('Existing Codex'))!.click());
-    await vi.waitFor(async () => {
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-      expect(new URLSearchParams(location.search).get('host')).toBe(host);
-    });
+    await addressed(host);
   };
   await openExisting('studio');
   await openExisting('desk');
@@ -265,8 +268,8 @@ it('lets conversation history leave an offline Host for a visited session on ano
   expect(f.container.querySelector('[data-testid="connection-summary"]')?.textContent).not.toContain('offline');
   const back = f.container.querySelector<HTMLButtonElement>('[aria-label="Back to previous conversation"]')!;
   expect(back.disabled).toBe(false);
-  await act(async () => { back.click(); await new Promise(resolve => setTimeout(resolve, 30)); });
-  expect(new URLSearchParams(location.search).get('host')).toBe('studio');
+  await act(async () => { const popped = nextPopstate(); back.click(); await popped; });
+  await addressed('studio');
   expect(f.container.querySelector('[data-testid="connection-summary"]')?.textContent).toContain('Studio Host');
 });
 

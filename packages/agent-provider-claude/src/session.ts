@@ -16,6 +16,7 @@ import { claudeNativeKnown, projectClaudeHistory } from './history-timeline.js';
 import { discoverClaudeCommands } from './commands.js';
 import { ClaudeGoalTracker, CLAUDE_GOAL_COMMAND } from './goal.js';
 import { ClaudeChildren } from './children.js';
+import { ClaudeBackgroundTasks } from './background-tasks.js';
 import { createClaudeCatalog, type ClaudeCatalog, type ClaudeTimelineMessage } from './catalog.js';
 import { claudeToolDeclaration, createClaudeSessionTools, type ClaudeSessionTools } from './session-tools.js';
 import { ClaudeNativeEvidence, claudeEmptyHandle } from './native-evidence.js';
@@ -97,6 +98,8 @@ export class ClaudeAgentSession implements AgentSession {
   private readonly images: ClaudeImageRegistry;
   private readonly history: ProviderStreamItem[];
   private readonly children: ClaudeChildren;
+  /** What Claude Code runs beside its turns: background commands, monitors, workflows and scheduled wake-ups. */
+  private readonly background = new ClaudeBackgroundTasks(() => this.runtimeUpdated());
   private readonly interactions: ClaudeInteractions;
   private readonly sourceId = randomUUID();
   private readonly usage = new ClaudeUsage();
@@ -241,7 +244,7 @@ export class ClaudeAgentSession implements AgentSession {
         ...(allow.length ? { settings: { permissions: { allow } } } : {}),
         ...(hostAccess?.skills ? { plugins: [{ type: 'local' as const, path: hostAccess.skills, skipMcpDiscovery: true }] } : {}),
         permissionMode: session.permissionMode, allowDangerouslySkipPermissions: CLAUDE_ALLOWS_BYPASS_PERMISSIONS, canUseTool: session.interactions.request,
-        hooks: { Stop: [{ hooks: [async input => { if (input.hook_event_name === 'Stop') session.nativeEvidence.noteStop(input); return {}; }] }] },
+        hooks: { Stop: [{ hooks: [async input => { if (input.hook_event_name === 'Stop') { session.nativeEvidence.noteStop(input); if (!input.agent_id && input.session_id === config.sessionId && Array.isArray(input.session_crons)) session.background.noteCrons(input.session_crons); } return {}; }] }] },
         spawnClaudeCodeProcess: session.process.spawn,
         ...readOnly,
         ...(sandbox ? { sandbox } : {}),
@@ -746,7 +749,7 @@ export class ClaudeAgentSession implements AgentSession {
   private info(): AgentRuntimeInfo {
     const goal = this.goals.current();
     return { providerId: 'claude', sessionId: this.config.sessionId, status: this.status, cwd: this.config.cwd,
-      model: this.config.model ?? null, planning: { active: this.planning }, settings: this.settings(), childSessions: this.children.descriptors(),
+      model: this.config.model ?? null, planning: { active: this.planning }, settings: this.settings(), childSessions: this.children.descriptors(), backgroundTasks: this.background.list(),
       ...(this.usageLimit ? { usageLimit: { ...this.usageLimit } } : {}),
       ...(goal ? { goal } : {}),
       persistence: this.options.emptyDescriptor && !this.inputDispatched ? claudeEmptyHandle({ ...this.config, planning: this.planning, permissionMode: this.resumePermissionMode }, this.options) : { providerId: 'claude', sessionId: this.config.sessionId, opaque: JSON.stringify({ ...persistedConfig(this.config), planning: this.planning, permissionMode: this.resumePermissionMode }) } };
@@ -817,6 +820,7 @@ export class ClaudeAgentSession implements AgentSession {
         }
         this.adoptNativeTurn(message);
         this.children.consume(message, this.turnId);
+        this.background.consume(message);
         if ('parent_tool_use_id' in message && message.parent_tool_use_id) continue;
         // A conversation row of the main transcript; the output of a local command is a synthetic message the transcript does not hold (FL6).
         if ((message.type === 'user' || message.type === 'assistant') && typeof message.uuid === 'string'

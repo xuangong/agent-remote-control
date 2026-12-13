@@ -67,6 +67,24 @@ describe('stopping background work', () => {
   });
 });
 
+describe('background work in the runtime info', () => {
+  it('reports each background command as it starts and ends, in a runtime update and in the runtime info, never a subagent', async () => {
+    const native = runtime();
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    const events = session.observe()[Symbol.asyncIterator]();
+    native.push({ type: 'system', subtype: 'task_started', session_id: 'native', uuid: 't1', task_id: 'b1', task_type: 'local_bash', description: 'npx playwright test --repeat-each 30' });
+    native.push({ type: 'system', subtype: 'task_started', session_id: 'native', uuid: 't2', task_id: 'a1', task_type: 'local_agent', description: 'Explore' });
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b1', tasks: [{ task_id: 'b1', task_type: 'local_bash', description: 'npx playwright test --repeat-each 30' }, { task_id: 'a1', task_type: 'local_agent', description: 'Explore' }] });
+    let update: { runtimeInfo: { backgroundTasks?: Array<{ id: string; status: string }> } };
+    do update = await nextEvent(events, 'runtime_updated') as typeof update; while (!update.runtimeInfo.backgroundTasks?.length);
+    expect(update.runtimeInfo.backgroundTasks?.map(task => [task.id, task.status])).toEqual([['b1', 'running']]);
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b2', tasks: [] });
+    native.push({ type: 'system', subtype: 'task_notification', session_id: 'native', uuid: 'n1', task_id: 'b1', status: 'failed', output_file: '', summary: '' });
+    await expect.poll(async () => (await session.runtimeInfo()).backgroundTasks?.map(task => [task.id, task.status])).toEqual([['b1', 'failed']]);
+    await session.dispose();
+  });
+});
+
 describe('a turn Claude Code starts itself', () => {
   // After a turn ends with a background command still running, Claude Code wakes the session itself when the command finishes (a user row the stream
   // never shows, origin task-notification). Its reply and result are a turn like any other, so a sub-session's result reaches its bot.

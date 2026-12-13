@@ -84,6 +84,22 @@ export const AgentChildSession = Strict({
 });
 export type AgentChildSession = Static<typeof AgentChildSession>;
 
+/**
+ * Work the session's CLI runs beside its turns, as the CLI reports it: a background command, a monitor, a workflow or a scheduled wake-up.
+ * Native subagents are `childSessions`, never here. A runtime lists what runs now and what ended since this runtime started, at most 50.
+ */
+export const AgentBackgroundTask = Strict({
+  id: NonEmptyString,
+  kind: Type.Union([Type.Literal('command'), Type.Literal('monitor'), Type.Literal('workflow'), Type.Literal('scheduled'), Type.Literal('other')]),
+  /** The command line or the CLI's description of the task, at most 1,000 characters. */
+  title: Type.String({ maxLength: 1000 }),
+  /** When it started, or when this runtime first saw it. */
+  startedAt: NonEmptyString,
+  status: Type.Union([Type.Literal('running'), Type.Literal('completed'), Type.Literal('failed'), Type.Literal('stopped')]),
+  endedAt: Type.Optional(NonEmptyString),
+});
+export type AgentBackgroundTask = Static<typeof AgentBackgroundTask>;
+
 export const AgentSessionGoal = Strict({
   objective: Type.String({ minLength: 1, maxLength: 4096 }),
   status: Type.Union([Type.Literal('active'), Type.Literal('paused'), Type.Literal('blocked'), Type.Literal('usage_limited'), Type.Literal('budget_limited'), Type.Literal('complete')]),
@@ -110,6 +126,7 @@ export const AgentRuntimeInfo = Strict({
   connection: Type.Optional(AgentRuntimeConnection),
   settings: Type.Optional(Type.Array(AgentSessionSetting)),
   childSessions: Type.Optional(Type.Array(AgentChildSession)),
+  backgroundTasks: Type.Optional(Type.Array(AgentBackgroundTask, { maxItems: 50 })),
   persistence: Type.Optional(AgentPersistenceHandle),
   /** The account's usage or rate limit stops the runtime's turns until `resetsAt` (milliseconds since the epoch), when the CLI says. */
   usageLimit: Type.Optional(Strict({ resetsAt: Type.Optional(Type.Integer({ minimum: 0 })) })),

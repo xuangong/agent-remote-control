@@ -87,6 +87,23 @@ export interface AgentChildSession {
 }
 
 /**
+ * Work the session's CLI runs beside its turns, as the CLI reports it (Claude Code's background commands, monitors, workflows and
+ * scheduled wake-ups). Native subagents are `childSessions`, never here. The adapter lists what runs now and what ended since its runtime
+ * started, at most 50, the running ones first.
+ */
+export interface AgentBackgroundTask {
+  id: string;
+  kind: 'command' | 'monitor' | 'workflow' | 'scheduled' | 'other';
+  /** The command line or the CLI's description of the task, at most 1,000 characters. */
+  title: string;
+  /** ISO time it started, or when the runtime first saw it. */
+  startedAt: string;
+  status: 'running' | 'completed' | 'failed' | 'stopped';
+  /** ISO time it ended, when it did. */
+  endedAt?: string;
+}
+
+/**
  * The completion goal a session works toward until it is met, as the CLI keeps it (Claude Code's `/goal`, Codex's goals). The adapter
  * reads the CLI's own record of it and reports what that record says; every figure the CLI does not keep is absent.
  */
@@ -131,6 +148,8 @@ export interface AgentRuntimeInfo {
   connection?: AgentRuntimeConnection;
   settings?: import('./session-settings.js').AgentSessionSetting[];
   childSessions?: AgentChildSession[];
+  /** Background work the CLI runs beside its turns; absent when the provider reports none. */
+  backgroundTasks?: AgentBackgroundTask[];
   persistence?: import('./provider.js').AgentPersistenceHandle;
   /**
    * The account reached its usage or rate limit, as the CLI signals it (`behaviour.limits`): its turns fail until `resetsAt`, in

@@ -1,0 +1,34 @@
+{
+  "runtime": { "providerId": "claude", "sessionId": "s1", "status": "idle" },
+  "valid": [
+    { "backgroundTasks": [] },
+    { "backgroundTasks": [
+      { "id": "b1", "kind": "command", "title": "npx playwright test --repeat-each 30", "startedAt": "2026-12-13T12:00:00.000Z", "status": "running" },
+      { "id": "b2", "kind": "monitor", "title": "Watch the deploy log", "startedAt": "2026-12-13T12:01:00.000Z", "status": "running" },
+      { "id": "c1", "kind": "scheduled", "title": "Check the probe again", "startedAt": "2026-12-13T12:02:00.000Z", "status": "running" },
+      { "id": "b0", "kind": "command", "title": "pnpm build", "startedAt": "2026-12-13T11:50:00.000Z", "status": "completed", "endedAt": "2026-12-13T11:55:00.000Z" },
+      { "id": "b9", "kind": "workflow", "title": "", "startedAt": "2026-12-13T11:40:00.000Z", "status": "failed", "endedAt": "2026-12-13T11:41:00.000Z" },
+      { "id": "b8", "kind": "other", "title": "MCP task", "startedAt": "2026-12-13T11:30:00.000Z", "status": "stopped", "endedAt": "2026-12-13T11:31:00.000Z" }
+    ] }
+  ],
+  "invalid": [
+    { "backgroundTasks": [{ "id": "", "kind": "command", "title": "x", "startedAt": "2026-12-13T12:00:00.000Z", "status": "running" }] },
+    { "backgroundTasks": [{ "id": "b1", "kind": "subagent", "title": "x", "startedAt": "2026-12-13T12:00:00.000Z", "status": "running" }] },
+    { "backgroundTasks": [{ "id": "b1", "kind": "command", "title": "x", "startedAt": "2026-12-13T12:00:00.000Z", "status": "killed" }] },
+    { "backgroundTasks": [{ "id": "b1", "kind": "command", "title": "x", "status": "running" }] },
+    { "backgroundTasks": [{ "id": "b1", "kind": "command", "title": "x", "startedAt": "2026-12-13T12:00:00.000Z", "status": "running", "pid": 42 }] }
+  ],
+  "line": {
+    "now": "2026-12-13T12:10:00.000Z",
+    "tasks": "valid[1]",
+    "running": 3,
+    "rows": [
+      { "id": "b1", "running": true, "minutes": 10 },
+      { "id": "b2", "running": true, "minutes": 9 },
+      { "id": "c1", "running": true, "minutes": 8 },
+      { "id": "b0", "running": false, "minutes": 5 },
+      { "id": "b9", "running": false, "minutes": 1 },
+      { "id": "b8", "running": false, "minutes": 1 }
+    ]
+  }
+}

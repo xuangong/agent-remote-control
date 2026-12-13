@@ -38,4 +38,25 @@ describe('day lines', () => {
     expect(lines()).toEqual(first);
     expect(made).not.toHaveBeenCalled();
   });
+
+  // The device's own zone reads the day and the clock from Date, so a page's first rows wait for no formatter; the words are the ones Intl writes there.
+  it('writes the device zone\'s today and yesterday as Intl does, without making a formatter', () => {
+    const times = ['2026-11-20T18:57:00Z', '2026-11-20T00:05:00Z', '2026-11-19T23:59:00Z', '2026-11-19T09:02:00Z', '2026-11-20T12:00:00Z'];
+    const clock = (tag: string, time: number) => new Intl.DateTimeFormat(tag, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(time);
+    const day = (time: number) => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
+    const expected = times.map(text => {
+      const time = Date.parse(text);
+      const name = day(time) === day(now) ? 'Today' : day(time) === day(now - 86_400_000) ? 'Yesterday' : undefined;
+      return name ? [`${name} ${clock('en-US', time)}`, `${name === 'Today' ? '今天' : '昨天'} ${clock('zh-CN', time)}`] : undefined;
+    });
+    const midnightCrossed = day(Date.parse('2026-11-19T23:59:00Z')) !== day(Date.parse('2026-11-20T00:05:00Z'));
+    const made = vi.spyOn(Intl, 'DateTimeFormat');
+    times.forEach((text, index) => {
+      if (!expected[index]) return;
+      expect(dayLineLabel(text, now, 'en', translator('en'))).toBe(expected[index]![0]);
+      expect(dayLineLabel(text, now, 'zh', translator('zh'))).toBe(expected[index]![1]);
+    });
+    expect(startsDayLine('2026-11-19T23:59:00Z', '2026-11-20T00:05:00Z')).toBe(midnightCrossed);
+    expect(made).not.toHaveBeenCalled();
+  });
 });

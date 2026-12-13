@@ -1,11 +1,12 @@
 // Checks the code against the layer rules (section 1.2 of the target architecture) and the module map in architecture/modules.json.
 // `pnpm arch:check` fails on any violation that architecture/exceptions.json does not document, and on any exception that no longer
-// matches a violation. `pnpm arch:report` prints the same counts and always exits 0.
+// matches a violation, and on two e2e flow files that hold one flow id. `pnpm arch:report` prints the same counts and always exits 0.
 // Usage: node scripts/arch-check.mjs [--report] [--root <repository>] [--modules <modules.json>] [--exceptions <exceptions.json>] [--json <output>]
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyze, evaluate, readModuleMap } from './lib/arch-check.mjs';
+import { repositoryFlowIdFailures } from './lib/flow-ids.mjs';
 
 const args = process.argv.slice(2);
 const option = name => { const at = args.indexOf(name); return at === -1 ? undefined : args[at + 1]; };
@@ -14,6 +15,8 @@ const exceptionsPath = resolve(option('--exceptions') ?? join(root, 'architectur
 const report = analyze({ root, config: readModuleMap(resolve(option('--modules') ?? join(root, 'architecture/modules.json'))) });
 const exceptions = existsSync(exceptionsPath) ? JSON.parse(readFileSync(exceptionsPath, 'utf8')).exceptions ?? [] : [];
 const verdict = evaluate(report, exceptions);
+// Two e2e flow files under one id (scripts/lib/flow-ids.mjs) fail like a layer violation; no exception covers them.
+verdict.failures.push(...repositoryFlowIdFailures(root));
 
 console.log(`${report.files} files scanned; ${report.unassigned.length} outside every module, ${report.overlapping.length} in two modules.`);
 for (const [kind, count] of Object.entries(report.violationCounts).sort()) console.log(`  ${kind}: ${count}`);

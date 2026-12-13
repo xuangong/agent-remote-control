@@ -4,6 +4,7 @@
 //   - The index of docs/superpowers/open-items, from the item files (scripts/lib/open-items.mjs).
 //   - The legacy token budgets of the stylesheets, lowered to their counts; they never rise (scripts/lib/legacy-token-budget.mjs).
 //   - The compatibility digest of packages/agent-relay-node/compatibility.json (scripts/lib/compatibility.mjs).
+// It also checks that no two e2e flow files hold one flow id (scripts/lib/flow-ids.mjs).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,7 @@ import { implementationOf, isCurrent, manifestPath, serialize, withImplementatio
 import { budgetPath, legacyCounts, lowerBudgets, overBudget } from './lib/legacy-token-budget.mjs';
 import { directory as openItems, indexIsCurrent, writeIndex } from './lib/open-items.mjs';
 import { postmerge } from './lib/postmerge.mjs';
+import { repositoryFlowIdFailures } from './lib/flow-ids.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** Writes `text` to the file at `path` under the root when it differs, and says whether it did. */
@@ -20,6 +22,14 @@ function update(path, text) {
   if (changed) writeFileSync(target, text);
   return changed;
 }
+
+// Two merged branches can each have taken the same flow id, which only the merged tree shows; a clash stops the step before it commits.
+const flowIds = {
+  check() {
+    const failures = repositoryFlowIdFailures(root);
+    return failures.length ? { failure: failures.map(({ detail }) => detail).join('; ') } : { verified: 'one file per flow id' };
+  },
+};
 
 // The digest comes last: the files the regenerations before it write can be inside its scope.
 const regenerations = [
@@ -49,4 +59,4 @@ const regenerations = [
     },
   },
 ];
-process.exitCode = postmerge({ root, regenerations });
+process.exitCode = postmerge({ root, regenerations, gates: [flowIds] });

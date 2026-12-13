@@ -45,6 +45,11 @@ export function oneReplacementPerRestart(transcript: Transcript): InvariantResul
   return result('one-replacement-per-restart', restarts.length, violations);
 }
 
+/** M2: the page shows the conversation live again after a restart, by itself; a page that does not never sends the next turn. */
+export function pageRecoversAfterRestart(recovered: boolean, atDeadline?: unknown): InvariantResult {
+  return result('page-recovers-after-restart', 1, recovered ? [] : [{ message: 'the page did not show the conversation live again within 120 s of the restart', detail: atDeadline }]);
+}
+
 /**
  * M2: after the last return, every turn the scenario sent shows its user message and, unless the turn was cut off on purpose
  * (`requireReply: false`), an assistant message before the next user message; no tool call is still running.

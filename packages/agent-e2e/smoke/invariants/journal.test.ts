@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { page, streamEntry, tailPage, transcript } from './builders.js';
-import { journalSequencesContiguous, liveOnlyItemsSurvive, quotaRefusalsReported, noRefusedRowHole, oneReplacementPerRestart, refusedWindowNotResent, trimReported, turnRowsCompleteAfterReturn } from './journal.js';
+import { journalSequencesContiguous, liveOnlyItemsSurvive, quotaRefusalsReported, noRefusedRowHole, oneReplacementPerRestart, pageRecoversAfterRestart, refusedWindowNotResent, trimReported, turnRowsCompleteAfterReturn } from './journal.js';
 
 describe('journal sequences are contiguous', () => {
   it('passes when live entries continue the tail page', () => {
@@ -30,6 +30,15 @@ describe('one replacement per restart', () => {
     const wire = transcript().marker(1, 'relay-restart').receive(2, 'timeline_replacement', { agentId: 'agent', epoch: 'e2' })
       .receive(3, 'timeline_replacement', { agentId: 'agent', epoch: 'e3' }).build();
     expect(oneReplacementPerRestart(wire).status).toBe('failed');
+  });
+});
+
+describe('the page recovers after a restart', () => {
+  it('fails with what the page showed at the deadline when it never recovered', () => {
+    expect(pageRecoversAfterRestart(true).status).toBe('passed');
+    const failed = pageRecoversAfterRestart(false, { state: { composer: 'disabled' } });
+    expect(failed.status).toBe('failed');
+    expect(failed.violations[0]).toMatchObject({ detail: { state: { composer: 'disabled' } } });
   });
 });
 

@@ -220,7 +220,7 @@ export function BotFixture({ conversation }: { conversation(props: { assistant: 
   const roster = projectBotRoster(groups, [], {
     status: activityOf,
     reply: session => { const reply = ASSISTANTS.find(item => `${item.id}-session` === session.nativeSessionId && 'reply' in item); return reply && 'reply' in reply ? { replyAt: Date.now() - 120_000, preview: reply.reply } : undefined; },
-    unread: () => true, host: () => ({ online: true, name: 'Mac mini' }), t, activityAt: subagentActivityAt, workEndedAt,
+    unread: (_session: unknown, replyAt: number | undefined) => replyAt !== undefined, host: () => ({ online: true, name: 'Mac mini' }), t, activityAt: subagentActivityAt, workEndedAt,
   });
   const phone = usePhoneLayout();
   const everyone = projectBotRoster(groups, [], { status: activityOf, host: () => ({ online: true, name: 'Mac mini' }), t, everyone: true, activityAt: subagentActivityAt, workEndedAt });

@@ -88,7 +88,7 @@ test('a chat\'s context menu offers mark unread, pin, mute, rename and move; Shi
   const name = (await row.getAttribute('aria-label'))!;
   await row.click({ button: 'right' });
   const menu = page.getByRole('menu', { name: `More actions for ${name}` });
-  // A read chat that is not on screen starts with Mark as unread (conversation-column V22).
+  // A read chat that is not on screen starts with Mark as unread (conversation-column V23).
   await expect(menu.getByRole('menuitem')).toHaveText(['Mark as unread', 'Pin to top', 'Mute', 'Rename…', 'Move to group…', 'Remove from “Tiles”']);
   await menu.getByRole('menuitem', { name: 'Pin to top' }).click();
   await expect(menu).toBeHidden();

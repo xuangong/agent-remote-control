@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import type { ProviderObservation } from '@orchardworks/agent-provider-sdk';
+import { expect, it, vi } from 'vitest';
+import { resolveAgentProviderBehaviour, UNDECLARED_PROVIDER_BEHAVIOUR, type ProviderObservation } from '@orchardworks/agent-provider-sdk';
 import { scriptedProvider, type ScriptedStep } from './scripted-provider.js';
 
 /** A session of the provider, its live observations collected as they arrive, and a way to send a text through the provider's own path. */
@@ -85,4 +85,23 @@ it('counts the background work a turn left running, which a new runtime of the s
   const reopened = await provider.registration.directory.open('s1') as unknown as Counted;
   expect((await reopened.nativeEvidence!.inspectReadiness()).activeChildren).toBe(0);
   await provider.registration.directory.close();
+});
+
+it('declares a short resume deadline only when asked, and says when its slow resumes have ended', async () => {
+  vi.useFakeTimers();
+  try {
+    expect(resolveAgentProviderBehaviour(scriptedProvider({}).registration.adapter.descriptor).resume.deadlineMs).toBe(UNDECLARED_PROVIDER_BEHAVIOUR.resume.deadlineMs);
+    const provider = scriptedProvider({ resumeDeadlineMs: 1_500, sessions: { s1: { title: 'One', history: [] } } });
+    expect(resolveAgentProviderBehaviour(provider.registration.adapter.descriptor)).toEqual({ ...UNDECLARED_PROVIDER_BEHAVIOUR, resume: { cost: 'process', deadlineMs: 1_500 } });
+    provider.slowResume(4_000);
+    const opening = provider.registration.directory.open('s1');
+    let ended = false;
+    void provider.resumesEnded().then(() => { ended = true; });
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ended).toBe(true);
+    await opening;
+    await provider.registration.directory.close();
+  } finally { vi.useRealTimers(); }
 });

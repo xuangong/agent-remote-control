@@ -10,6 +10,7 @@ import type { SessionSuccessionContextStore } from '../session-succession-contex
 import type { SessionSuccessionCoordinator } from '../session-succession.js';
 import type { NativeSessionRef, TrustedSuccessionContext } from '@orchardworks/agent-remote-protocol';
 import type { StateFiles } from '../state-file.js';
+import type { HostStatusSources } from '../host-status.js';
 import type { NativeOwnerIdentity, NativeHandoffGrant } from '../native-session-owner.js';
 import type { HostExecutionPolicy } from '../execution-policy.js';
 import type { OperationCacheOptions } from '@orchardworks/agent-session-runtime';
@@ -109,6 +110,8 @@ export interface AgentHostRuntimeOptions {
   controllerId?: string;
   /** Starts the 30 s background sample ring that bots read through the host status; the Controller process sets it, tests leave it off. */
   summarySampling?: boolean;
+  /** The machine's CPU and memory as the Host status reports them, instead of this machine's: a test stack's Hosts report a steady machine, so the Relay's load rules see the same Host on any machine. */
+  machine?: Pick<HostStatusSources, 'cpus' | 'memory'>;
   /** The sampling period in milliseconds; 30 000 unless a test shortens it. */
   summaryIntervalMs?: number;
   /** The uplink drops of the last 24 hours, for the stability in the summary; set by the host. */

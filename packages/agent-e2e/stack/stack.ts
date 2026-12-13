@@ -26,6 +26,13 @@ import { createSignInGateway } from './gateway.js';
 import { scriptedProvider, type ScriptedProviderOptions } from './scripted-provider.js';
 
 const WORKBENCH_DIST = resolve(import.meta.dirname, '../../agent-remote-lab/dist');
+/**
+ * The machine every Controller of the stack reports: eight idle cores and a quarter of 16 GiB in use, so the Relay's load rules (an
+ * overloaded Host is refused before anything else) see the same Host on a loaded test machine as on an idle one.
+ */
+const STEADY_CORE = { model: 'e2e', speed: 3000, times: { user: 1_000, nice: 0, sys: 1_000, idle: 100_000, irq: 0 } };
+const STEADY_MACHINE = { cpus: () => Array.from({ length: 8 }, () => ({ ...STEADY_CORE, times: { ...STEADY_CORE.times } })),
+  memory: async () => ({ total: 16 * 2 ** 30, used: 4 * 2 ** 30 }) };
 
 export interface StackOptions extends Omit<ScriptedProviderOptions, 'succession' | 'workspaceRoot'> {
   /** The Controller keeps its background resource summary, sampling every this many milliseconds (30 s in an installed Controller). */
@@ -114,7 +121,7 @@ export async function startStack(options: StackOptions = {}) {
     if (controller) throw new Error('The Controller is already running.');
     // The state directory is what gives the Controller its outbox (receipts of the messages it took), so a message sent while it is away waits at the Relay.
     const identity = runningVersion ? { version: runningVersion, revision: 'a'.repeat(40), platform: process.platform, arch: process.arch, nodeMajor: Number(process.versions.node.split('.')[0]), remoteUpdate: true } : undefined;
-    controller = createAgentHost({ ...(options.incidents ? { incidents: { stateDir: join(state, 'incidents'), controllerVersion: runningVersion ?? '0.0.0-e2e' } } : {}), ...(options.summaryIntervalMs ? { summarySampling: true as const, summaryIntervalMs: options.summaryIntervalMs } : {}), ...(options.maintenance ? { maintenance: { stateDir: join(state, 'maintenance'), startedAt: Date.now(), ...(options.maintenance.supervisor ? { supervisor: { kind: 'launchd' as const } } : {}), exit: () => { maintenance.exits += 1; }, config: () => ({}), versions: () => ({}), log: () => undefined } } : {}), ...(options.teams ? { team: { stateDirectory: join(state, 'teams') } } : {}), ...(identity ? { controller: { identity, stateDir: join(state, 'controller'),
+    controller = createAgentHost({ machine: STEADY_MACHINE, ...(options.incidents ? { incidents: { stateDir: join(state, 'incidents'), controllerVersion: runningVersion ?? '0.0.0-e2e' } } : {}), ...(options.summaryIntervalMs ? { summarySampling: true as const, summaryIntervalMs: options.summaryIntervalMs } : {}), ...(options.maintenance ? { maintenance: { stateDir: join(state, 'maintenance'), startedAt: Date.now(), ...(options.maintenance.supervisor ? { supervisor: { kind: 'launchd' as const } } : {}), exit: () => { maintenance.exits += 1; }, config: () => ({}), versions: () => ({}), log: () => undefined } } : {}), ...(options.teams ? { team: { stateDirectory: join(state, 'teams') } } : {}), ...(identity ? { controller: { identity, stateDir: join(state, 'controller'),
       restart: async (version: string) => { updates.restarts.push(version); }, release: async () => update!.release,
       install: async (release: ControllerRelease) => { updates.installed.push(release.version); } } } : {}), ...(options.succession ? { succession: { controllerId: installationId, stateDirectory: join(state, 'succession'), enrollment: true as const } } : {}),
       ...(options.succession || options.workspaces ? { executionPolicy: { defaultWorkspace: workspace, allowedWorkspaceRoots: [workspace], lockPermissions: false } } : {}), ...(options.watcherLimits ? { transcriptWatcherLimits: options.watcherLimits } : {}), preview: { stateDirectory: join(state, 'controller') }, registrations: [provider.registration, ...otherProviders.map(other => other.registration)], installationId, name: 'E2E Host', uplink: { url: `ws://127.0.0.1:${port}/ws/remote-host`, remoteKey: credential ?? connection.remoteKey, onCredential: async issued => { credential = issued; } } });
@@ -173,7 +180,7 @@ export async function startStack(options: StackOptions = {}) {
     async pairController(pairing: { key: string; name: string; installationId: string; /** Team state for bots, and a workspace folder of its own that the page may browse and create folders in. */ teams?: boolean; workspaces?: boolean } & ScriptedProviderOptions) {
       const folder = pairing.workspaces ? await realpath(await mkdtemp(join(state, 'paired-workspace-'))) : undefined;
       const paired = scriptedProvider({ ...pairing, ...(folder ? { workspaceRoot: folder, cwd: folder } : {}) });
-      const host = createAgentHost({ ...(pairing.teams ? { team: { stateDirectory: join(state, `teams-${pairing.installationId}`) } } : {}),
+      const host = createAgentHost({ machine: STEADY_MACHINE, ...(pairing.teams ? { team: { stateDirectory: join(state, `teams-${pairing.installationId}`) } } : {}),
         ...(folder ? { executionPolicy: { defaultWorkspace: folder, allowedWorkspaceRoots: [folder], lockPermissions: false } } : {}), registrations: [paired.registration], installationId: pairing.installationId, name: pairing.name, uplink: { url: `ws://127.0.0.1:${port}/ws/remote-host`, remoteKey: pairing.key, onCredential: async () => {} } });
       const { hostId: pairedHostId } = await host.ready;
       return {

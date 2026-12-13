@@ -67,6 +67,8 @@ export interface HostStatusSources {
   cpus?(): CpuInfo[];
   totalmem?(): number;
   freemem?(): number;
+  /** The machine's memory in use, read instead of the platform's own reading (`vm_stat`, `/proc/meminfo`); no swap is reported with it. */
+  memory?(): Promise<Usage>;
   run?(command: string, args: readonly string[]): Promise<string>;
   readFile?(path: string): Promise<string>;
   stat?(path: string): Promise<{ dev: number | bigint }>;
@@ -109,12 +111,14 @@ export function createHostStatusReader(sources: HostStatusSources) {
   const runCommand = sources.run ?? (async (command: string, args: readonly string[]) => (await run(command, [...args], { timeout: 5_000 })).stdout);
   /** Memory and swap together: Linux reads one file for both; macOS runs the `vm_stat` the live status runs, then one `sysctl` for swap. */
   async function memoryAndSwap(): Promise<{ memory?: Usage; swap?: Usage }> {
+    if (sources.memory) return { memory: await sources.memory() };
     if (platform === 'linux') { const text = await readText('/proc/meminfo'), swap = optionalSync(() => linuxSwap(text)); return { memory: linuxMemory(text), ...(swap ? { swap } : {}) }; }
     const memoryStatus = await optional(memory);
     const swap = platform === 'darwin' ? await optional(async () => macSwap(await runCommand('sysctl', ['-n', 'vm.swapusage']))) : undefined;
     return { ...(memoryStatus ? { memory: memoryStatus } : {}), ...(swap ? { swap } : {}) };
   }
   async function memory(): Promise<Usage> {
+    if (sources.memory) return sources.memory();
     const total = (sources.totalmem ?? totalmem)();
     if (platform === 'darwin') return macMemory(await runCommand('vm_stat', []), total);
     if (platform === 'linux') return linuxMemory(await readText('/proc/meminfo'));

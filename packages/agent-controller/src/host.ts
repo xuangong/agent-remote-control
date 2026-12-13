@@ -426,7 +426,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     facts: async (providerId, nativeSessionId) => { const facts = await providers.get(providerId)?.directory.incidentFacts?.(nativeSessionId); const native = facts?.nativeProcess; return native ? { ...(native.pid === undefined ? {} : { pid: native.pid }), alive: native.alive, ...(native.ageMs === undefined ? {} : { ageMs: native.ageMs }) } : undefined; },
     titles: async providerId => new Map(((await providers.get(providerId)?.directory.list()) ?? []).map(item => [item.nativeSessionId, item.title] as const)),
   }, hostId);
-  const hostStatus = createHostStatusReader({ sessions: liveSessionStates, processes: () => hostProcesses.read(),
+  const hostStatus = createHostStatusReader({ ...options.machine, sessions: liveSessionStates, processes: () => hostProcesses.read(),
     paths: () => hostStatusPaths(async () => (await Promise.all(providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false)
       .map(async ({ directory }) => (await directory.workspaces()).map(workspace => workspace.path)))).flat()) });
   // The background summary reads what the live status reads (one `ps`, one `vm_stat`); titles are re-read every five minutes, not every sample.

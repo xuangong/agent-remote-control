@@ -151,3 +151,17 @@ describe('the background sample', () => {
     expect(sample.loadAverage).toBeUndefined();
   });
 });
+
+describe('a machine reading given in place of the platform', () => {
+  it('reports the given memory in the status and the background sample, with no swap, and reads no platform memory', async () => {
+    const platformReads: string[] = [];
+    const reader = createHostStatusReader(sources({ platform: 'darwin', memory: async () => ({ total: 1_000, used: 250 }),
+      run: async command => { platformReads.push(command); throw new Error(`${command} is not read`); },
+      readFile: async path => { platformReads.push(path); throw new Error(`${path} is not read`); } }));
+    expect((await reader.read()).memory).toEqual({ total: 1_000, used: 250 });
+    const sample = await reader.sample();
+    expect(sample.memory).toEqual({ total: 1_000, used: 250 });
+    expect(sample.swap).toBeUndefined();
+    expect(platformReads.filter(read => /vm_stat|sysctl|meminfo/.test(read))).toEqual([]);
+  });
+});

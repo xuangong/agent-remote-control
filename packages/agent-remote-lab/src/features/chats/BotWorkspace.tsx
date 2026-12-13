@@ -167,9 +167,10 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   // Mark all read, as IM apps offer it on the chat list: every chat Chats lists, by the shared feeds' unread now.
   const anyUnread = useSharedFeed(snapshot => (projectRoster ? projectShared(projectRoster, snapshot) : roster).sections.some(section => section.rows.some(row => row.unread)));
   const markAllRead = () => groupActions.markRead((projectRoster && sharedFeeds ? projectShared(projectRoster, sharedFeeds.get()) : roster).sections.flatMap(section => section.rows));
-  // A right-click (or Shift-F10) on the list itself, not on a chat or a group's heading, offers Mark all read while a chat is unread.
+  // A right-click (or Shift-F10) on the list anywhere but a chat or a control (its blank space, a group's heading, the Other sessions
+  // line) offers Mark all read while a chat is unread, as an IM app's chat folder does.
   const listMenu = contextMenuEvents(({ target, point }) => {
-    if (!anyUnread || !(target instanceof HTMLElement) || target.closest('.lab-bot-row, .lab-chat-group-head, .lab-bot-other, button, a, input')) return false;
+    if (!anyUnread || !(target instanceof HTMLElement) || target.closest('.lab-bot-row, button, a, input, [role="menu"]')) return false;
     contextMenu.show(target, t('navigation.chats'), [{ label: t('navigation.markAllRead'), icon: 'check', onSelect: markAllRead }], point);
     return true;
   });

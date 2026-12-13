@@ -1,4 +1,4 @@
-import {SESSION_CAPACITY_CLOSE_CODE} from '../session-channel-wire.js';
+import {SESSION_CAPACITY_CLOSE_CODE, SESSION_OWNED_CLOSE_CODE} from '../session-channel-wire.js';
 import type {NativeRefusal, NativeSessionOwner} from '../session-control.js';
 /** Public attach failures use fixed copy rather than arbitrary native error text. */
 const sessionErrors: Readonly<Record<string, string>> = {
@@ -108,14 +108,17 @@ export function unavailableRoute(path: string): { code: string; error: string } 
 
 /**
  * A refused subscription closes with 1008 when retrying cannot help and 1013 when it may, carrying the public reason.
- * Stream capacity has its own code so clients can say why the session waits instead of only reconnecting.
+ * Stream capacity has its own code so clients can say why the session waits instead of only reconnecting, and so has a session another native
+ * client holds: the person may take control, and the client checks again, since the refusal ends when that client does.
  */
 export async function sessionSubscriptionRefusal(response: Response | undefined): Promise<{ code: number; reason: string }> {
   const status = response?.status ?? 404;
-  let reason = 'Session subscription is unavailable.';
+  let reason = 'Session subscription is unavailable.', failure: unknown;
   try {
-    const error = (await response?.json() as { error?: unknown } | undefined)?.error;
-    if (typeof error === 'string' && error.trim()) reason = error.length > 240 ? `${error.slice(0, 237)}...` : error;
+    const body = await response?.json() as { error?: unknown; code?: unknown } | undefined;
+    failure = body?.code;
+    if (typeof body?.error === 'string' && body.error.trim()) reason = body.error.length > 240 ? `${body.error.slice(0, 237)}...` : body.error;
   } catch { /* Bodyless and non-JSON refusals keep the generic reason. */ }
+  if (status === 409 && failure === 'native_session_owned') return { code: SESSION_OWNED_CLOSE_CODE, reason };
   return { code: status === 429 ? SESSION_CAPACITY_CLOSE_CODE : status >= 500 || status === 408 ? 1013 : 1008, reason };
 }

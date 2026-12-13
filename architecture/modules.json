@@ -143,7 +143,8 @@
         "E3",
         "E22",
         "E23",
-        "E53"
+        "E53",
+        "E54"
       ],
       "invariants": [
         "wire-compatibility"
@@ -391,7 +392,8 @@
         "E52",
         "E52b",
         "E52c",
-        "E53"
+        "E53",
+        "E54"
       ],
       "invariants": [
         "lease-single-owner",
@@ -499,7 +501,8 @@
         "E52",
         "E52b",
         "E52c",
-        "E53"
+        "E53",
+        "E54"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -572,7 +575,8 @@
         "E1",
         "E2",
         "E4",
-        "E5"
+        "E5",
+        "E54"
       ],
       "invariants": []
     },
@@ -704,7 +708,8 @@
         "E45",
         "E47",
         "E48",
-        "E50"
+        "E50",
+        "E54"
       ],
       "invariants": [
         "replica-absorb-by-key",

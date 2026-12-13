@@ -17,7 +17,8 @@ it('keeps a missing working directory apart from a workspace policy refusal', ()
 
 describe('session subscription refusal', () => {
   it.each([
-    [409, { code: 'native_session_owned', error: 'This session is controlled by another native client. Take control to interrupt it and resume here.' }, 1008],
+    [409, { code: 'native_session_owned', error: 'This session is controlled by another native client. Take control to interrupt it and resume here.' }, 4031],
+    [409, { code: 'native_owner_changed', error: 'Native ownership changed. Refresh the session before taking control again.' }, 1008],
     [404, { code: 'native_session_unavailable', error: 'The native runtime could not find this session.' }, 1008],
     [403, undefined, 1008],
     [503, { code: 'native_runtime_unavailable', error: 'The native runtime connection is unavailable.' }, 1013],

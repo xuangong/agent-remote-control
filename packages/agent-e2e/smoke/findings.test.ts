@@ -16,7 +16,7 @@ describe('findings from failed invariants', () => {
     const empty = { samples: [], paints: [], rowKeys: [], finalRows: [] };
     const reported = [
       invariants.firstPaintFromDeviceStore(empty), invariants.messagesSettleOnce([]), invariants.noDuplicateItemKey([], empty),
-      invariants.journalSequencesContiguous([]), invariants.oneReplacementPerRestart([]), invariants.turnRowsCompleteAfterReturn(empty, []),
+      invariants.journalSequencesContiguous([]), invariants.oneReplacementPerRestart([]), invariants.turnRowsCompleteAfterReturn(empty, []), invariants.pageRecoversAfterRestart(true),
       invariants.noBlankFrame(empty), invariants.noSessionConnectionLabel(empty), invariants.halfOpenSocketRecovers([]), invariants.trimReported([]), invariants.liveOnlyItemsSurvive(empty, []),
       invariants.noRefusedRowHole([]), invariants.subscriptionsWithinBudget([], 1), invariants.unchangedRowsNotRerendered(empty),
       invariants.memoryFlat(empty), invariants.rowCountsStable(empty), invariants.socketCountsStable(empty),

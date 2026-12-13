@@ -309,13 +309,19 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       // The owner's new sessions start in YOLO; a share recipient's request says otherwise. A Host that locks a provider's permissions keeps its policy.
       if (key === 'create') {
         const locked = !!options.executionPolicy?.lockPermissions && !registration.nativePermissionControl;
-        return (input: Parameters<AgentHostDirectory['create']>[0], evidence?: DirectoryMutationEvidence) => target.create(locked ? input : { yolo: true, ...input }, evidence);
+        return async (input: Parameters<AgentHostDirectory['create']>[0], evidence?: DirectoryMutationEvidence) => {
+          const created = await target.create(locked ? input : { yolo: true, ...input }, evidence);
+          recordLaunch(target, created);
+          return created;
+        };
       }
       // A CLI an earlier run of this Controller left writing is ended by the first reconciliation; an open waits for it (bounded), so the session's
       // writers are read only after it, and that CLI is never refused as a terminal outside the Controller (`native-processes/reconciler.ts` P4).
       if (key === 'open') return async (...args: Parameters<AgentHostDirectory['open']>) => {
         await earlierRunEnded();
-        return target.open(...args);
+        const opened = await target.open(...args);
+        recordLaunch(target, args[0]);
+        return opened;
       };
       if (key === 'list') return async () => {
         const summaries = await target.list();
@@ -761,11 +767,20 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     controllerPid: nativeProcesses.controllerPid, marker: nativeProcesses.marker, registry: nativeRegistry, now: () => Date.now(),
     rows: async () => { await syncNativeRegistry(); return nativeProcesses.rows(); },
     markers: pids => nativeProcesses.markers(pids), end: pid => nativeProcesses.end(pid),
+    ...(nativeProcesses.ledger ? { ledger: nativeProcesses.ledger } : {}),
     ...(nativeProcesses.graceMs === undefined ? {} : { graceMs: nativeProcesses.graceMs }),
     ...(nativeProcesses.schedule ? { schedule: nativeProcesses.schedule } : {}),
     diagnostic: event => { try { nativeProcesses.diagnostic?.(JSON.stringify({ ...event, at: new Date().toISOString() })); } catch { /* Logging never changes what is ended. */ } },
   }) : undefined;
   reconciler?.start();
+  /** A CLI goes into the launch ledger as it starts: after each open or create, the process the provider started for the session is recorded. */
+  function recordLaunch(directory: AgentHostDirectory, nativeSessionId: string): void {
+    if (!reconciler || !nativeProcesses?.ledger) return;
+    void (async () => {
+      const pid = (await directory.incidentFacts?.(nativeSessionId).catch(() => undefined))?.nativeProcess?.pid;
+      await reconciler.record(pid === undefined ? [] : [pid]);
+    })().catch(() => undefined);
+  }
   /** The first reconciliation, bounded: a pass that hangs on the process table delays an open by at most `EARLIER_RUN_WAIT_MS`. */
   function earlierRunEnded(): Promise<void> {
     if (!reconciler) return Promise.resolve();

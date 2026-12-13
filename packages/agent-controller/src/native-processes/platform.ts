@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { totalmem } from 'node:os';
 import { promisify } from 'node:util';
 import { linuxSwap, macSwap } from '../host-status.js';
@@ -22,8 +23,39 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
 /** How long a session CLI gets to answer SIGTERM before SIGKILL. */
 export const NATIVE_END_GRACE_MS = 3_000;
 
-export function machineNativeProcesses(marker: LaunchMarker, diagnostic?: (line: string) => void): NonNullable<AgentHostRuntimeOptions['nativeProcesses']> {
+/**
+ * The start time of each running pid, as `ps` gives it (`lstart`, the same column and reading as the process table's `started`); a pid that does not
+ * run is absent.
+ */
+export async function readStartTimes(run: (command: string, args: readonly string[]) => Promise<string>, pids: readonly number[]): Promise<Map<number, number>> {
+  const wanted = [...new Set(pids.filter(pid => Number.isSafeInteger(pid) && pid > 1))];
+  const started = new Map<number, number>();
+  for (let at = 0; at < wanted.length; at += 100) {
+    const output = await run('ps', ['-o', 'pid=,lstart=', '-p', wanted.slice(at, at + 100).join(',')]).catch(() => '');
+    for (const line of output.split('\n')) {
+      const match = /^\s*(\d+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d\d:\d\d:\d\d\s+\d{4})\s*$/.exec(line);
+      const time = match ? Date.parse(match[2]!.replace(/\s+/g, ' ')) : NaN;
+      if (match && !Number.isNaN(time)) started.set(Number(match[1]), time);
+    }
+  }
+  return started;
+}
+
+/** The launch ledger at `path` (`launch-ledger.ts`): read, written whole through a temporary file, and the end of one process, never its group. */
+export function machineLaunchLedger(path: string): NonNullable<NonNullable<AgentHostRuntimeOptions['nativeProcesses']>['ledger']> {
   return {
+    read: () => readFile(path, 'utf8').catch(() => undefined),
+    async write(text) { await mkdir(dirname(path), { recursive: true }); const temporary = `${path}.${process.pid}.tmp`; await writeFile(temporary, text, { mode: 0o600 }); await rename(temporary, path); },
+    startTimes: pids => readStartTimes(runCommand, pids),
+    // A negative target (the group) is refused, so `endProcessGroup` signals the recorded pid alone.
+    endProcess: pid => endProcessGroup({ kill: (target, signal) => { if (target < 0) throw new Error('A recorded CLI is ended alone.'); process.kill(target, signal); }, alive,
+      delay: ms => new Promise(resolve => setTimeout(resolve, ms)) }, pid, NATIVE_END_GRACE_MS),
+  };
+}
+
+export function machineNativeProcesses(marker: LaunchMarker, diagnostic?: (line: string) => void, ledgerPath?: string): NonNullable<AgentHostRuntimeOptions['nativeProcesses']> {
+  return {
+    ...(ledgerPath ? { ledger: machineLaunchLedger(ledgerPath) } : {}),
     marker, controllerPid: process.pid,
     rows: async () => (await readProcessTable({ platform: process.platform, run: runCommand, readFile: read })).map(row => ({ pid: row.pid, ppid: row.ppid, ...(row.started === undefined ? {} : { started: row.started }) })),
     markers: pids => readProcessMarkers({ platform: process.platform, run: runCommand, readFile: read }, pids),

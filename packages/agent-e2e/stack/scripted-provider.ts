@@ -8,7 +8,8 @@
  * running session sees live, `terminalWrite` adds rows only to the native history, as a terminal does while the Controller's session
  * follows its own last message (the provider then reports the divergence, as the Claude one does, and the Controller reads it again).
  * `terminalTakes` makes a terminal the native owner of a session (the Controller lets the session go and refuses sends until a person takes it
- * back). `fork` adds a session whose history is a copy of another's, as a terminal fork does. Item keys are stable per session and position,
+ * back). `cliOutlivesController` leaves a session held by its CLI across a Controller restart, until `cliOutsideEnds`. `fork` adds a session
+ * whose history is a copy of another's, as a terminal fork does. Item keys are stable per session and position,
  * so a reload shows the same rows. The provider reads nothing outside this process.
  *
  * `turns(text)` scripts a whole turn instead of one answer: tool calls that run for a while and complete with an output, approvals that wait for the
@@ -497,6 +498,13 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       owners.set(nativeSessionId, owner);
       await handoff!(nativeSessionId, owner);
     },
+    /**
+     * The session's CLI outlives the Controller that started it, as one a killed Controller leaves does: until `cliOutsideEnds`, it holds the session and
+     * every open without a take-over is refused as owned by another native client. Nobody is told; the next open finds it.
+     */
+    cliOutlivesController(nativeSessionId: string, generation: string = randomUUID()) { owners.set(nativeSessionId, { kind: 'native_cli', generation }); },
+    /** The CLI that held the session ends by itself; the next open succeeds. */
+    cliOutsideEnds(nativeSessionId: string) { owners.delete(nativeSessionId); },
     /** A session whose history is a copy of another's, as `claude --fork-session` in a terminal makes one. */
     fork(sourceId: string, nativeSessionId: string, title: string) {
       const source = known.get(sourceId);

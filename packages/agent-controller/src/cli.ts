@@ -225,7 +225,7 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
   const identity = await controllerIdentity(import.meta.url);
   const sessionCallers = await prepareSessionCallers(line => writeDiagnostic(line, diagnosticSecrets));
   const host = createAgentHost({ summarySampling: true, ...(sessionCallers ? { sessionCallers } : {}),
-    nativeProcesses: machineNativeProcesses(nativeLaunch, line => writeDiagnostic(line, diagnosticSecrets)), residentMemory: machineMemoryFacts,
+    nativeProcesses: machineNativeProcesses(nativeLaunch, line => writeDiagnostic(line, diagnosticSecrets), join(stateDir, 'native-launches.json')), residentMemory: machineMemoryFacts,
     nativeServers: openCodeServers(() => providerDiscovery.registrations.some(item => item.directory.providerId === 'opencode'), () => openCodeServerCommand('status', stateDir, environment)),
     async forwardCommand(scope, hostId, request) {
       const credentials = await readCredentials(stateDir).catch(() => undefined);

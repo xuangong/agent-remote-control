@@ -9,6 +9,7 @@ const owners: Record<string, { seam: string; module: string }> = {
   'journal-sequences-contiguous': { seam: 'S3', module: 'journal / relay-core (journal-service)' },
   'one-replacement-per-restart': { seam: 'S2', module: 'controller (publisher)' },
   'turn-rows-complete-after-return': { seam: 'S2', module: 'controller (session-core)' },
+  'page-recovers-after-restart': { seam: 'S3', module: 'client (session-client), or controller (native-processes) for a CLI an earlier run left holding the session' },
   'no-blank-frame': { seam: 'S6', module: 'client (replica) and the renderer' },
   'no-session-connection-label': { seam: 'S6', module: 'client (session-presentation)' },
   'trim-reported': { seam: 'S3', module: 'relay-core (journal-service, window-decision)' },

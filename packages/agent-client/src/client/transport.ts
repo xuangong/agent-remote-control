@@ -67,6 +67,8 @@ export interface RemoteDisconnectReason {
   readonly capacity?: true;
   /** The Relay closed the subscription for one in more recent use; resume it when it is in use again. */
   readonly preempted?: true;
+  /** Another native client holds the session: the refusal stands until the person takes control or that client ends, so the client checks again. */
+  readonly owned?: true;
 }
 
 export interface RemoteTransportListener {

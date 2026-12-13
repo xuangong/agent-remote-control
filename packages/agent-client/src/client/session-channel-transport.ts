@@ -2,7 +2,7 @@ import {
   PROTOCOL_VERSION, decodeSessionChannelServerMessage, encodeClientMessage,
   encodeSessionChannelClientMessage,
   SESSION_CHANNEL_MAX_FRAME_BYTES, SESSION_CHANNEL_MAX_BUFFERED_BYTES,
-  SESSION_CHANNEL_MAX_SUBSCRIPTIONS, SESSION_CHANNEL_MAX_PENDING_FRAMES, SESSION_CAPACITY_CLOSE_CODE, SESSION_PREEMPTED_CLOSE_CODE,
+  SESSION_CHANNEL_MAX_SUBSCRIPTIONS, SESSION_CHANNEL_MAX_PENDING_FRAMES, SESSION_CAPACITY_CLOSE_CODE, SESSION_PREEMPTED_CLOSE_CODE, SESSION_OWNED_CLOSE_CODE,
   type ClientMessage, type SessionChannelClientMessage,
 } from '@orchardworks/agent-remote-protocol';
 import type { WebSocketLike } from './http-websocket-transport.js';
@@ -364,7 +364,8 @@ export class SessionChannelPool {
       } else {
         const subscription = channel.subscriptions.get(frame.subscriptionId);
         if (!subscription?.active) return;
-        if (frame.type === 'closed') this.disconnect(subscription, { permanent: frame.code === 1008, reason: frame.reason,
+        if (frame.type === 'closed') this.disconnect(subscription, { permanent: frame.code === 1008 || frame.code === SESSION_OWNED_CLOSE_CODE, reason: frame.reason,
+          ...(frame.code === SESSION_OWNED_CLOSE_CODE ? { owned: true as const } : {}),
           ...(frame.code === SESSION_CAPACITY_CLOSE_CODE ? { capacity: true as const } : {}),
           ...(frame.code === SESSION_PREEMPTED_CLOSE_CODE ? { preempted: true as const } : {}) });
         else {

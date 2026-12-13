@@ -1,5 +1,5 @@
 import { startLatencyProxy } from '../../faults/latency-proxy.mjs';
-import { noBlankFrame, noDuplicateItemKey, noSessionConnectionLabel, journalSequencesContiguous, messagesSettleOnce, oneReplacementPerRestart, turnRowsCompleteAfterReturn, type InvariantResult, type MarkerName } from '../invariants/index.js';
+import { noBlankFrame, noDuplicateItemKey, noSessionConnectionLabel, journalSequencesContiguous, messagesSettleOnce, oneReplacementPerRestart, pageRecoversAfterRestart, turnRowsCompleteAfterReturn, type InvariantResult, type MarkerName } from '../invariants/index.js';
 import type { ScheduleStep } from '../report.js';
 import type { RunContext } from '../scenario.js';
 import { TranscriptRecorder } from '../transcript.js';
@@ -74,11 +74,15 @@ export async function runRestartRound(context: RunContext, plan: RoundPlan, reco
       measurements.fault = await plan.fault();
       schedule.push({ t: recorder.clock(), action: 'instance-back', detail: {} });
       // The page is left alone: it must reconnect and show the conversation again by itself.
+      const backAt = Date.now();
       const recovered = await probe.page.waitForFunction(() => {
         const state = (window as any).__smoke.read();
         return state.composer === 'enabled' && state.entries > 0 && !state.labels.some((text: string) => /reconnect|synchroniz|connecting/i.test(text));
       }, undefined, { timeout: 120_000 }).then(() => true, () => false);
       measurements.pageRecovered = recovered;
+      measurements.recoveryMs = Date.now() - backAt;
+      // What held the page back, so a round that never recovered says which condition stayed unmet and since when.
+      if (!recovered) measurements.pageAtRecoveryDeadline = await probe.page.evaluate(() => ({ now: Date.now(), state: (window as any).__smoke.read(), recent: (window as any).__smoke.log.slice(-12) }));
       let followUp = false;
       if (recovered) {
         recorder.mark('turn-sent', { word: after, phase: 'follow-up' });
@@ -96,6 +100,8 @@ export async function runRestartRound(context: RunContext, plan: RoundPlan, reco
     const results = [
       oneReplacementPerRestart(wire), journalSequencesContiguous(wire), messagesSettleOnce(wire, { final: false }), noDuplicateItemKey(wire, outcome),
       noBlankFrame(outcome), noSessionConnectionLabel(outcome),
+      // A page that never recovers never sends the follow-up turn: this names that cause before the missing turn below.
+      pageRecoversAfterRestart(measurements.pageRecovered === true, measurements.pageAtRecoveryDeadline),
       // Each turn is found by the word only its own prompt carries: the rounds of a run ask the same questions.
       turnRowsCompleteAfterReturn(outcome, [{ prompt: word, requireReply: false }, { prompt: `Reply with the single word ${after}` }]),
     ];

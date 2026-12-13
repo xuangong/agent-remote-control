@@ -301,7 +301,7 @@ export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppli
   const nativeBusy = session.busy;
   const canQueue = !draftOnly && nativeBusy && capabilities?.queueMessage === true;
   const selectedSkill = currentDraft.selectedSkill;
-  const canSubmit = (!hasResources || ready && waiting.items.length === 0) && ((ready && (isCommand || selectedSkill ? session.operations.execute_command.allowed || consoleCommands.length > 0 : session.operations.send_message.allowed)) || (canWait && !isCommand && !selectedSkill));
+  const canSubmit = (!hasResources || ready && waiting.items.length === 0) && ((ready && (isCommand || selectedSkill ? session.operations.execute_command.allowed || consoleCommands.length > 0 : session.operations.send_message.allowed)) || ((sendNow || canWait) && !isCommand && !selectedSkill));
   if (activeTurnId === undefined) currentDraft.interruptedTurnId = undefined;
   const interruptRequested = (activeTurnId !== undefined && currentDraft.interruptedTurnId === activeTurnId)
     || (pending === 'command' && currentDraft.commandInterrupted === true);

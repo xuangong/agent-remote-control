@@ -70,11 +70,13 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       const input = bot.locator('[data-testid="prompt-input"], [role="textbox"]').first();
       await input.click();
       await page.keyboard.type('Typed while preparing');
-      // The saved copy still says the runtime failed; no old failure is shown, the button is enabled like Enter, and it queues the message.
+      // The saved copy still says the runtime failed; no old failure is shown, the button is enabled like Enter, and the message is the
+      // owner's own bubble in the conversation at once, never a chip waiting beside the composer for the runtime (N2).
       await expect(bot.locator('[data-testid="prompt-submit"]')).toBeEnabled();
       await expect(bot).not.toContainText(words.failed);
       await bot.locator('[data-testid="prompt-submit"]').click();
-      await expect(bot.locator('[data-testid="pending-send"]')).toHaveCount(1);
+      await expect(bot.locator('.agent-message-user', { hasText: 'Typed while preparing' })).toBeVisible();
+      await expect(bot.locator('[data-testid="pending-send"]')).toHaveCount(0);
       await page.evaluate(() => (window as unknown as { syncing: { prepare(on: boolean): void } }).syncing.prepare(false));
       await expect(sentence).not.toHaveText(words.preparing);
       await expect(sentence).not.toHaveAttribute('data-sync');

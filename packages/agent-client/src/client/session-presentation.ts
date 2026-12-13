@@ -158,8 +158,9 @@ export function composerAvailability(facts: SessionFacts, t: Translate = transla
   // A usage limit with a known reset holds sends until then (R7).
   if (usageLimit(facts)?.resetsAt !== undefined) return { input: 'enabled', dispatch: 'when_ready' };
   // `send_message` is allowed only once the session is synchronized and its control check granted control (R3).
-  // While the Controller prepares the runtime a plain send takes the queue, as a send before synchronization does: the button and Enter agree, and it is delivered when the runtime is ready.
-  const now = session.operations.send_message.allowed && session.control?.preparing !== true;
+  // While the Controller prepares the runtime a send goes at once and the Relay holds it for the runtime: the owner's message is in the
+  // conversation from the key press, never waiting beside the composer for the runtime (N2).
+  const now = session.operations.send_message.allowed;
   return { input: 'enabled', dispatch: now ? 'now' : 'when_ready' };
 }
 

@@ -46,7 +46,7 @@ export function ConversationComposer({ composerStatus, composerContext, composer
   const toastToggleAnchor = useToastAnchor<HTMLButtonElement>(visible && !!state?.agent);
   return <div className="lab-composer-region">
     {composerStatus}
-    {/* Work the session's CLI runs beside its turns: one line while any runs, in every conversation (V15). */}
+    {/* Work the session's CLI runs beside its turns: one line while any runs, in every conversation (V22). */}
     <BackgroundTasksLine tasks={state?.agent?.runtimeInfo.backgroundTasks} />
     <div ref={toastAnchor} className="lab-composer-dock" hidden={!state?.agent && !nativeTakeover && !draftOnly && !hasTarget} data-collapsed={composerHidden || undefined}>
       <div className="lab-composer-context" hidden={composerHidden}>

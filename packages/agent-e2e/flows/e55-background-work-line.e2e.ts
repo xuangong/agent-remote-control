@@ -1,4 +1,4 @@
-// E55, background work in every conversation (`conversation-column.md` V15, item 97): the real page, Relay and Controller with a scripted provider
+// E55, background work in every conversation (`conversation-column.md` V22, item 97): the real page, Relay and Controller with a scripted provider
 // whose sessions start and end background tasks, as Claude Code's background commands do. A bot starts a sub-session whose turn ends with a background
 // command still running: the bot's delegated work reads the sub-session as working, and the sub-session's conversation says why with one line above
 // its composer, which opens to the command, how long it has run and whether it ended. The bot's own conversation shows the same line for its own task.

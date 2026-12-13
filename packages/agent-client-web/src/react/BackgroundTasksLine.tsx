@@ -7,7 +7,7 @@ import { useTranslate } from './locale.js';
 const TICK_MS = 30_000;
 
 /**
- * The conversation's background work (`conversation-column.md` V15): one quiet line above the composer while its CLI runs work beside its
+ * The conversation's background work (`conversation-column.md` V22): one quiet line above the composer while its CLI runs work beside its
  * turns, "后台 2 个任务运行中", which opens to each task with its command or description, how long it has run and whether it ended. Absent while
  * nothing runs. The same in every conversation, on every layout.
  */

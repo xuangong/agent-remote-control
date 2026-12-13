@@ -1,5 +1,5 @@
 /**
- * The background-work line of a conversation (`conversation-column.md` V15): one line above the composer while the session's CLI runs work
+ * The background-work line of a conversation (`conversation-column.md` V22): one line above the composer while the session's CLI runs work
  * beside its turns, which opens to each task. One rule for every conversation, whatever started it; the line is absent when nothing runs.
  */
 import type { AgentBackgroundTask } from '@orchardworks/agent-remote-protocol';

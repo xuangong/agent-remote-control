@@ -5,7 +5,8 @@
 // E47b (V18, V19): a reply that arrives while its chat is on the phone's screen stays read on both devices however soon the owner leaves;
 // a dormant chat lists its last message and time on a second phone that never saw it, opening it there reads it on every device, and the
 // owner's own message that wakes the bot marks nothing while it works. The catalog lists no state for sessions it does not hold, as
-// Claude Code's does, so a dormant bot is known only by what its Controller remembers. Desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
+// Claude Code's does, so a dormant bot is known only by what its Controller remembers. E47c (V19): a desktop tab's title starts with the
+// number of unread chats as one turns unread, and drops it once that chat is opened. Desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
@@ -68,10 +69,15 @@ it('E47: your own message from another device never marks a chat unread; the rep
     expect(sent.code).toBe(0);
     const marked: string[] = [];
     const started = Date.now();
-    while (!(await row(phone.page, 'Chief').innerText()).includes(REPLY)) {
+    // Each device's row is read in one go, so a reply that lands between two reads is not taken for a dot before it.
+    const rowNow = (page: Page) => page.evaluate(name => { const found = [...document.querySelectorAll<HTMLElement>('.lab-bot-row')].find(item => item.offsetParent !== null && item.getAttribute('aria-label') === name);
+      return { text: found?.innerText ?? '', unread: found?.getAttribute('data-unread') === 'true' }; }, 'Chief');
+    for (;;) {
       if (Date.now() - started > 20_000) throw new Error('The reply never reached the phone.');
-      if (await unread(phone.page, 'Chief')) marked.push(`phone at ${Date.now() - started} ms`);
-      if (await unread(desktop.page, 'Chief')) marked.push(`desktop at ${Date.now() - started} ms`);
+      const [onPhone, onDesktop] = await Promise.all([rowNow(phone.page), rowNow(desktop.page)]);
+      if (onPhone.unread && !onPhone.text.includes(REPLY)) marked.push(`phone at ${Date.now() - started} ms`);
+      if (onDesktop.unread && !onDesktop.text.includes(REPLY)) marked.push(`desktop at ${Date.now() - started} ms`);
+      if (onPhone.text.includes(REPLY)) break;
       await phone.page.waitForTimeout(100);
     }
     expect(marked).toEqual([]);
@@ -178,3 +184,31 @@ it('E47b: a reply read while its chat is on screen stays read; a dormant chat li
     await expect.poll(() => unread(later.page, 'Tracker'), { timeout: 15_000 }).toBe(true);
   } finally { await laterContext?.close(); await phoneContext.close(); await desktop.context.close(); }
 }, 60_000);
+
+it('E47c: a browser tab\'s title starts with the number of unread chats, and drops it once the chat is read', async () => {
+  const desktop = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 } });
+  await team(stack, desktop.context);
+  try {
+    const title = () => desktop.page.title();
+    // What earlier flows left unread is read first: Tracker, then Chief.
+    await row(desktop.page, 'Tracker').click();
+    await showsText(desktop.page, 'Tracker is ready.');
+    await row(desktop.page, 'Chief').click();
+    await showsText(desktop.page, 'Chief is ready.');
+    await expect.poll(title, { timeout: 10_000 }).toBe('Chief · Orchard');
+    // Tracker replies while the tab shows Chief: one unread chat, before the name.
+    expect((await stack.sessionCommand(['send', `${stack.hostId}/${stack.provider.providerId}/tracker`, 'Check the build.'])).code).toBe(0);
+    await expect.poll(() => unread(desktop.page, 'Tracker'), { timeout: 20_000 }).toBe(true);
+    await expect.poll(title, { timeout: 10_000 }).toBe('(1) Chief · Orchard');
+    // A reply in the chat on screen is read at once: the count stays.
+    expect((await stack.sessionCommand(['send', CHIEF(), 'Write the notes.'])).code).toBe(0);
+    await showsText(desktop.page, 'Notes written.');
+    await desktop.page.waitForTimeout(1_000);
+    expect(await title()).toBe('(1) Chief · Orchard');
+    // Opening Tracker reads it: nothing is unread, and the title is the name alone.
+    await row(desktop.page, 'Tracker').click();
+    await showsText(desktop.page, REPLY);
+    await expect.poll(title, { timeout: 10_000 }).toBe('Tracker · Orchard');
+    await expect.poll(() => unread(desktop.page, 'Tracker'), { timeout: 10_000 }).toBe(false);
+  } finally { await desktop.context.close(); }
+});

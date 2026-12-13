@@ -56,8 +56,9 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, Props>(function C
   const pendingPastes = useRef(new Map<object, SelectionBookmark>());
   /** Shift+Enter is down: the paragraph input that follows is its line break, whatever name the browser gives it (iOS reports Enter that way). */
   const shiftEnterDown = useRef(false);
-  /** When Shift+Enter last went down; ProseMirror replays an iOS Enter without Shift about 200 ms later, which is not an Enter. */
-  const shiftEnterAt = useRef(0);
+  /** When a Return was last taken: a Shift+Enter going down, or a line-break or paragraph input this editor handled itself.
+   * ProseMirror replays an iOS Enter as an untrusted Enter without Shift about 200 ms later; that replay is the same key press. */
+  const returnTakenAt = useRef(0);
   const [selected, setSelected] = useState<string>();
   const [previewOpen, setPreviewOpen] = useState(false);
   const replaceInput = useRef<HTMLInputElement>(null);
@@ -115,7 +116,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, Props>(function C
       },
       handleKeyDown(_view, event) {
         if (event.isComposing || editor.composing || event.keyCode === 229) return false;
-        if (event.key === 'Enter' && !event.shiftKey && !event.isTrusted && Date.now() - shiftEnterAt.current < 400) return true;
+        if (event.key === 'Enter' && !event.shiftKey && !event.isTrusted && Date.now() - returnTakenAt.current < 400) return true;
         if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && editor.state.selection instanceof NodeSelection && editor.state.selection.node.type.name === 'image') {
           previewSelection.current = editor.state.selection.getBookmark();
           event.preventDefault(); setPreviewOpen(true); return true;
@@ -160,12 +161,14 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, Props>(function C
       handleDOMEvents: {
         beforeinput(_view, event) {
           if (latest.current.disabled || editor.composing || event.isComposing) return false;
-          if (event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph' && shiftEnterDown.current) { event.preventDefault(); editor.dispatch(editor.state.tr.insertText('\n')); return true; }
+          if (event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph' && shiftEnterDown.current) {
+            event.preventDefault(); returnTakenAt.current = Date.now(); editor.dispatch(editor.state.tr.insertText('\n').scrollIntoView()); return true;
+          }
           if (event.inputType === 'insertParagraph') {
-            event.preventDefault();
+            event.preventDefault(); returnTakenAt.current = Date.now();
             const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
             latest.current.onKeyDown(enter);
-            if (!enter.defaultPrevented && isCoarsePointer()) editor.dispatch(editor.state.tr.insertText('\n'));
+            if (!enter.defaultPrevented && isCoarsePointer()) editor.dispatch(editor.state.tr.insertText('\n').scrollIntoView());
             return true;
           }
           return false;
@@ -174,7 +177,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, Props>(function C
         keydown(_view, event) {
           if (event.key !== 'Enter') return false;
           shiftEnterDown.current = event.shiftKey;
-          if (event.shiftKey) shiftEnterAt.current = Date.now();
+          if (event.shiftKey) returnTakenAt.current = Date.now();
           return false;
         },
         keyup(_view, event) { if (event.key === 'Enter') shiftEnterDown.current = false; return false; },

@@ -26,6 +26,7 @@ import type { WorkbenchShellSlice } from './useWorkbenchShell.js';
 import type { RemoteHostStateSlice } from './useRemoteHostState.js';
 import type { AppInputs } from './types.js';
 import type { AppLate } from './types.js';
+import { useKeyedCallback } from '../kernel/keyed-callback.js';
 
 export function useFocusedAsk(scope: Pick<AppInputs & HostAndStackSlice & SideSelectionSlice & SessionOpeningSlice & WorkbenchRecordsSlice & ActiveSessionSlice & SessionSuccessionBindingSlice & ViewSessionStateSlice & ConversationConnectionsSlice & RequestedSessionSlice & WorkbenchShellSlice & RemoteHostStateSlice, 'accessReady' | 'accessReadyRef' | 'ask' | 'askView' | 'baseUrl' | 'connections' | 'detachedSideRoot' | 'directory' | 'directoryView' | 'expandedKeys' | 'familyPath' | 'forkStore' | 'initialState' | 'mountedTransport' | 'remoteHosts' | 'replicas' | 'sessionEntries' | 'setFailure' | 'sharedSlots' | 'sharedWindow' | 'sideFocus' | 'stackPath' | 'stackRange' | 'stackRoot' | 'state' | 'succession' | 'toast' | 'transitioning' | 'transport' | 'userScoped' | 'visibleStackRoot' | 'windowWorkspace'>, late: AppLate) {
   const { accessReady, accessReadyRef, ask, askView, baseUrl, connections, detachedSideRoot, directory, directoryView, expandedKeys, familyPath, forkStore, initialState, mountedTransport, remoteHosts, replicas, sessionEntries, setFailure, sharedSlots, sharedWindow, sideFocus, stackPath, stackRange, stackRoot, state, succession, toast, transitioning, transport, userScoped, visibleStackRoot, windowWorkspace } = scope;
@@ -80,11 +81,12 @@ export function useFocusedAsk(scope: Pick<AppInputs & HostAndStackSlice & SideSe
   }
 
   /** A source's state as its view shows it: the view's connection may hold its own replica, not the cached one. */
-  function sourceStateFor(source: OpenedSession): AgentReplicaState | undefined {
+  // A view's own replica renders it when its state changes, so the identity follows only the shown state and the registries.
+  const sourceStateFor = useKeyedCallback((source: OpenedSession): AgentReplicaState | undefined => {
     if (source.agentId === state?.agent?.id) return state;
     const connection = connections.find(source);
     return (connection?.agentId === source.agentId ? connection.replica : replicas.get(source.agentId))?.getState();
-  }
+  }, [state, connections, replicas]);
 
   const focusedAskState = focusedAskSession ? sourceStateFor(focusedAskSession) : undefined;
 
@@ -137,9 +139,9 @@ export function useFocusedAsk(scope: Pick<AppInputs & HostAndStackSlice & SideSe
     if (current && !sideLinkVisible(current)) await refreshRelations.setLinked(current, true).catch(() => undefined);
   }
 
-  function sourceCurrent(source: OpenedSession): boolean {
-    return !sourceStale(source);
-  }
+  /** Whether a source is still the one its view shows; it can change with the succession and with the Window groups. */
+  const sourceCurrent = useKeyedCallback((source: OpenedSession): boolean => !sourceStale(source),
+    [succession.revision, succession.active, windowWorkspace.groups, initialState]);
 
   function assertSourceCurrent(source: OpenedSession): void {
     if (!accessReadyRef.current || mountedTransport.current !== transport || !sourceCurrent(source)) throw new Error(t('team.ask.error.sourceChanged'));

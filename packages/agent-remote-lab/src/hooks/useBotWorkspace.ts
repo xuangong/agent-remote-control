@@ -6,6 +6,8 @@ import type { BotPlace } from '../kernel/workbench-mode.js';
 import { windowBindingKey, windowSuccessionLayout } from '../kernel/window-composition.js';
 import type { useSessionSuccession } from './useSessionSuccession.js';
 import type { GroupHandle, useWindowWorkspace } from '../features/windows/useWindowWorkspace.js';
+import { useLatestHandlers } from '../kernel/keyed-callback.js';
+import { useStableValue } from '../kernel/stable-value.js';
 
 type Workspace = ReturnType<typeof useWindowWorkspace>;
 type Succession = Pick<ReturnType<typeof useSessionSuccession>, 'document' | 'ensureWindowView' | 'save' | 'refresh' | 'discovering'>;
@@ -128,11 +130,18 @@ export function useBotWorkspace(workspace: Workspace, succession: Succession, pl
   // A group the device already shows needs no opening word while the Relay's copy is leased.
   const loading = enabled && !!selectedId && !deleted && runtime.pending.has(selectedId) && !group;
   const error = !enabled || !selectedId ? undefined : deleted ? t('navigation.botWorkspace.unavailable') : runtime.errors.get(selectedId) ?? (!loading && (!group || place?.kind === 'bot' && !view) ? t('navigation.botWorkspace.unavailable') : undefined);
-  return { group, view, slot, loading, error, saveState: handle?.getSyncState(),
+  const actions = useLatestHandlers({
     retry: async () => {
       if (handle) { await handle.retry(); if (selectedId) runtime.errors.delete(selectedId); runtime.emit(); }
       else if (selectedId && enabled && !deleted && !runtime.pending.has(selectedId)) await acquire(selectedId);
     },
     refresh: async () => { if (!enabled) return; await latest.current.workspace.refreshGroups(); await latest.current.succession.refresh(); },
-  };
+  }, [runtime]);
+  const saveState = useStableValue(handle?.getSyncState());
+  // One selection while the bot, its slot and its state are unchanged. The slot is edited in place, so its document's edit
+  // revision counts as well as its identity.
+  const editRevision = succession.document.editRevision;
+  return useMemo(() => ({ group, view, slot, loading, error, saveState, ...actions }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- editRevision stands for edits of the slot made in place
+    [group, view, slot, editRevision, loading, error, saveState, actions]);
 }

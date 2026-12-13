@@ -92,9 +92,10 @@ export function useSessionSuccessionBinding(scope: Pick<AppInputs & ProviderStat
   // As stable as the workspace's own, so what depends on it does not run again on every render.
   const { operateGroup: operate, readGroup } = workspaceController;
   const operateGroup = useCallback((id: string, operation: WindowGroupOperation) => operate(id, withAssistantNames(readGroup(id), operation, names.current)), [operate, readGroup]);
-  const windowWorkspace = { ...workspaceController, operateGroup,
-    ...(initialState ? { window: undefined, authority: undefined, sessionBridge: undefined, unavailable: false, provisional: false } : {}),
-  };
+  const fixtureSnapshot = !!initialState;
+  const windowWorkspace = useMemo(() => ({ ...workspaceController, operateGroup,
+    ...(fixtureSnapshot ? { window: undefined, authority: undefined, sessionBridge: undefined, unavailable: false, provisional: false } : {}),
+  }), [workspaceController, operateGroup, fixtureSnapshot]);
 
   asleepSlot.current = (slotId, document) => {
     const placed = document.windowBindings?.find(entry => entry.slotId === slotId);

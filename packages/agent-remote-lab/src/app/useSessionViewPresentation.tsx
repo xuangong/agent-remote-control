@@ -2,7 +2,6 @@
 import { awakeDetails, closeOperation, foldsOnClose as foldsOnCloseOf, isAsleep, restorePlan } from '../features/windows/pane-folding.js';
 import { isBotView, type WindowView, type WindowSessionBinding } from '@orchardworks/agent-remote-protocol';
 import { assistantStatus } from '@orchardworks/agent-client';
-import { useCallback, useRef } from 'react';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { sessionKey } from '../kernel/session-tree.js';
 import { sessionActivity } from '../kernel/session-activity-status.js';
@@ -23,9 +22,10 @@ import { identityContribution } from './contributions/identity.js';
 import { ownerInputContribution } from './contributions/owner-input.js';
 import type { PresentationScope } from './contributions/scope.js';
 import { traceContribution } from './contributions/trace.js';
+import { useKeyedCallback } from '../kernel/keyed-callback.js';
 
-export function useSessionViewPresentation(scope: Pick<PresentationScope, 'assistantNames' | 'accessReady' | 'actions' | 'assertSourceCurrent' | 'attention' | 'baseUrl' | 'bindDirectorySession' | 'botHandoff' | 'compactLayout' | 'conversationHistory' | 'createFork' | 'currentBotSession' | 'directory' | 'dispatchQuote' | 'earlierConversationFor' | 'favorites' | 'forkInputStatus' | 'forkStore' | 'letterReveals' | 'messageReveal' | 'missingSessions' | 'navigation' | 'openExcerptSource' | 'openFork' | 'openLocalView' | 'openSession' | 'openSideKeys' | 'questionDrafts' | 'quoteEntrySelection' | 'quoteNotice' | 'quoteSelected' | 'quoteSelection' | 'quoteTargets' | 'quotedActions' | 'referencePicker' | 'referencedActions' | 'refreshRelations' | 'remoteHosts' | 'removedReference' | 'restoredReference' | 'revealEarlier' | 'revealSession' | 'sessionEntries' | 'setPendingGroupInputs' | 'setQuestionDrafts' | 'setReferencePicker' | 'setRemovingBot' | 'setRenamingSession' | 'setSessionNotice' | 'setSuccessionDialog' | 'setTraceNavigation' | 'sharedWindow' | 'showView' | 'sourceCurrent' | 'sourceStateFor' | 'state' | 'succession' | 'successionDialog' | 'successionGated' | 'successionProgress' | 'traceRequest' | 'traceRequestCounter' | 'tracking' | 'transport' | 'unlinkSide' | 'userScoped' | 'windowWorkspace' | 'withConfirmedTitle' | 'openInBotMode'>) {
-  const { assistantNames, accessReady, actions, assertSourceCurrent, attention, baseUrl, bindDirectorySession, botHandoff, compactLayout, conversationHistory, createFork, currentBotSession, directory, dispatchQuote, earlierConversationFor, favorites, forkInputStatus, forkStore, letterReveals, messageReveal, missingSessions, navigation, openExcerptSource, openFork, openLocalView, openSession, openSideKeys, questionDrafts, quoteEntrySelection, quoteNotice, quoteSelected, quoteSelection, quoteTargets, quotedActions, referencePicker, referencedActions, refreshRelations, remoteHosts, removedReference, restoredReference, revealEarlier, revealSession, sessionEntries, setPendingGroupInputs, setQuestionDrafts, setReferencePicker, setRemovingBot, setRenamingSession, setSessionNotice, setSuccessionDialog, setTraceNavigation, sharedWindow, showView, sourceCurrent, sourceStateFor, state, succession, successionDialog, successionGated, successionProgress, traceRequest, traceRequestCounter, tracking, transport, unlinkSide, userScoped, windowWorkspace, withConfirmedTitle, openInBotMode } = scope;
+export function useSessionViewPresentation(scope: Pick<PresentationScope, 'assistantNames' | 'accessReady' | 'actions' | 'assertSourceCurrent' | 'attention' | 'baseUrl' | 'bindDirectorySession' | 'botHandoff' | 'compactLayout' | 'conversationHistory' | 'createFork' | 'currentBotSession' | 'directory' | 'dispatchQuote' | 'earlierConversationFor' | 'favorites' | 'forkRevision' | 'forkInputStatus' | 'forkStore' | 'letterReveals' | 'messageReveal' | 'missingSessions' | 'navigation' | 'openExcerptSource' | 'openFork' | 'openLocalView' | 'openSession' | 'openSideKeys' | 'questionDrafts' | 'quoteEntrySelection' | 'quoteNotice' | 'quoteSelected' | 'quoteSelection' | 'quoteTargets' | 'quotedActions' | 'referencePicker' | 'referencedActions' | 'refreshRelations' | 'remoteHosts' | 'removedReference' | 'restoredReference' | 'revealEarlier' | 'revealSession' | 'sessionEntries' | 'setPendingGroupInputs' | 'setQuestionDrafts' | 'setReferencePicker' | 'setRemovingBot' | 'setRenamingSession' | 'setSessionNotice' | 'setSuccessionDialog' | 'setTraceNavigation' | 'sharedWindow' | 'showView' | 'sourceCurrent' | 'sourceStateFor' | 'state' | 'succession' | 'successionDialog' | 'successionGated' | 'successionProgress' | 'traceRequest' | 'traceRequestCounter' | 'tracking' | 'transport' | 'unlinkSide' | 'userScoped' | 'windowWorkspace' | 'withConfirmedTitle' | 'openInBotMode'>) {
+  const { assistantNames, accessReady, actions, assertSourceCurrent, attention, baseUrl, bindDirectorySession, botHandoff, compactLayout, conversationHistory, createFork, currentBotSession, directory, dispatchQuote, earlierConversationFor, favorites, forkInputStatus, forkRevision, forkStore, letterReveals, messageReveal, missingSessions, navigation, openExcerptSource, openFork, openLocalView, openSession, openSideKeys, questionDrafts, quoteEntrySelection, quoteNotice, quoteSelected, quoteSelection, quoteTargets, quotedActions, referencePicker, referencedActions, refreshRelations, remoteHosts, removedReference, restoredReference, revealEarlier, revealSession, sessionEntries, setPendingGroupInputs, setQuestionDrafts, setReferencePicker, setRemovingBot, setRenamingSession, setSessionNotice, setSuccessionDialog, setTraceNavigation, sharedWindow, showView, sourceCurrent, sourceStateFor, state, succession, successionDialog, successionGated, successionProgress, traceRequest, traceRequestCounter, tracking, transport, unlinkSide, userScoped, windowWorkspace, withConfirmedTitle, openInBotMode } = scope;
   const t = useTranslate();
 
   /** Whether the shown Window's view is a bot put to sleep (stored with its group). */
@@ -98,11 +98,18 @@ export function useSessionViewPresentation(scope: Pick<PresentationScope, 'assis
     });
   }
 
-  const sessionPresentationRef = useRef(sessionViewPresentation);
-
-  sessionPresentationRef.current = sessionViewPresentation;
-
-  const presentSessionView = useCallback((context: FamilySessionPresentationContext, options?: SessionViewOptions) => sessionPresentationRef.current(context, options), []);
+  /**
+   * A view's presentation. Its identity changes with what the contributions read while rendering (values, render getters
+   * and the revisions of the succession and the forks), so a conversation that kept its last render is shown again when
+   * its presentation can differ; handlers the contributions call when the person acts always run the newest closure.
+   */
+  const presentSessionView = useKeyedCallback((context: FamilySessionPresentationContext, options?: SessionViewOptions) => sessionViewPresentation(context, options), [
+    accessReady, actions, assistantNames, baseUrl, botHandoff, compactLayout, conversationHistory, directory,
+    earlierConversationFor, favorites, forkInputStatus, forkStore, forkRevision, letterReveals, messageReveal, missingSessions, navigation,
+    openSideKeys, questionDrafts, quoteEntrySelection, quoteNotice, quoteSelected, quoteSelection, quoteTargets, quotedActions, referencePicker,
+    referencedActions, remoteHosts, sessionEntries, sharedWindow, sourceCurrent, sourceStateFor, state, succession.revision, successionDialog,
+    successionGated, successionProgress, traceRequest, traceRequestCounter, transport, userScoped, windowWorkspace.groups,
+    windowWorkspace.provisional, withConfirmedTitle, t]);
 
   /** Removing a view from the shown Window's list: a bot of a group in Bot mode asks first. */
   function confirmBotRemoval(view: WindowView): boolean {

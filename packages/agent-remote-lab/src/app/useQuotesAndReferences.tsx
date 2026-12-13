@@ -37,6 +37,7 @@ import { sessionQuotaReached } from '../features/sessions/agent-creation.js';
 import { quoteCreationId, quoteLanding, quoteSessionOptions, quoteStart, reloadedConversationMessage } from '../features/session-links/quote-flow.js';
 import { askRestoreAllowed } from '../features/team/ask-visibility.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { useKeyedCallback, useLatestCallback } from '../kernel/keyed-callback.js';
 
 export function useQuotesAndReferences(scope: Pick<AppInputs & RequestedSessionSlice & WorkbenchShellSlice & FocusedAskSlice & ViewSessionStateSlice & RemoteHostStateSlice & SessionSuccessionBindingSlice & SideSelectionSlice & ConversationConnectionsSlice & PanelsAndShortcutsSlice & ActiveSessionSlice & SharedFeedsSlice & CommunicationsAndForksSlice & ProviderCreationSlice & WorkbenchRecordsSlice & WindowViewActionsSlice & TraceNavigationSlice, 'accessReady' | 'ask' | 'askSurfaceVisible' | 'askTriggerRef' | 'askView' | 'baseUrl' | 'compactLayout' | 'compositionProtected' | 'connections' | 'directory' | 'dispatchQuote' | 'earlierConversations' | 'earlierDirectory' | 'editWindow' | 'navigateAttributionRef' | 'openAsk' | 'pageOpen' | 'quote' | 'quoteSelection' | 'refreshRelations' | 'rememberSession' | 'remoteHosts' | 'replicaFor' | 'retryHosts' | 'selectedHost' | 'setDirectoryRevision' | 'sharedWindow' | 'sideSessions' | 'sourceCurrent' | 'succession' | 'transitioning' | 'transport' | 'viewNavigation' | 'windowWorkspace'>) {
   const t = useTranslate();
@@ -60,9 +61,9 @@ export function useQuotesAndReferences(scope: Pick<AppInputs & RequestedSessionS
   }
 
   /** Session views of every Window that can receive a quote from `sourceViewId`, located by Window and session. */
-  function quoteTargets(sourceViewId: string, source: OpenedSession): QuoteTargetWindow[] {
-    return quoteTargetsOf(windowWorkspace.windows ?? [], windowWorkspace.readWindow() ?? sharedWindow, { viewId: sourceViewId, session: source }, t);
-  }
+  const quoteTargets = useKeyedCallback((sourceViewId: string, source: OpenedSession): QuoteTargetWindow[] =>
+    quoteTargetsOf(windowWorkspace.windows ?? [], windowWorkspace.readWindow() ?? sharedWindow, { viewId: sourceViewId, session: source }, t),
+  [windowWorkspace.windows, sharedWindow, t]);
 
   /** A new session in the source's workspace, with its provider and model, opened as a dock of the current Window. */
   async function createQuoteSession(source: OpenedSession, sourceState: AgentReplicaState, operationId: string): Promise<string> {
@@ -87,7 +88,8 @@ export function useQuotesAndReferences(scope: Pick<AppInputs & RequestedSessionS
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-view-id="${id}"] [data-testid="prompt-input"], [data-primary-group-id="${id}"] [data-testid="prompt-input"]`)?.focus({ preventScroll: true }));
   }
 
-  async function quoteSelected(viewId: string, source: OpenedSession, sourceState: AgentReplicaState, target: { windowId: string; viewId: string }): Promise<void> {
+  // Quoting runs when the person acts, so it always reads the newest selection.
+  const quoteSelected = useLatestCallback(async (viewId: string, source: OpenedSession, sourceState: AgentReplicaState, target: { windowId: string; viewId: string }): Promise<void> => {
     const selection = quoteSelection;
     const start = quoteStart(selection, viewId, sourceState.timeline.epoch);
     if (start === 'ignore' || !selection) return;
@@ -112,7 +114,7 @@ export function useQuotesAndReferences(scope: Pick<AppInputs & RequestedSessionS
     } catch (error) {
       dispatchQuote({ type: 'failed', viewId, error: errorWords(error, t, 'sessions.quoteFlow.failed') });
     }
-  }
+  });
 
   const openExcerptSource = useCallback((source: { hostId?: string; providerId: string; nativeSessionId: string; title: string }) =>
     navigateAttributionRef.current({ id: 'excerpt-source', kind: 'quote', label: t('sessions.quoteFlow.quotedFrom'), value: source.title,
@@ -121,21 +123,21 @@ export function useQuotesAndReferences(scope: Pick<AppInputs & RequestedSessionS
   // Stable wrappers keep memoized timelines from rendering again on unrelated changes.
   const quotedActionCache = useRef(new WeakMap<LabWorkbenchActions, Map<string, LabWorkbenchActions>>());
 
-  function quotedActions(base: LabWorkbenchActions, viewId: string): LabWorkbenchActions {
+  const quotedActions = useKeyedCallback((base: LabWorkbenchActions, viewId: string): LabWorkbenchActions => {
     let byView = quotedActionCache.current.get(base);
     if (!byView) quotedActionCache.current.set(base, byView = new Map());
     const key = JSON.stringify([baseUrl, viewId]);
     let wrapped = byView.get(key);
     if (!wrapped) byView.set(key, wrapped = withViewQuotes(base, baseUrl, viewId));
     return wrapped;
-  }
+  }, [baseUrl]);
 
   const referencedActionCache = useRef(new WeakMap<LabWorkbenchActions, Map<string, LabWorkbenchActions>>());
 
   const referencedStates = useRef(new Map<string, AgentReplicaState | undefined>());
 
   /** The next message of a view carries the session's changed references; the wrapper stays stable while its session does. */
-  function referencedActions(base: LabWorkbenchActions, session: OpenedSession, state: AgentReplicaState | undefined): LabWorkbenchActions {
+  const referencedActions = useKeyedCallback((base: LabWorkbenchActions, session: OpenedSession, state: AgentReplicaState | undefined): LabWorkbenchActions => {
     const holder = { hostId: session.hostId, providerId: session.providerId, nativeSessionId: session.nativeSessionId };
     const key = JSON.stringify([baseUrl, holder.hostId ?? 'local', holder.providerId, holder.nativeSessionId]);
     referencedStates.current.set(key, state);
@@ -144,19 +146,19 @@ export function useQuotesAndReferences(scope: Pick<AppInputs & RequestedSessionS
     let wrapped = byHolder.get(key);
     if (!wrapped) byHolder.set(key, wrapped = withSessionReferences(base, baseUrl, holder, () => referencedStates.current.get(key)));
     return wrapped;
-  }
+  }, [baseUrl]);
 
   /** Starting a selection in another view replaces the one in progress. */
-  function quoteEntrySelection(viewId: string, epoch: string | null): TimelineEntrySelection {
-    return { label: t('sessions.quotes.quote'), selected: selectedKeys(quote, viewId, epoch), select(keys, value) { dispatchQuote({ type: 'select', viewId, epoch, keys, value }); } };
-  }
+  const quoteEntrySelection = useKeyedCallback((viewId: string, epoch: string | null): TimelineEntrySelection =>
+    ({ label: t('sessions.quotes.quote'), selected: selectedKeys(quote, viewId, epoch), select(keys, value) { dispatchQuote({ type: 'select', viewId, epoch, keys, value }); } }),
+  [quote, t, dispatchQuote]);
 
   /** team: a Team Leader or Member view, which shows the member's name and offers Handoff like a primary view. */
   /**
    * A bot's earlier sessions, read above its current conversation in Bot mode after handoffs. The element is kept per chain so
    * the memoized timeline does not re-render, and the chain comes from the validated succession history.
    */
-  function earlierConversationFor(navigation: ReturnType<typeof succession.historyNavigationFor>) {
+  const earlierConversationFor = useKeyedCallback((navigation: ReturnType<typeof succession.historyNavigationFor>) => {
     if (!navigation?.predecessor || navigation.history) return undefined;
     const sessions = [navigation.predecessor, ...navigation.ancestors];
     const key = JSON.stringify([baseUrl, sessions.map(sessionKey)]);
@@ -167,7 +169,7 @@ export function useQuotesAndReferences(scope: Pick<AppInputs & RequestedSessionS
       if (earlierConversations.current.size > 32) earlierConversations.current.delete(earlierConversations.current.keys().next().value!);
     }
     return element;
-  }
+  }, [baseUrl, transport]);
 
   /**
    * Shows one of a Window bot's earlier sessions, read above its conversation in its own pane: the bot keeps its view and

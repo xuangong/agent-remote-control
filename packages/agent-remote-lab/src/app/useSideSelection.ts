@@ -18,6 +18,8 @@ import type { WorkbenchRecordsSlice } from './useWorkbenchRecords.js';
 import type { ViewSessionStateSlice } from './useViewSessionState.js';
 import type { PanelsAndShortcutsSlice } from './usePanelsAndShortcuts.js';
 import type { AppLate } from './types.js';
+import { useKeyedCallback } from '../kernel/keyed-callback.js';
+import { useStableValue } from '../kernel/stable-value.js';
 
 export function useSideSelection(scope: Pick<SessionSuccessionBindingSlice & WorkbenchShellSlice & RequestedSessionSlice & RemoteHostStateSlice & WorkbenchRecordsSlice & ViewSessionStateSlice & PanelsAndShortcutsSlice, 'compactLayout' | 'contextOpen' | 'directory' | 'mountedViewSessions' | 'pageOpen' | 'retryHosts' | 'selectedHost' | 'sessionPanel' | 'sessionsPageTitleRef' | 'sharedFamily' | 'sharedSlots' | 'sharedViewForSlot' | 'sharedWindow' | 'shellRef' | 'storedSideSessions' | 'succession' | 'transport' | 'windowMode' | 'windowSession' | 'windowWorkspace'>, late: AppLate) {
   const { compactLayout, contextOpen, directory, mountedViewSessions, pageOpen, retryHosts, selectedHost, sessionPanel, sessionsPageTitleRef, sharedFamily, sharedSlots, sharedViewForSlot, sharedWindow, shellRef, storedSideSessions, succession, transport, windowMode, windowSession, windowWorkspace } = scope;
@@ -39,13 +41,12 @@ export function useSideSelection(scope: Pick<SessionSuccessionBindingSlice & Wor
 
   const sideSessions = windowSession.empty ? [] : sharedWindow ? sharedFamilySides() : availableSides;
 
-  const sideSelections = useMemo<SideSelections>(() => selectedEdges(succession.document.edges), [succession.document, succession.document.editRevision]);
+  const sideSelections = useStableValue(useMemo<SideSelections>(() => selectedEdges(succession.document.edges), [succession.document, succession.document.editRevision]));
 
   const sideFocus = succession.document.focus, sideAnchor = succession.document.anchor;
 
   /** Sessions shown beside a source: each view attached to it in a shared Window, otherwise its selected Side. */
-  function openSideKeys(sourceId: string): string[] {
-    return openSideKeysOf(sourceId, {
+  const openSideKeys = useKeyedCallback((sourceId: string): string[] => openSideKeysOf(sourceId, {
       shared: !!sharedWindow,
       attachedKeys: id => {
         const source = sharedViewForSlot(id);
@@ -55,8 +56,7 @@ export function useSideSelection(scope: Pick<SessionSuccessionBindingSlice & Wor
         const slot = succession.document.slots.find(slot => slot.id === sideSelections[id]);
         return slot ? sessionKey(compositionSelection(slot)) : undefined;
       },
-    });
-  }
+    }), [sharedWindow, sharedViewForSlot, sideSelections, succession.revision]);
 
   /**
    * The shared Window's view holding a slot, also while the bridge waits for discovery: a primary group opened beside a bot

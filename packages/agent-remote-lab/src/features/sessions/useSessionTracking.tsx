@@ -11,6 +11,8 @@ import { useFeedbackToast } from '../../kernel/Toast.js';
 import { restoreSession } from '../../kernel/session-restoration.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { unavailableSessions } from '../../kernel/unavailable-sessions.js';
+import { useLatestHandlers } from '../../kernel/keyed-callback.js';
+import { useStableValue } from '../../kernel/stable-value.js';
 
 export type TrackRefreshResult =
   | { status: 'ready'; revision: number; sessions: readonly LocalTrackedSession[] }
@@ -29,6 +31,8 @@ const defaultScope: SessionTrackingScope = {};
 
 export function useSessionTracking(baseUrl: string, transport: RemoteAgentTransport, currentSessionKey?: string, openSessions: readonly OpenedSession[] = noOpenSessions, auxiliarySessions: readonly AuxiliarySession[] = noAuxiliarySessions, connections?: ConversationConnections, enabled = true, visibleSessions?: readonly SessionEntry[], onObservation?: (session: SessionEntry, value: SessionObservation) => void, scope: SessionTrackingScope = defaultScope) {
   const t = useTranslate();
+  // Callers rebuild these lists on each render; equal lists keep the observed sessions and their observers as they are.
+  openSessions = useStableValue(openSessions); auxiliarySessions = useStableValue(auxiliarySessions); visibleSessions = useStableValue(visibleSessions);
   const [selection, setSelection] = useState(() => ({ scope: baseUrl, sessions: readTrackedSessions(baseUrl) }));
   const sessions = useMemo(() => selection.scope === baseUrl ? selection.sessions : [], [selection, baseUrl]);
   const [observationState, setObservationState] = useState<{ scope: string; transport: RemoteAgentTransport; values: Record<string, SessionObservation> }>(() => ({ scope: baseUrl, transport, values: {} }));
@@ -291,7 +295,10 @@ export function useSessionTracking(baseUrl: string, transport: RemoteAgentTransp
   }, [observations, observedSessions]);
   const observers = useMemo(() => observedSessions.map(({ session, liveAgentId }) => <SessionObserver key={`${baseUrl}:${sessionKey(session)}:${retries[sessionKey(session)] ?? 0}`} session={session} liveAgentId={liveAgentId} baseUrl={baseUrl} transport={transport} connections={connections} update={update} enabled={enabled} />), [observedSessions, baseUrl, transport, connections, update, retries, enabled]);
   useFeedbackToast(t('sessions.tracking.toastTitle'), error);
-  return { refresh, project, editRevision: () => trackingEditRevision(baseUrl), reorder, reconcileFavorites, rename, replace, sessions, backgroundSessions, observations, liveObservations, error, toggle, retry, acknowledge, observers };
+  const handlers = useLatestHandlers({ refresh, project, editRevision: () => trackingEditRevision(baseUrl), reorder, reconcileFavorites, rename, replace, toggle, retry, acknowledge }, [baseUrl, transport]);
+  // One object while the tracked sessions and their observations are unchanged; its actions run the newest closures.
+  return useMemo(() => ({ ...handlers, sessions, backgroundSessions, observations, liveObservations, error, observers }),
+    [handlers, sessions, backgroundSessions, observations, liveObservations, error, observers]);
 }
 export type SessionTracking = ReturnType<typeof useSessionTracking>;
 

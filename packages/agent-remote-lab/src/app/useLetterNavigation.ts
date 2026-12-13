@@ -28,6 +28,7 @@ import type { SessionOpeningSlice } from './useSessionOpening.js';
 import type { RemoteHostStateSlice } from './useRemoteHostState.js';
 import type { WindowModeActionsSlice } from './useWindowModeActions.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { useKeyedCallback } from '../kernel/keyed-callback.js';
 
 // Opening the other endpoint of a letter between sessions.
 export function useLetterNavigation(scope: Pick<AppInputs & WorkbenchShellSlice & SessionSuccessionBindingSlice & ViewSessionStateSlice & FocusedAskSlice & HostAndStackSlice & SideSelectionSlice & PanelsAndShortcutsSlice & ViewTargetsSlice & ActiveSessionSlice & SideNavigationSlice & ConversationConnectionsSlice & RequestedSessionSlice & WorkbenchRecordsSlice & ProviderCreationSlice & WindowViewActionsSlice & SessionOpeningSlice & RemoteHostStateSlice & WindowModeActionsSlice, 'assertSourceCurrent' | 'baseUrl' | 'compactLayout' | 'compactLayoutRef' | 'connections' | 'directory' | 'editWindow' | 'favorites' | 'letterRequest' | 'navigationGeneration' | 'openSession' | 'openWindows' | 'openedSessionsRef' | 'rememberSession' | 'replicaFor' | 'replicas' | 'selectSide' | 'selectedHost' | 'setLetterReveals' | 'setSideAnchor' | 'setSideFocus' | 'sharedSlots' | 'sharedViewForSlot' | 'sharedWindow' | 'showView' | 'stackPath' | 'stackRange' | 'stackRoot' | 'state' | 'status' | 'traceRequestCounter' | 'viewSession' | 'windowWorkspace'>) {
@@ -170,7 +171,8 @@ export function useLetterNavigation(scope: Pick<AppInputs & WorkbenchShellSlice 
     }
   }
 
-  function letterNavigation(source: OpenedSession, sourceState?: AgentReplicaState): CommunicationNavigation {
+  /** Where a conversation's letters lead; it changes with the shown Window or stack and the sessions open in it. */
+  const letterNavigation = useKeyedCallback((source: OpenedSession, sourceState?: AgentReplicaState): CommunicationNavigation => {
     const participants = communicationResolver(source, communicationSnapshots(source, sourceState));
     const visible = compactLayout ? [] : sharedWindow ? communicationFamily(source).flatMap(view => {
       if (!view.binding || view.collapsed) return [];
@@ -180,7 +182,7 @@ export function useLetterNavigation(scope: Pick<AppInputs & WorkbenchShellSlice 
       direction: entry => communicationDirection(participants(entry).recipient, source, visible),
       open: entry => openCommunication(entry, source, sourceState),
     };
-  }
+  }, [compactLayout, sharedWindow, sharedSlots, stackPath, stackRange, openWindows, state, viewSession]);
   return { letterNavigation };
 }
 

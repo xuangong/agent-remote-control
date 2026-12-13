@@ -21,6 +21,8 @@ import type { ConversationConnectionsSlice } from './useConversationConnections.
 import type { AppInputs } from './types.js';
 import type { AppLate } from './types.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { useKeyedCallback } from '../kernel/keyed-callback.js';
+import { useStableValue } from '../kernel/stable-value.js';
 
 export function useViewSessionState(scope: Pick<AppInputs & SessionSuccessionBindingSlice & RequestedSessionSlice & WorkbenchShellSlice & ProviderStateSlice & ConversationConnectionsSlice, 'accessReady' | 'activated' | 'cachedSessionState' | 'cachedState' | 'catalogError' | 'draftStores' | 'missingSessions' | 'replicaRef' | 'requested' | 'selectedHost' | 'setSessionState' | 'sharedWindow' | 'storedSessionState' | 'storedState' | 'succession' | 'transport' | 'userScoped' | 'windowMode' | 'windowWorkspace' | 'withConfirmedTitle'>, late: AppLate) {
   const t = useTranslate();
@@ -42,7 +44,7 @@ export function useViewSessionState(scope: Pick<AppInputs & SessionSuccessionBin
   const windowSession = useWindowSessionBridge({ window: sharedWindow, unavailable: windowWorkspace.unavailable, readOnly: windowWorkspace.provisional, readWindow: windowWorkspace.readWindow, operate: windowWorkspace.operate, succession, enabled: accessReady && activated && !windowWorkspace.unavailable && !windowWorkspace.provisional,
     onError: error => setSessionNotice(sessionConnectionFailure(error, false, t)) });
 
-  const sharedSlots = windowSession.slots, sharedFamily = windowSession.family;
+  const sharedSlots = useStableValue(windowSession.slots), sharedFamily = windowSession.family;
 
   const sharedViewForSlot = windowSession.viewForSlot;
 
@@ -75,14 +77,13 @@ export function useViewSessionState(scope: Pick<AppInputs & SessionSuccessionBin
 
   const [storedSessionNotice, setSessionNotice] = useState<SessionConnectionMessage>();
 
-  function viewSession(session: OpenedSession, id?: string): OpenedSession & { viewId: string } {
+  /** A session with the slot of its view; a session keeps its slot while the succession is unchanged. */
+  const viewSession = useKeyedCallback((session: OpenedSession, id?: string): OpenedSession & { viewId: string } => {
     const slot = succession.ensureView(session, id ?? (session as { viewId?: string }).viewId);
     return { ...session, viewId: slot.id };
-  }
+  }, [succession.revision]);
 
-  function draftOwnerBinding(owner: StoreOwner) {
-    return { store: storeFor(draftStores, owner.scope, scope => new DraftStore(scope)), key: owner.key };
-  }
+  const draftOwnerBinding = useKeyedCallback((owner: StoreOwner) => ({ store: storeFor(draftStores, owner.scope, scope => new DraftStore(scope)), key: owner.key }), [draftStores]);
 
   function draftBindingFor(session: OpenedSession) {
     const owner = succession.document.slots.find(slot => slot.id === viewKey(session))!.owners.text;

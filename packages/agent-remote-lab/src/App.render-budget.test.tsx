@@ -73,9 +73,12 @@ it('switching bots renders the conversations that change and leaves the others a
   await open('G0s0');
   let previous = 'G0s0';
   for (const bot of ['G3s2', 'G4s5', 'G3s2']) {
-    const { bySession } = await count(() => open(bot));
+    const { bySession, appRenders } = await count(() => open(bot));
     const others = Object.keys(bySession).filter(id => id !== bot && id !== previous);
     expect({ bot, others }).toEqual({ bot, others: [] });
+    // A switch renders App for the selection and the conversation it opens: five times at most (six before the Workbench's
+    // derived lists and getters kept their identity).
+    expect(appRenders).toBeLessThanOrEqual(5);
     // The conversation left hides once; the one opened renders as it opens and settles.
     expect(bySession[previous] ?? 0).toBeLessThanOrEqual(2);
     previous = bot;

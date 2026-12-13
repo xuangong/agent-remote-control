@@ -32,6 +32,7 @@ import type { ProviderStateSlice } from './useProviderState.js';
 import type { SharedFeedsSlice } from './useSharedFeeds.js';
 import type { WorkbenchRecordsSlice } from './useWorkbenchRecords.js';
 import type { AppInputs } from './types.js';
+import { useKeyedCallback } from '../kernel/keyed-callback.js';
 
 export function useWindowModeActions(scope: Pick<AppInputs & SessionSuccessionBindingSlice & SessionOpeningSlice & ViewSessionStateSlice & PanelsAndShortcutsSlice & ActiveSessionSlice & DocksAndBotSelectionSlice & WindowViewActionsSlice & WorkbenchShellSlice & ProviderStateSlice & SharedFeedsSlice & WorkbenchRecordsSlice, 'addSessionView' | 'askView' | 'baseUrl' | 'closeContext' | 'closeInspector' | 'closePage' | 'compactLayout' | 'createWindowFromMenu' | 'expandedKeys' | 'modeSteps' | 'navigation' | 'openDirectorySession' | 'openSession' | 'presentedViewId' | 'setQueuedModeSteps' | 'sharedViewForSlot' | 'sharedWindow' | 'showView' | 'sideRequests' | 'succession' | 'teamRoster' | 'windowActions' | 'windowWorkspace' | 'assistantNames'>) {
   const { assistantNames, addSessionView, askView, baseUrl, closeContext, closeInspector, closePage, compactLayout, createWindowFromMenu, expandedKeys, modeSteps, navigation, openDirectorySession, openSession, presentedViewId, setQueuedModeSteps, sharedViewForSlot, sharedWindow, showView, sideRequests, succession, teamRoster, windowActions, windowWorkspace } = scope;
@@ -55,23 +56,23 @@ export function useWindowModeActions(scope: Pick<AppInputs & SessionSuccessionBi
    * The session that drives a bot now: after a handoff, the successor its view's slot follows (the view keeps naming the
    * session it was opened with); otherwise the view's own session. Status, replies and reminders follow this one.
    */
-  function currentBotSession(groupId: string, viewId: string, binding: WindowSessionBinding): BotSessionRef {
+  const currentBotSession = useKeyedCallback((groupId: string, viewId: string, binding: WindowSessionBinding): BotSessionRef => {
     const slotId = succession.document.windowBindings?.find(entry => entry.windowId === groupId && entry.viewId === viewId && entry.bindingKey === windowBindingKey(binding))?.slotId;
     const slot = slotId ? succession.document.slots.find(item => item.id === slotId) : undefined;
     const selected = slot ? compositionSelection(slot) : undefined;
     return selected ? { hostId: selected.hostId ?? binding.hostId, providerId: selected.providerId, nativeSessionId: selected.nativeSessionId }
       : { hostId: binding.hostId, providerId: binding.providerId, nativeSessionId: binding.nativeSessionId };
-  }
+  }, [succession.revision]);
 
   /** A bot's sessions before its handoffs, most recent first, where this page knows its chain. */
-  function earlierBotSessions(groupId: string, viewId: string, binding: WindowSessionBinding): BotSessionRef[] {
+  const earlierBotSessions = useKeyedCallback((groupId: string, viewId: string, binding: WindowSessionBinding): BotSessionRef[] => {
     const hostId = binding.hostId ?? 'local';
     const slotId = succession.document.windowBindings?.find(entry => entry.windowId === groupId && entry.viewId === viewId && entry.bindingKey === windowBindingKey(binding))?.slotId;
     const current = currentBotSession(groupId, viewId, binding);
     const chain = slotId ? succession.historyNavigationFor({ ...current, title: binding.title, viewId: slotId }) : undefined;
     const earlier = chain?.predecessor && !chain.history ? [chain.predecessor, ...chain.ancestors] : [];
     return earlier.map(session => ({ hostId: session.hostId ?? hostId, providerId: session.providerId, nativeSessionId: session.nativeSessionId }));
-  }
+  }, [succession.revision, currentBotSession]);
 
   /** Selects a view of the open Window as its sidebar row does: expanded, selected and scrolled into view, in place of a page. */
   function selectWindowView(view: WindowView) {

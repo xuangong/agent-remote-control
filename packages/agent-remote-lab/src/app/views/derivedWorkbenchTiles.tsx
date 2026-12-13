@@ -11,8 +11,8 @@ import type { ReactNode } from 'react';
 import '../../features/windows/bot-workbench.css';
 
 export const DERIVED_TILE_WIDTH = 440;
-type TileScope = Pick<AppScope, 'activeView' | 'baseUrl' | 'closeView' | 'compactLayout' | 'directory' | 'draftOwnerBinding' | 'markSessionMissing' | 'messageDrafts' | 'presentSessionView' | 'receiveViewSession'
-  | 'remoteHosts' | 'replicaFor' | 'selectedHost' | 'succession' | 'supportingRailOpen' | 'transport' | 'viewNavigation' | 'windowMode'>;
+type TileScope = Pick<AppScope, 'activeView' | 'baseUrl' | 'closeView' | 'compactLayout' | 'directoryFor' | 'draftOwnerBinding' | 'markSessionMissing' | 'messageDrafts' | 'presentSessionView' | 'receiveViewSession'
+  | 'remoteHosts' | 'replicaFor' | 'succession' | 'supportingRailOpen' | 'transport' | 'viewNavigation' | 'windowMode'>;
 
 /** What a tile's state is called where the assistant list names states. */
 export function tileStateWords(tile: WorkbenchTile, t: Translate): string {
@@ -47,14 +47,14 @@ export function derivedWorkbenchPanes(workbench: ReturnType<typeof useBotWorkben
 }
 
 function DerivedTile({ tile, target, scope, t, onKeep }: { tile: WorkbenchTile; target: { hostId: string; providerId: string; nativeSessionId: string; title: string }; scope: TileScope; t: Translate; onKeep(): Promise<void> | void }) {
-  const { activeView, baseUrl, closeView, compactLayout, directory, draftOwnerBinding, markSessionMissing, messageDrafts, presentSessionView, receiveViewSession, remoteHosts, replicaFor, selectedHost, succession, supportingRailOpen, transport, viewNavigation, windowMode } = scope;
+  const { activeView, baseUrl, closeView, compactLayout, directoryFor, draftOwnerBinding, markSessionMissing, messageDrafts, presentSessionView, receiveViewSession, remoteHosts, replicaFor, succession, supportingRailOpen, transport, viewNavigation, windowMode } = scope;
   const slot = succession.ensureView(target);
   const host = remoteHosts.find(candidate => candidate.id === target.hostId);
   return <div className="lab-derived-tile" data-derived-tile={tile.id} data-state={tile.state}>
     <SessionFamily baseUrl={baseUrl} storageScope={baseUrl} target={target} viewId={tile.id} folded={false} onCloseView={closeView}
       sessionIntent={tile.readOnly ? 'history' : undefined}
       successionContext={succession.successionContextFor(slot.id)}
-      directoryFor={hostId => hostId === selectedHost.id ? directory : undefined}
+      directoryFor={directoryFor}
       hostLabel={host?.name ?? target.hostId} offline={host?.online === false}
       compact={compactLayout} active={windowMode && activeView === 'workbench' && !supportingRailOpen}
       transport={transport} draftStore={messageDrafts} replicaFor={replicaFor} onSessionBound={receiveViewSession} onSessionUnavailable={markSessionMissing}

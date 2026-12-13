@@ -21,21 +21,25 @@ import type { SessionOpeningSlice } from './useSessionOpening.js';
 import type { RemoteHostStateSlice } from './useRemoteHostState.js';
 import type { WindowModeActionsSlice } from './useWindowModeActions.js';
 import type { LetterNavigationSlice } from './useLetterNavigation.js';
+import { useKeyedCallback, useLatestCallback } from '../kernel/keyed-callback.js';
 
 // The navigation a session view offers: history, children and letters.
 export function useViewNavigation(scope: Pick<AppInputs & WorkbenchShellSlice & SessionSuccessionBindingSlice & ViewSessionStateSlice & FocusedAskSlice & HostAndStackSlice & SideSelectionSlice & PanelsAndShortcutsSlice & ViewTargetsSlice & ActiveSessionSlice & SideNavigationSlice & ConversationConnectionsSlice & RequestedSessionSlice & WorkbenchRecordsSlice & ProviderCreationSlice & WindowViewActionsSlice & SessionOpeningSlice & RemoteHostStateSlice & WindowModeActionsSlice & LetterNavigationSlice, 'accessReady' | 'directory' | 'letterReveals' | 'openChildSession' | 'openSession' | 'remoteHosts' | 'sessionEntries' | 'sourceCurrent' | 'transitioning' | 'viewSession' | 'letterNavigation'>) {
   const { accessReady, directory, letterReveals, openChildSession, openSession, remoteHosts, sessionEntries, sourceCurrent, transitioning, viewSession, letterNavigation } = scope;
 
-  function viewNavigation(rawSource: OpenedSession, sourceState?: AgentReplicaState, actions?: SessionViewNavigationActions) {
+  // Opening runs when the person acts, so the newest one is always right.
+  const openViewSession = useLatestCallback(openSession), openViewChild = useLatestCallback(openChildSession);
+  /** The navigation of a session view; it changes when what it offers can change. */
+  const viewNavigation = useKeyedCallback((rawSource: OpenedSession, sourceState?: AgentReplicaState, actions?: SessionViewNavigationActions) => {
     const source = actions ? rawSource : viewSession(rawSource);
     const available = directory && accessReady && sourceCurrent(source) && !transitioning && remoteHosts.find(host => host.id === source.hostId)?.online !== false;
     return sessionViewNavigation({ source, state: sourceState, entries: sessionEntries,
-      openSession: actions?.openSession ?? (available ? (session, intent) => openSession(session, undefined, undefined, false, undefined, intent) : undefined),
-      openChildSession: actions?.openChildSession ?? (available ? child => openChildSession(child, source, sourceState) : undefined),
+      openSession: actions?.openSession ?? (available ? (session, intent) => openViewSession(session, undefined, undefined, false, undefined, intent) : undefined),
+      openChildSession: actions?.openChildSession ?? (available ? child => openViewChild(child, source, sourceState) : undefined),
       communication: available ? letterNavigation(source, sourceState) : undefined,
       revealEntry: letterReveals[source.agentId],
     });
-  }
+  }, [accessReady, directory, transitioning, remoteHosts, sessionEntries, letterReveals, sourceCurrent, viewSession, letterNavigation]);
   return { viewNavigation };
 }
 

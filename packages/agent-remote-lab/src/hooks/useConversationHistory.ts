@@ -1,8 +1,9 @@
 import { isConversationLayout, type ConversationLayout } from '../conversation/conversation-layout.js';
 import { conversationSessionStorage } from '../kernel/conversation-storage.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { controllerPath } from '@orchardworks/agent-remote-protocol/model';
 import { sessionKey, sessionRootKey, type SessionEntry } from '../kernel/session-tree.js';
+import { useLatestHandlers } from '../kernel/keyed-callback.js';
 
 interface Visit { id: string; session: SessionEntry; root: string; sessionIntent?: 'history'; keepOriginal?: boolean; scope?: string; windowId?: string; layout?: ConversationLayout; layoutUpdated?: number }
 const storageKey = 'agent-remote-conversation-history';
@@ -126,9 +127,10 @@ export function useConversationHistory(current: SessionEntry | undefined, known:
 
   const index = position.current;
   const canVisit = (target: number) => !traveling.current && !restoring.current && visits.current[target] !== undefined;
-  return {
-    canBack: canVisit(index - 1), canForward: canVisit(index + 1),
+  const canBack = canVisit(index - 1), canForward = canVisit(index + 1);
+  const moves = useLatestHandlers({
     back: () => { if (canVisit(position.current - 1)) window.history.back(); },
     forward: () => { if (canVisit(position.current + 1)) window.history.forward(); },
-  };
+  });
+  return useMemo(() => ({ canBack, canForward, ...moves }), [canBack, canForward, moves]);
 }

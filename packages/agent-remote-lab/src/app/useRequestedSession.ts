@@ -62,8 +62,11 @@ export function useRequestedSession(scope: Pick<AppInputs & WorkbenchShellSlice,
 
   const directory = useMemo(() => !activated ? undefined : injectedDirectory ?? (!injectedTransport && !initialState ? new SessionDirectoryClient(baseUrl, undefined, selectedHost.id) : undefined), [baseUrl, injectedDirectory, injectedTransport, initialState, selectedHost.id, activated]);
 
+  /** The directory of the selected Host, for a conversation that asks by Host; it changes only with that directory. */
+  const directoryFor = useCallback((hostId: string) => hostId === selectedHost.id ? directory : undefined, [selectedHost.id, directory]);
+
   const restoredHostSelection = useRef(false);
-  return { favorites, renamingSession, setRenamingSession, setConfirmedTitleState, confirmedTitles, withConfirmedTitle, requested, initialLayout, cachedState, requestedHostId, selectedHost, setSelectedHost, vscodeTunnelClient, hostClient, previewClient, directory, restoredHostSelection };
+  return { favorites, renamingSession, setRenamingSession, setConfirmedTitleState, confirmedTitles, withConfirmedTitle, requested, initialLayout, cachedState, requestedHostId, selectedHost, setSelectedHost, vscodeTunnelClient, hostClient, previewClient, directory, directoryFor, restoredHostSelection };
 }
 
 export type RequestedSessionSlice = ReturnType<typeof useRequestedSession>;

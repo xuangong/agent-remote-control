@@ -11,7 +11,7 @@ import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
 
 const pendingApproval: AgentSnapshotPayload['pendingInteractions'][number] = { requestId: 'approval', kind: 'tool_approval', toolCallId: 'call', toolName: 'shell', summary: 'Run', detail: { type: 'shell', command: 'pwd' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
 
-async function fixture() {
+async function fixture(options: { resident?: () => boolean } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'team-dispatch-')), cache = createOperationCache();
   const ref = (nativeSessionId: string): NativeSessionRef => ({ controllerId: 'controller', providerId: 'fixture', nativeSessionId });
   const payload: AgentSnapshotPayload = {
@@ -19,7 +19,7 @@ async function fixture() {
     capabilities: { history: false, sendMessage: true, steer: false, queueMessage: false, cancel: false, readResource: false, interactions: { question: false, toolApproval: false, planApproval: false } },
     runtimeInfo: { providerId: 'fixture', sessionId: 'worker', status: 'idle', cwd: directory, connection: { state: 'connected' } },
   };
-  const deliveries: Array<{ text: string; delivery: AgentMessageOptions['delivery'] }> = [];
+  const deliveries: Array<{ text: string; delivery: AgentMessageOptions['delivery'] }> = [], acquired: string[] = [];
   let acceptance: 'started' | 'queued' | 'handled' = 'handled', lastOptions: AgentMessageOptions | undefined;
   const agents = new Map<string, SessionWireAgent>();
   function agent(id: string): SessionWireAgent {
@@ -44,7 +44,8 @@ async function fixture() {
   const access: TeamRuntimeAccess = {
     controllerId: 'controller', available: () => true, supportedProviders: () => ['fixture'], tasks: () => true,
     sessionRouting: { resolve: anchor => ({ anchor, target: anchor, operationIds: [] }), assertCurrent: (anchor, target) => { if (!current || anchor.nativeSessionId !== target.nativeSessionId) throw new Error('Wrong recipient'); } },
-    async create() { return 'worker'; }, async acquire(_provider, id) { return { agent: agent(id), release() {} }; },
+    async create() { return 'worker'; }, async acquire(_provider, id) { acquired.push(id); return { agent: agent(id), release() {} }; },
+    ...(options.resident ? { resident: options.resident } : {}),
     execute: createOperationExecutor(cache, 'team-test', { admit: () => { if (changeOnAdmission === 'connection') payload.runtimeInfo.connection = { state: 'reconnecting' }; if (changeOnAdmission === 'route') current = false; } }),
   };
   runtime = new TeamRuntime(directory, access, call => broker.hostCall('host', call), 1000000);
@@ -56,7 +57,9 @@ async function fixture() {
   state = [{ id: 'team', operationId: 'inbox', revision: 1, source, title: 'Worker', status: 'active', members: [member], messages: [message], createdAt: 1, updatedAt: 1, inbox: { botId: `b_${'0'.repeat(32)}` } }];
   await runtime.create({ teamId: 'team', source, member: { ...member, creation: 'reserved' }, inbox: { botId: `b_${'0'.repeat(32)}` } });
   const team = state[0]!;
-  return { runtime, payload, deliveries, message, recipient: ref('worker'),
+  return { runtime, payload, deliveries, acquired, message, recipient: ref('worker'),
+    /** The bot's inbox holds nothing, and the busy its Host last reported stands. */
+    lastReportedBusy() { state[0]!.messages = []; state[0]!.members[0]!.activity = 'busy'; acquired.length = 0; },
     acceptAs(value: typeof acceptance) { acceptance = value; },
     withdrawLast() { lastOptions?.onWithdrawn?.({ reason: 'stopped' }); },
     settle: (outcome: 'rejected') => broker.hostCall('host', { action: 'settle', teamId: team.id, memberId: member.id, messageId: message.id, outcome, error: 'late' }),
@@ -141,5 +144,15 @@ it.each(['started', 'handled'] as const)('keeps a message %s by its recipient de
     await context.runtime.tick();
     expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted', acceptance: disposition });
     await expect(context.settle('rejected')).rejects.toThrow(/already settled/);
+  } finally { await context.close(); }
+}, 5000);
+
+it.each([[false, 'is reported idle and not opened again (let sleep)'], [true, 'is held to watch its turn']] as const)('a bot whose last report was busy, with nothing to deliver, resident %s, %s', async (resident, _outcome) => {
+  const context = await fixture({ resident: () => resident });
+  try {
+    context.lastReportedBusy();
+    await context.runtime.tick();
+    expect(context.acquired).toEqual(resident ? ['worker'] : []);
+    expect((await context.read()).members[0]!.activity).toBe('idle');
   } finally { await context.close(); }
 }, 5000);

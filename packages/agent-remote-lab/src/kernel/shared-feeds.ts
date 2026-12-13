@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { RemoteAgentTransport, SessionDraftsView, SessionOutboxView, SessionReadsView, SessionStatesView } from '@orchardworks/agent-client';
+import type { ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 
 /** The account's shared IM state as the Relay shares it; a part is absent while it is not wanted or has not arrived. */
 export interface SharedFeedsSnapshot {
@@ -41,6 +42,22 @@ export class SharedFeeds {
 
 /** The key of a session's read position. */
 export const sessionReadKey = (session: { hostId: string; providerId: string; nativeSessionId: string }) => JSON.stringify([session.hostId, session.providerId, session.nativeSessionId]);
+
+/**
+ * The read position a conversation on screen reaches: the time of the latest reply it shows, dated as its Host dates the replies it shares
+ * (`agent-controller/src/session-replies.ts`, the latest assistant message with words, to the millisecond). A page marks it as the reply
+ * renders, before the Host's reply facts reach any device, so a reply read where it arrived is never unread on another device or after
+ * leaving the chat.
+ */
+export function shownReplyAt(entries: readonly Pick<ProjectedTimelineEntry, 'item' | 'timestamp'>[]): number | undefined {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const { item, timestamp } = entries[index]!;
+    if (item.type !== 'assistant_message' || !item.text.trim()) continue;
+    const at = Math.floor(Date.parse(timestamp));
+    if (Number.isSafeInteger(at) && at >= 0) return at;
+  }
+  return undefined;
+}
 
 export const SharedFeedsContext = createContext<SharedFeeds | undefined>(undefined);
 

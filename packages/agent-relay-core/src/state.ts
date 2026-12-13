@@ -11,7 +11,7 @@ import { MAX_SESSION_TITLES } from './session-titles.js';
 import { validBrowserId } from './browser-devices.js';
 import type { SavedFavoritesTree } from '@orchardworks/agent-remote-protocol/model';
 import { validFavoritesState } from './favorites.js';
-import { decodeSessionChannelServerMessage, decodeWorkspaceWindow, isOutboxEntry, isPushSubscriptionRequest, isSessionDraft, isSessionRead, OUTBOX_LIMIT, PROTOCOL_VERSION, PUSH_DEVICE_LIMIT, SESSION_DRAFT_LIMIT, SESSION_READ_LIMIT, type OutboxEntry, type PushSubscriptionRequest, type SessionDraft, type SessionRead, type SessionTitleUpdate } from '@orchardworks/agent-remote-protocol';
+import { decodeSessionChannelServerMessageStrictly, decodeWorkspaceWindow, isOutboxEntry, isPushSubscriptionRequest, isSessionDraft, isSessionRead, OUTBOX_LIMIT, PROTOCOL_VERSION, PUSH_DEVICE_LIMIT, SESSION_DRAFT_LIMIT, SESSION_READ_LIMIT, type OutboxEntry, type PushSubscriptionRequest, type SessionDraft, type SessionRead, type SessionTitleUpdate } from '@orchardworks/agent-remote-protocol';
 import type { SavedSessionMigration } from './session-migrations.js';
 import { validPairingHistory } from './pairing-keys.js';
 import { hasHostRecoveryMetadata, retainedHostIdentities, validHostRecovery, validRevokedHosts } from './host-recovery.js';
@@ -206,7 +206,7 @@ function checkRelayState(value: unknown, auth: HostedAuthOptions, memo?: Validat
     if (!migrations.every((item: unknown) => once(memo?.migrations, item, (item: unknown) => {
       if (!record(item) || !string(item.subject)) return false;
       const { subject: _, ...migration } = item;
-      const decoded = decodeSessionChannelServerMessage(JSON.stringify({ protocolVersion: PROTOCOL_VERSION, type: 'session_migrated', migration }));
+      const decoded = decodeSessionChannelServerMessageStrictly(JSON.stringify({ protocolVersion: PROTOCOL_VERSION, type: 'session_migrated', migration }));
       return decoded.status === 'ok' && item.from.hostId === item.to.hostId && item.from.providerId === item.to.providerId && starKey(item.from) !== starKey(item.to);
     })) || !unique(migrations, (item: SavedSessionMigration) => JSON.stringify([item.subject, item.id]))) return false;
     const counts = new Map<string, number>();
@@ -268,7 +268,7 @@ function checkRelayState(value: unknown, auth: HostedAuthOptions, memo?: Validat
     let hosts: Set<string> | undefined;
     const hosted = (hostId: string) => (hosts ??= new Set(value.tenants.flatMap((tenant: HostedRelayState['tenants'][number]) => tenant.broker.hosts.map(host => host.id)))).has(hostId);
     if (!Array.isArray(value.sessionTitles) || value.sessionTitles.length > MAX_SESSION_TITLES || !value.sessionTitles.every((session: unknown) => once(memo?.titles, session, (session: unknown) =>
-      decodeSessionChannelServerMessage(JSON.stringify({ protocolVersion: PROTOCOL_VERSION, type: 'session_title_updated', session })).status === 'ok')
+      decodeSessionChannelServerMessageStrictly(JSON.stringify({ protocolVersion: PROTOCOL_VERSION, type: 'session_title_updated', session })).status === 'ok')
       && record(session) && session.revision <= (value.sessionTitleRevision ?? 0) && hosted(session.hostId)) || !unique(value.sessionTitles, starKey)) return invalid();
   }
   // Progress needs version 7; past that, its validity does not depend on the version.

@@ -245,6 +245,13 @@ export function decodeSessionChannelServerMessage(json: string): WireDecodeResul
   return decoded;
 }
 
+/** The same frames read strictly, as the Relay checks the records it keeps of them: a field the schema does not name is refused. */
+export function decodeSessionChannelServerMessageStrictly(json: string): WireDecodeResult<SessionChannelServerMessage> {
+  const decoded = decode<SessionChannelServerMessage>(json, SessionChannelServerMessage);
+  if (decoded.status === 'ok' && decoded.value.type === 'session_succession_committed' && !isSessionSuccessionReplay(decoded.value.succession)) return { status: 'rejected', issues: [{ code: 'invalid_shape', path: '/succession', message: 'Invalid committed succession replay.' }] };
+  return decoded;
+}
+
 export function encodeSessionChannelServerMessage(value: SessionChannelServerMessage): WireEncodeResult {
   if (value.type === 'session_succession_committed' && !isSessionSuccessionReplay(value.succession)) return { status: 'rejected', issues: [{ code: 'invalid_shape', path: '/succession', message: 'Invalid committed succession replay.' }] };
   return encode(value, SessionChannelServerMessage);

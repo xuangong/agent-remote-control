@@ -56,6 +56,22 @@ it('gives one line break for one Return on the iPhone', async () => {
   expect(breaks()).toBe(2);
 });
 
+it('gives two line breaks for two quick presses, each with its own replay', async () => {
+  const { editor, key, breaks } = await phoneEditor('键盘');
+  // The second press comes 280 ms after the first: inside the 400 ms window, and its own replay lands 480 ms after the first press.
+  const press = () => {
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+    editor.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertParagraph', bubbles: true, cancelable: true }));
+    editor.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', keyCode: 13, bubbles: true }));
+  };
+  await act(async () => { press(); vi.advanceTimersByTime(280); press(); });
+  // Each real press shows its line break at once, not when a replay comes.
+  expect(breaks()).toBe(2);
+  await act(async () => { vi.advanceTimersByTime(1000); });
+  expect(breaks()).toBe(2);
+  expect(key).toHaveBeenCalledTimes(2);
+});
+
 it('gives one line break for a Return after a committed pinyin candidate', async () => {
   const { editor, breaks } = await phoneEditor('键盘');
   await act(async () => {

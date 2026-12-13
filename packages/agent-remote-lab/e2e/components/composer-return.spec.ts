@@ -25,6 +25,11 @@ async function openWith(page: Page, text: string) {
   await editor(page).tap();
   await page.keyboard.insertText(text);
   await expect(editor(page)).toHaveText(text);
+  // Leave the caret in the text, where typing on the phone leaves it: after insertText the selection is on the editor element,
+  // where WebKit takes no paragraph input for Return and only ProseMirror's replay would give the line break.
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => getSelection()!.anchorNode?.nodeName)).toBe('#text');
 }
 
 /** Safari's pinyin keyboard: the composition grows and is replaced by the chosen candidate. */
@@ -46,6 +51,28 @@ test.describe('on the phone', () => {
     await page.keyboard.press('Enter');
     await pastReplay(page);
     expect(await breaks(page)).toBe(2);
+    expect(await sent(page)).toEqual([]);
+  });
+
+  test('two quick presses of Return are two line breaks', async ({ page }) => {
+    await openWith(page, '键盘');
+    await editor(page).evaluate((node: HTMLElement & { presses?: number[] }) => {
+      node.presses = [];
+      node.addEventListener('beforeinput', event => { if (event.inputType === 'insertParagraph') node.presses!.push(event.timeStamp); }, { capture: true });
+    });
+    // The second press inside the 400 ms window of the first; each press has its own replay 200 ms after it, the second's past the
+    // first's window.
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(280);
+    await page.keyboard.press('Enter');
+    // Each real press shows its line break at once, before its replay.
+    expect(await breaks(page)).toBe(2);
+    const [first, second] = await editor(page).evaluate((node: HTMLElement & { presses?: number[] }) => node.presses!);
+    expect(second! - first!).toBeGreaterThan(200);
+    expect(second! - first!).toBeLessThan(400);
+    await pastReplay(page);
+    expect(await breaks(page)).toBe(2);
+    expect(await caretAndFirstLineVisible(page)).toEqual({ caret: true, firstLine: true });
     expect(await sent(page)).toEqual([]);
   });
 

@@ -1,6 +1,7 @@
 // The scoped release gate: which tiers a release runs, decided from what changed since the last released commit.
 // The plan is a pure function of the changed files and architecture/modules.json; scripts/release-gate.mjs runs it.
 import { CHROMIUM_ONLY_FLOWS } from './chromium-only-flows.mjs';
+import { flowIdOf } from './flow-ids.mjs';
 import { planTests } from './test-selection.mjs';
 
 const PACKAGE_DIRECTORY = /^packages\/([^/]+)\//;
@@ -17,8 +18,7 @@ const GENERATED = /^packages\/agent-relay-node\/compatibility\.json$/;
 const FLOW_FILE = /^packages\/agent-e2e\/flows\/(e\d+[a-z]?)-[^/]*\.e2e\.ts$/;
 const E2E_SUPPORT = /^packages\/agent-e2e\/(flows|stack)\//;
 
-/** The flow id of a flow file name, as modules.json writes it: `e14b-push.e2e.ts` is `E14b`. */
-export const flowIdOf = name => { const match = /^e(\d+[a-z]?)-/.exec(name); return match && `E${match[1]}`; };
+export { flowIdOf };
 
 /** Which parts of the product a change touches: client, relay, protocol, controller, and the root manifests. */
 export function categorize(changed) {

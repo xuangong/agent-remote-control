@@ -23,11 +23,8 @@ function update(path, text) {
   return changed;
 }
 
-// The flow ids regenerate nothing: two merged branches can each have taken the same id, which only the merged tree shows.
+// Two merged branches can each have taken the same flow id, which only the merged tree shows; a clash stops the step before it commits.
 const flowIds = {
-  label: 'flow ids',
-  paths: [],
-  write: () => false,
   check() {
     const failures = repositoryFlowIdFailures(root);
     return failures.length ? { failure: failures.map(({ detail }) => detail).join('; ') } : { verified: 'one file per flow id' };
@@ -62,4 +59,4 @@ const regenerations = [
     },
   },
 ];
-process.exitCode = postmerge({ root, regenerations: [flowIds, ...regenerations] });
+process.exitCode = postmerge({ root, regenerations, gates: [flowIds] });

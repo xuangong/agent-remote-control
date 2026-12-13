@@ -1,5 +1,6 @@
 // The step after a merge into main: regenerate the files that task branches never commit, commit them alone, and check them.
 // Each regeneration is { label, paths, write(): boolean (whether it changed its files), check(): { verified } | { failure } }.
+// Each gate is { check(): { verified } | { failure } } over the merged tree; a failing gate stops the step before anything is written.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -17,7 +18,7 @@ export function refusal({ branch, operation, changed }) {
 const operations = { MERGE_HEAD: 'merge', CHERRY_PICK_HEAD: 'cherry-pick', REVERT_HEAD: 'revert', 'rebase-merge': 'rebase', 'rebase-apply': 'rebase' };
 
 /** Runs the step in the repository at `root` and returns its exit status. */
-export function postmerge({ root, regenerations, log = console.log, error = console.error }) {
+export function postmerge({ root, regenerations, gates = [], log = console.log, error = console.error }) {
   const git = args => {
     const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26 });
     if (result.error) throw result.error;
@@ -29,6 +30,12 @@ export function postmerge({ root, regenerations, log = console.log, error = cons
   const refused = refusal({ branch: currentBranch(root), operation, changed });
   if (refused) {
     error(refused);
+    return 1;
+  }
+  const gateResults = gates.map(({ check }) => check());
+  const gateFailures = gateResults.filter(result => result.failure);
+  if (gateFailures.length) {
+    for (const { failure } of gateFailures) error(`postmerge: ${failure}; nothing was regenerated or committed.`);
     return 1;
   }
   const written = regenerations.filter(regeneration => regeneration.write());
@@ -46,6 +53,6 @@ export function postmerge({ root, regenerations, log = console.log, error = cons
   const results = regenerations.map(({ check }) => check());
   for (const { failure } of results.filter(result => result.failure)) error(`postmerge: ${failure}.`);
   if (results.some(result => result.failure)) return 1;
-  log(`Verified on main: ${results.map(({ verified }) => verified).join('; ')}.`);
+  log(`Verified on main: ${[...gateResults, ...results].map(({ verified }) => verified).join('; ')}.`);
   return 0;
 }

@@ -6,7 +6,7 @@ import type { Browser } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { actAsLocalUser, startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { launchBrowser, openPage, openPageIn, resetWindows, rowTexts } from './browser.js';
-import { composerOf, holdsText, numberedHistory, rowOffset, send, showsText, timelineScroll, waitForEntries, waitForKeptConversation } from './page.js';
+import { composerOf, holdsText, numberedHistory, readTo, rowOffset, send, showsText, timelineScroll, waitForEntries, waitForKeptConversation } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -85,11 +85,8 @@ it('E3: older history of a long Codex conversation loads when the reader wheels 
 it('E3: the reader keeps their line when a row arrives and when the connection drops and returns', async () => {
   const { context, page, sockets } = await openPage(browser, stack.sessionUrl('replaced'));
   await page.waitForFunction(() => document.body.innerText.includes('Row 60 '));
-  await timelineScroll(page).hover();
-  // Read upwards until Row 30 is in view, and take it as the place to keep.
-  await expect.poll(async () => { await page.mouse.wheel(0, -250); const offset = await rowOffset(page, 'Row 30 padding'); return offset !== undefined && offset > 100 && offset < 500; }, { timeout: 20_000, interval: 100 }).toBe(true);
-  await page.waitForTimeout(300);
-  const before = (await rowOffset(page, 'Row 30 padding'))!;
+  // Read upwards until Row 30 is in view, and take where it rests as the place to keep.
+  const before = await readTo(page, 'Row 30 padding');
   const running = stack.provider.session('replaced');
   expect(running).toBeDefined();
   running!.write('assistant', 'Row 61 arrived while reading');
@@ -111,10 +108,7 @@ it('E3: with smart reading off, the reader keeps their line through a Controller
   try {
     const { context, page } = await openPage(browser, legacy.sessionUrl('replaced'));
     await page.waitForFunction(() => document.body.innerText.includes('Row 60 '));
-    await timelineScroll(page).hover();
-    await expect.poll(async () => { await page.mouse.wheel(0, -250); const offset = await rowOffset(page, 'Row 30 padding'); return offset !== undefined && offset > 100 && offset < 500; }, { timeout: 20_000, interval: 100 }).toBe(true);
-    await page.waitForTimeout(300);
-    const before = (await rowOffset(page, 'Row 30 padding'))!;
+    const before = await readTo(page, 'Row 30 padding');
     await legacy.stopController();
     await legacy.startController();
     await send(page, 'after the restart');
@@ -157,10 +151,7 @@ it('E3: the page shows its rows when the first fetch of the application chunk fa
 it('E3: the reader keeps their line when a Controller restart replaces the journal with a history that changed above them', async () => {
   const { context, page } = await openPage(browser, stack.sessionUrl('rewritten'));
   await page.waitForFunction(() => document.body.innerText.includes('Row 60 '));
-  await timelineScroll(page).hover();
-  await expect.poll(async () => { await page.mouse.wheel(0, -250); const offset = await rowOffset(page, 'Row 30 padding'); return offset !== undefined && offset > 100 && offset < 500; }, { timeout: 20_000, interval: 100 }).toBe(true);
-  await page.waitForTimeout(300);
-  const before = (await rowOffset(page, 'Row 30 padding'))!;
+  const before = await readTo(page, 'Row 30 padding');
   // The native history now holds a different row 10 and one more row at the end; the rows between keep their keys.
   const changed = numberedHistory(61, ' ' + 'padding '.repeat(40)).map(row => row.key === 'r10' ? { ...row, text: 'Row 10 rewritten while the reader was away' } : row);
   stack.provider.replaceHistory('rewritten', changed);

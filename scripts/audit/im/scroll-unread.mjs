@@ -38,8 +38,13 @@ await page.screenshot({ path: `.tmp/audit/scroll-${engine}-${layout}-return.png`
 if (phone) await setScroll(1300); else { for (let i = 0; i < 13; i++) { await page.mouse.wheel(0, -100); await page.waitForTimeout(30); } }
 await page.waitForTimeout(800);
 const before = { ...(await scroller()), firstVisible: await firstVisibleText() };
-execFileSync('agent-remote-controller-dev', ['session', 'send', addrA, 'Reply with only the word ARRIVAL, no tools.'], { cwd: root });
-await page.waitForFunction(() => [...document.querySelectorAll('.agent-message-assistant')].some(e => e.offsetParent !== null && e.innerText.includes('ARRIVAL')), undefined, { timeout: 60000 }).catch(() => {});
+// A word of this run only: a reply an earlier run left in the chat must not count as this one, or the probe leaves before the reply arrives.
+const arrival = `ARRIVAL${Date.now().toString(36).toUpperCase()}`;
+const sentAt = Date.now();
+execFileSync('agent-remote-controller-dev', ['session', 'send', addrA, `Reply with only the word ${arrival}, no tools.`], { cwd: root });
+const arrived = await page.waitForFunction(word => [...document.querySelectorAll('.agent-message-assistant')].some(e => e.offsetParent !== null && e.innerText.includes(word)), arrival, { timeout: 60000 }).then(() => true, () => false);
+if (!arrived) throw new Error(`The reply ${arrival} never showed in chat A; the unread step would measure a reply that arrived after leaving.`);
+out.arrivalShownMs = Date.now() - sentAt;
 await page.waitForTimeout(1000);
 out.arrivalWhileUp = { before, after: { ...(await scroller()), firstVisible: await firstVisibleText() },
   latestButton: await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetParent !== null && /latest|new message|bottom|最新|新消息/i.test((b.getAttribute('aria-label') ?? '') + b.innerText)).map(b => (b.getAttribute('aria-label') ?? '') + '|' + b.innerText.trim())) };
@@ -51,7 +56,7 @@ if (phone) { await page.goBack(); await page.waitForTimeout(800); }
 await page.waitForTimeout(2000);
 const unreadBefore = await unreadOf(CHAT_A);
 const t = Date.now(); const timeline = [];
-execFileSync('agent-remote-controller-dev', ['session', 'send', addrA, 'Reply with only the word SECOND, no tools.'], { cwd: root });
+execFileSync('agent-remote-controller-dev', ['session', 'send', addrA, `Reply with only the word SECOND${Date.now().toString(36).toUpperCase()}, no tools.`], { cwd: root });
 let last = null;
 while (Date.now() - t < 40000) {
   const state = `${await unreadOf(CHAT_A)}|${await page.evaluate(name => [...document.querySelectorAll('.lab-bot-row')].find(r => r.getAttribute('aria-label') === name)?.querySelector('.lab-bot-sentence')?.textContent ?? '', CHAT_A)}`;

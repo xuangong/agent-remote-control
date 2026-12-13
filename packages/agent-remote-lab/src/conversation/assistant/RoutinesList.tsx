@@ -1,5 +1,5 @@
 import { useContext, useState, type FormEvent } from 'react';
-import { dayKey, workUsageTotals, ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, runCost, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
+import { dayKey, routineDailyCap, routineSpent, workUsageTotals, ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, runCost, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { costWords, nextRunWords, runWords, scheduleWords, weekdayName, workWords } from '@orchardworks/agent-client';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { Badge, Button, CopyField, EmptyState, Field, NumberInput, Notice, Select, TextArea, TextInput, Toggle } from '@orchardworks/agent-client-web/primitives';
@@ -7,7 +7,7 @@ import { Icon } from '../../ui/Icon.js';
 import { OverflowMenu, type OverflowAction } from '../../ui/OverflowMenu.js';
 
 /** What the person saves of a routine: the fields `routine_set` takes. */
-export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?: string; model?: string; maxRunsPerDay?: number; untilMinutes?: number; workspace?: 'same' }
+export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?: string; model?: string; maxRunsPerDay?: number; maxUsdPerDay?: number; untilMinutes?: number; workspace?: 'same' }
 /** A bot's routines as its details show and change them (routines design 10). */
 export interface RoutinesChoice {
   readonly routines: readonly Routine[];
@@ -29,6 +29,8 @@ export interface RoutinesChoice {
   /** Replaces a webhook routine's secret and answers with the new token. */
   rotateHook?(name: string): Promise<{ token: string; signing?: string } | undefined>;
   pause(name: string, paused: boolean): Promise<void>;
+  /** Sets the work routine's own daily ≈$ cap; undefined goes back to the default. */
+  setWorkCap?(usd: number | undefined): Promise<void>;
   remove(name: string): Promise<void>;
   test(name: string): Promise<void>;
 }
@@ -45,7 +47,7 @@ function draftOf(routine: Routine | undefined, zone: string) {
     time: schedule && (schedule.kind === 'daily' || schedule.kind === 'weekdays') ? schedule.time : '09:00',
     days: schedule?.kind === 'weekdays' ? [...schedule.days] : [1, 2, 3, 4, 5],
     at: local ? `${local.year}-${pad(local.month)}-${pad(local.day)}T${pad(local.hour)}:${pad(local.minute)}` : '',
-    prompt: routine?.prompt ?? '', model: routine?.model ?? '', maxRuns: routine?.maxRunsPerDay === undefined ? '' : String(routine.maxRunsPerDay),
+    prompt: routine?.prompt ?? '', model: routine?.model ?? '', maxRuns: routine?.maxRunsPerDay === undefined ? '' : String(routine.maxRunsPerDay), maxUsd: routine?.maxUsdPerDay === undefined ? '' : String(routine.maxUsdPerDay),
     // Where an event comes from (coordination gaps design 6): any sender, a signed sender, or GitHub, with its events and filters.
     source: (schedule?.kind === 'event' ? schedule.source === 'github' ? 'github' : schedule.signed ? 'signed' : 'webhook' : 'webhook') as 'webhook' | 'signed' | 'github',
     on: (schedule?.kind === 'event' && schedule.on?.length === 1 ? schedule.on[0] : 'both') as 'both' | 'push' | 'workflow_run',
@@ -74,8 +76,8 @@ export function specOf(draft: Draft, zone: string): RoutineSpec | undefined {
   }
   else if (draft.kind === 'event') schedule = eventSchedule(draft);
   if (!name || !schedule) return undefined;
-  const maxRuns = Number.parseInt(draft.maxRuns, 10), prompt = draft.prompt.trim(), model = draft.model.trim();
-  return { name, schedule, ...(prompt ? { prompt } : {}), ...(model ? { model } : {}), ...(maxRuns >= 1 ? { maxRunsPerDay: maxRuns } : {}), ...(draft.kind === 'event' && draft.writable ? { workspace: 'same' as const } : {}) };
+  const maxRuns = Number.parseInt(draft.maxRuns, 10), maxUsd = Number.parseFloat(draft.maxUsd), prompt = draft.prompt.trim(), model = draft.model.trim();
+  return { name, schedule, ...(prompt ? { prompt } : {}), ...(model ? { model } : {}), ...(maxRuns >= 1 ? { maxRunsPerDay: maxRuns } : {}), ...(maxUsd >= 0.01 ? { maxUsdPerDay: maxUsd } : {}), ...(draft.kind === 'event' && draft.writable ? { workspace: 'same' as const } : {}) };
 }
 
 /** The dot before a run's line: how that run ended. */
@@ -113,6 +115,7 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
           <div className="lab-routine-head"><strong className="lab-routine-name" title={routine.name}>{routine.name}</strong>
             <Badge tone={routine.paused ? 'neutral' : 'success'} label={t(routine.paused ? 'routines.next.paused' : 'routines.status.active')} /></div>
           <p className="lab-routine-when">{routine.paused ? when(routine) : `${when(routine)} · ${nextRunWords(routine, now, choice.zone, locale, t, choice.hold)}`}</p>
+          <RoutineCap routine={routine} zone={choice.zone} busy={busy} {...(routine.work && choice.setWorkCap ? { change: (usd: number | undefined) => void run(() => choice.setWorkCap!(usd)) } : {})} />
           {routine.work ? <WorkCost routine={routine} zone={choice.zone} {...(choice.dayCap !== undefined ? { cap: choice.dayCap } : {})} /> : null}
           {last ? <p className="lab-routine-last"><span className="lab-routine-dot" data-tone={runTone(last)} aria-hidden="true" />{runWords(last, choice.zone, locale, t)}</p> : null}
           {routine.schedule.kind === 'event' ? <p className="lab-routine-warning">{t('routines.hook.warning', { where: t(routine.workspace === 'same' ? 'routines.hook.writes' : 'routines.hook.readonly') })}{routine.events?.length ? ` · ${t('routines.hook.waiting', { count: routine.events.length })}` : ''}</p> : null}
@@ -140,6 +143,22 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
 
 /** The share of a day's cap past which the cap line warns. */
 const CAP_WARNING_SHARE = 0.8;
+/** What a routine spent today against its own daily ≈$ cap; the work routine's cap can be changed in place. */
+function RoutineCap({ routine, zone, busy, change }: { routine: Routine; zone: string; busy: boolean; change?: (usd: number | undefined) => void }) {
+  const t = useTranslate(), locale = useContext(LocaleContext), cap = routineDailyCap(routine), spent = routineSpent(routine, dayKey(Date.now(), zone));
+  const [editing, setEditing] = useState<string>();
+  if (editing !== undefined) {
+    const usd = Number.parseFloat(editing);
+    return <form className="lab-routine-cap-form" onSubmit={event => { event.preventDefault(); change!(usd >= 0.01 ? usd : undefined); setEditing(undefined); }}>
+      <Field label={t('routines.maxUsd')} hint={t('routines.maxUsd.hint', { cap: costWords(routineDailyCap({}), locale) })}><NumberInput value={editing} onChange={event => setEditing(event.target.value)} /></Field>
+      <div className="lab-routine-actions"><Button variant="plain" onClick={() => setEditing(undefined)}>{t('routines.cancel')}</Button><Button type="submit" variant="primary" disabled={busy}>{t('routines.save')}</Button></div>
+    </form>;
+  }
+  return <p className="lab-routine-cap" data-routine-cap data-tone={spent >= cap * CAP_WARNING_SHARE ? 'warning' : 'neutral'}>
+    {t('routines.cap.today', { spent: costWords(spent, locale), cap: costWords(cap, locale) })}
+    {change ? <> <Button size="small" variant="plain" onClick={() => setEditing(routine.maxUsdPerDay === undefined ? '' : String(routine.maxUsdPerDay))}>{t('routines.cap.change')}</Button></> : null}
+  </p>;
+}
 /**
  * What the work routine says of itself and its cost: how it decides, what its runs cost today and this month, from recorded usage, and the daily cap
  * that stops it, warning near the cap or when there is none.
@@ -187,6 +206,7 @@ function RoutineForm({ routine, zone, models, hooks, busy, save, cancel }: { rou
         {[...models, ...(draft.model && !models.some(item => item.value === draft.model) ? [{ value: draft.model, label: draft.model }] : [])].map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</Select>
       : <TextInput value={draft.model} maxLength={256} onChange={event => set('model', event.target.value)} />}</Field>
     <Field label={t('routines.maxRuns')}><NumberInput integer value={draft.maxRuns} onChange={event => set('maxRuns', event.target.value)} /></Field>
+    <Field label={t('routines.maxUsd')} hint={t('routines.maxUsd.hint', { cap: costWords(routineDailyCap({}), locale) })}><NumberInput value={draft.maxUsd} onChange={event => set('maxUsd', event.target.value)} /></Field>
     <div className="lab-routine-actions">
       <Button variant="plain" onClick={cancel}>{t('routines.cancel')}</Button>
       <Button type="submit" variant="primary" disabled={busy || !spec}>{t('routines.save')}</Button>

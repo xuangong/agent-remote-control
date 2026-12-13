@@ -323,6 +323,11 @@ leaves the chain when its turn ends; the bot's main session enters it once, so a
 turn begins the bot's own work. Those later turns are attended work: outside the run, the routine's tally and the unattended budget
 (component `bot-work-routine`, W30).
 
+**What a run may cost (decided 2026-12-14, after Hermes Agent's cron).** A run in a sub-session of its own that finds nothing ends `[SILENT]`
+and wakes nobody; a triage runs on a cheap priced model or is skipped; work wakes within 30 minutes go as one unless a message is urgent;
+every routine has a daily ≈$ cap ($5, self-review $1, settable); a run carries its summary and read time to the next, which reads only
+what changed. The design never compacts or shortens a bot's main session. Component `bot-work-routine`, W31 to W35.
+
 What each adapter reports today (`packages/agent-provider-*/src`):
 
 | Provider | input | cache read | cache write | output | Notes |

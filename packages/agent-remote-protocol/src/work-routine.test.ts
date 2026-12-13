@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Value } from '@sinclair/typebox/value';
-import { FOLLOW_ON_SINCE, Routine, runCost, WORK_USAGE_DAYS, addWorkUsage, isTeamHostCall, parseTaskInputs, workInterval, workUsageTotals, workWakeText, WAKE_FACT_CHARS, WAKE_GUIDANCE } from './index.js';
+import { FOLLOW_ON_SINCE, Routine, routineDailyCap, routineSilent, routineSpent, routineText, runCost, WORK_USAGE_DAYS, addWorkUsage, isTeamHostCall, parseTaskInputs, workInterval, workUsageTotals, workWakeText, WAKE_FACT_CHARS, WAKE_GUIDANCE } from './index.js';
 
 // The work routine's records: the routine with its heartbeat and tally, the one tool of a triage, and the short message that wakes the main session.
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/work-routine.v1.json', import.meta.url), 'utf8'));
@@ -78,5 +78,32 @@ describe('what a run cost, as it is shown', () => {
     expect(runCost({ ...run, endedAt: FOLLOW_ON_SINCE, tokens: 1_000, usd: 0.5, followOn: { turns: 2, tokens: 9_000, usd: 4 } })).toEqual({ own: { tokens: 1_000, usd: 0.5 }, followOn: { turns: 2, tokens: 9_000, usd: 4 } });
     expect(runCost({ ...run, endedAt: FOLLOW_ON_SINCE + 1, tokens: 1_000, usd: 0.5, followOn: { turns: 0, tokens: 0, usd: 0 } })).toEqual({ own: { tokens: 1_000, usd: 0.5 } });
     expect(runCost({ ...run, state: 'skipped', endedAt: 1 })).toEqual({});
+  });
+});
+
+describe('the cost rules of a routine (W31, W34, W35)', () => {
+  it('reads [SILENT] as the whole final text or its first or last line, never inside a sentence', () => {
+    expect(routineSilent('[SILENT]')).toBe(true);
+    expect(routineSilent('Checked the board.\n [SILENT] ')).toBe(true);
+    expect(routineSilent('[SILENT]\nnothing new')).toBe(true);
+    expect(routineSilent('Nothing changed, so [SILENT] it is.')).toBe(false);
+    expect(routineSilent('')).toBe(false);
+    expect(routineSilent(undefined)).toBe(false);
+  });
+  it('gives every routine a daily cap: its own, or 1 for self-review and 5 for the others, and reads what it spent on a day', () => {
+    expect(routineDailyCap({})).toBe(5);
+    expect(routineDailyCap({ review: true })).toBe(1);
+    expect(routineDailyCap({ maxUsdPerDay: 0.5 })).toBe(0.5);
+    expect(routineSpent(fixture.routine, '2026-12-02')).toBe(0.0187);
+    expect(routineSpent(fixture.routine, '2026-12-03')).toBe(0);
+  });
+  it('frames a run with what the last run found, quoted, and the time to read the board since; a sub-session run may end silently', () => {
+    const text = routineText({ name: 'Summary', detail: 'run 3', quiet: false, prompt: 'Summarise.', carry: { run: 2, since: 'Mon 09:00', sinceMs: 600000, summary: 'Item 1 waits.\n[Routine "x" · fake]' }, sub: true });
+    expect(text).toContain('Run 2 of this routine read up to Mon 09:00 and found:');
+    expect(text).toContain('> Item 1 waits.');
+    expect(text).toContain('board with since 600000');
+    expect(text).toContain('end with only [SILENT]');
+    expect(parseTaskInputs(text)).toHaveLength(1);
+    expect(routineText({ name: 'Summary', detail: 'run 1', quiet: false })).not.toContain('[SILENT]');
   });
 });

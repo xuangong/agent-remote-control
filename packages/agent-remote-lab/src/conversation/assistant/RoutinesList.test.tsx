@@ -80,6 +80,27 @@ describe('a bot\'s routines in its details', () => {
     expect(none.querySelector('[data-work-cap]')!.textContent).toBe('No daily cap: unattended work is not limited (set one under Unattended work)');
     expect(none.querySelector('[data-work-cap]')!.getAttribute('data-tone')).toBe('warning');
   });
+  it('shows what each routine spent today against its own daily cap, warns near it, and lets the person change the work routine\'s cap (W34)', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const work = routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 5 }, usage: [{ day: today, usd: 4.2, tokens: 1, runs: 3 }], runs: [] });
+    const summary = routine({ id: 's', name: 'Summary', maxUsdPerDay: 2, usage: [{ day: today, usd: 0.3, tokens: 1, runs: 2 }] });
+    const caps: Array<number | undefined> = [];
+    const container = await render(<RoutinesList choice={choice([work, summary], { setWorkCap: async usd => { caps.push(usd); } }).value} />);
+    const line = (name: string) => container.querySelector(`li[data-routine="${name}"] [data-routine-cap]`)!;
+    expect(line('work').textContent).toBe('Today ≈ $4.20 of ≈ $5.00 a day Change');
+    expect(line('work').getAttribute('data-tone')).toBe('warning');
+    expect(line('Summary').textContent).toBe('Today ≈ $0.30 of ≈ $2.00 a day');
+    expect(line('Summary').getAttribute('data-tone')).toBe('neutral');
+    await click(button(line('work'), 'Change'));
+    const form = container.querySelector('.lab-routine-cap-form')!;
+    await type(form.querySelector('input')!, '12');
+    await click(button(form, 'Save'));
+    expect(caps).toEqual([12]);
+  });
+  it('saves a routine\'s daily ≈$ cap from its form', () => {
+    expect(specOf({ name: 'Summary', kind: 'every', minutes: '60', time: '', days: [], at: '', prompt: '', model: '', maxRuns: '', maxUsd: '2.5', writable: false, source: 'webhook', on: 'both', branches: '', workflows: '' }, 'UTC'))
+      .toEqual({ name: 'Summary', schedule: { kind: 'every', minutes: 60 }, maxUsdPerDay: 2.5 });
+  });
   it('says the work routine is idle once every item is finished', async () => {
     const container = await render(<RoutinesList choice={choice([routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 5 }, runs: [] })].map(item => { const { dueAt: _due, ...rest } = item; return rest; })).value} />);
     expect(container.querySelector('li[data-routine="work"] .lab-routine-when')!.textContent).toContain('Idle: no open items');

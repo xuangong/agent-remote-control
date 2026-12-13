@@ -412,7 +412,7 @@ export function routineText(input: { name: string; detail: string; quiet: boolea
     ...(input.events?.length ? eventLines(input.events, input.eventsDropped ?? 0) : []),
     ...(input.items ?? []).map(item => quoteFrames(`${heading(item.title)} · ${item.status}${item.report ? ` · ${item.report}` : ''}`)), ...subs,
     ...(input.carry ? [`Run ${input.carry.run} of this routine read up to ${heading(input.carry.since)} and found:`, ...input.carry.summary.split('\n').map(line => `> ${quoteFrames(line)}`), carryGuidance(input.carry.sinceMs)] : []),
-    input.quiet ? QUIET_GUIDANCE : ROUTINE_GUIDANCE, ...(input.sub ? [ROUTINE_SILENT_GUIDANCE] : [])].join('\n');
+    ...(input.sub ? [ROUTINE_SILENT_GUIDANCE] : []), input.quiet ? QUIET_GUIDANCE : ROUTINE_GUIDANCE].join('\n');
 }
 /** How a run builds on what the run before it carried: it reads only what changed since then. */
 export const carryGuidance = (sinceMs: number) => `Build on that and read only what changed since: board with since ${sinceMs}; read_bot and read_sub_session give only what you have not read yet. Do not read everything again.`;

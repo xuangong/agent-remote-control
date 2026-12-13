@@ -192,7 +192,7 @@ export class BotRoutines {
         const routine = inbox.inbox!.routines?.find(item => item.review) ?? fail('Self-review is not available for this bot.');
         if (spec.model) routine.model = spec.model; else delete routine.model;
         if (spec.paused) routine.paused = true; else delete routine.paused;
-        if (spec.maxUsdPerDay !== undefined) routine.maxUsdPerDay = spec.maxUsdPerDay; else delete routine.maxUsdPerDay;
+        if (spec.maxUsdPerDay !== undefined) routine.maxUsdPerDay = spec.maxUsdPerDay;
         return { routines: inbox.inbox!.routines! };
       });
     }

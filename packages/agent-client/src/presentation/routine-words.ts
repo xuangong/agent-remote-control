@@ -44,14 +44,22 @@ export function runWords(run: RoutineRun, zone: string, locale: Locale, t: Trans
   const parts = [t('routines.run', { n: run.n, time: clock(run.dueAt, zone, locale, true) }),
     run.state === 'skipped' ? t('routines.skipped', { reason: reasonWords(run.reason, t) })
       : run.outcome === 'triage' || run.outcome === 'woke' ? [t(`routines.outcome.${run.outcome}` as never), ...(run.state === 'waiting' || run.state === 'running' || run.state === 'failed' ? [t(`routines.state.${run.state}` as never)] : [])].join(' · ')
-      : t(`routines.state.${run.state}` as never),
+      : run.state === 'done' && run.reason === 'silent: nothing for the bot' ? t('routines.reason.silent') : t(`routines.state.${run.state}` as never),
     ...(run.trigger === 'test' ? [t('routines.test.mark')] : []),
     ...(run.missed ? [t('routines.missed', { count: run.missed })] : []),
     ...costLine(run, locale, t)];
   return parts.join(' · ');
 }
-const REASONS = new Set(['no signal', 'overlap', 'paused', 'bot paused', 'budget', 'provider limit', 'absence', 'daily limit']);
-const reasonWords = (reason: string | undefined, t: Translate) => reason && REASONS.has(reason) ? t(`routines.reason.${reason.replace(' ', '_')}` as never) : reason ?? '';
+const REASONS = new Set(['no signal', 'overlap', 'paused', 'bot paused', 'budget', 'provider limit', 'absence', 'daily limit', 'daily cap']);
+/** The Relay's reasons a run line says in the person's words; a reason with a detail in brackets keeps the detail. */
+const NAMED: Record<string, string> = { 'held for the next wake': 'held', 'silent: nothing for the bot': 'silent' };
+const reasonWords = (reason: string | undefined, t: Translate) => {
+  if (!reason) return '';
+  if (REASONS.has(reason)) return t(`routines.reason.${reason.replace(' ', '_')}` as never);
+  if (NAMED[reason]) return t(NAMED[reason] === 'held' ? 'routines.reason.held' : 'routines.reason.silent');
+  const cheap = /^no cheap model \((.+)\)$/.exec(reason);
+  return cheap ? t('routines.reason.no_cheap_model', { detail: cheap[1]! }) : reason;
+};
 /** The work routine's interval as its card says it: how often it looks while nothing changes. */
 export const workWords = (minutes: number, t: Translate): string => t('routines.when.work', { minutes });
 /** An estimated cost: "≈ $0.42"; small amounts keep their first significant digits. */

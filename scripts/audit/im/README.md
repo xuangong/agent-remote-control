@@ -33,6 +33,12 @@ Evidence goes to `.tmp/audit/`.
 | `phone-position.mjs` | Gap G1: the phone's reading position across a switch, scrolled with wheel input. A script that sets `scrollTop` is reset on the phone layout, so `audit.mjs` and `scroll-unread.mjs` cannot measure it there. | `node scripts/audit/im/phone-position.mjs <engine>` |
 | `history.mjs` | Gap G2: a chat longer than one page, scrolled to its start with the wheel; times each older page. Give the chat more than 100 rows first. | `node scripts/audit/im/history.mjs <engine> <layout> $CHAT_B` |
 | `rows.mjs` | The chat list on a new device: each row's state, sentence and time at 0.5 s and 8 s. | `node scripts/audit/im/rows.mjs <engine> <layout>` |
+| `markread.mjs` | Mark all read on a desktop, Mark as unread by a long press on a phone, Edit > Read all: the time until each of two devices shows the rows, title count and app badge, with a log of every change (a flash back shows there). | `node scripts/audit/im/markread.mjs <engine> $ADDR_A <address of B>` |
+| `bgline.mjs` | The background-work line: asks chat A (Claude) to start a 40-second command in the background and records the line, header and row every 250 ms until the line goes. | `node scripts/audit/im/bgline.mjs <engine> <layout>` |
+| `recover.mjs` | Kills the instance's Controller while a reply streams (the local site stops with it), runs `pnpm local up --no-build`, records what the open page says until it is live, then sends turn 2 without a reload. The case where the CLI outlives the Controller (E54) does not happen locally: the runner ends the Controller's process group. | `node scripts/audit/im/recover.mjs <engine> <layout>` |
+| `send-from-divider.mjs` | An own send from a chat opened at its New messages divider: where the view is 0.3, 1 and 3 s later. Give chat A an unread reply longer than a screen first. | `node scripts/audit/im/send-from-divider.mjs <engine> <layout>` |
+| `arrival-up.mjs` | A reply that arrives while scrolled up: whether it is in the page at all, and the pill, every 2 s. WebKit renders no off-screen new rows until the pill is tapped, which is why `scroll-unread.mjs` stops there on WebKit desktop. | `node scripts/audit/im/arrival-up.mjs <engine> <layout> $ADDR_A` |
+| `send-flash.mjs` | The own bubble frame by frame for 4 s after a send: count, position, opacity and text length. | `node scripts/audit/im/send-flash.mjs <engine> <layout>` |
 
 ## Notes
 

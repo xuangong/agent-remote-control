@@ -385,3 +385,109 @@ Measured on 2026-12-13 between 14:23 and 14:52 (UTC+8) at release 0.3.55 (commit
 ### Obvious one-line fixes
 
 None made (the brief says fix nothing). N8's count may be a few lines in `ConversationTimeline.tsx`, but it is left to T3.
+
+## Re-measure 2026-12-14
+
+Measured on 2026-12-14 between 05:00 and 06:00 (UTC+8) at commit `1f08881c`: release 0.3.57 plus two gate-only commits. IM round 3 (T1–T3, items 92–94) shipped before it, together with mark read (item 98), the background-work line (item 97) and recovery after a Controller kill (item 95).
+
+### Setup
+
+- **Stack.** This checkout's `pnpm local up`, journals on. Four new assistants:
+  - Puff: Claude, about 70 rows; chat A.
+  - Bun: Claude, 116 rows (53 short turns for G2); chat B. One reply contains "Quillmarsh".
+  - Bean: Codex, one reply. Its session was no longer loaded at the end (`session release` answered `released: false` after the restarts).
+  - Sprout: Claude, created last and left empty (N6).
+- **Browsers.** Chromium and real Apple WebKit, desktop 1440 × 900 and phone 390 × 844. Offline rows use Chromium.
+- **Order per combination.** A fresh `up`, `sleep.mjs` (Puff, Bun), `rows.mjs`, `switch.mjs`, `sleep.mjs` again, then `audit.mjs`. A second pass after a fresh `up`: `sleep.mjs` Puff, at once `audit.mjs` with `STEPS=send` (N2), `scroll-unread.mjs`, `phone-position.mjs` on phones and `history.mjs` on Bun.
+- **New probes, committed with this section:** `markread.mjs`, `bgline.mjs`, `recover.mjs`, `send-from-divider.mjs`, `arrival-up.mjs`, `send-flash.mjs` (see the README).
+- **Setup noise.** The instance stopped about 10.7 minutes after every `up`: the Controller logged a graceful shutdown (`uplink_closed`, `client_closed`) and the runner left no exit line, so something outside the product stops it, as in both earlier rounds. Every pass therefore starts with its own `up`, and no result spans a stop. Each `up` is a Controller restart, after which each assistant posts a turn of its own ("Back after the restart; checking my ledger").
+- **Not measured.** A real iPhone; push delivery; the E54 case where the CLI outlives the Controller (locally the runner ends the Controller's whole process group).
+
+### Gaps: then and now
+
+| Gap | 0.3.53 | 0.3.55 | 0.3.57 | Verdict |
+|---|---|---|---|---|
+| **A1** first open of a dormant assistant on a new device | 49–146 ms | 56–132 ms | `switch.mjs`, first click on A / B, rows painted. **Chromium:** desktop 93 / 70 ms, phone 82 / 77 ms. **WebKit:** desktop 129 / 120 ms, phone 127 / 104 ms. `audit.mjs` `open-A-cold`: 127–183 ms. No skeleton. | **Closed**, holds. Real iPhone still open |
+| **A2** "Dormant" in the header | "Online" | "Online" | The header now reads **"Dormant" for 1.7–3.3 s** on each open of a sleeping assistant, then "Online" as the open wakes it (`bgline.mjs`: Chromium desktop 1.7 s, WebKit phone 2.3 and 3.3 s). This follows conversation-column W16 ("a dormant bot stays Dormant until its presence changes"). | **Changed**: the word flips under the reader; N13 |
+| **B1** own message makes the chat unread | dot before any reply | dot with the reply | `audit.mjs` `unread`: the dot at 10,136 ms (Chromium desktop), 9,158 ms (WebKit desktop), 7,726 ms (Chromium phone), 8,546 ms (WebKit phone), each with "UNREAD" as the sentence. No dot while only the own message is there. | **Closed**, holds; see N17 |
+| **B2** "New messages" divider | shown | 0 dividers (N9) | `open-unread-A`: **1 divider in all four** ([desktop](assets/2026-12-12-im-audit/remeasure3-divider-and-offline.png)). | **Closed** (T1) |
+| **B3** counts | title none | "(1) Cloud · Orchard" | "(1) Bun · Orchard" (desktop), "(1) Orchard" (phone), both engines; the app badge follows (see Mark all read). | **Closed**, holds |
+| **C1** offline indicator | 3–4 ms | 2–3 ms | 3–4 ms, "Waiting for network…", all four | **Closed**, holds |
+| **C2** statuses live offline | header fixed | "Last known", sleep disabled | After 10 s offline the Details read "Last known: Online, just now" once, the status log only "Since 5:59 AM", "Let it sleep" is disabled, the account dot is grey ([desktop](assets/2026-12-12-im-audit/remeasure3-desktop-offline-10s.png)). | **Closed**, holds |
+| **C3** "Sending…" offline | "Waiting for network" | leaves in 216–226 ms | Chromium: the bubble says "Waiting for network" and is delivered 217–229 ms after the network returns; the reply 5.6–5.9 s. | **Closed**, holds |
+| **D1** message search | 316–334 ms | 212–332 ms | ⌘K "Quillmarsh": 327 ms (Chromium desktop), 228 ms (WebKit desktop), 231 ms (Chromium phone), 232 ms (WebKit phone). | **Closed**, holds |
+| **E1**, **E2** push content, badge | closed (code) | not re-read | Not re-read. The badge is measured under Mark all read. | **Closed** (code) |
+| **F1** first-paint guard | reopen 47 / 117 ms | 61 ms | Reopen median of 5: 60 ms (Chromium desktop), 128 ms (WebKit desktop), 64 ms (Chromium phone), 140 ms (WebKit phone). List rows 148–196 ms after the document. | **Closed**, holds |
+| **G1** phone position | kept | kept | `phone-position.mjs`: Chromium 3,441 → 3,441 px, WebKit 1,237 → 1,237 px. Desktop (`scroll-unread.mjs`) Chromium 1,300 → 1,300 px. | **Closed**, holds |
+| **G2** history beyond a page | 0.8 s per page | 830–850 ms | `history.mjs`, 116 rows: the older page loads by itself in 862 / 842 / 825 / 852 ms (Chromium desktop, WebKit desktop, Chromium phone, WebKit phone); the start "Today 05:02" is reached. | **Closed**, holds |
+| **G3** presence after a send from another device | 1.5–4.9 s | 2.2–2.5 s | Working 2,146 / 2,123 / 2,178 / 2,450 ms after `session send`. | **Closed** against 2.7 s, holds |
+
+### Earlier findings: then and now
+
+| # | 0.3.55 | 0.3.57 | Verdict |
+|---|---|---|---|
+| **N1** dormant row says "No messages yet" | closed | Every dormant row keeps its last reply and time at 0.5 s and 8 s, all four. | **Closed**, holds |
+| **N2** a send seconds after "Let it sleep" | bubble after 1.2–5.0 s | Sent at once after the sleep: the bubble at **22 ms** (Chromium desktop), **28 ms** (WebKit desktop), **42 ms** (Chromium phone), **53 ms** (WebKit phone). It waits as "Sending…", acknowledged after 1.6–2.0 s while the assistant wakes, then delivered once; Chromium shows "Sent — waiting for conversation…" for about 100 ms between. | **Closed** (T2) |
+| **N3** two connection indicators | closed | One mark each: the desktop title, the phone list's pill. | **Closed**, holds |
+| **N4** Details live offline | closed | See C2. | **Closed**, holds |
+| **N5** "Load earlier activity" at the start | closed | Gone at the start of 116 rows. It is shown in an empty chat, see N16. | **Closed**, with N16 |
+| **N6** empty chats and palette names | palette closed; wording not measured | A new empty assistant: the row says "Ready when you are"; the conversation shows a "Load earlier activity" button above "No timeline activity." ([desktop](assets/2026-12-12-im-audit/remeasure3-empty-chat.png)). Palette not re-read. | **Open** as N16 |
+| **N7** phone: reply read while open is unread | probe error | `scroll-unread.mjs`, phones: `unreadBefore: null` in Chromium and WebKit. | **Closed**, holds |
+| **N8** pill counts loaded history | open | At the start of Bun the pill reads "Back to latest ↓" with no count, all four. | **Closed** (T3) |
+| **N9** divider missing | open | See B2. | **Closed** (T1) |
+| **N10** Details says the state twice offline | open | One "Last known" line; the status log has no second word; the account dot is grey, not red. | **Closed** (T3) |
+| **N11** phone list keeps the last chat tinted | open | No tint after Back, Chromium and WebKit phones. | **Closed** (T3) |
+
+### New features
+
+- **Mark all read and two devices** (`markread.mjs`, a desktop and a phone of one engine, an app badge recorded in place of the Badging API):
+
+  | Step | Chromium: this device / other device | WebKit: this / other |
+  |---|---|---|
+  | Two replies from the command line: rows, "(2)" and badge 2 | 9.7 s / 9.7 s after the send | 9.6 s / 9.6 s |
+  | Desktop: right-click the list, Mark all as read | 227 / 765 ms | 287 / 791 ms |
+  | Phone: long press, Mark as unread | 109 / 754 ms | 73 / 562 ms |
+  | Phone: Edit, Read all | 88 / 682 ms | 68 / 557 ms |
+
+  Rows, title and badge change together in every step; the change log has no step back to an old state ([phone Edit](assets/2026-12-12-im-audit/remeasure3-phone-read-all.png)). The long-press menu starts with "Mark as unread". **Meets the bar.** The desktop has no visible control for it (N14).
+- **Background-work line** (`bgline.mjs`, a 40-second `sleep` started in the background): "1 running in the background" shows 9.4 s (Chromium desktop) and 8.9 s (WebKit phone) after the send, once the command runs, and stays after the turn ends (15 s); it opens to "Sleep 40 seconds then print a marker · Command · 0 min · Running" and goes 49 s after the send, when the command ends. One line, no second marker; header, row and Details say Working only while the turn runs ([desktop](assets/2026-12-12-im-audit/remeasure3-desktop-background-line.png), [phone](assets/2026-12-12-im-audit/remeasure3-phone-background-line.png)). When the command ends, Claude answers on its own ("The background command finished"), and the chat turns unread. **Meets the bar.**
+- **Recovery after a Controller kill** (`recover.mjs`, killed while a story streams; the page is never reloaded):
+
+  | | Chromium desktop | WebKit phone |
+  |---|---|---|
+  | Page during the outage | "Connecting…", the composer stays usable | "Reconnecting…", then "Connecting…"; composer disabled for 1.8 s at the end |
+  | Live again after `up` returned (`up` took 2.8 s) | 1.3 s | 2.3 s |
+  | Turn 2: bubble / reply | 49 ms / **22.5 s** | 107 ms / **16.5 s** |
+  | Turn 2 delivered once, no "Not sent" | yes | yes |
+
+  The page comes back by itself and turn 2 goes through: **closed for this case**. Three things fall below the bar (N15): for about 1.7 s the header and Details say "Dormant" (with "Prepare now") while the conversation still shows "Puff is writing a reply · working 23s" and a Stop button ([desktop](assets/2026-12-12-im-audit/remeasure3-recover-dormant-and-writing.png)); turn 2 waits 9–10 s as "Sent — waiting for conversation…" behind the assistant's own restart turn, so its reply takes 16–23 s against 6–8 s; and the conversation shows "Controller restarted at 2026-12-13T21:31:33Z · work ended" with a raw UTC timestamp ([desktop](assets/2026-12-12-im-audit/remeasure3-recover-turn2.png)). The interrupted reply itself was complete after the restart.
+
+### New findings
+
+| # | Finding | Evidence | Severity |
+|---|---|---|---|
+| N12 | **An own send from a chat opened at its divider does not go to the latest.** The view stays where it opened, the own bubble is below the fold, and the pill counts it: "Back to latest ↓ 1". IM apps show the sender's message at the bottom. | `send-from-divider.mjs`: Chromium desktop opened 66 px up, 196 px up after the send, pill "↓ 1" ([desktop](assets/2026-12-12-im-audit/remeasure3-own-send-stays-up.png)); WebKit phone 555 → 652 px, pill without a count. Seen first in `bgline.mjs` ("↓ 2"). | annoys |
+| N13 | **The header says "Dormant" for 2–3 s on each open of a sleeping assistant**, then "Online". The open itself wakes it, so the word changes under the reader every time. | `bgline.mjs` logs, Chromium desktop 1.7 s, WebKit phone 2.3 and 3.3 s; `recover.mjs` after a restart | annoys: a state that flips at once; owner decision whether W16 should stand |
+| N14 | **Mark all read has no visible control on the desktop**: only a right-click on the list's blank space or the Other sessions line. The phone has Edit > Read all. | `markread.mjs`, BotWorkspace's `listMenu` | polish |
+| N15 | **Recovery after a Controller restart**: "Dormant" header with a live "writing a reply" row and Stop button; the person's next message waits behind the assistant's restart turn (9–10 s of "Sent — waiting for conversation…"); a raw UTC timestamp in the "Controller restarted" row. | `recover.mjs`, both rows of the table above | annoys |
+| N16 | **An empty chat shows "Load earlier activity" and "No timeline activity."** while its row says "Ready when you are". Nothing is earlier, and "timeline activity" is not IM wording. | New assistant Sprout, Chromium desktop, 3 s after creation | polish: leftover UI |
+| N17 | **The unread dot comes 0.4–0.5 s before the row's sentence changes**: for that moment the row reads "Working on it" with a dot. | `scroll-unread.mjs` timelines: Chromium desktop 7,554 → 7,975 ms, WebKit phone 7,555 → 8,084 ms; not seen on the other two | polish |
+
+**Probe notes, not product gaps.** On WebKit desktop `scroll-unread.mjs` stops at its arrival step: WebKit renders no new off-screen rows while the reader is scrolled up. `arrival-up.mjs` shows the pill going "↓ 1" then "↓ 2" and the reply on screen at once after a tap, so the reader sees nothing wrong. `send-flash.mjs` (Chromium phone) shows the own bubble re-laid out for one frame (y 675 → 606 → 645 px) when the delivered row replaces the sending copy; one frame, not visible.
+
+**Unchanged and still meeting the bar.** Warm switches 20–102 ms in one frame each (`switch.mjs`); sending online: bubble 26–45 ms, "Sending…" clears in about 240 ms, working in the conversation 242–355 ms; an arrival while scrolled up on desktop holds the view and shows "Back to latest ↓ 2" (Chromium).
+
+### Next round: slices with disjoint files
+
+| Slice | Gaps | Owns | Test layer |
+|---|---|---|---|
+| U1: an own send goes to the latest | N12 | `ConversationTimeline`'s scroll on an own send (from any position, the divider included) and its arrived count (own entries never count). | Unit for the count; component fixture opened at a divider, send, at the latest with no pill. E47 extended on the WebKit phone. |
+| U2: after a restart | N15, N13 | The client's working state of a turn the restart ended (cleared when the Host registers again), the header's presence words while an open wakes the assistant, the "Controller restarted" row's local time. Whether the person's message should wait behind the assistant's restart turn is the owner's decision. | Unit vectors for the ended turn and the header; E54 extended with the timings of `recover.mjs`. |
+| U3: list and empty chat polish | N14, N16, N17 | A visible Mark all read on the desktop list, the empty chat (no "Load earlier activity", IM wording), the row's dot and sentence from one update. | Component fixtures (desktop list, empty chat); a unit vector for the row. |
+
+- A1 still needs the real iPhone table.
+- N13 and U2's message order need the owner's decision before a slice starts.
+
+### Obvious one-line fixes
+
+None made (the brief says fix nothing). The raw timestamp of N15 and the "No timeline activity." wording of N16 may each be one line, but they are left to U2 and U3.

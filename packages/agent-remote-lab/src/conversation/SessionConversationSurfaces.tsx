@@ -11,7 +11,7 @@ import { sessionKey } from '../kernel/session-tree.js';
 import { SessionTitleInteractionContext } from '../kernel/SessionTitleInteraction.js';
 import { moveSessionHost } from '../kernel/SessionDock.js';
 import { SessionConversation, type SessionConversationProps } from './SessionConversation.js';
-import { conversationUnchanged, useLatestCallbacks } from './conversation-props.js';
+import { hiddenConversationUnchanged } from './conversation-props.js';
 import { ToastActivity } from '../kernel/Toast.js';
 import { AssistantDetailsHostContext } from './assistant/details-host.js';
 
@@ -124,12 +124,12 @@ export function SessionConversationSurfaces({ scope, transport, mode, children }
 }
 
 /**
- * A conversation renders for its own session's events and its contexts, and for its props only when they changed for it
- * (see conversationUnchanged): a hidden one keeps its last render while its lifecycle is unchanged.
+ * A conversation that is not shown keeps its last render while its lifecycle is unchanged (see hiddenConversationUnchanged);
+ * it still renders for its own session's events and its contexts.
  */
 const ConversationGate = memo(function ConversationGate(props: SessionConversationProps) {
   return <SessionConversation {...props} />;
-}, conversationUnchanged);
+}, hiddenConversationUnchanged);
 
 /** Renders again when its entry's registrations, the mode or access changed, not with every render of the surfaces. */
 const ConversationSurface = memo(function ConversationSurface({ registry, entry, mode, enabled }: { registry: ConversationSurfaces; entry: SurfaceEntry; revision: number; mode: WorkbenchMode; enabled: boolean }) {
@@ -167,15 +167,15 @@ const ConversationSurface = memo(function ConversationSurface({ registry, entry,
       entry.host.removeEventListener('focusin', select, true);
     };
   }, [entry.host, chosen.mode, shown, enabled, descriptor.onSelectWindowPane]);
-  const props: SessionConversationProps = useLatestCallbacks({ ...descriptor.props,
+  const props: SessionConversationProps = { ...descriptor.props,
     attachmentManaged: attachment.attachmentManaged, attachedSession: attachment.attachedSession, attachmentNotice: attachment.attachmentNotice,
     // Lost access to the Relay is a connection state: sends wait for it (T4), they are not blocked.
     visible: shown, mutationBlocked: !placed || descriptor.props.mutationBlocked,
     attachmentEnabled: enabled && placed && descriptor.props.attachmentEnabled !== false,
-    onPendingInputChange(count: number) {
+    onPendingInputChange(count) {
       if (registry.reportPending(entry, count)) descriptor.props.onPendingInputChange?.(count);
     },
-  });
+  };
   return createPortal(<ToastActivity.Provider value={shown}><WindowLayoutContext.Provider value={descriptor.layout}>
     <WindowSessionBridgeContext.Provider value={descriptor.bridge}><WindowPresentationContext.Provider value={descriptor.presentedViewId}>
       <SessionTitleInteractionContext.Provider value={descriptor.titleInteraction}>

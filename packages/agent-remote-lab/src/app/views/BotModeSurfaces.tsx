@@ -8,29 +8,17 @@ import type { RemoteHost } from '../../kernel/remote-host.js';
 import { RemoveBotSheet } from '../../features/chats/RemoveBotSheet.js';
 import type { AppScope } from '../types.js';
 import { orderedGroups } from '../../kernel/assistant-groups.js';
-import { memo } from 'react';
-import { sameViewProps, useLatestCallbacks } from '../../kernel/view-props.js';
-import { useKeyedCallback } from '../../kernel/keyed-callback.js';
-import { useStableValue } from '../../kernel/stable-value.js';
-
-/** The Bot mode workspace renders for what changed for it, not with every render of the Workbench (see sameViewProps). */
-const ShellBotWorkspace = memo(BotWorkspace, sameViewProps);
 
 /** `detailsBeside`: the details fit beside the conversation at the reader's panel widths (DesktopFrame.tsx); otherwise they wait to be opened. */
 export function BotModeSurfaces({ scope, detailsBeside }: { readonly detailsBeside: boolean; readonly scope: Pick<AppScope, 'assistantNames' | 'baseUrl' | 'teamRoster' | 'botHandoff' | 'botRoster' | 'compactLayout' | 'createAgent' | 'creationUnavailableReason' | 'describeBot' | 'describeBotConversation' | 'directory' | 'navigation' | 'newBot' | 'openNewBot' | 'openSearch' | 'otherSessions' | 'pinToWindow' | 'projectSharedDirectory' | 'projectSharedRoster' | 'providerChoiceList' | 'providerId' | 'remoteHosts' | 'removingBot' | 'hostClient' | 'retainedHandoff' | 'selectHost' | 'selectProvider' | 'selectableHosts' | 'selectedBot' | 'selectedHost' | 'selectedProviderChoice' | 'sessionOptions' | 'setNewBot' | 'setRemovingBot' | 'setSessionOptions' | 'sharedWindow' | 'successionProgress' | 'transitioning' | 'windowMode' | 'windowWorkspace'> }) {
   const { hostClient, assistantNames, baseUrl, teamRoster, botHandoff, botRoster, compactLayout, createAgent, creationUnavailableReason, describeBot, describeBotConversation, directory, navigation, newBot, openNewBot, openSearch, otherSessions, pinToWindow, projectSharedDirectory, projectSharedRoster, providerChoiceList, providerId, remoteHosts, removingBot, retainedHandoff, selectHost, selectProvider, selectableHosts, selectedBot, selectedHost, selectedProviderChoice, sessionOptions, setNewBot, setRemovingBot, setSessionOptions, sharedWindow, successionProgress, transitioning, windowMode, windowWorkspace } = scope;
   const hostNames = hostLabels(remoteHosts);
-  const rooms = useStableValue(teamRoster?.baseUrl === baseUrl ? teamRoster.teams.filter(team => !!team.room) : undefined);
-  const hostName = useKeyedCallback((hostId: string) => remoteHosts.find(host => host.id === hostId)?.name ?? hostId, [remoteHosts]);
-  const workspaceProps = useLatestCallbacks({ visible: !windowMode, covered: !!navigation.page, compact: !detailsBeside, scope: baseUrl, rooms, workspace: windowWorkspace,
-    navigation, selected: selectedBot, roster: botRoster, projectRoster: projectSharedRoster, projectEveryone: projectSharedDirectory, directory: otherSessions,
-    describeConversation: describeBotConversation, hostName, botInfo: describeBot,
-    onNewBot: directory ? (groupId?: string) => openNewBot(groupId) : undefined, onSearch: openSearch,
-    onPinToWindow: (place: { groupId: string; viewId: string }) => void pinToWindow(place.groupId, place.viewId) });
   const loads = useHostLoads(hostClient.hostStatus?.bind(hostClient), remoteHosts, !windowMode && newBot.open);
   return <>
     {botHandoff ? successionProgress : null}{retainedHandoff ? <div hidden {...{ inert: '' }}><SessionConversationMount mode="bot" active={false} descriptor={retainedHandoff} /></div> : null}
-    <ShellBotWorkspace {...workspaceProps} />
+    <BotWorkspace visible={!windowMode} covered={!!navigation.page} compact={!detailsBeside} scope={baseUrl} rooms={teamRoster?.baseUrl === baseUrl ? teamRoster.teams.filter(team => !!team.room) : undefined} workspace={windowWorkspace} navigation={navigation} selected={selectedBot} roster={botRoster} projectRoster={projectSharedRoster} projectEveryone={projectSharedDirectory} directory={otherSessions} describeConversation={describeBotConversation}
+      hostName={hostId => remoteHosts.find(host => host.id === hostId)?.name ?? hostId} botInfo={describeBot}
+      onNewBot={directory ? groupId => openNewBot(groupId) : undefined} onSearch={openSearch} onPinToWindow={place => void pinToWindow(place.groupId, place.viewId)} />
     {removingBot && windowMode && sharedWindow?.id === removingBot.windowId && sharedWindow.views.some(view => view.id === removingBot.viewId) ? (() => {
       const view = sharedWindow.views.find(item => item.id === removingBot.viewId)!;
       return <RemoveBotSheet name={view.binding ? assistantNames.view(sharedWindow.id, view.id) : 'Session view'} window={sharedWindow} viewId={view.id}

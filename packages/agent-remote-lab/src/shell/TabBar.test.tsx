@@ -28,11 +28,13 @@ it('puts the link dot on Me while the link needs the person', async () => {
   const container = await render(<TabBar current={{ destination: 'chats' }} onGo={noop} notice={notice} />);
   expect(container.querySelector('.lab-tab:last-child .lab-link-dot')?.getAttribute('aria-label')).toBe('Signed out');
   expect(container.querySelectorAll('.lab-link-dot')).toHaveLength(1);
-  // Offline, the dot is named with the connection title's own words, read from the page's one connection source.
-  const offline = { ...notice, state: 'offline' as const };
-  const down = { claim: () => () => {}, claimTitle: () => () => {}, connection: { state: 'connecting' as const, now: Date.now() } };
+});
+
+it('adds no mark to Me while offline: the screen\'s title says it once', async () => {
+  const offline = { state: 'offline' as const, signIn: { href: '/auth/login', onClick: noop }, retry: noop };
+  const down = { claim: () => () => {}, claimTitle: () => () => {}, connection: { state: 'waiting_network' as const, now: Date.now() } };
   const linkDown = await render(<DeviceLinkContext.Provider value={down}><TabBar current={{ destination: 'chats' }} onGo={noop} notice={offline} /></DeviceLinkContext.Provider>);
-  expect(linkDown.querySelector('.lab-tab:last-child .lab-link-dot')?.getAttribute('aria-label')).toBe('Connecting…');
+  expect(linkDown.querySelectorAll('.lab-link-dot')).toHaveLength(0);
 });
 
 it('speaks Chinese when the device does', async () => {

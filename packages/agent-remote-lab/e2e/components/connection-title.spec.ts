@@ -76,12 +76,26 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
         await expect(page.locator('.lab-connection-title')).toHaveCount(1);
         await expect(page.locator('.lab-device-link:visible')).toHaveCount(0);
         await expect(page.locator('[data-workbench-mode="bot"]')).not.toContainText(locale === 'en-US' ? /Offline|saved chats/ : /离线|已保存的聊天/);
+        // The account adds no offline mark of its own: Me on the phone has no dot, and the rail's dot only dims.
+        await expect(page.locator('.lab-tab-bar .lab-link-dot')).toHaveCount(0);
+        const railDot = page.locator('.lab-rail-avatar .lab-link-dot');
+        if (await railDot.count()) {
+          await expect(railDot).toHaveAttribute('data-link', 'offline');
+          expect(await railDot.evaluate(dot => {
+            const dim = document.createElement('span');
+            dim.style.background = 'var(--orchard-control-border)';
+            document.body.append(dim);
+            const expected = getComputedStyle(dim).backgroundColor;
+            dim.remove();
+            return getComputedStyle(dot).backgroundColor === expected;
+          })).toBe(true);
+        }
         await shoot(page, `once-${query ? 'conversation' : 'list'}`);
         await context.setOffline(false);
       }
     });
 
-    test('the details read the same connection: the presence as the last one known, no action, and live again when it is back', async ({ page, context }) => {
+    test('the details read the same connection: the presence once as the last one known, no action, and live again when it is back', async ({ page, context }) => {
       await open(page, '&view=details');
       const role = page.locator('.lab-assistant-card-role');
       const now = page.locator('.lab-status-now-line');
@@ -92,7 +106,9 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
 
       await context.setOffline(true);
       await expect(role).toHaveText(words.onlineKnown, SOON);
-      await expect(now.locator('strong')).toHaveText(words.onlineKnown, SOON);
+      // The card says the last known state once; the status log does not repeat it.
+      await expect(now.locator('.lab-status-chip')).toHaveCount(0, SOON);
+      await expect(page.getByText(words.onlineKnown, { exact: true })).toHaveCount(1);
       await expect(release).toBeDisabled();
       await expect(release).toHaveAttribute('title', words.waiting);
       await shoot(page, 'details-offline');

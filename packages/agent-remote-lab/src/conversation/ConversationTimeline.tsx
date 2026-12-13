@@ -7,6 +7,7 @@ import { sessionNoticeWords, timelineEntryKey, type SessionNotice, type UnreadWi
 import { AgentTimeline, ConversationPins, ProcessModeContext, TimelineLettersVisible, TimelineSearch, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionTimelineTools } from './SessionTimelineTools.js';
 import { useTimelineScroll } from './useTimelineScroll.js';
+import { arrivedSince } from './arrived-since.js';
 import type { SessionWorkbenchProps } from './session-workbench-props.js';
 import { useMessageMenu } from './useMessageMenu.js';
 import { useStaleInteractionReport } from '../kernel/incident-report.js';
@@ -100,11 +101,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
   useLayoutEffect(() => {
     if (visible && selectedSearchKey) scroll.revealEntry(selectedSearchKey, 'center', applySearchInset());
   }, [visible, selectedSearchKey, searchSelection?.request]);
-  // Entries that arrived since the reader left the latest message.
-  const entryCount = state?.timeline.entries.length ?? 0;
-  const leftAt = useRef(0);
-  if (!scroll.showLatest) leftAt.current = entryCount;
-  const arrived = scroll.showLatest ? Math.max(0, entryCount - leftAt.current) : 0;
+  // Entries that arrived after the latest one the reader saw; older history loaded above it is not new.
+  const latestSeen = useRef<{ scope: string; seq: number }>();
+  if (!scroll.showLatest) latestSeen.current = lastEntry ? { scope: searchScope, seq: lastEntry.seqStart } : undefined;
+  const arrived = scroll.showLatest ? arrivedSince(state?.timeline.entries ?? [], latestSeen.current?.scope === searchScope ? latestSeen.current.seq : undefined) : 0;
   const hasReplica = state !== undefined;
   const isAttaching = !hasReplica && hasTarget;
   const searchButton = state?.timeline.initialized ? <button ref={searchTrigger} type="button" className="lab-timeline-search-trigger" data-menu-close

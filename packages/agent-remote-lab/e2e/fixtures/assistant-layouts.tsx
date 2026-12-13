@@ -19,6 +19,7 @@ import { accountNames } from '../../src/kernel/assistant-names.js';
 import { HttpPreviewClient } from '@orchardworks/agent-client';
 import { NavigationRail } from '../../src/shell/NavigationRail.js';
 import { TabBar } from '../../src/shell/TabBar.js';
+import { useDeviceLink } from '../../src/kernel/DeviceLinkIndicator.js';
 import { SettingsPage, type SettingsContext } from '../../src/features/settings/SettingsPage.js';
 import { usePhoneLayout } from '../../src/kernel/usePhoneLayout.js';
 import type { RemoteHost } from '../../src/kernel/remote-host.js';
@@ -265,10 +266,12 @@ export function BotFixture({ conversation }: { conversation(props: { assistant: 
   const page = navigation.page;
   const names = accountNames(groups, t);
   const detailsBeside = useDetailsBeside(phone);
+  // The device link's notice, as the app's navigation reads it inside a gateway; none outside one.
+  const notice = useDeviceLink();
   // The Workbench's own frame: the panels' widths and handles, the installed app's title bar and the window's title.
   return <AssistantNamesContext.Provider value={names}><div className="lab-shell fixture-assistant" style={{ display: 'block', height: '100dvh' }}>
     <DesktopFrame surface={page ? 'page' : 'bot'} phone={phone} title={shownAssistantName(place, !phone || !navigation.rosterVisible, names)} style={{ height: '100dvh' }}>
-      {phone ? <TabBar current={navigation.destination} onGo={go} /> : <NavigationRail current={navigation.destination} onGo={go} onSearch={() => {}} accountName={SAMPLE.names[0]!} />}
+      {phone ? <TabBar current={navigation.destination} onGo={go} {...(notice ? { notice } : {})} /> : <NavigationRail current={navigation.destination} onGo={go} onSearch={() => {}} accountName={SAMPLE.names[0]!} {...(notice ? { notice } : {})} />}
       <BotWorkspace visible covered={!!page} compact={!detailsBeside} scope="fixture" workspace={workspace} navigation={navigation} selected={selected} roster={roster} projectEveryone={() => everyone}
         directory={{ sessions: [], sources: [], refresh: async () => {}, loadMore: async () => {} }} describeConversation={describeConversation} mount={mount}
         onNewBot={() => {}} hostName={() => 'Mac mini'}

@@ -73,7 +73,7 @@ it('E53: a routine with a model runs while its bot holds 8 sub-sessions, ends by
   await expect.poll(async () => (await runs('Quiet'))[0], { timeout: 30_000 }).toMatchObject({ state: 'done', reason: 'silent: nothing for the bot' });
   await act({ action: 'routine_test', botId, name: 'Progress' });
   await expect.poll(() => inputs(stack, 'chief').filter(input => input.kind === 'done' && input.title === 'Progress').length, { timeout: 30_000 }).toBe(3);
-  expect(inputs(stack, 'chief').filter(input => input.title === 'Quiet')).toEqual([]);
+  expect(inputs(stack, 'chief').filter(input => 'title' in input && input.title === 'Quiet')).toEqual([]);
   const quiet = ((await view()).routines?.[botId] ?? []).find(routine => routine.name === 'Quiet')!;
   expect(quiet).toMatchObject({ maxUsdPerDay: 2, carry: { run: 1, summary: 'Nothing to report.' } });
   await context.close();

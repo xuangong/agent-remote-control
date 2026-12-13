@@ -7,6 +7,9 @@ describe('chatMenu', () => {
     { name: 'a pinned, muted assistant offers to undo both', facts: { pinned: true, muted: true, movable: true, grouped: true }, items: ['unpin', 'unmute', 'rename', 'move', 'leaveGroup'] },
     { name: 'the default group has no group to leave', facts: { pinned: false, muted: false, movable: true, grouped: false }, items: ['pin', 'mute', 'rename', 'move'] },
     { name: 'a Side or a Team member stays where it is', facts: { pinned: false, muted: false, movable: false, grouped: true }, items: ['pin', 'mute', 'rename'] },
+    { name: 'an unread chat is marked read first', facts: { pinned: false, muted: true, movable: false, grouped: false, read: 'unread' as const }, items: ['markRead', 'pin', 'unmute', 'rename'] },
+    { name: 'a read chat is marked unread first', facts: { pinned: false, muted: false, movable: false, grouped: false, read: 'read' as const }, items: ['markUnread', 'pin', 'mute', 'rename'] },
+    { name: 'the chat open on screen is read as it shows: neither', facts: { pinned: false, muted: false, movable: false, grouped: false, read: 'open' as const }, items: ['pin', 'mute', 'rename'] },
   ])('$name', ({ facts, items }) => {
     expect(chatMenu(facts)).toEqual(items);
   });

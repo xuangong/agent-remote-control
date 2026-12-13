@@ -1,0 +1,82 @@
+import { act } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { botGroup, botTarget, mountBotApp, seedGroup, until } from './test/bot-mode-fixtures.js';
+import { unreadInTitle } from './kernel/app-badge.js';
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); history.replaceState(null, '', '/'); });
+
+const host = { hostId: 'local', online: true, confirmedAgeMs: 0 };
+const state = (id: string, extra: { replyAt?: number; preview?: string } = {}) => {
+  const { title: _title, ...session } = botTarget(id);
+  return { ...session, state: 'idle' as const, ageMs: 0, ...extra };
+};
+const rightClick = (target: Element) => target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+
+// Conversation-column V21: Mark read, Mark unread and Mark all read move the shared read positions, so the rows, the tab's title and
+// the app badge follow at once.
+it('marks one chat read or unread from its menu and every chat read from the list\'s, and the rows, the title and the badge follow', async () => {
+  const scope = 'http://localhost/u/bot-mark-read/';
+  seedGroup(scope, botGroup('A')); history.replaceState(null, '', '/?window=A');
+  const badge: Array<number | 'clear'> = [];
+  Object.assign(navigator, { setAppBadge: async (count: number) => { badge.push(count); }, clearAppBadge: async () => { badge.push('clear'); } });
+  const app = await mountBotApp(scope, { hosted: true });
+  const row = (name: string) => [...app.container.querySelectorAll<HTMLElement>('[aria-label="Chats"] .lab-bot-row')]
+    .find(item => item.querySelector('.lab-bot-name')?.textContent === name)!;
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const choose = async (label: string) => { const item = items().find(entry => entry.textContent === label); expect(item, label).toBeDefined(); await act(async () => item!.click()); };
+  try {
+    await until(() => expect(app.workspace().window?.id).toBe('A'));
+    await app.switchMode('bot');
+    const at = Date.now();
+    await act(async () => {
+      app.emitReads({ snapshot: true, since: at - 60_000, reads: [] });
+      app.emitStates({ snapshot: true, hosts: [host], states: [state('A1', { replyAt: at - 2_000, preview: 'Notes are ready.' }), state('A2', { replyAt: at - 1_000, preview: 'Build is green.' })] });
+    });
+    await until(() => expect([row('A1').dataset.unread, row('A2').dataset.unread]).toEqual(['true', 'true']));
+    await until(() => expect(badge.at(-1)).toBe(2));
+    expect(unreadInTitle.get()).toBe(2);
+
+    // An unread chat's menu starts with Mark as read: its position moves to its latest reply on every device.
+    await act(async () => { rightClick(row('A1')); });
+    expect(items()[0]!.textContent).toBe('Mark as read');
+    await choose('Mark as read');
+    expect(app.markedReads).toEqual([{ nativeSessionId: 'A1', readAt: at - 2_000 }]);
+    await until(() => expect(row('A1').dataset.unread).toBeUndefined());
+    await until(() => expect(badge.at(-1)).toBe(1));
+    expect(unreadInTitle.get()).toBe(1);
+
+    // A read chat's menu starts with Mark as unread: it keeps its position and counts as unread until it is read again.
+    await act(async () => { rightClick(row('A1')); });
+    expect(items()[0]!.textContent).toBe('Mark as unread');
+    await choose('Mark as unread');
+    expect(app.markedReads.at(-1)).toEqual({ nativeSessionId: 'A1', readAt: at - 2_000, unread: true });
+    await until(() => expect(row('A1').dataset.unread).toBe('true'));
+    await until(() => expect(badge.at(-1)).toBe(2));
+
+    // The list's own menu marks every chat read at once: no dot, no count in the title, the badge cleared.
+    const list = app.container.querySelector<HTMLElement>('.lab-bot-roster-scroll')!;
+    await act(async () => { rightClick(list); });
+    expect(items().map(item => item.textContent)).toEqual(['Mark all as read']);
+    await choose('Mark all as read');
+    expect(app.markedReads.slice(2)).toEqual(expect.arrayContaining([{ nativeSessionId: 'A1', readAt: at - 2_000 }, { nativeSessionId: 'A2', readAt: at - 1_000 }]));
+    await until(() => expect([row('A1').dataset.unread, row('A2').dataset.unread]).toEqual([undefined, undefined]));
+    await until(() => expect(badge.at(-1)).toBe('clear'));
+    expect(unreadInTitle.get()).toBe(0);
+    // With nothing unread, the list keeps the browser's own menu.
+    expect(rightClick(list)).toBe(true);
+    expect(items()).toEqual([]);
+
+    // Another device marks A2 unread: this page shows it at once.
+    await act(async () => app.emitReads({ reads: [{ hostId: 'local', providerId: 'recorded', nativeSessionId: 'A2', readAt: at - 1_000, markedUnread: true }] }));
+    await until(() => expect(row('A2').dataset.unread).toBe('true'));
+    await until(() => expect(badge.at(-1)).toBe(1));
+    // Opening it reads it again and clears the mark, though nothing new arrived.
+    await act(async () => row('A2').click());
+    await until(() => expect(app.markedReads.at(-1)).toEqual({ nativeSessionId: 'A2', readAt: at - 1_000 }));
+    await until(() => expect(row('A2').dataset.unread).toBeUndefined());
+    // The chat open beside the list offers neither: it is read as it shows.
+    await act(async () => { rightClick(row('A2')); });
+    expect(items().map(item => item.textContent)).not.toContain('Mark as unread');
+    expect(items().map(item => item.textContent)).not.toContain('Mark as read');
+  } finally { await app.close(); delete (navigator as { setAppBadge?: unknown }).setAppBadge; delete (navigator as { clearAppBadge?: unknown }).clearAppBadge; }
+});

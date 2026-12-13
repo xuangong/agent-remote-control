@@ -13,7 +13,7 @@ import { BotRoster, botPlaceKey } from './BotRoster.js';
 import { HiddenInChats } from './HiddenInChats.js';
 import { sessionKey } from '../../kernel/session-tree.js';
 import { StraySubagents } from './StraySubagents.js';
-import { useSharedFeed, type SharedFeedsSnapshot } from '../../kernel/shared-feeds.js';
+import { SharedFeedsContext, useSharedFeed, type SharedFeedsSnapshot } from '../../kernel/shared-feeds.js';
 import { projectShared, useSharedRoster } from './shared-roster.js';
 import { useBotActions, type BotInfo } from './BotActions.js';
 import { useGroupActions } from './useGroupActions.js';
@@ -40,7 +40,7 @@ import { subagentParent } from '../../kernel/subagent-parent.js';
 import { workSessionParent } from '../../kernel/work-session-parent.js';
 import { subagentState } from '../../kernel/bot-roster.js';
 import { readableTitle } from '../../kernel/readable-title.js';
-import { useContextMenu } from '../../ui/ContextMenu.js';
+import { contextMenuEvents, useContextMenu } from '../../ui/ContextMenu.js';
 import { OrchardMark } from '@orchardworks/agent-client-web/primitives';
 import { shortcutKeys } from '../../kernel/shortcuts.js';
 import { applePlatform } from '../../kernel/platform.js';
@@ -159,8 +159,20 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   useEffect(() => { if (groupActions.notice) toast?.show('group-moved', t('navigation.chats'), groupActions.notice, 'info'); }, [groupActions.notice, !!toast]);
   // A right-click (or Shift-F10) on a chat offers the assistant's own actions: pin, mute, rename and move (kernel/context-menus.ts).
   const contextMenu = useContextMenu();
+  const sharedFeeds = useContext(SharedFeedsContext);
+  // The chat open beside the list is read as it shows, so its menu offers neither Mark read nor Mark unread.
+  const onScreen = (row: BotRow) => showConversation && place?.kind === 'bot' && place.groupId === row.groupId && place.viewId === row.viewId;
   const chatMenu = (row: BotRow, anchor: HTMLElement, point?: { x: number; y: number }) =>
-    contextMenu.show(anchor, t('card.more', { name: row.name }), groupActions.assistantMenu(row), point);
+    contextMenu.show(anchor, t('card.more', { name: row.name }), groupActions.assistantMenu(row, { open: onScreen(row) }), point);
+  // Mark all read, as IM apps offer it on the chat list: every chat Chats lists, by the shared feeds' unread now.
+  const anyUnread = useSharedFeed(snapshot => (projectRoster ? projectShared(projectRoster, snapshot) : roster).sections.some(section => section.rows.some(row => row.unread)));
+  const markAllRead = () => groupActions.markRead((projectRoster && sharedFeeds ? projectShared(projectRoster, sharedFeeds.get()) : roster).sections.flatMap(section => section.rows));
+  // A right-click (or Shift-F10) on the list itself, not on a chat or a group's heading, offers Mark all read while a chat is unread.
+  const listMenu = contextMenuEvents(({ target, point }) => {
+    if (!anyUnread || !(target instanceof HTMLElement) || target.closest('.lab-bot-row, .lab-chat-group-head, .lab-bot-other, button, a, input')) return false;
+    contextMenu.show(target, t('navigation.chats'), [{ label: t('navigation.markAllRead'), icon: 'check', onSelect: markAllRead }], point);
+    return true;
+  });
   const botSection = panelPlace?.kind === 'bot' ? roster.sections.find(section => section.groupId === panelPlace.groupId) : undefined;
   const botRow = panelPlace?.kind === 'bot' ? botSection?.rows.find(row => row.viewId === panelPlace.viewId) : undefined;
   // A bot put to sleep elsewhere while open here: its conversation is released until it is woken.
@@ -194,7 +206,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
   const detailsHost: AssistantDetailsHost = {
     surface: phone ? 'sheet' : 'panel', slot: detailsSlot, tools: toolsSlot, open: detailsShown, setOpen: setDetailsOpen, reportSync: setSync,
     ...(botRow && botSection ? { actions: [...(workbench && botId ? [{ label: t('windows.workbench.open'), icon: 'window', onSelect: () => void workbench.openWorkbench(botId) } as const] : []),
-        ...actions.cardActions(botRow, botSection.title, groupActions.assistantMenu(botRow, { rename: false }))],
+        ...actions.cardActions(botRow, botSection.title, groupActions.assistantMenu(botRow, { rename: false, open: true }))],
       ...(onPinToWindow ? { action: { label: t('card.pin'), icon: 'window' as const, onSelect: () => onPinToWindow({ groupId: botRow.groupId, viewId: botRow.viewId }) } } : {}),
       setPicture: (picture: BotPicture) => actions.setPicture(botRow, picture), rename: (name: string) => actions.rename(botRow, name) } : {}),
     ...(workSession ? { subagent: workSession } : subagent ? { subagent } : {}),
@@ -249,7 +261,9 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
     <h1 className="lab-bot-title agent-visually-hidden">{t('navigation.chats')}</h1>
     <aside ref={rosterElement} id={rosterId} className="lab-bot-roster orchard-panel" hidden={phone && showConversation && stack.motion !== 'push' && !stack.peek}>
       <SidebarHeader brand actions={<>
-        {phone && onSearch ? <IconButton icon="search" label={t('navigation.search')} onClick={onSearch} /> : null}
+        {phone && onSearch && !editing ? <IconButton icon="search" label={t('navigation.search')} onClick={onSearch} /> : null}
+        {/* Editing the list on a phone offers Read all beside Done, where Telegram's chat list offers it. */}
+        {phone && editing ? <Button variant="plain" size="small" className="lab-roster-read-all" disabled={!anyUnread} onClick={markAllRead}>{t('navigation.readAll')}</Button> : null}
         {phone ? <Button variant="plain" size="small" className="lab-roster-edit" aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? t('navigation.groups.editDone') : t('navigation.groups.edit')}</Button> : null}
         <Menu label={t('navigation.sidebar.add')} icon="plus" items={[
           ...onNewBot ? [{ label: t('assistants.new'), icon: 'chat' as const, onSelect: () => onNewBot() }] : [],
@@ -261,7 +275,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
       {actions.notice}
       {groupActions.error ? <p className="lab-bot-notice" role="alert">{groupActions.error}</p> : groupActions.notice && !toast ? <p className="lab-bot-notice" role="status">{groupActions.notice}</p> : null}
       {/* A phone list, as in IM apps, keeps no chat selected once the person is back on it; while a chat is open over it (its push included) its row stays current. A desktop list marks the chat beside it. */}
-      <div className="lab-bot-roster-scroll" onClickCapture={event => { keyboardOpen.current = event.detail === 0; }}>{rooms ? <BotRooms scope={scope} rooms={rooms} /> : null}<SharedBotRoster model={roster} groups={workspace.groups} knowledge={workspace.groupsKnowledge} project={projectRoster} place={phone && !showConversation ? undefined : place} {...(place?.kind === 'section' ? { focusGroup: place.groupId } : {})} {...(onNewBot ? { onNew: () => onNewBot() } : {})} onSelect={open}
+      <div className="lab-bot-roster-scroll" {...listMenu} onClickCapture={event => { keyboardOpen.current = event.detail === 0; }}>{rooms ? <BotRooms scope={scope} rooms={rooms} /> : null}<SharedBotRoster model={roster} groups={workspace.groups} knowledge={workspace.groupsKnowledge} project={projectRoster} place={phone && !showConversation ? undefined : place} {...(place?.kind === 'section' ? { focusGroup: place.groupId } : {})} {...(onNewBot ? { onNew: () => onNewBot() } : {})} onSelect={open}
         manage={{ menu: groupActions.groupMenu, collapsed: new Set(rosterDevice.device.collapsed), onToggle: rosterDevice.toggle, defaultTitle, editing: phone && editing,
           onMoveBot: (row, target) => void groupActions.move(row, target), onPlaceGroup: (id, index) => void groupActions.place(id, index), teamNote: groupActions.teamNote,
           indexOf: id => orderedGroups(workspace.groups).findIndex(group => group.window.id === id) }} hostName={hostName} compact={phone} menu={chatMenu}

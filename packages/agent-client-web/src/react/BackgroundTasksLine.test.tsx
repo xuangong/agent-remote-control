@@ -1,0 +1,37 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { expect, it } from 'vitest';
+import type { AgentBackgroundTask } from '@orchardworks/agent-remote-protocol';
+import { LocaleContext } from './locale.js';
+import { render, rerender } from '../test/setup.js';
+import { BackgroundTasksLine } from './BackgroundTasksLine.js';
+
+const now = Date.parse('2026-12-13T12:10:00.000Z');
+const task = (id: string, patch: Partial<AgentBackgroundTask> = {}): AgentBackgroundTask => ({ id, kind: 'command', title: `run ${id}`, startedAt: '2026-12-13T12:00:00.000Z', status: 'running', ...patch });
+
+it('is one line counting the running tasks, which opens to each with its command, how long it ran and whether it ended', async () => {
+  const tasks = [task('b1'), task('b2', { startedAt: '2026-12-13T12:07:00.000Z' }), task('b0', { status: 'failed', endedAt: '2026-12-13T12:05:00.000Z' })];
+  const container = await render(<BackgroundTasksLine tasks={tasks} now={now} />);
+  const line = container.querySelector('details.agent-background-line')!;
+  expect(container.querySelectorAll('details.agent-background-line')).toHaveLength(1);
+  expect(line.open).toBe(false);
+  expect(line.querySelector('summary')!.textContent).toBe('2 running in the background');
+  await act(async () => line.querySelector('summary')!.click());
+  const rows = [...container.querySelectorAll('[data-background-task]')].map(row => row.textContent);
+  expect(rows).toEqual(['run b1Command · 10 min · Running', 'run b2Command · 3 min · Running', 'run b0Command · 5 min · Failed']);
+});
+
+it('says it in Chinese, and names a task the CLI gave no words for by its kind', async () => {
+  const container = await render(<LocaleContext.Provider value="zh"><BackgroundTasksLine tasks={[task('c1', { kind: 'scheduled', title: '' })]} now={now} /></LocaleContext.Provider>);
+  expect(container.querySelector('summary')!.textContent).toBe('后台 1 个任务运行中');
+  expect(container.querySelector('[data-background-task="c1"]')!.textContent).toBe('定时唤醒10 分钟 · 运行中');
+});
+
+it('goes away when the last running task ends', async () => {
+  const container = await render(<BackgroundTasksLine tasks={[task('b1')]} now={now} />);
+  expect(container.querySelector('.agent-background-line')).not.toBeNull();
+  await rerender(container, <BackgroundTasksLine tasks={[task('b1', { status: 'completed', endedAt: '2026-12-13T12:09:00.000Z' })]} now={now} />);
+  expect(container.querySelector('.agent-background-line')).toBeNull();
+  await rerender(container, <BackgroundTasksLine tasks={undefined} now={now} />);
+  expect(container.querySelector('.agent-background-line')).toBeNull();
+});

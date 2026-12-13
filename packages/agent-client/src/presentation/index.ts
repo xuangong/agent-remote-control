@@ -15,5 +15,6 @@ export * from './routine-words.js';
 export * from './host-condition.js';
 export * from './child-list.js';
 export * from './delegated-work.js';
+export * from './background-tasks.js';
 export * from './exchanges.js';
 export * from './two-party-thread.js';

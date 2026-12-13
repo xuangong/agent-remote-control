@@ -1,10 +1,10 @@
-// A conversation's composer region: its status line, the context above the input (host notice, references, notices), the
+// A conversation's composer region: its status line, the background-work line, the context above the input (host notice, references, notices), the
 // collapse toggle and the composer itself, which the region keeps collapsed or open.
 import { useId, useRef, useState, type ComponentProps } from 'react';
 import type { AgentReplicaState, RemoteSessionState, RemoteSessionStatus, SessionNotice } from '@orchardworks/agent-client';
 import { UninstalledHostNotice } from './UninstalledHostNotice.js';
 import type { AgentCommand } from '@orchardworks/agent-remote-protocol';
-import { AgentComposer as DraftComposer, useTranslate } from '@orchardworks/agent-client-web/react';
+import { AgentComposer as DraftComposer, BackgroundTasksLine, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionControlNotice } from './SessionControlNotice.js';
 import { PlanningControl } from './PlanningControl.js';
 import { useToastAnchor } from '../kernel/Toast.js';
@@ -46,6 +46,8 @@ export function ConversationComposer({ composerStatus, composerContext, composer
   const toastToggleAnchor = useToastAnchor<HTMLButtonElement>(visible && !!state?.agent);
   return <div className="lab-composer-region">
     {composerStatus}
+    {/* Work the session's CLI runs beside its turns: one line while any runs, in every conversation (V15). */}
+    <BackgroundTasksLine tasks={state?.agent?.runtimeInfo.backgroundTasks} />
     <div ref={toastAnchor} className="lab-composer-dock" hidden={!state?.agent && !nativeTakeover && !draftOnly && !hasTarget} data-collapsed={composerHidden || undefined}>
       <div className="lab-composer-context" hidden={composerHidden}>
         {uninstalledNotice ? <UninstalledHostNotice notice={uninstalledNotice} /> : null}

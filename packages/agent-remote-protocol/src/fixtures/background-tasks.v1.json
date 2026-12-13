@@ -27,8 +27,7 @@
       { "id": "b2", "running": true, "minutes": 9 },
       { "id": "c1", "running": true, "minutes": 8 },
       { "id": "b0", "running": false, "minutes": 5 },
-      { "id": "b9", "running": false, "minutes": 1 },
-      { "id": "b8", "running": false, "minutes": 1 }
+      { "id": "b9", "running": false, "minutes": 1 }
     ]
   }
 }

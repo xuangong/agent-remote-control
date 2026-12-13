@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { appendedRank } from '../../kernel/bot-roster.js';
 import { botViews, type WindowGroup, type WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
 import { errorWords, type MessageKey } from '@orchardworks/agent-client';
@@ -10,6 +10,7 @@ import { appearanceChoices, showAssistantOperation } from '../../kernel/group-ap
 import { useAssistantNames } from '../../kernel/names-context.js';
 import type { MenuEntry } from '../../ui/Menu.js';
 import { chatMenu, type ChatMenuItem } from '../../kernel/context-menus.js';
+import { SharedFeedsContext } from '../../kernel/shared-feeds.js';
 import { AddAssistantsSheet, DeleteGroupSheet, GroupNameSheet, GroupNotificationsSheet, MoveToGroupSheet } from './GroupSheets.js';
 
 type Workspace = Pick<ReturnType<typeof useWindowWorkspace>, 'groups' | 'readGroup' | 'operateGroup' | 'rename' | 'createGroup' | 'moveAssistant' | 'deleteGroup'>;
@@ -24,8 +25,8 @@ type Open =
   | { kind: 'renameAssistant'; row: BotRow };
 
 /**
- * The group operations of the Chats sidebar and of an assistant's card (I5): New group, Rename, Mute, Notifications, Move up and
- * down, Add assistants; and for an assistant Pin, Mute, Move to group and Remove from group. Every change is a group
+ * The group operations of the Chats sidebar and of an assistant's card (I5): Mark read, New group, Rename, Mute, Notifications, Move
+ * up and down, Add assistants; and for an assistant Mark read or unread, Pin, Mute, Move to group and Remove from group. Every change is a group
  * operation or a move the rules in `assistant-groups` plan, shared by every device. `onMoved` follows an assistant that moved.
  */
 export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName, onNewAssistant, keepPlace }: { workspace: Workspace; defaultTitle: string; onMoved?(from: AssistantPlace, to: AssistantPlace): void;
@@ -37,6 +38,9 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
   defaultName?: { rename(name: string): void } }) {
   const t = useTranslate();
   const names = useAssistantNames();
+  const feeds = useContext(SharedFeedsContext);
+  /** Marks chats read (their latest reply seen, the mark as unread cleared) or one unread, for every device at once. */
+  const markRead = (rows: readonly BotRow[]) => feeds?.markChats(rows.filter(row => row.unread).map(row => row.readPlace));
   const [open, setOpen] = useState<Open>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -88,10 +92,13 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
   };
   function groupMenu(section: GroupSection, sections: readonly GroupSection[]): MenuEntry[] {
     const groupId = section.groupId;
-    if (!groupId) return defaultName ? [{ label: t('navigation.groups.rename'), icon: 'pencil', onSelect: () => setOpen({ kind: 'renameDefault' }) }] : [];
+    // A group with an unread chat marks them all read, as an IM app's folder does.
+    const read: MenuEntry[] = feeds && section.rows.some(row => row.unread) ? [{ label: t('navigation.groups.markRead'), icon: 'check', onSelect: () => markRead(section.rows) }] : [];
+    if (!groupId) return [...read, ...defaultName ? [{ label: t('navigation.groups.rename'), icon: 'pencil' as const, onSelect: () => setOpen({ kind: 'renameDefault' }) }] : []];
     const current = groupSettings(groupId), ordered = listed(sections);
     const up = reorderGroup(workspace.groups, ordered, groupId, -1), down = reorderGroup(workspace.groups, ordered, groupId, 1);
     return [
+      ...read,
       ...onNewAssistant ? [{ label: t('navigation.groups.newAssistant'), icon: 'plus' as const, onSelect: () => onNewAssistant(groupId) }] : [],
       { label: t('navigation.groups.add'), icon: 'plus', onSelect: () => setOpen({ kind: 'add', groupId, title: section.title }) },
       { label: t('navigation.groups.rename'), icon: 'pencil', onSelect: () => setOpen({ kind: 'rename', groupId, title: section.title }) },
@@ -162,10 +169,12 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
    * group… and, in a group people made, Remove from it. A Side and a Team or Support member (they have a role) stay where they
    * are. The details card renames by its name, so its menu leaves Rename… out (`rename: false`).
    */
-  function assistantMenu(row: BotRow, { rename = true }: { rename?: boolean } = {}): MenuEntry[] {
+  function assistantMenu(row: BotRow, { rename = true, open: onScreen = false }: { rename?: boolean; /** The chat is open on screen. */ open?: boolean } = {}): MenuEntry[] {
     const group = groupOf(row);
     const entry = (item: ChatMenuItem): MenuEntry => {
       switch (item) {
+        case 'markRead': return { label: t('card.markRead'), icon: 'check', onSelect: () => markRead([row]) };
+        case 'markUnread': return { label: t('card.markUnread'), icon: 'chat', onSelect: () => feeds?.markChats([row.readPlace], { unread: true }) };
         case 'pin': return { label: t('card.pinTop'), icon: 'pin', onSelect: () => void details(row, current => ({ ...current, pinned: true })) };
         case 'unpin': return { label: t('card.unpin'), icon: 'pin', onSelect: () => void details(row, current => without(current, 'pinned')) };
         case 'mute': return { label: t('card.mute'), icon: 'bell-off', onSelect: () => void details(row, current => ({ ...current, muted: true })) };
@@ -175,7 +184,8 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
         case 'leaveGroup': return { label: t('card.removeFromGroup', { group: group?.window.title ?? defaultTitle }), icon: 'folder', onSelect: () => void move(row, undefined) };
       }
     };
-    return chatMenu({ pinned: !!row.details.pinned, muted: !!row.details.muted, movable: !row.role, grouped: !!group })
+    return chatMenu({ pinned: !!row.details.pinned, muted: !!row.details.muted, movable: !row.role, grouped: !!group,
+      ...(feeds ? { read: onScreen ? 'open' as const : row.unread ? 'unread' as const : 'read' as const } : {}) })
       .filter(item => rename || item !== 'rename').map(entry);
   }
 
@@ -206,5 +216,5 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
       choices={[...orderedGroups(workspace.groups).map(group => ({ id: group.window.id, title: group.window.title })), { title: defaultTitle }]}
       onMove={target => void move(row, target).then(done => { if (done && mounted.current) setOpen(undefined); })} />;
   }
-  return { groupMenu, assistantMenu, sheets, showGroup, showAssistant, newGroup: () => setOpen({ kind: 'new' }), move, place, teamNote: (row: BotRow) => { const team = teamOf(row); return team ? t('navigation.groups.teamMove', { chief: team.chief, count: team.size }) : undefined; }, busy, error, notice, clear: () => { setError(undefined); setNotice(undefined); } };
+  return { groupMenu, assistantMenu, markRead, sheets, showGroup, showAssistant, newGroup: () => setOpen({ kind: 'new' }), move, place, teamNote: (row: BotRow) => { const team = teamOf(row); return team ? t('navigation.groups.teamMove', { chief: team.chief, count: team.size }) : undefined; }, busy, error, notice, clear: () => { setError(undefined); setNotice(undefined); } };
 }

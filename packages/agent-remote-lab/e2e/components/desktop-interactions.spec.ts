@@ -82,13 +82,14 @@ test('F6 moves the focus to the next panel and Shift-F6 back: the rail, the chat
   await expect(bot.getByTestId('prompt-input').locator('visible=true')).toBeFocused();
 });
 
-test('a chat\'s context menu offers pin, mute, rename and move; Shift-F10 opens it from the keyboard and Escape returns to the row', async ({ page }) => {
+test('a chat\'s context menu offers mark unread, pin, mute, rename and move; Shift-F10 opens it from the keyboard and Escape returns to the row', async ({ page }) => {
   const bot = await openChat(page);
   const row = bot.locator('[data-bot-place]').nth(1);
   const name = (await row.getAttribute('aria-label'))!;
   await row.click({ button: 'right' });
   const menu = page.getByRole('menu', { name: `More actions for ${name}` });
-  await expect(menu.getByRole('menuitem')).toHaveText(['Pin to top', 'Mute', 'Rename…', 'Move to group…', 'Remove from “Tiles”']);
+  // A read chat that is not on screen starts with Mark as unread (conversation-column V23).
+  await expect(menu.getByRole('menuitem')).toHaveText(['Mark as unread', 'Pin to top', 'Mute', 'Rename…', 'Move to group…', 'Remove from “Tiles”']);
   await menu.getByRole('menuitem', { name: 'Pin to top' }).click();
   await expect(menu).toBeHidden();
   await expect(bot.locator('.lab-bot-row', { has: page.getByRole('img', { name: 'Pinned' }) }).first()).toHaveAttribute('aria-label', name);
@@ -96,7 +97,8 @@ test('a chat\'s context menu offers pin, mute, rename and move; Shift-F10 opens 
   await pinned.focus();
   await page.keyboard.press('Shift+F10');
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
-  await expect(menu.getByRole('menuitem').first()).toHaveText('Unpin');
+  await expect(menu.getByRole('menuitem').first()).toHaveText('Mark as unread');
+  await expect(menu.getByRole('menuitem').nth(1)).toHaveText('Unpin');
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(pinned).toBeFocused();

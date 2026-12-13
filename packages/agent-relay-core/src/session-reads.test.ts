@@ -36,6 +36,25 @@ it('starts keeping positions on the first request and only ever advances them', 
   expect(f.commits()).toBe(commits);
 });
 
+it('sets the mark as unread with a read and clears it with the next one, without moving the position back', async () => {
+  const f = fixture();
+  await f.reads.mark('alice', { reads: [thread('one', 5)] });
+  await f.reads.mark('alice', { reads: [{ ...thread('one', 3), markedUnread: true }, { ...thread('two', 1_000), markedUnread: true }] });
+  expect(f.reads.read('alice').reads).toEqual([{ ...thread('one', 5), markedUnread: true }, { ...thread('two', 1_000), markedUnread: true }]);
+  // Marking again changes nothing and writes nothing.
+  const commits = f.commits();
+  await f.reads.mark('alice', { reads: [{ ...thread('one', 5), markedUnread: true }] });
+  expect(f.commits()).toBe(commits);
+  // A read without the mark clears it, even at the same time.
+  await f.reads.mark('alice', { reads: [thread('one', 5), thread('two', 1_200)] });
+  expect(f.reads.read('alice').reads).toEqual([thread('one', 5), thread('two', 1_200)]);
+  // The mark survives a restart through the stored records.
+  await f.reads.mark('alice', { reads: [{ ...thread('one', 5), markedUnread: true }] });
+  const records = [...encodeHostedSnapshot(f.saved(), auth).records.values()];
+  const decoded = decodeHostedSnapshot(records.map(record => record.manifest), records.flatMap(record => record.chunks), auth);
+  expect(createSessionReads(createRelayState(auth, { initial: decoded, async commit() {} }, () => {}, () => {})).read('alice').reads[0]).toEqual({ ...thread('one', 5), markedUnread: true });
+});
+
 it('rejects malformed requests', async () => {
   const f = fixture();
   for (const body of [undefined, {}, { reads: [{ ...thread('one', 1), readAt: -1 }] }, { reads: [thread('one', 1)], extra: 1 }]) {

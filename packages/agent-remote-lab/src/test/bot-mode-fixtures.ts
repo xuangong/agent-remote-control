@@ -71,7 +71,7 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
   const titleListeners = new Set<(session: SessionTitleUpdate) => void>();
   // Shared session states and read positions, as the Relay pushes them on the states channel.
   const sharedStates = new SessionStateStore(), sharedReads = new SessionReadStore();
-  const markedReads: Array<{ nativeSessionId: string; readAt: number }> = [];
+  const markedReads: Array<{ nativeSessionId: string; readAt: number; unread?: true }> = [];
   // Drafts shared across devices, as the Relay keeps them, and the ones this page saved.
   const sharedDrafts = new SessionDraftStore(), savedDrafts: Array<{ nativeSessionId: string; text: string }> = [];
   let draftRevision = 1000;
@@ -91,7 +91,7 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
   const transport: LabTransport = {
     watchSessionStates: listener => sharedStates.subscribe(listener),
     watchSessionReads: listener => sharedReads.subscribe(listener),
-    markSessionRead: (session, readAt) => { if (sharedReads.advance(session, readAt)) markedReads.push({ nativeSessionId: session.nativeSessionId, readAt }); },
+    markSessionRead: (session, readAt, marking) => { if (sharedReads.advance(session, readAt, !!marking?.unread)) markedReads.push({ nativeSessionId: session.nativeSessionId, readAt, ...(marking?.unread ? { unread: true as const } : {}) }); },
     watchSessionDrafts: listener => sharedDrafts.subscribe(listener),
     watchSessionOutbox: listener => sharedOutbox.subscribe(listener),
     queueMessage: async (session, text) => {

@@ -31,6 +31,7 @@ import {
 } from './resources.js';
 import { AgentSnapshot, type AgentSnapshot as AgentSnapshotValue } from './snapshot.js';
 import { BORGEE_AGENT_REMOTE_PROTOCOL_VERSION } from './version.js';
+import { checkTolerant, dropUnknown } from './tolerant-read.js';
 
 export interface WireIssue {
   code: 'invalid_json' | 'invalid_shape' | 'incompatible_protocol_version' | 'not_json_serializable';
@@ -83,6 +84,18 @@ function decode<T extends { protocolVersion: string }>(json: string, schema: TSc
   const typed = value as T;
   const issues = versionIssues(typed);
   return issues.length > 0 ? { status: 'rejected', issues } : { status: 'ok', value: typed };
+}
+
+/**
+ * Decodes what a page reads from the Relay: fields its schema does not name are accepted and dropped (`tolerant-read.ts`), so a field a
+ * newer Relay adds never fails an open page built before it. Every named field and every frame type keep their rules.
+ */
+function decodeTolerant<T extends { protocolVersion: string }>(json: string, schema: TSchema): WireDecodeResult<T> {
+  const strict = decode<T>(json, schema);
+  if (strict.status === 'ok' || strict.issues.some(issue => issue.code !== 'invalid_shape')) return strict;
+  const value: unknown = JSON.parse(json);
+  if (!checkTolerant(schema, value)) return strict;
+  return { status: 'ok', value: dropUnknown(schema, value as T) };
 }
 
 function decodeShape<T>(json: string, schema: TSchema): WireDecodeResult<T> {
@@ -225,6 +238,15 @@ export function encodeSessionChannelClientMessage(value: SessionChannelClientMes
 }
 
 export function decodeSessionChannelServerMessage(json: string): WireDecodeResult<SessionChannelServerMessage> {
+  // A committed succession is read strictly: its replay is checked whole, and a field it does not name is a forgery, not an addition.
+  const strict = decode<SessionChannelServerMessage>(json, SessionChannelServerMessage);
+  const decoded = strict.status === 'ok' || /"type"\s*:\s*"session_succession_committed"/.test(json) ? strict : decodeTolerant<SessionChannelServerMessage>(json, SessionChannelServerMessage);
+  if (decoded.status === 'ok' && decoded.value.type === 'session_succession_committed' && !isSessionSuccessionReplay(decoded.value.succession)) return { status: 'rejected', issues: [{ code: 'invalid_shape', path: '/succession', message: 'Invalid committed succession replay.' }] };
+  return decoded;
+}
+
+/** The same frames read strictly, as the Relay checks the records it keeps of them: a field the schema does not name is refused. */
+export function decodeSessionChannelServerMessageStrictly(json: string): WireDecodeResult<SessionChannelServerMessage> {
   const decoded = decode<SessionChannelServerMessage>(json, SessionChannelServerMessage);
   if (decoded.status === 'ok' && decoded.value.type === 'session_succession_committed' && !isSessionSuccessionReplay(decoded.value.succession)) return { status: 'rejected', issues: [{ code: 'invalid_shape', path: '/succession', message: 'Invalid committed succession replay.' }] };
   return decoded;

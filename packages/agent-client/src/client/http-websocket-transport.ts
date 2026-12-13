@@ -131,10 +131,14 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
     const unsubscribe = this.sessionReads.subscribe(listener), stopWatching = this.sessionChannels.watchStates();
     return () => { unsubscribe(); stopWatching(); };
   }
-  /** Records that the owner has seen a session's replies up to readAt: at once on this page, and on the Relay shortly after. */
-  markSessionRead(session: SessionStateRef, readAt: number): void {
-    if (!this.sessionChannels || !this.sessionReads.advance(session, readAt)) return;
-    const position = { hostId: session.hostId, providerId: session.providerId, nativeSessionId: session.nativeSessionId, readAt };
+  /**
+   * Records that the owner has seen a session's replies up to readAt, and clears its mark as unread, or sets it with `unread`:
+   * at once on this page, and on the Relay shortly after.
+   */
+  markSessionRead(session: SessionStateRef, readAt: number, options: { unread?: boolean } = {}): void {
+    if (!this.sessionChannels || !this.sessionReads.advance(session, readAt, !!options.unread)) return;
+    const position = { hostId: session.hostId, providerId: session.providerId, nativeSessionId: session.nativeSessionId,
+      readAt: this.sessionReads.view().readAt(session) ?? readAt, ...(options.unread ? { markedUnread: true as const } : {}) };
     this.pendingReads.set(JSON.stringify([position.hostId, position.providerId, position.nativeSessionId]), position);
     this.scheduleReads(500);
   }
@@ -270,7 +274,7 @@ export class HttpWebSocketTransport implements RemoteAgentTransport {
         onSessionOutbox: frame => this.sessionOutbox.apply(frame),
         onWindowGroups: frame => this.windowGroups.apply(frame),
         // Only the activity channel carries shared session states, so a page receives them once.
-        createSocket: (mode) => this.createWebSocket(this.websocketUrl(`v1/session-channel?observation=${mode}&migrations=1&titles=1&preemption=1${dependencies.sessionSuccessions ? '&successions=1' : ''}${mode === 'activity' ? '&states=2&reads=1&drafts=1&outbox=1&groups=1' : ''}`)),
+        createSocket: (mode) => this.createWebSocket(this.websocketUrl(`v1/session-channel?observation=${mode}&migrations=1&titles=1&preemption=1${dependencies.sessionSuccessions ? '&successions=1' : ''}${mode === 'activity' ? '&states=2&reads=2&drafts=1&outbox=1&groups=1' : ''}`)),
         connectDirect: (agentId, listener) => this.connectDirect(agentId, listener),
         observe: (observation) => this.observe(observation),
         diagnostic: (diagnostic) => this.diagnostic(diagnostic),

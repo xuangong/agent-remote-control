@@ -398,6 +398,8 @@ export const conversation: AreaMessages<typeof english> = {
   'card.remove': '移除助手…',
   'card.stopAll': '全部停止…',
   'card.pinTop': '置顶',
+  'card.markRead': '标为已读',
+  'card.markUnread': '标为未读',
   'card.unpin': '取消置顶',
   'card.mute': '免打扰',
   'card.unmute': '取消免打扰',

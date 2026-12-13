@@ -44,6 +44,7 @@ export const SessionChannelServerMessage = Type.Union([
     hosts: Type.Optional(Type.Array(SessionStateHost, { maxItems: 1024 })), states: Type.Optional(Type.Array(SessionStateUpdate, { maxItems: 16 * SESSION_STATE_LIMIT })),
     removed: Type.Optional(Type.Array(SessionStateRef, { maxItems: 16 * SESSION_STATE_LIMIT })) }),
   // Only on channels that requested reads. A snapshot carries every position of the account; other frames the ones that advanced.
+  // `reads=2` asks for the owner's marks as unread on them (`markedUnread`), and for the positions whose mark changed; `reads=1` never carries them.
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('session_reads'), snapshot: Type.Optional(Type.Literal(true)), since: Type.Optional(SessionReadsSince),
     reads: Type.Optional(Type.Array(SessionRead, { maxItems: SESSION_READ_LIMIT })) }),
   // Only on channels that requested drafts. A snapshot carries every draft of the account; other frames the ones that changed.

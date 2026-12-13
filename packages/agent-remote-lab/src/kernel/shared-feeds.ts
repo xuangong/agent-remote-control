@@ -20,6 +20,9 @@ const ignoreChanges = () => () => {};
 export class SharedFeeds {
   #snapshot: SharedFeedsSnapshot = EMPTY;
   readonly #listeners = new Set<() => void>();
+  readonly #mark: ReadMarker | undefined;
+  /** `mark` records a read position for every device, as the transport's `markSessionRead`. */
+  constructor(mark?: ReadMarker) { this.#mark = mark; }
   /**
    * The read position a session had when this page began marking it read for the conversation on screen, by `sessionReadKey`: a
    * conversation whose rows show after the mark still knows what was unread as it opened. The marking clears it when it stops.
@@ -38,7 +41,27 @@ export class SharedFeeds {
     this.#snapshot = Object.freeze(next);
     for (const listener of [...this.#listeners]) listener();
   }
+
+  /**
+   * Mark read: each unread chat's position moves to its latest reply (`replyAt`), as opening it would, and its mark as unread clears.
+   * Mark unread (`unread`): the chat keeps its position and carries the mark until it is read again. Every device follows.
+   */
+  markChats(places: readonly ReadPlace[], { unread = false }: { unread?: boolean } = {}): void {
+    const reads = this.#snapshot.reads;
+    if (!reads || !this.#mark) return;
+    for (const { session, replyAt } of places) {
+      if (unread ? reads.marked(session) : !reads.unread(session, replyAt)) continue;
+      const known = reads.readAt(session) ?? reads.since;
+      const at = unread ? known ?? replyAt : replyAt ?? known;
+      if (at !== undefined) this.#mark(session, at, unread ? { unread: true } : {});
+    }
+  }
 }
+
+type SessionRef = { hostId: string; providerId: string; nativeSessionId: string };
+/** Where a chat's read position is kept, and the time of its latest reply when it has one (`BotRow.readPlace`). */
+export interface ReadPlace { readonly session: SessionRef; readonly replyAt?: number }
+export type ReadMarker = (session: SessionRef, readAt: number, options: { unread?: boolean }) => void;
 
 /** The key of a session's read position. */
 export const sessionReadKey = (session: { hostId: string; providerId: string; nativeSessionId: string }) => JSON.stringify([session.hostId, session.providerId, session.nativeSessionId]);
@@ -61,13 +84,13 @@ export function shownReplyAt(entries: readonly Pick<ProjectedTimelineEntry, 'ite
 
 export const SharedFeedsContext = createContext<SharedFeeds | undefined>(undefined);
 
-export type SharedFeedsTransport = Pick<RemoteAgentTransport, 'watchSessionStates' | 'watchSessionReads' | 'watchSessionDrafts' | 'watchSessionOutbox'>;
+export type SharedFeedsTransport = Pick<RemoteAgentTransport, 'watchSessionStates' | 'watchSessionReads' | 'watchSessionDrafts' | 'watchSessionOutbox' | 'markSessionRead'>;
 /**
  * The page's shared feeds, opened while wanted: states and read positions travel together (rows show what is unread),
  * drafts and the outbox while the workbench is open. The store keeps its identity per transport.
  */
 export function useSharedFeedsSource(transport: SharedFeedsTransport | undefined, wanted: { states: boolean; drafts: boolean; outbox: boolean }): SharedFeeds {
-  const feeds = useMemo(() => new SharedFeeds(), [transport]);
+  const feeds = useMemo(() => new SharedFeeds(transport?.markSessionRead ? (session, readAt, options) => transport.markSessionRead!(session, readAt, options) : undefined), [transport]);
   useEffect(() => {
     if (!wanted.states || !transport?.watchSessionStates) { feeds.set({ states: undefined }); return; }
     return transport.watchSessionStates(states => feeds.set({ states }));

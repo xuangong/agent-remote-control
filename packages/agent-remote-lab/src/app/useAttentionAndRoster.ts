@@ -265,12 +265,14 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     const before = sharedFeeds.positionsBeforeReading, keys = new Set<string>();
     const refs = readableSessions.map(session => ({ hostId: session.hostId ?? 'local', providerId: session.providerId, nativeSessionId: session.nativeSessionId }));
     // Up to a reply the conversation shows, or the latest one its Host shares, whichever arrives first: the position only moves forward.
+    // A chat the owner marked unread is read again once it shows, with or without a reply.
     const markAt = (ref: (typeof refs)[number], replyAt: number | undefined) => {
       const { reads } = sharedFeeds.get();
-      if (replyAt === undefined || !reads?.unread(ref, replyAt)) return;
+      if (!reads?.unread(ref, replyAt)) return;
       const key = sessionReadKey(ref), from = reads.readAt(ref) ?? reads.since;
       if (!before.has(key) && from !== undefined) { before.set(key, from); keys.add(key); }
-      transport.markSessionRead!(ref, replyAt);
+      const at = replyAt ?? from;
+      if (at !== undefined) transport.markSessionRead!(ref, at);
     };
     // Marks as the shared states and read positions arrive, without rendering App for them.
     const markShared = () => { for (const ref of refs) markAt(ref, sharedFeeds.get().states?.reply(ref)?.replyAt); };

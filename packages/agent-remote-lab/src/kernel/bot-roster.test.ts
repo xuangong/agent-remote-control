@@ -78,7 +78,7 @@ it('deduplicates fallback by full identity and sorts timestamps with missing one
 it("carries each bot's latest reply and whether it is unread, and marks a group with an unread bot", () => {
   const groups = [group('A', [createWindowView('a1', binding('a1'), 'primary'), createWindowView('a2', binding('a2'), 'primary')]), group('B', [createWindowView('b1', binding('b1'), 'primary')])];
   const replies: Record<string, { replyAt: number; preview: string }> = { a1: { replyAt: 5, preview: 'Done.' }, b1: { replyAt: 3, preview: 'Old.' } };
-  const model = projectBotRoster(groups, [], { status: () => 'idle', reply: value => replies[value.nativeSessionId], unread: (_value, replyAt) => replyAt > 4 });
+  const model = projectBotRoster(groups, [], { status: () => 'idle', reply: value => replies[value.nativeSessionId], unread: (_value, replyAt) => (replyAt ?? 0) > 4 });
   const [a, b] = model.sections;
   expect(a!.rows.map(row => [row.viewId, row.reply?.preview, row.unread])).toEqual([['a1', 'Done.', true], ['a2', undefined, undefined]]);
   expect(a!.unread).toBe(true);
@@ -110,7 +110,7 @@ it("follows a bot's current session after a handoff and keeps the latest reply o
   const statuses: Record<string, SessionActivityStatus> = { before: 'idle', after: 'running' };
   const model = projectBotRoster(groups, [], { status: session => statuses[session.nativeSessionId] ?? 'unknown',
     current: () => ({ hostId: 'host', providerId: 'recorded', nativeSessionId: 'after' }),
-    reply: session => replies[session.nativeSessionId], unread: (session, replyAt) => session.nativeSessionId === 'before' && replyAt > 5 });
+    reply: session => replies[session.nativeSessionId], unread: (session, replyAt) => session.nativeSessionId === 'before' && (replyAt ?? 0) > 5 });
   const row = model.sections[0]!.rows[0]!;
   expect(row.session.nativeSessionId).toBe('after');
   expect(row.assistant.state).toBe('working');
@@ -120,6 +120,22 @@ it("follows a bot's current session after a handoff and keeps the latest reply o
   replies.after = { replyAt: 9, preview: 'Picked it up.' };
   expect(projectBotRoster(groups, [], { status: () => 'idle', current: () => ({ hostId: 'host', providerId: 'recorded', nativeSessionId: 'after' }), reply: session => replies[session.nativeSessionId] })
     .sections[0]!.rows[0]!.reply).toEqual({ replyAt: 9, preview: 'Picked it up.' });
+});
+
+it("keeps a row's read place at its latest reply's session, or its own session without a reply, and asks there whether it is unread", () => {
+  const groups = [group('A', [createWindowView('a1', binding('before'), 'primary'), createWindowView('a2', binding('quiet'), 'primary')])];
+  const replies: Record<string, { replyAt: number; preview: string }> = { before: { replyAt: 7, preview: 'Handing off.' } };
+  const asked: Array<[string, number | undefined]> = [];
+  const model = projectBotRoster(groups, [], { status: () => 'idle', reply: session => replies[session.nativeSessionId],
+    current: (_group, viewId) => ({ hostId: 'host', providerId: 'recorded', nativeSessionId: viewId === 'a1' ? 'after' : 'quiet' }),
+    // The quiet chat was marked unread: it is unread with no reply at all.
+    unread: (session, replyAt) => { asked.push([session.nativeSessionId, replyAt]); return session.nativeSessionId === 'quiet'; } });
+  const [handedOff, quiet] = model.sections[0]!.rows;
+  expect(handedOff!.readPlace).toEqual({ session: { hostId: 'host', providerId: 'recorded', nativeSessionId: 'before' }, replyAt: 7 });
+  expect(handedOff!.unread).toBeUndefined();
+  expect(quiet!.readPlace).toEqual({ session: { hostId: 'host', providerId: 'recorded', nativeSessionId: 'quiet' } });
+  expect(quiet!.unread).toBe(true);
+  expect(asked).toEqual([['before', 7], ['quiet', undefined]]);
 });
 
 it("keeps the latest reply of a handed-off bot on a device that did not hand it off, from the sessions its chain lists", () => {

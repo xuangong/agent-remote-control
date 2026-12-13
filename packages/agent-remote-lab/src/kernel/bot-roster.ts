@@ -53,6 +53,11 @@ export interface BotRow {
   presenceFacts: BotPresenceFacts;
   /** The bot's latest reply, as its Host reported it, and whether the owner has not seen it yet. */
   reply?: { replyAt: number; preview: string }; unread?: true;
+  /**
+   * Where the row's read position is kept: the session of the bot's latest reply (its conversation may continue into the session
+   * before a handoff) and that reply's time; the bot's own session while it has no reply. Mark read and Mark unread move it.
+   */
+  readPlace: { session: BotSessionRef; replyAt?: number };
   /** What the owner typed for the bot and has not sent, on any device. */
   draft?: string;
   /** Messages to the bot wait in the outbox for its Host. */
@@ -81,8 +86,8 @@ export interface BotRosterOptions {
   activityAt?(session: BotSessionRef): number | undefined;
   /** When a work session's sub-session ended, by the Relay's Teams; undefined while it lasts or is not known. */
   workEndedAt?(session: BotSessionRef): number | undefined;
-  /** Whether a reply a session produced at replyAt is one the owner has not seen. */
-  unread?(session: BotSessionRef, replyAt: number): boolean;
+  /** Whether a session is unread: the owner marked it unread, or its reply at replyAt is one they have not seen. */
+  unread?(session: BotSessionRef, replyAt: number | undefined): boolean;
   /** A session's unsent draft, shared across devices. */
   draft?(session: BotSessionRef): string | undefined;
   /** Whether messages to a session wait in the outbox for its Host. */
@@ -174,7 +179,8 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
       const candidates = chain.flatMap(owner => {
         const reply = options.reply?.(owner); return reply ? [{ owner, reply }] : [];
       }).sort((a, b) => b.reply.replyAt - a.reply.replyAt);
-      const latest = candidates[0], reply = latest?.reply, draft = options.draft?.(session), waiting = options.waiting?.(session) ?? false;
+      const latest = candidates[0], reply = latest?.reply, readPlace = latest ? { session: latest.owner, replyAt: latest.reply.replyAt } : { session };
+      const draft = options.draft?.(session), waiting = options.waiting?.(session) ?? false;
       const host = options.host?.(session.hostId), activity = activities[index]!;
       const subagents = subagentViewsOf(group, view).map(child => childRow(group.window.id, child));
       const workSessions = workSessionViewsOf(group, view).map(child => childRow(group.window.id, child, true));
@@ -193,7 +199,7 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
         asks: asks.filter(ask => ask.closeWith === view.id).map(ask => ({ viewId: ask.id, title: ask.binding?.title ?? 'Ask' })),
         subagents,
         workSessions,
-        ...(reply ? { reply } : {}), ...(latest && options.unread?.(latest.owner, latest.reply.replyAt) ? { unread: true as const } : {}),
+        ...(reply ? { reply } : {}), readPlace, ...(options.unread?.(readPlace.session, readPlace.replyAt) ? { unread: true as const } : {}),
         ...(draft?.trim() ? { draft } : {}), ...(waiting ? { waiting: true as const } : {}), ...(details.muted || group.bots?.muted ? { muted: true as const } : {}),
         ...(everyone && (details.hidden || !hasBotAppearance(group)) ? { hiddenInChats: true as const } : {}),
         ...(details.chief && byBotId.has(details.chief) ? { chief: byBotId.get(details.chief)! } : {}) };

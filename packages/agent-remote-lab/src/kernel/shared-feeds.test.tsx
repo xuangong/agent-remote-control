@@ -1,6 +1,6 @@
 import { act, createElement } from 'react';
 import { expect, it, vi } from 'vitest';
-import { SessionOutboxStore, SessionStateStore, type SessionStatesView } from '@orchardworks/agent-client';
+import { SessionOutboxStore, SessionReadStore, SessionStateStore, type SessionStatesView } from '@orchardworks/agent-client';
 import { PROTOCOL_VERSION } from '@orchardworks/agent-remote-protocol';
 import { SharedFeeds, SharedFeedsContext, shownReplyAt, useSharedFeed, useSharedFeedsSource, type SharedFeedsTransport } from './shared-feeds.js';
 import { render, unmount } from '../test/setup.js';
@@ -68,4 +68,35 @@ const reaches: Array<[string, ReturnType<typeof entry>[], number | undefined]> =
 ];
 it.each(reaches)('a conversation on screen is read up to %s', (_case, entries, at) => {
   expect(shownReplyAt(entries)).toBe(at);
+});
+
+it('marks chats read up to their latest reply, or one unread at its position, through the shared read store', () => {
+  const reads = new SessionReadStore(), marked: Array<[string, number, boolean]> = [];
+  const feeds = new SharedFeeds((session, readAt, options) => { marked.push([session.nativeSessionId, readAt, !!options.unread]); reads.advance(session, readAt, !!options.unread); feeds.set({ reads: reads.view() }); });
+  const ref = (nativeSessionId: string) => ({ hostId: 'host', providerId: 'codex', nativeSessionId });
+  reads.apply({ protocolVersion: PROTOCOL_VERSION, type: 'session_reads', snapshot: true, since: 5, reads: [{ ...ref('read'), readAt: 30 }] });
+  feeds.set({ reads: reads.view() });
+  // Mark all read: the unread chat moves to its reply; the read one and the quiet one (no reply, no mark) send nothing.
+  feeds.markChats([{ session: ref('unread'), replyAt: 20 }, { session: ref('read'), replyAt: 30 }, { session: ref('quiet') }]);
+  expect(marked).toEqual([['unread', 20, false]]);
+  expect(feeds.get().reads!.unread(ref('unread'), 20)).toBe(false);
+  // Mark unread keeps the position, then counts the chat unread with no newer reply; a second mark sends nothing.
+  feeds.markChats([{ session: ref('read'), replyAt: 30 }], { unread: true });
+  feeds.markChats([{ session: ref('read'), replyAt: 30 }], { unread: true });
+  feeds.markChats([{ session: ref('quiet') }], { unread: true });
+  expect(marked.slice(1)).toEqual([['read', 30, true], ['quiet', 5, true]]);
+  expect(feeds.get().reads!.unread(ref('read'), 30)).toBe(true);
+  expect(feeds.get().reads!.unread(ref('quiet'), undefined)).toBe(true);
+  // Mark read again clears both marks without moving a position.
+  feeds.markChats([{ session: ref('read'), replyAt: 30 }, { session: ref('quiet') }]);
+  expect(marked.slice(3)).toEqual([['read', 30, false], ['quiet', 5, false]]);
+  expect(feeds.get().reads!.unread(ref('quiet'), undefined)).toBe(false);
+});
+
+it('marks nothing without a transport that keeps read positions', () => {
+  const feeds = new SharedFeeds(), reads = new SessionReadStore();
+  reads.apply({ protocolVersion: PROTOCOL_VERSION, type: 'session_reads', snapshot: true, since: 5, reads: [] });
+  feeds.set({ reads: reads.view() });
+  expect(() => feeds.markChats([{ session: { hostId: 'host', providerId: 'codex', nativeSessionId: 'one' }, replyAt: 9 }])).not.toThrow();
+  expect(feeds.get().reads!.unread({ hostId: 'host', providerId: 'codex', nativeSessionId: 'one' }, 9)).toBe(true);
 });

@@ -60,7 +60,7 @@ describe('shared read positions', () => {
     const stop = harness.transport.watchSessionReads(view => unread.push(view.unread(thread, 10)));
     await settled();
     expect(harness.urls).toHaveLength(1);
-    expect(harness.urls[0]).toContain('reads=1');
+    expect(harness.urls[0]).toContain('reads=2');
     // A snapshot without since starts the account's positions.
     harness.sockets[0]!.send(JSON.stringify({ protocolVersion: version, type: 'session_reads', snapshot: true, reads: [] }));
     await settled();
@@ -189,7 +189,7 @@ describe('session channel transport', () => {
     const activity = connect(harness.transport, 'a', true);
     await settled();
     expect(harness.frames).toHaveLength(3);
-    expect(harness.urls.sort()).toEqual(['/base/v1/session-channel?observation=activity&migrations=1&titles=1&preemption=1&states=2&reads=1&drafts=1&outbox=1&groups=1', '/base/v1/session-channel?observation=session&migrations=1&titles=1&preemption=1']);
+    expect(harness.urls.sort()).toEqual(['/base/v1/session-channel?observation=activity&migrations=1&titles=1&preemption=1&states=2&reads=2&drafts=1&outbox=1&groups=1', '/base/v1/session-channel?observation=session&migrations=1&titles=1&preemption=1']);
     const subscriptions = harness.frames.map(({ frame }) => frame);
     expect(subscriptions.map((frame) => frame.type)).toEqual(['subscribe', 'subscribe', 'subscribe']);
     const firstId = subscriptions.find((frame) => frame.agentId === 'a' && !frame.message.observation).subscriptionId;

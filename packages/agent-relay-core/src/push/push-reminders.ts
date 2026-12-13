@@ -13,7 +13,7 @@
  * waiting; `settled()` waits for the pushes under way. A push service's 404 or 410 forgets the subscription through the sender's port.
  */
 import { accountAssistants, assistantAddress, assistantNamesIn, botViews, encodePushReminder, hasBotAppearance, PUSH_REMINDER_TEXT_MAX, PUSH_REMINDER_TTL_SECONDS, PUSH_REMINDER_URGENCY,
-  pushTag, sessionReminder, unreadChatCount, viewAssistantKey, type PushLocale, type PushReminderKind, type SessionActivityState, type SessionReads, type WindowBotDetails,
+  pushTag, sessionReminder, unreadChatCount, viewAssistantKey, type PushLocale, type PushReminderKind, type SessionActivityState, type SessionRead, type SessionReads, type WindowBotDetails,
   type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { decidePush } from '../domain/push-reminders/push-decision.js';
 import type { PushSender } from './push-sender.js';
@@ -60,10 +60,15 @@ function assistantsOf(groups: readonly WindowGroup[]): Map<string, Assistant> {
   return found;
 }
 
-/** Whether a reply at `replyAt` is after the read position, as a page tells it: never before the account keeps positions. */
-function unreadReply(reads: SessionReads, positions: ReadonlyMap<string, number>, key: string, replyAt: number | undefined): boolean {
-  if (replyAt === undefined || reads.since === undefined) return false;
-  return replyAt > (positions.get(key) ?? reads.since);
+/**
+ * Whether a chat is unread, as a page tells it: the owner marked it unread, or its reply at `replyAt` is after the read position;
+ * never before the account keeps positions.
+ */
+function unreadReply(reads: SessionReads, positions: ReadonlyMap<string, SessionRead>, key: string, replyAt: number | undefined): boolean {
+  if (reads.since === undefined) return false;
+  const position = positions.get(key);
+  if (position?.markedUnread) return true;
+  return replyAt !== undefined && replyAt > (position?.readAt ?? reads.since);
 }
 
 /**
@@ -78,7 +83,7 @@ export function reminderText(state: Pick<ReminderState, 'replyAt' | 'preview'> |
 
 /** The app badge's number for an account: the assistants Chats lists (in Bot mode, not hidden), each session once, counted as the page counts its rows. */
 export function badgeCount(groups: readonly WindowGroup[], states: ReadonlyMap<string, ReminderState>, reads: SessionReads): number {
-  const positions = new Map(reads.reads.map(read => [sessionKey(read), read.readAt]));
+  const positions = new Map(reads.reads.map(read => [sessionKey(read), read]));
   const seen = new Set<string>();
   const chats: Array<{ needsYou: boolean; unread: boolean; muted: boolean }> = [];
   for (const group of groups.filter(hasBotAppearance)) for (const view of botViews(group)) {

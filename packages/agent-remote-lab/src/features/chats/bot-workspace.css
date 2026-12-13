@@ -223,6 +223,8 @@ button.lab-assistant-title:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 .lab-bot-member[data-dragging] { opacity: .45; }
 html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .lab-bot-roster-list[data-managing] .lab-bot-member { -webkit-touch-callout: none; }
+/* A long press on a chat opens its menu (Mark read, Pin, Mute…): it selects no text and shows no callout. */
+.lab-bot-member > .lab-bot-row { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .lab-roster-ghost { position: fixed; z-index: 1000; display: flex; flex-direction: column; max-width: 260px; padding: var(--orchard-space-s) var(--orchard-space-m); border-radius: var(--orchard-radius-row);
   background: var(--orchard-fill-strong); box-shadow: var(--orchard-elevation-lifted); color: var(--orchard-text-strong); font: var(--orchard-type-footnote-size) / 1.3 var(--orchard-font-text);
   pointer-events: none; transform: translate(12px, 12px); }
@@ -234,7 +236,7 @@ html[data-roster-dragging], html[data-roster-dragging] * { cursor: grabbing; use
   color: var(--orchard-text-secondary); }
 .lab-drag-handle { touch-action: none; cursor: grab; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .lab-chat-group-head > .lab-drag-handle { flex: none; }
-.lab-roster-edit.orchard-button { flex: none; }
+.lab-roster-edit.orchard-button, .lab-roster-read-all.orchard-button { flex: none; }
 @media (prefers-reduced-motion: no-preference) { .lab-chat-group[data-drop] { transition: background-color .12s ease; } }
 /* Move to group, New group…: the name sits in the list in place of the choice. */
 .lab-group-choice-new { display: flex; align-items: center; gap: var(--orchard-space-s); }

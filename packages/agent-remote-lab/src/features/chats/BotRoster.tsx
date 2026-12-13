@@ -29,7 +29,7 @@ export function botPlaceKey(place: BotPlace): string {
 /** One assistant as a row: avatar, name with its tags, one sentence. Chats and the Hidden section add their marks and actions beside it. */
 export function BotMember({ row, current, compact, hostName, onSelect, marks, extra, menu, memberProps }: { row: BotRow; current: boolean; compact: boolean; hostName(hostId: string): string; onSelect(place: BotPlace): void;
   /** Words beside the name, such as Resting. */ marks?: ReactNode; /** A control after the row, such as its menu or a drag handle. */ extra?: ReactNode;
-  /** Opens the row's context menu: at the pointer for a right-click, beside the row for Shift-F10 or the context menu key. */
+  /** Opens the row's context menu: at the pointer for a right-click or a long press, beside the row for Shift-F10 or the context menu key. */
   menu?(anchor: HTMLElement, point?: { x: number; y: number }): void;
   /** Attributes of the row's wrapper: a drag's pointer handler and its state. */ memberProps?: HTMLAttributes<HTMLDivElement> & { 'data-dragging'?: true }}) {
   const t = useTranslate();
@@ -57,11 +57,12 @@ export function BotMember({ row, current, compact, hostName, onSelect, marks, ex
   const staffOf = row.chief ? t('assistants.staffOf', { name: row.chief }) : undefined;
   const description = [presence?.title, row.role, row.details.primary ? t('assistants.primary') : undefined, row.details.label, staffOf, sentence, draft ? `${t('assistants.draft')}: ${draft}` : undefined, row.unread ? t('assistants.unread') : undefined,
     row.details.pinned ? t('assistants.pinned') : undefined, row.muted ? t('assistants.muted') : undefined, time].filter(Boolean).join(' · ');
+  // A finger held on the row opens the same menu, as IM apps' chat lists do.
   const menuEvents = menu ? contextMenuEvents(({ target, point }) => {
     const anchor = target.closest<HTMLElement>('.lab-bot-row');
     if (!anchor) return false;
     menu(anchor, point); return true;
-  }) : undefined;
+  }, { longPress: true }) : undefined;
   const tags = [row.role ? <span key="role" className="lab-bot-role">{row.role}</span> : null,
     row.details.label ? <span key="label" className="lab-bot-label">{row.details.label}</span> : null,
     staffOf ? <span key="staff" className="lab-bot-label" data-chief>{staffOf}</span> : null].filter(Boolean);

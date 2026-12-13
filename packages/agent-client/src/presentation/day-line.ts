@@ -16,8 +16,19 @@ function formatter(tag: string, options: Intl.DateTimeFormatOptions): Intl.DateT
   return format;
 }
 
+const twoDigits = (value: number) => String(value).padStart(2, '0');
+
+// The device's own zone is the Date's local time, so the day lines of a conversation's first rows make no formatter: the first one
+// of a language loads its calendar data, milliseconds of the frame that shows those rows. Another zone needs Intl.
 function localDay(time: number, timeZone?: string): string {
-  return formatter('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', ...(timeZone ? { timeZone } : {}) }).format(time);
+  if (!timeZone) { const date = new Date(time); return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`; }
+  return formatter('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(time);
+}
+
+/** The time of day as both languages write it on a 24-hour clock ("18:57"). */
+function clockTime(tag: string, time: number, timeZone?: string): string {
+  if (!timeZone) { const date = new Date(time); return `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`; }
+  return formatter(tag, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(time);
 }
 
 /** Whether a day line goes before a turn that starts at `current`, after one that ended at `previous` (none for the first turn). */
@@ -34,7 +45,7 @@ export function dayLineLabel(timestamp: string, now: number, locale: Locale, t: 
   const time = Date.parse(timestamp);
   const zone = timeZone ? { timeZone } : {};
   const tag = locale === 'zh' ? 'zh-CN' : 'en-US';
-  const clock = formatter(tag, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...zone }).format(time);
+  const clock = clockTime(tag, time, timeZone);
   const day = localDay(time, timeZone);
   if (day === localDay(now, timeZone)) return t('conversation.today', { time: clock });
   if (day === localDay(now - 24 * 60 * 60 * 1000, timeZone)) return t('conversation.yesterday', { time: clock });
@@ -46,7 +57,7 @@ export function dayLineLabel(timestamp: string, now: number, locale: Locale, t: 
 export function momentWords(time: number, now: number, locale: Locale, t: Translate, timeZone?: string): string {
   const zone = timeZone ? { timeZone } : {};
   const tag = locale === 'zh' ? 'zh-CN' : 'en-US';
-  const clock = formatter(tag, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...zone }).format(time);
+  const clock = clockTime(tag, time, timeZone);
   const day = localDay(time, timeZone);
   if (day === localDay(now, timeZone)) return t('time.todayAt', { time: clock });
   if (day === localDay(now + 24 * 60 * 60 * 1000, timeZone)) return t('time.tomorrowAt', { time: clock });

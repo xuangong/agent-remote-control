@@ -14,3 +14,6 @@ const storedConversations = Promise.race([startDeviceStore(gatewayMode), new Pro
 export const loadApp = () => loadChunkWithRecovery(() => Promise.all([import('./App.js'), storedConversations]).then(([module]) => ({ default: module.App })));
 /** A person who used a workspace on this device is likely to again: the chunk loads at once, before anything renders. */
 export const appModule = previousWorkspacePath() ? loadApp() : undefined;
+// The page's first date formatter loads its language's calendar data, a few milliseconds the timeline's first rows (each with its
+// local time) would wait for. The main thread is idle while the chunk above compiles, so the data loads then.
+if (appModule) setTimeout(() => { new Intl.DateTimeFormat(undefined, { dateStyle: 'short' }).format(0); new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(0); }, 0);

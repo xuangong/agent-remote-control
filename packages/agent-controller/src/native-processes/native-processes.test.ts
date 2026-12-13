@@ -71,6 +71,14 @@ describe('reconciliation (Q1 to Q4)', () => {
     expect(plan([{ pid: 900, ppid: 1, started: NOW }, { pid: 902, ppid: 900, started: NOW - GRACE }], { 902: mine }).end).toEqual([]);
     expect(plan([{ pid: 900, ppid: 1, started: NOW }, { pid: 903, ppid: 900, started: NOW }], { 903: other }).end).toEqual([]);
   });
+  it('leaves a foreign Claude alone, wherever it runs: one with no marker is never this Controller\'s, however old or parentless', () => {
+    // The owner's own `claude` in a terminal, one adopted by a subreaper, and one whose terminal closed: no launch marker, so none is chosen.
+    const rows = [{ pid: 900, ppid: 1, started: 0 }, { pid: 910, ppid: 800, started: 0 }, { pid: 911, ppid: 900, started: 0 }, { pid: 912, ppid: 1, started: 0 }, { pid: 913, ppid: 4321, started: 0 }];
+    expect(plan(rows, {}).end).toEqual([]);
+    // A malformed or foreign value in the variable is no marker of this Controller either.
+    expect(planReconcile({ rows, markers: new Map([[911, 'aaaaaaaaaaaa'], [912, 'aaaaaaaaaaaa:3000.k0:x'], [913, 'AAAAAAAAAAAA:3000.k0']]), controllerPid: CONTROLLER, marker: mine,
+      registered: new Set(), now: NOW, graceMs: GRACE }).end).toEqual([]);
+  });
   it('drops registry entries whose process is gone', () => {
     expect(plan([{ pid: 501, ppid: CONTROLLER, started: NOW }], { 501: mine }, [501, 502]).gone).toEqual([502]);
   });

@@ -6,7 +6,9 @@
 // a dormant chat lists its last message and time on a second phone that never saw it, opening it there reads it on every device, and the
 // owner's own message that wakes the bot marks nothing while it works. The catalog lists no state for sessions it does not hold, as
 // Claude Code's does, so a dormant bot is known only by what its Controller remembers. E47c (V20): a desktop tab's title starts with the
-// number of unread chats as one turns unread, and drops it once that chat is opened. Desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
+// number of unread chats as one turns unread, and drops it once that chat is opened. E47d (V18): a chat read earlier on a device stays mounted
+// when the reader moves on, and coming back to it after a reply is a new opening with its own divider, on the desktop and on the phone.
+// Desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
@@ -212,3 +214,49 @@ it('E47c: a browser tab\'s title starts with the number of unread chats, and dro
     await expect.poll(() => unread(desktop.page, 'Tracker'), { timeout: 10_000 }).toBe(false);
   } finally { await desktop.context.close(); }
 });
+
+/** The text of the first message below the conversation's "New messages" divider on screen, or undefined without one. */
+const belowDivider = (page: Page) => page.evaluate(() => {
+  const divider = [...document.querySelectorAll<HTMLElement>('.lab-bot-conversation [data-unread-divider]')].find(node => node.offsetParent !== null);
+  if (!divider) return undefined;
+  const scope = divider.closest('.lab-bot-conversation')!;
+  return [...scope.querySelectorAll('.agent-timeline-entry')].find(row => divider.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)?.textContent?.trim();
+});
+
+it('E47d: a chat read earlier on this device and left mounted opens at a "New messages" divider before the reply that came since, on a desktop and on a phone', async () => {
+  const desktop = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 } });
+  await team(stack, desktop.context);
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    const phone = await openPageIn(phoneContext, stack.origin + '/?mode=bot', { viewport: { width: 390, height: 844 }, mobile: true });
+    // Both devices read Chief and move on: the desktop to Tracker, the phone back to its list. Each keeps Chief's conversation mounted.
+    await row(desktop.page, 'Chief').click();
+    await showsText(desktop.page, 'Chief is ready.');
+    await row(desktop.page, 'Tracker').click();
+    await expect.poll(() => desktop.page.title(), { timeout: 10_000 }).toContain('Tracker · Orchard');
+    await row(phone.page, 'Chief').click();
+    await showsText(phone.page, 'Chief is ready.');
+    await phone.page.locator('.lab-bot-back').first().click();
+    await row(phone.page, 'Tracker').waitFor();
+    await expect.poll(() => unread(desktop.page, 'Chief'), { timeout: 10_000 }).toBe(false);
+
+    // The owner asks Chief from the command line; the reply is unread on both devices.
+    expect((await stack.sessionCommand(['send', CHIEF(), 'Check the build.'])).code).toBe(0);
+    await expect.poll(() => unread(desktop.page, 'Chief'), { timeout: 20_000 }).toBe(true);
+    await expect.poll(() => unread(phone.page, 'Chief'), { timeout: 10_000 }).toBe(true);
+    // The desktop comes back to Chief: the divider stands before the reply, below the owner's own message.
+    await row(desktop.page, 'Chief').click();
+    await expect.poll(() => belowDivider(desktop.page), { timeout: 10_000 }).toContain(REPLY);
+    expect(await desktop.page.locator('.lab-bot-conversation [data-unread-divider]:visible').count()).toBe(1);
+    await row(desktop.page, 'Tracker').click();
+    await expect.poll(() => desktop.page.title(), { timeout: 10_000 }).toContain('Tracker · Orchard');
+    await expect.poll(() => unread(phone.page, 'Chief'), { timeout: 10_000 }).toBe(false);
+
+    // Again, and the phone comes back to Chief: the divider stands before the new reply.
+    expect((await stack.sessionCommand(['send', CHIEF(), 'Write the notes.'])).code).toBe(0);
+    await expect.poll(() => unread(phone.page, 'Chief'), { timeout: 20_000 }).toBe(true);
+    await row(phone.page, 'Chief').click();
+    await expect.poll(() => belowDivider(phone.page), { timeout: 10_000 }).toContain('Notes written.');
+    expect(await phone.page.locator('.lab-bot-conversation [data-unread-divider]:visible').count()).toBe(1);
+  } finally { await phoneContext.close(); await desktop.context.close(); }
+}, 60_000);

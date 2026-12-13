@@ -15,6 +15,12 @@ it('accepts bounded batches of read positions', () => {
   expect(isSessionReadsRequest({ reads: [read], extra: true })).toBe(false);
 });
 
+it('carries the owner\'s mark as unread on a position, and only as true', () => {
+  expect(isSessionRead({ ...read, markedUnread: true })).toBe(true);
+  expect(isSessionReadsRequest({ reads: [{ ...read, markedUnread: true }] })).toBe(true);
+  for (const invalid of [{ ...read, markedUnread: false }, { ...read, markedUnread: 'yes' }]) expect(isSessionRead(invalid)).toBe(false);
+});
+
 it('shares read positions on the session channel', () => {
   const frame = (fields: Record<string, unknown>) => decodeSessionChannelServerMessage(JSON.stringify({ protocolVersion: '1.8.0', type: 'session_reads', ...fields })).status;
   expect(frame({ snapshot: true, since: 5, reads: [read] })).toBe('ok');

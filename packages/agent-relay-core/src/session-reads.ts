@@ -8,7 +8,8 @@ const sessionKey = (read: Pick<SessionRead, 'hostId' | 'providerId' | 'nativeSes
 
 /**
  * Each account's read positions: the time of the latest reply its owner has seen in each session, shared by every
- * device. They only advance. An account starts keeping them (`since`) with its first request.
+ * device. They only advance. Each carries the owner's mark as unread while it stands; every read sets or clears it.
+ * An account starts keeping them (`since`) with its first request.
  */
 export function createSessionReads(state: RelayState, now: () => number = Date.now) {
   /** Each account's view of one committed collection of positions; committed collections never change. */
@@ -29,11 +30,14 @@ export function createSessionReads(state: RelayState, now: () => number = Date.n
     const since = snapshot.sessionReadAccounts?.find(account => account.subject === subject)?.since;
     return { ...(since === undefined ? {} : { since }), reads: positions(snapshot, subject).map(position => ({ ...position })) };
   }
-  /** Whether the request starts the account or advances a position, judged against a state. */
+  /** Whether the request starts the account, advances a position or changes its mark, judged against a state. */
   function advances(snapshot: HostedRelayState, subject: string, reads: readonly SessionRead[]) {
     if (!snapshot.sessionReadAccounts?.some(account => account.subject === subject)) return true;
-    const known = new Map(positions(snapshot, subject).map(position => [sessionKey(position), position.readAt]));
-    return reads.some(position => (known.get(sessionKey(position)) ?? -1) < position.readAt);
+    const known = new Map(positions(snapshot, subject).map(position => [sessionKey(position), position]));
+    return reads.some(position => {
+      const saved = known.get(sessionKey(position));
+      return !saved || saved.readAt < position.readAt || !!saved.markedUnread !== !!position.markedUnread;
+    });
   }
   return {
     read,
@@ -51,7 +55,11 @@ export function createSessionReads(state: RelayState, now: () => number = Date.n
         for (const position of saved) if (position.subject === subject) own.set(sessionKey(position), position);
         for (const position of body.reads) {
           const known = own.get(sessionKey(position));
-          if (known) { if (known.readAt < position.readAt) known.readAt = position.readAt; continue; }
+          if (known) {
+            if (known.readAt < position.readAt) known.readAt = position.readAt;
+            if (position.markedUnread) known.markedUnread = true; else delete known.markedUnread;
+            continue;
+          }
           // Positions are kept on a best-effort basis: past the Relay's limit, a new one is not kept.
           if (saved.length >= MAX_SESSION_READS) continue;
           const added = { subject, ...position };

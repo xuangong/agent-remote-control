@@ -25,6 +25,11 @@ it('keeps read positions per account and shares them with every page that asks f
   await f.poll(() => late.reads()[0]).toEqual({ protocolVersion: '1.8.0', type: 'session_reads', snapshot: true, since: started.since, reads: [position] });
   expect(await (await f.json(alice.basePath + 'v1/session-reads', alice.cookie)).json()).toEqual({ since: started.since, reads: [position] });
   expect((await mark(alice, [{ ...position, readAt: -1 }])).status).toBe(400);
+  // Marked unread on one device and read again: every other page hears both at the same position.
+  await mark(alice, [{ ...position, markedUnread: true }]);
+  await f.poll(() => other.reads().at(-1)?.reads).toEqual([{ ...position, markedUnread: true }]);
+  await mark(alice, [position]);
+  await f.poll(() => other.reads().at(-1)?.reads).toEqual([position]);
   expect(stranger.reads()).toEqual([{ protocolVersion: '1.8.0', type: 'session_reads', snapshot: true, reads: [] }]);
   expect(plain.messages.some(message => message.type === 'session_reads')).toBe(false);
   // Positions outlive a restart of the Relay.

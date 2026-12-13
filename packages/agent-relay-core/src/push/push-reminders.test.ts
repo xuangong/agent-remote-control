@@ -249,5 +249,11 @@ describe('what a reminder says of the message, and the badge it carries', () => 
     expect(badgeCount(groups, states, { since: 100, reads: [{ ...session('s2'), readAt: 900 }] })).toBe(2);
     // Before the account keeps read positions, no reply is unread, as on the page.
     expect(badgeCount(groups, states, { reads: [] })).toBe(2);
+    // A chat the owner marked unread counts, its replies read or none at all; muted, it does not; read again, it no longer counts.
+    const read = { since: 100, reads: [{ ...session('s2'), readAt: 900 }, { ...session('s3'), readAt: 900, markedUnread: true as const }] };
+    expect(badgeCount(groups, states, read)).toBe(2);
+    expect(badgeCount(groups, new Map([...states, state('s2', 'idle')]), { since: 100, reads: [{ ...session('s2'), readAt: 100, markedUnread: true }] })).toBe(3);
+    expect(badgeCount(groups, states, { since: 100, reads: [{ ...session('s2'), readAt: 900, markedUnread: true }] })).toBe(3);
+    expect(badgeCount(groups, states, { since: 100, reads: [{ ...session('s2'), readAt: 900 }] })).toBe(2);
   });
 });

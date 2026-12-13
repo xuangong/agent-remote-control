@@ -13,14 +13,15 @@ test('the flows in this tree hold one file per id', () => {
 });
 
 test('two branches that each merge cleanly but take the same id fail together, naming both files', () => {
-  const markRead = [...today, 'e56-mark-all-read.e2e.ts'];
-  const otherBranch = [...today, 'e56-sub-session-subagents.e2e.ts'];
+  const next = Math.max(...today.map(flowIdOf).filter(Boolean).map(id => Number.parseInt(id.slice(1), 10))) + 1;
+  const markRead = [...today, `e${next}-mark-all-read.e2e.ts`];
+  const otherBranch = [...today, `e${next}-sub-session-subagents.e2e.ts`];
   assert.deepEqual(flowIdFailures({ flowFiles: markRead }), []);
   assert.deepEqual(flowIdFailures({ flowFiles: otherBranch }), []);
   const merged = [...new Set([...markRead, ...otherBranch])];
   const failures = flowIdFailures({ flowFiles: merged });
   assert.equal(failures.length, 1);
-  assert.match(failures[0].detail, /E56 is held by two flow files: e56-mark-all-read\.e2e\.ts and e56-sub-session-subagents\.e2e\.ts/);
+  assert.equal(failures[0].detail, `E${next} is held by two flow files: e${next}-mark-all-read.e2e.ts and e${next}-sub-session-subagents.e2e.ts. Give one of them the next free id.`);
 });
 
 test('a lettered id is its own id, and support files hold none', () => {

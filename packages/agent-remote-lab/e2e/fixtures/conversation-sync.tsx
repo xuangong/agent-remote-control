@@ -90,7 +90,7 @@ function Conversation({ headingMode, ...props }: Parameters<Parameters<typeof Bo
   const state = useSyncExternalStore(replica.subscribe.bind(replica), shown, shown);
   return <LabWorkbench state={state} sessionStatus="ready" draftSessionKey="saved-copy" headingMode={headingMode} {...props} {...(params.get('host') === 'offline' ? { host: { online: false, name: 'Mac mini' } } : {})}
     assistant={{ name: props.assistant.name, avatar: <AssistantAvatar id="chief" size={26} mood="idle" /> }}
-    actions={{ respondToInteraction: async () => {}, sendMessage: async () => {}, retryMessage: async () => {}, deleteMessage: () => {}, editPrompt: async () => {}, cancel: async () => {} }} />;
+    actions={{ respondToInteraction: async () => {}, sendMessage: async text => { replica.beginMessage(stored.agentId, text, undefined, crypto.randomUUID()); }, retryMessage: async () => {}, deleteMessage: () => {}, editPrompt: async () => {}, cancel: async () => {} }} />;
 }
 
 createRoot(document.getElementById('root')!).render(<LocaleProvider language={deviceChoices().language}><MotionProvider><ToastProvider>

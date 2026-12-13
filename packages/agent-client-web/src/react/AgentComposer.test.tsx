@@ -64,20 +64,20 @@ describe('while the Controller prepares the runtime', () => {
     expect(input.disabled).toBe(false);
     expect(container.querySelector<HTMLButtonElement>('[data-testid="prompt-submit"]')!.disabled).toBe(false);
   });
-  it.each(['the button', 'Enter'] as const)('queues the message the same way when %s sends it, and the message waits for the runtime', async way => {
-    const { container, input } = await typed(`By ${way}`);
+  it.each(['the button', 'Enter'] as const)('sends the message at once the same way when %s sends it: nothing waits beside the composer for the runtime (N2)', async way => {
+    const { container, input, send } = await typed(`By ${way}`);
     await act(async () => {
       if (way === 'Enter') input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
       else container.querySelector<HTMLButtonElement>('[data-testid="prompt-submit"]')!.click();
     });
-    const pending = container.querySelectorAll('[data-testid="pending-send"]');
-    expect(pending).toHaveLength(1);
-    expect(pending[0]!.textContent).toContain('Sending');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(`By ${way}`);
+    expect(container.querySelectorAll('[data-testid="pending-send"]')).toHaveLength(0);
     expect(input.value).toBe('');
   });
 });
 
-it('keeps a message sent at the start of an open waiting while the first Snapshot, which describes a runtime that died, arrives before control, and sends it once control is ready', async () => {
+it('keeps a message sent at the start of an open waiting while the first Snapshot, which describes a runtime that died, arrives before control, and sends it once when control is granted, while the runtime prepares', async () => {
   const send = vi.fn(async () => {});
   const opening = buildSessionFacts('connecting', undefined);
   // The saved copy of the session says its runtime failed; the page has not finished synchronizing, so that is not yet the session's present state.
@@ -93,14 +93,15 @@ it('keeps a message sent at the start of an open waiting while the first Snapsho
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
-  for (const facts of [arrived, preparing]) {
-    await rerender(container, view(facts));
-    await act(async () => {});
-    const pending = container.querySelectorAll('[data-testid="pending-send"]');
-    expect(pending).toHaveLength(1);
-    expect(pending[0]!.textContent).not.toMatch(/Not sent/);
-    expect(send).not.toHaveBeenCalled();
-  }
+  await rerender(container, view(arrived));
+  await act(async () => {});
+  const pending = container.querySelectorAll('[data-testid="pending-send"]');
+  expect(pending).toHaveLength(1);
+  expect(pending[0]!.textContent).not.toMatch(/Not sent/);
+  expect(send).not.toHaveBeenCalled();
+  await rerender(container, view(preparing));
+  await act(async () => {});
+  expect(send).toHaveBeenCalledTimes(1);
   await rerender(container, view(ready));
   await act(async () => {});
   expect(send).toHaveBeenCalledTimes(1);
@@ -126,14 +127,16 @@ describe('a message waits through a block that may pass', () => {
     return { send, stale, preparing, ready, view, container, label };
   };
   afterEach(() => { vi.useRealTimers(); });
-  it('stays waiting through a failure the session reports while the Controller is about to say it is preparing, and is delivered when it is ready', async () => {
+  it('stays waiting through a failure the session reports while the Controller is about to say it is preparing, and is sent once when it prepares', async () => {
     const { send, stale, preparing, ready, view, container, label } = await flow();
     await rerender(container, view(stale));
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(label()).toContain('Sending');
+    expect(send).not.toHaveBeenCalled();
     await rerender(container, view(preparing));
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-    expect(label()).toContain('Sending');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(label()).not.toMatch(/Not sent/);
     await rerender(container, view(ready));
     await act(async () => {});
     expect(send).toHaveBeenCalledTimes(1);

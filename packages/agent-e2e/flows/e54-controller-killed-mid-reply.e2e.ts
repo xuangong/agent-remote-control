@@ -9,7 +9,8 @@ import { send, showsText, waitForEntries } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
-  stack = await startStack({ providerId: 'claude', displayName: 'Claude Code',
+  // The page reads the session through the Controller, not from the Relay's journal: the reattach is what the CLI refuses.
+  stack = await startStack({ providerId: 'claude', displayName: 'Claude Code', smartReading: false,
     turns: text => text.includes('Tell the lighthouse story.') ? [{ reply: 'The keeper climbed the stairs at dusk and lit the lamp. QUARTZ', streamMs: 60_000 }] : undefined,
     sessions: { work: { title: 'Work', history: [{ role: 'user', text: 'Start' }, { role: 'assistant', text: 'Started' }] } } });
   browser = await launchBrowser();

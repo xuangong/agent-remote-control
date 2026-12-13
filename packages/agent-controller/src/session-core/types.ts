@@ -146,6 +146,8 @@ export interface AgentHostRuntimeOptions {
     rows(): Promise<import('../native-processes/reconcile.js').ReconcileRow[]>;
     markers(pids: readonly number[]): Promise<Map<number, string>>;
     end(pid: number): Promise<import('../native-processes/end-group.js').EndOutcome>;
+    /** The launch ledger: the session CLIs this run started, by pid and start time, so the next run ends exactly those a killed run left. */
+    ledger?: import('../native-processes/reconciler.js').NativeReconcilerPorts['ledger'];
     graceMs?: number;
     schedule?(pass: () => void, ms: number): () => void;
     diagnostic?(line: string): void;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { endProcessGroup } from './end-group.js';
 import { formatLaunchMarker, launchMarkerFor, parseLaunchMarker } from './launch-marker.js';
 import { parseMarkerLines, readProcessMarkers } from './process-markers.js';
+import { formatLedger, ledgerAfter, parseLedger, planEarlierRun } from './launch-ledger.js';
 import { planReconcile, type ReconcileRow } from './reconcile.js';
 import { createNativeReconciler } from './reconciler.js';
 import { createNativeProcessRegistry } from './registry.js';
@@ -57,26 +58,17 @@ describe('reconciliation (Q1 to Q4)', () => {
     expect(plan([{ pid: 503, ppid: CONTROLLER, started: old }, { pid: 504, ppid: 1, started: old }], { 503: other, 504: other }).end).toEqual([]);
     expect(plan([{ pid: CONTROLLER, ppid: 1, started: old }, { pid: 1, ppid: 0, started: old }], { [CONTROLLER]: earlier, 1: earlier }).end).toEqual([]);
   });
-  it('ends at once what an earlier run of this Controller left behind, and an orphan of this run past the grace', () => {
-    expect(plan([{ pid: 601, ppid: 1, started: NOW }, { pid: 602, ppid: 777, started: NOW }], { 601: earlier, 602: earlier }).end)
-      .toEqual([{ pid: 601, why: 'orphan' }, { pid: 602, why: 'orphan' }]);
-    expect(plan([{ pid: 603, ppid: 1, started: NOW - GRACE }], { 603: mine }).end).toEqual([{ pid: 603, why: 'orphan' }]);
-    expect(plan([{ pid: 603, ppid: 1, started: NOW }], { 603: mine }).end).toEqual([]);
-    // An earlier run's child whose parent carries the same marker goes with its parent's group.
-    expect(plan([{ pid: 700, ppid: 1, started: NOW }, { pid: 701, ppid: 700, started: NOW }], { 700: earlier, 701: earlier }).end).toEqual([{ pid: 700, why: 'orphan' }]);
-  });
-  it('ends at once what an earlier run left behind and a Linux subreaper adopted, and leaves an orphan of this run with a live parent', () => {
-    // The killed Controller's CLI was adopted by `systemd --user` (pid 900, no marker), which runs on: it is still the earlier run's orphan.
-    expect(plan([{ pid: 900, ppid: 1, started: NOW }, { pid: 901, ppid: 900, started: NOW }], { 901: earlier }).end).toEqual([{ pid: 901, why: 'orphan' }]);
-    expect(plan([{ pid: 900, ppid: 1, started: NOW }, { pid: 902, ppid: 900, started: NOW - GRACE }], { 902: mine }).end).toEqual([]);
-    expect(plan([{ pid: 900, ppid: 1, started: NOW }, { pid: 903, ppid: 900, started: NOW }], { 903: other }).end).toEqual([]);
+  it('never chooses a process that is not its own child, whatever marker it carries: tools inherit the CLI\'s environment (Q2)', () => {
+    // An earlier run's CLI and a `nohup` gate a session started, each parentless or adopted by a subreaper (pid 900): the marker selects nothing.
+    expect(plan([{ pid: 601, ppid: 1, started: 0 }, { pid: 602, ppid: 777, started: 0 }, { pid: 900, ppid: 1, started: 0 }, { pid: 901, ppid: 900, started: 0 }, { pid: 603, ppid: 1, started: 0 }],
+      { 601: earlier, 602: earlier, 901: earlier, 603: mine }).end).toEqual([]);
   });
   it('leaves a foreign Claude alone, wherever it runs: one with no marker is never this Controller\'s, however old or parentless', () => {
-    // The owner's own `claude` in a terminal, one adopted by a subreaper, and one whose terminal closed: no launch marker, so none is chosen.
-    const rows = [{ pid: 900, ppid: 1, started: 0 }, { pid: 910, ppid: 800, started: 0 }, { pid: 911, ppid: 900, started: 0 }, { pid: 912, ppid: 1, started: 0 }, { pid: 913, ppid: 4321, started: 0 }];
+    // The owner's own `claude` in a terminal, one adopted by a subreaper, one whose terminal closed, and one under this Controller with no marker.
+    const rows = [{ pid: 900, ppid: 1, started: 0 }, { pid: 910, ppid: 800, started: 0 }, { pid: 911, ppid: 900, started: 0 }, { pid: 912, ppid: 1, started: 0 }, { pid: 913, ppid: CONTROLLER, started: 0 }];
     expect(plan(rows, {}).end).toEqual([]);
     // A malformed or foreign value in the variable is no marker of this Controller either.
-    expect(planReconcile({ rows, markers: new Map([[911, 'aaaaaaaaaaaa'], [912, 'aaaaaaaaaaaa:3000.k0:x'], [913, 'AAAAAAAAAAAA:3000.k0']]), controllerPid: CONTROLLER, marker: mine,
+    expect(planReconcile({ rows, markers: new Map([[911, 'aaaaaaaaaaaa'], [912, 'aaaaaaaaaaaa:3000.k0:x'], [913, 'AAAAAAAAAAAA:4000.k1']]), controllerPid: CONTROLLER, marker: mine,
       registered: new Set(), now: NOW, graceMs: GRACE }).end).toEqual([]);
   });
   it('drops registry entries whose process is gone', () => {
@@ -105,36 +97,21 @@ describe('the reconciler (P1, P2)', () => {
     expect(h.logged).toEqual([{ event: 'native_process_reconciled', pid: 501, why: 'untracked', outcome: 'terminated' }]);
   });
   it('says when the first pass, which ends what an earlier run left writing, is over (P4)', async () => {
-    let table!: (rows: ReconcileRow[]) => void;
+    let table!: (rows: Map<number, number>) => void;
     const registry = createNativeProcessRegistry(), ended: number[] = [];
     const reconciler = createNativeReconciler({ controllerPid: CONTROLLER, marker: mine, registry, now: () => NOW, graceMs: GRACE,
-      rows: () => new Promise(resolve => { table = resolve; }), markers: async () => new Map([[601, formatLaunchMarker(earlier)]]),
-      end: async pid => { ended.push(pid); return 'terminated'; }, schedule: () => () => {} });
+      rows: async () => [], markers: async () => new Map(), end: async () => 'terminated', schedule: () => () => {},
+      ledger: { read: async () => formatLedger([{ pid: 601, started: 5_000, launch: earlier.launch }]), write: async () => {},
+        startTimes: () => new Promise(resolve => { table = resolve; }), endProcess: async pid => { ended.push(pid); return 'terminated'; } } });
     await reconciler.earlierRunEnded();
     reconciler.start();
     let over = false;
     void reconciler.earlierRunEnded().then(() => { over = true; });
-    await Promise.resolve();
+    for (let turn = 0; turn < 20 && !table; turn += 1) await Promise.resolve();
     expect(over).toBe(false);
-    table([{ pid: 601, ppid: 1, started: 0 }]);
+    table(new Map([[601, 5_000]]));
     await reconciler.earlierRunEnded();
     expect(ended).toEqual([601]);
-  });
-  it('reads every marker on its first pass, so it ends an earlier run\'s CLI a subreaper adopted, and only the candidates\' after it', async () => {
-    const registry = createNativeProcessRegistry(), ended: number[] = [], asked: number[][] = [];
-    let scheduled!: () => void;
-    const rows: ReconcileRow[] = [{ pid: 900, ppid: 1, started: 0 }, { pid: 901, ppid: 900, started: 0 }, { pid: 902, ppid: 1, started: 0 }];
-    const reconciler = createNativeReconciler({ controllerPid: CONTROLLER, marker: mine, registry, now: () => NOW, graceMs: GRACE,
-      rows: async () => rows.filter(row => !ended.includes(row.pid)),
-      markers: async pids => { asked.push([...pids]); return new Map(pids.filter(pid => pid === 901).map(pid => [pid, formatLaunchMarker(earlier)] as const)); },
-      end: async pid => { ended.push(pid); return 'terminated'; }, schedule: pass => { scheduled = pass; return () => {}; } });
-    reconciler.start();
-    await reconciler.earlierRunEnded();
-    expect(ended).toEqual([901]);
-    expect(asked[0]).toEqual([900, 901, 902]);
-    scheduled();
-    await reconciler.pass();
-    expect(asked[1]).toEqual([900, 902]);
   });
   it('leaves no child of this run when the Controller stops, registered or not, and nothing of another Controller', async () => {
     const h = harness([{ pid: 501, ppid: CONTROLLER, started: NOW }, { pid: 502, ppid: CONTROLLER, started: NOW }, { pid: 503, ppid: CONTROLLER, started: NOW }, { pid: 504, ppid: CONTROLLER, started: NOW }],
@@ -144,6 +121,69 @@ describe('the reconciler (P1, P2)', () => {
     expect(h.ended).toEqual([501, 502]);
     expect(h.registry.releases().restart).toBe(2);
     expect(h.registry.list()).toEqual([]);
+  });
+});
+
+describe('the launch ledger (R1 to R3)', () => {
+  const entry = (pid: number, started: number, launch = earlier.launch) => ({ pid, started, launch });
+  it('reads back only well-formed entries of a well-formed file', () => {
+    expect(parseLedger(formatLedger([entry(601, 5_000)]))).toEqual([entry(601, 5_000)]);
+    expect(parseLedger(undefined)).toEqual([]);
+    expect(parseLedger('not json')).toEqual([]);
+    expect(parseLedger(JSON.stringify({ entries: [entry(1, 5), entry(602, 0), { pid: 603, started: 7, launch: '../x' }, entry(604, 9)] }))).toEqual([entry(604, 9)]);
+  });
+  it('names only a recorded CLI of another run whose pid runs with exactly the recorded start time (R2)', () => {
+    const recorded = [entry(601, 5_000), entry(602, 6_000), entry(603, 7_000), entry(604, 8_000, mine.launch)];
+    // 601 is the recorded CLI; 602's pid was reused by a later process; 603 is gone; 604 is this run's; 700 (a `nohup` gate, a terminal claude) has no entry.
+    expect(planEarlierRun(recorded, new Map([[601, 5_000], [602, 6_001], [604, 8_000], [700, 5_000]]), mine.launch)).toEqual([601]);
+  });
+  it('keeps this run\'s running CLIs and an earlier one that could not be ended, and drops the rest (R3)', () => {
+    const next = ledgerAfter({ earlier: [entry(601, 5_000), entry(602, 6_000)], unended: new Set([601]), mine: new Map([[701, 9_000], [702, 9_500]]),
+      started: new Map([[601, 5_000], [602, 6_000], [701, 9_000], [702, 9_999]]), launch: mine.launch });
+    expect(next).toEqual([entry(601, 5_000), entry(701, 9_000, mine.launch)]);
+  });
+});
+
+describe('the reconciler and its ledger (P3, P5)', () => {
+  /** A machine: processes by pid with a start time, a parent and a marker, and the ledger file. */
+  function machine(processes: Array<{ pid: number; ppid: number; started: number; marker?: typeof mine }>, file?: string) {
+    const ended: number[] = [], groups: number[] = [];
+    let ledger = file;
+    const running = () => processes.filter(item => !ended.includes(item.pid));
+    const registry = createNativeProcessRegistry();
+    const reconciler = createNativeReconciler({ controllerPid: CONTROLLER, marker: mine, registry, now: () => NOW, graceMs: GRACE, schedule: () => () => {},
+      rows: async () => running().map(({ pid, ppid, started }) => ({ pid, ppid, started })),
+      markers: async pids => new Map(running().filter(item => pids.includes(item.pid) && item.marker).map(item => [item.pid, formatLaunchMarker(item.marker!)] as const)),
+      end: async pid => { groups.push(pid); return 'terminated'; },
+      ledger: { read: async () => ledger, write: async text => { ledger = text; },
+        startTimes: async pids => new Map(running().filter(item => pids.includes(item.pid)).map(item => [item.pid, item.started] as const)),
+        endProcess: async pid => { ended.push(pid); return 'terminated'; } } });
+    return { reconciler, registry, ended, groups, ledger: () => parseLedger(ledger), processes };
+  }
+  it('ends at start the CLI a killed run recorded, alone, and leaves its nohup grandchild, a foreign claude and a reused pid running', async () => {
+    const file = formatLedger([{ pid: 601, started: 5_000, launch: earlier.launch }, { pid: 602, started: 6_000, launch: earlier.launch }]);
+    const m = machine([
+      { pid: 900, ppid: 1, started: 1_000 }, // systemd --user, the subreaper that adopted the killed run's processes
+      { pid: 601, ppid: 900, started: 5_000, marker: earlier }, // the recorded CLI
+      { pid: 650, ppid: 900, started: 5_500, marker: earlier }, // a `nohup` gate the session started: it carries the CLI's environment
+      { pid: 602, ppid: 1, started: 6_500, marker: earlier }, // the recorded pid, reused by a later process
+      { pid: 680, ppid: 1, started: 2_000 }, // the owner's own claude in a terminal
+    ], file);
+    m.reconciler.start();
+    await m.reconciler.earlierRunEnded();
+    expect(m.ended).toEqual([601]);
+    expect(m.groups).toEqual([]);
+    expect(m.reconciler.counts().orphan).toBe(1);
+    expect(m.ledger()).toEqual([]);
+  });
+  it('records each CLI it launches by pid and start time, keeps it across passes, and drops it once the pid runs another process', async () => {
+    const m = machine([{ pid: 701, ppid: CONTROLLER, started: 9_000, marker: mine }, { pid: 702, ppid: CONTROLLER, started: 9_100, marker: mine }]);
+    m.registry.register({ pid: 702, kind: 'session', purpose: 'claude session', startedAt: 0 });
+    await m.reconciler.record([701]);
+    expect(m.ledger()).toEqual([{ pid: 701, started: 9_000, launch: mine.launch }, { pid: 702, started: 9_100, launch: mine.launch }]);
+    m.processes[0]!.started = 9_900;
+    await m.reconciler.record();
+    expect(m.ledger()).toEqual([{ pid: 702, started: 9_100, launch: mine.launch }]);
   });
 });
 

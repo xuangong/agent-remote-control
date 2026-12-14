@@ -77,6 +77,17 @@ function unjudge(routine: Routine, run: number): void {
   if (!routine.beat || kept?.length === routine.beat.judged?.length) return;
   if (kept?.length) routine.beat.judged = kept; else delete routine.beat.judged;
 }
+/**
+ * A run's result reached its bot: a routine wake, kept as the work routine's last wake (`beat.wokeAt`) so wakes close together go as one (W33).
+ * Within `WORK_BATCH_MINUTES` of the last wake the result waits as a normal input instead: it goes with the bot's next input, or when its hold ends.
+ */
+function batchResult(teams: readonly SavedTeam[], inbox: SavedTeam, chain: string, now: number): void {
+  const box = inbox.inbox!, work = box.routines?.find(routine => routine.work);
+  if (!work) return;
+  const beat = work.beat ??= { watch: boardWatch(box.board), step: 0 };
+  if (now >= (beat.wokeAt ?? -Infinity) + WORK_BATCH_MINUTES * 60_000) { beat.wokeAt = now; return; }
+  for (const team of teams) for (const message of team.messages) if (message.chain === chain && message.status === 'queued') message.priority = 'normal';
+}
 /** The work routine starts counting again from the floor: the board changed, a message reached the bot, or a run woke it. */
 function restartWork(box: NonNullable<SavedTeam['inbox']>, routine: Routine, now: number, watch = routine.beat?.watch ?? boardWatch(box.board)): void {
   const floor = workFloor(box.board?.items ?? []);
@@ -308,9 +319,10 @@ export class BotRoutines {
   /**
    * A turn of a routine's chain ended, in the run's own sub-session (`run`), in the main session of the bot whose routine it is (`main`), or in
    * another session (`other`: another bot, a sub-session). The run's own turn (the first one the run's own session ends) settles the run and is
-   * its cost; any other turn of the chain is the run's follow-on work and is counted apart. Both count in the work routine's daily tally, which is
-   * what the routine spent. The chain holds only what the run set off: the turn it woke in the bot's main session ends the main session's part
-   * (`wokenTurnEndedAt`), and every session leaves the chain when its turn ends (`BotChains.enters`, `BotChains.leave`).
+   * its cost, and the routine's daily tally. The one turn the run woke in the bot's main session (`wokenTurnEndedAt`) is its follow-on work,
+   * counted apart and never in the tally; every other turn of the chain (what that turn set to work) is the bot's own work, never the run's.
+   * A finished run whose result reaches its bot is a routine wake of that bot: within `WORK_BATCH_MINUTES` of the last one it waits for the bot's
+   * next input instead (`batchResult`).
    */
   async turnEnded(chainId: string, used?: { tokens: number; usd: number; flags: string[] }, outcome: 'finished' | 'failed' | 'interrupted' = 'finished', reason?: string, by: 'run' | 'main' | 'other' = 'run'): Promise<void> {
     await this.broker.change(teams => {
@@ -318,17 +330,20 @@ export class BotRoutines {
       for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
         const run = routine.runs.find(item => item.chain === chainId);
         if (!run) continue;
-        const own = by !== 'other' && run.state !== 'done' && run.state !== 'failed';
+        const own = by !== 'other' && run.state !== 'done' && run.state !== 'failed', woken = !own && by === 'main' && run.wokenTurnEndedAt === undefined;
         if (by === 'main') run.wokenTurnEndedAt ??= now;
+        if (!own && !woken) continue;
         if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
         if (own && run.state === 'failed' && run.outcome === 'triage') unjudge(routine, run.n);
         if (own && run.state === 'failed') this.trouble(team, routine, run, now);
-        // The run's own cost is settled: its record has a follow-on figure from now on, empty until a later turn of its chain ends.
+        // The run's own cost is settled: its record has a follow-on figure from now on, empty until the turn it woke ends.
         if (own) run.followOn ??= { turns: 0, tokens: 0, usd: 0 };
-        if (used) routine.usage = addUsage(routine.usage, dayKey(now, this.zone(routine)), { usd: used.usd, tokens: used.tokens });
         // A run in a sub-session of its own that finished carries what it found, and the time it read up to, to the next run (design E).
-        if (own && by === 'run' && outcome === 'finished' && !routine.work && !routine.review) this.carry(routine, run, reason, now);
-        if (used && own) { run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags; }
+        if (own && by === 'run' && outcome === 'finished' && !routine.work && !routine.review) { this.carry(routine, run, reason, now); if (!routineSilent(reason)) batchResult(teams, team, chainId, now); }
+        if (used && own) {
+          routine.usage = addUsage(routine.usage, dayKey(now, this.zone(routine)), { usd: used.usd, tokens: used.tokens });
+          run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags;
+        }
         else if (used) run.followOn = { turns: (run.followOn?.turns ?? 0) + 1, tokens: (run.followOn?.tokens ?? 0) + used.tokens, usd: (run.followOn?.usd ?? 0) + used.usd };
         team.revision++; team.updatedAt = now;
       }
@@ -480,6 +495,21 @@ export class BotRoutines {
   private inSub(routine: Routine): boolean { return !routine.work && !routine.review && (!!routine.model || routine.schedule.kind === 'event') && this.options.startSub !== undefined; }
   /** Whether a routine's tally for the local day has reached its daily ≈$ cap. */
   private capped(routine: Routine, now: number): boolean { return routineSpent(routine, dayKey(now, this.zone(routine))) >= routineDailyCap(routine); }
+  /**
+   * A due time that finds the routine's tally for the local day at its daily cap is skipped, said once on the page (`skipOnce`), and the bot is told
+   * once that day, except of its self-review: what the routine spent, its cap, that it runs again the next local day and who can raise the cap. Inside a change.
+   */
+  private capSkip(inbox: SavedTeam, routine: Routine, dueAt: number, now: number, trigger: RoutineRun['trigger'] = 'schedule'): void {
+    this.skipOnce(routine, dueAt, now, 'daily cap', trigger);
+    if (routine.review) return;
+    const zone = this.zone(routine), day = dayKey(now, zone), seat = inbox.members[0]!, id = digest(['routine-cap', inbox.id, routine.id, day]);
+    if (inbox.messages.some(item => item.id === id) || inbox.deliveryReceipts?.some(item => item.id === id)) return;
+    const usd = (value: number) => `≈$${value < 10 ? value.toFixed(2) : Math.round(value)}`, raise = routine.by === 'bot' ? 'Raise it with set_routine (max_usd_per_day) if it should run today' : 'The person can raise it on the routine\'s line';
+    const text = routineText({ name: routine.name, detail: 'skipped: daily cap', quiet: true,
+      prompt: `This routine's own runs cost ${usd(routineSpent(routine, day))} today, its daily cap of ${usd(routineDailyCap(routine))}, so its due times are skipped until the next local day starts (${zone}). Follow-on work (your turns that read its results) does not count. ${raise}; otherwise nothing is needed.` });
+    const message = { id, from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now };
+    try { assertTeamQueueCapacity(inbox, message); inbox.messages.push(message); } catch { /* A full queue already has the bot's attention; the skip stays recorded. */ }
+  }
   /** A skip that repeats the one before it (the same cause, nothing ran between) adds no row: the routine says it once. */
   private skipOnce(routine: Routine, dueAt: number, now: number, reason: string, trigger: RoutineRun['trigger'] = 'schedule'): void {
     const last = routine.runs.at(-1);
@@ -589,7 +619,7 @@ export class BotRoutines {
     if (!settled(inbox) || routine.runs.some(run => run.state === 'waiting' || run.state === 'running')) { next(); return; }
     const refused = this.options.refuse?.(inbox, routine, now);
     if (refused) { this.skip(routine, now, now, refused); next(); return; }
-    if (this.capped(routine, now)) { this.skipOnce(routine, now, now, 'daily cap'); next(); return; }
+    if (this.capped(routine, now)) { this.capSkip(inbox, routine, now, now); next(); return; }
     const signals = workSignals(this.workFacts(inbox, teams, now, waited * 60_000));
     if (!signals.length) { beat.step = Math.min(beat.step + 1, 10); this.skip(routine, now, now, 'no signal'); next(); return; }
     // A wake soon after the last one waits and goes with it: the check comes back when the window ends and wakes once with every signal standing
@@ -643,7 +673,7 @@ export class BotRoutines {
     const refused = this.options.refuse?.(inbox, routine, now);
     if (refused) { this.skip(routine, now, now, refused); return; }
     if (routine.runs.filter(run => run.state !== 'skipped' && now - run.dueAt < DAY_MS).length >= (routine.maxRunsPerDay ?? REVIEW_RUNS_PER_DAY)) { this.skip(routine, now, now, 'daily limit'); return; }
-    if (this.capped(routine, now)) { this.skipOnce(routine, now, now, 'daily cap'); return; }
+    if (this.capped(routine, now)) { this.capSkip(inbox, routine, now, now); return; }
     if (box.review?.at !== undefined) this.lastReview.set(inbox.id, box.review.at); else this.lastReview.delete(inbox.id);
     box.review = { turns: 0, at: now };
     this.queue(inbox, teams, routine, now, now, 'schedule', 0, started);
@@ -686,7 +716,7 @@ export class BotRoutines {
             const refused = this.options.refuse?.(inbox, routine, now);
             if (refused) { this.skip(routine, now, now, refused, 'event'); continue; }
             if (routine.maxRunsPerDay !== undefined && routine.runs.filter(run => run.state !== 'skipped' && now - run.dueAt < DAY_MS).length >= routine.maxRunsPerDay) { this.limited(inbox, routine, now, now, 'event'); continue; }
-            if (this.capped(routine, now)) { this.skipOnce(routine, now, now, 'daily cap', 'event'); continue; }
+            if (this.capped(routine, now)) { this.capSkip(inbox, routine, now, now, 'event'); continue; }
             routine.lastEventAt = now;
             this.queue(inbox, teams, routine, now, now, 'event', 0, started, { events, dropped });
             continue;
@@ -704,7 +734,7 @@ export class BotRoutines {
           const refused = this.options.refuse?.(inbox, routine, now);
           if (refused) { this.skip(routine, dueAt, now, refused); continue; }
           if (routine.maxRunsPerDay !== undefined && routine.runs.filter(run => run.state !== 'skipped' && now - run.dueAt < DAY_MS).length >= routine.maxRunsPerDay) { this.limited(inbox, routine, dueAt, now); continue; }
-          if (this.capped(routine, now)) { this.skipOnce(routine, dueAt, now, 'daily cap'); continue; }
+          if (this.capped(routine, now)) { this.capSkip(inbox, routine, dueAt, now); continue; }
           this.queue(inbox, teams, routine, dueAt, now, 'schedule', 0, started);
         }
         inbox.revision++; inbox.updatedAt = now;

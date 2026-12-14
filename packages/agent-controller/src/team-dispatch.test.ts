@@ -11,7 +11,7 @@ import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
 
 const pendingApproval: AgentSnapshotPayload['pendingInteractions'][number] = { requestId: 'approval', kind: 'tool_approval', toolCallId: 'call', toolName: 'shell', summary: 'Run', detail: { type: 'shell', command: 'pwd' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
 
-async function fixture(options: { resident?: () => boolean; workspace?: (directory: string) => string | undefined } = {}) {
+async function fixture(options: { resident?: () => boolean; workspace?: (directory: string) => string | undefined; poll?: (teams: unknown[]) => unknown[] } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'team-dispatch-')), cache = createOperationCache();
   const ref = (nativeSessionId: string): NativeSessionRef => ({ controllerId: 'controller', providerId: 'fixture', nativeSessionId });
   const payload: AgentSnapshotPayload = {
@@ -49,7 +49,7 @@ async function fixture(options: { resident?: () => boolean; workspace?: (directo
     ...(options.workspace ? { workspace: async () => options.workspace!(directory) } : {}),
     execute: createOperationExecutor(cache, 'team-test', { admit: () => { if (changeOnAdmission === 'connection') payload.runtimeInfo.connection = { state: 'reconnecting' }; if (changeOnAdmission === 'route') current = false; } }),
   };
-  runtime = new TeamRuntime(directory, access, call => broker.hostCall('host', call), 1000000);
+  runtime = new TeamRuntime(directory, access, async call => { const value = await broker.hostCall('host', call); return call.action === 'poll' && options.poll ? options.poll(value as unknown[]) : value; }, 1000000);
   // A bot's inbox: its main session is the only seat, and what reaches the bot waits there between turns.
   const member = { id: 'bot', hostId: 'host', providerId: 'fixture', nativeSessionId: 'worker', role: 'requester' as const, name: 'Worker', responsibility: '', cwd: directory,
     creation: 'ready' as const, activity: 'idle' as const, summary: '', updatedAt: 1 };
@@ -86,6 +86,18 @@ it.each(['interaction without active turn', 'reconnecting', 'unsupported', 'star
     await context.runtime.tick();
     expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted', acceptance: 'handled' });
     expect(context.deliveries).toEqual([{ text: expect.stringContaining('Read the result while working.'), delivery: 'immediate' }]);
+  } finally { await context.close(); }
+}, 5000);
+
+it('delivers past a field a newer Relay adds and past a team it cannot read, so neither holds the Host\'s deliveries (item 113)', async () => {
+  // A newer Relay's poll: the bot's team carries fields this Controller does not name, at its top and inside a message, and another team is not one it can read.
+  const context = await fixture({ poll: teams => [
+    ...teams.map(team => ({ ...(team as Team), carry: { run: 28 }, messages: (team as Team).messages.map(message => ({ ...message, heldUntil: 1 })) })),
+    { id: 'future', kind: 'something new' }] });
+  try {
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([{ text: 'Read the result while working.', delivery: 'immediate' }]);
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted', acceptance: 'handled' });
   } finally { await context.close(); }
 }, 5000);
 

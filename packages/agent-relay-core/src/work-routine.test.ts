@@ -371,7 +371,7 @@ describe('what a check costs', () => {
     expect(row!.usd).toBeCloseTo(0.025, 6);
     expect(f.broker.unattended.usageOf(ids.chief).today.usd).toBeCloseTo(0.025, 6);
   });
-  it('counts the bot\'s turn the triage woke as the run\'s follow-on work, both in the routine\'s tally, and a skipped check costs nothing', async () => {
+  it('counts the bot\'s turn the triage woke as the run\'s follow-on work, apart from the routine\'s tally, and a skipped check costs nothing', async () => {
     const f = fixture({ models: ['claude-haiku-4-5'] }); await f.board(working);
     await f.tick(5 * MIN);
     await f.wake('Stalled.');
@@ -381,12 +381,14 @@ describe('what a check costs', () => {
     expect(f.work().runs[0]!.usd).toBeCloseTo(1, 6);
     expect(f.work().runs[0]!.followOn).toMatchObject({ turns: 1, tokens: 1_000_000 });
     expect(f.work().runs[0]!.followOn!.usd).toBeCloseTo(1, 6);
-    expect(f.work().usage![0]!.usd).toBeCloseTo(2, 6);
+    // The tally is what the routine's own runs cost, the figure its daily cap guards (item 113); the woken turn still counts as unattended work.
+    expect(f.work().usage![0]!.usd).toBeCloseTo(1, 6);
+    expect(f.broker.unattended.usageOf(ids.chief).today.usd).toBeCloseTo(2, 6);
     const g = fixture(); await g.board(waiting); await g.tick(30 * MIN);
     expect(g.work().runs[0]!.usd).toBeUndefined();
     expect(g.work().usage).toBeUndefined();
   });
-  it('charges a wake only the turn it woke: the bot\'s later turns count in neither the run, the routine\'s tally nor the unattended budget', async () => {
+  it('charges a wake only the turn it woke, as follow-on work outside the routine\'s tally: the bot\'s later turns count in neither the run, the tally nor the unattended budget', async () => {
     const f = fixture({ models: ['claude-haiku-4-5'] }); await f.board(working);
     await f.tick(5 * MIN);
     await f.wake('An answer is owed.');
@@ -399,7 +401,7 @@ describe('what a check costs', () => {
     expect(run.usd).toBeCloseTo(0.05, 6);
     expect(run.followOn).toMatchObject({ turns: 1, tokens: 1_000_000 });
     expect(run.followOn!.usd).toBeCloseTo(1, 6);
-    expect(f.work().usage![0]!.usd).toBeCloseTo(1.05, 6);
+    expect(f.work().usage![0]!.usd).toBeCloseTo(0.05, 6);
     expect(f.broker.unattended.usageOf(ids.chief).today.usd).toBeCloseTo(1.05, 6);
   });
   it('keeps the routine\'s runs and its cost after the last item is finished, and stops checking', async () => {
@@ -471,14 +473,23 @@ describe('wakes close together (W33)', () => {
 });
 
 describe('the work routine\'s daily cap (W34)', () => {
-  it('skips its checks once its tally for the day reaches its cap, says so once, and checks again when the person raises it', async () => {
+  it('skips its checks once its tally for the day reaches its cap, says so once, tells the bot once, and checks again when the person raises it', async () => {
     const f = fixture(); await f.board(working);
     await f.tick(5 * MIN);
     // The triage costs $6 (6M Haiku input tokens): past the default cap of $5.
     await f.endTriage({ model: 'claude-haiku-4-5', input: 6_000_000, output: 0, cacheCreation: 0, cachedInput: 0 }, 6_000_000);
     await f.board([{ key: 1, version: 1, status: 'open' }]);
-    await f.tick(5 * MIN); await f.tick(10 * MIN);
+    await f.tick(5 * MIN);
     expect(f.work().runs.slice(1)).toEqual([expect.objectContaining({ state: 'skipped', reason: 'daily cap' })]);
+    // The bot is told once what the routine spent, its cap and who raises it; the next skips that day tell it nothing more.
+    const told = parseTaskInputs(f.queued().at(-1)!.text)![0]!;
+    expect(told).toMatchObject({ kind: 'routine', name: 'work', detail: 'skipped: daily cap' });
+    expect(f.queued().at(-1)!.text).toContain('cost ≈$6.00 today, its daily cap of ≈$5.00');
+    expect(f.queued().at(-1)!.text).toContain('The person can raise it');
+    f.read();
+    await f.tick(10 * MIN); await f.tick(10 * MIN);
+    expect(f.work().runs.slice(1)).toEqual([expect.objectContaining({ state: 'skipped', reason: 'daily cap' })]);
+    expect(f.queued()).toEqual([]);
     expect(f.triages()).toHaveLength(1);
     await f.act({ action: 'routine_set', botId: ids.chief, name: 'work', schedule: { kind: 'quiet', minutes: 5 }, maxUsdPerDay: 20 });
     expect(f.work().maxUsdPerDay).toBe(20);

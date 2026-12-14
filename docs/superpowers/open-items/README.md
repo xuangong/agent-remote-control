@@ -31,7 +31,7 @@ open
 ```
 
 <!-- open-items:start (generated from the item files by scripts/open-items.mjs; pnpm postmerge writes it on main) -->
-12 open, 6 partly closed and 59 closed.
+13 open, 6 partly closed and 59 closed.
 
 | # | Item | Found in | Owner step | Status |
 |---|---|---|---|---|
@@ -112,4 +112,5 @@ open
 | [O76](O76.md) | The Relay's one Durable Object restarts every few hours and spends most of its CPU on fixed work per commit | end-to-end lag measurement of 2026-12-12 (wrangler tail, Workers analytics, Controller and Relay diagnostics) | Relay | partly closed |
 | [O77](O77.md) | Every publish of the session succession renders the whole Workbench and every shown conversation | item 80, the App test speed work (branch item-80-render-refactor, merged in 8d064255) | a later product round on Workbench rendering | open |
 | [O78](O78.md) | Window mode's tracked sessions do not see a turn that ended with background work still running | item 110 (conversation-column V28) | the bot that owns item 110 | closed in item 110 (branch item-110-background-state) |
+| [O79](O79.md) | A closed set that holds one value still refuses a value it does not know | item 111 (wire-enumerated-values W1) | the bot that owns item 111 | open |
 <!-- open-items:end -->

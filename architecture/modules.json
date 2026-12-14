@@ -1234,12 +1234,31 @@
       "invariants": []
     },
     {
+      "name": "architecture-map",
+      "layer": 5,
+      "paths": [
+        "architecture/**"
+      ],
+      "scriptTests": [
+        "scripts/lib/flow-ids.test.mjs",
+        "scripts/lib/release-gate.test.mjs"
+      ],
+      "comment": "The module map and its exceptions. A change here runs the checks that read the map: every flow file is named by a module and every named flow has a file, and each flow id has one file.",
+      "seams": [],
+      "flows": [],
+      "invariants": []
+    },
+    {
       "name": "e2e",
       "layer": 5,
       "paths": [
         "packages/agent-remote-lab/e2e/**",
         "packages/agent-remote-debugger/e2e/**",
         "packages/agent-e2e/**"
+      ],
+      "scriptTests": [
+        "scripts/lib/flow-ids.test.mjs",
+        "scripts/lib/release-gate.test.mjs"
       ],
       "seams": [],
       "flows": [

@@ -4,7 +4,8 @@
 # scripts/lib/test-selection.mjs). The unit tests of modules that import a changed module run too when they reach the changed file
 # (nearest first, at most 80 files); the full `pnpm verify` runs everything at the end of a step. A change under scripts/ runs the
 # setup suite (`pnpm test:setup`, the module repository-scripts), and a change to the root package.json, the lockfile or the
-# workspace file runs the full `pnpm verify`, as releases do. Other files outside packages/ run nothing. The script tests that need
+# workspace file runs the full `pnpm verify`, as releases do. A change to a flow file or to architecture/ runs the flow
+# registration and flow-id checks (the `scriptTests` of the modules e2e and architecture-map). Other files outside packages/ run nothing. The script tests that need
 # native CLIs, a devbox or Windows run by hand or nightly, through their own suites.
 # The compatibility digest is not checked here: task branches never update it, and `pnpm postmerge` checks it on main.
 # Usage: pnpm verify:changed [base-commit]

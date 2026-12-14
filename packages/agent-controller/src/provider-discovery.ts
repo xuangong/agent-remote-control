@@ -8,7 +8,7 @@ import { isHostProviderChange, isHostProviderExecutableChange, type HostProvider
 import { sanitizeNativeEnvironment } from './execution-policy.js';
 import { createRegistryPort, windowsPathFromRegistry, type RegistryPort } from './platform/executables/windows-path.js';
 import { ProviderUnavailableError } from './provider-failure.js';
-import { listCandidates, validateExecutable } from './provider-executables.js';
+import { executablePorts, listCandidates, validateExecutable, type ExecutablePorts } from './provider-executables.js';
 import { providerNatives } from './provider-natives.js';
 import { createSwappableRegistration, type SwappableRegistration } from './provider-swap.js';
 import { createHostRegistrations, hostProviderIds } from './registrations.js';
@@ -27,10 +27,14 @@ export interface HostProviderExecutables {
   list(providerId: ProviderId, env: NodeJS.ProcessEnv, current: readonly string[]): Promise<HostProviderCandidate[]>;
   validate(providerId: ProviderId, path: string, env: NodeJS.ProcessEnv): Promise<{ resolved: string; version: string }>;
 }
-const machineExecutables: HostProviderExecutables = {
-  list: (providerId, env, current) => listCandidates(providerId, env, undefined, current),
-  validate: (providerId, path, env) => validateExecutable(providerId, path, env),
-};
+/** The Host's listing and checks of executables on a machine: this one, or the files and `--version` answers a test supplies. */
+export function hostProviderExecutables(ports: ExecutablePorts = executablePorts): HostProviderExecutables {
+  return {
+    list: (providerId, env, current) => listCandidates(providerId, env, ports, current),
+    validate: (providerId, path, env) => validateExecutable(providerId, path, env, ports),
+  };
+}
+export type { ExecutablePorts } from './provider-executables.js';
 
 export interface HostProviderDiscovery {
   readonly registrations: AgentHostProviderRegistration[];
@@ -66,7 +70,7 @@ export async function createHostProviderDiscovery(options: {
   const path = join(options.stateDir, 'provider-settings.json');
   const platform = options.platform ?? process.platform;
   const registry = options.registry ?? createRegistryPort(options.env);
-  const machine = options.executables ?? machineExecutables;
+  const machine = options.executables ?? hostProviderExecutables();
   let disabled: string[] = [], executables: Record<string, string> = {};
   try { ({ disabled, executables } = readSettings(await readFile(path, 'utf8'))); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Could not read Host provider preferences; refusing to discard disabled providers.'); }

@@ -1,11 +1,11 @@
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentCapabilities, AgentProviderAdapter, AgentSession, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { CodexAppServerProvider } from '@orchardworks/agent-provider-codex';
 import { createScriptedAppServer } from '@orchardworks/agent-provider-codex/testing';
-import { createAgentHost, createCodexSessionDirectory, createHostProviderDiscovery, type AgentHostDirectory } from '@orchardworks/agent-remote-controller';
+import { createAgentHost, createCodexSessionDirectory, createHostProviderDiscovery, hostProviderExecutables, type AgentHostDirectory, type ExecutablePorts } from '@orchardworks/agent-remote-controller';
 import { connectToRelay } from '@orchardworks/agent-remote-fixtures';
 import { createHostBroker } from '@orchardworks/agent-relay-core';
 import { createRemoteHostUplinkClient, type RemoteHostUplinkClientOptions } from '@orchardworks/agent-session-runtime';
@@ -165,16 +165,25 @@ describe('S2 the Relay follows the providers a Controller offers', () => {
   });
 });
 
+/** A Linux machine whose only files are `programs`, each answering `--version` with its text; no process starts. */
+function machineWith(programs: Record<string, string>): ExecutablePorts {
+  const exists = (path: string) => Object.hasOwn(programs, path);
+  return { platform: 'linux', files: { isFile: exists, isExecutable: exists }, probe: { platform: 'linux', async execFile(file) {
+    if (!exists(file)) throw Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
+    return { stdout: programs[file]!, stderr: '' };
+  } } };
+}
+
 describe.skipIf(process.platform === 'win32')('S2 the owner chooses the executable of a coding agent through the Relay', () => {
   it('lists what the Host finds, refuses a program that cannot run, and starts the provider on the choice without a restart', async () => {
     const stateDir = await mkdtemp(join(tmpdir(), 'host-executable-live-'));
     closers.push(() => rm(stateDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
-    const program = join(stateDir, 'claude');
-    await writeFile(program, '#!/bin/sh\necho "2.1.250 (Claude Code)"\n'); await chmod(program, 0o755);
+    const program = '/tools/claude';
     const relay = await relayWith({ ownerSubject: 'owner' });
     const owner = { principalSubject: () => 'owner' };
     const claude = provider('claude'), started: Array<string | undefined> = [];
-    const discovery = await createHostProviderDiscovery({ stateDir, env: { AGENT_HOST_PROVIDERS: 'claude', PATH: stateDir }, platform: 'linux', create: async (id, env) => {
+    const discovery = await createHostProviderDiscovery({ stateDir, env: { AGENT_HOST_PROVIDERS: 'claude', PATH: '/tools' }, platform: 'linux',
+      executables: hostProviderExecutables(machineWith({ [program]: '2.1.250 (Claude Code)\n', '/usr/bin/claude': '1.0.0 (Claude Code)\n' })), create: async (id, env) => {
       if (id !== 'claude') throw new Error('Not installed');
       started.push(env?.AGENT_HOST_CLAUDE);
       if (env?.AGENT_HOST_CLAUDE !== program) throw new Error('No Claude Code here.');
@@ -191,8 +200,8 @@ describe.skipIf(process.platform === 'win32')('S2 the owner chooses the executab
 
     const listed = await request('provider-executable?providerId=claude');
     expect(listed?.status).toBe(200);
-    // The folders named by the PATH come first; known install folders of the machine running the test may follow.
-    expect((await listed!.json()).candidates[0]).toEqual({ path: program, source: 'path', version: '2.1.250' });
+    // The folders named by the PATH come first, then the known install folders.
+    expect((await listed!.json()).candidates).toEqual([{ path: program, source: 'path', version: '2.1.250' }, expect.objectContaining({ path: '/usr/bin/claude', source: 'known' })]);
     expect((await request('provider-executable?providerId=claude', undefined, { principalSubject: () => 'stranger' }))?.status).toBe(403);
 
     const revision = (await (await request('provider-settings'))!.json()).revision;

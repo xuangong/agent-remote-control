@@ -160,11 +160,15 @@ it('reads audio and video in parts when the Host reads parts, and any other file
   await expect.poll(() => container.querySelector('video')?.getAttribute('src')).toMatch(/^blob:/);
   expect(ranges).toEqual([['./film.mp4', 0, 64 * 1024]]);
 
+  // Any other name is read whole, without asking for parts.
   await rerender(container, <FilePreview request={{ ...base, locator: './notes.txt', context }} onClose={() => {}} />);
   await expect.poll(() => container.textContent).toContain('plain text');
   expect(wholeReads).toEqual(['read']);
-  // A Controller from before ranged reads refuses them: the file is read whole.
-  const older = { ...context, readRange: async () => { throw new Error('unsupported_command'); } };
-  await rerender(container, <FilePreview request={{ ...base, locator: './old.txt', context: older }} onClose={() => {}} />);
+  expect(ranges).toHaveLength(1);
+  // A media name whose bytes are not media, and a Controller from before ranged reads, are read whole.
+  await rerender(container, <FilePreview request={{ ...base, locator: './not-really.mp3', context }} onClose={() => {}} />);
   await expect.poll(() => wholeReads.length).toBe(2);
+  const older = { ...context, readRange: async () => { throw new Error('unsupported_command'); } };
+  await rerender(container, <FilePreview request={{ ...base, locator: './old.mp4', context: older }} onClose={() => {}} />);
+  await expect.poll(() => wholeReads.length).toBe(3);
 });

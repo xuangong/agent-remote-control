@@ -16,6 +16,8 @@ import { useTranslate } from './locale.js';
 
 const ReadOnlyCode = lazy(() => import('./ReadOnlyCode.js'));
 type Loaded = Awaited<ReturnType<typeof loadLocalResource>>;
+/** The names of audio and video files the agent may link. */
+const MEDIA_NAME = /\.(?:mp4|m4v|mov|webm|mkv|ogv|3gp|mp3|m4a|m4b|aac|wav|flac|ogg|oga|opus)$/i;
 const textTypes = new Set(['text/plain', 'text/markdown', 'text/x-markdown', 'text/html', 'application/json', 'image/svg+xml']);
 
 export function FilePreview({ request, onClose }: { readonly request: FilePreviewRequest; readonly onClose: () => void }) {
@@ -48,9 +50,10 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
       current = false; setLoading(false); setFailure(t('timeline.file.timedOut'));
     }, 20_000);
     setStreamed(undefined);
-    // Audio and video are read in parts, whatever their size; any other file, or a Host that reads no parts, is read whole.
+    // A file named as audio or video is read in parts, whatever its size, when it is media by its bytes; any other file, or a
+    // Host that reads no parts, is read whole. The name only chooses which read goes first.
     const readRange = request.context.readRange;
-    const probe = readRange ? readRange(target.locator, request.sourceLocator, 0, MEDIA_PROBE_BYTES).catch(() => undefined) : Promise.resolve(undefined);
+    const probe = readRange && MEDIA_NAME.test(target.locator) ? readRange(target.locator, request.sourceLocator, 0, MEDIA_PROBE_BYTES).catch(() => undefined) : Promise.resolve(undefined);
     void probe.then(first => {
       if (!current) return;
       if (first?.status === 'available' && readRange) {

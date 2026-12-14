@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { AgentMessageOptions } from '@orchardworks/agent-provider-sdk';
 import type { AgentSnapshotPayload, NativeSessionRef, Team, TeamMessage } from '@orchardworks/agent-remote-protocol';
 import { createOperationCache, createOperationExecutor, type SessionWireAgent } from '@orchardworks/agent-session-runtime';
@@ -58,7 +58,9 @@ async function fixture(options: { resident?: () => boolean; workspace?: (directo
   state = [{ id: 'team', operationId: 'inbox', revision: 1, source, title: 'Worker', status: 'active', members: [member], messages: [message], createdAt: 1, updatedAt: 1, inbox: { botId: `b_${'0'.repeat(32)}` } }];
   const bound = await runtime.create({ teamId: 'team', source, member: { ...member, creation: 'reserved' }, inbox: { botId: `b_${'0'.repeat(32)}` } });
   const team = state[0]!;
-  return { runtime, payload, deliveries, acquired, message, recipient: ref('worker'), directory, bound,
+  return { runtime, payload, deliveries, acquired, message, recipient: ref('worker'), directory, bound, member, source,
+    /** The Relay's saved teams, as a test changes them. */
+    teams: () => state,
     /** The bot's inbox holds nothing, and the busy its Host last reported stands. */
     lastReportedBusy() { state[0]!.messages = []; state[0]!.members[0]!.activity = 'busy'; acquired.length = 0; },
     acceptAs(value: typeof acceptance) { acceptance = value; },
@@ -99,6 +101,30 @@ it('delivers past a field a newer Relay adds and past a team it cannot read, so 
     expect(context.deliveries).toEqual([{ text: 'Read the result while working.', delivery: 'immediate' }]);
     expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted', acceptance: 'handled' });
   } finally { await context.close(); }
+}, 5000);
+
+it('delivers the teams it reads while one stays unreadable, and keeps that team\'s seat until it reads it again (W37)', async () => {
+  const unreadable = { on: true };
+  // The second team is a task this Host holds the owner's seat of; while `unreadable.on`, the Relay sends it in a shape this Controller cannot read.
+  const context = await fixture({ poll: teams => teams.map(team => unreadable.on && (team as Team).id === 'task' ? { ...(team as Team), title: '' } : team) });
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+  try {
+    const leader = { ...context.member, id: 'leader', nativeSessionId: 'helper', role: 'leader' as const, name: 'Helper' }, owner = { ...context.member, id: 'owner' };
+    const brief: TeamMessage = { id: 'task-result', from: leader.id, to: owner.id, text: 'The helper finished.', status: 'queued', createdAt: 1 };
+    context.teams().push({ id: 'task', operationId: 'task', revision: 1, source: context.source, title: 'Help', status: 'active', members: [leader, owner], messages: [], createdAt: 1, updatedAt: 1,
+      task: { title: 'Help', brief: 'Help out.', state: 'working', createdAt: 1, updatedAt: 1 } } as SavedTeam);
+    await context.runtime.create({ teamId: 'task', source: context.source, member: { ...owner, creation: 'reserved' }, task: { title: 'Help' } });
+    // The inbox's input is delivered beside the team it cannot read.
+    await context.runtime.tick();
+    expect(context.deliveries.map(item => item.text)).toEqual([expect.stringContaining('Read the result while working.')]);
+    // Long past the time after which a team the Relay no longer lists is forgotten, the unreadable one is still listed: its seat stays.
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await context.runtime.tick();
+    unreadable.on = false;
+    context.teams().find(team => team.id === 'task')!.messages.push(brief);
+    await context.runtime.tick();
+    expect(context.deliveries.map(item => item.text)).toContainEqual(expect.stringContaining('The helper finished.'));
+  } finally { vi.useRealTimers(); await context.close(); }
 }, 5000);
 
 it.each(['running', 'waiting'] as const)('leaves input queued while the bot\'s turn is %s, and delivers between turns without answering its pending interaction', async status => {

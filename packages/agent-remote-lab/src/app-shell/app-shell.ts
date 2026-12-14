@@ -10,12 +10,16 @@
  * - Built bundles are immutable (their names carry a content hash): the cache answers first and the network fills it. Only a whole
  *   bundle is kept, never an error or an HTML fallback, so a missing chunk still fails and the chunk recovery reloads (O27, O54).
  * - Other navigations (sign-in, previews, the file frame) come from the network and are never kept.
+ * - A Host audio or video file the page streams is answered at its stream address (`MEDIA_STREAM_PATH`) by media-stream-worker.ts,
+ *   never by the network, which has no such address.
  * - Every other request, the API and session traffic included, passes by: the worker neither answers nor keeps it. Where the browser
- *   has static routes (Chromium), they send those requests to the network without waking the worker (`DIRECT_ROUTES`).
+ *   has static routes, they send those requests to the network without waking the worker (`DIRECT_ROUTES`).
  * - A new build's worker takes over at once (`skipWaiting`) once its shell is stored, and deletes the caches of every build but the one
  *   before it, which pages that are still open on that build read their lazy bundles from.
  * Pure apart from its ports: the cache storage, the network and the event's lifetime come in as arguments.
  */
+
+import { MEDIA_STREAM_PATH } from '@orchardworks/agent-client-web/media-stream-worker';
 
 /** What a build stores for an offline start: its version and the bundles the page starts with. */
 export interface AppShell { readonly version: string; readonly files: readonly string[] }
@@ -47,14 +51,18 @@ export const SHELL_PAGE = '/';
 const CACHE_PREFIX = 'orchard-shell-';
 export const shellCacheName = (version: string) => `${CACHE_PREFIX}${version}`;
 
-/** How the worker answers a request: the app's page, a built bundle, another navigation from the network, or not at all. */
-export type ShellRoute = 'page' | 'bundle' | 'navigation' | 'pass';
+/**
+ * How the worker answers a request: the app's page, a built bundle, another navigation from the network, a media stream from the page
+ * that opened it, or not at all.
+ */
+export type ShellRoute = 'page' | 'bundle' | 'navigation' | 'stream' | 'pass';
 
 export function routeOf(request: ShellRequest, origin: string): ShellRoute {
   if (request.method !== 'GET') return 'pass';
   const url = new URL(request.url);
   if (url.origin !== origin) return 'pass';
   if (request.mode === 'navigate') return (url.pathname === '/' || url.pathname === '/index.html') && !url.searchParams.has('preview') ? 'page' : 'navigation';
+  if (url.pathname.startsWith(MEDIA_STREAM_PATH)) return 'stream';
   return url.pathname.startsWith('/assets/') ? 'bundle' : 'pass';
 }
 
@@ -76,12 +84,15 @@ export type DirectRoute =
   | { readonly navigations: true; readonly source: 'fetch-event' }
   | { readonly pathname: string; readonly ownOrigin: boolean; readonly source: 'fetch-event' | 'network' };
 /**
- * What the worker never answers, as the browser's static routes (first match wins): navigations and its own origin's built bundles come
- * to the worker, everything else goes straight to the network. It says what `routeOf` says; the worker registers it where the browser can.
+ * What the worker never answers, as the browser's static routes (first match wins): navigations, its own origin's built bundles and media
+ * streams come to the worker, everything else goes straight to the network. A pathname alone matches every origin, the worker's own
+ * included, so each own-origin path the worker answers is listed before the last route. It says what `routeOf` says; the worker
+ * registers it where the browser can.
  */
 export const DIRECT_ROUTES: readonly DirectRoute[] = [
   { navigations: true, source: 'fetch-event' },
   { pathname: '/assets/*', ownOrigin: true, source: 'fetch-event' },
+  { pathname: `${MEDIA_STREAM_PATH}*`, ownOrigin: true, source: 'fetch-event' },
   { pathname: '/*', ownOrigin: false, source: 'network' },
 ];
 
@@ -149,7 +160,8 @@ export function appShellWorker<Request extends ShellRequest>(shell: AppShell, po
         case 'page': return page(request, context);
         case 'bundle': return bundle(request, context);
         case 'navigation': return ports.fetch(request);
-        case 'pass': return undefined;
+        // The service worker answers a stream before the shell (media-stream-worker.ts); the network has no such address.
+        case 'stream': case 'pass': return undefined;
       }
     },
   };

@@ -772,7 +772,8 @@
         "E52b",
         "E52c",
         "E55",
-        "E58"
+        "E58",
+        "E60"
       ],
       "invariants": [
         "replica-absorb-by-key"
@@ -982,7 +983,8 @@
         "E56",
         "E58",
         "E59",
-        "E59b"
+        "E59b",
+        "E60"
       ],
       "invariants": [
         "draft-ownership",
@@ -1034,7 +1036,8 @@
         "E10",
         "E22",
         "E47",
-        "E58"
+        "E58",
+        "E60"
       ],
       "invariants": [
         "recovery-notice"

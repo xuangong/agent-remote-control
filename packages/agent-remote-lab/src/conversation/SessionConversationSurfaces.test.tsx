@@ -7,6 +7,7 @@ import type { WorkbenchMode } from '../kernel/workbench-mode.js';
 import { WorkspaceReady } from '../kernel/workspace-access.js';
 import { WindowLayoutContext } from '../kernel/window-workspace-context.js';
 import { TrackViewScope } from '../kernel/useSessionAttention.js';
+import { FilePreviewContext } from '@orchardworks/agent-client-web/react';
 import { SessionConversationMount, SessionConversationSurfaces, type SessionSurfaceDescriptor } from './SessionConversationSurfaces.js';
 import type { SessionConversationProps } from './SessionConversation.js';
 
@@ -15,17 +16,18 @@ vi.mock('./SessionConversation.js', async () => {
   const { useEffect, useContext, useLayoutEffect, useRef } = await import('react');
   const { WindowLayoutContext } = await import('../kernel/window-workspace-context.js');
   const { TrackViewScope } = await import('../kernel/useSessionAttention.js');
+  const { FilePreviewContext } = await import('@orchardworks/agent-client-web/react');
   return { SessionConversation(props: SessionConversationProps) {
     useEffect(() => { lifecycle.mounts++; return () => { lifecycle.unmounts++; }; }, []);
     useEffect(() => { lifecycle.attachmentEffects.push(props.attachmentEnabled); }, [props.attachmentEnabled]);
     lifecycle.pending = props.onPendingInputChange;
-    const layout = useContext(WindowLayoutContext), track = useContext(TrackViewScope);
+    const layout = useContext(WindowLayoutContext), track = useContext(TrackViewScope), files = useContext(FilePreviewContext);
     const draft = useRef<HTMLInputElement>(null);
     // What a view that becomes visible sees from its own layout effects, where it measures, scrolls and focuses.
     useLayoutEffect(() => { if (props.visible) lifecycle.shownParked.push(!draft.current?.isConnected || !!draft.current.closest('[hidden]')); }, [props.visible]);
     return <><input ref={draft} aria-label="Owned draft" defaultValue="draft" /><button data-pane-selection-ignore>Ignored action</button><output data-visible={props.visible} data-attach={props.attachmentEnabled}
       data-blocked={props.mutationBlocked} data-layout={layout?.window.id} data-track={!!track} data-managed={!!props.attachmentManaged}
-      data-agent={props.attachedSession?.agentId} /></>;
+      data-agent={props.attachedSession?.agentId} data-files={files?.scopeKey} /></>;
   } };
 });
 const target = { hostId: 'host', providerId: 'recorded', nativeSessionId: 'one', title: 'One' };
@@ -43,12 +45,14 @@ function Harness() {
   const [state, set] = useState({ mode: 'window' as WorkbenchMode, window: true, bot: true, scope: 'scope', transport: firstTransport, ready: true, generation: 0 });
   update = next => set(current => ({ ...current, ...next }));
   const descriptors = useMemo(() => ({ window: descriptor(state.transport, 'window'), bot: descriptor(state.transport, 'bot') }), [state.transport]);
-  return <WorkspaceReady.Provider value={state.ready}><SessionConversationSurfaces scope={state.scope} transport={state.transport} mode={state.mode}>
-    {(['window', 'bot'] as const).map(mode => <section key={mode} data-destination={mode}>
+  // Each mode has its own file preview outlet, and the app's outermost one sits above the surfaces, as in the Workbench.
+  const outlets = useMemo(() => Object.fromEntries((['app', 'window', 'bot'] as const).map(scopeKey => [scopeKey, { scopeKey, open: () => {} }])), []);
+  return <WorkspaceReady.Provider value={state.ready}><FilePreviewContext.Provider value={outlets.app}><SessionConversationSurfaces scope={state.scope} transport={state.transport} mode={state.mode}>
+    {(['window', 'bot'] as const).map(mode => <section key={mode} data-destination={mode}><FilePreviewContext.Provider value={outlets[mode]}>
       <button onClick={() => update({ mode })}>{mode === 'window' ? 'Window mode' : 'Bot mode'}</button>
       {state[mode] ? <SessionConversationMount key={`${mode}:${state.generation}`} mode={mode} descriptor={descriptors[mode]} active={state.mode === mode} /> : null}
-    </section>)}
-  </SessionConversationSurfaces></WorkspaceReady.Provider>;
+    </FilePreviewContext.Provider></section>)}
+  </SessionConversationSurfaces></FilePreviewContext.Provider></WorkspaceReady.Provider>;
 }
 beforeEach(() => { lifecycle.shownParked.length = 0; lifecycle.mounts = 0; lifecycle.unmounts = 0; lifecycle.pending = undefined; lifecycle.attachmentEffects.length = 0; lifecycle.selectWindowPane.mockClear(); });
 
@@ -164,6 +168,15 @@ it('captures Window contexts and removes them in Bot without remounting', async 
   expect(container.querySelector('input')).toBe(input);
 });
 
+it('opens a file in the preview outlet of the mode that shows the conversation, never the app\'s outermost one (message-links L3)', async () => {
+  const container = await render(<Harness />);
+  const files = () => container.querySelector('output')?.dataset.files;
+  expect(files()).toBe('window');
+  await act(async () => update({ mode: 'bot' }));
+  expect(files()).toBe('bot');
+  await act(async () => update({ mode: 'window' }));
+  expect(files()).toBe('window');
+});
 it('keeps distinct view slots separate even when they reference the same native session', async () => {
   const first = descriptor(firstTransport, 'window');
   const second = { ...first, slotId: 'second-slot', props: { ...first.props, viewId: 'second-slot' } };

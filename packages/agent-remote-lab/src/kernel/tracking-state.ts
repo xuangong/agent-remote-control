@@ -2,7 +2,7 @@ import { clearCacheOnClose, conversationLocalStorage } from './conversation-stor
 import type { AgentStatus, TimelineCursor } from '@orchardworks/agent-remote-protocol';
 import { translator, type RemoteSessionStatus, type Translate } from '@orchardworks/agent-client';
 import { validSessionStar, starKey, type SessionStar } from '@orchardworks/agent-remote-protocol/model';
-export interface SessionObservation { connection: RemoteSessionStatus; activity?: AgentStatus; background?: import('@orchardworks/agent-remote-protocol').BackgroundActivity; cursor?: TimelineCursor; changed?: boolean; attention?: 'pending' | 'idle'; error?: string; agentId?: string }
+export interface SessionObservation { connection: RemoteSessionStatus; activity?: AgentStatus | 'background'; background?: import('@orchardworks/agent-remote-protocol').BackgroundActivity; cursor?: TimelineCursor; changed?: boolean; attention?: 'pending' | 'idle'; error?: string; agentId?: string }
 export const MAX_TRACKED_SESSIONS = 8;
 
 /**
@@ -29,7 +29,8 @@ export function nextObservation(previous: SessionObservation | undefined, next: 
   const visibleResult = next.background?.status === 'visible' && (next.background.id !== previous?.background?.id || previous?.background?.status !== 'visible');
   if (visibleResult && activity === 'idle') attention = 'idle';
   else if (runtimeChanged) {
-    attention = activity === 'waiting' ? 'pending' : previous.activity === 'running' && activity === 'idle' ? 'idle' : undefined;
+    // A turn that ended with background work running is finished only when the last of that work ends (conversation-column V28).
+    attention = activity === 'waiting' ? 'pending' : (previous.activity === 'running' || previous.activity === 'background') && activity === 'idle' ? 'idle' : undefined;
   } else if (next.connection === 'ready' && activity !== undefined) {
     // Retain an unread reminder across reconnect only while that state still applies.
     if ((attention === 'pending' && activity !== 'waiting') || (attention === 'idle' && activity !== 'idle')) attention = undefined;
@@ -115,5 +116,5 @@ export function observationLabel(value?: SessionObservation, t: Translate = tran
   if (value.connection === 'unavailable') return t('team.observation.unavailable');
   if (value.error) return t('team.observation.failed');
   if (value.connection !== 'ready') return value.connection === 'disconnected' ? t('team.observation.disconnected') : t('team.observation.connecting');
-  return value.activity === 'starting' ? t('team.observation.starting') : value.activity === 'running' ? t('team.observation.working') : value.activity === 'waiting' ? t('team.observation.waiting') : value.activity === 'failed' ? t('team.observation.activityFailed') : value.activity === 'closed' ? t('team.observation.closed') : t('team.observation.ready');
+  return value.activity === 'starting' ? t('team.observation.starting') : value.activity === 'running' ? t('team.observation.working') : value.activity === 'background' ? t('team.observation.background') : value.activity === 'waiting' ? t('team.observation.waiting') : value.activity === 'failed' ? t('team.observation.activityFailed') : value.activity === 'closed' ? t('team.observation.closed') : t('team.observation.ready');
 }

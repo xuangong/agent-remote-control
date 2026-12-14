@@ -8,6 +8,7 @@ import { AgentInteractionRequest } from './interactions.js';
 import { AgentSessionSetting, AgentSessionSettingChange } from './session-settings.js';
 import { AgentUsage } from './timeline.js';
 import { ProtocolVersionSchema } from './version.js';
+import { withFallback } from './tolerant-read.js';
 
 const NonEmptyString = Type.String({ minLength: 1 });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(
@@ -15,10 +16,11 @@ const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => T
   { additionalProperties: false },
 );
 
-export const AgentStatus = Type.Union([
+/** A page that meets a status it does not know reads it as `idle` (protocol.md, "Enumerated values"). */
+export const AgentStatus = withFallback(Type.Union([
   Type.Literal('starting'), Type.Literal('idle'), Type.Literal('running'), Type.Literal('waiting'),
   Type.Literal('failed'), Type.Literal('closed'),
-]);
+]), 'idle');
 export type AgentStatus = Static<typeof AgentStatus>;
 
 export const AgentCapabilities = Strict({

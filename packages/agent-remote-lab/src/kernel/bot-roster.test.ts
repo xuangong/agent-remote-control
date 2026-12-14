@@ -244,3 +244,21 @@ it('shows a dormant bot online while a sub-session under it works, and never few
   expect(project('running', 2).presence).toEqual({ state: 'online', delegated: { subSessions: 2, subagents: 0 }, asleep: false });
   expect(project('idle', 0).presence).toEqual({ state: 'dormant', asleep: false });
 });
+
+it('reads a work session and a subagent whose turn ended while their background work runs as in the background, done once it ends, and counts them for their bot (conversation-column V28)', () => {
+  const owner = (id: string) => ({ hostId: 'host', providerId: 'recorded', nativeSessionId: id });
+  const work = (id: string, bot: string) => ({ ...createWindowView(id, { ...binding(id), subSessionOf: owner(bot) }, 'attached'), attachedTo: bot });
+  const child = (id: string, parent: string) => ({ ...createWindowView(id, { ...binding(id), parentNativeSessionId: parent }, 'attached'), attachedTo: parent });
+  const section = group('team', [createWindowView('lead', binding('lead'), 'primary'), work('atlas', 'lead'), child('probe', 'lead')]);
+  const project = (state: SessionActivityStatus) => projectBotRoster([section], [], { status: session => session.nativeSessionId === 'lead' ? 'idle' : state,
+    host: () => ({ online: true }), residency: () => ({ resident: true }) }).sections[0]!.rows[0]!;
+  const running = project('background');
+  expect([running.workSessions[0]!.state, running.subagents[0]!.state]).toEqual(['background', 'background']);
+  expect(running.presence).toEqual({ state: 'online', delegated: { subSessions: 1, subagents: 1 }, asleep: false });
+  const ended = project('idle');
+  expect([ended.workSessions[0]!.state, ended.subagents[0]!.state]).toEqual(['done', 'done']);
+  expect(ended.presence).toEqual({ state: 'online', asleep: false });
+  // The bot itself: its row says so, and its presence breathes, never ready or done.
+  const bot = projectBotRoster([group('solo', [createWindowView('lead', binding('lead'), 'primary')])], [], { status: () => 'background', host: () => ({ online: true }), residency: () => ({ resident: true }) }).sections[0]!.rows[0]!;
+  expect([bot.assistant.state, bot.assistant.sentence, bot.presence]).toEqual(['background', 'Running in the background', { state: 'online', background: true, asleep: false }]);
+});

@@ -91,7 +91,8 @@ export function createTeamService(ports: TeamServicePorts) {
     },
     activity: (hostId, providerId, nativeSessionId) => {
       const state = brokerState.hosts.get(hostId)?.sessionStates?.states.get(JSON.stringify([providerId, nativeSessionId]))?.state;
-      return state === 'running' ? 'working' : state === 'waiting' ? 'needs_you' : 'idle';
+      // A bot whose background work still runs is not idle: moving it would end that work.
+      return state === 'running' || state === 'background' ? 'working' : state === 'waiting' ? 'needs_you' : 'idle';
     },
     rebind: (bot, binding) => rebindBot(bot.botId, binding) } : undefined;
   const teams = new TeamBroker({ chains, unattended, library, ...(options.alertChain ? { alertChain: options.alertChain } : {}),

@@ -1,0 +1,45 @@
+{
+  "negotiate": { "protocolVersion": "1.8.0", "type": "negotiate", "observation": "activity", "backgroundTasks": true },
+  "sequence": [
+    {
+      "name": "two tasks run after the turn",
+      "runtime": { "status": "idle", "backgroundTasks": [
+        { "id": "probe", "kind": "command", "title": "npx playwright test --repeat-each 30", "startedAt": "2026-12-14T10:00:00.000Z", "status": "running" },
+        { "id": "watch", "kind": "monitor", "title": "tail -f deploy.log", "startedAt": "2026-12-14T10:01:00.000Z", "status": "running" }
+      ] },
+      "payload": { "status": "idle", "backgroundTasks": 2 },
+      "activity": "background"
+    },
+    {
+      "name": "one ends, one still runs",
+      "runtime": { "status": "idle", "backgroundTasks": [
+        { "id": "probe", "kind": "command", "title": "npx playwright test --repeat-each 30", "startedAt": "2026-12-14T10:00:00.000Z", "status": "completed", "endedAt": "2026-12-14T10:05:00.000Z" },
+        { "id": "watch", "kind": "monitor", "title": "tail -f deploy.log", "startedAt": "2026-12-14T10:01:00.000Z", "status": "running" }
+      ] },
+      "payload": { "status": "idle", "backgroundTasks": 1 },
+      "activity": "background"
+    },
+    {
+      "name": "a turn runs beside the task",
+      "runtime": { "status": "running", "backgroundTasks": [
+        { "id": "watch", "kind": "monitor", "title": "tail -f deploy.log", "startedAt": "2026-12-14T10:01:00.000Z", "status": "running" }
+      ] },
+      "payload": { "status": "running", "backgroundTasks": 1 },
+      "activity": "running"
+    },
+    {
+      "name": "the last ends",
+      "runtime": { "status": "idle", "backgroundTasks": [
+        { "id": "watch", "kind": "monitor", "title": "tail -f deploy.log", "startedAt": "2026-12-14T10:01:00.000Z", "status": "stopped", "endedAt": "2026-12-14T10:09:00.000Z" }
+      ] },
+      "payload": { "status": "idle" },
+      "activity": "idle"
+    }
+  ],
+  "invalid": [
+    { "status": "idle", "backgroundTasks": 0 },
+    { "status": "idle", "backgroundTasks": 1001 },
+    { "status": "idle", "backgroundTasks": 1.5 },
+    { "status": "idle", "backgroundTasks": "2" }
+  ]
+}

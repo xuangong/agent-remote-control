@@ -8,6 +8,7 @@
  * - The offline reason clears by itself with its cause: the Host returns, the provider is found, or an open works (the facts change).
  * - Delegated work (P5): the page counts the bot's working sub-sessions from the Relay's Teams and its running subagents from its subagent list; an online bot
  *   with any says so beside its word ("Online · 2 sub-sessions working") and its dot breathes.
+ * - Its own background work (P21): an online bot whose turn ended while that work runs says so ("Online · Running in the background") and its dot breathes.
  */
 import { derivePresence, type DelegatedWork, type OfflineReason, type PresenceFacts, type PresenceHost, type PresenceState } from '@orchardworks/agent-remote-protocol';
 import { hostCondition, type HostFacts } from './host-condition.js';
@@ -40,6 +41,8 @@ export interface BotPresence {
   readonly failure?: string;
   /** Only on `online`: what works for the bot outside its own turn. */
   readonly delegated?: DelegatedWork;
+  /** Only on `online`: its own turn ended while its background work still runs (P21). */
+  readonly background?: true;
   /** The Resting mark, beside the presence. */
   readonly asleep: boolean;
   /** Only on `working`: its main session has been in this turn this many minutes, past the limit of a main session. */
@@ -79,7 +82,8 @@ export interface PresenceWords {
 
 export function presenceWords(presence: BotPresence, t: Translate = translator('en'), names: PresenceNames = {}): PresenceWords {
   const params = { host: names.host ?? t('presence.thisComputer'), provider: names.provider ?? t('presence.theAgent') };
-  if (presence.state === 'online' && presence.delegated) return { label: t('presence.online'), detail: delegatedWords(presence.delegated, t) };
+  if (presence.state === 'online' && (presence.delegated || presence.background)) return { label: t('presence.online'),
+    detail: [presence.background ? t('presence.background') : '', presence.delegated ? delegatedWords(presence.delegated, t) : ''].filter(Boolean).join(' · ') };
   if (presence.state === 'working' && presence.busyMinutes !== undefined) return { label: t('presence.working'), detail: t('presence.busyMain', { minutes: presence.busyMinutes }) };
   if (presence.state !== 'offline' || !presence.reason) return { label: t(STATE_WORDS[presence.state]) };
   if (presence.reason === 'reconnecting') return { label: t('presence.reconnecting'), detail: t(REASON_WORDS.reconnecting, params) };

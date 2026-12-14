@@ -114,10 +114,12 @@ function ChildBranch({ kind, row, rows, current, compact, onOpen, onDismiss }: {
   // Read through a subscription: a work session found to have no history redraws its row.
   useSyncExternalStore(unopenableSessions.subscribe, unopenableSessions.version);
   const words = kind === 'work' ? 'assistants.workSession' : 'assistants.subagent';
-  const needsYou = rows.some(child => child.state === 'needs_you'), working = rows.some(child => child.state === 'working');
+  // Background work after a turn is work still going on: the folded heading says it, and the child stays in the list, until the last of it ends.
+  const needsYou = rows.some(child => child.state === 'needs_you'), working = rows.some(child => child.state === 'working'), background = rows.some(child => child.state === 'background');
+  const rollup = needsYou ? 'needs_you' : working ? 'working' : background ? 'background' : undefined;
   const isCurrent = (child: SubagentRow) => !!current && sessionKey(current) === sessionKey(child.binding);
   const { shown, earlier } = splitChildList(rows, child => ({ title: readableTitle(child.title) || child.binding.nativeSessionId, ...(child.activityAt === undefined ? {} : { activityAt: child.activityAt }),
-    state: child.state === 'needs_you' || child.state === 'working' ? child.state : 'ended' }), Date.now(),
+    state: child.state === 'needs_you' || child.state === 'working' ? child.state : child.state === 'background' ? 'working' : 'ended' }), Date.now(),
     // The row on screen stays, and so does one nothing has said anything of yet: only a child known to have ended moves behind Earlier.
     child => isCurrent(child) || child.state === 'unknown');
   const place = (child: SubagentRow): BotPlace => ({ kind: 'session', session: { hostId: child.binding.hostId, providerId: child.binding.providerId, nativeSessionId: child.binding.nativeSessionId,
@@ -127,7 +129,7 @@ function ChildBranch({ kind, row, rows, current, compact, onOpen, onDismiss }: {
       aria-label={t(folded ? `${words}sShow` : `${words}sHide`, { name: row.name })}>
       <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} /><span>{t(`${words}s`, { name: row.name })}</span>
       <span className="lab-subagent-count">{shown.length}</span>
-      {folded && (needsYou || working) ? <span className="lab-subagent-rollup" data-state={needsYou ? 'needs_you' : 'working'} role="img" aria-label={t(`assistants.subagentState.${needsYou ? 'needs_you' : 'working'}`)} /> : null}
+      {folded && rollup ? <span className="lab-subagent-rollup" data-state={rollup} role="img" aria-label={t(`assistants.subagentState.${rollup}`)} /> : null}
     </Button>
     <div id={body} className="lab-subagents-body" hidden={folded}>
       {shown.length ? <ul className="lab-subagents" aria-label={t(`${words}s`, { name: row.name })}>{shown.map(renderRow)}</ul> : null}

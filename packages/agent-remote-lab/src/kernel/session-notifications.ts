@@ -130,7 +130,8 @@ export class SessionAttentionNotifications {
     if (next.activity === 'idle' && next.background?.status === 'silent') return;
     if (previous.cursor?.epoch !== next.cursor?.epoch) return;
     const reminder: Reminder | undefined = next.activity === 'waiting' ? 'waiting'
-      : (previous.activity === 'running' || visibleResult) && next.activity === 'idle' ? 'idle' : undefined;
+      // A turn that ended with background work running is finished only when the last of that work ends (conversation-column V28).
+      : (previous.activity === 'running' || previous.activity === 'background' || visibleResult) && next.activity === 'idle' ? 'idle' : undefined;
     if (!reminder) return;
     // A cursor gives all observers the same identity without inventing a native turn ID.
     await this.deliver(session, key, reminder, JSON.stringify([this.scope, key, reminder, next.cursor]), !!next.cursor, admission, clickScope);

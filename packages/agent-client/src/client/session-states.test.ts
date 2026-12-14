@@ -121,6 +121,9 @@ describe('a conversation this page shows (conversation-column V27, bot-presence 
     shown.live('running');
     shown.live('idle');
     expect(heard.slice(-2)).toEqual(['running', 'idle']);
+    // A turn that ended while its background work runs is that, never idle, on every surface that reads the show (conversation-column V28).
+    shown.live('background');
+    expect(store.view().shown!(thread)).toBe('background');
     shown.end();
     expect(store.view().shown!(thread)).toBeUndefined();
   });

@@ -12,6 +12,9 @@ export const SESSION_REMINDER_VECTORS: readonly { readonly before?: SessionActiv
   { before: 'running', state: 'idle', reminder: 'idle' },
   { before: 'waiting', state: 'idle' }, { before: 'failed', state: 'idle' }, { before: 'running', state: 'failed' }, { before: 'waiting', state: 'running' },
   { before: 'idle', state: 'running' }, { before: 'running', state: 'running' }, { before: 'waiting', state: 'waiting' }, { before: 'idle', state: 'idle' },
+  // A turn that ends with background work running is not finished: the reminder waits for the last of that work (conversation-column V28).
+  { state: 'background' }, { before: 'running', state: 'background' }, { before: 'background', state: 'background' }, { before: 'background', state: 'running' },
+  { before: 'background', state: 'idle', reminder: 'idle' }, { before: 'background', state: 'waiting', reminder: 'waiting' }, { before: 'idle', state: 'background' },
 ];
 
 /** Which reminders an assistant sends for its group's settings and its chat's details (`assistantReminders`). Read by the same consumers. */

@@ -32,12 +32,13 @@ function windowStatus(window: WorkspaceWindow, sessionStatus: (session: WindowSe
 function liveState(status: SessionActivityStatus | undefined): AssistantState | undefined {
   if (!status) return undefined;
   const state = assistantStatus({ activity: status, asleep: false, waitingToSend: false }).state;
-  return state === 'needs_you' || state === 'working' || state === 'failed' ? state : undefined;
+  // Background work after a turn is said as such, never left quiet like a finished turn (conversation-column V28).
+  return state === 'needs_you' || state === 'working' || state === 'background' || state === 'failed' ? state : undefined;
 }
 /** A state worded and coloured as the assistants say it. */
 function StatusWord({ state }: { state: AssistantState }) {
   const t = useTranslate();
-  return <span className="lab-bot-status" data-attention={state === 'needs_you' || undefined} data-failed={state === 'failed' || undefined} data-working={state === 'working' || undefined}>{assistantStateWord(state, t)}</span>;
+  return <span className="lab-bot-status" data-attention={state === 'needs_you' || undefined} data-failed={state === 'failed' || undefined} data-working={state === 'working' || state === 'background' || undefined} data-state={state}>{assistantStateWord(state, t)}</span>;
 }
 /**
  * How a view reads in In this Window. A bot reads as in Bot mode: its name, its role and label as tags, and where it stands

@@ -4,4 +4,4 @@ export { ASSISTANT_REMINDER_VECTORS, SESSION_REMINDER_VECTORS } from './testing/
 export { BOT_PRESENCE_VECTORS, type BotPresenceVector } from './testing/bot-presence.vectors.js';
 export { MOVE_REFUSAL_VECTORS, type MoveRefusalVector } from './testing/bot-migration.vectors.js';
 export { BOT_THREAD_VECTORS, THREAD_BOTS, type BotThreadVector } from './testing/bot-thread.vectors.js';
-export { readsFrameAcceptedAt0356 } from './testing/old-readers.js';
+export { activityAcceptedAt0356, readsFrameAcceptedAt0356, statesFrameAcceptedAt0358 } from './testing/old-readers.js';

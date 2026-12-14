@@ -1,7 +1,8 @@
 /**
  * What an assistant is doing, in one sentence (I3 plan, section 4.3). One pure rule over the facts a list row, the top bar and
  * the details panel already hold; the first matching state wins:
- * needs you, host uninstalled, host offline, failed, ended, resting, working, waiting to send, idle, unknown.
+ * needs you, host uninstalled, host offline, failed, ended, resting, working, background, waiting to send, idle, unknown.
+ * `background`: its turn ended while work its CLI started beside the turn still runs; it is never idle or done until that work ends (conversation-column V28).
  *
  * - Never speaks of connections: an unknown or offline activity alone is `unknown` or `host_offline`, never "working".
  * - Control notices (terminal in control, other controller, read only, agent unavailable) are the composer's words and do not
@@ -14,7 +15,7 @@ import { hostCondition } from './host-condition.js';
 
 export interface AssistantFacts {
   /** The session's activity; a superset of the shared session states. */
-  readonly activity: AgentStatus | 'unknown' | 'offline';
+  readonly activity: AgentStatus | 'background' | 'unknown' | 'offline';
   readonly host?: { readonly online: boolean; readonly reconnecting?: true; readonly name?: string; readonly uninstalled?: true; readonly uninstalledAt?: number };
   readonly asleep: boolean;
   /** An outbox entry waits for the session. */
@@ -26,13 +27,13 @@ export interface AssistantFacts {
   readonly replyUnread?: boolean;
 }
 
-export type AssistantState = 'needs_you' | 'working' | 'waiting_to_send' | 'failed' | 'ended' | 'host_uninstalled' | 'host_reconnecting' | 'host_offline' | 'resting' | 'idle' | 'unknown';
+export type AssistantState = 'needs_you' | 'working' | 'background' | 'waiting_to_send' | 'failed' | 'ended' | 'host_uninstalled' | 'host_reconnecting' | 'host_offline' | 'resting' | 'idle' | 'unknown';
 /** The avatar's moods; the same words the web client's avatar takes. */
 export type AssistantMood = 'idle' | 'working' | 'needs_you' | 'resting';
 export interface AssistantStatus { readonly state: AssistantState; readonly sentence: string; readonly mood: AssistantMood }
 
 const MOODS: Readonly<Record<AssistantState, AssistantMood>> = {
-  needs_you: 'needs_you', working: 'working', resting: 'resting',
+  needs_you: 'needs_you', working: 'working', background: 'working', resting: 'resting',
   waiting_to_send: 'idle', failed: 'idle', ended: 'idle', host_uninstalled: 'idle', host_reconnecting: 'idle', host_offline: 'idle', idle: 'idle', unknown: 'idle',
 };
 
@@ -48,6 +49,7 @@ function stateOf(facts: AssistantFacts): AssistantState {
   if (activity === 'closed' || notice?.kind === 'ended') return 'ended';
   if (facts.asleep) return 'resting';
   if (activity === 'running' || activity === 'starting') return 'working';
+  if (activity === 'background') return 'background';
   if (facts.waitingToSend) return 'waiting_to_send';
   return activity === 'idle' ? 'idle' : 'unknown';
 }
@@ -71,6 +73,7 @@ function sentenceOf(state: AssistantState, facts: AssistantFacts, t: Translate):
     case 'ended': return t('assistant.ended');
     case 'resting': return t('assistant.resting');
     case 'working': return facts.replyUnread && preview(facts.replyPreview) || t('assistant.working');
+    case 'background': return t('assistant.background');
     case 'waiting_to_send': return t('assistant.waitingToSend');
     case 'idle': return preview(facts.replyPreview) || t('assistant.ready');
     case 'unknown': return preview(facts.replyPreview);
@@ -90,6 +93,7 @@ export function assistantStateWord(state: AssistantState, t: Translate = transla
   switch (state) {
     case 'needs_you': return t('state.needsYou');
     case 'working': return t('state.working');
+    case 'background': return t('state.background');
     case 'failed': return t('state.failed');
     case 'host_uninstalled': return t('state.hostUninstalled');
     case 'host_reconnecting': return t('state.hostReconnecting');

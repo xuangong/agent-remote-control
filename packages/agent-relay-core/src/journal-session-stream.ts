@@ -1,6 +1,6 @@
 import type { JournalHead, JournalPageRequest, JournalPageResult, JournalRow } from '@orchardworks/agent-remote-journal';
 import {
-  decodeClientMessage, encodeServerMessage, JOURNAL_FILL_MAX_ITEMS, JOURNAL_OLDER_MAX_LIMIT, PROTOCOL_VERSION,
+  decodeClientMessage, encodeServerMessage, JOURNAL_FILL_MAX_ITEMS, JOURNAL_OLDER_MAX_LIMIT, PROTOCOL_VERSION, runningBackgroundTasks,
   type AgentSnapshotPayload, type AgentStatus, type BackgroundActivity, type ClientMessage, type HistoryPage, type NativeRefusal, type NativeSessionOwner, type ServerMessage, type TimelineCursor,
 } from '@orchardworks/agent-remote-protocol';
 
@@ -150,6 +150,8 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
   let activityOnly = false;
   /** The client asked for item keys: its pages and live events carry them, and it is told so. */
   let keyed = false;
+  /** The activity observer asked for the count of running background tasks (`negotiate.backgroundTasks`); a page built before it reads frames closed. */
+  let tellsTasks = false;
   /** The client asked for entries without their detail to say so and may ask for the detail (`negotiate.itemDetail`). */
   let detailed = false;
   /** The page asked to be told that the Controller is starting the session's runtime (`negotiate.preparing`). */
@@ -252,15 +254,17 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     if (!activitySnapshot) return;
     const background = activitySnapshot.attention?.background;
     const status = activityStatus(activitySnapshot);
+    const tasks = tellsTasks ? runningBackgroundTasks(activitySnapshot.runtimeInfo.backgroundTasks) : 0;
     const payload = {
       agentId: publicAgentId, status,
       ...(activityCursor ? { cursor: activityCursor } : {}),
       ...(background ? { background: { id: background.id, kind: background.kind, status: background.status } } : {}),
+      ...(tasks ? { backgroundTasks: tasks } : {}),
     };
     const key = JSON.stringify(payload);
     if (key === lastActivity) return;
     lastActivity = key;
-    lastStatus = JSON.stringify({ status, background: payload.background });
+    lastStatus = JSON.stringify({ status, background: payload.background, tasks });
     lastActivityCursor = activityCursor;
     sendServer({ protocolVersion: PROTOCOL_VERSION, type: 'agent_activity', payload });
   }
@@ -281,6 +285,8 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     const state = JSON.stringify({
       status: activityStatus(activitySnapshot),
       background: background ? { id: background.id, kind: background.kind, status: background.status } : undefined,
+      // Background work starting or ending changes what the observer shows (conversation-column V28).
+      tasks: tellsTasks ? runningBackgroundTasks(activitySnapshot.runtimeInfo.backgroundTasks) : 0,
     });
     if (state !== lastStatus) publishActivity();
     else scheduleActivity();
@@ -491,6 +497,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       }
       phase = 'negotiating';
       activityOnly = message.observation === 'activity';
+      tellsTasks = activityOnly && message.backgroundTasks === true;
       keyed = message.itemKeys === true && !activityOnly;
       detailed = message.itemDetail === true && !activityOnly;
       tellsPreparing = message.preparing === true && !activityOnly;

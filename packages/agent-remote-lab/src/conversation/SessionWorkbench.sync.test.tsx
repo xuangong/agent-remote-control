@@ -56,3 +56,13 @@ it('records its Syncing on this device, by stage, for Trace and the Replica Insp
   await mount({ ...withRequest({ restoredFromDevice: true }), agent: { ...replicaState.agent!, id: agentId } }, []);
   expect(deviceSyncTrace.episodes(agentId)).toEqual([{ startedAt: expect.any(Number), steps: [{ stage: 'first_page', at: expect.any(Number) }] }]);
 });
+
+it('says no background work from a saved copy the Relay has not confirmed, and says it once the copy is confirmed (V13, V28)', async () => {
+  const running = { id: 'watch', kind: 'monitor' as const, title: 'tail -f deploy.log', startedAt: '2026-12-14T10:00:00.000Z', status: 'running' as const };
+  const withWork = (timeline: Partial<AgentReplicaState['timeline']> = {}): AgentReplicaState => ({ ...replicaState, timeline: { ...replicaState.timeline, ...timeline },
+    agent: { ...replicaState.agent!, runtimeInfo: { ...replicaState.agent!.runtimeInfo, backgroundTasks: [running] } } });
+  const saved = await mount(withWork({ restoredFromDevice: true }), []);
+  expect(saved.querySelector('.agent-background-line')).toBeNull();
+  const confirmed = await mount(withWork(), []);
+  expect(confirmed.querySelector('.agent-background-line summary')?.textContent).toBe('1 running in the background');
+});

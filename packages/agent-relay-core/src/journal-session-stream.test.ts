@@ -7,6 +7,8 @@ import type { HostStream, HostStreamOpener, HostStreamSink } from './journal-hos
 import { createJournalSessionStream, type JournalReads } from './journal-session-stream.js';
 import { BROKER_MAX_FRAME_BYTES } from './transport.js';
 import { sequentialEpochs } from '@orchardworks/agent-remote-journal/testing';
+import { activityAcceptedAt0356 } from '@orchardworks/agent-remote-protocol/testing';
+import { readFileSync } from 'node:fs';
 
 type Wire = Record<string, any>;
 /** The stream answers within a few microtask turns, so the check repeats every millisecond instead of vitest's 50 ms. */
@@ -17,10 +19,13 @@ const row = (itemKey: string, text: string) => ({
   itemKey, providerId: 'codex', sourceKey: `${itemKey}:${text}`, occurredAt: 1_725_000_000_000, turnId: 'turn-1',
   item: { type: 'assistant_message' as const, text, messageId: itemKey },
 });
-const snapshot = (status: 'idle' | 'running' = 'idle'): AgentSnapshotPayload => ({
+const backgroundFixture = JSON.parse(readFileSync(new URL('../../agent-remote-protocol/src/fixtures/agent-activity-background.v1.json', import.meta.url), 'utf8')) as {
+  negotiate: Record<string, unknown>; sequence: Array<{ name: string; runtime: { status: 'idle' | 'running'; backgroundTasks: any[] }; payload: Record<string, unknown>; activity: string }>;
+};
+const snapshot = (status: 'idle' | 'running' = 'idle', backgroundTasks?: AgentSnapshotPayload['runtimeInfo']['backgroundTasks']): AgentSnapshotPayload => ({
   id: 'native-id', providerId: 'codex', createdAt: '2026-11-15T00:00:00.000Z', updatedAt: '2026-11-15T00:00:01.000Z', status, activeTurn: null,
   capabilities: { history: true, sendMessage: true, steer: true, cancel: true, readResource: true, interactions: { question: true, planApproval: true, toolApproval: true } },
-  pendingInteractions: [], runtimeInfo: { providerId: 'codex', sessionId: 'native-id', status },
+  pendingInteractions: [], runtimeInfo: { providerId: 'codex', sessionId: 'native-id', status, ...(backgroundTasks ? { backgroundTasks } : {}) },
 });
 const message = (fields: Wire) => JSON.stringify({ protocolVersion: PROTOCOL_VERSION, ...fields });
 const negotiate = message({ type: 'negotiate' });
@@ -120,8 +125,8 @@ function fixture(options: FixtureOptions = {}) {
       const stamped = journal.append(at(), row(itemKey, text))!;
       return published([{ kind: 'row', row: stamped }]);
     },
-    setHead(status: 'idle' | 'running'): JournalPublished {
-      journal.setHead(at(), { snapshot: snapshot(status), observedAt: 6 });
+    setHead(status: 'idle' | 'running', backgroundTasks?: AgentSnapshotPayload['runtimeInfo']['backgroundTasks']): JournalPublished {
+      journal.setHead(at(), { snapshot: snapshot(status, backgroundTasks), observedAt: 6 });
       return published([{ kind: 'head', head: journal.head! }]);
     },
     async negotiated(raw = negotiate) { this.stream.receive(raw); await settle(() => expect(this.sent.length).toBeGreaterThanOrEqual(2)); },
@@ -439,6 +444,38 @@ describe('a journal-served session stream', () => {
     f.stream.receive(pageRequest('tail'));
     expect(f.sent.at(-1)).toMatchObject({ type: 'protocol_error', payload: { code: 'activity_only', recoverable: false } });
     expect(f.calls.hostOpens).toBe(0);
+  });
+  it('tells an activity observer that asked at once how many background tasks run, and when the last ends (conversation-column V28)', async () => {
+    const f = fixture();
+    f.stream.receive(message({ type: 'negotiate', observation: 'activity', backgroundTasks: true }));
+    await settle(() => expect(f.types()).toEqual(['negotiated', 'agent_activity']));
+    const task = (id: string, status: 'running' | 'completed') => ({ id, kind: 'command' as const, title: id, startedAt: '2026-11-15T00:00:02.000Z', status, ...(status === 'running' ? {} : { endedAt: '2026-11-15T00:00:03.000Z' }) });
+    f.stream.deliver(f.setHead('idle', [task('a', 'running'), task('b', 'running')]));
+    expect(f.sent.at(-1)).toMatchObject({ type: 'agent_activity', payload: { status: 'idle', backgroundTasks: 2 } });
+    f.stream.deliver(f.setHead('idle', [task('a', 'completed'), task('b', 'completed')]));
+    expect(f.sent.at(-1)!.type).toBe('agent_activity');
+    expect(f.sent.at(-1)!.payload).not.toHaveProperty('backgroundTasks');
+  });
+  it('produces the activity frames of the shared fixture from its runtimes, 2 to 1 to none (agent-activity-background.v1.json)', async () => {
+    const f = fixture();
+    f.stream.receive(message(backgroundFixture.negotiate));
+    await settle(() => expect(f.types()).toEqual(['negotiated', 'agent_activity']));
+    for (const step of backgroundFixture.sequence) {
+      f.stream.deliver(f.setHead(step.runtime.status, step.runtime.backgroundTasks));
+      const { cursor: _cursor, agentId: _agentId, ...payload } = f.sent.at(-1)!.payload as Record<string, unknown>;
+      expect(payload, step.name).toEqual(step.payload);
+    }
+  });
+  it('never tells an observer that did not ask, so a page built before it keeps reading its frames (0.3.56 reader)', async () => {
+    const f = fixture();
+    f.stream.receive(message({ type: 'negotiate', observation: 'activity' }));
+    await settle(() => expect(f.types()).toEqual(['negotiated', 'agent_activity']));
+    const task = { id: 'a', kind: 'command' as const, title: 'a', startedAt: '2026-11-15T00:00:02.000Z', status: 'running' as const };
+    f.stream.deliver(f.setHead('running', [task]));
+    f.stream.deliver(f.setHead('idle', [task]));
+    const activity = f.sent.filter(frame => frame.type === 'agent_activity');
+    expect(activity.length).toBeGreaterThan(1);
+    expect(activity.every(activityAcceptedAt0356)).toBe(true);
   });
 });
 

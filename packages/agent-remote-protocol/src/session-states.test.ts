@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { decodeRemoteHostUplinkMessage } from './remote-host-uplink.js';
-import { SESSION_PREVIEW_LENGTH, SESSION_PREVIEW_MAX_LENGTH, SESSION_STATE_LIMIT } from './session-states.js';
+import { SESSION_PREVIEW_LENGTH, SESSION_PREVIEW_MAX_LENGTH, SESSION_STATE_LIMIT, sessionStateWithBackground } from './session-states.js';
 
 const report = (fields: Record<string, unknown>) => JSON.stringify({ uplinkVersion: 2, type: 'session_states', full: false, states: [], ...fields });
 
@@ -14,11 +14,12 @@ it('accepts bounded Host session state reports carrying only identities, states 
   }
 });
 
-it('lets the Relay acknowledge session states, and reply facts with them, when it registers a Host', () => {
+it('lets the Relay acknowledge session states, reply facts with them, and the background state, when it registers a Host', () => {
   const registered = { uplinkVersion: 2, type: 'registered', sessionStates: 1, hostId: 'host', heartbeat: { intervalMs: 20_000, timeoutMs: 10_000 } };
   expect(decodeRemoteHostUplinkMessage(JSON.stringify(registered)).status).toBe('ok');
   expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registered, sessionStates: 2 })).status).toBe('ok');
-  expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registered, sessionStates: 3 })).status).toBe('rejected');
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registered, sessionStates: 3 })).status).toBe('ok');
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registered, sessionStates: 4 })).status).toBe('rejected');
 });
 
 it("carries a session's latest reply time and a bounded plain preview of it", () => {
@@ -29,4 +30,16 @@ it("carries a session's latest reply time and a bounded plain preview of it", ()
   for (const invalid of [{ ...state, preview: '' }, { ...state, preview: 'x'.repeat(SESSION_PREVIEW_MAX_LENGTH + 1) }, { ...state, replyAt: -1 }, { ...state, replyAt: 1.5 }]) {
     expect(decodeRemoteHostUplinkMessage(report({ states: [invalid] })).status).toBe('rejected');
   }
+});
+
+it('carries a session whose turn ended while its background work runs as background (conversation-column V28)', () => {
+  expect(decodeRemoteHostUplinkMessage(report({ states: [{ providerId: 'claude', nativeSessionId: 'thread', state: 'background' }] })).status).toBe('ok');
+});
+
+it('reads a quiet session with a running background task as background, and nothing else differently', () => {
+  const running = [{ status: 'completed' as const }, { status: 'running' as const }], ended = [{ status: 'failed' as const }, { status: 'stopped' as const }];
+  expect(sessionStateWithBackground('idle', running)).toBe('background');
+  expect(sessionStateWithBackground('idle', ended)).toBe('idle');
+  expect(sessionStateWithBackground('idle', undefined)).toBe('idle');
+  for (const state of ['running', 'starting', 'waiting', 'failed', 'closed'] as const) expect(sessionStateWithBackground(state, running)).toBe(state);
 });

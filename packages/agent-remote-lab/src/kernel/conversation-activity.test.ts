@@ -16,6 +16,14 @@ it('reports the activity the Host derives from the same snapshot', () => {
     background: { id: 'review', kind: 'review', status: 'silent' } });
 });
 
+it('reports an idle conversation whose CLI runs background work as in the background, as the Host frame says it (conversation-column V28)', () => {
+  const task = { id: 'watch', kind: 'monitor' as const, title: 'tail -f deploy.log', startedAt: '2026-12-14T10:00:00.000Z', status: 'running' as const };
+  const running = { ...replicaState, agent: { ...agent, runtimeInfo: { ...agent.runtimeInfo, backgroundTasks: [task] } } };
+  expect(conversationActivity(running, 'ready').activity).toBe('background');
+  const ended = { ...replicaState, agent: { ...agent, runtimeInfo: { ...agent.runtimeInfo, backgroundTasks: [{ ...task, status: 'completed' as const, endedAt: '2026-12-14T10:05:00.000Z' }] } } };
+  expect(conversationActivity(ended, 'ready').activity).toBe('idle');
+});
+
 it('reports a conversation that is not ready the way an activity subscription would', () => {
   expect(conversationActivity(replicaState, 'catching_up')).toEqual({ connection: 'connecting' });
   const paused = { ...replicaState, diagnostics: [{ code: 'session_paused', message: 'Paused for a more recent window.', recoverable: true }] };

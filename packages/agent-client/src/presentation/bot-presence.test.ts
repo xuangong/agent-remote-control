@@ -69,6 +69,13 @@ describe('presenceWords', () => {
     expect(presenceWords(presence('offline', { reason: 'host_offline' }), en).detail).toBe('this computer is offline');
   });
 
+  it('says an online bot runs work in the background after its turn, beside what else works for it, and its dot breathes (P21)', () => {
+    expect(presenceWords(presence('online', { background: true }), zh, names)).toEqual({ label: '在线', detail: '后台运行中' });
+    expect(presenceWords(presence('online', { background: true, delegated: { subSessions: 1, subagents: 0 } }), en, names))
+      .toEqual({ label: 'Online', detail: 'Running in the background · 1 sub-session working' });
+    expect(botPresence({ activity: 'background', host: { online: true }, asleep: false })).toEqual({ state: 'online', background: true, asleep: false });
+  });
+
   it('says what works for an online bot beside its word, in each language', () => {
     const delegated = (subSessions: number, subagents: number) => presence('online', { delegated: { subSessions, subagents } });
     expect(presenceWords(delegated(2, 0), zh, names)).toEqual({ label: '在线', detail: '2 个子会话在工作' });

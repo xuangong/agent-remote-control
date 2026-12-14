@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { HostSessionState, HostSessionStates } from '@orchardworks/agent-remote-protocol';
-import { createSessionStatePublisher, staleWaiting } from './session-state-publisher.js';
+import { createSessionStatePublisher, reportedSessionState, staleWaiting } from './session-state-publisher.js';
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_000_000); });
 afterEach(() => vi.useRealTimers());
@@ -123,6 +123,27 @@ it('says a session shows a request nobody can answer: waiting with nothing pendi
   live = [state('open', 'waiting', 'claude')];
   await vi.advanceTimersByTimeAsync(2_000);
   expect(reports[1]!.states[0]).not.toHaveProperty('staleWaiting');
+});
+
+it('reports a turn that ended while its background work runs as background, idle once the last of it ends, and its turn above it (conversation-column V28)', async () => {
+  const quiet = { closed: false, connected: true, status: 'idle', activeTurn: false, pendingInteractions: 0 };
+  expect(reportedSessionState({ ...quiet, backgroundTasks: [{ status: 'running' }, { status: 'completed' }] })).toBe('background');
+  expect(reportedSessionState({ ...quiet, backgroundTasks: [{ status: 'completed' }, { status: 'stopped' }] })).toBe('idle');
+  expect(reportedSessionState(quiet)).toBe('idle');
+  // Its own turn and a request for the person say more than the work beside them.
+  expect(reportedSessionState({ ...quiet, status: 'running', activeTurn: true, backgroundTasks: [{ status: 'running' }] })).toBe('running');
+  expect(reportedSessionState({ ...quiet, pendingInteractions: 1, backgroundTasks: [{ status: 'running' }] })).toBe('waiting');
+  expect(reportedSessionState({ ...quiet, connected: false, backgroundTasks: [{ status: 'running' }] })).toBeUndefined();
+  // The change to and from it travels within half a second, like any other change of an open session.
+  let live: HostSessionState[] = [state('open', 'background', 'claude')];
+  const publisher = createSessionStatePublisher({ live: () => live, catalogs: () => [] });
+  const reports: HostSessionStates[] = [];
+  publisher.subscribe(report => reports.push(report));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reports[0]!.states[0]).toMatchObject({ state: 'background' });
+  live = [state('open', 'idle', 'claude')];
+  await vi.advanceTimersByTimeAsync(500);
+  expect(reports.at(-1)!.states[0]).toMatchObject({ state: 'idle' });
 });
 
 it('reports a session it remembers a reply of as idle with that reply while neither it nor a catalog holds it, as a dormant chat keeps its last message', async () => {

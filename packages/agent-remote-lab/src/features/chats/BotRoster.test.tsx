@@ -466,6 +466,26 @@ it('nests a bot\'s work sessions in a list of their own beside its subagents: a 
   expect([...container.querySelectorAll('[data-bot-place]')].map(row => row.getAttribute('data-bot-place'))).toEqual([JSON.stringify(['A', 'A1']), JSON.stringify(['A', 'A2']), JSON.stringify(['A', 'A3'])]);
 });
 
+it('says a work session whose turn ended while its background work runs is in the background, keeps it listed and rolls it up when folded, and says Done once the work ends (conversation-column V28)', async () => {
+  const group = botGroup('A');
+  group.bots!.members = { A1: { name: 'Chief', botId: 'b_' + '1'.repeat(32) } };
+  group.window.views.push(workView('atlas', 'A1', 'Atlas package'));
+  const old = Date.now() - 120 * 60_000;
+  const model = (state: 'background' | 'idle') => projectBotRoster([group], [], { status: session => session.nativeSessionId === 'atlas' ? state : 'idle', activityAt: () => old });
+  const container = await render(<BotRoster model={model('background')} groups={[group]} onSelect={() => {}} directoryControls={null} />);
+  const row = () => container.querySelector('.lab-subagents-body > .lab-subagents [data-work-session-place]');
+  expect(row()?.querySelector('.lab-subagent-state')?.textContent).toBe('In the background');
+  expect(row()?.getAttribute('data-state')).toBe('background');
+  await act(async () => visibleButton(container, 'Hide work sessions of Chief').click());
+  expect(container.querySelector('[data-work-sessions-of] .lab-subagent-rollup')?.getAttribute('data-state')).toBe('background');
+  await act(async () => visibleButton(container, 'Show work sessions of Chief').click());
+  const done = await render(<BotRoster model={model('idle')} groups={[group]} onSelect={() => {}} directoryControls={null} />);
+  // Ended two hours ago, it now waits behind Earlier, done.
+  expect(done.querySelector('.lab-subagents-body > .lab-subagents [data-work-session-place]')).toBeNull();
+  await act(async () => done.querySelector<HTMLButtonElement>('[data-work-sessions-of] .lab-subagents-earlier .orchard-disclosure-button')!.click());
+  expect(done.querySelector('.lab-subagents-earlier [data-work-session-place] .lab-subagent-state')?.textContent).toBe('Done');
+});
+
 it('opens a work session as a plain session, folds its list apart from the subagents, dismisses it and marks it current', async () => {
   const { group, model } = teamWithWorkSessions();
   let selected: BotPlace | undefined; const dismissed: string[] = [];

@@ -52,7 +52,8 @@ import { isReconnecting, RECONNECT_GRACE_MS, RECONNECT_WAIT_MS } from './host-re
 export interface HostSessionGrants {
   enrollmentRequested?: 1 | 2 | 3;
   teamRequested?: boolean;
-  statesRequested?: false | 1 | 2;
+  /** 3: reply facts and the background state, which a Controller that asked with sessionBackground=1 then sends. */
+  statesRequested?: false | 1 | 2 | 3;
   successionRequested?: boolean;
   /** The Host asked for tasks, naming the providers whose sessions can be coordinators (they take the task tools). */
   tasksRequested?: false | string[];

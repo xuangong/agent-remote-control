@@ -1,4 +1,4 @@
-import { derivePresence, PRESENCE_STALE_WAITING_MS, PRESENCE_STUCK_WORKING_MS, sessionErrorWords, type DelegatedWork, type PresenceFacts, type PresenceHost, type PresenceAbnormal } from '@orchardworks/agent-remote-protocol';
+import { derivePresence, PRESENCE_STALE_WAITING_MS, PRESENCE_STUCK_WORKING_MS, sessionErrorWords, type DelegatedWork, type PresenceFacts, type PresenceHost, type PresenceAbnormal, type SessionActivityState } from '@orchardworks/agent-remote-protocol';
 import type { PresenceObservation } from './presence-ledger.js';
 
 /**
@@ -22,7 +22,7 @@ export interface PresenceWorld {
   /** Whether the Host offers the bot's provider; undefined when unknown. */
   providerAvailable: boolean | undefined;
   /** What the Host's Controller reported of its sessions; undefined until it reports any. `session` is the bot's main session's entry, absent when the Host does not list it. */
-  reports: { session?: { state: 'running' | 'waiting' | 'idle' | 'failed'; changedAt: number; resident?: boolean; openFailure?: string; staleWaiting?: boolean } } | undefined;
+  reports: { session?: { state: SessionActivityState; changedAt: number; resident?: boolean; openFailure?: string; staleWaiting?: boolean } } | undefined;
   /** Since when the session has been seen with a stale request, when it has. */
   staleSince?: number;
   /** The bot's sub-sessions working now, read with what their own Hosts report (`liveSubSessionActivity`); the Relay knows no native subagents. */

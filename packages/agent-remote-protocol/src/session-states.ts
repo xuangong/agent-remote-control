@@ -1,4 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
+import type { AgentBackgroundTask } from './snapshot.js';
+import { withFallback } from './tolerant-read.js';
 
 /**
  * Session states a Controller reports to its Relay, which shares them with every page of the account without
@@ -6,16 +8,40 @@ import { Type, type Static } from '@sinclair/typebox';
  * agreed to them, two facts about the session's latest reply; no titles and no other content.
  * A session without a reported state is unknown.
  */
-export const SessionActivityState = Type.Union([Type.Literal('running'), Type.Literal('waiting'), Type.Literal('idle'), Type.Literal('failed')]);
+/**
+ * `background`: the session's turn ended while work its CLI started beside the turn still runs (`runtimeInfo.backgroundTasks`, conversation-column V22);
+ * it is not done until the last of that work ends, and then it reads `idle` (conversation-column V28).
+ */
+export const SessionActivityState = withFallback(Type.Union([Type.Literal('running'), Type.Literal('waiting'), Type.Literal('idle'), Type.Literal('failed'), Type.Literal('background')]), 'idle');
+/**
+ * What a reader that does not know a state shows in its place (protocol.md, "Enumerated values"): the state the value meant before it was added.
+ * A page's channel that did not ask for `states=3` gets `background` as `idle`, as a Controller that did not hear `sessionStates: 3` reports it.
+ */
+export const SESSION_STATE_FALLBACK: Readonly<Record<'background', Exclude<SessionActivityState, 'background'>>> = { background: 'idle' };
+/** A state as a reader that knows only the states before `background` reads it. */
+export const stateWithoutBackground = (state: SessionActivityState): Exclude<SessionActivityState, 'background'> => state === 'background' ? SESSION_STATE_FALLBACK.background : state;
 export type SessionActivityState = Static<typeof SessionActivityState>;
 /**
  * The reminder a change of a session's state is worth, on every page and at the Relay: it starts waiting for its owner (`waiting`), or
- * it finishes working (`idle`, from `running`). Only a change between two known states counts: the first state seen is no news.
+ * it finishes working (`idle`, from `running`, or from `background` when its last background work ends; a turn that ends with background work
+ * still running is not finished). Only a change between two known states counts: the first state seen is no news.
  */
 export function sessionReminder(before: SessionActivityState | undefined, state: SessionActivityState | undefined): 'waiting' | 'idle' | undefined {
   if (!before || !state || before === state) return undefined;
   if (state === 'waiting') return 'waiting';
-  return before === 'running' && state === 'idle' ? 'idle' : undefined;
+  return (before === 'running' || before === 'background') && state === 'idle' ? 'idle' : undefined;
+}
+
+/**
+ * The state a session shows from its own state and its runtime's background work (`runtimeInfo.backgroundTasks`, the one source): a session whose
+ * turn ended while a background task still runs is `background`, never `idle` (conversation-column V28). Every other state stands as it is.
+ */
+export function sessionStateWithBackground<State extends string>(state: State, backgroundTasks: readonly Pick<AgentBackgroundTask, 'status'>[] | number | undefined): State | 'background' {
+  return state === 'idle' && runningBackgroundTasks(backgroundTasks) > 0 ? 'background' : state;
+}
+/** How many of a runtime's background tasks run now; a count already taken (an activity frame's `backgroundTasks`) is read as it is. */
+export function runningBackgroundTasks(backgroundTasks: readonly Pick<AgentBackgroundTask, 'status'>[] | number | undefined): number {
+  return typeof backgroundTasks === 'number' ? backgroundTasks : backgroundTasks?.filter(task => task.status === 'running').length ?? 0;
 }
 
 /** A Controller confirms every state it knows at least this often. */

@@ -151,7 +151,8 @@ export function createHostStatusReader(sources: HostStatusSources) {
     },
     async read(): Promise<HostStatus> {
       const sessions = { running: 0, waiting: 0, idle: 0, failed: 0 };
-      for (const session of sources.sessions()) sessions[session.state] += 1;
+      // A session whose turn ended while its background work runs still works on this machine.
+      for (const session of sources.sessions()) sessions[session.state === 'background' ? 'running' : session.state] += 1;
       const [cpuStatus, memoryStatus, diskStatus, processStatus] = await Promise.all([optional(cpu), optional(memory), optional(disks), optional(async () => sources.processes?.())]);
       const machineUptime = await optional(async () => Math.floor((sources.uptime ?? uptime)()));
       return { sampledAt: now(), ...(machineUptime === undefined ? {} : { uptime: machineUptime }), controllerStartedAt: startedAt, sessions,

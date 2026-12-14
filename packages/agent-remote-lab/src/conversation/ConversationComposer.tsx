@@ -18,7 +18,7 @@ type Passed = Pick<SessionWorkbenchProps, 'composerStatus' | 'composerContext' |
 export function ConversationComposer({ composerStatus, composerContext, composerNotice, authenticationNotice, reauthenticate, hostNotice, uninstalledNotice, nativeTakeover, host, opening, openFailed,
   onPendingInputChange, pendingFirstInputContext, consoleCommands, onExecuteConsoleCommand, draftSessionKey, draftScope, imageDraftBinding, imageRecipient, messageDraft, onMessageDraftChange,
   sendLater, renderSessionSettingError, renderCommandError, handoff, readOnlyHint, endedNote, state, session, sessionStatus, visible, draftOnly, hasTarget, readOnly, controlReadOnly, recordingReadOnly,
-  mutationBlocked, chromeless, recipient, actions, feedbackActions, takeControl, onInspectCommand, onOwnSend, quote, mentions, activity }: Passed & {
+  mutationBlocked, chromeless, recipient, actions, feedbackActions, takeControl, onInspectCommand, onOwnSend, quote, mentions, activity, syncing = false }: Passed & {
   state?: AgentReplicaState; session: RemoteSessionState; sessionStatus: RemoteSessionStatus; visible: boolean; draftOnly: boolean;
   /** The view has a session to show, resolved or not. */
   hasTarget: boolean;
@@ -42,6 +42,8 @@ export function ConversationComposer({ composerStatus, composerContext, composer
   mentions?: ComponentProps<typeof DraftComposer>['mentions'];
   /** The activity the header's presence reads, which the Stop button follows (conversation-column V27). */
   activity?: SessionActivityStatus;
+  /** The rows on screen are a saved copy the Relay has not confirmed yet (the header says Syncing). */
+  syncing?: boolean;
 }) {
   const t = useTranslate();
   const [composerHidden, setComposerHidden] = useState(false);
@@ -52,7 +54,8 @@ export function ConversationComposer({ composerStatus, composerContext, composer
   return <div className="lab-composer-region">
     {composerStatus}
     {/* Work the session's CLI runs beside its turns: one line while any runs, in every conversation (V22). */}
-    <BackgroundTasksLine tasks={state?.agent?.runtimeInfo.backgroundTasks} />
+    {/* The line is a state like the header's: a saved copy the Relay has not confirmed yet may hold work long ended, so it waits for the confirmation (V13, V28). */}
+    <BackgroundTasksLine tasks={syncing ? undefined : state?.agent?.runtimeInfo.backgroundTasks} />
     <div ref={toastAnchor} className="lab-composer-dock" hidden={!state?.agent && !nativeTakeover && !draftOnly && !hasTarget} data-collapsed={composerHidden || undefined}>
       <div className="lab-composer-context" hidden={composerHidden}>
         {uninstalledNotice ? <UninstalledHostNotice notice={uninstalledNotice} /> : null}

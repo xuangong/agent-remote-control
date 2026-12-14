@@ -62,6 +62,11 @@ function sources(overrides: Partial<HostStatusSources> = {}): HostStatusSources 
 }
 
 describe('Host status reader', () => {
+  it('counts a session whose background work runs after its turn as running on this machine', async () => {
+    const status = await createHostStatusReader(sources({ sessions: () => [{ state: 'background' }, { state: 'running' }, { state: 'idle' }] })).read();
+    expect(status.sessions).toEqual({ running: 2, waiting: 0, idle: 1, failed: 0 });
+  });
+
   it('reports open sessions by state, CPU, memory and each volume once', async () => {
     const input = sources();
     const status = await createHostStatusReader(input).read();

@@ -3,7 +3,7 @@
 import { useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { conversationSync, createSyncMeter, type SyncObservation, remoteSessionState, sessionActivityLabel, sessionNotice, sessionNoticeWords, type SessionFacts, type ShownSession } from '@orchardworks/agent-client';
-import type { AgentCommand, BotFact } from '@orchardworks/agent-remote-protocol';
+import { sessionStateWithBackground, type AgentCommand, type BotFact } from '@orchardworks/agent-remote-protocol';
 import { AgentCommandDetails, LocaleContext, OpeningReplyContext, PreviewDock, ProcessModeContext, SessionAttributions, TimelineLettersVisible, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionViewFrame } from './SessionViewFrame.js';
 import { SessionViewOptions } from './SessionViewOptions.js';
@@ -131,7 +131,8 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
     setShown(opened);
     return () => { opened?.end(); setShown(undefined); };
   }, [feeds, shownKey, statesShared]);
-  const liveActivity = session.connection === 'ready' ? state?.agent?.status : undefined;
+  // A turn that ended while its CLI's background work runs reads as that, never idle, from the line's own source (conversation-column V28).
+  const liveActivity = session.connection === 'ready' && state?.agent ? sessionStateWithBackground(state.agent.status, state.agent.runtimeInfo.backgroundTasks) : undefined;
   useEffect(() => { shown?.live(liveActivity); }, [shown, liveActivity]);
   const t = useTranslate();
   const activityLabel = sessionActivityLabel(facts, false, t) ?? '';
@@ -159,7 +160,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
       pendingFirstInputContext={pendingFirstInputContext} consoleCommands={consoleCommands} onExecuteConsoleCommand={onExecuteConsoleCommand} draftSessionKey={draftSessionKey}
       draftScope={draftScope} imageDraftBinding={imageDraftBinding} imageRecipient={imageRecipient} messageDraft={messageDraft} onMessageDraftChange={onMessageDraftChange}
       sendLater={sendLater} readOnlyHint={readOnlyHint} {...(endedNote ? { endedNote } : {})} renderSessionSettingError={renderSessionSettingError} renderCommandError={renderCommandError} handoff={handoff} state={state} session={session}
-      sessionStatus={sessionStatus} {...(shownActivity ? { activity: shownActivity } : {})} visible={visible} draftOnly={draftOnly} hasTarget={hasTarget} readOnly={readOnly} controlReadOnly={controlReadOnly} recordingReadOnly={recordingReadOnly}
+      sessionStatus={sessionStatus} {...(shownActivity ? { activity: shownActivity } : {})} syncing={sync !== undefined} visible={visible} draftOnly={draftOnly} hasTarget={hasTarget} readOnly={readOnly} controlReadOnly={controlReadOnly} recordingReadOnly={recordingReadOnly}
       mutationBlocked={mutationBlocked} chromeless={assistantChrome || tileChrome} recipient={assistant?.name} actions={actions} feedbackActions={suppliedFeedbackActions}
       takeControl={suppliedActions.takeControl} mentions={mentions} onInspectCommand={command => { if (state?.agent) setInspected({ agentId: state.agent.id, command }); }} onOwnSend={countOwnSend} quote={quote} />
     {selectedCommand && state ? <AgentCommandDetails key={`${state.agent?.id}:${selectedCommand.id}`} command={selectedCommand} resources={state.resources}

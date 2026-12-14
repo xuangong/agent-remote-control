@@ -1,4 +1,5 @@
 import type { AgentReplica, AgentReplicaState, RemoteActivityState, RemoteSessionClient, RemoteSessionStatus } from '@orchardworks/agent-client';
+import { sessionStateWithBackground } from '@orchardworks/agent-remote-protocol';
 
 /**
  * The activity an activity-only subscription reports, read from a shown conversation's replica. The Host
@@ -15,9 +16,10 @@ export function conversationActivity(state: AgentReplicaState, connection: Remot
     if (connection === 'disconnected') return { connection: 'disconnected', ...(latest && ['session_paused', 'session_capacity'].includes(latest.code) ? { error: latest.message } : {}) };
     return { connection: 'connecting' };
   }
-  const activity = agent.status === 'closed' || agent.status === 'failed' ? agent.status
+  // As the Host's activity frame says it: idle with background work running is in the background (conversation-column V28).
+  const activity = sessionStateWithBackground(agent.status === 'closed' || agent.status === 'failed' ? agent.status
     : agent.pendingInteractions.length || agent.status === 'waiting' ? 'waiting'
-    : agent.activeTurn || agent.status === 'running' ? 'running' : agent.status;
+    : agent.activeTurn || agent.status === 'running' ? 'running' : agent.status, agent.runtimeInfo.backgroundTasks);
   const background = agent.attention?.background;
   const timeline = state.timeline;
   const cursor = agent.attention?.cursor ?? (timeline.initialized && timeline.epoch ? { epoch: timeline.epoch, seq: timeline.nextSeq - 1 } : undefined);

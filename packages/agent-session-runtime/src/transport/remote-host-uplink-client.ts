@@ -3,7 +3,7 @@ import type { JournalWarm, OutboxHostCall, TeamHostCall } from '@orchardworks/ag
 import { WebSocket } from 'ws';
 
 import {
-  successionAuthorityKey, decodeRemoteHostUplinkMessage, JOURNAL_VERSION, REMOTE_HOST_UPLINK_VERSION, UPLINK_MAX_FRAME_BYTES,
+  successionAuthorityKey, decodeRemoteHostUplinkMessage, stateWithoutBackground, JOURNAL_VERSION, REMOTE_HOST_UPLINK_VERSION, UPLINK_MAX_FRAME_BYTES,
   type ControllerIdentity, type JournalRelayMessage, type RemoteHostHeartbeat, type HostEnvironment, type PairingPurpose,
   type HostSessionStates, type PreviewRegistrationSnapshot, type TrustedSuccessionContext,
 } from '@orchardworks/agent-remote-protocol';
@@ -235,8 +235,8 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     options.onStateChange?.('connecting');
     const endpoint = new URL(options.url);
     if (options.successionEnrollment) endpoint.searchParams.set('successionEnrollment', '3');
-    // A Relay that understands reply facts acknowledges sessionStates: 2; older ones keep acknowledging 1.
-    if (options.sessionStates) { endpoint.searchParams.set('sessionStates', '1'); endpoint.searchParams.set('sessionReplyFacts', '1'); }
+    // A Relay that understands reply facts acknowledges sessionStates: 2, one that also knows the background state 3; older ones keep acknowledging 1.
+    if (options.sessionStates) { endpoint.searchParams.set('sessionStates', '1'); endpoint.searchParams.set('sessionReplyFacts', '1'); endpoint.searchParams.set('sessionBackground', '1'); }
     if (options.hostStatus) endpoint.searchParams.set('hostStatus', '1');
     if (options.hostSummary) endpoint.searchParams.set('hostSummary', '1');
     if (options.incidents) endpoint.searchParams.set('incidents', '1');
@@ -432,11 +432,13 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
           publish();
         }
         if (options.sessionStates && decoded.value.sessionStates) {
-          // A Relay that did not acknowledge reply facts validates states without them.
-          const facts = decoded.value.sessionStates === 2;
+          // A Relay that did not acknowledge reply facts validates states without them, and one that did not acknowledge the background
+          // state closes the uplink on it: it hears the state that value falls back to.
+          const facts = decoded.value.sessionStates >= 2, background = decoded.value.sessionStates === 3;
           const publish = (report: HostSessionStates) => {
             if (retired) return;
-            const states = facts ? report.states : report.states.map(({ replyAt: _replyAt, preview: _preview, resident: _resident, openFailure: _openFailure, staleWaiting: _staleWaiting, ...state }) => state);
+            const known = background ? report.states : report.states.map(state => state.state === 'background' ? { ...state, state: stateWithoutBackground(state.state) } : state);
+            const states = facts ? known : known.map(({ replyAt: _replyAt, preview: _preview, resident: _resident, openFailure: _openFailure, staleWaiting: _staleWaiting, ...state }) => state);
             writer.send(JSON.stringify({ uplinkVersion: 2, type: 'session_states', ...report, states }));
           };
           unsubscribeStates = options.sessionStates.subscribe(publish);

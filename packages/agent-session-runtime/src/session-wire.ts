@@ -2,7 +2,7 @@ import { InputResourceError, type ResourceUploadDeclaration, type ResourceUpload
 import type { ResourceUploadReceipt, ResourceMetadata } from '@orchardworks/agent-remote-protocol';
 import { AgentOperationRejectedError } from '@orchardworks/agent-provider-sdk';
 import { OperationCacheError } from './operation-cache.js';
-import { isSessionMutation } from '@orchardworks/agent-remote-protocol';
+import { isSessionMutation, runningBackgroundTasks } from '@orchardworks/agent-remote-protocol';
 import { SessionControlError, type SessionControlRegistry, type SessionControlLease } from './session-control.js';
 import type { MessagePart, ImageUploadReceipt } from '@orchardworks/agent-remote-protocol';
 import { InputImageError, type ImageUploadDeclaration, type ImageUploadChunk } from './resources/input-image-store.js';
@@ -141,6 +141,11 @@ export function createSessionWire(
   let activityStatus: AgentStatus | undefined;
   let activityCursor: TimelineCursor | undefined;
   let activityBackground: import('@orchardworks/agent-remote-protocol').BackgroundActivity | undefined;
+  /**
+   * How many of its CLI's background tasks run now; part of the status a change of which goes out at once (conversation-column V28). Sent only
+   * to an observer that asked for it in `negotiate` (`backgroundTasks`): a reader built before it decodes the frame closed.
+   */
+  let activityTasks = 0, lastTasks = 0, tellsTasks = false;
   let lastBackground: string | undefined;
   let activityTimer: ReturnType<typeof setTimeout> | undefined;
   let rebuildingTimeline = false;
@@ -226,6 +231,7 @@ export function createSessionWire(
           return;
         }
         activityOnly = message.observation === 'activity';
+        tellsTasks = activityOnly && message.backgroundTasks === true;
         bindAgent();
         if (closed) return;
         const boundAgent = requireBoundAgent();
@@ -558,8 +564,9 @@ export function createSessionWire(
       : agent.activeTurn || agent.status === 'running' ? 'running' : agent.status;
     const background = agent.attention?.background;
     activityBackground = background ? { id: background.id, kind: background.kind, status: background.status } : undefined;
+    activityTasks = tellsTasks ? runningBackgroundTasks(agent.runtimeInfo.backgroundTasks) : 0;
     if (!rebuildingTimeline && (agent.attention?.cursor ?? cursor)) advanceActivityCursor((agent.attention?.cursor ?? cursor)!);
-    if (lastActivity !== activityStatus || lastBackground !== JSON.stringify(activityBackground)) publishActivity();
+    if (lastActivity !== activityStatus || lastTasks !== activityTasks || lastBackground !== JSON.stringify(activityBackground)) publishActivity();
     else if (!rebuildingTimeline) scheduleActivity();
   }
 
@@ -584,12 +591,13 @@ export function createSessionWire(
   function publishActivity(): void {
     clearTimeout(activityTimer); activityTimer = undefined;
     const cursor = rebuildingTimeline ? lastActivityCursor : activityCursor;
-    if (activityStatus === undefined || (lastActivity === activityStatus && sameCursor(lastActivityCursor, cursor) && lastBackground === JSON.stringify(activityBackground))) return;
+    if (activityStatus === undefined || (lastActivity === activityStatus && lastTasks === activityTasks && sameCursor(lastActivityCursor, cursor) && lastBackground === JSON.stringify(activityBackground))) return;
     lastBackground = JSON.stringify(activityBackground);
-    lastActivity = activityStatus;
+    lastActivity = activityStatus; lastTasks = activityTasks;
     lastActivityCursor = cursor;
     sendMessage({ protocolVersion: PROTOCOL_VERSION, type: 'agent_activity', payload: {
       agentId: requireBoundAgent().agentId, status: activityStatus, ...(cursor ? { cursor } : {}), ...(activityBackground ? { background: activityBackground } : {}),
+      ...(activityTasks ? { backgroundTasks: activityTasks } : {}),
     } });
   }
 

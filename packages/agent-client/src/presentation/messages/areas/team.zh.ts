@@ -63,6 +63,7 @@ export const team: AreaMessages<typeof english> = {
   'team.observation.disconnected': '已断开',
   'team.observation.starting': '正在启动',
   'team.observation.working': '在忙',
+  'team.observation.background': '后台运行中',
   'team.observation.waiting': '在等',
   'team.observation.activityFailed': '出错了',
   'team.observation.closed': '已关闭',

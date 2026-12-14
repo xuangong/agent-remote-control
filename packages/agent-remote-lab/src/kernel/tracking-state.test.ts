@@ -17,6 +17,14 @@ it('reports actual live changes without treating hydration or reconnect as a run
   expect(nextObservation(offline, { connection: 'ready', activity: 'idle' }).changed).toBe(false);
 });
 
+it('reminds of a finished turn only when its last background task ends, and says the background in words (conversation-column V28)', () => {
+  const working = nextObservation(undefined, { connection: 'ready', activity: 'running' });
+  const background = nextObservation(working, { connection: 'ready', activity: 'background' });
+  expect(background.attention).toBeUndefined();
+  expect(observationLabel(background)).toBe('Running in the background');
+  expect(nextObservation(background, { connection: 'ready', activity: 'idle' }).attention).toBe('idle');
+});
+
 it('keeps an actionable reminder until seen, superseded, or no longer current after reconnect', () => {
   const working = nextObservation(undefined, { connection: 'ready', activity: 'running' });
   const pending = nextObservation(working, { connection: 'ready', activity: 'waiting' });

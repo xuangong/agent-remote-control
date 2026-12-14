@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { statesFrameAcceptedAt0358 } from '@orchardworks/agent-remote-protocol/testing';
 import { fixture, origin, send } from './test-utils/relay-harness.js';
 
 it('shares a Host\'s session states with every page of its owner over the session channel, without session streams', async () => {
@@ -83,5 +84,58 @@ it('shares reply facts only with pages that ask for them', async () => {
   expect(current.states().at(-1)).not.toHaveProperty('staleWaiting');
   expect(current.states().at(-1)).not.toHaveProperty('resident');
   expect(older.states()).toHaveLength(seen);
+  host.close(1000);
+});
+
+it('gives the background state only to pages that know it; an older page gets the state it falls back to and keeps its channel (V28)', async () => {
+  const f = await fixture(); const alice = await f.login('alice');
+  const pairing = await (await f.json(alice.basePath + 'v1/remote/pairings', alice.cookie, {})).json() as { key: string };
+  const host = await f.upgrade('/ws/remote-host?sessionStates=1&sessionReplyFacts=1&sessionBackground=1', { authorization: `Bearer ${pairing.key}` });
+  const frames: any[] = [];
+  host.addEventListener('message', event => {
+    const frame = JSON.parse(String(event.data)); frames.push(frame);
+    if (frame.type === 'heartbeat') send(host, { type: 'heartbeat_ack', nonce: frame.nonce });
+    if (frame.type === 'credential_issued') send(host, { type: 'credential_saved' });
+  });
+  send(host, { type: 'register', credentialRotation: true, installationId: 'workers-background-host', name: 'Workers Host', providers: [{ providerId: 'codex', displayName: 'Codex' }] });
+  await f.poll(() => frames.find(frame => frame.type === 'registered')).toBeTruthy();
+  // A Controller that asked hears it may send the background state.
+  expect(frames.find(frame => frame.type === 'registered').sessionStates).toBe(3);
+  const listen = async (query: string) => {
+    const messages: any[] = [];
+    const socket = await f.upgrade(alice.basePath + `v1/session-channel?${query}`, { cookie: alice.cookie, origin });
+    socket.addEventListener('message', event => messages.push(JSON.parse(String(event.data))));
+    return { socket, frames: () => messages.filter(message => message.type === 'session_states'), states: () => messages.filter(message => message.type === 'session_states').flatMap(message => message.states ?? []) };
+  };
+  const current = await listen('observation=activity&states=2&background=1'), page0358 = await listen('observation=activity&states=2');
+  const thread = { providerId: 'codex', nativeSessionId: 'thread', updatedAt: 5 };
+  send(host, { type: 'session_states', full: true, states: [{ ...thread, state: 'background' }] });
+  await f.poll(() => current.states().at(-1)?.state).toBe('background');
+  await f.poll(() => page0358.states().at(-1)?.state).toBe('idle');
+  // Every frame the older page received is one its 0.3.58 reader accepts, so its channel stays open.
+  expect(page0358.frames().length).toBeGreaterThan(0);
+  expect(page0358.frames().every(statesFrameAcceptedAt0358)).toBe(true);
+  expect(current.frames().every(statesFrameAcceptedAt0358)).toBe(false);
+  // The last task ends: both read idle, and the older page still reads every frame.
+  send(host, { type: 'session_states', full: false, states: [{ ...thread, state: 'idle' }] });
+  await f.poll(() => current.states().at(-1)?.state).toBe('idle');
+  expect(page0358.states().every(state => state.state === 'idle')).toBe(true);
+  expect(page0358.frames().every(statesFrameAcceptedAt0358)).toBe(true);
+  host.close(1000);
+});
+
+it('acknowledges the background state only to a Controller that asks for it, so an older Controller still reads its registration', async () => {
+  const f = await fixture(); const alice = await f.login('alice');
+  const pairing = await (await f.json(alice.basePath + 'v1/remote/pairings', alice.cookie, {})).json() as { key: string };
+  const host = await f.upgrade('/ws/remote-host?sessionStates=1&sessionReplyFacts=1', { authorization: `Bearer ${pairing.key}` });
+  const frames: any[] = [];
+  host.addEventListener('message', event => {
+    const frame = JSON.parse(String(event.data)); frames.push(frame);
+    if (frame.type === 'heartbeat') send(host, { type: 'heartbeat_ack', nonce: frame.nonce });
+    if (frame.type === 'credential_issued') send(host, { type: 'credential_saved' });
+  });
+  send(host, { type: 'register', credentialRotation: true, installationId: 'workers-older-host', name: 'Workers Host', providers: [{ providerId: 'codex', displayName: 'Codex' }] });
+  await f.poll(() => frames.find(frame => frame.type === 'registered')).toBeTruthy();
+  expect(frames.find(frame => frame.type === 'registered').sessionStates).toBe(2);
   host.close(1000);
 });

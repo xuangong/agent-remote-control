@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { AgentManagerEvent } from './agent-manager-events.js';
 import { UnsupportedAgentCapabilityError } from './agent-manager.js';
 import type { SessionWireAgent } from './session-wire.js';
@@ -645,6 +646,63 @@ it('captures activity immediately and coalesces content progress while activity 
     expect(output).toHaveLength(count);
     await vi.advanceTimersByTimeAsync(500);
     expect(output.at(-1).payload).toEqual({ agentId: agent.agentId, status: 'waiting', cursor: { epoch: 'epoch-1', seq: 8 } });
+  } finally { wire.close(); vi.useRealTimers(); }
+});
+
+it('sends an observer that asked how many background tasks run with the activity, at once when the count changes, and drops it when the last ends (conversation-column V28)', async () => {
+  vi.useFakeTimers();
+  const { agent, emit } = fakeAgent();
+  Object.assign(agent, { timelineCursor: () => ({ epoch: 'epoch-1', seq: 3 }) });
+  const output: any[] = [];
+  const wire = createSessionWire(agent, json => output.push(JSON.parse(json)));
+  try {
+    await wire.receive(JSON.stringify({ protocolVersion: '1.8.0', type: 'negotiate', observation: 'activity', backgroundTasks: true }));
+    const task = (status: 'running' | 'completed') => ({ id: 'watch', kind: 'monitor' as const, title: 'tail -f deploy.log', startedAt: '2026-12-14T10:00:00.000Z', status,
+      ...(status === 'running' ? {} : { endedAt: '2026-12-14T10:05:00.000Z' }) });
+    const snapshot = agent.snapshot(); snapshot.payload.runtimeInfo = { ...snapshot.payload.runtimeInfo, backgroundTasks: [task('running')] };
+    emit({ type: 'agent_state', agentId: agent.agentId, snapshot, cursor: { epoch: 'epoch-1', seq: 3 } });
+    expect(output.at(-1).payload).toMatchObject({ status: 'idle', backgroundTasks: 1 });
+    const ended = agent.snapshot(); ended.payload.runtimeInfo = { ...ended.payload.runtimeInfo, backgroundTasks: [task('completed')] };
+    emit({ type: 'agent_state', agentId: agent.agentId, snapshot: ended, cursor: { epoch: 'epoch-1', seq: 3 } });
+    expect(output.at(-1).payload).toEqual({ agentId: agent.agentId, status: 'idle', cursor: { epoch: 'epoch-1', seq: 3 } });
+  } finally { wire.close(); vi.useRealTimers(); }
+});
+
+const backgroundFixture = JSON.parse(readFileSync(new URL('../../agent-remote-protocol/src/fixtures/agent-activity-background.v1.json', import.meta.url), 'utf8')) as {
+  negotiate: Record<string, unknown>; sequence: Array<{ name: string; runtime: { status: 'idle' | 'running'; backgroundTasks: any[] }; payload: Record<string, unknown> }>;
+};
+it('produces the activity frames of the shared fixture from its runtimes, 2 to 1 to none (agent-activity-background.v1.json)', async () => {
+  vi.useFakeTimers();
+  const { agent, emit } = fakeAgent();
+  Object.assign(agent, { timelineCursor: () => ({ epoch: 'epoch-1', seq: 3 }) });
+  const output: any[] = [];
+  const wire = createSessionWire(agent, json => output.push(JSON.parse(json)));
+  try {
+    await wire.receive(JSON.stringify(backgroundFixture.negotiate));
+    for (const step of backgroundFixture.sequence) {
+      const snapshot = agent.snapshot();
+      snapshot.payload.status = step.runtime.status;
+      snapshot.payload.runtimeInfo = { ...snapshot.payload.runtimeInfo, status: step.runtime.status, backgroundTasks: step.runtime.backgroundTasks };
+      emit({ type: 'agent_state', agentId: agent.agentId, snapshot, cursor: { epoch: 'epoch-1', seq: 3 } });
+      const { cursor: _cursor, agentId: _agentId, ...payload } = output.at(-1).payload;
+      expect(payload, step.name).toEqual(step.payload);
+    }
+  } finally { wire.close(); vi.useRealTimers(); }
+});
+
+it('never sends the count to an observer that did not ask for it (conversation-column V28)', async () => {
+  vi.useFakeTimers();
+  const { agent, emit } = fakeAgent();
+  Object.assign(agent, { timelineCursor: () => ({ epoch: 'epoch-1', seq: 3 }) });
+  const output: any[] = [];
+  const wire = createSessionWire(agent, json => output.push(JSON.parse(json)));
+  try {
+    await wire.receive(JSON.stringify({ protocolVersion: '1.8.0', type: 'negotiate', observation: 'activity' }));
+    const snapshot = agent.snapshot(); snapshot.payload.runtimeInfo = { ...snapshot.payload.runtimeInfo, backgroundTasks: [{ id: 'watch', kind: 'monitor', title: 'tail', startedAt: '2026-12-14T10:00:00.000Z', status: 'running' }] };
+    snapshot.payload.status = 'running';
+    emit({ type: 'agent_state', agentId: agent.agentId, snapshot, cursor: { epoch: 'epoch-1', seq: 3 } });
+    expect(output.filter(frame => frame.type === 'agent_activity').every(frame => !('backgroundTasks' in frame.payload))).toBe(true);
+    expect(output.at(-1).payload.status).toBe('running');
   } finally { wire.close(); vi.useRealTimers(); }
 });
 

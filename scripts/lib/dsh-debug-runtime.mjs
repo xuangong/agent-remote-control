@@ -106,7 +106,12 @@ function guard(line) {
   guardian.stdin.write(`${line}\n`);
 }
 
-export function startProcess(command, args, { cwd, env, logFile, secrets = [], output = console.log, stopTimeoutMs = 3000, stopLeaderFirst = false } = {}) {
+/**
+ * `signalGroup` sends a signal to a process group (`process.kill` by default). EPERM from a group means a member is still there
+ * but cannot be signalled, as macOS answers for a group whose last member has exited and is not yet reaped: the group is not gone
+ * until ESRCH, and the stop's wait stays bounded by `stopTimeoutMs`.
+ */
+export function startProcess(command, args, { cwd, env, logFile, secrets = [], output = console.log, stopTimeoutMs = 3000, stopLeaderFirst = false, signalGroup = (group, signal) => process.kill(group, signal) } = {}) {
   const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
   if (child.pid) guard(`+ ${child.pid} ${stopTimeoutMs}`);
   let running = true;
@@ -119,8 +124,8 @@ export function startProcess(command, args, { cwd, env, logFile, secrets = [], o
   for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on('line', emit);
   const groupAlive = () => {
     if (!child.pid || process.platform === 'win32') return false;
-    try { process.kill(-child.pid, 0); return true; }
-    catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+    try { signalGroup(-child.pid, 0); return true; }
+    catch (error) { if (error.code === 'ESRCH') return false; if (error.code === 'EPERM') return true; throw error; }
   };
   const released = () => { if (child.pid) guard(`- ${child.pid}`); };
   const finished = new Promise((accept) => {
@@ -131,8 +136,8 @@ export function startProcess(command, args, { cwd, env, logFile, secrets = [], o
     if (!child.pid) return;
     try {
       if (leaderOnly || process.platform === 'win32') child.kill(signal);
-      else process.kill(-child.pid, signal);
-    } catch (error) { if (error.code !== 'ESRCH') throw error; }
+      else signalGroup(-child.pid, signal);
+    } catch (error) { if (error.code !== 'ESRCH' && !(error.code === 'EPERM' && !leaderOnly)) throw error; }
   }
   return {
     get running() { return running; },

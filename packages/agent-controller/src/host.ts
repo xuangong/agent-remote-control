@@ -1,6 +1,6 @@
 import { readForkContext } from './fork-context.js';
 import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
-import { freeMemoryShare, hostLoad, type JournalRelayMessage, type JournalWarm, type OutboxHostCall, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { freeMemoryShare, hostLoad, UNSUPPORTED, type JournalRelayMessage, type JournalWarm, type OutboxHostCall, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { directoryNativeEffect, directoryOperationId } from './directory-mutation.js';
 import { SessionSuccessionEnrollment } from './session-succession-enrollment.js';
 import { SessionSuccessionService } from './session-succession-service.js';
@@ -822,7 +822,8 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       for (const command of warm.commands ?? []) {
         const [member] = parseWarmMembers([{ sessionKey: command.sessionKey, agentId: command.agentId }]);
         if (!member) continue;
-        if (command.action !== 'release') openFailures.opened(member);
+        // A command this Controller does not know does nothing (protocol.md, "Enumerated values").
+        if (command.action !== 'release' && command.action !== UNSUPPORTED) openFailures.opened(member);
         warmKeeper.command({ id: command.id, action: command.action, member });
       }
     } },

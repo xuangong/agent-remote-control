@@ -2,7 +2,7 @@ import { TeamHostCall } from './team.js';
 import { OutboxHostCall } from './session-outbox.js';
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import { readTolerant, withFallback } from './tolerant-read.js';
+import { readTolerant, withFallback, actionSet, UNSUPPORTED } from './tolerant-read.js';
 
 import { SuccessionAssociationAuthority } from './succession-enrollment.js';
 import { PairingPurpose } from './pairing.js';
@@ -99,7 +99,7 @@ export const RemoteHostUplinkMessage = Type.Union([
   Type.Object({ uplinkVersion: version, type: Type.Literal('journal_shown'), ...JournalShown.properties }, object),
   Type.Object({ uplinkVersion: version, type: Type.Literal('heartbeat'), nonce: heartbeatNonce }, object),
   Type.Object({ uplinkVersion: version, type: Type.Literal('heartbeat_ack'), nonce: heartbeatNonce }, object),
-  Type.Object({ ...rpc, type: Type.Literal('rpc_request'), method: withFallback(Type.Union([Type.Literal('GET'), Type.Literal('POST')]), 'GET'),
+  Type.Object({ ...rpc, type: Type.Literal('rpc_request'), method: actionSet('GET', 'POST'),
     path: requestPath, sessionId: Type.Optional(identity), body: Type.Optional(Type.String()) }, object),
   Type.Object({ ...rpc, type: Type.Literal('rpc_response'), status: Type.Integer({ minimum: 200, maximum: 599 }),
     body: Type.String() }, object),
@@ -128,7 +128,7 @@ export function decodeRemoteHostUplinkMessage(json: string): WireDecodeResult<Re
   // A value a closed set does not name reads as the set's fallback (`tolerant-read.ts`); the rules below then apply to what was read.
   const read = readTolerant<RemoteHostUplinkMessage>(RemoteHostUplinkMessage, value, { fields: false });
   if (read.ok) value = read.value;
-  if (!validRemoteHostUplinkMessage(value)) {
+  if (!validRemoteHostUplinkMessage(value, true)) {
     return { status: 'rejected', issues: [{ code: 'invalid_shape', path: '', message: 'Invalid Remote Host uplink envelope.' }] };
   }
   return { status: 'ok', value };
@@ -141,7 +141,7 @@ export function encodeRemoteHostUplinkMessage(value: RemoteHostUplinkMessage): W
   return { status: 'ok', json: JSON.stringify(value) };
 }
 
-function validRemoteHostUplinkMessage(value: unknown): value is RemoteHostUplinkMessage {
+function validRemoteHostUplinkMessage(value: unknown, reading = false): value is RemoteHostUplinkMessage {
   if (!Value.Check(RemoteHostUplinkMessage, value)) return false;
   if (value.type.startsWith('journal_') && !validJournalMessage(value)) return false;
   if (value.type === 'registered' && (value.heartbeat.timeoutMs >= value.heartbeat.intervalMs || value.successionEnrollmentVersion !== undefined && !value.successionEnrollment)) return false;
@@ -152,6 +152,8 @@ function validRemoteHostUplinkMessage(value: unknown): value is RemoteHostUplink
     const sessionScoped = pathname === '/remote/attach' || pathname === '/remote/child/attach' || pathname === '/remote/create' || pathname === '/v1/providers'
       || /^\/v1\/sessions\/[^/]+\/(snapshot|timeline)$/.test(pathname);
     if (sessionScoped !== (value.sessionId !== undefined)) return false;
+    // A method the reader does not support is answered `unsupported_method` by the Controller; a sender never writes one.
+    if (value.method === UNSUPPORTED) return reading;
     if (pathname === '/remote/previews' || pathname === '/remote/controller-update' || pathname === '/remote/codex-daemon' || pathname === '/remote/provider-settings'
       || pathname === '/remote/provider-executable' || pathname === '/remote/session/refs' || pathname === '/remote/incidents' || pathname === '/remote/catalog/listing') return value.method === 'GET' ? value.body === undefined : value.body !== undefined;
     if (pathname.startsWith('/remote/')) {

@@ -4,7 +4,7 @@ import { decodeClientMessage, decodeServerMessage, decodeSessionChannelClientMes
 import { ClientMessage, ServerMessage } from '../messages.js';
 import { decodeRemoteHostUplinkMessage, RemoteHostUplinkMessage } from '../remote-host-uplink.js';
 import { SessionChannelClientMessage, SessionChannelServerMessage } from '../session-channel.js';
-import { fallbackOf, isClosedStringSet } from '../tolerant-read.js';
+import { fallbackOf, isClosedStringSet, refusalOf } from '../tolerant-read.js';
 import { decodeUplinkMessage, UplinkMessage } from '../uplink.js';
 
 /**
@@ -22,22 +22,27 @@ export const WIRE_READERS: readonly { name: string; schema: TSchema; decode: (js
 ];
 
 /** A closed set of strings found in a wire frame: its values, the fallback it declares, and the schema path of its first place there. */
-export interface WireEnum { set: TSchema; values: string[]; fallback: string | undefined; path: string[] }
+export interface WireEnum {
+  set: TSchema; values: string[]; fallback: string | undefined; path: string[];
+  /** The refusal of the object around the set (`refuseWhenUnknown`): an unknown value there makes that object read as it. */
+  refusal?: (read: Record<string, unknown>) => unknown;
+}
 
 /** Every closed set of strings a frame's schema holds, each once, at the first place a walk meets it. */
 export function wireEnums(schema: TSchema): WireEnum[] {
   const found = new Map<object, WireEnum>();
-  const walk = (node: unknown, path: string[], stack: Set<unknown>) => {
+  const walk = (node: unknown, path: string[], stack: Set<unknown>, refusal: WireEnum['refusal']) => {
     if (typeof node !== 'object' || node === null || stack.has(node)) return;
     if (isClosedStringSet(node)) {
-      if (!found.has(node)) found.set(node, { set: node, values: node.anyOf.map(item => item.const), fallback: fallbackOf(node), path });
+      if (!found.has(node)) found.set(node, { set: node, values: node.anyOf.map(item => item.const), fallback: fallbackOf(node), path, ...(refusal ? { refusal } : {}) });
       return;
     }
     stack.add(node);
-    for (const [key, value] of Object.entries(node)) walk(value, [...path, key], stack);
+    const around = refusalOf(node) ?? refusal;
+    for (const [key, value] of Object.entries(node)) walk(value, [...path, key], stack, around);
     stack.delete(node);
   };
-  walk(schema, [], new Set());
+  walk(schema, [], new Set(), undefined);
   return [...found.values()];
 }
 
@@ -129,4 +134,18 @@ function markAt(value: unknown, path: readonly string[] | undefined): unknown {
   if (key === undefined || !(key in parent)) return undefined;
   parent[key] = ENUM_MARK;
   return value;
+}
+
+/** The object around the place of the mark in `read`. */
+export function objectAtMark(frame: unknown, read: unknown): unknown {
+  const find = (node: unknown, place: unknown): { found: boolean; value?: unknown } => {
+    if (typeof node !== 'object' || node === null) return { found: false };
+    if (Object.values(node).includes(ENUM_MARK) && !Array.isArray(node)) return { found: true, value: place };
+    for (const [key, child] of Object.entries(node)) {
+      const inside = find(child, typeof place === 'object' && place !== null ? (place as Record<string, unknown>)[key] : undefined);
+      if (inside.found) return inside;
+    }
+    return { found: false };
+  };
+  return find(frame, read).value;
 }

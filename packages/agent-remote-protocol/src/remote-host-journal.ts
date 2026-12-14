@@ -6,7 +6,7 @@ import { ResourceBinding } from './resources.js';
 import { AgentSnapshotPayload } from './snapshot.js';
 import { AgentTimelineItem } from './timeline.js';
 import { UPLINK_MAX_FRAME_BYTES } from './uplink.js';
-import { withFallback } from './tolerant-read.js';
+import { withFallback, actionSet } from './tolerant-read.js';
 
 /**
  * Session journals over the Host uplink. A Controller that asked for them (`journal=1`, acknowledged by
@@ -154,7 +154,7 @@ export const JOURNAL_WARM_COMMANDS = ['prepare', 'retry', 'release'] as const;
 export const JournalWarm = Type.Object({
   members: Type.Array(Type.Object({ sessionKey, agentId: identity }, object), { maxItems: JOURNAL_WARM_MAX_SESSIONS }),
   limit: Type.Integer({ minimum: 0, maximum: JOURNAL_WARM_MAX_SESSIONS }),
-  commands: Type.Optional(Type.Array(Type.Object({ id: Type.String({ minLength: 1, maxLength: 80 }), action: withFallback(Type.Union(JOURNAL_WARM_COMMANDS.map(value => Type.Literal(value))), 'prepare'), sessionKey, agentId: identity }, object), { maxItems: 16 })),
+  commands: Type.Optional(Type.Array(Type.Object({ id: Type.String({ minLength: 1, maxLength: 80 }), action: actionSet(...JOURNAL_WARM_COMMANDS), sessionKey, agentId: identity }, object), { maxItems: 16 })),
   /**
    * How many session runtimes the owner lets this Host keep resident; absent, the Controller derives the cap from its memory. Sent only to a Controller that asked with
    * `residentBudget=1`; a Controller that did not never sees the field.

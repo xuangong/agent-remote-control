@@ -170,10 +170,11 @@ describe('Agent Remote uplink codecs', () => {
   });
 });
 
-it('reads a request method a later Relay adds as GET, and never writes one', () => {
+it('reads a request method a later Relay adds as unsupported, never as another method, and never writes one', () => {
   const later = { uplinkVersion: 1, type: 'rpc_request', requestId: 'r', method: 'DELETE', path: '/v1/sessions' };
-  expect(protocol.decodeUplinkMessage(JSON.stringify(later))).toEqual({ status: 'ok', value: { ...later, method: 'GET' } });
+  expect(protocol.decodeUplinkMessage(JSON.stringify(later))).toEqual({ status: 'ok', value: { ...later, method: protocol.UNSUPPORTED } });
   expect(protocol.encodeUplinkMessage(later as never).status).toBe('rejected');
+  expect(protocol.encodeUplinkMessage({ ...later, method: protocol.UNSUPPORTED } as never).status).toBe('rejected');
 });
 
 it('encodes manual listing status reads and explicit refreshes without a session target', () => {

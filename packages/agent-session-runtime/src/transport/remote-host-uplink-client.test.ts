@@ -188,7 +188,7 @@ it('delivers a session rename over the live uplink without disconnecting the Hos
   expect(b.states).toEqual(['connecting', 'registered']);
 }, 10000);
 
-it('reads a value a later Relay adds to a closed set as its fallback, short or long, without disconnecting the Host', async () => {
+it('refuses a request whose method a later Relay adds, short or long, runs nothing, and keeps the Host connected', async () => {
   const requests: unknown[] = [];
   const b = await broker({ intervalMs: 30000, timeoutMs: 10000 }, undefined, async request => { requests.push(request); return { status: 200, body: '{}' }; });
   const socket = b.connections[0]!;
@@ -196,7 +196,12 @@ it('reads a value a later Relay adds to a closed set as its fallback, short or l
     socket.send(JSON.stringify({ uplinkVersion: 2, type: 'rpc_request', requestId, method, path: '/remote/catalog' }));
   }
   await until(() => b.responses.length === 2);
-  expect(requests).toEqual(['later', 'long'].map(requestId => ({ requestId, method: 'GET', path: '/remote/catalog', operationScope: expect.any(String) })));
+  // Never executed as another method: the control port saw nothing, and each answer says the method is unsupported.
+  expect(requests).toEqual([]);
+  for (const response of b.responses) {
+    expect(response.status).toBe(405);
+    expect(JSON.parse(response.body)).toMatchObject({ type: 'protocol_error', payload: { code: 'unsupported_method' } });
+  }
   socket.send(JSON.stringify({ uplinkVersion: 2, type: 'heartbeat', nonce: 'after-unknown' }));
   await until(() => b.acknowledgements.includes('after-unknown'));
   expect(socket.readyState).toBe(1);

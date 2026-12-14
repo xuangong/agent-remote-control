@@ -106,6 +106,21 @@ describe('outbound Agent Remote uplink client', () => {
       .toMatchObject({ status: 200 });
   });
 
+  it('refuses a request whose method it does not know, never runs it as another method, and keeps the connection', async () => {
+    const b = await broker();
+    const client = b.start();
+    await vi.waitFor(() => expect(b.messages).toHaveLength(1));
+    b.connections[0]!.send(JSON.stringify({ uplinkVersion: 1, type: 'registered', agentId: 'agent-one' }));
+    await client.ready;
+    b.connections[0]!.send(JSON.stringify({ uplinkVersion: 1, type: 'rpc_request', requestId: 'later', method: 'DELETE', path: '/v1/providers?protocolVersion=1.8.0' }));
+    await vi.waitFor(() => expect(b.messages).toContainEqual(expect.objectContaining({ type: 'rpc_response', requestId: 'later' })));
+    const response = b.messages.find(message => message.requestId === 'later');
+    expect(response.status).toBe(405);
+    expect(JSON.parse(response.body)).toMatchObject({ type: 'protocol_error', payload: { code: 'unsupported_method' } });
+    expect(b.connections).toHaveLength(1);
+    expect(b.connections[0]!.readyState).toBe(1);
+  });
+
   it('rejects a registration for another Agent and retires unregistered connections on deadline', async () => {
     const b = await broker();
     const client = b.start({ registrationTimeoutMs: 30, reconnectDelayMs: 10 });

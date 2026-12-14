@@ -8,7 +8,7 @@ import { AgentInteractionRequest } from './interactions.js';
 import { AgentSessionSetting, AgentSessionSettingChange } from './session-settings.js';
 import { AgentUsage } from './timeline.js';
 import { ProtocolVersionSchema } from './version.js';
-import { withFallback } from './tolerant-read.js';
+import { withFallback, actionSet } from './tolerant-read.js';
 
 const NonEmptyString = Type.String({ minLength: 1 });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(
@@ -112,7 +112,7 @@ export const AgentSessionGoal = Strict({
   lastReason: Type.Optional(Type.String({ maxLength: 1024 })),
   startedAt: Type.Optional(Type.Integer({ minimum: 0 })),
   updatedAt: Type.Optional(Type.Integer({ minimum: 0 })),
-  actions: Type.Optional(Type.Array(Strict({ kind: withFallback(Type.Union([Type.Literal('clear'), Type.Literal('pause'), Type.Literal('resume')]), 'pause'), commandId: NonEmptyString, args: Type.String({ maxLength: 64 }) }), { maxItems: 3 })),
+  actions: Type.Optional(Type.Array(Strict({ kind: actionSet('clear', 'pause', 'resume'), commandId: NonEmptyString, args: Type.String({ maxLength: 64 }) }), { maxItems: 3 })),
 });
 export type AgentSessionGoal = Static<typeof AgentSessionGoal>;
 

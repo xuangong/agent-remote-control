@@ -1,7 +1,7 @@
 import { type Static, Type } from '@sinclair/typebox';
 import { ProtocolVersionSchema } from './version.js';
 import type { ClientMessage } from './messages.js';
-import { withFallback } from './tolerant-read.js';
+import { withFallback, actionSet } from './tolerant-read.js';
 
 const Id = Type.String({ minLength: 1, maxLength: 256 });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(properties, { additionalProperties: false });
@@ -36,10 +36,12 @@ export const SessionControlMessage = Strict({
 });
 export type SessionControlMessage = Static<typeof SessionControlMessage>;
 
+/** Why a reader refused a control request whose action it does not know: control did not move. */
+export const UNSUPPORTED_CONTROL_ACTION = 'This version does not support that control action, so control did not change.';
 export const SessionControlRequest = Strict({
   protocolVersion: ProtocolVersionSchema, type: Type.Literal('session_control_request'),
   payload: Strict({ agentId: Id, requestId: Id, revision: Id,
-    action: withFallback(Type.Union([Type.Literal('acquire'), Type.Literal('take_over')]), 'acquire'), resumeToken: Type.Optional(Id), retainOnDisconnect: Type.Optional(Type.Boolean()), clientKind: Type.Optional(SessionControlClientKind),
+    action: actionSet('acquire', 'take_over'), resumeToken: Type.Optional(Id), retainOnDisconnect: Type.Optional(Type.Boolean()), clientKind: Type.Optional(SessionControlClientKind),
   }),
 });
 export type SessionControlRequest = Static<typeof SessionControlRequest>;

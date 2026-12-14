@@ -191,6 +191,11 @@ function decodeError<T>(
   );
 }
 
+/** The answer to a request whose method the reader does not know (`UNSUPPORTED`): refused, and nothing was done. */
+export function unsupportedMethod(): AgentRemoteHttpResult {
+  return agentRemoteHttpError(405, 'unsupported_method', 'This Controller does not support the request method, so nothing was done.', false);
+}
+
 export function agentRemoteHttpError(
   status: number,
   code: string,

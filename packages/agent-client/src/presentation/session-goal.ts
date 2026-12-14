@@ -3,7 +3,7 @@
  * reports what its CLI keeps (`runtimeInfo.goal`); this only says it: the status, the figures the CLI gave and none it did not, and
  * the actions the adapter offered, labelled.
  */
-import type { AgentSessionGoal } from '@orchardworks/agent-remote-protocol';
+import { UNSUPPORTED, type AgentSessionGoal } from '@orchardworks/agent-remote-protocol';
 import { elapsedWords, type MessageKey, type Translate } from './messages.js';
 
 export interface SessionGoalAction { readonly kind: 'clear' | 'pause' | 'resume'; readonly label: string; readonly commandId: string; readonly args: string }
@@ -43,6 +43,7 @@ export function sessionGoalView(goal: AgentSessionGoal, t: Translate): SessionGo
   return {
     objective: goal.objective, status: goal.status, statusWords, badge: t(`timeline.goal.badge.${goal.status}`), progress: figures.join(' · '),
     detail: [goal.objective, [statusWords, ...figures].join(' · '), goal.lastReason ? t('timeline.goal.lastReason', { reason: goal.lastReason }) : undefined].filter(Boolean).join('\n'),
-    actions: (goal.actions ?? []).map(action => ({ ...action, label: t(ACTION_LABELS[action.kind]) })),
+    // An action this page does not know gets no button: it is never offered under another action's name.
+    actions: (goal.actions ?? []).flatMap(action => action.kind === UNSUPPORTED ? [] : [{ ...action, kind: action.kind, label: t(ACTION_LABELS[action.kind]) }]),
   };
 }

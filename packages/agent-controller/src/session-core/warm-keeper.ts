@@ -1,3 +1,4 @@
+import { UNSUPPORTED } from '@orchardworks/agent-remote-protocol';
 import { planWarm, retryAfterMs, underPressure, WARM_CONCURRENCY, WARM_FAILURE_CAP, type WarmPressure } from './warm-policy.js';
 
 /**
@@ -145,8 +146,9 @@ export function createWarmKeeper(ports: WarmKeeperPorts) {
       return { enabled: limit > 0, limit, warm: members.filter(member => admitted.includes(member.key) && ports.resident(member)).length, starting: starting.size,
         capped: members.filter(member => failures.get(member.key)?.capped === true).length, members: members.length };
     },
-    command(command: { id: string; action: 'prepare' | 'retry' | 'release'; member: WarmMember }): boolean {
-      if (closed || handled.includes(command.id)) return false;
+    command(command: { id: string; action: 'prepare' | 'retry' | 'release' | typeof UNSUPPORTED; member: WarmMember }): boolean {
+      // A command a later Relay added and this Controller does not know does nothing (protocol.md, "Enumerated values").
+      if (closed || handled.includes(command.id) || command.action === UNSUPPORTED) return false;
       handled.push(command.id); if (handled.length > 64) handled.shift();
       const { member } = command;
       if (command.action === 'release') {

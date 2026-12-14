@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, runCost, type RoutineRun, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember } from '@orchardworks/agent-remote-protocol';
+import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, runCost, type RoutineRun, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember, UNSUPPORTED } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
@@ -236,8 +236,10 @@ export class BotCalls {
   /** A bot sets, pauses, resumes or clears the goal of one of its own sub-sessions, from its main session. */
   async setSubGoal(hostId: string, call: Call<'sub_session_goal'>) {
     this.main(hostId, call.owner);
+    // A goal operation this Relay does not know is refused and nothing changes (protocol.md, "Enumerated values").
+    const op = call.op === UNSUPPORTED ? fail('This Relay does not support that goal operation, so the goal was not changed.') : call.op;
     const team = this.ownSub(hostId, call);
-    const done = await this.tasks.setGoal(hostId, { owner: call.owner, teamId: team.id, op: call.op, ...(call.goal ? { goal: call.goal } : {}) });
+    const done = await this.tasks.setGoal(hostId, { owner: call.owner, teamId: team.id, op, ...(call.goal ? { goal: call.goal } : {}) });
     return { sub_session_id: subSessionId(team.id), ...(done.goal ? { goal: goalOut(done.goal) } : {}), message: done.message };
   }
   /** A sub-session reports that its goal is met or blocked (update_goal). */

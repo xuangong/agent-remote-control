@@ -34,7 +34,7 @@ export type AgentTimelineItem = (
   | { type: 'todo'; items: AgentTaskItem[] }
   | { type: 'interaction'; request: AgentInteractionRequest; response: AgentInteractionResponse }
   | { type: 'error'; message: string }
-  | { type: 'compaction'; status: 'loading' | 'completed' | 'failed'; trigger?: 'auto' | 'manual'; preTokens?: number }
+  | { type: 'compaction'; status: 'loading' | 'completed' | 'failed' | 'unknown'; trigger?: 'auto' | 'manual'; preTokens?: number }
 ) & { background?: import('./background-activity.js').BackgroundActivity };
 
 export interface AgentUsage {
@@ -123,7 +123,8 @@ export interface AgentSessionGoal {
   startedAt?: number;
   updatedAt?: number;
   /** What the person can do to it now. Each is a command of the session's directory: `commandId` run with `args`. */
-  actions?: Array<{ kind: 'clear' | 'pause' | 'resume'; commandId: string; args: string }>;
+  /** `unsupported`: an action a reader did not know (protocol `UNSUPPORTED`); it offers no button for it. */
+  actions?: Array<{ kind: 'clear' | 'pause' | 'resume' | 'unsupported'; commandId: string; args: string }>;
 }
 
 /**

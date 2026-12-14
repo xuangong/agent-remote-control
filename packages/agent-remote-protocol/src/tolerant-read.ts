@@ -1,4 +1,4 @@
-import { Type, type TSchema } from '@sinclair/typebox';
+import { Type, type TLiteral, type TSchema, type TUnion } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
 /**
@@ -19,6 +19,26 @@ export function withFallback<T extends TSchema & { anyOf: { const: string }[] }>
   if (!union.anyOf.some(item => item.const === fallback)) throw new Error(`The fallback ${fallback} is not a value of its set.`);
   return Object.assign(union, { [FALLBACK]: fallback });
 }
+/**
+ * The value a reader reads an action it does not know as (protocol.md, "Enumerated values"): a set of things to do (`actionSet`) holds it as
+ * its fallback, and the reader refuses it with an error and does nothing. Only a reader produces it; a sender never writes it.
+ */
+export const UNSUPPORTED = 'unsupported';
+/** A closed set of actions or methods: a value the reader does not know reads as `UNSUPPORTED`, which it refuses, never as another action. */
+export function actionSet<const V extends readonly [string, ...string[]]>(...values: V): TUnion<TLiteral<V[number] | typeof UNSUPPORTED>[]> {
+  return withFallback(Type.Union([...values, UNSUPPORTED].map(value => Type.Literal(value))), UNSUPPORTED) as unknown as TUnion<TLiteral<V[number] | typeof UNSUPPORTED>[]>;
+}
+/** The longest value a reader compares with a set's values; a longer one is unknown whatever it says, and only its fallback is kept. */
+export const ENUM_VALUE_MAX_LENGTH = 128;
+const REFUSAL = Symbol('refusal');
+/**
+ * An object that grants something (an approval with its scope) and that a reader refuses when one of its values is unknown: it reads as
+ * `refusal(read)`, a value of the same union, never as a narrower grant.
+ */
+export function refuseWhenUnknown<T extends TSchema>(variant: T, refusal: (read: Record<string, unknown>) => unknown): T {
+  return Object.assign(variant, { [REFUSAL]: refusal });
+}
+export const refusalOf = (node: unknown): ((read: Record<string, unknown>) => unknown) | undefined => (node as { [REFUSAL]?: (read: Record<string, unknown>) => unknown })[REFUSAL];
 /** The fallback a closed set of strings declares, if `node` is one that declares it. */
 export function fallbackOf(node: unknown): string | undefined {
   return typeof node === 'object' && node !== null && typeof (node as Record<string, unknown>)[FALLBACK] === 'string' ? (node as Record<string, string>)[FALLBACK] : undefined;
@@ -78,53 +98,58 @@ export function readTolerant<T>(schema: TSchema, value: unknown, mode: TolerantM
 }
 
 type Node = { anyOf?: TSchema[]; type?: string; properties?: Record<string, TSchema>; additionalProperties?: unknown; items?: TSchema | TSchema[]; uniqueItems?: boolean };
+type Read = { value: unknown; changes: number; replaced: number };
 /**
- * The value read through `schema`, and how many unknown values and fields it set aside. A union reads through the variant whose reading
- * satisfies it with fewest set aside. A value is unknown only when no variant of the enclosing union names it for the same field (`siblings`):
- * a value another variant names is a frame that is wrong, not one that is newer, and it is kept, so the reading does not satisfy the schema.
+ * The value read through `schema`, how many unknown values and fields it set aside, and how many values it replaced by a fallback. A union
+ * reads through the variant whose reading satisfies the union with fewest set aside. A value is unknown only when no variant of the
+ * enclosing union names it for the same field (`siblings`): a value another variant names is a frame that is wrong, not one that is newer,
+ * and it is kept, so the reading does not satisfy the schema. An object that declares a refusal (`refuseWhenUnknown`) and had a value
+ * replaced reads as its refusal.
  */
-function strip(schema: TSchema, value: unknown, mode: TolerantMode, siblings?: ReadonlySet<string>, fields?: ReadonlyMap<string, ReadonlySet<string>>): { value: unknown; changes: number } {
+function strip(schema: TSchema, value: unknown, mode: TolerantMode, siblings?: ReadonlySet<string>, fields?: ReadonlyMap<string, ReadonlySet<string>>): Read {
   const node = schema as Node;
-  if (!needsReading(schema)) return { value, changes: 0 };
+  if (!needsReading(schema)) return { value, changes: 0, replaced: 0 };
   const fallback = fallbackOf(node);
   if (fallback !== undefined) {
-    const known = typeof value !== 'string' || node.anyOf!.some(item => (item as { const?: unknown }).const === value) || !!siblings?.has(value);
-    return known ? { value, changes: 0 } : { value: fallback, changes: 1 };
+    const known = typeof value !== 'string' || value.length <= ENUM_VALUE_MAX_LENGTH && (node.anyOf!.some(item => (item as { const?: unknown }).const === value) || !!siblings?.has(value));
+    return known ? { value, changes: 0, replaced: 0 } : { value: fallback, changes: 1, replaced: 1 };
   }
   if (node.anyOf) {
     const named = namedByField(node.anyOf);
-    let best: { value: unknown; changes: number; valid: boolean } | undefined;
+    let best: Read & { valid: boolean } | undefined;
     for (const variant of node.anyOf) {
       if (!checkTolerant(variant, value, mode)) continue;
       const read = { ...strip(variant, value, mode, undefined, named), valid: false };
-      read.valid = Value.Check(variant, read.value);
+      read.valid = Value.Check(schema, read.value);
       if (!best || read.valid && !best.valid || read.valid === best.valid && read.changes < best.changes) best = read;
       if (best.valid && best.changes === 0) break;
     }
-    return best ?? { value, changes: 0 };
+    return best ?? { value, changes: 0, replaced: 0 };
   }
   if (node.type === 'object' && node.properties && typeof value === 'object' && value !== null && !Array.isArray(value)) {
     const kept: Record<string, unknown> = {};
-    let changes = 0;
+    let changes = 0, replaced = 0;
     for (const [key, field] of Object.entries(value as Record<string, unknown>)) {
       const known = node.properties[key];
       if (known) {
         const read = strip(known, field, mode, fields?.get(key));
         kept[key] = read.value;
         changes += read.changes;
+        replaced += read.replaced;
       } else if (node.additionalProperties !== false) kept[key] = field;
       else changes += 1;
     }
-    return { value: kept, changes };
+    const refusal = refusalOf(node);
+    return { value: refusal && replaced > 0 ? refusal(kept) : kept, changes, replaced };
   }
   if (node.type === 'array' && Array.isArray(value) && node.items && !Array.isArray(node.items)) {
     const reads = value.map(item => strip(node.items as TSchema, item, mode));
     const items = reads.map(read => read.value);
     // Two unknown values of a set of distinct values read as one fallback.
     const read = node.uniqueItems ? items.filter((item, index) => typeof item !== 'string' || items.indexOf(item) === index) : items;
-    return { value: read, changes: reads.reduce((sum, each) => sum + each.changes, 0) };
+    return { value: read, changes: reads.reduce((sum, each) => sum + each.changes, 0), replaced: reads.reduce((sum, each) => sum + each.replaced, 0) };
   }
-  return { value, changes: 0 };
+  return { value, changes: 0, replaced: 0 };
 }
 
 const naming = new WeakMap<object, Map<string, Set<string>>>();

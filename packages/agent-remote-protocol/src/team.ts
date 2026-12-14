@@ -15,7 +15,7 @@ import { TurnUsage } from './unattended.js';
 import { FIRST_REPLY_KEPT, FirstReplyMs } from './first-reply.js';
 import { ReviewAboutWrite, ReviewCount, ReviewLogEntry, ReviewSkillWrite, RecordReview, REVIEW_LOG_KEPT, REVIEW_WRITES } from './review.js';
 import { TaskBrief, ASK_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, WORK_LOG_ANSWER_LIMIT, TaskOwner, TaskWorkspace, AssistantMessageId, ASSISTANT_MESSAGE_LIMIT, ROOM_MINUTES_LIMIT, ROOM_TRANSCRIPT_LIMIT, ROOM_TURN_LIMIT, TaskOutcome, TaskGoalAsk, TaskGoalReport, SUB_GOAL_REASON_LIMIT, TaskTitle, TeamTask, SubSessionFork, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, isTeamTask } from './task.js';
-import { withFallback } from './tolerant-read.js';
+import { withFallback, actionSet } from './tolerant-read.js';
 const object = { additionalProperties: false } as const;
 /** The tier of a memory write and, for a note, how many days it lasts. */
 const memoryWrite = { tier: Type.Optional(MemoryTier), days: Type.Optional(Type.Integer({ minimum: 1, maximum: NOTE_DAYS_MAX })) };
@@ -276,7 +276,7 @@ export const TeamHostCall = Type.Union([
   // The Host did what a member's stopAll asked: whether it cancelled a running turn, and how many background tasks it stopped.
   Type.Object({ action: Type.Literal('stop_report'), teamId: id, memberId: id, at: Type.Number(), turn: Type.Boolean(), tasks: Type.Integer({ minimum: 0, maximum: 1000 }) }, object),
   // A bot's goal on one of its own sub-sessions, called as its main session: set (with its limits), clear, pause or resume.
-  Type.Object({ action: Type.Literal('sub_session_goal'), owner: BotCaller, subSessionId: id, op: withFallback(enumOf('set', 'clear', 'pause', 'resume'), 'pause'), operationId: Type.Optional(id),
+  Type.Object({ action: Type.Literal('sub_session_goal'), owner: BotCaller, subSessionId: id, op: actionSet('set', 'clear', 'pause', 'resume'), operationId: Type.Optional(id),
     goal: Type.Optional(TaskGoalAsk), cause: Type.Optional(TurnCause) }, object),
   // A sub-session's own report on its goal (update_goal): met, or blocked.
   Type.Object({ action: Type.Literal('sub_goal_update'), owner: BotCaller, status: withFallback(enumOf('complete', 'blocked'), 'blocked'), reason: Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT }) }, object),

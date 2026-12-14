@@ -1,6 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import { readTolerant, withFallback } from './tolerant-read.js';
+import { readTolerant, actionSet, UNSUPPORTED } from './tolerant-read.js';
 import type { WireDecodeResult, WireEncodeResult } from './codec.js';
 
 export const UPLINK_VERSION = 1;
@@ -21,7 +21,7 @@ export const UplinkMessage = Type.Union([
   Type.Object({ uplinkVersion: version, type: Type.Literal('register'), agentId: identity }, object),
   Type.Object({ uplinkVersion: version, type: Type.Literal('registered'), agentId: identity }, object),
   Type.Object({ ...rpc, type: Type.Literal('rpc_request'),
-    method: withFallback(Type.Union([Type.Literal('GET'), Type.Literal('POST')]), 'GET'),
+    method: actionSet('GET', 'POST'),
     path: Type.String({ maxLength: 8192, pattern: '^/v1/(providers|sessions)([/?][^#]*)?$' }),
     body: Type.Optional(Type.String()),
   }, object),
@@ -48,7 +48,7 @@ export function decodeUplinkMessage(json: string): WireDecodeResult<UplinkMessag
   // A value a closed set does not name reads as the set's fallback (`tolerant-read.ts`); the rules below then apply to what was read.
   const read = readTolerant<UplinkMessage>(UplinkMessage, value, { fields: false });
   if (read.ok) value = read.value;
-  if (!validMessage(value)) {
+  if (!validMessage(value, true)) {
     return { status: 'rejected', issues: [{ code: 'invalid_shape', path: '', message: 'Invalid uplink envelope.' }] };
   }
   return { status: 'ok', value };
@@ -61,8 +61,10 @@ export function encodeUplinkMessage(value: UplinkMessage): WireEncodeResult {
   return { status: 'ok', json: JSON.stringify(value) };
 }
 
-function validMessage(value: unknown): value is UplinkMessage {
+function validMessage(value: unknown, reading = false): value is UplinkMessage {
   if (!Value.Check(UplinkMessage, value)) return false;
+  // A method the reader does not support is answered `unsupported_method`; a sender never writes one.
+  if (value.type === 'rpc_request' && value.method === UNSUPPORTED) return reading;
   if (value.type !== 'stream_close') return true;
   let bytes = 0;
   for (const character of value.reason) {

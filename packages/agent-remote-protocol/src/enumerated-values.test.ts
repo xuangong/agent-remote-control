@@ -4,9 +4,10 @@ import { expect, it } from 'vitest';
 import { decodeClientMessage, decodeServerMessage, decodeSessionChannelServerMessage, decodeSessionChannelServerMessageStrictly } from './codec.js';
 import { sessionStateWithBackground } from './session-states.js';
 import { activityAcceptedAt0356, statesFrameAcceptedAt0358 } from './testing/old-readers.js';
-import { checkTolerant, dropUnknown, withFallback } from './tolerant-read.js';
-import { frameWith, sampleAt, valueAtMark, WIRE_READERS, wireEnums } from './testing/wire-enums.js';
-import { RemoteHostHeartbeat } from './remote-host-uplink.js';
+import { checkTolerant, dropUnknown, ENUM_VALUE_MAX_LENGTH, UNSUPPORTED, withFallback } from './tolerant-read.js';
+import { UNKNOWN_SCOPE_DENIAL } from './interactions.js';
+import { decodeRemoteHostUplinkMessage, encodeRemoteHostUplinkMessage, RemoteHostHeartbeat } from './remote-host-uplink.js';
+import { frameWith, objectAtMark, sampleAt, valueAtMark, WIRE_READERS, wireEnums } from './testing/wire-enums.js';
 import { SessionSuccessionReplay } from './session-succession-replay.js';
 import { SuccessionRecord } from './session-succession.js';
 
@@ -48,6 +49,33 @@ it('reads a value as unknown only when no variant names it for that field: one a
   // A form names `submit`, and an allow without its scope is an allow: neither is read as a decline or a deny.
   expect(decodeClientMessage(respond({ kind: 'external_action', action: 'submit' })).status).toBe('rejected');
   expect(decodeClientMessage(respond({ kind: 'tool_approval', decision: 'allow' })).status).toBe('rejected');
+});
+
+// Fallbacks fail closed (protocol.md, "Enumerated values"): an unknown term of a grant refuses the grant, an unknown action or method reads as
+// UNSUPPORTED, which its reader refuses, and an unknown state never reads as success.
+const respondWith = (response: Record<string, unknown>) => JSON.stringify({ protocolVersion: '1.8.0', type: 'interaction_response',
+  payload: { agentId: 'a', requestId: 'r', submissionId: 's', operationId: '00000000-0000-4000-8000-000000000002', response } });
+it('reads an approval whose scope it does not know as a denial that says why, never as a narrower approval', () => {
+  expect(decodeClientMessage(respondWith({ kind: 'tool_approval', decision: 'allow', scope: 'forever' }))).toMatchObject({ status: 'ok',
+    value: { payload: { response: { kind: 'tool_approval', decision: 'deny', message: UNKNOWN_SCOPE_DENIAL } } } });
+  expect(decodeClientMessage(respondWith({ kind: 'permission_approval', decision: 'allow', scope: 'workspace' }))).toMatchObject({ status: 'ok',
+    value: { payload: { response: { kind: 'permission_approval', decision: 'deny' } } } });
+  // A known scope still allows.
+  expect(decodeClientMessage(respondWith({ kind: 'tool_approval', decision: 'allow', scope: 'session' }))).toMatchObject({ status: 'ok',
+    value: { payload: { response: { kind: 'tool_approval', decision: 'allow', scope: 'session' } } } });
+});
+it('reads an action or method it does not know as unsupported, never as another one', () => {
+  const control = { protocolVersion: '1.8.0', type: 'session_control_request', payload: { agentId: 'a', requestId: 'r', revision: 'v', action: 'release' } };
+  expect(decodeClientMessage(JSON.stringify(control))).toMatchObject({ status: 'ok', value: { payload: { action: UNSUPPORTED } } });
+  const rpc = { uplinkVersion: 2, type: 'rpc_request', requestId: 'r', method: 'DELETE', path: '/remote/session/rename', body: '{}' };
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify(rpc))).toMatchObject({ status: 'ok', value: { method: UNSUPPORTED } });
+  expect(encodeRemoteHostUplinkMessage({ ...rpc, method: UNSUPPORTED } as never).status).toBe('rejected');
+});
+it('treats a value longer than the cap as unknown, and keeps only its fallback', () => {
+  const huge = `hibernating-${'x'.repeat(ENUM_VALUE_MAX_LENGTH * 512)}`;
+  const read = decodeSessionChannelServerMessage(JSON.stringify(states(huge)));
+  expect(read).toMatchObject({ status: 'ok', value: { states: [{ state: 'idle' }] } });
+  expect(JSON.stringify(read).length).toBeLessThan(1000);
 });
 
 it('a page built before the background state refuses it, which is why only pages that ask for it get it (old readers)', () => {
@@ -95,7 +123,7 @@ const SAMPLES = new Map<object, unknown>([[RemoteHostHeartbeat, { intervalMs: 30
 // other value there, known or not, refuses the frame for what it says, not for its set. Its other sets read as every set does.
 const CHECKED_BY_MEANING = new Set<object>([SuccessionRecord.properties.phase, SuccessionRecord.properties.resumePhase]);
 const LATER_VALUE = 'value-a-later-sender-added';
-const LONG_VALUE = `long-${'x'.repeat(995)}`;
+const LONG_VALUE = `long-${'x'.repeat(995)}`, HUGE_VALUE = `huge-${'x'.repeat(65_531)}`;
 for (const reader of WIRE_READERS) {
   it(`reads every closed set of ${reader.name} with its fallback, keeping the frame`, () => {
     const faults: string[] = [];
@@ -110,10 +138,12 @@ for (const reader of WIRE_READERS) {
         if (read.status !== 'ok') { faults.push(`${where}: the known value ${value} is refused: ${JSON.stringify(read.issues[0])}`); continue; }
         if (valueAtMark(frame, read.value) !== value) faults.push(`${where}: the known value ${value} reads as ${String(valueAtMark(frame, read.value))}`);
       }
-      for (const value of [LATER_VALUE, LONG_VALUE]) {
+      for (const value of [LATER_VALUE, LONG_VALUE, HUGE_VALUE]) {
         const read = reader.decode(frameWith(frame, value));
         if (read.status !== 'ok') faults.push(`${where}: an unknown value of ${value.length} characters is refused`);
-        else if (valueAtMark(frame, read.value) !== entry.fallback) faults.push(`${where}: an unknown value of ${value.length} characters reads as ${String(valueAtMark(frame, read.value))}, not ${entry.fallback}`);
+        else if (entry.refusal) {
+          if (JSON.stringify(objectAtMark(frame, read.value)) !== JSON.stringify(entry.refusal({}))) faults.push(`${where}: an unknown value of ${value.length} characters reads as ${JSON.stringify(objectAtMark(frame, read.value))}, not its refusal`);
+        } else if (valueAtMark(frame, read.value) !== entry.fallback) faults.push(`${where}: an unknown value of ${value.length} characters reads as ${String(valueAtMark(frame, read.value))}, not ${entry.fallback}`);
       }
     }
     expect(faults).toEqual([]);

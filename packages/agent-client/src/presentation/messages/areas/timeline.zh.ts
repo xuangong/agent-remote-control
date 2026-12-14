@@ -7,6 +7,7 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.state.inProgress': '进行中',
   'timeline.state.completed': '完成了',
   'timeline.state.failed': '没成功',
+  'timeline.state.unknown': '状态不明',
   'timeline.state.running': '运行中',
   'timeline.state.canceled': '已取消',
   'timeline.compaction.title': '整理上下文',

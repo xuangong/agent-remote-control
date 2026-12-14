@@ -65,7 +65,8 @@ export const AgentTimelineItem = Type.Union([
   Item({ type: Type.Literal('error'), message: Type.String() }),
   Item({
     type: Type.Literal('compaction'),
-    status: withFallback(Type.Union([Type.Literal('loading'), Type.Literal('completed'), Type.Literal('failed')]), 'completed'),
+    // A status a reader does not know reads as `unknown`, never as a claim that the compaction finished.
+    status: withFallback(Type.Union([Type.Literal('loading'), Type.Literal('completed'), Type.Literal('failed'), Type.Literal('unknown')]), 'unknown'),
     trigger: Type.Optional(withFallback(Type.Union([Type.Literal('auto'), Type.Literal('manual')]), 'auto')),
     preTokens: Type.Optional(SafeNonNegativeInteger),
   }),

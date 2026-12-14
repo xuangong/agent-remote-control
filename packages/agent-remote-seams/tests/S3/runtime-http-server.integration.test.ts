@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   decodeAgentSessionResponse, decodeAgentSnapshot, decodeHistoryPage, decodeProviderListResponse, decodeServerMessage,
-  encodeCreateAgentRequest, encodeResumeAgentRequest,
+  encodeCreateAgentRequest, encodeResumeAgentRequest, UNKNOWN_SCOPE_DENIAL,
 } from '@orchardworks/agent-remote-protocol';
 import { AgentOperationRejectedError } from '@orchardworks/agent-provider-sdk';
 import type { AgentInteractionRequest, AgentInteractionResponse } from '@orchardworks/agent-provider-sdk';
@@ -435,5 +435,23 @@ describe('Serialized sensitive interaction recovery', () => {
     await connected.reconnect();
     await connected.ready();
     expectCompleted(connected.replica, request, redacted);
+  });
+});
+
+describe('an approval whose scope a later page adds (protocol.md, Enumerated values)', () => {
+  it.each(interactionCases.filter(({ kind }) => kind === 'tool_approval' || kind === 'permission_approval'))('reaches the $kind Provider as a denial, never as an approval', async ({ request: asked, response }) => {
+    const request = asked.kind === 'tool_approval' ? { ...asked, allowedDecisions: ['allow', 'deny'] as const } : asked;
+    const context = await startInteraction(request as never);
+    const connected = await connectInteractionClient(context.url);
+    const submit = vi.spyOn(context.session, 'respondToInteraction');
+    // The page's approval leaves with a scope a later page would send; the Controller's reader meets a value it does not know.
+    const socket = connected.socket(), send = socket.send.bind(socket);
+    socket.send = ((data: string) => send(data.includes('"interaction_response"') ? data.replace(/"scope":"[a-z_]+"/, '"scope":"forever"') : data)) as typeof socket.send;
+    void connected.client.respondToInteraction(request.requestId, response).catch(() => {});
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![1]).toMatchObject({ kind: request.kind, decision: 'deny' });
+    expect(submit.mock.calls[0]![1]).not.toHaveProperty('scope');
+    // A tool denial says why.
+    if (request.kind === 'tool_approval') expect(submit.mock.calls[0]![1]).toMatchObject({ message: UNKNOWN_SCOPE_DENIAL });
   });
 });

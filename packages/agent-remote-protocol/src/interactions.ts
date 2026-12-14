@@ -2,7 +2,7 @@ import { type Static, type TLiteral, type TUnion, Type } from '@sinclair/typebox
 
 import { ProtocolVersionSchema } from './version.js';
 import { OperationId } from './operations.js';
-import { withFallback } from './tolerant-read.js';
+import { refuseWhenUnknown, withFallback } from './tolerant-read.js';
 
 const NonEmptyString = Type.String({ minLength: 1 });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(
@@ -123,6 +123,13 @@ export const AgentQuestionAnswer = Strict({
 });
 export type AgentQuestionAnswer = Static<typeof AgentQuestionAnswer>;
 
+const ToolAllow = Strict({
+  kind: Type.Literal('tool_approval'),
+  decision: Type.Literal('allow'),
+  scope: withFallback(Type.Union([Type.Literal('once'), Type.Literal('session')]), 'once'),
+});
+const PermissionAllow = Strict({ kind: Type.Literal('permission_approval'), decision: Type.Literal('allow'), scope: AgentPermissionScope });
+
 export const AgentInteractionResponse = Type.Union([
   Strict({
     kind: Type.Literal('question'),
@@ -133,11 +140,7 @@ export const AgentInteractionResponse = Type.Union([
   // Its type names only the approvals: a `reject` without feedback is also a value of the next variant, so the two types still cover every value.
   Strict({ kind: Type.Literal('plan_approval'), action: AgentPlanAction }) as unknown as ReturnType<typeof Strict<{ kind: TLiteral<'plan_approval'>; action: TUnion<[TLiteral<'approve'>, TLiteral<'approve_and_resume'>]> }>>,
   Strict({ kind: Type.Literal('plan_approval'), action: Type.Literal('reject'), feedback: Type.Optional(Type.String()) }),
-  Strict({
-    kind: Type.Literal('tool_approval'),
-    decision: Type.Literal('allow'),
-    scope: withFallback(Type.Union([Type.Literal('once'), Type.Literal('session')]), 'once'),
-  }),
+  ToolAllow,
   Strict({ kind: Type.Literal('tool_approval'), decision: Type.Literal('allow'), scope: Type.Literal('policy'), policyId: NonEmptyString }),
   Strict({
     kind: Type.Literal('tool_approval'),
@@ -146,11 +149,22 @@ export const AgentInteractionResponse = Type.Union([
   }),
   Strict({ kind: Type.Literal('form'), action: Type.Literal('submit'), values: AgentFormValues, redactedFields: Type.Optional(Type.Array(NonEmptyString, { uniqueItems: true })) }),
   Strict({ kind: Type.Literal('form'), action: withFallback(Type.Union([Type.Literal('decline'), Type.Literal('cancel')]), 'decline') }),
-  Strict({ kind: Type.Literal('permission_approval'), decision: Type.Literal('allow'), scope: AgentPermissionScope }),
+  PermissionAllow,
   Strict({ kind: Type.Literal('permission_approval'), decision: Type.Literal('deny') }),
   Strict({ kind: Type.Literal('external_action'), action: withFallback(Type.Union([Type.Literal('completed'), Type.Literal('decline'), Type.Literal('cancel')]), 'decline') }),
 ]);
 export type AgentInteractionResponse = Static<typeof AgentInteractionResponse>;
+
+/** Why a reader denied an approval whose scope it does not know. */
+export const UNKNOWN_SCOPE_DENIAL = 'Denied: the approval named a scope this version does not know, so nothing was allowed.';
+/**
+ * A response as the Controller acts on it (protocol.md, "Enumerated values"): an approval whose scope it does not know grants nothing and
+ * reads as a denial, never as a narrower approval. A response in a session's history reads as `AgentInteractionResponse`.
+ */
+export const AgentInteractionAnswer = Type.Union(AgentInteractionResponse.anyOf.map(variant =>
+  variant === ToolAllow ? refuseWhenUnknown({ ...ToolAllow }, () => ({ kind: 'tool_approval', decision: 'deny', message: UNKNOWN_SCOPE_DENIAL }))
+    : variant === PermissionAllow ? refuseWhenUnknown({ ...PermissionAllow }, () => ({ kind: 'permission_approval', decision: 'deny' }))
+      : variant)) as unknown as typeof AgentInteractionResponse;
 
 export const InteractionResponseMessage = Strict({
   protocolVersion: ProtocolVersionSchema,
@@ -160,7 +174,7 @@ export const InteractionResponseMessage = Strict({
     requestId: NonEmptyString,
     submissionId: NonEmptyString,
     operationId: OperationId,
-    response: AgentInteractionResponse,
+    response: AgentInteractionAnswer,
   }),
 });
 export type InteractionResponseMessage = Static<typeof InteractionResponseMessage>;

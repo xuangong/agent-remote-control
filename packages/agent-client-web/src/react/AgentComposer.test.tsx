@@ -47,7 +47,7 @@ describe('the composer follows composerAvailability, row by row', () => {
   });
 });
 
-it('shows Stop by the activity the page states for the conversation, the header\'s, over a replica whose turn a restart ended (conversation-column V26)', async () => {
+it('shows Stop by the activity the page states for the conversation, the header\'s, over a replica whose turn a restart ended (conversation-column V27)', async () => {
   const stop = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('[data-testid="cancel-submit"]')!.hidden;
   const runtime = buildSnapshot().runtimeInfo;
   const stale = buildSessionFacts('ready', { snapshot: { status: 'running', activeTurn: { turnId: 't1', startedAt: '2026-11-15T00:00:00.000Z' }, runtimeInfo: { ...runtime, status: 'running' } }, control: CONTROL.granted });

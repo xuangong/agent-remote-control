@@ -115,7 +115,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   const locale = useContext(LocaleContext);
   const notice = sessionNotice(facts);
   const activity = session.activity;
-  // The "writing" line and Stop read the activity the header's presence reads (conversation-column V26); without shared states the replica speaks alone.
+  // The "writing" line and Stop read the activity the header's presence reads (conversation-column V27); without shared states the replica speaks alone.
   const slash = nativeSession?.indexOf('/') ?? -1;
   const sessionRef = hostId && nativeSession && slash > 0 ? { hostId, providerId: nativeSession.slice(0, slash), nativeSessionId: nativeSession.slice(slash + 1) } : undefined;
   const shownActivity = useSharedFeed(shared => sessionRef && shared.states ? sessionActivity(sessionRef, undefined, shared.states) : undefined);

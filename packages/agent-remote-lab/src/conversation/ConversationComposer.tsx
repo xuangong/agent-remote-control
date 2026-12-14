@@ -40,7 +40,7 @@ export function ConversationComposer({ composerStatus, composerContext, composer
   quote?: { id: number; text: string };
   /** The bots `@` offers, and the ask. */
   mentions?: ComponentProps<typeof DraftComposer>['mentions'];
-  /** The activity the header's presence reads, which the Stop button follows (conversation-column V26). */
+  /** The activity the header's presence reads, which the Stop button follows (conversation-column V27). */
   activity?: SessionActivityStatus;
 }) {
   const t = useTranslate();

@@ -76,8 +76,8 @@ export const RoutineRun = Type.Object({
   /** What the run's own turn used: tokens, the estimated cost in ≈$, and where the estimate is soft. */
   tokens: Type.Optional(count), usd: Type.Optional(Type.Number({ minimum: 0 })), flags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { maxItems: 6 })),
   /**
-   * The run's follow-on work: the other turns of its chain (the turn it woke in the bot's main session, the other bots and sub-sessions that turn set to work), counted apart from the
-   * run's own turn. Every run settled since the split has it, zero when nothing followed; a settled run with a cost and none recorded its whole chain.
+   * The run's follow-on work: the one turn it woke in the bot's main session, counted apart from the run's own turn and outside the routine's daily
+   * tally (what that turn set other bots and sub-sessions to do is the bot's own work). Every run settled since the split has it, zero when nothing followed; a settled run with a cost and none recorded its whole chain.
    */
   followOn: Type.Optional(Type.Object({ turns: count, tokens: count, usd: Type.Number({ minimum: 0 }) }, strict)),
   /**
@@ -113,7 +113,7 @@ export const Routine = Type.Object({
    */
   beat: Type.Optional(Type.Object({ watch: Type.String({ pattern: '^[0-9a-f]{16}$' }), step: Type.Integer({ minimum: 0, maximum: 10 }), checkedAt: Type.Optional(time), wokeAt: Type.Optional(time),
     judged: Type.Optional(Type.Array(Type.Object({ key: Type.Integer({ minimum: 1 }), at: time, run: Type.Integer({ minimum: 1 }) }, strict), { maxItems: WORK_JUDGED_LIMIT })) }, strict)),
-  /** What the routine's runs cost by local day (the latest WORK_USAGE_DAYS), from recorded usage and the price table: every routine keeps one, for its daily cap. */
+  /** What the routine's runs' own turns cost by local day (the latest WORK_USAGE_DAYS), from recorded usage and the price table: every routine keeps one, for its daily cap. */
   usage: Type.Optional(Type.Array(Type.Object({ day: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }), usd: Type.Number({ minimum: 0 }), tokens: count, runs: count }, strict), { maxItems: WORK_USAGE_DAYS })),
   anchor: time, dueAt: Type.Optional(time), endsAt: Type.Optional(time), missed: Type.Optional(Type.Integer({ minimum: 1 })),
   maxRunsPerDay: Type.Optional(Type.Integer({ minimum: 1, maximum: ROUTINE_RUNS_PER_DAY_LIMIT })),

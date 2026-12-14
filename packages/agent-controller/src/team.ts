@@ -11,7 +11,7 @@ import { botInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeam, isTeamSeat, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
+import { isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
 import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -435,9 +435,12 @@ export class TeamRuntime implements SessionRole {
       await this.ready;
       for (const record of this.records) if (record.creation === 'unknown') await this.removeSeatWorktree(record);
       if (!this.records.some(record => record.creation === 'ready')) return;
-      const value = await this.request({ action: 'poll' });
-      if (!Array.isArray(value) || !value.every(isTeam)) throw new Error('Invalid Team catalog.');
-      await this.forgetFinishedTasks(value as Team[]);
+      const answer = await this.request({ action: 'poll' });
+      if (!Array.isArray(answer)) throw new Error('Invalid Team catalog.');
+      // Each team is read on its own and past fields a newer Relay adds: one this Controller cannot read never holds the others' deliveries.
+      const value = answer.flatMap(item => readTeam(item) ?? []);
+      const unreadable = new Set(answer.flatMap(item => item && typeof item === 'object' && typeof item.id === 'string' && !value.some(team => team.id === item.id) ? [item.id as string] : []));
+      await this.forgetFinishedTasks(value, unreadable);
       await this.stopOverrunning(value as Team[]);
       const retained = new Set<string>();
       // A main session's task updates wait for it to be idle and then arrive together, as one input.
@@ -518,7 +521,7 @@ export class TeamRuntime implements SessionRole {
    * Forgets the seats of tasks that finished and whose deliveries settled, and of tasks the Relay removed: a task's seats are never
    * used again, and every task would otherwise hold two of the Host's seats.
    */
-  private async forgetFinishedTasks(listed: readonly Team[]): Promise<void> {
+  private async forgetFinishedTasks(listed: readonly Team[], unreadable: ReadonlySet<string>): Promise<void> {
     if (this.access.tasks?.() !== true) return;
     const settled = (team: Team, memberId: string) => !team.messages.some(message => message.to === memberId && (['queued', 'dispatching', 'unknown'].includes(message.status)
       || message.status === 'accepted' && !['started', 'handled'].includes(message.acceptance ?? '')));
@@ -533,6 +536,8 @@ export class TeamRuntime implements SessionRole {
         if (record.seat.task && team.task?.state === 'ended' && settled(team, record.seat.member.id)) forgotten.add(record);
         continue;
       }
+      // A team the Relay lists that this Controller cannot read is still there: its seats wait for a Controller that reads it.
+      if (unreadable.has(record.seat.teamId)) continue;
       // A Team just created can be missing from a poll answered before its seats were committed; only a long absence means the Relay removed it.
       const since = this.missingTasks.get(record.seat.teamId) ?? now;
       this.missingTasks.set(record.seat.teamId, since);
@@ -566,12 +571,12 @@ export class TeamRuntime implements SessionRole {
     if (!pending.length) return;
     const value = await this.request({ action: 'read', teamId: record.seat.teamId, memberId: record.seat.member.id }) as Team & { receipts?: unknown[] };
     if (!value || typeof value !== 'object') return;
-    const { receipts, ...publicTeam } = value;
-    if (!Array.isArray(receipts) || !isTeam(publicTeam) || publicTeam.id !== record.seat.teamId) return;
+    const { receipts, ...listed } = value, publicTeam = readTeam(listed);
+    if (!Array.isArray(receipts) || !publicTeam || publicTeam.id !== record.seat.teamId) return;
     let changed = false;
     for (const [id, local] of pending) {
       const receipt = receipts.find(row => row && typeof row === 'object' && 'id' in row && row.id === id) as TeamMessage | undefined;
-      if (!receipt || receipt.to !== record.seat.member.id || !isTeam({ ...publicTeam, messages: [{ ...receipt, text: 'receipt' }] })
+      if (!receipt || receipt.to !== record.seat.member.id || !readTeam({ ...publicTeam, messages: [{ ...receipt, text: 'receipt' }] })
         || !(receipt.status === 'rejected' || receipt.status === 'accepted' && ['started', 'handled'].includes(receipt.acceptance ?? ''))
         || receipt.resolvedTarget && local.resolvedTarget && nativeSessionRefKey(receipt.resolvedTarget) !== nativeSessionRefKey(local.resolvedTarget)) continue;
       local.status = receipt.status; local.acceptance = receipt.acceptance; local.error = receipt.error; changed = true;

@@ -15,8 +15,10 @@ for (const engine of [webkit, chromium]) for (const width of [390, 1280]) {
   it(`plays a video and audio, shows a picture and names a missing file the Host holds, in ${engine.name()} at ${width}px`, async () => {
     const workspace = await realpath(await mkdtemp(join(tmpdir(), 'arc-media-links-')));
     onPreviewCleanup(() => rm(workspace, { recursive: true, force: true }));
-    await copyFile(fixtureFile('media-clip.mp4'), join(workspace, 'clip.mp4'));
-    await copyFile(fixtureFile('media-tone.m4a'), join(workspace, 'tone.m4a'));
+    // Playwright's Chromium builds without H.264 and AAC (as on Linux) play WebM and Ogg; WebKit plays the iPhone's MP4 and M4A.
+    const [clip, tone] = engine === chromium ? ['clip.webm', 'tone.ogg'] : ['clip.mp4', 'tone.m4a'];
+    await copyFile(fixtureFile(engine === chromium ? 'media-clip.webm' : 'media-clip.mp4'), join(workspace, clip));
+    await copyFile(fixtureFile(engine === chromium ? 'media-tone.ogg' : 'media-tone.m4a'), join(workspace, tone));
     await copyFile(fixtureFile('media-preview.jpg'), join(workspace, 'preview.jpg'));
     const css = await readFile(new URL('../../agent-client-web/src/styles.css', import.meta.url), 'utf8');
     let browserScript = '';
@@ -30,7 +32,7 @@ for (const engine of [webkit, chromium]) for (const width of [390, 1280]) {
       return false;
     } });
     // As the agent wrote it: an absolute path with spaces inside the parentheses, relative paths and a file that is gone.
-    const markdown = `[▶ Video]( ${workspace}/clip.mp4 ) · [Tone](./tone.m4a) · [Picture](./preview.jpg) · [Broken](./gone.mp4)\n\n![Inline](./preview.jpg)`;
+    const markdown = `[▶ Video]( ${workspace}/${clip} ) · [Tone](./${tone}) · [Picture](./preview.jpg) · [Broken](./gone.mp4)\n\n![Inline](./preview.jpg)`;
     const source = `
       import React, { useSyncExternalStore } from 'react';
       import { createRoot } from 'react-dom/client';
@@ -80,7 +82,7 @@ for (const engine of [webkit, chromium]) for (const width of [390, 1280]) {
     const close = async () => { await panel.getByRole('button', { name: 'Close file preview' }).click(); await expect.poll(() => panel.count()).toBe(0); };
     await expect.poll(() => page.getByRole('button', { name: '▶ Video', exact: true }).count()).toBe(1);
 
-    for (const [name, element, label, seconds] of [['▶ Video', 'video', 'Video: clip.mp4', 2], ['Tone', 'audio', 'Audio: tone.m4a', 1]] as const) {
+    for (const [name, element, label, seconds] of [['▶ Video', 'video', `Video: ${clip}`, 2], ['Tone', 'audio', `Audio: ${tone}`, 1]] as const) {
       await tap(name);
       const player = panel.locator(element);
       await expect.poll(() => player.getAttribute('aria-label')).toBe(label);

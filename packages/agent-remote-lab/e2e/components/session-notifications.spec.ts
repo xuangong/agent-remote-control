@@ -41,13 +41,13 @@ test('real cross-tab locks route pending and completion to the session tab and d
   await emit('waiting', 3);
   await emit('waiting', 4);
   expect(await background.evaluate(f => f.notices.length)).toBe(0);
-  expect(await owner.evaluate(f => f.notices.map(n => n.title))).toEqual(['Session needs your input']);
+  expect(await owner.evaluate(f => f.notices.map(n => n.title))).toEqual(['Research needs you']);
   expect(await duplicate.evaluate(f => f.notices.length)).toBe(0);
   await owner.evaluate(f => f.notices[0]!.onclick!());
   expect(await owner.evaluate(f => ({ focused: f.focused, opened: f.opened }))).toEqual({ focused: 1, opened: ['native'] });
   await emit('running', 5);
   await emit('idle', 6);
-  expect(await owner.evaluate(f => f.notices.map(n => n.title))).toEqual(['Session needs your input', 'Session completed']);
+  expect(await owner.evaluate(f => f.notices.map(n => n.title))).toEqual(['Research needs you', 'Research finished']);
   expect(await duplicate.evaluate(f => f.notices.length)).toBe(0);
   // Closing all dedicated tabs releases the route so tracked-only sessions still notify.
   await ownerPage.close(); await duplicatePage.close();

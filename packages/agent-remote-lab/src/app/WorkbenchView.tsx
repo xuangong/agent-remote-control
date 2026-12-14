@@ -18,6 +18,7 @@ import { HostUninstallationsContext, type HostUninstallations } from '../kernel/
 import { EndedWorkSessionsContext, endedWorkSessions } from '../kernel/ended-work-sessions.js';
 import { IncidentReportContext, type IncidentReporting } from '../kernel/incident-report.js';
 import { hookUrlOf } from './hook-url.js';
+import { PushOffNotice } from '../app-shell/PushOffNotice.js';
 import { bringBackText, taskDirectory } from '../features/tasks/task-directory.js';
 import { sendPersonInput } from '../conversation/fork-actions.js';
 import { BotThreadClient, hostCondition, MoveClient, PresenceClient, RemoteChainClient, RemoteTeamClient } from '@orchardworks/agent-client';
@@ -183,6 +184,7 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
     <WindowSheets scope={scope} />
   </main></ToastActivity.Provider>
     <BotModeSurfaces scope={scope} detailsBeside={detailsBeside} />
+    {userScoped ? <PushOffNotice {...(attention.notifications.push ? { push: attention.notifications.push } : {})} enabled={attention.notifications.enabled} permission={attention.notifications.permission} /> : null}
     <PageSurface scope={scope} />
     </DesktopFrame>
     {/* Mounted only while open (it closes its modal as it unmounts, returning focus), so a closed palette adds no dialog to the page. */}

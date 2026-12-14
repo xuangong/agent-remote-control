@@ -25,8 +25,8 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clea
 it('continues Bot activity delivery after confirmed deletion of its remembered Window', async () => {
   const scope = 'http://localhost/u/bot-window-deletion/';
   seedGroup(scope, botGroup('A')); seedGroup(scope, botGroup('B')); history.replaceState(null, '', '/?window=A');
-  const notices: { options: NotificationOptions }[] = [];
-  vi.stubGlobal('Notification', class { static permission = 'granted'; close() {} constructor(_title: string, readonly options: NotificationOptions) { notices.push(this); } });
+  const notices: { title: string; options: NotificationOptions }[] = [];
+  vi.stubGlobal('Notification', class { static permission = 'granted'; close() {} constructor(readonly title: string, readonly options: NotificationOptions) { notices.push(this); } });
   vi.spyOn(SessionDirectoryClient.prototype, 'attach').mockImplementation(async (_provider, nativeSessionId) => ({ agentId: `agent-${nativeSessionId}`, nativeSessionId }));
   const app = await mountBotApp(scope, { hosted: true });
   try {
@@ -47,7 +47,7 @@ it('continues Bot activity delivery after confirmed deletion of its remembered W
     // Bots are followed through the shared channel, without a stream each.
     expect(app.activityListeners.has('agent-B2')).toBe(false);
     for (const status of ['running', 'waiting'] as const) await act(async () => app.emitStates({ states: [sharedState('B2', status)] }));
-    await until(() => expect(notices.map(notice => notice.options.body)).toEqual(['B2']));
+    await until(() => expect(notices.map(notice => notice.title)).toEqual(['B2 needs you']));
     expect(app.sendMessages).toEqual([]);
   } finally { await app.close(); }
 });
@@ -499,7 +499,7 @@ it('keeps desktop tracking alive while its panel is hidden and delivers pending 
   });
   await emit('running', 2); await emit('waiting', 3); await emit('waiting', 4);
   await emit('running', 5); await emit('idle', 6);
-  await vi.waitFor(() => expect(notices.map(notice => notice.title)).toEqual(['Session needs your input', 'Session completed']));
+  await vi.waitFor(() => expect(notices.map(notice => notice.title)).toEqual(['Tracked research needs you', 'Tracked research finished']));
   expect(f.activityClosed).not.toHaveBeenCalled();
   expect(f.contentConnections).toHaveLength(0);
   expect(readTrackedSessions(baseUrl)).toEqual([star]);

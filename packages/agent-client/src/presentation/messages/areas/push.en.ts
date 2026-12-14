@@ -10,5 +10,7 @@ export const push = {
   'push.unsupported': 'This browser cannot notify you while Orchard is closed.',
   'push.server': 'This server does not send notifications.',
   'push.blocked': 'Notifications are blocked for this site. Allow them in the browser’s site settings, then turn this on.',
+  'push.offAllowed': 'Notifications are allowed here, but push is off: Orchard reminds you only while it is open.',
+  'push.offNotice': 'Push is off on this device: Orchard reminds you only while it is open.',
   'push.failed': 'Notifications could not be turned on. Try again.',
 } as const;

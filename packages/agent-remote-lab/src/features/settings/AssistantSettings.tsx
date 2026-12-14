@@ -4,7 +4,7 @@ import type { RemoteChainClient } from '@orchardworks/agent-client';
 import { Button, SegmentedControl, Toggle } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { useDeviceProcessMode, useLettersVisible, writeDeviceProcessMode } from '../../conversation/useProcessMode.js';
-import type { PushDeviceControls } from '../../kernel/usePushDevice.js';
+import { pushOffWhileAllowed, type PushDeviceControls } from '../../kernel/usePushDevice.js';
 import type { SettingsItemId } from './settings-groups.js';
 import { SettingsLoading, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../../ui/SettingsRow.js';
 
@@ -45,7 +45,7 @@ export function AssistantSettings({ items, notifications, baseUrl, chainClient }
       {items.includes('notifications') && notifications.permission === 'denied' ? <SettingsNote tone="warning">{t('settings.notifications.blocked')}</SettingsNote> : null}
       {items.includes('notifications') && notifications.requestFailed ? <SettingsNote tone="warning">{t('settings.notifications.failed')}</SettingsNote> : null}
       {items.includes('push') && notifications.push ? <PushRow push={notifications.push} paused={notifications.enabled === false}
-        blockedSaid={items.includes('notifications') && notifications.permission === 'denied'} /> : null}
+        blockedSaid={items.includes('notifications') && notifications.permission === 'denied'} allowed={notifications.permission === 'granted'} /> : null}
       <SwitchRow label={t('settings.letters')} hint={t('settings.letters.hint')} checked={letters} onChange={setLetters} />
     </SettingsSection>
     {items.includes('style') && baseUrl !== undefined ? lazy(t('library.style.title'), <StyleSettings baseUrl={baseUrl} {...client} />) : null}
@@ -60,9 +60,10 @@ export function AssistantSettings({ items, notifications, baseUrl, chainClient }
  * "Notify me on this device": one tap where push works (it asks the browser's permission from that tap), then "Show previews" (on by
  * default) for what its notifications say; and where push does not work, why: an
  * iPhone or iPad tab (Apple delivers pushes only to the app on the Home Screen), a browser without push, a Relay that sends none, or a
- * site whose notifications are blocked.
+ * site whose notifications are blocked. A device that allows notifications but has push off is told so, with the one tap to turn it on
+ * (`pushOffWhileAllowed`): its reminders then come only while a page of Orchard runs.
  */
-function PushRow({ push, paused, blockedSaid }: { push: PushDeviceControls; paused: boolean; blockedSaid: boolean }) {
+function PushRow({ push, paused, blockedSaid, allowed }: { push: PushDeviceControls; paused: boolean; blockedSaid: boolean; allowed: boolean }) {
   const t = useTranslate();
   const usable = push.availability === 'available' || push.status === 'on';
   // A site whose notifications are blocked is said once: by the Notifications row above, where the page has one.
@@ -76,6 +77,8 @@ function PushRow({ push, paused, blockedSaid }: { push: PushDeviceControls; paus
     </SettingsRow>
     {push.status === 'on' ? <SwitchRow label={t('push.previews')} hint={t('push.previews.hint')} checked={push.previews} onChange={push.setPreviews} /> : null}
     {why && push.status !== 'on' ? <SettingsNote data-push-note={push.availability}>{t(why)}</SettingsNote> : null}
+    {pushOffWhileAllowed(push, allowed) ? <SettingsNote tone="warning" data-push-note="off-allowed"
+      action={<Button size="small" variant="primary" onClick={push.enable}>{t('common.enable')}</Button>}>{t('push.offAllowed')}</SettingsNote> : null}
     {push.status === 'on' && paused ? <SettingsNote>{t('push.paused')}</SettingsNote> : null}
     {push.failure && push.failure !== 'denied' ? <SettingsNote tone="warning">{t('push.failed')}</SettingsNote> : null}
   </>;

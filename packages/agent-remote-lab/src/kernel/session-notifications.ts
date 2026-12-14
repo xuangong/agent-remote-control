@@ -1,14 +1,34 @@
-import { translator, type Translate } from '@orchardworks/agent-client';
+import { pushReminderKind, pushTag, type PushLocale } from '@orchardworks/agent-remote-protocol';
 import type { SessionObservation } from './tracking-state.js';
 import type { SessionEntry } from './session-tree.js';
 import { sessionKey } from './session-tree.js';
 import type { WorkbenchMode } from './workbench-mode.js';
+import { reminderAppearance, windowSessionAddress } from './reminder-notification.js';
 
 type Reminder = 'idle' | 'waiting';
 /** Whether a session's reminder of this kind may show: its assistant's or its group's mute and notifications decide. */
 export type ReminderRule = (key: string, reminder: Reminder) => boolean;
 interface NotificationClickScope { mode: WorkbenchMode; lifetime: object }
 interface DeliveredNotification { key: string; admission?: symbol; clickScope: NotificationClickScope }
+/**
+ * Who a reminder of a session comes from and where a click on it goes: the assistant's name (a staff bot's need names its chief, with
+ * the bot as `member`, and takes the chief's `tag`), the start of its unread reply while the device shows previews, and the conversation's
+ * address. Without one a session speaks as its title and opens in Window mode.
+ */
+export interface ReminderSender { name: string; member?: string; text?: string; url: string; tag?: string }
+export type ReminderSenders = (session: SessionEntry, reminder: Reminder) => ReminderSender;
+/** The service worker registration as the page shows a notification through it, so the installed app owns the notification. */
+export interface NotificationRegistration {
+  showNotification(title: string, options: NotificationOptions): Promise<void>;
+  getNotifications(filter?: { tag?: string }): Promise<readonly { readonly data: unknown; close(): void }[]>;
+}
+/** This page's service worker registration, where the browser has one. */
+export async function pageRegistration(): Promise<NotificationRegistration | undefined> {
+  const workers = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+  if (!workers?.getRegistration) return undefined;
+  const found = await workers.getRegistration().catch(() => undefined);
+  return found && typeof found.showNotification === 'function' ? found as unknown as NotificationRegistration : undefined;
+}
 const ledgerKey = 'agent-remote:notification-receipts';
 /** How many shown reminders a page keeps claiming; the persisted ledger answers for older ones. */
 const heldClaimLimit = 256;
@@ -24,6 +44,9 @@ export class SessionAttentionNotifications {
   private readonly displayed = new Set<string>();
   private readonly routes = new Map<string, () => void>();
   private readonly notifications = new Map<Notification, DeliveredNotification>();
+  /** The notifications this page showed through the service worker: their tag and the time that names them among the tag's. */
+  private readonly workerShown = new Map<string, DeliveredNotification & { at: number }>();
+  private senders: ReminderSenders = session => ({ name: session.title, url: windowSessionAddress(session) });
   private readonly claims: (() => void)[] = [];
   private readonly defaultClickScope: NotificationClickScope = { mode: 'bot', lifetime: {} };
   private eligible: Map<string, symbol> | undefined;
@@ -32,10 +55,13 @@ export class SessionAttentionNotifications {
   constructor(private readonly scope: string, private readonly enabled: () => boolean,
     private readonly open: (session: SessionEntry) => void,
     private readonly clickScope: () => NotificationClickScope = () => this.defaultClickScope,
-    private readonly t: Translate = translator('en')) {}
+    private readonly locale: () => PushLocale = () => 'en',
+    private readonly registration: () => Promise<NotificationRegistration | undefined> = pageRegistration) {}
 
   /** The rule each reminder passes before it shows (mute and per-group notifications); every reminder shows without one. */
   setReminderRule(rule: ReminderRule): void { this.admits = rule; }
+  /** Who each reminder comes from and where it opens; a session speaks as its title without one. */
+  setReminderSenders(senders: ReminderSenders): void { this.senders = senders; }
 
   setEligible(sessions: readonly SessionEntry[]): void {
     const keys = new Set(sessions.map(sessionKey));
@@ -46,6 +72,19 @@ export class SessionAttentionNotifications {
     for (const [notification, delivered] of this.notifications) if (!this.acceptsClick(delivered)) {
       notification.close(); this.notifications.delete(notification);
     }
+    this.closeWorkerShown(delivered => !this.acceptsClick(delivered));
+  }
+
+  /** Closes the notifications this page showed through the service worker that `stale` names, leaving any other of their tag. */
+  private closeWorkerShown(stale: (delivered: DeliveredNotification) => boolean): void {
+    const closing = [...this.workerShown].filter(([, delivered]) => stale(delivered));
+    if (!closing.length) return;
+    for (const [tag] of closing) this.workerShown.delete(tag);
+    void this.registration().then(async registration => {
+      for (const [tag, delivered] of closing) for (const found of await registration?.getNotifications({ tag }) ?? []) {
+        if ((found.data as { at?: unknown } | null)?.at === delivered.at) found.close();
+      }
+    }).catch(() => undefined);
   }
 
   private accepts(key: string, admission?: symbol): boolean {
@@ -123,16 +162,26 @@ export class SessionAttentionNotifications {
           if (Array.isArray(stored)) receipts = stored.filter((item): item is string => typeof item === 'string');
           if (dedupe && receipts.includes(id)) return;
         } catch { /* Browser tags still collapse active notifications if storage is blocked. */ }
-        const notification = new Notification(this.t(reminder === 'waiting' ? 'client.notification.needsInput' : 'client.notification.completed'), {
-          body: session.title, tag: `arc:${id}`,
-        });
+        const sender = this.senders(session, reminder), kind = pushReminderKind(reminder), locale = this.locale();
+        const { title, options } = reminderAppearance({ kind, name: sender.name, ...(sender.member ? { member: sender.member } : {}), ...(sender.text ? { text: sender.text } : {}), locale });
+        const tag = sender.tag ?? pushTag({ hostId: session.hostId ?? 'local', providerId: session.providerId, nativeSessionId: session.nativeSessionId });
         const delivered = { key, admission, clickScope };
-        this.notifications.set(notification, delivered);
-        notification.onclose = () => this.notifications.delete(notification);
-        notification.onclick = () => {
-          if (this.acceptsClick(delivered)) { window.focus(); this.open(session); }
-          notification.close();
-        };
+        const registration = await this.registration().catch(() => undefined);
+        if (registration) {
+          // The installed app owns it, as it owns a push: same format, same tag, and a click the service worker follows to `url`.
+          const at = Date.now();
+          await registration.showNotification(title, { ...options, tag, data: { url: sender.url, at, kind }, renotify: true } as NotificationOptions);
+          this.workerShown.set(tag, { ...delivered, at });
+        } else {
+          // Only a browser without a service worker for this page (a development build) shows the page's own notification.
+          const notification = new Notification(title, { ...options, tag });
+          this.notifications.set(notification, delivered);
+          notification.onclose = () => this.notifications.delete(notification);
+          notification.onclick = () => {
+            if (this.acceptsClick(delivered)) { window.focus(); this.open(session); }
+            notification.close();
+          };
+        }
         // Only opaque, bounded deduplication receipts are persisted; never message contents.
         if (dedupe && crypto.subtle) try { localStorage.setItem(ledgerKey, JSON.stringify([...receipts, id].slice(-256))); } catch { /* Tag fallback. */ }
         if (dedupe && navigator.locks) await this.holdClaim(claim);
@@ -164,5 +213,6 @@ export class SessionAttentionNotifications {
     this.routes.clear(); this.observations.clear();
     for (const notification of this.notifications.keys()) notification.close();
     this.notifications.clear();
+    this.closeWorkerShown(() => true);
   }
 }

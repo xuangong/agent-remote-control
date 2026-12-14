@@ -1,9 +1,10 @@
 // Attention, tracking and the bot roster.
 import { useLastKnownReplies } from './useLastKnownReplies.js';
 import { attentionDestination, attentionSets, botDirectorySources as botDirectorySourcesOf, keySignature, readableSessions as readableSessionsOf } from '../features/sessions/attention-targets.js';
-import { botViews, windowPrimaryViewId, type SubSessionLive, type TaskView } from '@orchardworks/agent-remote-protocol';
+import { assistantAddress, botViews, pushTag, windowPrimaryViewId, type SubSessionLive, type TaskView } from '@orchardworks/agent-remote-protocol';
+import { windowSessionAddress } from '../kernel/reminder-notification.js';
 import { useOtherSessions, type OtherSessionSource } from '../features/chats/useOtherSessions.js';
-import { projectBotRoster, type BotRosterOptions } from '../kernel/bot-roster.js';
+import { projectBotRoster, type BotRosterOptions, type BotRow } from '../kernel/bot-roster.js';
 import { projectShared } from '../features/chats/shared-roster.js';
 import { endedWorkSessions } from '../kernel/ended-work-sessions.js';
 import { mainSessionBusyMinutes, workingSubSessions } from '../features/tasks/task-directory.js';
@@ -190,6 +191,22 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
   const pushed = useRef({ on: false, sessions: new Set<string>() });
   pushed.current = { on: attention.pushOn, sessions: new Set(windowWorkspace.groups.flatMap(group => botViews(group).map(view => sessionKey(view.binding)))) };
   useEffect(() => { attention.notifier.setReminderRule((key, reminder) => !(pushed.current.on && pushed.current.sessions.has(key)) && (reminderRules.current.get(key)?.includes(reminder) ?? true)); }, [attention.notifier]);
+  // A page's reminder says what a push of it says: the assistant as the roster names it (a staff bot's need under its chief), the start
+  // of its unread reply unless this device hides previews, and the conversation's address; a session outside any assistant, its title.
+  const senderFacts = useRef({ rows: new Map<string, BotRow>(), previews: true });
+  senderFacts.current = { rows: new Map(botRoster.sections.flatMap(section => section.rows.map(row => [sessionKey(row.session), row] as const))),
+    previews: attention.notifications.push?.previews ?? true };
+  useEffect(() => { attention.notifier.setReminderSenders((session, reminder) => {
+    const { rows, previews } = senderFacts.current, row = rows.get(sessionKey(session));
+    const ref = { hostId: session.hostId ?? 'local', providerId: session.providerId, nativeSessionId: session.nativeSessionId };
+    const shared = sharedFeeds.get(), reply = shared.states?.reply(ref);
+    // The Relay's rule (`reminderText`): the reply's preview while the reply is after the session's read position.
+    const readAt = shared.reads?.readAt(ref);
+    const text = previews && reply && (readAt === undefined || reply.replyAt > readAt) ? reply.preview : undefined;
+    if (!row) return { name: session.title, url: windowSessionAddress(session), ...(text ? { text } : {}) };
+    const chief = reminder === 'waiting' && row.details.chief ? [...rows.values()].find(other => other.details.botId === row.details.chief) : undefined;
+    return { ...(chief ? { name: chief.name, member: row.name, tag: pushTag(chief.binding) } : { name: row.name }), url: assistantAddress(row.groupId, row.viewId), ...(text ? { text } : {}) };
+  }); }, [attention.notifier, sharedFeeds]);
 
   /** A Host as the Relay last said, named as the Hosts list names it. */
   const hostFacts = (shared: SharedFeedsSnapshot) => (hostId: string) => {

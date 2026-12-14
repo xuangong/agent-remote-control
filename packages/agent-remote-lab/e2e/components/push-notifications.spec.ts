@@ -17,15 +17,15 @@ const SETTINGS = '/e2e/fixtures/push-settings.html';
  * A browser with push: its permission prompt answers `answer`, and its push manager subscribes at ENDPOINT; the app's worker is registered.
  * `pushApi: false` is a browser without the Push API, as an iPhone's Safari tab is: iOS (16.4 and later) gives it only to the installed app.
  */
-async function modelPushBrowser(page: Page, answer: 'granted' | 'denied', pushApi = true) {
-  await page.addInitScript(({ endpoint, keys, answer, pushApi }) => {
+async function modelPushBrowser(page: Page, answer: 'granted' | 'denied', pushApi = true, allowed = false, refusesSubscribe?: 'NotAllowedError' | 'AbortError') {
+  await page.addInitScript(({ endpoint, keys, answer, pushApi, allowed, refusesSubscribe }) => {
     // iOS gives the Push and Notifications APIs only to the installed app; WebKit's iPhone emulation has neither in any page.
     if (!pushApi) { Reflect.deleteProperty(window, 'PushManager'); Reflect.deleteProperty(window, 'Notification'); }
     else {
       if (!('PushManager' in window)) Object.defineProperty(window, 'PushManager', { configurable: true, value: class PushManager {} });
       if (!('Notification' in window)) Object.defineProperty(window, 'Notification', { configurable: true, writable: true, value: class Notification {} });
     }
-    const state = { permission: 'default' as NotificationPermission, prompts: 0, keys: [] as number[], subscription: null as unknown };
+    const state = { permission: (allowed ? 'granted' : 'default') as NotificationPermission, prompts: 0, keys: [] as number[], subscription: null as unknown };
     Object.defineProperty(window, '__pushModel', { value: state });
     if (!pushApi) return;
     Object.defineProperty(Notification, 'permission', { configurable: true, get: () => state.permission });
@@ -33,10 +33,12 @@ async function modelPushBrowser(page: Page, answer: 'granted' | 'denied', pushAp
     const subscription = (key: ArrayBuffer) => ({ endpoint, options: { applicationServerKey: key }, toJSON: () => ({ endpoint, keys }),
       unsubscribe: async () => { state.subscription = null; return true; } });
     const pushManager = { getSubscription: async () => state.subscription,
-      subscribe: async (options: { applicationServerKey: Uint8Array }) => { state.keys.push(options.applicationServerKey.length); state.subscription = subscription(options.applicationServerKey.slice().buffer); return state.subscription; } };
+      subscribe: async (options: { applicationServerKey: Uint8Array }) => { state.keys.push(options.applicationServerKey.length);
+        if (refusesSubscribe) throw new DOMException('Registration failed', refusesSubscribe);
+        state.subscription = subscription(options.applicationServerKey.slice().buffer); return state.subscription; } };
     // The production build registers the app's worker; this development build does not, so the registration is modelled too.
     if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => ({ pushManager }) as unknown as ServiceWorkerRegistration;
-  }, { endpoint: ENDPOINT, keys: BROWSER_KEYS, answer, pushApi });
+  }, { endpoint: ENDPOINT, keys: BROWSER_KEYS, answer, pushApi, allowed, ...(refusesSubscribe ? { refusesSubscribe } : {}) });
 }
 
 /** The Relay's answers for alice's push subscriptions, kept as the Relay keeps them. */
@@ -103,6 +105,73 @@ test.describe('Notify me on this device', () => {
     await pushSwitch(page).click();
     await expect(page.locator('.lab-setting-note[data-push-note]')).toHaveText(/Notifications are blocked for this site/);
     expect(await model(page)).toEqual({ prompts: 1, keys: [], subscribed: false });
+    expect(relay.saved).toEqual([]);
+  });
+
+  test('push off on a device that allows notifications is said plainly in Settings and the app, and one tap turns it on', async ({ page }, info) => {
+    test.skip(iphone(info.project.name), 'A browser tab on an iPhone has no push.');
+    await modelPushBrowser(page, 'granted', true, true);
+    const relay = await routeRelay(page);
+    await page.goto(SETTINGS);
+    const settingsNote = page.locator('.lab-setting-notice[data-push-note="off-allowed"]');
+    const appNotice = page.locator('.lab-push-off-notice');
+    await expect(settingsNote).toContainText('Notifications are allowed here, but push is off');
+    await expect(appNotice).toContainText('Push is off on this device');
+    await page.screenshot({ path: info.outputPath('push-off-allowed.png') });
+    await appNotice.getByRole('button', { name: 'Turn on' }).click();
+    await expect(pushSwitch(page)).toHaveAttribute('aria-checked', 'true');
+    await expect(settingsNote).toHaveCount(0);
+    await expect(appNotice).toHaveCount(0);
+    expect(await model(page)).toEqual({ prompts: 1, keys: [65], subscribed: true });
+    expect(relay.saved).toEqual([{ endpoint: ENDPOINT, keys: BROWSER_KEYS, locale: 'en' }]);
+  });
+
+  test('a device that turned push on gets it back at a start after the Relay forgot it, with no tap', async ({ page }, info) => {
+    test.skip(iphone(info.project.name), 'A browser tab on an iPhone has no push.');
+    await modelPushBrowser(page, 'granted', true, true);
+    const relay = await routeRelay(page);
+    await page.addInitScript(() => localStorage.setItem('agent-remote:push-wanted', 'true'));
+    await page.goto(SETTINGS);
+    await expect(pushSwitch(page)).toHaveAttribute('aria-checked', 'true');
+    expect(await model(page)).toEqual({ prompts: 0, keys: [65], subscribed: true });
+    expect(relay.saved).toEqual([{ endpoint: ENDPOINT, keys: BROWSER_KEYS, locale: 'en' }]);
+    await expect(page.locator('.lab-push-off-notice')).toHaveCount(0);
+  });
+
+  test('a renewal the browser refuses is tried once, then push says off with the tap to turn it on', async ({ page }, info) => {
+    test.skip(iphone(info.project.name), 'A browser tab on an iPhone has no push.');
+    await modelPushBrowser(page, 'granted', true, true, 'NotAllowedError');
+    const relay = await routeRelay(page);
+    await page.addInitScript(() => { if (!sessionStorage.getItem('started')) { sessionStorage.setItem('started', '1'); localStorage.setItem('agent-remote:push-wanted', 'true'); } });
+    await page.goto(SETTINGS);
+    await expect(page.locator('.lab-setting-notice[data-push-note="off-allowed"]').getByRole('button', { name: 'Turn on' })).toBeVisible();
+    await expect(page.locator('.lab-push-off-notice').getByRole('button', { name: 'Turn on' })).toBeVisible();
+    await expect(pushSwitch(page)).toHaveAttribute('aria-checked', 'false');
+    expect(await model(page)).toEqual({ prompts: 0, keys: [65], subscribed: false });
+    expect(await page.evaluate(() => localStorage.getItem('agent-remote:push-wanted'))).toBeNull();
+    // The next start, and the page coming back, try nothing more.
+    await page.reload();
+    await expect(page.locator('.lab-push-off-notice')).toBeVisible();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(pushSwitch(page)).toBeEnabled();
+    expect((await model(page)).keys).toEqual([]);
+    expect(relay.saved).toEqual([]);
+  });
+
+  test('a renewal that meets a passing fault keeps push on and says nothing is off', async ({ page }, info) => {
+    test.skip(iphone(info.project.name), 'A browser tab on an iPhone has no push.');
+    await modelPushBrowser(page, 'granted', true, true, 'AbortError');
+    const relay = await routeRelay(page);
+    await page.addInitScript(() => localStorage.setItem('agent-remote:push-wanted', 'true'));
+    await page.goto(SETTINGS);
+    await expect(pushSwitch(page)).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(async () => (await model(page)).keys).toEqual([65]);
+    await expect(page.locator('[data-push-note="off-allowed"]')).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('agent-remote:push-wanted'))).toBe('true');
+    // Coming back within the backoff tries nothing more.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(pushSwitch(page)).toHaveAttribute('aria-checked', 'true');
+    expect((await model(page)).keys).toEqual([65]);
     expect(relay.saved).toEqual([]);
   });
 

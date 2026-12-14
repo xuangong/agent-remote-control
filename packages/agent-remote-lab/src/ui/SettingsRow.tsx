@@ -42,7 +42,7 @@ export function SwitchRow({ label, hint, checked, onChange, disabled, id, toggle
 
 /** A line of help or status inside a card, on the card inset. With a `tone` it is a Notice (warning or danger) and may carry one action. */
 export function SettingsNote({ tone, action, children, ...rest }: { tone?: NoticeTone; action?: ReactNode; children: ReactNode; role?: 'status' | 'alert'; 'data-push-note'?: string }) {
-  if (tone) return <div className="lab-setting-notice" data-inset="card"><Notice tone={tone} {...(action ? { action } : {})}>{children}</Notice></div>;
+  if (tone) return <div className="lab-setting-notice" data-inset="card" {...(rest['data-push-note'] ? { 'data-push-note': rest['data-push-note'] } : {})}><Notice tone={tone} {...(action ? { action } : {})}>{children}</Notice></div>;
   return <p className="lab-setting-note" data-inset="card" {...rest}>{children}</p>;
 }
 

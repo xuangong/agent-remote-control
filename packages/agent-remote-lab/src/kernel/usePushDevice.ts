@@ -19,8 +19,22 @@ export interface PushDeviceControls extends PushDeviceView {
 }
 
 const previewsKey = 'agent-remote:push-previews';
+/** This device turned push on, so a start makes a lost subscription again (`renewPush`). */
+const wantedKey = 'agent-remote:push-wanted';
+const wanted = {
+  read: () => { try { return localStorage.getItem(wantedKey) === 'true'; } catch { return false; } },
+  write: (on: boolean) => { try { if (on) localStorage.setItem(wantedKey, 'true'); else localStorage.removeItem(wantedKey); } catch { /* Turned on again by hand. */ } },
+};
 function storedPreviews(): boolean {
   try { return localStorage.getItem(previewsKey) !== 'false'; } catch { return true; }
+}
+
+/**
+ * Push is off on a device that allows notifications and could turn it on: its reminders come only while a page of Orchard runs, which
+ * Settings and the app say plainly, each with the tap that turns it on.
+ */
+export function pushOffWhileAllowed(push: Pick<PushDeviceView, 'availability' | 'status'>, allowed: boolean): boolean {
+  return allowed && push.availability === 'available' && push.status === 'off';
 }
 
 /** How long a page waits for its service worker to be ready before it says push is unavailable here. */
@@ -54,6 +68,7 @@ export function usePushDevice(baseUrl: string, active: boolean, settings: { loca
     relay: new HttpPushClient(baseUrl, workspaceFetch),
     registration: serviceWorkerRegistration,
     requestPermission: () => typeof Notification === 'undefined' ? Promise.resolve('denied' as NotificationPermission) : Notification.requestPermission(),
+    wanted,
   }, { locale: () => latest.current.locale, paused: () => latest.current.paused, hidePreviews: () => latest.current.hidePreviews }), [baseUrl]);
   const view = useSyncExternalStore(device.subscribe, device.view, device.view);
   useEffect(() => {

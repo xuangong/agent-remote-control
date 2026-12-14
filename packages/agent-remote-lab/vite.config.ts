@@ -26,7 +26,7 @@ export default defineConfig({
   // workbench never writes Markdown), a Host's Team calls and seats left the client's schemas, and the sheets and dialogs a person opens
   // (the command palette, the shortcuts, the favorites', rename and use dialogs, the bot and group sheets, a subagent's and a skill's
   // details, the conversation's search, the session's transfer dialog with its scanner) load as chunks of their own, warmed when the page
-  // is idle, and the layout recorder loads with Settings, which starts it: App 587.9 KB, and the code the first paint loads (App and the chunks it imports) 767.0 -> 750.3 KB.
+  // is idle, and the layout recorder loads with Settings, which starts it: App 587.9 KB, and the code the first paint loads (App and the chunks it imports) 773.1 -> 751.4 KB.
   // The budget fell from 616 KB to 598 KB, the new size and the 10 KB of headroom under which the build warns, so the first growth shows.
   // The build warns when a chunk is less than 10 KB under its budget (BUNDLE_HEADROOM_WARNING_BYTES).
   plugins: [react(), startChunkStyles('App'), launchScreen(), bundleBudget([{ chunk: 'entry', gzipBytes: 70_000 }, { chunk: 'App', gzipBytes: 598_000 }]),

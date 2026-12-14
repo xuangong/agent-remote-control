@@ -20,7 +20,7 @@ Smoke M1's first rows of a Claude revisit went 261 → 278 → 285 ms over 0.3.4
 - G8. A page that loads the App chunk at once (a workspace was used on this device) loads its language's date data while that chunk compiles, the main thread's idle time, so the time on each first row does not wait for it. Not tested by a unit test: no test runtime loads ICU data lazily; the profile below is the evidence and M1 the measurement.
 
 ## Evidence
-2026-12-15, item 118, the Mac, pako gzip level 9: App 609.5 KB at c0fb98d8 and 587.9 KB with this change; the code the first paint loads (App and the chunks it imports statically) 767.0 KB after the GFM change and 750.3 KB at the end. Step by step: GFM without the writer -4.9 KB, the sheets, dialogs and search -7.7 KB, the layout recorder -3.1 KB, a Host's Team calls and seats -2.3 KB, a skill's details and the scanner -1.2 KB, the transfer dialog -2.4 KB.
+2026-12-15, item 118, the Mac, pako gzip level 9: App 609.5 KB at 741b838b (main) and 587.9 KB with this change; the code the first paint loads (App and the chunks it imports statically) 773.1 KB and 751.4 KB. Step by step: GFM without the writer -4.9 KB, the sheets, dialogs and search -7.7 KB, the layout recorder -3.1 KB, a Host's Team calls and seats -2.3 KB, a skill's details and the scanner -1.2 KB, the transfer dialog -2.4 KB.
 
 2026-12-12, the Mac, pako gzip level 9 (the number the budget reads): App chunk 608,636 bytes at 0daf9860 (0.3.51), 597,267 bytes with G6, 12.7 KB under its budget. The new chunks: SessionSuccessionDialog 3.9 KB, FilePreview 4.3 KB, ImageViewport 3.1 KB, PreviewBrowser 2.4 KB gzip (Vite's figures).
 

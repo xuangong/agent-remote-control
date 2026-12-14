@@ -55,7 +55,7 @@ export function isSelectableTimelineItem(item: AgentReplicaState['timeline']['en
 
 export interface AgentTimelineProps {
   /**
-   * The conversation's activity as the page states it, the one its header's presence reads (conversation-column V25). When given, the live line
+   * The conversation's activity as the page states it, the one its header's presence reads (conversation-column V26). When given, the live line
    * follows it rather than the replica alone, so the header and the body never disagree (a turn a restart ended stops showing with the header).
    */
   readonly activity?: import('@orchardworks/agent-remote-protocol').AgentStatus | 'unknown' | 'offline';

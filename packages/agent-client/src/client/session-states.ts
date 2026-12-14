@@ -26,7 +26,7 @@ export interface SessionStatesView {
   /** What the live conversation this page shows of the session says of it (`ShownSession.live`), while it is live; it outranks the Relay's report. */
   shown?(session: SessionStateRef): SessionActivityState | undefined;
   /**
-   * This page shows the session's conversation (conversation-column V25, bot-presence P20). Answers the show, which the conversation keeps while it is on screen.
+   * This page shows the session's conversation (conversation-column V26, bot-presence P20). Answers the show, which the conversation keeps while it is on screen.
    */
   open?(session: SessionStateRef): ShownSession;
 }

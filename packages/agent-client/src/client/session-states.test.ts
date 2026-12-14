@@ -103,7 +103,7 @@ it("tells which sessions are resident from the Host's reports, and says nothing 
   expect(store.view().residency(broken)).toBeUndefined();
 });
 
-describe('a conversation this page shows (conversation-column V25, bot-presence P20)', () => {
+describe('a conversation this page shows (conversation-column V26, bot-presence P20)', () => {
   const online = (states: object[] = []) => frame({ hosts: [{ hostId: 'host', online: true, confirmedAgeMs: 0 }], states });
   it('says what the live conversation says while it is live, and nothing once it is not, telling listeners of each change', () => {
     const store = new SessionStateStore(), heard: Array<string | undefined> = [];

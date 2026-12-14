@@ -1,5 +1,5 @@
 // E58, a conversation's header and body agree around a restart and a wake, and the person's message never waits behind the bot's own turn
-// (IM audit N13, N15; conversation-column V25, bot-presence P20, controller-session-core C42, timeline-turns C22). A bot streams a reply when its
+// (IM audit N13, N15; conversation-column V26, bot-presence P20, controller-session-core C42, timeline-turns C22). A bot streams a reply when its
 // Controller is stopped and started again: the restart ends the reply's turn and wakes the bot with a turn of its own. Every frame from the
 // stop to the answer of the person's next message, the header's presence and the conversation's "writing" line and Stop button say the same
 // thing; the person's message, sent while the bot's restart turn runs, is answered in the time of an ordinary reply, not after that turn;

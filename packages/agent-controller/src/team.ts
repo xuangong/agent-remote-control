@@ -35,6 +35,8 @@ export interface TeamRuntimeAccess {
   acquire(provider: string, sessionId: string): Promise<RemoteHostSessionLease>;
   /** Whether this Host holds the session's runtime open now; a session it does not hold runs no turn here. */
   resident?(provider: string, sessionId: string): boolean;
+  /** The session's working directory as its provider recorded it, read without opening its runtime; undefined when the provider keeps none. */
+  workspace?(provider: string, sessionId: string): Promise<string | undefined>;
   /** Ends the session's runtime now, whoever holds it; its history stays readable. For a seat that is never used again. */
   releaseNow?(provider: string, sessionId: string): Promise<void>;
   execute: SessionWireOperationExecutor;
@@ -321,8 +323,12 @@ export class TeamRuntime implements SessionRole {
     // A link seat is an assistant's main session, which need not be the session that started the link.
     if (!seat.link && !seat.room && !seat.inbox && (seat.member.providerId !== seat.source.providerId || seat.member.nativeSessionId !== seat.source.nativeSessionId)) throw new Error('The worker seat must name the worker session.');
     const current = this.access.sessionRouting.resolve(this.anchor(seat)).target;
-    const worker = await this.access.acquire(current.providerId, current.nativeSessionId);
-    try { seat.member.cwd = worker.agent.snapshot().payload.runtimeInfo.cwd; } finally { worker.release(); }
+    // Binding wakes no runtime: one this Host does not hold (asleep, never opened) is described by its provider's records.
+    seat.member.cwd = this.access.resident?.(current.providerId, current.nativeSessionId) === false ? await this.access.workspace?.(current.providerId, current.nativeSessionId) : undefined;
+    if (!seat.member.cwd) {
+      const worker = await this.access.acquire(current.providerId, current.nativeSessionId);
+      try { seat.member.cwd = worker.agent.snapshot().payload.runtimeInfo.cwd; } finally { worker.release(); }
+    }
     if (!seat.member.cwd) throw new Error('The worker\'s working directory is unavailable.');
     seat.member.creation = 'ready'; seat.member.activity = 'unknown';
     this.records.push({ seat, creation: 'ready', receipts: Object.create(null) }); await this.save();

@@ -1,5 +1,7 @@
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import * as pushDevice from './kernel/usePushDevice.js';
+import type { PushDeviceControls } from './kernel/usePushDevice.js';
 import { botGroup, botTarget, mountBotApp, seedGroup, until } from './test/bot-mode-fixtures.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); history.replaceState(null, '', '/'); });
@@ -146,5 +148,32 @@ it("shows the state of a session this page does not observe in the Windows list,
     await act(async () => app.emitStates({ states: [state('B1', 'running')] }));
     await until(() => expect(row()!.querySelector('.lab-bot-status')?.textContent).toBe('Working'));
     expect(row()!.querySelector('.lab-bot-status[data-attention]')).toBeNull();
+  } finally { await app.close(); }
+});
+
+it('leaves an assistant\'s reminders to push while this device\'s push is on: the page shows none of its own', async () => {
+  const scope = 'http://localhost/u/bot-push-on/';
+  seedGroup(scope, botGroup('A')); history.replaceState(null, '', '/?window=A');
+  const pushOn: PushDeviceControls = { availability: 'available', status: 'on', enable() {}, disable() {}, previews: true, setPreviews() {} };
+  vi.spyOn(pushDevice, 'usePushDevice').mockReturnValue(pushOn);
+  const notices: string[] = [];
+  vi.stubGlobal('Notification', class { static permission = 'granted'; close() {} constructor(readonly title: string) { notices.push(title); } });
+  const app = await mountBotApp(scope, { hosted: true });
+  const status = (name: string) => [...app.container.querySelectorAll<HTMLElement>('[aria-label="Chats"] .lab-bot-row')]
+    .find(item => item.querySelector('.lab-bot-name')?.textContent === name)?.querySelector('.lab-bot-sentence')?.getAttribute('data-state') ?? '';
+  try {
+    await until(() => expect(app.workspace().window?.id).toBe('A'));
+    await app.switchMode('bot');
+    await act(async () => app.button('A1').click());
+    await act(async () => app.emitStates({ snapshot: true, hosts: [host], states: [state('A1', 'running'), state('A2', 'running')] }));
+    await until(() => expect(status('A2')).toBe('working'));
+    // A2 is off screen: with push off the page reminds of it (the test above); with push on the Relay's push does, and the page not.
+    await act(async () => app.emitStates({ states: [state('A2', 'waiting')] }));
+    await until(() => expect(status('A2')).toBe('needs_you'));
+    await act(async () => app.emitStates({ states: [state('A2', 'running')] }));
+    await act(async () => app.emitStates({ states: [state('A2', 'idle', { replyAt: 9, preview: 'Shipped.' })] }));
+    await until(() => expect(status('A2')).not.toBe('working'));
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    expect(notices).toEqual([]);
   } finally { await app.close(); }
 });

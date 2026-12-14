@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { PushDevice, PushSubscriptionRequest } from '@orchardworks/agent-remote-protocol';
+import { pushOffWhileAllowed } from './usePushDevice.js';
 import { createPushDevice, pushAvailability, reconcilePush, renewPush, type BrowserSubscription, type PushFacts, type PushRegistration } from './push-device.js';
 
 const KEY = 'BJCvH34pg0ewCKH6gjeQ0zKQ5AVHcXEq9FAwfZ2q8QgvchIBo6aNBy69BP9Gu4ndH8GG7coRd_b2m8QvfdaK0T4';
@@ -44,7 +45,7 @@ describe('bringing the browser and the Relay together at a start', () => {
 });
 
 /** A browser with a push manager and a permission the test sets, and a Relay that keeps one record. */
-function device(options: { permission?: NotificationPermission; registered?: boolean; browserKey?: string; held?: boolean; relayDevice?: PushDevice['device']; relayRefuses?: boolean; wanted?: boolean } = {}) {
+function device(options: { permission?: NotificationPermission; registered?: boolean; browserKey?: string; held?: boolean; relayDevice?: PushDevice['device']; relayRefuses?: boolean; wanted?: boolean; browserRefuses?: boolean } = {}) {
   const log: string[] = [];
   let permission: NotificationPermission = options.permission === 'granted' ? 'granted' : 'default';
   let browser: BrowserSubscription | null = null;
@@ -54,7 +55,7 @@ function device(options: { permission?: NotificationPermission; registered?: boo
   let relay: PushDevice = { publicKey: KEY, ...(options.relayDevice ? { device: options.relayDevice } : {}) };
   const registration: PushRegistration = { pushManager: {
     getSubscription: async () => { log.push('ask browser'); return browser; },
-    subscribe: async ({ applicationServerKey }) => { log.push(`subscribe ${applicationServerKey.length}`); browser = subscription('https://fcm.googleapis.com/fcm/send/new', KEY); return browser; },
+    subscribe: async ({ applicationServerKey }) => { log.push(`subscribe ${applicationServerKey.length}`); if (options.browserRefuses) throw new DOMException('push service unavailable', 'AbortError'); browser = subscription('https://fcm.googleapis.com/fcm/send/new', KEY); return browser; },
   } };
   let locale: 'en' | 'zh' = 'en', paused = false, hidePreviews = false, wanted = options.wanted ?? false;
   const controller = createPushDevice({
@@ -185,5 +186,22 @@ describe('keeping push on where it was turned on', () => {
     const earlier = device({ held: true, relayDevice: kept });
     await earlier.controller.refresh();
     expect(earlier.wanted()).toBe(true);
+  });
+
+  it.each([
+    ['the browser cannot subscribe', { browserRefuses: true }],
+    ['the Relay refuses the subscription', { relayRefuses: true }],
+  ] as const)('a renewal that fails (%s) is tried once: push says off, with the tap to turn it on, and later starts try nothing', async (_name, refuses) => {
+    const d = device({ permission: 'granted', wanted: true, ...refuses, relayDevice: { endpoint: 'https://fcm.googleapis.com/fcm/send/old', locale: 'en' } });
+    await d.controller.refresh();
+    expect(d.log.filter(line => line.startsWith('subscribe') || line.startsWith('save'))).toHaveLength(refuses.relayRefuses ? 2 : 1);
+    expect(d.log.at(-1)).toBe('forget');
+    expect(d.controller.view()).toEqual({ availability: 'available', status: 'off' });
+    expect(pushOffWhileAllowed(d.controller.view(), true)).toBe(true);
+    expect(d.wanted()).toBe(false);
+    const tried = d.log.length;
+    for (let start = 0; start < 3; start += 1) await d.controller.refresh();
+    expect(d.log.slice(tried).filter(line => line.startsWith('subscribe') || line.startsWith('save'))).toEqual([]);
+    expect(d.controller.view().status).toBe('off');
   });
 });

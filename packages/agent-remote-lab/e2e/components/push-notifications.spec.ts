@@ -17,8 +17,8 @@ const SETTINGS = '/e2e/fixtures/push-settings.html';
  * A browser with push: its permission prompt answers `answer`, and its push manager subscribes at ENDPOINT; the app's worker is registered.
  * `pushApi: false` is a browser without the Push API, as an iPhone's Safari tab is: iOS (16.4 and later) gives it only to the installed app.
  */
-async function modelPushBrowser(page: Page, answer: 'granted' | 'denied', pushApi = true, allowed = false) {
-  await page.addInitScript(({ endpoint, keys, answer, pushApi, allowed }) => {
+async function modelPushBrowser(page: Page, answer: 'granted' | 'denied', pushApi = true, allowed = false, refusesSubscribe = false) {
+  await page.addInitScript(({ endpoint, keys, answer, pushApi, allowed, refusesSubscribe }) => {
     // iOS gives the Push and Notifications APIs only to the installed app; WebKit's iPhone emulation has neither in any page.
     if (!pushApi) { Reflect.deleteProperty(window, 'PushManager'); Reflect.deleteProperty(window, 'Notification'); }
     else {
@@ -33,10 +33,12 @@ async function modelPushBrowser(page: Page, answer: 'granted' | 'denied', pushAp
     const subscription = (key: ArrayBuffer) => ({ endpoint, options: { applicationServerKey: key }, toJSON: () => ({ endpoint, keys }),
       unsubscribe: async () => { state.subscription = null; return true; } });
     const pushManager = { getSubscription: async () => state.subscription,
-      subscribe: async (options: { applicationServerKey: Uint8Array }) => { state.keys.push(options.applicationServerKey.length); state.subscription = subscription(options.applicationServerKey.slice().buffer); return state.subscription; } };
+      subscribe: async (options: { applicationServerKey: Uint8Array }) => { state.keys.push(options.applicationServerKey.length);
+        if (refusesSubscribe) throw new DOMException('Registration failed - push service not available', 'AbortError');
+        state.subscription = subscription(options.applicationServerKey.slice().buffer); return state.subscription; } };
     // The production build registers the app's worker; this development build does not, so the registration is modelled too.
     if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => ({ pushManager }) as unknown as ServiceWorkerRegistration;
-  }, { endpoint: ENDPOINT, keys: BROWSER_KEYS, answer, pushApi, allowed });
+  }, { endpoint: ENDPOINT, keys: BROWSER_KEYS, answer, pushApi, allowed, refusesSubscribe });
 }
 
 /** The Relay's answers for alice's push subscriptions, kept as the Relay keeps them. */
@@ -134,6 +136,26 @@ test.describe('Notify me on this device', () => {
     expect(await model(page)).toEqual({ prompts: 0, keys: [65], subscribed: true });
     expect(relay.saved).toEqual([{ endpoint: ENDPOINT, keys: BROWSER_KEYS, locale: 'en' }]);
     await expect(page.locator('.lab-push-off-notice')).toHaveCount(0);
+  });
+
+  test('a renewal the browser refuses is tried once, then push says off with the tap to turn it on', async ({ page }, info) => {
+    test.skip(iphone(info.project.name), 'A browser tab on an iPhone has no push.');
+    await modelPushBrowser(page, 'granted', true, true, true);
+    const relay = await routeRelay(page);
+    await page.addInitScript(() => { if (!sessionStorage.getItem('started')) { sessionStorage.setItem('started', '1'); localStorage.setItem('agent-remote:push-wanted', 'true'); } });
+    await page.goto(SETTINGS);
+    await expect(page.locator('.lab-setting-notice[data-push-note="off-allowed"]').getByRole('button', { name: 'Turn on' })).toBeVisible();
+    await expect(page.locator('.lab-push-off-notice').getByRole('button', { name: 'Turn on' })).toBeVisible();
+    await expect(pushSwitch(page)).toHaveAttribute('aria-checked', 'false');
+    expect(await model(page)).toEqual({ prompts: 0, keys: [65], subscribed: false });
+    expect(await page.evaluate(() => localStorage.getItem('agent-remote:push-wanted'))).toBeNull();
+    // The next start, and the page coming back, try nothing more.
+    await page.reload();
+    await expect(page.locator('.lab-push-off-notice')).toBeVisible();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(pushSwitch(page)).toBeEnabled();
+    expect((await model(page)).keys).toEqual([]);
+    expect(relay.saved).toEqual([]);
   });
 
   test('a Relay that sends no pushes is said to, with its switch disabled', async ({ page }, info) => {

@@ -12,7 +12,8 @@
  * - A device that turned push on keeps it on (`renewPush`): this page remembers the choice, and a start that finds the subscription
  *   lost while the browser still allows notifications makes it again instead of turning push off. The Relay forgets a device at
  *   sign-out, at a revoked browser and at a push service's 404 or 410, and a browser drops its own subscription when it expires or the
- *   site's data is cleared; before this, any of these left push off for good on a device whose notifications stayed allowed.
+ *   site's data is cleared; before this, any of these left push off for good on a device whose notifications stayed allowed. A renewal
+ *   that fails is tried once: the page then forgets the choice and says push is off, with the tap that turns it on.
  */
 import type { PushDevice, PushLocale, PushSubscriptionRequest } from '@orchardworks/agent-remote-protocol';
 
@@ -162,7 +163,9 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
       let backed = browser;
       if (renewPush(relay, browserPush(browser), wanted(), ports.facts().permission) && relay.publicKey) {
         try { const target = await registration(); if (target) { await subscribeWith(target, relay.publicKey, browser); backed = await current(); } }
-        catch { /* Made again at the next start; a record the browser no longer backs is forgotten below. */ }
+        // A renewal the browser or the Relay refuses is not tried again by itself: the page forgets the choice, so it says push is off
+        // with the tap that turns it on, and a record the browser no longer backs is forgotten below.
+        catch { remember(false); }
       }
       const action = reconcilePush(relay, browserPush(backed), { locale: settings.locale(), paused: settings.paused(), hidePreviews: settings.hidePreviews() });
       try {

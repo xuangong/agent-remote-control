@@ -388,6 +388,25 @@ describe('what a check costs', () => {
     expect(g.work().runs[0]!.usd).toBeUndefined();
     expect(g.work().usage).toBeUndefined();
   });
+  it('gives a triage its own turn and the woken turn as follow-on work, whichever ends first (item 119)', async () => {
+    const haiku = (tokens: number) => ({ model: 'claude-haiku-4-5', input: tokens, output: 0, cacheCreation: 0, cachedInput: 0 });
+    const woken = (f: ReturnType<typeof fixture>) => f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 2_000_000, usage: haiku(2_000_000) } as never);
+    for (const order of ['triage first', 'woken turn first'] as const) {
+      const f = fixture({ models: ['claude-haiku-4-5'] }); await f.board(working);
+      await f.tick(5 * MIN);
+      await f.wake('Stalled.');
+      f.read();
+      // The bot's main session reads the wake while the triage's own turn is still being reported.
+      if (order === 'woken turn first') { await woken(f); await f.endTriage(haiku(40_000), 40_000); }
+      else { await f.endTriage(haiku(40_000), 40_000); await woken(f); }
+      const run = f.work().runs[0]!;
+      expect(run, order).toMatchObject({ state: 'done', tokens: 40_000, followOn: { turns: 1, tokens: 2_000_000 } });
+      expect(run.usd, order).toBeCloseTo(0.04, 6);
+      expect(run.followOn!.usd, order).toBeCloseTo(2, 6);
+      expect(f.work().usage![0]!.usd, order).toBeCloseTo(0.04, 6);
+      expect(f.broker.unattended.usageOf(ids.chief).today.usd, order).toBeCloseTo(2.04, 6);
+    }
+  });
   it('charges a wake only the turn it woke, as follow-on work outside the routine\'s tally: the bot\'s later turns count in neither the run, the tally nor the unattended budget', async () => {
     const f = fixture({ models: ['claude-haiku-4-5'] }); await f.board(working);
     await f.tick(5 * MIN);

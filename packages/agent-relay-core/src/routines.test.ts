@@ -377,6 +377,25 @@ describe('a standing bot\'s routines', () => {
     f.read(); f.advance(180 * 60_000); await f.fire();
     expect(f.broker.routines(ids.chief)[0]!.runs[1]).toMatchObject({ n: 2, state: 'running' });
   });
+  it('gives a run in a sub-session its own turn and the bot\'s turn in its chain as follow-on work, whichever ends first (item 119)', async () => {
+    const sonnet = (million: number) => ({ tokens: million * 1_000_000, usage: { model: 'sonnet', input: million * 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+    for (const order of ['run first', 'main first'] as const) {
+      const f = fixture();
+      await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen, model: 'haiku' });
+      f.read(); f.advance(600_000); await f.fire();
+      const run = f.state().find(team => team.task)!;
+      await f.take(run.members[0]!.nativeSessionId!);
+      const own = () => f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: run.id, memberId: run.members[0]!.id, outcome: 'finished', text: 'Summary.', ...sonnet(0.1) });
+      const main = async () => { f.edit(draft => { draft.find(team => team.inbox?.botId === ids.chief)!.members[0]!.chain = { id: f.broker.routines(ids.chief)[0]!.runs[0]!.chain!, at: 0 }; });
+        await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, ...sonnet(2) }); };
+      // The bot's main session ends a turn in the run's chain while the run's own turn is still being reported, or after it.
+      if (order === 'main first') { await main(); await own(); } else { await own(); await main(); }
+      const routine = f.broker.routines(ids.chief)[0]!;
+      expect(routine.runs[0], order).toMatchObject({ state: 'done', tokens: 100_000, followOn: { turns: 1, usd: 6, tokens: 2_000_000 } });
+      expect(routine.runs[0]!.usd, order).toBeCloseTo(0.3, 6);
+      expect(routine.usage![0]!.usd, order).toBeCloseTo(0.3, 6);
+    }
+  });
   it('tells the bot once a day that a routine of its own reached its daily cap, with what it spent and how to raise it', async () => {
     const f = fixture();
     await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen, model: 'haiku', maxUsdPerDay: 1 });

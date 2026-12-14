@@ -319,7 +319,7 @@ export class BotRoutines {
   }
   /**
    * A turn of a routine's chain ended, in the run's own sub-session (`run`), in the main session of the bot whose routine it is (`main`), or in
-   * another session (`other`: another bot, a sub-session). The run's own turn (the first one the run's own session ends) settles the run and is
+   * another session (`other`: another bot, a sub-session). The run's own turn (the first one the run's own session ends, whichever turn of the chain ends first) settles the run and is
    * its cost, and the routine's daily tally. The one turn the run woke in the bot's main session (`wokenTurnEndedAt`) is its follow-on work,
    * counted apart and never in the tally; every other turn of the chain (what that turn set to work) is the bot's own work, never the run's.
    * A finished run whose result reaches its bot is a routine wake of that bot: within `WORK_BATCH_MINUTES` of the last one it waits for the bot's
@@ -328,10 +328,13 @@ export class BotRoutines {
   async turnEnded(chainId: string, used?: { tokens: number; usd: number; flags: string[] }, outcome: 'finished' | 'failed' | 'interrupted' = 'finished', reason?: string, by: 'run' | 'main' | 'other' = 'run'): Promise<void> {
     await this.broker.change(teams => {
       const now = this.broker.ports.now();
+      // A run works in a sub-session of its own when one carries its chain, or when it waits for one to start (`tried`): then that sub-session's turn is the run's own, else the bot's main session's.
+      const inSub = plain(teams).some(team => routineRunChain(team) === chainId);
       for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
         const run = routine.runs.find(item => item.chain === chainId);
         if (!run) continue;
-        const own = by !== 'other' && run.state !== 'done' && run.state !== 'failed', woken = !own && by === 'main' && run.wokenTurnEndedAt === undefined;
+        // Which session ended the turn decides, never the order the ends arrive in: the bot's turn in the chain of a run in a sub-session is the turn it woke.
+        const own = run.state !== 'done' && run.state !== 'failed' && by === (inSub || run.tried !== undefined ? 'run' : 'main'), woken = !own && by === 'main' && run.wokenTurnEndedAt === undefined;
         if (by === 'main') run.wokenTurnEndedAt ??= now;
         if (!own && !woken) continue;
         if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }

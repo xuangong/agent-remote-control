@@ -6,6 +6,7 @@ import { SafeNonNegativeInteger, SafeTimelinePosition } from './cursor.js';
 import { AgentInteractionRequest, AgentInteractionResponse, AgentToolDetail } from './interactions.js';
 import { ResourceBinding } from './resources.js';
 import { BackgroundActivity } from './background-activity.js';
+import { withFallback } from './tolerant-read.js';
 
 const NonEmptyString = Type.String({ minLength: 1 });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(
@@ -18,9 +19,9 @@ export const AgentTaskItem = Strict({
   text: Type.String(),
   completed: Type.Boolean(),
   id: Type.Optional(NonEmptyString),
-  status: Type.Optional(Type.Union([
+  status: Type.Optional(withFallback(Type.Union([
     Type.Literal('pending'), Type.Literal('in_progress'), Type.Literal('completed'),
-  ])),
+  ]), 'pending')),
   activeForm: Type.Optional(Type.String()),
 });
 export type AgentTaskItem = Static<typeof AgentTaskItem>;
@@ -64,15 +65,16 @@ export const AgentTimelineItem = Type.Union([
   Item({ type: Type.Literal('error'), message: Type.String() }),
   Item({
     type: Type.Literal('compaction'),
-    status: Type.Union([Type.Literal('loading'), Type.Literal('completed'), Type.Literal('failed')]),
-    trigger: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('manual')])),
+    // A status a reader does not know reads as `unknown`, never as a claim that the compaction finished.
+    status: withFallback(Type.Union([Type.Literal('loading'), Type.Literal('completed'), Type.Literal('failed'), Type.Literal('unknown')]), 'unknown'),
+    trigger: Type.Optional(withFallback(Type.Union([Type.Literal('auto'), Type.Literal('manual')]), 'auto')),
     preTokens: Type.Optional(SafeNonNegativeInteger),
   }),
 ]);
 export type AgentTimelineItem = Static<typeof AgentTimelineItem>;
 
 export const AgentUsage = Strict({
-  tokenScope: Type.Optional(Type.Union([Type.Literal('session'), Type.Literal('runtime'), Type.Literal('turn'), Type.Literal('call')])),
+  tokenScope: Type.Optional(withFallback(Type.Union([Type.Literal('session'), Type.Literal('runtime'), Type.Literal('turn'), Type.Literal('call')]), 'turn')),
   inputTokens: Type.Optional(SafeNonNegativeInteger),
   cachedInputTokens: Type.Optional(SafeNonNegativeInteger),
   cacheCreationInputTokens: Type.Optional(SafeNonNegativeInteger),
@@ -91,11 +93,11 @@ export const TimelineSeqRange = Strict({
 });
 export type TimelineSeqRange = Static<typeof TimelineSeqRange>;
 
-export const TimelineCollapse = Type.Union([
+export const TimelineCollapse = withFallback(Type.Union([
   Type.Literal('assistant_merge'),
   Type.Literal('reasoning_merge'),
   Type.Literal('tool_lifecycle'),
-]);
+]), 'assistant_merge');
 export type TimelineCollapse = Static<typeof TimelineCollapse>;
 
 /** The key an item keeps for the life of its session: a client that negotiated `itemKeys` identifies a row by it across epochs. */

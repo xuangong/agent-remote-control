@@ -1,3 +1,4 @@
+import { decodeRemoteHostUplinkMessage } from '@orchardworks/agent-remote-protocol';
 import { describe, expect, it } from 'vitest';
 import { createWarmKeeper, parseWarmMembers, type WarmKeeperPorts, type WarmMember } from './warm-keeper.js';
 
@@ -158,6 +159,19 @@ describe('warm keeper after a native exit', () => {
       expect(h.keeper.capped('claude:a')).toBe(false);
       expect(h.attached).toHaveLength(before + 1);
       expect(h.keeper.command({ id: 'c1', action: 'retry', member: member('a') })).toBe(false);
+    });
+    it('does nothing for a command a later Relay adds, read as unsupported (protocol.md, Enumerated values)', async () => {
+      const h = harness();
+      h.keeper.update({ members: names('a'), limit: 8 });
+      await h.flush(); await h.fail('a');
+      const before = h.attached.length;
+      const decoded = decodeRemoteHostUplinkMessage(JSON.stringify({ uplinkVersion: 2, type: 'journal_shown', sessionKeys: [],
+        warm: { members: [], limit: 8, commands: [{ id: 'later', action: 'hibernate', sessionKey: 'claude:a', agentId: 'agent-a' }] } }));
+      if (decoded.status !== 'ok' || decoded.value.type !== 'journal_shown') throw new Error('The Relay frame did not decode.');
+      const [command] = decoded.value.warm!.commands!;
+      expect(h.keeper.command({ id: command!.id, action: command!.action, member: member('a') })).toBe(false);
+      await h.flush();
+      expect(h.attached).toHaveLength(before);
     });
     it('prepares a member waiting for its backoff without waiting for it', async () => {
       const h = harness();

@@ -3,6 +3,7 @@ import { type Static, Type } from '@sinclair/typebox';
 import { SafeNonNegativeInteger, SafeTimelinePosition, TimelineHistoryCursor } from './cursor.js';
 import { ProjectedTimelineEntry } from './timeline.js';
 import { ProtocolVersionSchema } from './version.js';
+import { withFallback } from './tolerant-read.js';
 
 const NonEmptyString = Type.String({ minLength: 1 });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(
@@ -10,9 +11,9 @@ const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => T
   { additionalProperties: false },
 );
 
-export const TimelineDirection = Type.Union([
+export const TimelineDirection = withFallback(Type.Union([
   Type.Literal('tail'), Type.Literal('before'), Type.Literal('after'),
-]);
+]), 'tail');
 export type TimelineDirection = Static<typeof TimelineDirection>;
 
 export const TimelineRequest = Strict({

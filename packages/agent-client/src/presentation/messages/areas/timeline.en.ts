@@ -7,6 +7,7 @@ export const timeline = {
   'timeline.state.inProgress': 'In progress',
   'timeline.state.completed': 'Completed',
   'timeline.state.failed': 'Failed',
+  'timeline.state.unknown': 'State unknown',
   'timeline.state.running': 'Running',
   'timeline.state.canceled': 'Canceled',
   'timeline.compaction.title': 'Context compaction',

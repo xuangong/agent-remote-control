@@ -11,9 +11,14 @@ it('round trips optional environment descriptions while accepting existing Hosts
 });
 it('rejects unbounded, malformed and unexpected environment fields', () => {
   for (const invalid of [{ ...environment, env: { SECRET: 'no' } }, { ...environment, browsers: Array(65).fill(environment.browsers[0]) },
-    { ...environment, vscode: { status: 'available' } }, { ...environment, detectedAt: -1 }]) {
+    { ...environment, detectedAt: -1 }]) {
     expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registration, environment: invalid })).status).toBe('rejected');
   }
+});
+it('reads a detection status a later Controller adds as unknown, and never writes one', () => {
+  const later = { ...registration, environment: { ...environment, vscode: { status: 'available' } } };
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify(later))).toEqual({ status: 'ok', value: { ...registration, environment: { ...environment, vscode: { status: 'unknown' } } } });
+  expect(encodeRemoteHostUplinkMessage(later as never).status).toBe('rejected');
 });
 it('round trips the processor, full operating system version and Node version, and still accepts a Controller without them', () => {
   const described = { ...environment, os: { ...environment.os, version: 'Darwin Kernel Version 25.1.0: Mon Oct 6 2025; root:xnu-12377.41.6~2/RELEASE_ARM64_T6041' }, cpuModel: 'Apple M4 Pro', node: 'v22.12.0' };

@@ -74,8 +74,9 @@ describe('usage snapshot wire contract', () => {
       expect(decodeAgentStreamMessage(JSON.stringify(message({ [field]: value }))).status).toBe('rejected');
     }
   });
-  it('rejects unknown token scopes', () => {
-    expect(decodeAgentStreamMessage(JSON.stringify(message({ tokenScope: 'lifetime' }))).status).toBe('rejected');
+  it('reads a token scope a later sender adds as a turn, and never writes one', () => {
+    expect(decodeAgentStreamMessage(JSON.stringify(message({ tokenScope: 'lifetime' })))).toEqual({ status: 'ok', value: message({ tokenScope: 'turn' }) });
+    expect(encodeAgentStreamMessage(message({ tokenScope: 'lifetime' }) as never).status).toBe('rejected');
   });
 });
 
@@ -729,7 +730,10 @@ it.each(['pending', 'failed', 'timed_out'] as const)('round trips shared %s sett
   const message = { ...snapshot, payload: { ...snapshot.payload, settingChanges: [change] } };
   expect(decodeAgentSnapshot(JSON.stringify(message))).toEqual({ status: 'ok', value: message });
   expect(decodeAgentSnapshot(JSON.stringify({ ...message, protocolVersion: '1.6.0' })).status).toBe('rejected');
-  expect(decodeAgentSnapshot(JSON.stringify({ ...message, payload: { ...message.payload, settingChanges: [{ ...change, category: 'invented' }] } })).status).toBe('rejected');
+  // A category a later sender adds reads as the set's fallback; a sender never writes one.
+  const invented = { ...message, payload: { ...message.payload, settingChanges: [{ ...change, category: 'invented' }] } };
+  expect(decodeAgentSnapshot(JSON.stringify(invented))).toEqual({ status: 'ok', value: message });
+  expect(encodeAgentSnapshot(invented as never).status).toBe('rejected');
 });
 
 it('roundtrips withdrawn user input and rejects an unknown withdrawal reason', () => {

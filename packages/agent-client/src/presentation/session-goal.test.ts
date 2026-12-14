@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentSessionGoal } from '@orchardworks/agent-remote-protocol';
+import { decodeServerMessage, PROTOCOL_VERSION, type AgentSessionGoal } from '@orchardworks/agent-remote-protocol';
 import { translator } from './messages.js';
 import { sessionGoalView, tokenCount } from './session-goal.js';
 
@@ -12,6 +12,14 @@ describe('the goal of a session in words', () => {
     expect(view).toMatchObject({ objective: 'all tests pass', status: 'active', statusWords: 'Working toward it', badge: 'Goal', progress: '3 checks · 12k tokens · 4m 05s' });
     expect(view.detail).toBe('all tests pass\nWorking toward it · 3 checks · 12k tokens · 4m 05s\nLast check: two tests still fail');
     expect(view.actions).toEqual([{ kind: 'pause', label: 'Pause', commandId: 'goal', args: 'pause' }, { kind: 'clear', label: 'Clear goal', commandId: 'goal', args: 'clear' }]);
+  });
+
+  it('offers no button for an action a later Controller adds, never one under another action\'s name (protocol.md, Enumerated values)', () => {
+    const frame = { protocolVersion: PROTOCOL_VERSION, type: 'agent_stream', payload: { agentId: 'a', timestamp: '2026-12-15T00:00:00.000Z',
+      event: { type: 'runtime_updated', providerId: 'codex', runtimeInfo: { providerId: 'codex', sessionId: null, status: 'idle', goal: { ...goal, actions: [{ kind: 'archive', commandId: 'goal', args: 'archive' }, { kind: 'pause', commandId: 'goal', args: 'pause' }] } } } } };
+    const decoded = decodeServerMessage(JSON.stringify(frame));
+    if (decoded.status !== 'ok' || decoded.value.type !== 'agent_stream' || decoded.value.payload.event.type !== 'runtime_updated') throw new Error(`The frame did not decode: ${JSON.stringify(decoded)}`);
+    expect(sessionGoalView(decoded.value.payload.event.runtimeInfo.goal!, translator('en')).actions).toEqual([{ kind: 'pause', label: 'Pause', commandId: 'goal', args: 'pause' }]);
   });
 
   it('says the same in Chinese', () => {

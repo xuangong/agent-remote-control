@@ -1,4 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
+import { withFallback } from './tolerant-read.js';
 
 /**
  * The tiers of a bot's memory and of the facts about the person (coordination gaps design 3). The profile is injected into every turn and
@@ -6,7 +7,7 @@ import { Type, type Static } from '@sinclair/typebox';
  * The profile is a prefix of the stored list: what does not fit is read as log, so a list saved before the tiers loads without migration.
  */
 export const MEMORY_TIERS = ['profile', 'log', 'note'] as const;
-export const MemoryTier = Type.Union(MEMORY_TIERS.map(tier => Type.Literal(tier)));
+export const MemoryTier = withFallback(Type.Union(MEMORY_TIERS.map(tier => Type.Literal(tier))), 'note');
 export type MemoryTier = Static<typeof MemoryTier>;
 export const PROFILE_ENTRIES = 24;
 export const PROFILE_CHARS = 4000;

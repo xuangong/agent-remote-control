@@ -55,8 +55,8 @@ export type AgentFormValue = string | number | boolean | string[];
 export type AgentFormValues = Record<string, AgentFormValue>;
 export type AgentPermissionScope = 'turn' | 'session';
 export interface AgentPermission {
-  resource: 'filesystem' | 'network';
-  access: 'read' | 'write' | 'deny' | 'connect';
+  resource: 'filesystem' | 'network' | 'unknown';
+  access: 'read' | 'write' | 'deny' | 'connect' | 'unknown';
   target: string;
 }
 

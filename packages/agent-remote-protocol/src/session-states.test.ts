@@ -8,7 +8,9 @@ it('accepts bounded Host session state reports carrying only identities, states 
   const state = { providerId: 'codex', nativeSessionId: 'thread', state: 'running', updatedAt: 1 };
   expect(decodeRemoteHostUplinkMessage(report({ full: true, states: [state] })).status).toBe('ok');
   expect(decodeRemoteHostUplinkMessage(report({ removed: [{ providerId: 'claude', nativeSessionId: 'gone' }] })).status).toBe('ok');
-  for (const invalid of [{ states: [{ ...state, state: 'unknown' }] }, { states: [{ ...state, title: 'Secret plan' }] },
+  // A state a later Controller adds reads as idle at the Relay.
+  expect(decodeRemoteHostUplinkMessage(report({ states: [{ ...state, state: 'hibernating' }] }))).toMatchObject({ status: 'ok', value: { states: [{ ...state, state: 'idle' }] } });
+  for (const invalid of [{ states: [{ ...state, title: 'Secret plan' }] },
     { states: Array.from({ length: SESSION_STATE_LIMIT + 1 }, (_, index) => ({ ...state, nativeSessionId: `thread-${index}` })) }]) {
     expect(decodeRemoteHostUplinkMessage(report(invalid)).status).toBe('rejected');
   }

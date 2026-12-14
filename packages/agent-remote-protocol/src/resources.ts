@@ -2,6 +2,7 @@ import { FormatRegistry, type Static, Type } from '@sinclair/typebox';
 
 import { SafeNonNegativeInteger, SafeTimelinePosition } from './cursor.js';
 import { ProtocolVersionSchema } from './version.js';
+import { withFallback } from './tolerant-read.js';
 
 const NonEmptyString = Type.String({ minLength: 1 });
 const NonNegativeInteger = Type.Integer({ minimum: 0 });
@@ -23,12 +24,12 @@ export const ImageDimensions = Strict({
 });
 export type ImageDimensions = Static<typeof ImageDimensions>;
 
-export const ResourceStatus = Type.Union([
+export const ResourceStatus = withFallback(Type.Union([
   Type.Literal('pending'),
   Type.Literal('available'),
   Type.Literal('failed'),
   Type.Literal('unavailable'),
-]);
+]), 'unavailable');
 export type ResourceStatus = Static<typeof ResourceStatus>;
 
 export const ResourceBinding = Strict({
@@ -149,7 +150,7 @@ export const ResourceRangeState = Type.Union([
     status: Type.Literal('unavailable'),
     reason: NonEmptyString,
     /** Why, where a reader acts on it: a file over the size limit, or one that is not audio or video. */
-    code: Type.Optional(Type.Union([Type.Literal('too_large'), Type.Literal('not_media')])),
+    code: Type.Optional(withFallback(Type.Union([Type.Literal('too_large'), Type.Literal('not_media')]), 'not_media')),
   }),
 ]);
 export type ResourceRangeState = Static<typeof ResourceRangeState>;

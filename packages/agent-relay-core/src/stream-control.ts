@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  decodeClientMessage, isSessionMutation, PROTOCOL_VERSION,
+  decodeClientMessage, isSessionMutation, PROTOCOL_VERSION, UNSUPPORTED, UNSUPPORTED_CONTROL_ACTION,
   type ClientMessage, type NativeRefusal, type NativeSessionOwner, type ServerMessage,
 } from '@orchardworks/agent-remote-protocol';
 import {
@@ -71,6 +71,8 @@ export function createStreamControl(options: StreamControlOptions): StreamContro
     announce: () => { apply({ type: 'announce' }); },
     admit(message) {
       if (message.type === 'session_control_request') {
+        // A control action this Relay does not know is refused and control does not move (protocol.md, "Enumerated values").
+        if (message.payload.action === UNSUPPORTED) { refuse(message.payload.requestId, 'unsupported_action', UNSUPPORTED_CONTROL_ACTION); return true; }
         return apply({ type: 'acquire', requestId: message.payload.requestId, revision: message.payload.revision, fresh: randomUUID() });
       }
       if (!isSessionMutation(message)) return false;

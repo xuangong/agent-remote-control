@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTeam, parseTaskInputs, SUB_GOAL_BLOCKED_TURNS, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { decodeRemoteHostUplinkMessage, isTeam, parseTaskInputs, SUB_GOAL_BLOCKED_TURNS, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
 import { committed, detached } from './drafts.js';
 import { validSavedTeam, type SavedTeam } from './team-delivery.js';
@@ -139,6 +139,17 @@ describe('the goal tools of a bot', () => {
     expect((await f.status()).goal).toBeUndefined();
     await expect(f.call(f.as('chief'), 'sub_session_goal', { subSessionId: id, op: 'clear' })).rejects.toThrow('no goal');
     await expect(f.call(f.as('chief'), 'sub_session_goal', { subSessionId: id, op: 'set' })).rejects.toThrow('objective');
+  });
+
+  it('refuses a goal operation a later Controller adds, and the goal stays as it was (protocol.md, Enumerated values)', async () => {
+    const f = fixture();
+    await f.start({ provider: 'claude', goal: ask });
+    const id = (await f.status()).id as string;
+    const decoded = decodeRemoteHostUplinkMessage(JSON.stringify({ uplinkVersion: 2, type: 'team_request', requestId: 'r',
+      call: { action: 'sub_session_goal', owner: f.as('chief'), subSessionId: id, op: 'archive' } }));
+    if (decoded.status !== 'ok' || decoded.value.type !== 'team_request') throw new Error('The Controller frame did not decode.');
+    await expect(f.broker.hostCall('mac', decoded.value.call)).rejects.toThrow('does not support that goal operation');
+    expect(f.sub().task!.goal).toMatchObject({ status: 'active', objective: ask.objective });
   });
 
   it('is refused from a sub-session, from another bot, for a sub-session the bot does not own, and for one that ended', async () => {

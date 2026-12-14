@@ -1,12 +1,12 @@
 import {
   decodeCreateAgentRequest, decodeUplinkMessage, encodeUplinkMessage,
-  UPLINK_MAX_FRAME_BYTES, UPLINK_MAX_PUBLIC_REQUEST_BYTES, UPLINK_VERSION,
+  UNSUPPORTED, UPLINK_MAX_FRAME_BYTES, UPLINK_MAX_PUBLIC_REQUEST_BYTES, UPLINK_VERSION,
   type UplinkMessage,
 } from '@orchardworks/agent-remote-protocol';
 import type { AgentRemoteRelay } from '../relay.js';
 import { createSessionWire, type SessionWire } from '../session-wire.js';
 import {
-  agentRemoteHttpError, executeAgentRemoteHttpRequest,
+  agentRemoteHttpError, executeAgentRemoteHttpRequest, unsupportedMethod,
   type AgentRemoteHttpRequest, type AgentRemoteHttpResult,
 } from './http-executor.js';
 
@@ -126,7 +126,7 @@ export function createAgentRemotePluginHost(
     const token = { cancelled: false };
     pending.set(requestId, token);
     void (async () => {
-      const result = boundRequestPolicy(options.agentId, message)
+      const result = message.method === UNSUPPORTED ? unsupportedMethod() : boundRequestPolicy(options.agentId, message)
         ?? options.requestPolicy?.(message)
         ?? await executeAgentRemoteHttpRequest(relay, message);
       if (!token.cancelled && !closed) emit({ uplinkVersion: UPLINK_VERSION, type: 'rpc_response', requestId, ...result });

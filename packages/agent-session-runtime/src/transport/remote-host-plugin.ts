@@ -1,12 +1,12 @@
 import {
   decodeRemoteHostUplinkMessage, encodeRemoteHostUplinkMessage,
-  REMOTE_HOST_UPLINK_VERSION, UPLINK_MAX_FRAME_BYTES, UPLINK_MAX_PUBLIC_REQUEST_BYTES,
+  REMOTE_HOST_UPLINK_VERSION, UNSUPPORTED, UPLINK_MAX_FRAME_BYTES, UPLINK_MAX_PUBLIC_REQUEST_BYTES,
   type RemoteHostUplinkMessage,
 } from '@orchardworks/agent-remote-protocol';
 
 import type { AgentRemoteRelay } from '../relay.js';
 import { createSessionWire, type SessionWire, type SessionWireAgent, type SessionWireOperationExecutor } from '../session-wire.js';
-import { agentRemoteHttpError, agentRemoteHttpFailure, executeAgentRemoteHttpRequest, type AgentRemoteHttpResult } from './http-executor.js';
+import { agentRemoteHttpError, agentRemoteHttpFailure, executeAgentRemoteHttpRequest, unsupportedMethod, type AgentRemoteHttpResult } from './http-executor.js';
 
 export interface RemoteHostControlRequest {
   readonly requestId?: string;
@@ -154,6 +154,8 @@ export function createRemoteHostPluginHost(
   }
 
   async function dispatch(request: Extract<RemoteHostUplinkMessage, { type: 'rpc_request' }>): Promise<AgentRemoteHttpResult> {
+    // A method this Controller does not know is refused and nothing runs (protocol.md, "Enumerated values").
+    if (request.method === UNSUPPORTED) return unsupportedMethod();
     if (request.path.startsWith('/remote/')) {
       return options.control({ requestId: request.requestId, method: request.method, path: request.path,
         ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),

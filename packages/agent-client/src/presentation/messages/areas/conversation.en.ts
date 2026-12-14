@@ -71,6 +71,8 @@ export const conversation = {
   'approval.refused.chain_folder_unknown': 'The folder of this session is unknown, so the choice was not recorded. Nothing changed; you can choose again.',
   'approval.refused.chain_approval_refused': 'The choice for this chain was not recorded. Nothing changed; you can choose again.',
   'approval.notNow': 'Not now',
+  'approval.unknownAccess': 'unknown access',
+  'approval.unknownResource': 'unknown resource',
   'approval.showChanges': 'Show what changes',
   'approval.hideChanges': 'Hide what changes',
   'approval.runCommand': '{name} wants to run a command',

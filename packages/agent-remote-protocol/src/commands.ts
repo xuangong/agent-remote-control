@@ -2,6 +2,7 @@ import { type Static, Type } from '@sinclair/typebox';
 import { ProtocolVersionSchema } from './version.js';
 import { ResourceBinding } from './resources.js';
 import { OperationId } from './operations.js';
+import { withFallback } from './tolerant-read.js';
 
 const NonEmptyString = Type.String({ minLength: 1 });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(properties, { additionalProperties: false });
@@ -9,7 +10,7 @@ export const AgentCommand = Strict({
   id: NonEmptyString,
   name: Type.String({ minLength: 1, pattern: '^[^\\s/]+$' }),
   description: Type.String(),
-  kind: Type.Union([Type.Literal('command'), Type.Literal('skill'), Type.Literal('prompt')]),
+  kind: withFallback(Type.Union([Type.Literal('command'), Type.Literal('skill'), Type.Literal('prompt')]), 'command'),
   inputHint: Type.Optional(Type.String()),
   shortDescription: Type.Optional(Type.String()),
   documentation: Type.Optional(ResourceBinding),

@@ -66,6 +66,8 @@ export const conversation: AreaMessages<typeof english> = {
   'approval.refused.chain_folder_unknown': '不知道这个会话所在的文件夹，这个选择没有记下。没有生效，可以重新选择。',
   'approval.refused.chain_approval_refused': '为这条协作链所作的选择没有记下。没有生效，可以重新选择。',
   'approval.notNow': '先别',
+  'approval.unknownAccess': '未知权限',
+  'approval.unknownResource': '未知资源',
   'approval.showChanges': '看看要改什么',
   'approval.hideChanges': '收起',
   'approval.runCommand': '{name} 想跑一条命令，可以吗？',

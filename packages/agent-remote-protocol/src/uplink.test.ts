@@ -157,7 +157,6 @@ describe('Agent Remote uplink codecs', () => {
   it.each([
     { uplinkVersion: 2, type: 'register', agentId: 'one' },
     { uplinkVersion: 1, type: 'register', agentId: '' },
-    { uplinkVersion: 1, type: 'rpc_request', requestId: 'r', method: 'DELETE', path: '/v1/sessions' },
     { uplinkVersion: 1, type: 'rpc_request', requestId: 'r', method: 'GET', path: 'https://other/v1/providers' },
     { uplinkVersion: 1, type: 'rpc_response', requestId: 'r', status: 200.5, body: '{}' },
     { uplinkVersion: 1, type: 'rpc_response', requestId: 'r', status: 100, body: '{}' },
@@ -169,6 +168,13 @@ describe('Agent Remote uplink codecs', () => {
     expect(protocol.decodeUplinkMessage).toBeTypeOf('function');
     expect(protocol.decodeUplinkMessage(JSON.stringify(value)).status).toBe('rejected');
   });
+});
+
+it('reads a request method a later Relay adds as unsupported, never as another method, and never writes one', () => {
+  const later = { uplinkVersion: 1, type: 'rpc_request', requestId: 'r', method: 'DELETE', path: '/v1/sessions' };
+  expect(protocol.decodeUplinkMessage(JSON.stringify(later))).toEqual({ status: 'ok', value: { ...later, method: protocol.UNSUPPORTED } });
+  expect(protocol.encodeUplinkMessage(later as never).status).toBe('rejected');
+  expect(protocol.encodeUplinkMessage({ ...later, method: protocol.UNSUPPORTED } as never).status).toBe('rejected');
 });
 
 it('encodes manual listing status reads and explicit refreshes without a session target', () => {

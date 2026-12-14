@@ -4,6 +4,7 @@ import type { Translate } from '@orchardworks/agent-client';
 import { MarkdownContent } from '../MarkdownContent.js';
 import { useTranslate } from '../locale.js';
 import { ToolApprovalDetails } from '../interactions/ToolApprovalDetails.js';
+import { PermissionWords } from '../interactions/PermissionApprovalCard.js';
 import { CompletedQuestionItem, questionReceipt } from './CompletedQuestionItem.js';
 import { ReceiptLine } from './ReceiptLine.js';
 
@@ -57,7 +58,7 @@ function OtherReceipt({ request, response, t }: { request: AgentInteractionReque
   }
   if (request.kind === 'permission_approval' && response.kind === 'permission_approval') {
     return <ReceiptLine kind="permission_approval" result={t(response.decision === 'deny' ? 'receipt.denied' : response.scope === 'session' ? 'receipt.permissionSession' : 'receipt.permissionTurn')} subject={request.summary}>
-      <ul className="agent-permission-list">{request.permissions.map((permission, index) => <li key={index}><strong>{permission.access} · {permission.resource}</strong><code>{permission.target}</code></li>)}</ul>
+      <ul className="agent-permission-list">{request.permissions.map((permission, index) => <li key={index}><PermissionWords permission={permission} /><code>{permission.target}</code></li>)}</ul>
     </ReceiptLine>;
   }
   if (request.kind === 'external_action' && response.kind === 'external_action') {

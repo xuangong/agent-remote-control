@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentSnapshot, HistoryPage, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
+import { decodeServerMessage, type AgentSnapshot, type HistoryPage, type ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 
 import { AgentReplica } from './store.js';
 import type { OutgoingMessage } from './types.js';
@@ -91,5 +91,19 @@ describe('the outgoing message ledger follows row keys', () => {
     expect(status(replica)).toEqual(['awaiting_echo']);
     replica.applyHistory(tail('epoch-one', [unkeyed(1, 'A'), unkeyed(2, 'B more', 3), { ...unkeyed(4, 'Ship it'), item: { type: 'user_message', text: 'Ship it' } }]));
     expect(replica.getState().outgoingMessages).toEqual([]);
+  });
+});
+
+describe('a disposition a later Controller adds', () => {
+  it('keeps the message waiting for its echo, never taken as done (protocol.md, Enumerated values)', () => {
+    const replica = new AgentReplica();
+    replica.applySnapshot(snapshot);
+    replica.applyHistory(tail('epoch-one', [row('a', 1, 'A')]));
+    const id = replica.beginMessage('agent-one', 'Ship it', undefined, 'operation');
+    const decoded = decodeServerMessage(JSON.stringify({ protocolVersion: '1.8.0', type: 'command_acknowledged',
+      payload: { requestId: 'r', agentId: 'agent-one', command: 'send_message', inputAcceptance: { disposition: 'completed' } } }));
+    if (decoded.status !== 'ok' || decoded.value.type !== 'command_acknowledged') throw new Error('The acknowledgement did not decode.');
+    replica.acknowledgeMessage(id, decoded.value.payload.inputAcceptance);
+    expect(status(replica)).toEqual(['awaiting_echo']);
   });
 });

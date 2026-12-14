@@ -48,6 +48,14 @@ describe('a browser stream through the lease table', () => {
     expect(sent.at(-1)).toMatchObject({ type: 'protocol_error', payload: { requestId: 'q1', code: 'session_control_changed' } });
   });
 
+  it('refuses a control action a later page adds, and control does not move (protocol.md, Enumerated values)', () => {
+    const { control, sent, state } = stream();
+    control.announce();
+    expect(control.admitRaw(JSON.stringify({ protocolVersion: PROTOCOL_VERSION, type: 'session_control_request', payload: { requestId: 'q2', agentId: 'agent-1', action: 'release', revision: state().payload.revision } }))).toBe(true);
+    expect(sent.at(-1)).toMatchObject({ type: 'protocol_error', payload: { requestId: 'q2', code: 'unsupported_action', recoverable: true } });
+    expect(state().payload).toMatchObject({ access: 'read_only' });
+  });
+
   it('refuses a control frame that does not decode and never forwards it', () => {
     const { control, sent } = stream();
     expect(control.admitRaw('{"type":"session_control_request","payload":{"requestId":"q9"}}')).toBe(true);

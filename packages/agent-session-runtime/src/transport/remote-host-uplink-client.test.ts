@@ -188,6 +188,27 @@ it('delivers a session rename over the live uplink without disconnecting the Hos
   expect(b.states).toEqual(['connecting', 'registered']);
 }, 10000);
 
+it('refuses a request whose method a later Relay adds, short or long, runs nothing, and keeps the Host connected', async () => {
+  const requests: unknown[] = [];
+  const b = await broker({ intervalMs: 30000, timeoutMs: 10000 }, undefined, async request => { requests.push(request); return { status: 200, body: '{}' }; });
+  const socket = b.connections[0]!;
+  for (const [requestId, method] of [['later', 'PATCH'], ['long', `M${'X'.repeat(999)}`]]) {
+    socket.send(JSON.stringify({ uplinkVersion: 2, type: 'rpc_request', requestId, method, path: '/remote/catalog' }));
+  }
+  await until(() => b.responses.length === 2);
+  // Never executed as another method: the control port saw nothing, and each answer says the method is unsupported.
+  expect(requests).toEqual([]);
+  for (const response of b.responses) {
+    expect(response.status).toBe(405);
+    expect(JSON.parse(response.body)).toMatchObject({ type: 'protocol_error', payload: { code: 'unsupported_method' } });
+  }
+  socket.send(JSON.stringify({ uplinkVersion: 2, type: 'heartbeat', nonce: 'after-unknown' }));
+  await until(() => b.acknowledgements.includes('after-unknown'));
+  expect(socket.readyState).toBe(1);
+  expect(b.registrations()).toBe(1);
+  expect(b.states).toEqual(['connecting', 'registered']);
+}, 10000);
+
 it('keeps an older Relay connection while refusing unnegotiated succession control', async () => {
   const b = await broker({ intervalMs: 30000, timeoutMs: 10000 }, [], async () => ({ status: 200, body: 'bypass' }));
   b.connections[0]!.send(JSON.stringify({ uplinkVersion: 2, type: 'rpc_request', requestId: 'untrusted', method: 'POST', path: '/remote/succession/enrollment', body: '{}' }));

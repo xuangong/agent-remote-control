@@ -1,10 +1,11 @@
 import { type Static, Type } from '@sinclair/typebox';
 import { ProtocolVersionSchema } from './version.js';
+import { withFallback } from './tolerant-read.js';
 
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(properties, { additionalProperties: false });
 const Id = Type.String({ minLength: 1, maxLength: 256 });
 const Digest = Type.String({ pattern: '^[a-f0-9]{64}$' });
-export const ImageMediaType = Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg'), Type.Literal('image/webp')]);
+export const ImageMediaType = withFallback(Type.Union([Type.Literal('image/png'), Type.Literal('image/jpeg'), Type.Literal('image/webp')]), 'image/png');
 export type ImageMediaType = Static<typeof ImageMediaType>;
 export const MessagePart = Type.Union([
   Strict({ type: Type.Literal('text'), text: Type.String() }),

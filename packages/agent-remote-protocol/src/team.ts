@@ -15,6 +15,7 @@ import { TurnUsage } from './unattended.js';
 import { FIRST_REPLY_KEPT, FirstReplyMs } from './first-reply.js';
 import { ReviewAboutWrite, ReviewCount, ReviewLogEntry, ReviewSkillWrite, RecordReview, REVIEW_LOG_KEPT, REVIEW_WRITES } from './review.js';
 import { TaskBrief, ASK_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, WORK_LOG_ANSWER_LIMIT, TaskOwner, TaskWorkspace, AssistantMessageId, ASSISTANT_MESSAGE_LIMIT, ROOM_MINUTES_LIMIT, ROOM_TRANSCRIPT_LIMIT, ROOM_TURN_LIMIT, TaskOutcome, TaskGoalAsk, TaskGoalReport, SUB_GOAL_REASON_LIMIT, TaskTitle, TeamTask, SubSessionFork, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, isTeamTask } from './task.js';
+import { withFallback, actionSet } from './tolerant-read.js';
 const object = { additionalProperties: false } as const;
 /** The tier of a memory write and, for a note, how many days it lasts. */
 const memoryWrite = { tier: Type.Optional(MemoryTier), days: Type.Optional(Type.Integer({ minimum: 1, maximum: NOTE_DAYS_MAX })) };
@@ -68,7 +69,7 @@ export const BotStop = Type.Object({ at: Type.Number(), by: Type.String({ minLen
 export type BotStop = Static<typeof BotStop>;
 export const TeamMessage = Type.Object({ id, from: id, to: id, text,
   status: enumOf('queued', 'dispatching', 'accepted', 'rejected', 'unknown', 'canceled'),
-  resolvedTarget: Type.Optional(NativeSessionRef), acceptance: Type.Optional(enumOf('started', 'queued', 'handled')), createdAt: Type.Number(), error: Type.Optional(short),
+  resolvedTarget: Type.Optional(NativeSessionRef), acceptance: Type.Optional(withFallback(enumOf('started', 'queued', 'handled'), 'queued')), createdAt: Type.Number(), error: Type.Optional(short),
   /** The chain this message belongs to (bots design 7). */
   chain: Type.Optional(ChainId),
   /** A bot's acknowledgement (message status `ack`): the Host is not given it until another input is queued for the same seat, and then it arrives with that input. */
@@ -79,7 +80,7 @@ export const TeamMessage = Type.Object({ id, from: id, to: id, text,
    * `not_urgent`) is kept back, like an ack, until another input is queued for the same seat or `NORMAL_HOLD_MS` has passed. Other input has none
    * and is delivered between turns as it always was.
    */
-  priority: Type.Optional(enumOf('urgent', 'normal')),
+  priority: Type.Optional(withFallback(enumOf('urgent', 'normal'), 'normal')),
   /** It joins the receiver's running turn before its next step (steer) where the receiver's agent takes input mid-turn, and starts a turn of an idle one; without it, input waits for the next turn. */
   steer: Type.Optional(Type.Literal(true)),
 }, object);
@@ -95,7 +96,7 @@ export type MissionVersion = Static<typeof MissionVersion>;
 export const NORMAL_HOLD_MS = 30 * 60_000;
 /** Urgent messages one sender may send one receiver about one item in an hour; the next is sent as normal. A chief's messages to its staff and replies do not count. */
 export const URGENT_PER_HOUR = 10;
-export const MessagePriority = Type.Union([Type.Literal('urgent'), Type.Literal('normal')]);
+export const MessagePriority = withFallback(Type.Union([Type.Literal('urgent'), Type.Literal('normal')]), 'normal');
 export type MessagePriority = Static<typeof MessagePriority>;
 export const TEAM_DELIVERY_RECEIPT_LIMIT = 200;
 /** Recoverable legacy delivery evidence whose original body has already been compacted. */
@@ -237,13 +238,13 @@ const BotText = Type.String({ minLength: 1, maxLength: BOT_MESSAGE_LIMIT });
 export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('poll') }, object),
   Type.Object({ action: Type.Literal('read'), teamId: id, memberId: id }, object),
-  Type.Object({ action: Type.Literal('presence'), teamId: id, memberId: id, activity: enumOf('idle', 'busy', 'unknown'),
+  Type.Object({ action: Type.Literal('presence'), teamId: id, memberId: id, activity: withFallback(enumOf('idle', 'busy', 'unknown'), 'unknown'),
     // A task worker's pending native interaction, which only the person answers.
     interaction: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_TOLD_LIMIT })),
     // While busy: how long since the session last did anything, the length of its current step so far.
     stepForMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 7 * 24 * 60 * 60_000 })) }, object),
   Type.Object({ action: Type.Literal('claim'), teamId: id, memberId: id, messageId: id, expectedNativeSessionId: Type.Optional(NativeSessionRef.properties.nativeSessionId) }, object),
-  Type.Object({ action: Type.Literal('settle'), teamId: id, memberId: id, messageId: id, resolvedTarget: Type.Optional(NativeSessionRef), outcome: enumOf('accepted', 'rejected', 'unknown'), acceptance: Type.Optional(enumOf('started', 'queued', 'handled')), error: Type.Optional(short) }, object),
+  Type.Object({ action: Type.Literal('settle'), teamId: id, memberId: id, messageId: id, resolvedTarget: Type.Optional(NativeSessionRef), outcome: withFallback(enumOf('accepted', 'rejected', 'unknown'), 'unknown'), acceptance: Type.Optional(withFallback(enumOf('started', 'queued', 'handled'), 'queued')), error: Type.Optional(short) }, object),
   // The calling Host's sessions that are bots, with their missions: they get the bots' tools and standing instructions.
   Type.Object({ action: Type.Literal('bot_enablement') }, object),
   // A bot's sub-session tools, called as its main session (bots design 5.1). Work reaches a sub-session as input; its results come from its turns.
@@ -258,12 +259,12 @@ export const TeamHostCall = Type.Union([
     goal: Type.Optional(TaskGoalAsk),
     /** Where it works: a Host the caller read from `list_hosts` (default: the caller's own), and in it one existing folder, or a new folder created under a workspace of that Host. */
     /** `host: 'auto'` lets the Relay pick the Host with the most spare capacity that runs `os` and `provider`. */
-    host: Type.Optional(id), os: Type.Optional(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')])), cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
+    host: Type.Optional(id), os: Type.Optional(withFallback(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')]), 'linux')), cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
     newFolder: Type.Optional(Type.Object({ name: Type.String({ minLength: 1, maxLength: 255 }), under: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })) }, object)) }, object),
   // More work for a sub-session of the caller. title: one line naming this piece of work. delivery: queue (between turns) or interrupt (stop the running turn first).
   Type.Object({ action: Type.Literal('send_to_sub_session'), owner: BotCaller, subSessionId: id, operationId: id, text: Type.String({ minLength: 1, maxLength: TASK_BRIEF_LIMIT }),
     // steer (the default) joins the running turn before its next step; queue waits for the turn to end; interrupt stops the running turn first.
-    title: Type.String({ minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT }), delivery: Type.Optional(enumOf('steer', 'queue', 'interrupt')),
+    title: Type.String({ minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT }), delivery: Type.Optional(withFallback(enumOf('steer', 'queue', 'interrupt'), 'queue')),
     trackedTaskKeys: Type.Optional(Type.Array(BoardItem.properties.key, { maxItems: 10, uniqueItems: true })), cause: Type.Optional(TurnCause) }, object),
   Type.Object({ action: Type.Literal('get_sub_session_status'), owner: BotCaller, subSessionIds: Type.Optional(Type.Array(id, { maxItems: 20 })),
     /** Another bot's sub-sessions, which only the primary bot reads. */
@@ -275,10 +276,10 @@ export const TeamHostCall = Type.Union([
   // The Host did what a member's stopAll asked: whether it cancelled a running turn, and how many background tasks it stopped.
   Type.Object({ action: Type.Literal('stop_report'), teamId: id, memberId: id, at: Type.Number(), turn: Type.Boolean(), tasks: Type.Integer({ minimum: 0, maximum: 1000 }) }, object),
   // A bot's goal on one of its own sub-sessions, called as its main session: set (with its limits), clear, pause or resume.
-  Type.Object({ action: Type.Literal('sub_session_goal'), owner: BotCaller, subSessionId: id, op: enumOf('set', 'clear', 'pause', 'resume'), operationId: Type.Optional(id),
+  Type.Object({ action: Type.Literal('sub_session_goal'), owner: BotCaller, subSessionId: id, op: actionSet('set', 'clear', 'pause', 'resume'), operationId: Type.Optional(id),
     goal: Type.Optional(TaskGoalAsk), cause: Type.Optional(TurnCause) }, object),
   // A sub-session's own report on its goal (update_goal): met, or blocked.
-  Type.Object({ action: Type.Literal('sub_goal_update'), owner: BotCaller, status: enumOf('complete', 'blocked'), reason: Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT }) }, object),
+  Type.Object({ action: Type.Literal('sub_goal_update'), owner: BotCaller, status: withFallback(enumOf('complete', 'blocked'), 'blocked'), reason: Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT }) }, object),
   // The Host could not make the CLI's own goal what the Relay asked (revision names the ask).
   Type.Object({ action: Type.Literal('sub_goal_failed'), teamId: id, memberId: id, revision: Type.Integer({ minimum: 1 }), reason: Type.String({ minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT }) }, object),
   // Where one of the caller's own sub-sessions is, so its Host reads a page of its conversation (read_sub_session); bots are read with bot_session.
@@ -303,7 +304,7 @@ export const TeamHostCall = Type.Union([
     /** Background work it started still runs at the turn's end (coordination gaps design 5): how many, as the agent counts them. */
     background: Type.Optional(Type.Integer({ minimum: 0, maximum: 1000 })) }, object),
   // A sub-session's background work ended and it started no turn of its own within a minute (it is told to deliver its result), or ran past two hours (expired).
-  Type.Object({ action: Type.Literal('sub_background'), teamId: id, memberId: id, ended: Type.Union([Type.Literal('quiet'), Type.Literal('expired')]) }, object),
+  Type.Object({ action: Type.Literal('sub_background'), teamId: id, memberId: id, ended: withFallback(Type.Union([Type.Literal('quiet'), Type.Literal('expired')]), 'expired') }, object),
   // The Controller restarted (it runs again since `at`, its own clock) and a sub-session it kept from its earlier run has no turn running now: a turn
   // or background work the Relay still holds as running ended with that run. Sent once per sub-session per run.
   Type.Object({ action: Type.Literal('sub_restarted'), teamId: id, memberId: id, at: Type.Integer({ minimum: 0 }) }, object),
@@ -319,10 +320,10 @@ export const TeamHostCall = Type.Union([
     item: Type.Optional(BoardItem.properties.key), cause: Type.Optional(TurnCause),
     /** Where the bot works: a Host the caller read from `list_hosts` (default: the caller's own), and in it one existing folder, or a new folder created under a workspace of that Host. */
     /** `host: 'auto'` lets the Relay pick the Host with the most spare capacity that runs `os` and `provider`. */
-    host: Type.Optional(id), os: Type.Optional(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')])), cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
+    host: Type.Optional(id), os: Type.Optional(withFallback(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')]), 'linux')), cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
     newFolder: Type.Optional(Type.Object({ name: Type.String({ minLength: 1, maxLength: 255 }), under: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })) }, object)) }, object),
   Type.Object({ action: Type.Literal('bot_message'), owner: BotCaller, operationId: id, to: Type.String({ minLength: 1, maxLength: 300 }), text: BotText, cause: Type.Optional(TurnCause),
-    replyTo: Type.Optional(AssistantMessageId), status: Type.Optional(Type.Union([Type.Literal('progress'), Type.Literal('done'), Type.Literal('failed'), Type.Literal('needs_input'), Type.Literal('ack')])),
+    replyTo: Type.Optional(AssistantMessageId), status: Type.Optional(withFallback(Type.Union([Type.Literal('progress'), Type.Literal('done'), Type.Literal('failed'), Type.Literal('needs_input'), Type.Literal('ack')]), 'progress')),
     /** In a room: pass this turn instead of speaking. */
     pass: Type.Optional(Type.Boolean()),
     /** urgent (absent: urgent) reaches the receiver now, in its running turn or by starting one; normal waits for its next turn. Ignored on an ack. */
@@ -351,7 +352,7 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('attachment_read'), owner: BotCaller, attachment: AttachmentId, offset: Type.Integer({ minimum: 0 }) }, object),
   Type.Object({ action: Type.Literal('list_bots'), owner: BotCaller }, object),
   /** The Hosts the caller's account runs, with what each reports and its workspaces' folders, for choosing where a bot works. */
-  Type.Object({ action: Type.Literal('list_hosts'), owner: BotCaller, /** Only the Hosts that run this system and this agent, best spare capacity first. */ os: Type.Optional(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')])), provider: Type.Optional(id) }, object),
+  Type.Object({ action: Type.Literal('list_hosts'), owner: BotCaller, /** Only the Hosts that run this system and this agent, best spare capacity first. */ os: Type.Optional(withFallback(Type.Union([Type.Literal('macos'), Type.Literal('linux'), Type.Literal('windows')]), 'linux')), provider: Type.Optional(id) }, object),
   /** One Host with its whole environment note, its last editor and when; the note is information, never permission. */
   Type.Object({ action: Type.Literal('read_host'), owner: BotCaller, host: id }, object),
   /** The bot reports whether it reached the checkpoint a move asked for: ready with its handoff note and the branch its code is on, or not ready and why. */
@@ -380,7 +381,7 @@ export const TeamHostCall = Type.Union([
   // `tier`: profile, log or note (the default); `days`: how long a note lasts. `recall` searches every tier, the bot's own and, with `about`, the person's.
   Type.Object({ action: Type.Literal('remember'), owner: BotCaller, text: BotFact.properties.text, replace: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), ...memoryWrite }, object),
   Type.Object({ action: Type.Literal('recall'), owner: BotCaller, query: Type.String({ maxLength: 200 }), tier: Type.Optional(MemoryTier),
-    about: Type.Optional(Type.Union([Type.Literal('self'), Type.Literal('person'), Type.Literal('both')])), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: RECALL_MAX })) }, object),
+    about: Type.Optional(withFallback(Type.Union([Type.Literal('self'), Type.Literal('person'), Type.Literal('both')]), 'both')), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: RECALL_MAX })) }, object),
   Type.Object({ action: Type.Literal('forget'), owner: BotCaller, fact: Type.String({ minLength: 1, maxLength: 300 }) }, object),
   // The account's shared memory of the person and its skill library: any standing bot of the account writes them. The Host reads the active skills with skill_library to place them where its native CLIs load them.
   Type.Object({ action: Type.Literal('remember_about_person'), owner: BotCaller, text: BotFact.properties.text, replace: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), ...memoryWrite }, object),

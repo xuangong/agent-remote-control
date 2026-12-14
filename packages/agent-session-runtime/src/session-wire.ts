@@ -2,7 +2,7 @@ import { InputResourceError, type ResourceUploadDeclaration, type ResourceUpload
 import type { ResourceUploadReceipt, ResourceMetadata } from '@orchardworks/agent-remote-protocol';
 import { AgentOperationRejectedError } from '@orchardworks/agent-provider-sdk';
 import { OperationCacheError } from './operation-cache.js';
-import { isSessionMutation, runningBackgroundTasks } from '@orchardworks/agent-remote-protocol';
+import { isSessionMutation, runningBackgroundTasks, UNSUPPORTED, UNSUPPORTED_CONTROL_ACTION } from '@orchardworks/agent-remote-protocol';
 import { SessionControlError, type SessionControlRegistry, type SessionControlLease } from './session-control.js';
 import type { MessagePart, ImageUploadReceipt } from '@orchardworks/agent-remote-protocol';
 import { InputImageError, type ImageUploadDeclaration, type ImageUploadChunk } from './resources/input-image-store.js';
@@ -303,6 +303,10 @@ export function createSessionWire(
         case 'session_control_request': {
           if (options.authorize && !await options.authorize('send_message')) {
             sendMessage(protocolError('forbidden', 'This connection may observe but cannot control the session.', true, requestId));
+            return;
+          }
+          if (message.payload.action === UNSUPPORTED) {
+            sendMessage(protocolError('unsupported_action', UNSUPPORTED_CONTROL_ACTION, true, requestId));
             return;
           }
           // Behind a Relay the Relay answers control requests and none arrives here.

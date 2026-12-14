@@ -1,4 +1,5 @@
 import { type Static, Type } from '@sinclair/typebox';
+import { withFallback } from './tolerant-read.js';
 
 const NonEmptyString = Type.String({ minLength: 1 });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(properties, { additionalProperties: false });
@@ -12,25 +13,25 @@ export type AgentSessionSettingOption = Static<typeof AgentSessionSettingOption>
 
 export const AgentSessionSetting = Strict({
   id: NonEmptyString,
-  category: Type.Union([Type.Literal('model'), Type.Literal('permissions')]),
+  category: withFallback(Type.Union([Type.Literal('model'), Type.Literal('permissions')]), 'model'),
   label: NonEmptyString,
   value: Type.Union([NonEmptyString, Type.Null()]),
   options: Type.Array(AgentSessionSettingOption),
   mutable: Type.Boolean(),
-  scope: Type.Union([Type.Literal('session'), Type.Literal('session_and_default')]),
+  scope: withFallback(Type.Union([Type.Literal('session'), Type.Literal('session_and_default')]), 'session'),
   description: Type.Optional(Type.String()),
 });
 export type AgentSessionSetting = Static<typeof AgentSessionSetting>;
 
 /** Accepted intent, independent of the Provider's confirmed runtime settings. */
 export const AgentSessionSettingChange = Strict({
-  category: Type.Union([Type.Literal('model'), Type.Literal('permissions')]),
+  category: withFallback(Type.Union([Type.Literal('model'), Type.Literal('permissions')]), 'model'),
   label: NonEmptyString,
   settingId: NonEmptyString,
   requestId: NonEmptyString,
   targetValue: NonEmptyString,
   confirmedValue: Type.Union([NonEmptyString, Type.Null()]),
-  status: Type.Union([Type.Literal('pending'), Type.Literal('failed'), Type.Literal('timed_out')]),
+  status: withFallback(Type.Union([Type.Literal('pending'), Type.Literal('failed'), Type.Literal('timed_out')]), 'pending'),
   requestedAt: NonEmptyString,
   deadlineAt: NonEmptyString,
   message: Type.Optional(NonEmptyString),

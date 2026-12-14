@@ -832,6 +832,25 @@ it('requires authorization before granting shared control and rejects mutations 
   } finally {wire.close(); registry.close();}
 });
 
+it('refuses a control action a later page adds and grants no control (protocol.md, Enumerated values)', async () => {
+  const { SessionControlRegistry } = await import('./session-control.js');
+  const registry = new SessionControlRegistry();
+  const { agent } = fakeAgent();
+  const snapshot = agent.snapshot(); snapshot.payload.capabilities.sessionControl = 'shared';
+  agent.snapshot = () => snapshot;
+  const messages: any[] = [];
+  const wire = createSessionWire(agent, json => messages.push(JSON.parse(json)), { sessionControls: registry });
+  try {
+    await wire.receive(JSON.stringify({ protocolVersion: '1.8.0', type: 'negotiate' }));
+    const control = messages.find(message => message.type === 'session_control').payload;
+    await wire.receive(JSON.stringify({ protocolVersion: '1.8.0', type: 'session_control_request', payload: {
+      agentId: agent.agentId, requestId: 'claim', action: 'release', revision: control.revision,
+    } }));
+    expect(messages.at(-1)).toMatchObject({ type: 'protocol_error', payload: { requestId: 'claim', code: 'unsupported_action' } });
+    expect(messages.filter(message => message.type === 'session_control').every(message => message.payload.access === 'read_only')).toBe(true);
+  } finally { wire.close(); registry.close(); }
+});
+
 describe('session wire: the input id and the settlement of a send (gap 5)', () => {
   const sendFrame = (requestId: string, extra: Record<string, unknown> = {}) => JSON.stringify({ protocolVersion: '1.8.0', type: 'send_message', payload: {
     requestId, operationId: OPERATION_ID, agentId: 'agent-1', text: 'Hello', ...extra } });

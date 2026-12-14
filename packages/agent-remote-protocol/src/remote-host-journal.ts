@@ -6,6 +6,7 @@ import { ResourceBinding } from './resources.js';
 import { AgentSnapshotPayload } from './snapshot.js';
 import { AgentTimelineItem } from './timeline.js';
 import { UPLINK_MAX_FRAME_BYTES } from './uplink.js';
+import { withFallback, actionSet } from './tolerant-read.js';
 
 /**
  * Session journals over the Host uplink. A Controller that asked for them (`journal=1`, acknowledged by
@@ -100,7 +101,7 @@ export const JournalPublishEntry = Type.Union([
 export type JournalPublishEntry = Static<typeof JournalPublishEntry>;
 
 export const JOURNAL_REFUSAL_REASONS = ['fenced', 'invalid', 'quota_exceeded', 'incomplete', 'sequence_gap'] as const;
-export const JournalRefusalReason = Type.Union(JOURNAL_REFUSAL_REASONS.map(reason => Type.Literal(reason)));
+export const JournalRefusalReason = withFallback(Type.Union(JOURNAL_REFUSAL_REASONS.map(reason => Type.Literal(reason))), 'invalid');
 export type JournalRefusalReason = (typeof JOURNAL_REFUSAL_REASONS)[number];
 
 /** Host to Relay. */
@@ -122,7 +123,7 @@ export const JournalUnserve = Type.Object({ sessionKey, generation }, object);
 export const JOURNAL_REQUEST_REFUSAL_REASONS = ['not_followed', 'not_ready'] as const;
 export type JournalRequestRefusalReason = (typeof JOURNAL_REQUEST_REFUSAL_REASONS)[number];
 /** The Controller cannot answer a fill or an older-history request: it does not follow the session, or has not opened its journal yet. */
-export const JournalRequestRefused = Type.Object({ requestId, sessionKey, reason: Type.Union(JOURNAL_REQUEST_REFUSAL_REASONS.map(reason => Type.Literal(reason))) }, object);
+export const JournalRequestRefused = Type.Object({ requestId, sessionKey, reason: withFallback(Type.Union(JOURNAL_REQUEST_REFUSAL_REASONS.map(reason => Type.Literal(reason))), 'not_ready') }, object);
 /** Relay to Host. */
 /** The journal is open: the Controller publishes under `generation`, resuming after `watermark`. */
 export const JournalOpened = Type.Object({ requestId, sessionKey, generation, watermark: SafeNonNegativeInteger }, object);
@@ -153,7 +154,7 @@ export const JOURNAL_WARM_COMMANDS = ['prepare', 'retry', 'release'] as const;
 export const JournalWarm = Type.Object({
   members: Type.Array(Type.Object({ sessionKey, agentId: identity }, object), { maxItems: JOURNAL_WARM_MAX_SESSIONS }),
   limit: Type.Integer({ minimum: 0, maximum: JOURNAL_WARM_MAX_SESSIONS }),
-  commands: Type.Optional(Type.Array(Type.Object({ id: Type.String({ minLength: 1, maxLength: 80 }), action: Type.Union(JOURNAL_WARM_COMMANDS.map(value => Type.Literal(value))), sessionKey, agentId: identity }, object), { maxItems: 16 })),
+  commands: Type.Optional(Type.Array(Type.Object({ id: Type.String({ minLength: 1, maxLength: 80 }), action: actionSet(...JOURNAL_WARM_COMMANDS), sessionKey, agentId: identity }, object), { maxItems: 16 })),
   /**
    * How many session runtimes the owner lets this Host keep resident; absent, the Controller derives the cap from its memory. Sent only to a Controller that asked with
    * `residentBudget=1`; a Controller that did not never sees the field.

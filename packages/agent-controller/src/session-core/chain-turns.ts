@@ -85,7 +85,7 @@ const REPORT_TOOL = /(^|[_.:\-/])(communicate_update|update_goal)$/;
 const goalReport = (goal: AgentSessionGoal): TaskGoalReport => ({ status: goal.status, ...(goal.iterations !== undefined ? { iterations: goal.iterations } : {}), ...(goal.tokensUsed !== undefined ? { tokensUsed: goal.tokensUsed } : {}),
   ...(goal.tokenBudget !== undefined && goal.tokenBudget >= 1 ? { tokenBudget: goal.tokenBudget } : {}), ...(goal.lastReason ? { lastReason: goal.lastReason.slice(0, 1024) } : {}) });
 
-/** How long the person's message waits for an automatic turn it stopped to end (S14) before it goes anyway. */
+/** How long the person's message waits for an automatic turn it stopped to end (C42) before it goes anyway. */
 export const YIELD_DEADLINE_MS = 5_000;
 
 /** What the person wrote into the session: their words and the id of the message. */
@@ -98,7 +98,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
   // Whether input reached the session since the last turn ended: a turn without it is one the agent started itself (a background task woke it), which
   // answers no one's message again. A watch runs after a finished turn that left background work running, until a turn starts.
   let input = false, watch: BackgroundWatch | undefined;
-  // Whether a turn runs now, and who waits for it to end: the person's message makes an automatic turn yield (S14).
+  // Whether a turn runs now, and who waits for it to end: the person's message makes an automatic turn yield (C42).
   let turnRunning = false, turnEnded: Array<() => void> = [];
   const endTurn = () => { turnRunning = false; const waiting = turnEnded; turnEnded = []; for (const resolve of waiting) resolve(); };
   const causeOfTurn = (): TurnCause | undefined => { const cause = causes.of(ref); return input || cause?.kind !== 'framed' ? cause : { kind: 'framed' }; };
@@ -189,7 +189,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
     } finally { watch?.stop(); await source.return?.(); }
   }
   /**
-   * S14: the person's message never waits behind an automatic turn (one framed input started, or the agent started itself, such as a bot's turn after a
+   * C42: the person's message never waits behind an automatic turn (one framed input started, or the agent started itself, such as a bot's turn after a
    * Controller restart). The turn is stopped first and the message starts a turn of its own; what the stopped turn did stays in the conversation. The
    * person's own turn, input queued for the next turn, a session that cannot stop a turn and framed input change nothing.
    */

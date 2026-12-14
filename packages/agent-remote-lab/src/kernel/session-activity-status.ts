@@ -25,7 +25,7 @@ export function activityGroupLabel(group: { readonly label: string }, t: Transla
 
 /**
  * A session's activity as every surface of the page shows it: the live conversation this page shows of it (the states' `shown` reading), then Track's
- * live observation, then the state the Relay shares. A shown conversation's header and body both read it, so they never disagree (conversation-column V24).
+ * live observation, then the state the Relay shares. A shown conversation's header and body both read it, so they never disagree (conversation-column V25).
  */
 export function sessionActivity(session: SessionStateRef, observations?: Readonly<Record<string, SessionObservation>>, states?: SessionStatesView): SessionActivityStatus {
   const shared = states?.state(session);

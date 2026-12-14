@@ -16,7 +16,7 @@ import { FirstReplySummary } from './first-reply.js';
  * - P4 A transition records from, to, the reason code and its words, the Host and provider, the time and how long the bot stayed in the previous state. An abnormal one
  *   (`PRESENCE_ABNORMAL`) also names its cause and the incident it opened; nothing in a record is conversation content. History keeps the last
  *   `PRESENCE_HISTORY_LIMIT` transitions of a bot and nothing older than `PRESENCE_HISTORY_MS`.
- * - P16 An open is a wake, not dormancy: a page that shows a dormant bot's session has the Controller open its runtime (residency R1), so to that page the bot
+ * - P20 An open is a wake, not dormancy: a page that shows a dormant bot's session has the Controller open its runtime (residency R1), so to that page the bot
  *   is online from the moment it shows it until the Host reports the runtime resident (online stays) or failing (offline). A page that already saw it resident
  *   while showing it (the owner let it sleep there) does not count: that bot is dormant again.
  * - P5 Delegated work: a bot whose own turn is not running but whose sub-sessions or native subagents work is online and carries their counts (`delegated`), whatever
@@ -51,7 +51,7 @@ export interface PresenceFacts {
   readonly providerAvailable?: boolean;
   /**
    * What the Host's Controller reports of the session's runtime; absent until it reports. `waking`: the reader itself opens the runtime by showing
-   * the session (P16), which only a page says of its own open; the Relay never does.
+   * the session (P20), which only a page says of its own open; the Relay never does.
    */
   readonly residency?: { readonly resident: boolean; readonly openFailure?: string; readonly waking?: boolean };
   /** The bot needs the person for a reason beyond its own turn: a bot it leads, a side task or a chain waits on them. */

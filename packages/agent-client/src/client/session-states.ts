@@ -12,7 +12,7 @@ export interface SessionReply { replyAt: number; preview: string }
 export interface SharedSessionReading { state: SharedSessionState; updatedAt?: number; resident?: true; openFailure?: string;
   /** The state is this page's own live conversation of the session (`ShownSession.live`), not the Relay's report. */
   shown?: true }
-/** `waking`: this page shows the session, which has its Host open the runtime, and the Host has not yet reported it resident or failing (bot-presence P16). */
+/** `waking`: this page shows the session, which has its Host open the runtime, and the Host has not yet reported it resident or failing (bot-presence P20). */
 export interface SessionResidency { resident: boolean; openFailure?: string; waking?: true }
 export interface SessionStatesView {
   state(session: SessionStateRef): SharedSessionReading;
@@ -26,7 +26,7 @@ export interface SessionStatesView {
   /** Whether a Host is connected, as the Relay last said; undefined before it said anything about that Host. */
   host(hostId: string): { online: boolean; reconnecting?: true } | undefined;
   /**
-   * This page shows the session's conversation (conversation-column V24, bot-presence P16). Answers the show, which the conversation keeps while it is on screen.
+   * This page shows the session's conversation (conversation-column V25, bot-presence P20). Answers the show, which the conversation keeps while it is on screen.
    */
   open?(session: SessionStateRef): ShownSession;
 }

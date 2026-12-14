@@ -193,7 +193,7 @@ describe('the live line', () => {
     expect(container.querySelector('.agent-turn-status')).toBeNull();
   });
 
-  it('follows the activity the page states for the conversation, the header\'s, over a replica whose turn a restart ended (conversation-column V24)', async () => {
+  it('follows the activity the page states for the conversation, the header\'s, over a replica whose turn a restart ended (conversation-column V25)', async () => {
     const container = await render(<AgentTimeline state={conversation(true)} activity="idle" assistant={{ name: 'Chief' }} />);
     expect(container.querySelector('.agent-turn-status')).toBeNull();
     await rerender(container, <AgentTimeline state={conversation(false)} activity="running" assistant={{ name: 'Chief' }} />);

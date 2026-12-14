@@ -21,7 +21,7 @@ export interface BotPresenceFacts {
   readonly host?: HostFacts & { readonly name?: string };
   /** The Host's provider for the bot: whether the Host offers it (found and switched on), and its name. */
   readonly provider?: { readonly name: string; readonly available: boolean };
-  /** What the Host's Controller reports of the session's runtime, and whether this page's own open wakes it (P16); absent until it reports. */
+  /** What the Host's Controller reports of the session's runtime, and whether this page's own open wakes it (P20); absent until it reports. */
   readonly residency?: { readonly resident: boolean; readonly openFailure?: string; readonly waking?: boolean };
   /** The person's Resting mark. */
   readonly asleep: boolean;

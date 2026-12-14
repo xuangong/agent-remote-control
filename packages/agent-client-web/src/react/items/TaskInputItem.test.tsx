@@ -135,7 +135,7 @@ it('shows a stop of everything the bot ran as one quiet line naming who stopped 
   expect(container.querySelector('.agent-message-user')).toBeNull();
 });
 
-it('shows the notice of a Controller restart as one line saying since when by the person\'s own clock, with what ended beneath (sub-session results R9, timeline-turns T21)', async () => {
+it('shows the notice of a Controller restart as one line saying since when by the person\'s own clock, with what ended beneath (sub-session results R9, timeline-turns C22)', async () => {
   // A minute after the restart: the same day wherever the person is, since every zone's offset is a whole quarter hour.
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(Date.parse('2026-12-10T11:01:00Z'));

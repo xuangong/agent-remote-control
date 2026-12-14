@@ -40,7 +40,7 @@ export interface AgentComposerProps {
   keyboardDismissBoundaryRef?: RefObject<HTMLElement>;
   /** The session's facts; the composer reads its availability from `composerAvailability` and nothing else about the connection. */
   sessionState: RemoteSessionState;
-  /** The conversation's activity as the page states it, the one its header's presence reads: the Stop button follows it when given (conversation-column V24). */
+  /** The conversation's activity as the page states it, the one its header's presence reads: the Stop button follows it when given (conversation-column V25). */
   activity?: import('@orchardworks/agent-remote-protocol').AgentStatus | 'unknown' | 'offline';
   /** The session's Host as the Relay last said; an offline Host leaves the composer enabled. */
   host?: SessionFacts['host'];

@@ -115,12 +115,12 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   const locale = useContext(LocaleContext);
   const notice = sessionNotice(facts);
   const activity = session.activity;
-  // The "writing" line and Stop read the activity the header's presence reads (conversation-column V24); without shared states the replica speaks alone.
+  // The "writing" line and Stop read the activity the header's presence reads (conversation-column V25); without shared states the replica speaks alone.
   const slash = nativeSession?.indexOf('/') ?? -1;
   const sessionRef = hostId && nativeSession && slash > 0 ? { hostId, providerId: nativeSession.slice(0, slash), nativeSessionId: nativeSession.slice(slash + 1) } : undefined;
   const shownActivity = useSharedFeed(shared => sessionRef && shared.states ? sessionActivity(sessionRef, undefined, shared.states) : undefined);
   // The conversation on screen is its session's state on this page while it is live, and showing it has its Host open the runtime, so its presence
-  // reads as waking, not dormant, until the Host says it is resident (bot-presence P16).
+  // reads as waking, not dormant, until the Host says it is resident (bot-presence P20).
   const feeds = useContext(SharedFeedsContext), statesShared = useSharedFeed(shared => shared.states !== undefined);
   const shownKey = visible && sessionRef ? JSON.stringify([sessionRef.hostId, sessionRef.providerId, sessionRef.nativeSessionId]) : undefined;
   const [shown, setShown] = useState<ShownSession>();

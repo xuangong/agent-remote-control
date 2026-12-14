@@ -392,7 +392,7 @@ describe('a turn the agent started itself, and background work at a turn\'s end 
   });
 });
 
-describe('the person\'s message and an automatic turn (controller-session-core S14)', () => {
+describe('the person\'s message and an automatic turn (controller-session-core C42)', () => {
   const started = () => event({ type: 'turn_started', provider: 'fake', turnId: 'n' });
   const restart = restartedText({ since: '2026-12-14T02:45Z', turn: true, background: 0 });
   /** A session that stops a turn as Claude Code does: the stop ends it canceled, unless `stuck`. */

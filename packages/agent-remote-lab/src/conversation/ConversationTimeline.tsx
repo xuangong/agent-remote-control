@@ -31,7 +31,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
     onQuote?(text: string): void;
     /** How many messages the person has sent from the composer: each one shows at the latest, wherever the reader was. */
     ownSends?: number;
-    /** The activity the header's presence reads, which the "writing" line follows (conversation-column V24). */
+    /** The activity the header's presence reads, which the "writing" line follows (conversation-column V27). */
     activity?: SessionActivityStatus;
   }) {
   const t = useTranslate();

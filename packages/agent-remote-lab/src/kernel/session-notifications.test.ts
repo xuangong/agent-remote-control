@@ -34,6 +34,17 @@ it('authorizes only eligible native identities while displayed identities remain
   notifier.dispose();
 });
 
+it('does not say a turn finished while its background work runs, and says it once when the last of it ends (conversation-column V28)', async () => {
+  const { notifier, instances } = setup();
+  notifier.setEligible([session]);
+  await notifier.observe(session, value('running', 1));
+  await notifier.observe(session, value('background', 2));
+  expect(instances).toHaveLength(0);
+  await notifier.observe(session, value('idle', 3));
+  expect(instances).toHaveLength(1);
+  notifier.dispose();
+});
+
 it('starts fresh after leaving and reentering eligibility and closes stale notifications', async () => {
   const { notifier, instances, open } = setup();
   vi.spyOn(window, 'focus').mockImplementation(() => {});

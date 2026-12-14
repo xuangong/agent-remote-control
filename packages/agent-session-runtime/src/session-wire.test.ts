@@ -648,6 +648,25 @@ it('captures activity immediately and coalesces content progress while activity 
   } finally { wire.close(); vi.useRealTimers(); }
 });
 
+it('sends how many background tasks run with the activity, at once when the count changes, and drops it when the last ends (conversation-column V28)', async () => {
+  vi.useFakeTimers();
+  const { agent, emit } = fakeAgent();
+  Object.assign(agent, { timelineCursor: () => ({ epoch: 'epoch-1', seq: 3 }) });
+  const output: any[] = [];
+  const wire = createSessionWire(agent, json => output.push(JSON.parse(json)));
+  try {
+    await wire.receive(JSON.stringify({ protocolVersion: '1.8.0', type: 'negotiate', observation: 'activity' }));
+    const task = (status: 'running' | 'completed') => ({ id: 'watch', kind: 'monitor' as const, title: 'tail -f deploy.log', startedAt: '2026-12-14T10:00:00.000Z', status,
+      ...(status === 'running' ? {} : { endedAt: '2026-12-14T10:05:00.000Z' }) });
+    const snapshot = agent.snapshot(); snapshot.payload.runtimeInfo = { ...snapshot.payload.runtimeInfo, backgroundTasks: [task('running')] };
+    emit({ type: 'agent_state', agentId: agent.agentId, snapshot, cursor: { epoch: 'epoch-1', seq: 3 } });
+    expect(output.at(-1).payload).toMatchObject({ status: 'idle', backgroundTasks: 1 });
+    const ended = agent.snapshot(); ended.payload.runtimeInfo = { ...ended.payload.runtimeInfo, backgroundTasks: [task('completed')] };
+    emit({ type: 'agent_state', agentId: agent.agentId, snapshot: ended, cursor: { epoch: 'epoch-1', seq: 3 } });
+    expect(output.at(-1).payload).toEqual({ agentId: agent.agentId, status: 'idle', cursor: { epoch: 'epoch-1', seq: 3 } });
+  } finally { wire.close(); vi.useRealTimers(); }
+});
+
 it('coalesces streaming content and stops pending activity delivery when closed', async () => {
   vi.useFakeTimers();
   const { agent, emit } = fakeAgent();

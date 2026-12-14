@@ -1,6 +1,6 @@
 import type { JournalHead, JournalPageRequest, JournalPageResult, JournalRow } from '@orchardworks/agent-remote-journal';
 import {
-  decodeClientMessage, encodeServerMessage, JOURNAL_FILL_MAX_ITEMS, JOURNAL_OLDER_MAX_LIMIT, PROTOCOL_VERSION,
+  decodeClientMessage, encodeServerMessage, JOURNAL_FILL_MAX_ITEMS, JOURNAL_OLDER_MAX_LIMIT, PROTOCOL_VERSION, runningBackgroundTasks,
   type AgentSnapshotPayload, type AgentStatus, type BackgroundActivity, type ClientMessage, type HistoryPage, type NativeRefusal, type NativeSessionOwner, type ServerMessage, type TimelineCursor,
 } from '@orchardworks/agent-remote-protocol';
 
@@ -252,15 +252,17 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     if (!activitySnapshot) return;
     const background = activitySnapshot.attention?.background;
     const status = activityStatus(activitySnapshot);
+    const tasks = runningBackgroundTasks(activitySnapshot.runtimeInfo.backgroundTasks);
     const payload = {
       agentId: publicAgentId, status,
       ...(activityCursor ? { cursor: activityCursor } : {}),
       ...(background ? { background: { id: background.id, kind: background.kind, status: background.status } } : {}),
+      ...(tasks ? { backgroundTasks: tasks } : {}),
     };
     const key = JSON.stringify(payload);
     if (key === lastActivity) return;
     lastActivity = key;
-    lastStatus = JSON.stringify({ status, background: payload.background });
+    lastStatus = JSON.stringify({ status, background: payload.background, tasks });
     lastActivityCursor = activityCursor;
     sendServer({ protocolVersion: PROTOCOL_VERSION, type: 'agent_activity', payload });
   }
@@ -281,6 +283,8 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     const state = JSON.stringify({
       status: activityStatus(activitySnapshot),
       background: background ? { id: background.id, kind: background.kind, status: background.status } : undefined,
+      // Background work starting or ending changes what the observer shows (conversation-column V28).
+      tasks: runningBackgroundTasks(activitySnapshot.runtimeInfo.backgroundTasks),
     });
     if (state !== lastStatus) publishActivity();
     else scheduleActivity();

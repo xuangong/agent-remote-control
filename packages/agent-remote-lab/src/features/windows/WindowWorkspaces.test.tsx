@@ -473,7 +473,8 @@ it('lists the group\'s bots by name, role and place, with Sides beside their sou
   const group = { window, bots: { rank: 'm', members: { main: { name: 'Release check', label: 'Owner' }, side: { name: 'Edge cases' }, dock: { name: 'Docs writer' }, tpm: { name: 'Delivery' },
     lead: { name: 'Reviewer' }, sleepy: { name: 'Backups', asleep: true as const } } } } as unknown as WindowGroup;
   const workspace = { window, group, windows: [window], groups: [group], readGroup: () => group, hasActiveWindow: true, unavailable: false, operate: vi.fn() } as unknown as ReturnType<typeof useWindowWorkspace>;
-  const status = (session: WindowSessionBinding) => session.nativeSessionId === 'c' ? 'running' as const : session.nativeSessionId === 'e' ? 'waiting' as const : 'idle' as const;
+  const status = (session: WindowSessionBinding) => session.nativeSessionId === 'c' ? 'running' as const : session.nativeSessionId === 'e' ? 'waiting' as const
+    : session.nativeSessionId === 'g' ? 'background' as const : 'idle' as const;
   const container = await render(<AssistantNamesContext.Provider value={accountNames([group])}>
     <WindowWorkspaces workspace={workspace} placement="sidebar" sessionStatus={status} /></AssistantNamesContext.Provider>);
   const rows = [...container.querySelectorAll<HTMLElement>('nav[aria-label="Session views"] [data-window-view-row]')];
@@ -491,7 +492,8 @@ it('lists the group\'s bots by name, role and place, with Sides beside their sou
     { id: 'sleepy', depth: undefined, name: 'Backups', tags: [], detail: 'Asleep · Needs you' },
     { id: 'empty', depth: undefined, name: 'Empty view', tags: [], detail: null },
     { id: 'old', depth: undefined, name: 'Earlier run', tags: [], detail: 'Earlier session' },
-    { id: 'work', depth: undefined, name: 'Build the board', tags: [], detail: 'Work session' },
+    // Background work after its turn is said, never left quiet like a finished turn (conversation-column V28).
+    { id: 'work', depth: undefined, name: 'Build the board', tags: [], detail: 'Work session · In the background' },
   ]);
   // The Window row counts its bots, and leads with what most needs the owner.
   expect(container.querySelector('[data-window-id="release"] small')?.textContent).toBe('Needs you · 6 bots · 4 open');

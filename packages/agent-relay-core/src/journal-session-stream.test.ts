@@ -17,10 +17,10 @@ const row = (itemKey: string, text: string) => ({
   itemKey, providerId: 'codex', sourceKey: `${itemKey}:${text}`, occurredAt: 1_725_000_000_000, turnId: 'turn-1',
   item: { type: 'assistant_message' as const, text, messageId: itemKey },
 });
-const snapshot = (status: 'idle' | 'running' = 'idle'): AgentSnapshotPayload => ({
+const snapshot = (status: 'idle' | 'running' = 'idle', backgroundTasks?: AgentSnapshotPayload['runtimeInfo']['backgroundTasks']): AgentSnapshotPayload => ({
   id: 'native-id', providerId: 'codex', createdAt: '2026-11-15T00:00:00.000Z', updatedAt: '2026-11-15T00:00:01.000Z', status, activeTurn: null,
   capabilities: { history: true, sendMessage: true, steer: true, cancel: true, readResource: true, interactions: { question: true, planApproval: true, toolApproval: true } },
-  pendingInteractions: [], runtimeInfo: { providerId: 'codex', sessionId: 'native-id', status },
+  pendingInteractions: [], runtimeInfo: { providerId: 'codex', sessionId: 'native-id', status, ...(backgroundTasks ? { backgroundTasks } : {}) },
 });
 const message = (fields: Wire) => JSON.stringify({ protocolVersion: PROTOCOL_VERSION, ...fields });
 const negotiate = message({ type: 'negotiate' });
@@ -120,8 +120,8 @@ function fixture(options: FixtureOptions = {}) {
       const stamped = journal.append(at(), row(itemKey, text))!;
       return published([{ kind: 'row', row: stamped }]);
     },
-    setHead(status: 'idle' | 'running'): JournalPublished {
-      journal.setHead(at(), { snapshot: snapshot(status), observedAt: 6 });
+    setHead(status: 'idle' | 'running', backgroundTasks?: AgentSnapshotPayload['runtimeInfo']['backgroundTasks']): JournalPublished {
+      journal.setHead(at(), { snapshot: snapshot(status, backgroundTasks), observedAt: 6 });
       return published([{ kind: 'head', head: journal.head! }]);
     },
     async negotiated(raw = negotiate) { this.stream.receive(raw); await settle(() => expect(this.sent.length).toBeGreaterThanOrEqual(2)); },
@@ -439,6 +439,17 @@ describe('a journal-served session stream', () => {
     f.stream.receive(pageRequest('tail'));
     expect(f.sent.at(-1)).toMatchObject({ type: 'protocol_error', payload: { code: 'activity_only', recoverable: false } });
     expect(f.calls.hostOpens).toBe(0);
+  });
+  it('tells an activity observer at once how many background tasks run, and when the last ends (conversation-column V28)', async () => {
+    const f = fixture();
+    f.stream.receive(message({ type: 'negotiate', observation: 'activity' }));
+    await settle(() => expect(f.types()).toEqual(['negotiated', 'agent_activity']));
+    const task = (id: string, status: 'running' | 'completed') => ({ id, kind: 'command' as const, title: id, startedAt: '2026-11-15T00:00:02.000Z', status, ...(status === 'running' ? {} : { endedAt: '2026-11-15T00:00:03.000Z' }) });
+    f.stream.deliver(f.setHead('idle', [task('a', 'running'), task('b', 'running')]));
+    expect(f.sent.at(-1)).toMatchObject({ type: 'agent_activity', payload: { status: 'idle', backgroundTasks: 2 } });
+    f.stream.deliver(f.setHead('idle', [task('a', 'completed'), task('b', 'completed')]));
+    expect(f.sent.at(-1)!.type).toBe('agent_activity');
+    expect(f.sent.at(-1)!.payload).not.toHaveProperty('backgroundTasks');
   });
 });
 

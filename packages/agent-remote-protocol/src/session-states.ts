@@ -28,8 +28,12 @@ export function sessionReminder(before: SessionActivityState | undefined, state:
  * The state a session shows from its own state and its runtime's background work (`runtimeInfo.backgroundTasks`, the one source): a session whose
  * turn ended while a background task still runs is `background`, never `idle` (conversation-column V28). Every other state stands as it is.
  */
-export function sessionStateWithBackground<State extends string>(state: State, backgroundTasks: readonly Pick<AgentBackgroundTask, 'status'>[] | undefined): State | 'background' {
-  return state === 'idle' && backgroundTasks?.some(task => task.status === 'running') ? 'background' : state;
+export function sessionStateWithBackground<State extends string>(state: State, backgroundTasks: readonly Pick<AgentBackgroundTask, 'status'>[] | number | undefined): State | 'background' {
+  return state === 'idle' && runningBackgroundTasks(backgroundTasks) > 0 ? 'background' : state;
+}
+/** How many of a runtime's background tasks run now; a count already taken (an activity frame's `backgroundTasks`) is read as it is. */
+export function runningBackgroundTasks(backgroundTasks: readonly Pick<AgentBackgroundTask, 'status'>[] | number | undefined): number {
+  return typeof backgroundTasks === 'number' ? backgroundTasks : backgroundTasks?.filter(task => task.status === 'running').length ?? 0;
 }
 
 /** A Controller confirms every state it knows at least this often. */

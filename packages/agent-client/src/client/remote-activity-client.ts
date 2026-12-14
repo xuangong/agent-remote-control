@@ -1,12 +1,13 @@
 import { watchPageResume, pageHidden } from '../page-lifecycle.js';
 import { equalJitter } from './reconnect-delay.js';
-import { PROTOCOL_VERSION, type TimelineCursor, type AgentStatus } from '@orchardworks/agent-remote-protocol';
+import { PROTOCOL_VERSION, sessionStateWithBackground, type TimelineCursor, type AgentStatus } from '@orchardworks/agent-remote-protocol';
 import type { RemoteAgentTransport, RemoteConnection, RemoteServerMessage } from './transport.js';
 
 export interface RemoteActivityState {
   /** Unavailable means the Relay refused the subscription; it is checked again only when the page resumes. */
   connection: 'connecting' | 'ready' | 'disconnected' | 'unavailable';
-  activity?: AgentStatus;
+  /** Its agent's status, `background` while it is idle and its CLI's background work runs (conversation-column V28). */
+  activity?: AgentStatus | 'background';
   background?: import('@orchardworks/agent-remote-protocol').BackgroundActivity;
   cursor?: TimelineCursor;
   error?: string;
@@ -87,7 +88,7 @@ export class RemoteActivityClient {
     if (message.type === 'agent_activity' && message.payload.agentId === this.agentId) {
       this.awaitingActivity = false;
       this.clearDeadline(); this.attempts = 0;
-      this.changed({ connection: 'ready', activity: message.payload.status, ...(message.payload.background ? { background: message.payload.background } : {}), ...(message.payload.cursor ? { cursor: message.payload.cursor } : {}) });
+      this.changed({ connection: 'ready', activity: sessionStateWithBackground(message.payload.status, message.payload.backgroundTasks), ...(message.payload.background ? { background: message.payload.background } : {}), ...(message.payload.cursor ? { cursor: message.payload.cursor } : {}) });
     } else if (message.type === 'protocol_error') {
       const unsupported = message.payload.code === 'invalid_shape' || message.payload.code === 'incompatible_protocol_version';
       this.failed(generation, unsupported ? 'This Host does not support activity-only tracking. Update the Controller to track sessions.' : message.payload.message, !unsupported && message.payload.recoverable);

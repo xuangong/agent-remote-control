@@ -63,6 +63,7 @@ export const team = {
   'team.observation.disconnected': 'Disconnected',
   'team.observation.starting': 'Starting',
   'team.observation.working': 'Working',
+  'team.observation.background': 'Running in the background',
   'team.observation.waiting': 'Waiting',
   'team.observation.activityFailed': 'Failed',
   'team.observation.closed': 'Closed',

@@ -69,6 +69,21 @@ it('passes the observed content cursor without inferring one when absent', () =>
   client.stop();
 });
 
+it('reads an idle session whose CLI runs background work as in the background, as the shared states do (conversation-column V28)', () => {
+  let listener!: RemoteTransportListener;
+  const transport = { connect: (_id: string, next: RemoteTransportListener) => { listener = next; return { send: vi.fn(), close: vi.fn() }; } } as unknown as RemoteAgentTransport;
+  const values: RemoteActivityState[] = [];
+  const client = new RemoteActivityClient('agent', transport, value => values.push(value));
+  client.start(); listener.onOpen();
+  listener.onMessage({ protocolVersion: '1.8.0', type: 'agent_activity', payload: { agentId: 'agent', status: 'idle', backgroundTasks: 1 } });
+  expect(values.at(-1)?.activity).toBe('background');
+  listener.onMessage({ protocolVersion: '1.8.0', type: 'agent_activity', payload: { agentId: 'agent', status: 'running', backgroundTasks: 1 } });
+  expect(values.at(-1)?.activity).toBe('running');
+  listener.onMessage({ protocolVersion: '1.8.0', type: 'agent_activity', payload: { agentId: 'agent', status: 'idle' } });
+  expect(values.at(-1)?.activity).toBe('idle');
+  client.stop();
+});
+
 describe('activity confirmation across page suspension', () => {
   const clients: RemoteActivityClient[] = [];
   afterEach(() => {

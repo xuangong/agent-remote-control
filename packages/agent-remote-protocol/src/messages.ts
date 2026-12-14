@@ -206,7 +206,9 @@ export type AgentUpdateMessage = Static<typeof AgentUpdateMessage>;
 export const AgentActivityMessage = Strict({
   protocolVersion: ProtocolVersionSchema,
   type: Type.Literal('agent_activity'),
-  payload: Strict({ agentId: NonEmptyString, status: AgentStatus, cursor: Type.Optional(TimelineCursor), background: Type.Optional(BackgroundActivity) }),
+  payload: Strict({ agentId: NonEmptyString, status: AgentStatus, cursor: Type.Optional(TimelineCursor), background: Type.Optional(BackgroundActivity),
+    /** How many of its CLI's background tasks run now (`runtimeInfo.backgroundTasks`), when any does: an idle session with any is in the background (conversation-column V28). */
+    backgroundTasks: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000 })) }),
 });
 export type AgentActivityMessage = Static<typeof AgentActivityMessage>;
 

@@ -4,7 +4,7 @@ import { useCallback, useContext, useEffect, useId, useMemo, useState } from 're
 import { createPortal } from 'react-dom';
 import { conversationSync, createSyncMeter, type SyncObservation, remoteSessionState, sessionActivityLabel, sessionNotice, sessionNoticeWords, type SessionFacts, type ShownSession } from '@orchardworks/agent-client';
 import { sessionStateWithBackground, type AgentCommand, type BotFact } from '@orchardworks/agent-remote-protocol';
-import { AgentCommandDetails, LocaleContext, OpeningReplyContext, PreviewDock, ProcessModeContext, SessionAttributions, TimelineLettersVisible, useTranslate } from '@orchardworks/agent-client-web/react';
+import { LazyAgentCommandDetails, LocaleContext, OpeningReplyContext, PreviewDock, ProcessModeContext, SessionAttributions, TimelineLettersVisible, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionViewFrame } from './SessionViewFrame.js';
 import { SessionViewOptions } from './SessionViewOptions.js';
 import { SessionHeadingActionsPresentationContext } from './SessionHeadingActions.js';
@@ -163,7 +163,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
       sessionStatus={sessionStatus} {...(shownActivity ? { activity: shownActivity } : {})} syncing={sync !== undefined} visible={visible} draftOnly={draftOnly} hasTarget={hasTarget} readOnly={readOnly} controlReadOnly={controlReadOnly} recordingReadOnly={recordingReadOnly}
       mutationBlocked={mutationBlocked} chromeless={assistantChrome || tileChrome} recipient={assistant?.name} actions={actions} feedbackActions={suppliedFeedbackActions}
       takeControl={suppliedActions.takeControl} mentions={mentions} onInspectCommand={command => { if (state?.agent) setInspected({ agentId: state.agent.id, command }); }} onOwnSend={countOwnSend} quote={quote} />
-    {selectedCommand && state ? <AgentCommandDetails key={`${state.agent?.id}:${selectedCommand.id}`} command={selectedCommand} resources={state.resources}
+    {selectedCommand && state ? <LazyAgentCommandDetails key={`${state.agent?.id}:${selectedCommand.id}`} command={selectedCommand} resources={state.resources}
       onRequestResource={actions.requestResource} onResolveResource={actions.resolveResource}
       resourceScopeKey={JSON.stringify([state.agent?.id, selectedCommand.id])}
       onClose={() => setInspected(undefined)} /> : null}

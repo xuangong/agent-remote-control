@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { isCoarsePointer, returnKeyAction } from './return-key.js';
 import { AgentSessionSettings, type SessionControlView } from './AgentSessionSettings.js';
 import type { AgentCommand, AgentCommandResult, AgentMessageOptions, ResourceBinding } from '@orchardworks/agent-remote-protocol';
-import { AgentCommandDetails } from './AgentCommandDetails.js';
+import { LazyAgentCommandDetails } from './lazy-previews.js';
 import { useAgentCommands } from './useAgentCommands.js';
 import { AgentActivityStatus } from './AgentActivityStatus.js';
 import { InterruptButton } from './InterruptButton.js';
@@ -891,7 +891,7 @@ export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppli
     {hasImages ? <ImageUploadStatus parts={imageDraft.parts} images={imageDraft.images} connected={ready} onOpen={imageId => editorRef.current?.openImage(imageId)} /> : null}
     </div>
     <p id={`${controlId}-hint`} hidden={forcedReadOnly || readOnly && !laterMode} className={`agent-composer-note${readOnly && !laterMode ? '' : ' agent-visually-hidden'}`}>{readOnly && !laterMode ? readOnlyHint : nativeBusy ? t('composer.hintBusy') : t('composer.hint')}</p>
-    {!draftOnly && !onInspectCommand && currentDraft.inspectedSkill && state ? <AgentCommandDetails key={`${agentId}:${currentDraft.inspectedSkill.id}`}
+    {!draftOnly && !onInspectCommand && currentDraft.inspectedSkill && state ? <LazyAgentCommandDetails key={`${agentId}:${currentDraft.inspectedSkill.id}`}
       command={currentDraft.inspectedSkill} resources={state.resources} onRequestResource={onRequestResource}
       onResolveResource={onResolveResource} resourceScopeKey={JSON.stringify([agentId, currentDraft.inspectedSkill.id])}
       onClose={() => { currentDraft.inspectedSkill = undefined; refresh((value) => value + 1); }} /> : null}

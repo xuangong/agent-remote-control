@@ -1,13 +1,18 @@
 import { errorWords } from '@orchardworks/agent-client';
 import { createPortal } from 'react-dom';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { lazySurface, useTranslate } from '@orchardworks/agent-client-web/react';
 import { NativeSessionCommand, nativeOpenCommand } from './NativeSessionCommands.js';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { controllerPath } from '@orchardworks/agent-remote-protocol/model';
 import type { OpenedSession } from './directory-client.js';
 import { readSessionCode, type ScannedSession } from './session-transfer.js';
-import { SessionScanner } from './SessionScanner.js';
+import type { SessionScanner } from './SessionScanner.js';
 import { imageOf, readQrImage } from './qr-image.js';
+
+// The camera's scanner opens on the person's request, so its code is a chunk of its own that the Workbench's idle preload loads.
+const sessionScanner = lazySurface<typeof SessionScanner>(() => import('./SessionScanner.js').then(module => module.SessionScanner));
+const LazySessionScanner = sessionScanner.Later;
+export const preloadSessionScanner = sessionScanner.preload;
 
 type SessionLinkTarget = Pick<OpenedSession, 'hostId' | 'providerId' | 'nativeSessionId' | 'title' | 'parentNativeSessionId'> & { agentId?: string };
 
@@ -115,7 +120,7 @@ export function SessionTransferDialog({ session, sessionIntent, keepOriginal, on
           {nativeOpenCommand(session) ? <details className="lab-session-transfer-details"><summary>{t('sessions.native.openOnHost')}</summary><NativeSessionCommand hostId={session.hostId} providerId={session.providerId} nativeSessionId={session.nativeSessionId} workspace={workspace} /></details> : null}
           {['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) ? <p className="lab-control-note">{t('sessions.link.localAddressNote')}</p> : null}
         </> : <>
-          {scanning && !opening ? <SessionScanner onRead={text => void receive(text)} /> : opening ? <div className="lab-session-scan-result" role="status">{t('sessions.link.opening')}</div> : <button type="button" onClick={() => { setFailure(undefined); setScanning(true); }}>{t('sessions.link.scanAgain')}</button>}
+          {scanning && !opening ? <LazySessionScanner onRead={text => void receive(text)} /> : opening ? <div className="lab-session-scan-result" role="status">{t('sessions.link.opening')}</div> : <button type="button" onClick={() => { setFailure(undefined); setScanning(true); }}>{t('sessions.link.scanAgain')}</button>}
           <p className="lab-session-transfer-hint">{t('sessions.link.imageHint')}</p>
           <label className="lab-session-image-choice">{t('sessions.link.chooseImage')}<input type="file" accept="image/*" onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void receiveImage(file); }} /></label>
           <details className="lab-session-transfer-details"><summary>{t('sessions.link.pasteSummary')}</summary><form onSubmit={event => { event.preventDefault(); void receive(pasted); }}>

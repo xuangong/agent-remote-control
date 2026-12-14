@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import type { AgentBackgroundTask } from './snapshot.js';
+import { withFallback } from './tolerant-read.js';
 
 /**
  * Session states a Controller reports to its Relay, which shares them with every page of the account without
@@ -11,7 +12,14 @@ import type { AgentBackgroundTask } from './snapshot.js';
  * `background`: the session's turn ended while work its CLI started beside the turn still runs (`runtimeInfo.backgroundTasks`, conversation-column V22);
  * it is not done until the last of that work ends, and then it reads `idle` (conversation-column V28).
  */
-export const SessionActivityState = Type.Union([Type.Literal('running'), Type.Literal('waiting'), Type.Literal('idle'), Type.Literal('failed'), Type.Literal('background')]);
+export const SessionActivityState = withFallback(Type.Union([Type.Literal('running'), Type.Literal('waiting'), Type.Literal('idle'), Type.Literal('failed'), Type.Literal('background')]), 'idle');
+/**
+ * What a reader that does not know a state shows in its place (protocol.md, "Enumerated values"): the state the value meant before it was added.
+ * A page's channel that did not ask for `states=3` gets `background` as `idle`, as a Controller that did not hear `sessionStates: 3` reports it.
+ */
+export const SESSION_STATE_FALLBACK: Readonly<Record<'background', Exclude<SessionActivityState, 'background'>>> = { background: 'idle' };
+/** A state as a reader that knows only the states before `background` reads it. */
+export const stateWithoutBackground = (state: SessionActivityState): Exclude<SessionActivityState, 'background'> => state === 'background' ? SESSION_STATE_FALLBACK.background : state;
 export type SessionActivityState = Static<typeof SessionActivityState>;
 /**
  * The reminder a change of a session's state is worth, on every page and at the Relay: it starts waiting for its owner (`waiting`), or

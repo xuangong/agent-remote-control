@@ -15,7 +15,7 @@ it('negotiates activity only, reconnects without replaying content, and releases
   const values: RemoteActivityState[] = [];
   const client = new RemoteActivityClient('agent', transport, state => values.push(state));
   client.start(); listener.onOpen();
-  expect(send.mock.calls).toEqual([[{ protocolVersion: '1.8.0', type: 'negotiate', observation: 'activity' }]]);
+  expect(send.mock.calls).toEqual([[{ protocolVersion: '1.8.0', type: 'negotiate', observation: 'activity', backgroundTasks: true }]]);
   listener.onMessage({ protocolVersion: '1.8.0', type: 'agent_activity', payload: { agentId: 'agent', status: 'running' } });
   expect(values.at(-1)).toEqual({ connection: 'ready', activity: 'running' });
   listener.onDisconnect();

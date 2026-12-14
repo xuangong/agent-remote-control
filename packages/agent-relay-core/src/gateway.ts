@@ -16,7 +16,7 @@ import { createSessionOutbox, OutboxError } from './session-outbox.js';
 import { createRelayPush } from './push/relay-push.js';
 import type { PushConfiguration } from './push/push-config.js';
 import type { ReminderState } from './push/push-reminders.js';
-import { PROTOCOL_VERSION, encodeSessionChannelServerMessage, SESSION_STATE_LIMIT, type SessionChannelServerMessage, type SessionRead, type SessionStateHost, type SessionStateRef, type SessionStateUpdate } from '@orchardworks/agent-remote-protocol';
+import { PROTOCOL_VERSION, encodeSessionChannelServerMessage, SESSION_STATE_LIMIT, stateWithoutBackground, type SessionChannelServerMessage, type SessionRead, type SessionStateHost, type SessionStateRef, type SessionStateUpdate } from '@orchardworks/agent-remote-protocol';
 import { acceptSessionChannel, createWindowView, HOOK_BODY_LIMIT, HOOK_CALLS_PER_HOUR, HOOK_GITHUB_BODY_LIMIT } from '@orchardworks/agent-remote-protocol';
 import { createSessionStars, StarError } from './session-stars.js';
 import { sessionSubscriptionRefusal, unavailableRoute } from '@orchardworks/agent-remote-protocol/model';
@@ -117,7 +117,7 @@ export function createHostedRelay(options: HostedRelayOptions) {
   const diagnostics = createDiagnosticJournal({storage:options.diagnosticStorage,context:options.diagnosticContext});
   const hostKeyOperations = new Map<string, Promise<unknown>>();
   /** What a channel was last sent of each Host and session state; a fresh feed starts with a snapshot. facts: it asked for reply facts. */
-  type StateFeed = { snapshot: boolean; facts: boolean; hosts: Map<string, string>; entries: Map<string, string> };
+  type StateFeed = { snapshot: boolean; facts: boolean; /** The page knows the background state (background=1). */ background: boolean; hosts: Map<string, string>; entries: Map<string, string> };
   /** What a channel was last sent of its account's read positions; a fresh feed starts with a snapshot. */
   /** What a channel was last told of each read position: its time, and `!` after it while it is marked unread. */
   // `marks`: the channel asked for `reads=2`, so its frames carry the owner's marks as unread; a page built before marks asked for
@@ -326,7 +326,8 @@ export function createHostedRelay(options: HostedRelayOptions) {
       }
       for (const { changedAt, ...reported } of host.states) {
         // Reply facts reach only the channels that asked for them, and only their changes are news to those channels.
-        const { replyAt, preview, resident, openFailure, staleWaiting: _staleWaiting, ...plain } = reported, state = feed.facts ? { ...plain, ...(replyAt === undefined ? {} : { replyAt }), ...(preview === undefined ? {} : { preview }), ...(resident ? { resident } : {}), ...(openFailure ? { openFailure } : {}) } : plain;
+        const { replyAt, preview, resident, openFailure, staleWaiting: _staleWaiting, ...known } = reported;
+        const plain = feed.background ? known : { ...known, state: stateWithoutBackground(known.state) }, state = feed.facts ? { ...plain, ...(replyAt === undefined ? {} : { replyAt }), ...(preview === undefined ? {} : { preview }), ...(resident ? { resident } : {}), ...(openFailure ? { openFailure } : {}) } : plain;
         const id = JSON.stringify([host.hostId, state.providerId, state.nativeSessionId]);
         const value = JSON.stringify([state.state, state.updatedAt, changedAt, ...feed.facts ? [replyAt, preview, resident, openFailure] : []]);
         seenStates.add(id);
@@ -1144,7 +1145,8 @@ export function createHostedRelay(options: HostedRelayOptions) {
         if (closing || failed || sessions.expiresAt(request, grant) <= Date.now()) { socket.close(1008, 'Session expired'); return; }
         if (count() >= 16) { socket.close(1013, 'Channel capacity reached'); return; }
         browserChannels.set(socket, { subject: grant.subject, expiresAt: () => sessions.expiresAt(request, grant), ...(route.searchParams.get('migrations') === '1' ? { migrations: new Set<string>() } : {}), ...(route.searchParams.get('titles') === '1' ? { titles: new Map<string, string>() } : {}), ...(route.searchParams.get('successions') === '1' ? { successions: new Set<string>() } : {}),
-          ...(['1', '2'].includes(route.searchParams.get('states') ?? '') ? { states: { snapshot: true, facts: route.searchParams.get('states') === '2', hosts: new Map<string, string>(), entries: new Map<string, string>() } } : {}),
+          // A page that knows the background state asks for it (background=1); an older page reads it as the state it falls back to.
+          ...(['1', '2'].includes(route.searchParams.get('states') ?? '') ? { states: { snapshot: true, facts: route.searchParams.get('states') === '2', background: route.searchParams.get('background') === '1', hosts: new Map<string, string>(), entries: new Map<string, string>() } } : {}),
           ...(['1', '2'].includes(route.searchParams.get('reads') ?? '') ? { reads: { snapshot: true, marks: route.searchParams.get('reads') === '2', positions: new Map<string, string>() } } : {}),
           ...(route.searchParams.get('drafts') === '1' ? { drafts: { snapshot: true, revisions: new Map<string, number>() } } : {}),
           ...(route.searchParams.get('outbox') === '1' ? { outbox: { snapshot: true, entries: new Map<string, string>() } } : {}),

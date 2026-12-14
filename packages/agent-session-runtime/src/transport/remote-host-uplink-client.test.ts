@@ -391,6 +391,32 @@ it.each([2, 1] as const)('sends reply facts only to a Relay that acknowledged th
   expect(reports[1]!.states).toEqual([acknowledged === 2 ? { ...idle, replyAt: 9, preview: 'Shipped.', resident: true } : idle]);
 });
 
+it.each([3, 2] as const)('sends the background state only to a Relay that acknowledged it, and the state it falls back to otherwise (sessionStates=%s)', async acknowledged => {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  closeables.push(() => new Promise<void>(resolve => { for (const socket of server.clients) socket.terminate(); server.close(() => resolve()); }));
+  const reports: Array<{ states: unknown[] }> = []; let asked: string | null = null;
+  server.on('connection', (socket, request) => {
+    asked = new URL(request.url!, 'http://relay').searchParams.get('sessionBackground');
+    socket.on('message', data => {
+      const message = JSON.parse(data.toString());
+      if (message.type === 'register') socket.send(JSON.stringify({ uplinkVersion: 2, type: 'registered', hostId: 'host', heartbeat: { intervalMs: 30000, timeoutMs: 10000 }, sessionStates: acknowledged }));
+      if (message.type === 'session_states') reports.push(message);
+    });
+  });
+  const listeners = new Set<(report: { full: boolean; states: never[] }) => void>();
+  const relay = createAgentRemoteRelay({ providers: [] }); closeables.push(() => relay.close());
+  const background = { providerId: 'codex', nativeSessionId: 'thread', state: 'background' as const, updatedAt: 5, replyAt: 7, preview: 'Watching the deploy log.' };
+  const client = createRemoteHostUplinkClient({ relay, installationId: 'machine', name: 'Machine', remoteKey: 'key', providers: [],
+    url: `ws://127.0.0.1:${(server.address() as { port: number }).port}/ws/remote-host`, resolveSession: () => undefined, control: async () => ({ status: 404, body: '{}' }),
+    sessionStates: { snapshot: () => [background] as never[], subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } } });
+  closeables.push(() => client.close()); await client.ready;
+  expect(asked).toBe('1');
+  await until(() => reports.length === 1);
+  // A Relay that did not acknowledge it closes the uplink on a state it does not know: it hears idle, with the reply facts it did acknowledge.
+  expect(reports[0]!.states).toEqual([acknowledged === 3 ? background : { ...background, state: 'idle' }]);
+});
+
 it.each([[true, true], [true, false], [false, true]])('requests bots only when asked and tracks the acknowledgement (requested=%s, acknowledged=%s)', async (requested, acknowledged) => {
   const server = new WebSocketServer({host:'127.0.0.1',port:0}); await new Promise<void>(resolve=>server.once('listening',resolve));
   closeables.push(()=>new Promise<void>(resolve=>{for(const socket of server.clients)socket.terminate();server.close(()=>resolve());}));

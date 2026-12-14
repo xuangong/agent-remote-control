@@ -14,11 +14,12 @@ it('accepts bounded Host session state reports carrying only identities, states 
   }
 });
 
-it('lets the Relay acknowledge session states, and reply facts with them, when it registers a Host', () => {
+it('lets the Relay acknowledge session states, reply facts with them, and the background state, when it registers a Host', () => {
   const registered = { uplinkVersion: 2, type: 'registered', sessionStates: 1, hostId: 'host', heartbeat: { intervalMs: 20_000, timeoutMs: 10_000 } };
   expect(decodeRemoteHostUplinkMessage(JSON.stringify(registered)).status).toBe('ok');
   expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registered, sessionStates: 2 })).status).toBe('ok');
-  expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registered, sessionStates: 3 })).status).toBe('rejected');
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registered, sessionStates: 3 })).status).toBe('ok');
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...registered, sessionStates: 4 })).status).toBe('rejected');
 });
 
 it("carries a session's latest reply time and a bounded plain preview of it", () => {

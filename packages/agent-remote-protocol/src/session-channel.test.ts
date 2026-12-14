@@ -15,14 +15,16 @@ describe('session channel framing', () => {
     if (encoded.status === 'ok') expect(protocol.decodeSessionChannelServerMessage(encoded.json)).toEqual({ status: 'ok', value: message });
     expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('session_migrated', { migration: { ...migration, to: { nativeSessionId: 'branch' } } }))).status).toBe('rejected');
   });
-  it('round trips session state feeds and rejects unknown states', () => {
+  it('round trips session state feeds, reads an unknown state as its fallback on a page, and refuses it where records are checked strictly', () => {
     const update = frame('session_states', { snapshot: true, hosts: [{ hostId: 'host', online: true, confirmedAgeMs: 5 }, { hostId: 'back', online: false, reconnectingMs: 28_000 }],
       states: [{ hostId: 'host', providerId: 'codex', nativeSessionId: 'thread', state: 'waiting', updatedAt: 10, ageMs: 2 }],
       removed: [{ hostId: 'host', providerId: 'claude', nativeSessionId: 'gone' }] });
     const encoded = protocol.encodeSessionChannelServerMessage(update as never);
     expect(encoded.status).toBe('ok');
     if (encoded.status === 'ok') expect(protocol.decodeSessionChannelServerMessage(encoded.json)).toEqual({ status: 'ok', value: update });
-    expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('session_states', { states: [{ hostId: 'host', providerId: 'codex', nativeSessionId: 'thread', state: 'unknown', ageMs: 0 }] }))).status).toBe('rejected');
+    const unknown = JSON.stringify(frame('session_states', { states: [{ hostId: 'host', providerId: 'codex', nativeSessionId: 'thread', state: 'unknown', ageMs: 0 }] }));
+    expect(protocol.decodeSessionChannelServerMessage(unknown)).toMatchObject({ status: 'ok', value: { states: [{ state: 'idle' }] } });
+    expect(protocol.decodeSessionChannelServerMessageStrictly(unknown).status).toBe('rejected');
   });
   it('round trips all client and server frame kinds', () => {
     expect(protocol.encodeSessionChannelClientMessage).toBeTypeOf('function');

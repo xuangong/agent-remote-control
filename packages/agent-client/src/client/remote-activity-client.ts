@@ -74,7 +74,7 @@ export class RemoteActivityClient {
     this.armDeadline();
     try {
       this.connection = this.transport.connect(this.agentId, {
-        onOpen: () => { if (generation === this.generation) this.connection?.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', observation: 'activity' }); },
+        onOpen: () => { if (generation === this.generation) this.connection?.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', observation: 'activity', backgroundTasks: true }); },
         onMessage: message => { if (generation === this.generation) this.receive(generation, message); },
         onDisconnect: closure => {
           if (closure?.permanent) this.refuse(generation, closure.reason);

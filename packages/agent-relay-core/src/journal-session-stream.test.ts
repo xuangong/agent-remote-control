@@ -7,6 +7,7 @@ import type { HostStream, HostStreamOpener, HostStreamSink } from './journal-hos
 import { createJournalSessionStream, type JournalReads } from './journal-session-stream.js';
 import { BROKER_MAX_FRAME_BYTES } from './transport.js';
 import { sequentialEpochs } from '@orchardworks/agent-remote-journal/testing';
+import { activityAcceptedAt0356 } from '@orchardworks/agent-remote-protocol/testing';
 
 type Wire = Record<string, any>;
 /** The stream answers within a few microtask turns, so the check repeats every millisecond instead of vitest's 50 ms. */
@@ -440,9 +441,9 @@ describe('a journal-served session stream', () => {
     expect(f.sent.at(-1)).toMatchObject({ type: 'protocol_error', payload: { code: 'activity_only', recoverable: false } });
     expect(f.calls.hostOpens).toBe(0);
   });
-  it('tells an activity observer at once how many background tasks run, and when the last ends (conversation-column V28)', async () => {
+  it('tells an activity observer that asked at once how many background tasks run, and when the last ends (conversation-column V28)', async () => {
     const f = fixture();
-    f.stream.receive(message({ type: 'negotiate', observation: 'activity' }));
+    f.stream.receive(message({ type: 'negotiate', observation: 'activity', backgroundTasks: true }));
     await settle(() => expect(f.types()).toEqual(['negotiated', 'agent_activity']));
     const task = (id: string, status: 'running' | 'completed') => ({ id, kind: 'command' as const, title: id, startedAt: '2026-11-15T00:00:02.000Z', status, ...(status === 'running' ? {} : { endedAt: '2026-11-15T00:00:03.000Z' }) });
     f.stream.deliver(f.setHead('idle', [task('a', 'running'), task('b', 'running')]));
@@ -450,6 +451,17 @@ describe('a journal-served session stream', () => {
     f.stream.deliver(f.setHead('idle', [task('a', 'completed'), task('b', 'completed')]));
     expect(f.sent.at(-1)!.type).toBe('agent_activity');
     expect(f.sent.at(-1)!.payload).not.toHaveProperty('backgroundTasks');
+  });
+  it('never tells an observer that did not ask, so a page built before it keeps reading its frames (0.3.56 reader)', async () => {
+    const f = fixture();
+    f.stream.receive(message({ type: 'negotiate', observation: 'activity' }));
+    await settle(() => expect(f.types()).toEqual(['negotiated', 'agent_activity']));
+    const task = { id: 'a', kind: 'command' as const, title: 'a', startedAt: '2026-11-15T00:00:02.000Z', status: 'running' as const };
+    f.stream.deliver(f.setHead('running', [task]));
+    f.stream.deliver(f.setHead('idle', [task]));
+    const activity = f.sent.filter(frame => frame.type === 'agent_activity');
+    expect(activity.length).toBeGreaterThan(1);
+    expect(activity.every(activityAcceptedAt0356)).toBe(true);
   });
 });
 

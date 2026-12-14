@@ -44,6 +44,11 @@ export const NegotiateRequest = Strict({
   preparing: Type.Optional(Type.Literal(true)),
   /** Asks for entries without their detail to say so (`detail: 'host'`) and offers `timeline_detail_request`. Only a Relay that serves from a journal answers it; a Controller never sees it. */
   itemDetail: Type.Optional(Type.Literal(true)),
+  /**
+   * An activity observer asks for `backgroundTasks` in `agent_activity` (conversation-column V28). A Relay that serves from a journal answers it, and so does a
+   * Controller a page reaches directly; a Relay removes it before a Controller behind it sees it, because Controllers built before it decode `negotiate` closed.
+   */
+  backgroundTasks: Type.Optional(Type.Literal(true)),
 });
 export type NegotiateRequest = Static<typeof NegotiateRequest>;
 

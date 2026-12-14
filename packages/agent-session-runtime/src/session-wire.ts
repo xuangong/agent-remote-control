@@ -141,8 +141,11 @@ export function createSessionWire(
   let activityStatus: AgentStatus | undefined;
   let activityCursor: TimelineCursor | undefined;
   let activityBackground: import('@orchardworks/agent-remote-protocol').BackgroundActivity | undefined;
-  /** How many of its CLI's background tasks run now; part of the status a change of which goes out at once (conversation-column V28). */
-  let activityTasks = 0, lastTasks = 0;
+  /**
+   * How many of its CLI's background tasks run now; part of the status a change of which goes out at once (conversation-column V28). Sent only
+   * to an observer that asked for it in `negotiate` (`backgroundTasks`): a reader built before it decodes the frame closed.
+   */
+  let activityTasks = 0, lastTasks = 0, tellsTasks = false;
   let lastBackground: string | undefined;
   let activityTimer: ReturnType<typeof setTimeout> | undefined;
   let rebuildingTimeline = false;
@@ -228,6 +231,7 @@ export function createSessionWire(
           return;
         }
         activityOnly = message.observation === 'activity';
+        tellsTasks = activityOnly && message.backgroundTasks === true;
         bindAgent();
         if (closed) return;
         const boundAgent = requireBoundAgent();
@@ -560,7 +564,7 @@ export function createSessionWire(
       : agent.activeTurn || agent.status === 'running' ? 'running' : agent.status;
     const background = agent.attention?.background;
     activityBackground = background ? { id: background.id, kind: background.kind, status: background.status } : undefined;
-    activityTasks = runningBackgroundTasks(agent.runtimeInfo.backgroundTasks);
+    activityTasks = tellsTasks ? runningBackgroundTasks(agent.runtimeInfo.backgroundTasks) : 0;
     if (!rebuildingTimeline && (agent.attention?.cursor ?? cursor)) advanceActivityCursor((agent.attention?.cursor ?? cursor)!);
     if (lastActivity !== activityStatus || lastTasks !== activityTasks || lastBackground !== JSON.stringify(activityBackground)) publishActivity();
     else if (!rebuildingTimeline) scheduleActivity();

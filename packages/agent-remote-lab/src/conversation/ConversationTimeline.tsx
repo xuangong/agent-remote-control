@@ -12,10 +12,11 @@ import type { SessionWorkbenchProps } from './session-workbench-props.js';
 import { useMessageMenu } from './useMessageMenu.js';
 import { useStaleInteractionReport } from '../kernel/incident-report.js';
 import { sessionReadKey, SharedFeedsContext, useSharedFeed } from '../kernel/shared-feeds.js';
+import type { SessionActivityStatus } from '../kernel/session-activity-status.js';
 
 export const ConversationTimeline = memo(function ConversationTimeline({ hostId, nativeTakeover, readOnly, state, sessionStatus, attachingAgentId, visible, readingPositions, actions, revealEntry,
   notice, hasTarget, runtimeMutationDisabled, syncing = false, onInspectEntry, onOpenChildSession, childrenFor, resolveSessionLink,
-  questionDrafts, onQuestionDraftChange, toolsTargetRef, toolsCollapsible, toolsScope, searchTriggerTarget, entrySelection, timelineStart, timelineEnd, loadingNotice, assistant, onQuote, ownSends = 0 }: Pick<SessionWorkbenchProps, 'readOnly' | 'state' | 'sessionStatus' | 'attachingAgentId' | 'visible' | 'actions' | 'revealEntry' | 'onInspectEntry' | 'onOpenChildSession' | 'childrenFor' | 'resolveSessionLink' | 'questionDrafts' | 'onQuestionDraftChange' | 'timelineStart' | 'timelineEnd' | 'entrySelection' | 'loadingNotice' | 'assistant' | 'hostId'> & {
+  questionDrafts, onQuestionDraftChange, toolsTargetRef, toolsCollapsible, toolsScope, searchTriggerTarget, entrySelection, timelineStart, timelineEnd, loadingNotice, assistant, onQuote, ownSends = 0, activity }: Pick<SessionWorkbenchProps, 'readOnly' | 'state' | 'sessionStatus' | 'attachingAgentId' | 'visible' | 'actions' | 'revealEntry' | 'onInspectEntry' | 'onOpenChildSession' | 'childrenFor' | 'resolveSessionLink' | 'questionDrafts' | 'onQuestionDraftChange' | 'timelineStart' | 'timelineEnd' | 'entrySelection' | 'loadingNotice' | 'assistant' | 'hostId'> & {
     readingPositions: NonNullable<Parameters<typeof useTimelineScroll>[2]>; toolsTargetRef(node: HTMLDivElement | null): void; toolsCollapsible: boolean; toolsScope?: string;
     /** The session's notice when it belongs above the timeline: refused, failed or unavailable. */
     notice?: SessionNotice;
@@ -30,6 +31,8 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
     onQuote?(text: string): void;
     /** How many messages the person has sent from the composer: each one shows at the latest, wherever the reader was. */
     ownSends?: number;
+    /** The activity the header's presence reads, which the "writing" line follows (conversation-column V24). */
+    activity?: SessionActivityStatus;
   }) {
   const t = useTranslate();
   const reportStale = useStaleInteractionReport(hostId, state?.agent?.id);
@@ -155,6 +158,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
             {notice ? <p className="lab-control-note" role="alert">{sessionNoticeWords(notice, t)}</p> : null}
             <AgentTimeline
               state={state}
+              {...(activity ? { activity } : {})}
               assistant={assistant}
               onEditPrompt={actions.editPrompt}
               onRetryMessage={actions.retryMessage}

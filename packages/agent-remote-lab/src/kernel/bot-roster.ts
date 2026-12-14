@@ -95,7 +95,7 @@ export interface BotRosterOptions {
   /** Whether a Host is online and its name, as far as this page knows. */
   host?(hostId: string): { online: boolean; name?: string; uninstalled?: true; uninstalledAt?: number } | undefined;
   /** What the session's Host's Controller reports of its runtime (resident now, why it cannot open); undefined until it reports. */
-  residency?(session: BotSessionRef): { resident: boolean; openFailure?: string } | undefined;
+  residency?(session: BotSessionRef): { resident: boolean; openFailure?: string; waking?: boolean } | undefined;
   /** How many sub-sessions a bot session started are working now, from the Relay's Teams read with each one's live state; a routine's run is not one. */
   workingSubSessions?(session: BotSessionRef): number;
   /** The minutes a bot's main session has been in its turn, when it is busy too long (operating model 2.5). */

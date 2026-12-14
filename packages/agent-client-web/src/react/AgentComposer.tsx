@@ -40,6 +40,8 @@ export interface AgentComposerProps {
   keyboardDismissBoundaryRef?: RefObject<HTMLElement>;
   /** The session's facts; the composer reads its availability from `composerAvailability` and nothing else about the connection. */
   sessionState: RemoteSessionState;
+  /** The conversation's activity as the page states it, the one its header's presence reads: the Stop button follows it when given (conversation-column V24). */
+  activity?: import('@orchardworks/agent-remote-protocol').AgentStatus | 'unknown' | 'offline';
   /** The session's Host as the Relay last said; an offline Host leaves the composer enabled. */
   host?: SessionFacts['host'];
   /** @deprecated Layout follows the containing Session View; this option no longer hides controls. */
@@ -155,7 +157,7 @@ interface Draft {
 const TRANSIENT_BLOCKS: ReadonlySet<string> = new Set(['failed', 'read_only']);
 export const TRANSIENT_BLOCK_GRACE_MS = 2_500;
 
-export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppliedSessionState, readOnly: forcedReadOnly = false, readOnlyHint: suppliedReadOnlyHint, draftOnly: draftOnlyRequested = false, opening = false, openFailed = false, mutationBlocked = false, readOnlyLabel, readOnlyNotice, recipient, readOnlyCollapsed = false, state, sessionControls, settings = 'inline', renderSessionSettingError, renderCommandError, sessionKey, host, pendingFirstInputContext: firstInputContext, draft: controlledDraft, onDraftChange, onPendingInputChange, onSendMessage, onOwnSend, onCancel, onSetSessionSetting, onListCommands, onExecuteCommand, onInspectCommand, onRequestResource, onResolveResource, attachments, consoleCommands = [], onExecuteConsoleCommand, visible = true, activityVisible = visible, draftScope, imageDraftBinding, imageRecipient, onUploadImage, onUploadResource, onSendMessageContent, sendLater, quote, mentions }: AgentComposerProps) {
+export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppliedSessionState, activity: statedActivity, readOnly: forcedReadOnly = false, readOnlyHint: suppliedReadOnlyHint, draftOnly: draftOnlyRequested = false, opening = false, openFailed = false, mutationBlocked = false, readOnlyLabel, readOnlyNotice, recipient, readOnlyCollapsed = false, state, sessionControls, settings = 'inline', renderSessionSettingError, renderCommandError, sessionKey, host, pendingFirstInputContext: firstInputContext, draft: controlledDraft, onDraftChange, onPendingInputChange, onSendMessage, onOwnSend, onCancel, onSetSessionSetting, onListCommands, onExecuteCommand, onInspectCommand, onRequestResource, onResolveResource, attachments, consoleCommands = [], onExecuteConsoleCommand, visible = true, activityVisible = visible, draftScope, imageDraftBinding, imageRecipient, onUploadImage, onUploadResource, onSendMessageContent, sendLater, quote, mentions }: AgentComposerProps) {
   const t = useTranslate();
   const draftOnly = draftOnlyRequested;
   const pendingFirstInputContext = firstInputContext !== undefined;
@@ -733,7 +735,8 @@ export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppli
     ...(queue.note ? { detail: t(queue.note), title: t(queue.note) } : {}), disabled: !queue.enabled, run: () => void run('queue') });
   const setMenuView = (view: SessionControlView | undefined) => { currentDraft.view = view; refresh(value => value + 1); };
   // A draft-only stand-in reports no activity of its own (as the activity status reads it), so it never offers stop.
-  const working = activitySession.activity === 'running', waitingForAnswer = activitySession.activity === 'waiting';
+  const shownActivity = draftOnly ? activitySession.activity : statedActivity ?? activitySession.activity;
+  const working = shownActivity === 'running', waitingForAnswer = shownActivity === 'waiting';
   const sendDisabled = mentioned ? readOnly || busy : !canSubmit || readOnly || busy || hasImages && pendingFirstInputContext || (selectedSkill ? nativeBusy || !onExecuteCommand
     : !hasContent || (!imageSendReady && !canWait) || (!isCommand && (capabilities?.sendMessage === false || (!onSendMessage && !onSendMessageContent && !canWait))));
   const sendIcon = pending === 'send' ? <span aria-hidden="true">…</span>

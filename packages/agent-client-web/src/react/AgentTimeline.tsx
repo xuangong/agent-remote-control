@@ -54,6 +54,11 @@ export function isSelectableTimelineItem(item: AgentReplicaState['timeline']['en
 }
 
 export interface AgentTimelineProps {
+  /**
+   * The conversation's activity as the page states it, the one its header's presence reads (conversation-column V24). When given, the live line
+   * follows it rather than the replica alone, so the header and the body never disagree (a turn a restart ended stops showing with the header).
+   */
+  readonly activity?: import('@orchardworks/agent-remote-protocol').AgentStatus | 'unknown' | 'offline';
   readonly onDownloadResource?: DownloadResource;
   readonly searchEntryKey?: string;
   readonly searchRequestId?: number;
@@ -111,6 +116,7 @@ export interface AgentTimelineProps {
 
 export function AgentTimeline({
   state,
+  activity,
   searchEntryKey,
   searchRequestId,
   onEditPrompt,
@@ -278,7 +284,8 @@ export function AgentTimeline({
   const assistantName = assistant?.name || t('conversation.assistant');
   // The live line shows while the assistant works on a turn and nothing waits for the person.
   const agent = state.agent;
-  const working = !!agent && (agent.status === 'running' || agent.status === 'starting') && !state.pendingInteractions.length
+  const status = activity ?? agent?.status;
+  const working = !!agent && (status === 'running' || status === 'starting') && !state.pendingInteractions.length
     && agent.runtimeInfo.connection?.state !== 'unavailable';
   const lastTurn = turns.at(-1);
   const live = working ? <TurnStatus name={assistantName} turn={lastTurn?.state === 'running' ? lastTurn : undefined}

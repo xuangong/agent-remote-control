@@ -43,6 +43,18 @@ export class ClaudeBackgroundTasks {
     return [...running, ...done].slice(0, BACKGROUND_TASKS_LISTED).map(({ order: _order, ...task }) => task);
   }
 
+  /**
+   * Whether the message is the first word that a listed task finished or failed. Claude Code wakes the session to report such a task when no turn
+   * runs (a turn of its own, `origin.kind` `task-notification`), and says so first (`task_updated`, then `task_notification`); a stopped task it
+   * does not report. Read before `consume` takes the message.
+   */
+  reportsEnd(message: Record<string, any>): boolean {
+    if (message.type !== 'system' || message.parent_tool_use_id) return false;
+    const status = message.subtype === 'task_notification' ? message.status : message.subtype === 'task_updated' ? message.patch?.status : undefined;
+    const task = this.tasks.get(text(message.task_id) ?? '');
+    return (status === 'completed' || status === 'failed') && task?.status === 'running' && task.kind !== 'scheduled';
+  }
+
   /** How many run now: the same work the runtime counts as active between turns. */
   running(): number { return [...this.tasks.values()].filter(task => task.status === 'running').length; }
 

@@ -133,7 +133,10 @@ export interface ScriptedProviderOptions {
   goals?: boolean;
   /** The adapter declares goals a program may set (`sessionGoals`), as Codex does, so a bot's goal on its sessions is kept by the CLI; needs `goals`. */
   nativeGoals?: boolean;
-  /** Sessions take input into a turn that is running (`capabilities.steer`), as Claude Code does: a turn waiting on `awaitSteer` ends with it. */
+  /**
+   * Sessions take input into a turn that is running (`capabilities.steer`) and stop a turn (`cancel`), as Claude Code does: a turn waiting on `awaitSteer`
+   * ends with that input; input no step takes waits in the queue and runs as the next turn once the running one ends.
+   */
   steer?: boolean;
   /** The adapter declares that it keeps a session read-only (`sessionAccess.readOnly`), as Claude Code and Codex do: a bot's self-review needs it. */
   readOnly?: boolean;
@@ -235,6 +238,11 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     /** Input that joined the running turn, and the step waiting for it. */
     const steered: string[] = [], joined: string[] = [];
     let steerArrived: (() => void) | undefined;
+    /** A stop of the running turn (`steer` sessions): the turn ends canceled at its next step, and a step that waits ends its wait. */
+    let stopRequested = false, stopWait: (() => void) | undefined;
+    const pause = (ms: number) => new Promise<void>(resolve => { const timer = setTimeout(resolve, ms); stopWait = () => { clearTimeout(timer); resolve(); }; });
+    /** Input Claude Code queued behind the running turn (steered, and taken by no step of it) runs as the next turn once that turn ends. */
+    const takeQueued = () => { const next = steered.shift(); if (next !== undefined) take(next); };
     const runtimeInfo = () => ({ providerId, sessionId: nativeSessionId, status, ...(backgroundOf.get(nativeSessionId)?.length ? { backgroundTasks: structuredClone(backgroundOf.get(nativeSessionId)!) } : {}), ...(childrenOf.get(nativeSessionId)?.length ? { childSessions: childrenOf.get(nativeSessionId)!.map(child => ({ nativeSessionId: child.id, title: child.title, createdAt: new Date(startedAt).toISOString(), status: 'running' as const, observation: 'live' as const })) } : {}), ...(goals.has(nativeSessionId) ? { goal: structuredClone(goals.get(nativeSessionId)!) } : {}), ...(options.model ? { model: options.model } : {}), ...(options.succession ? { cwd: options.succession.workspace } : options.workspaceRoot ? { cwd: startedIn.get(nativeSessionId) ?? options.workspaceRoot } : options.cwd ? { cwd: startedIn.get(nativeSessionId) ?? options.cwd } : {}),
       persistence: { providerId, sessionId: nativeSessionId, opaque: '{}' } });
     const playTurn = async (text: string, steps: ScriptedStep[]) => {
@@ -254,15 +262,18 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       let used: Extract<ScriptedStep, { usage: unknown }>['usage'] | undefined;
       emit({ type: 'turn_started', provider: providerId, turnId }, 'turn-started');
       message('user', text);
+      stopRequested = false;
       for (const [index, step] of steps.entries()) {
         const callId = `${nativeSessionId}:${turnId}:c${index}`;
+        if (stopRequested) break;
         if ('fail' in step) { emit({ type: 'turn_failed', provider: providerId, turnId, error: step.fail }, 'turn-failed'); running('idle'); return; }
         if ('reply' in step && step.streamMs) {
           const key = `${nativeSessionId}:h${saved.history.length + 1}`, item = { type: 'assistant_message' as const, text: step.reply, messageId: key };
           const entry: HistoryEntry = { role: 'assistant', text: step.reply, key: key.slice(nativeSessionId.length + 1) };
           saved.history.push(entry);
           emit({ type: 'timeline', provider: providerId, turnId, item: { ...item, text: step.reply.slice(0, Math.ceil(step.reply.length / 2)) } }, `${key}:piece`, { key });
-          await new Promise(resolve => setTimeout(resolve, step.streamMs));
+          await pause(step.streamMs);
+          if (stopRequested) break;
           const completed = { type: 'observation' as const, sourceKey: `history:${key}`, occurredAt: Date.now(), delivery: 'history' as const,
             event: { type: 'timeline' as const, provider: providerId, turnId, item }, itemIdentity: { key, completes: true as const } };
           saved.history[saved.history.indexOf(entry)] = { observation: completed }; saved.updatedAt = new Date().toISOString();
@@ -272,7 +283,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         else if ('background' in step) backgroundTasks = step.background;
         else if ('backgroundTask' in step) startBackground(nativeSessionId, step.backgroundTask);
         else if ('awaitSteer' in step) {
-          while (!steered.length) await new Promise<void>(resolve => { steerArrived = resolve; });
+          while (!steered.length && !stopRequested) await new Promise<void>(resolve => { steerArrived = resolve; });
+          if (stopRequested) break;
           const input = steered.shift()!;
           message('user', input); message('assistant', `Following: ${input}`);
         }
@@ -298,8 +310,20 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
           if (response.kind === 'tool_approval' && response.decision !== 'allow') break;
         }
       }
-      emit({ type: 'turn_completed', provider: providerId, turnId, ...(used ? { usage: { tokenScope: 'turn' as const, ...used, totalTokens: (used.inputTokens ?? 0) + (used.cachedInputTokens ?? 0) + (used.cacheCreationInputTokens ?? 0) + (used.outputTokens ?? 0) } } : {}) }, 'turn-completed');
+      if (stopRequested) emit({ type: 'turn_canceled', provider: providerId, turnId, reason: 'stopped' }, 'turn-canceled');
+      else emit({ type: 'turn_completed', provider: providerId, turnId, ...(used ? { usage: { tokenScope: 'turn' as const, ...used, totalTokens: (used.inputTokens ?? 0) + (used.cachedInputTokens ?? 0) + (used.cacheCreationInputTokens ?? 0) + (used.outputTokens ?? 0) } } : {}) }, 'turn-completed');
+      stopRequested = false; stopWait = undefined;
       running('idle');
+      takeQueued();
+    };
+    /** Input that starts a turn: a scripted one, or the session's answer. */
+    const take = (text: string) => {
+      const steps = options.turns?.(text);
+      if (steps) { void playTurn(text, steps); return; }
+      write('user', text);
+      if (options.stream) writeStreamed(answer(text));
+      else if (options.replyDelayMs) setTimeout(() => write('assistant', answer(text)), options.replyDelayMs);
+      else write('assistant', answer(text));
     };
     /** The goal as the CLI reports it after a change: one runtime update, which the page and the journal take as the state. */
     const reportGoal = (goal: AgentSessionGoal | undefined) => {
@@ -374,14 +398,11 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         sent.push(text);
         // As Claude Code and Codex say: input folded into the running turn is handled by it; any other starts a turn.
         if (options.steer && status === 'running') { steered.push(text); joined.push(text); steerArrived?.(); accept('handled'); return; }
-        const steps = options.turns?.(text);
         accept('started');
-        if (steps) { void playTurn(text, steps); return; }
-        write('user', text);
-        if (options.stream) writeStreamed(answer(text));
-        else if (options.replyDelayMs) setTimeout(() => write('assistant', answer(text)), options.replyDelayMs);
-        else write('assistant', answer(text));
+        take(text);
       }) as unknown as ScriptedSession['sendMessage'],
+      /** Stops the running turn, as Claude Code's interrupt does (`steer` sessions): it ends canceled at once. */
+      ...(options.steer ? { cancel: async () => { if (status !== 'running') return; stopRequested = true; stopWait?.(); steerArrived?.(); } } : {}),
       /** The page's answer to a scripted approval resolves it and the turn goes on. */
       respondToInteraction: (async (requestId: string, response: AgentInteractionResponse) => {
         const resolve = pendingApprovals.get(requestId);
@@ -390,7 +411,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         resolve(response);
       }) as ScriptedSession['respondToInteraction'],
     });
-    if (options.steer) Object.assign(session, { capabilities: { ...session.capabilities, steer: true } });
+    if (options.steer) Object.assign(session, { capabilities: { ...session.capabilities, steer: true, cancel: true } });
     if (options.tools) (session as ScriptedSession & { updateToolNamespaces?(namespaces: readonly { tools: readonly AgentSessionTool[] }[]): Promise<void> }).updateToolNamespaces = async namespaces => {
       given.set(nativeSessionId, { ...given.get(nativeSessionId), tools: namespaces.flatMap(namespace => namespace.tools) });
     };

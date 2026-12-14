@@ -13,10 +13,12 @@ export const SEND_AT_RELEASE_SESSIONS = {
 async function basePath(stack: Stack, context: BrowserContext): Promise<string> {
   return stack.origin + ((await (await context.request.get(stack.origin + '/auth/status')).json()) as { basePath: string }).basePath;
 }
-export async function chiefId(stack: Stack, context: BrowserContext): Promise<string> {
+/** The id of the account's bot named `name`. */
+export async function botIdOf(stack: Stack, context: BrowserContext, name: string): Promise<string> {
   const { groups } = await (await context.request.get(await basePath(stack, context) + 'v1/windows')).json() as { groups: Array<{ bots?: { members: Record<string, { botId?: string; name?: string }> } }> };
-  return groups.flatMap(group => Object.values(group.bots?.members ?? {})).find(member => member.name === 'Chief')!.botId!;
+  return groups.flatMap(group => Object.values(group.bots?.members ?? {})).find(member => member.name === name)!.botId!;
 }
+export const chiefId = (stack: Stack, context: BrowserContext): Promise<string> => botIdOf(stack, context, 'Chief');
 export async function presenceOf(stack: Stack, context: BrowserContext, botId: string): Promise<string | undefined> {
   return ((await (await context.request.get(`${await basePath(stack, context)}v1/remote/bots/${botId}/presence`)).json()) as { current?: { state: string } }).current?.state;
 }
@@ -30,7 +32,7 @@ export async function release(stack: Stack, context: BrowserContext, botId: stri
  * Types `text` and presses Enter, and resolves with the milliseconds from Enter until the bubble shows, until the reply shows, and every
  * word the page said meanwhile that a refused or stuck send says. Measured in the page, from mutations, so no polling adds to them.
  */
-export async function sendAndTime(page: Page, text: string, reply: string): Promise<{ bubbleMs: number; replyMs: number; refusals: string[]; held: boolean }> {
+export async function sendAndTime(page: Page, text: string, reply: string, submit: (page: Page) => Promise<void> = page => page.keyboard.press('Enter')): Promise<{ bubbleMs: number; replyMs: number; refusals: string[]; held: boolean }> {
   const input = page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first();
   await input.focus();
   await page.keyboard.insertText(text);
@@ -59,7 +61,7 @@ export async function sendAndTime(page: Page, text: string, reply: string): Prom
       const limit = setTimeout(() => { observer.disconnect(); done({ bubbleMs, replyMs: -1, refusals: [...refusals], held }); }, 30_000);
     });
   }, { text, reply });
-  await page.keyboard.press('Enter');
+  await submit(page);
   return await page.evaluate(() => (window as unknown as { e52: Promise<{ bubbleMs: number; replyMs: number; refusals: string[]; held: boolean }> }).e52);
 }
 

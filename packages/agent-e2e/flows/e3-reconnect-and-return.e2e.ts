@@ -111,7 +111,7 @@ it('E3: with smart reading off, the reader keeps their line through a Controller
     const before = await readTo(page, 'Row 30 padding');
     await legacy.stopController();
     await legacy.startController();
-    // New rows arrive from the session, not from this page: a send from this page takes the reader to the latest (conversation-column V25).
+    // New rows arrive from the session, not from this page: a send from this page takes the reader to the latest (conversation-column V26).
     await expect.poll(() => legacy.provider.session('replaced') !== undefined, { timeout: 10_000 }).toBe(true);
     legacy.provider.session('replaced')!.write('assistant', 'Echo: after the restart');
     await holdsText(page, 'Echo: after the restart');
@@ -160,7 +160,7 @@ it('E3: the reader keeps their line when a Controller restart replaces the journ
   stack.provider.replaceHistory('rewritten', changed);
   await stack.stopController();
   await stack.startController();
-  // The new row comes from the session, not from this page, whose own send would take the reader to the latest (V25).
+  // The new row comes from the session, not from this page, whose own send would take the reader to the latest (V26).
   await expect.poll(() => stack.provider.session('rewritten') !== undefined, { timeout: 10_000 }).toBe(true);
   stack.provider.session('rewritten')!.write('assistant', 'Echo: after the replacement');
   await holdsText(page, 'Echo: after the replacement');

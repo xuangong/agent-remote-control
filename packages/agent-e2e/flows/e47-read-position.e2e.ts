@@ -8,8 +8,8 @@
 // Claude Code's does, so a dormant bot is known only by what its Controller remembers. E47c (V20): a desktop tab's title starts with the
 // number of unread chats as one turns unread, and drops it once that chat is opened. E47d (V18): a chat read earlier on a device stays mounted
 // when the reader moves on, and coming back to it after a reply is a new opening with its own divider, on the desktop and on the phone.
-// E47e (V25): a chat opened at its divider, more unread than a screen holds, and the owner sends: their message shows at the latest, and
-// "Back to latest" neither stays nor counts it, on the desktop and on the phone. E47f (V25): a message the owner sends from the phone
+// E47e (V26): a chat opened at its divider, more unread than a screen holds, and the owner sends: their message shows at the latest, and
+// "Back to latest" neither stays nor counts it, on the desktop and on the phone. E47f (V26): a message the owner sends from the phone
 // moves nothing on the desktop, where they read further back, and its "Back to latest" counts only Chief's reply.
 // Desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
 import type { Browser, BrowserContext, Page } from '@playwright/test';

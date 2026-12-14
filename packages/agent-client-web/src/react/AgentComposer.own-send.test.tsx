@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The composer tells its conversation the moment it takes one of the person's messages, so the conversation can show it at the latest
-// (conversation-column V25): a message sent now, one that waits for the session, and one kept for an offline Host.
+// (conversation-column V26): a message sent now, one that waits for the session, and one kept for an offline Host.
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import { render } from '../test/setup.js';

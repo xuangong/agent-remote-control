@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { replicaState } from '../test/fixtures.js';
 import { ConversationTimeline } from './ConversationTimeline.js';
 
-// The person's own send shows at the latest wherever they were reading (conversation-column V25). The scroll itself is the hook's
+// The person's own send shows at the latest wherever they were reading (conversation-column V26). The scroll itself is the hook's
 // (`useTimelineScroll.test.tsx`, and in a browser E47e); here, each send the composer reports asks it for the latest, once.
 const scrollToLatest = vi.fn();
 vi.mock('./useTimelineScroll.js', async () => {

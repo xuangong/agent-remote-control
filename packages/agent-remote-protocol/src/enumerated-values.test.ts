@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { decodeClientMessage, decodeServerMessage, decodeSessionChannelServerMessage, decodeSessionChannelServerMessageStrictly } from './codec.js';
 import { sessionStateWithBackground } from './session-states.js';
 import { activityAcceptedAt0356, statesFrameAcceptedAt0358 } from './testing/old-readers.js';
-import { checkTolerant, dropUnknown, ENUM_VALUE_MAX_LENGTH, UNSUPPORTED, withFallback } from './tolerant-read.js';
+import { checkTolerant, dropUnknown, UNSUPPORTED, withFallback } from './tolerant-read.js';
 import { UNKNOWN_SCOPE_DENIAL } from './interactions.js';
 import { decodeRemoteHostUplinkMessage, encodeRemoteHostUplinkMessage, RemoteHostHeartbeat } from './remote-host-uplink.js';
 import { frameWith, objectAtMark, sampleAt, valueAtMark, WIRE_READERS, wireEnums } from './testing/wire-enums.js';
@@ -71,11 +71,11 @@ it('reads an action or method it does not know as unsupported, never as another 
   expect(decodeRemoteHostUplinkMessage(JSON.stringify(rpc))).toMatchObject({ status: 'ok', value: { method: UNSUPPORTED } });
   expect(encodeRemoteHostUplinkMessage({ ...rpc, method: UNSUPPORTED } as never).status).toBe('rejected');
 });
-it('treats a value longer than the cap as unknown, and keeps only its fallback', () => {
-  const huge = `hibernating-${'x'.repeat(ENUM_VALUE_MAX_LENGTH * 512)}`;
+it('reads a value of any length it does not know as the fallback, and keeps nothing of it', () => {
+  const huge = `hibernating-${'x'.repeat(65_536)}`;
   const read = decodeSessionChannelServerMessage(JSON.stringify(states(huge)));
   expect(read).toMatchObject({ status: 'ok', value: { states: [{ state: 'idle' }] } });
-  expect(JSON.stringify(read).length).toBeLessThan(1000);
+  expect(JSON.stringify(read)).not.toContain('hibernating');
 });
 
 it('a page built before the background state refuses it, which is why only pages that ask for it get it (old readers)', () => {

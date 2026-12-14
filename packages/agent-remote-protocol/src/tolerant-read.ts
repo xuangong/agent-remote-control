@@ -28,8 +28,6 @@ export const UNSUPPORTED = 'unsupported';
 export function actionSet<const V extends readonly [string, ...string[]]>(...values: V): TUnion<TLiteral<V[number] | typeof UNSUPPORTED>[]> {
   return withFallback(Type.Union([...values, UNSUPPORTED].map(value => Type.Literal(value))), UNSUPPORTED) as unknown as TUnion<TLiteral<V[number] | typeof UNSUPPORTED>[]>;
 }
-/** The longest value a reader compares with a set's values; a longer one is unknown whatever it says, and only its fallback is kept. */
-export const ENUM_VALUE_MAX_LENGTH = 128;
 const REFUSAL = Symbol('refusal');
 /**
  * An object that grants something (an approval with its scope) and that a reader refuses when one of its values is unknown: it reads as
@@ -111,7 +109,7 @@ function strip(schema: TSchema, value: unknown, mode: TolerantMode, siblings?: R
   if (!needsReading(schema)) return { value, changes: 0, replaced: 0 };
   const fallback = fallbackOf(node);
   if (fallback !== undefined) {
-    const known = typeof value !== 'string' || value.length <= ENUM_VALUE_MAX_LENGTH && (node.anyOf!.some(item => (item as { const?: unknown }).const === value) || !!siblings?.has(value));
+    const known = typeof value !== 'string' || node.anyOf!.some(item => (item as { const?: unknown }).const === value) || !!siblings?.has(value);
     return known ? { value, changes: 0, replaced: 0 } : { value: fallback, changes: 1, replaced: 1 };
   }
   if (node.anyOf) {

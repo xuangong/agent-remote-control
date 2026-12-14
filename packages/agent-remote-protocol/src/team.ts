@@ -69,7 +69,7 @@ export const BotStop = Type.Object({ at: Type.Number(), by: Type.String({ minLen
 export type BotStop = Static<typeof BotStop>;
 export const TeamMessage = Type.Object({ id, from: id, to: id, text,
   status: enumOf('queued', 'dispatching', 'accepted', 'rejected', 'unknown', 'canceled'),
-  resolvedTarget: Type.Optional(NativeSessionRef), acceptance: Type.Optional(withFallback(enumOf('started', 'queued', 'handled'), 'handled')), createdAt: Type.Number(), error: Type.Optional(short),
+  resolvedTarget: Type.Optional(NativeSessionRef), acceptance: Type.Optional(withFallback(enumOf('started', 'queued', 'handled'), 'queued')), createdAt: Type.Number(), error: Type.Optional(short),
   /** The chain this message belongs to (bots design 7). */
   chain: Type.Optional(ChainId),
   /** A bot's acknowledgement (message status `ack`): the Host is not given it until another input is queued for the same seat, and then it arrives with that input. */
@@ -244,7 +244,7 @@ export const TeamHostCall = Type.Union([
     // While busy: how long since the session last did anything, the length of its current step so far.
     stepForMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 7 * 24 * 60 * 60_000 })) }, object),
   Type.Object({ action: Type.Literal('claim'), teamId: id, memberId: id, messageId: id, expectedNativeSessionId: Type.Optional(NativeSessionRef.properties.nativeSessionId) }, object),
-  Type.Object({ action: Type.Literal('settle'), teamId: id, memberId: id, messageId: id, resolvedTarget: Type.Optional(NativeSessionRef), outcome: withFallback(enumOf('accepted', 'rejected', 'unknown'), 'unknown'), acceptance: Type.Optional(withFallback(enumOf('started', 'queued', 'handled'), 'handled')), error: Type.Optional(short) }, object),
+  Type.Object({ action: Type.Literal('settle'), teamId: id, memberId: id, messageId: id, resolvedTarget: Type.Optional(NativeSessionRef), outcome: withFallback(enumOf('accepted', 'rejected', 'unknown'), 'unknown'), acceptance: Type.Optional(withFallback(enumOf('started', 'queued', 'handled'), 'queued')), error: Type.Optional(short) }, object),
   // The calling Host's sessions that are bots, with their missions: they get the bots' tools and standing instructions.
   Type.Object({ action: Type.Literal('bot_enablement') }, object),
   // A bot's sub-session tools, called as its main session (bots design 5.1). Work reaches a sub-session as input; its results come from its turns.

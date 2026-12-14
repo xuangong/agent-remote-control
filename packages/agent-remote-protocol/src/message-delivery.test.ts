@@ -23,7 +23,8 @@ it('preserves authoritative input acceptance without requiring it from legacy ad
     expect(result).toMatchObject({ status: 'ok', value: { payload: { inputAcceptance: { disposition } } } });
   }
   const later = { ...message, payload: { ...message.payload, inputAcceptance: { disposition: 'completed' } } };
-  expect(decodeServerMessage(JSON.stringify(later))).toEqual({ status: 'ok', value: { ...message, payload: { ...message.payload, inputAcceptance: { disposition: 'handled' } } } });
+  // A disposition a later Controller adds reads as unknown, never as done.
+  expect(decodeServerMessage(JSON.stringify(later))).toEqual({ status: 'ok', value: { ...message, payload: { ...message.payload, inputAcceptance: { disposition: 'unknown' } } } });
   expect(encodeServerMessage(later as never).status).toBe('rejected');
 });
 

@@ -10,6 +10,7 @@ export type OperationId = Static<typeof OperationId>;
 
 /** Acceptance describes the submitted input, not execution completion or session idleness. */
 export const AgentInputAcceptance = Type.Object({
-  disposition: withFallback(Type.Union([Type.Literal('started'), Type.Literal('queued'), Type.Literal('handled')]), 'handled'),
+  // A disposition a reader does not know reads as `unknown`: accepted, never taken as done.
+  disposition: withFallback(Type.Union([Type.Literal('started'), Type.Literal('queued'), Type.Literal('handled'), Type.Literal('unknown')]), 'unknown'),
 }, { additionalProperties: false });
 export type AgentInputAcceptance = Static<typeof AgentInputAcceptance>;

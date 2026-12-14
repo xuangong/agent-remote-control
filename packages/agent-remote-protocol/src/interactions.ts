@@ -79,8 +79,9 @@ export type AgentFormValues = Static<typeof AgentFormValues>;
 export const AgentPermissionScope = withFallback(Type.Union([Type.Literal('turn'), Type.Literal('session')]), 'turn');
 export type AgentPermissionScope = Static<typeof AgentPermissionScope>;
 export const AgentPermission = Strict({
-  resource: withFallback(Type.Union([Type.Literal('filesystem'), Type.Literal('network')]), 'filesystem'),
-  access: withFallback(Type.Union([Type.Literal('read'), Type.Literal('write'), Type.Literal('deny'), Type.Literal('connect')]), 'write'),
+  // A resource or access a reader does not know reads as `unknown`, shown as such; a page offers no Allow for it.
+  resource: withFallback(Type.Union([Type.Literal('filesystem'), Type.Literal('network'), Type.Literal('unknown')]), 'unknown'),
+  access: withFallback(Type.Union([Type.Literal('read'), Type.Literal('write'), Type.Literal('deny'), Type.Literal('connect'), Type.Literal('unknown')]), 'unknown'),
   target: NonEmptyString,
 });
 export type AgentPermission = Static<typeof AgentPermission>;

@@ -278,7 +278,7 @@ export interface AgentInputWithdrawal {
  * handled: consumed without starting a run for this input. Independent work may still be active.
  */
 export interface AgentInputAcceptance {
-  disposition: 'started' | 'queued' | 'handled';
+  disposition: 'started' | 'queued' | 'handled' | 'unknown';
 }
 
 export interface AgentSession {

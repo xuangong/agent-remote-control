@@ -800,6 +800,21 @@ describe('RemoteSessionClient', () => {
     });
   });
 
+  it('reads part of a Host media file and keeps none of it in the replica', async () => {
+    const transport = new FakeTransport();
+    const replica = new AgentReplica();
+    const client = new RemoteSessionClient('agent-one', transport, replica, { requestId: () => 'range-read' });
+    client.start(); transport.open();
+    const before = replica.getState();
+    const pending = client.readResourceRange('./film.mp4', undefined, 4096, 1024);
+    expect(transport.sent.at(-1)).toEqual({ protocolVersion: '1.8.0', type: 'resource_range_request',
+      payload: { requestId: 'range-read', agentId: 'agent-one', locator: './film.mp4', offset: 4096, length: 1024 } });
+    const state = { status: 'available' as const, mediaType: 'video/mp4', byteLength: 100_000_000, version: 'v1', offset: 4096, contentBase64: 'AAAA' };
+    transport.emit({ protocolVersion: '1.8.0', type: 'resource_range_response', payload: { requestId: 'range-read', agentId: 'agent-one', state } });
+    await expect(pending).resolves.toEqual(state);
+    expect(replica.getState().resources).toEqual(before.resources);
+  });
+
   it('resolves a Markdown locator with its source document before requesting bytes', async () => {
     const transport = new FakeTransport();
     const replica = new AgentReplica();

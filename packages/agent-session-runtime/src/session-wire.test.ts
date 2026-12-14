@@ -75,6 +75,32 @@ describe('session wire negotiation', () => {
     expect(actions).toEqual(['resolve_resource', 'resolve_resource']);
     wire.close();
   });
+  it('reads a part of a Host media file only with the permission to name local files', async () => {
+    const { agent } = fakeAgent();
+    const readResourceRange = vi.fn(async (requestId: string) => ({
+      protocolVersion: '1.8.0' as const, type: 'resource_range_response' as const,
+      payload: { requestId, agentId: 'agent-1', state: { status: 'unavailable' as const, reason: 'Local resource is not audio or video.' } },
+    }));
+    agent.readResourceRange = readResourceRange;
+    let permitted = false;
+    const actions: string[] = [];
+    const output: Array<Record<string, unknown>> = [];
+    const wire = createSessionWire(agent, (json) => output.push(JSON.parse(json)), { authorize: (action) => { actions.push(action); return permitted; } });
+    await wire.receive(JSON.stringify({ protocolVersion: '1.8.0', type: 'negotiate' }));
+    output.length = 0;
+    const request = { protocolVersion: '1.8.0', type: 'resource_range_request',
+      payload: { requestId: 'range-one', agentId: 'agent-1', locator: './clip.mp4', sourceLocator: '/workspace/report.md', offset: 1024, length: 2048 } };
+    await wire.receive(JSON.stringify(request));
+    expect(readResourceRange).not.toHaveBeenCalled();
+    expect(output).toEqual([expect.objectContaining({ type: 'protocol_error', payload: expect.objectContaining({ code: 'forbidden' }) })]);
+    permitted = true;
+    output.length = 0;
+    await wire.receive(JSON.stringify(request));
+    expect(readResourceRange).toHaveBeenCalledWith('range-one', './clip.mp4', '/workspace/report.md', 1024, 2048);
+    expect(output).toEqual([expect.objectContaining({ type: 'resource_range_response', payload: expect.objectContaining({ requestId: 'range-one' }) })]);
+    expect(actions).toEqual(['resolve_resource', 'resolve_resource']);
+    wire.close();
+  });
   it('routes the native directory and returns native command output with the caller request ID', async () => {
     const { agent } = fakeAgent();
     const commands = [{ id: 'native:custom', name: 'custom', description: 'Native command', kind: 'command' as const }];

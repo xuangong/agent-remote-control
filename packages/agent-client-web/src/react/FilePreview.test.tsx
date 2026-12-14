@@ -115,3 +115,75 @@ it('shows a static copy without scripts where the website does not serve the fil
   expect(copy).not.toContain('<script');
   expect(copy).not.toContain('data-agent-file-link');
 });
+
+it('plays video and audio the Host sent in the viewer, and says so with a retry when the device cannot decode it', async () => {
+  URL.createObjectURL ??= () => 'blob:media';
+  URL.revokeObjectURL ??= () => {};
+  const media = (mediaType: string): ResourceResponseState => ({ status: 'available', byteLength: 4, mediaType, sha256: mediaType, contentBase64: btoa('\0\0\0\0') });
+  let reads = 0;
+  const video = request('video-file', async () => { reads++; return media('video/mp4'); });
+  const container = await render(<FilePreview request={{ ...video, locator: './clip.mp4' }} onClose={() => {}} />);
+  await expect.poll(() => container.querySelector('video')).not.toBeNull();
+  const player = container.querySelector('video')!;
+  expect(player.getAttribute('aria-label')).toBe('Video: clip.mp4');
+  expect(player.hasAttribute('controls')).toBe(true);
+  expect(player.getAttribute('src')).toMatch(/^blob:/);
+  await act(async () => player.dispatchEvent(new Event('error')));
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain('cannot be played');
+  await act(async () => Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Retry')!.click());
+  await expect.poll(() => container.querySelector('video')).not.toBeNull();
+  expect(reads).toBe(2);
+
+  const audio = request('audio-file', async () => media('audio/mpeg'));
+  await rerender(container, <FilePreview request={{ ...audio, locator: './song.mp3' }} onClose={() => {}} />);
+  await expect.poll(() => container.querySelector('audio')?.getAttribute('aria-label')).toBe('Audio: song.mp3');
+});
+
+it('reads audio and video in parts when the Host reads parts, and any other file whole', async () => {
+  URL.createObjectURL ??= () => 'blob:media';
+  URL.revokeObjectURL ??= () => {};
+  const ranges: [string, number, number][] = [];
+  const wholeReads: string[] = [];
+  const base = request('ranged-file', async () => { wholeReads.push('read'); return contents('plain text'); });
+  const film = btoa('\0'.repeat(100));
+  const context = { ...base.context, readRange: async (locator: string, _source: string | undefined, offset: number, length: number) => {
+    ranges.push([locator, offset, length]);
+    return locator.endsWith('.mp4')
+      ? { status: 'available' as const, mediaType: 'video/mp4', byteLength: 100, version: 'v1', offset, contentBase64: film }
+      : { status: 'unavailable' as const, reason: 'Local resource is not audio or video.' };
+  } };
+  const container = await render(<FilePreview request={{ ...base, locator: './film.mp4', context }} onClose={() => {}} />);
+  await expect.poll(() => container.querySelector('video')?.getAttribute('aria-label')).toBe('Video: film.mp4');
+  expect(container.textContent).toContain('100 bytes');
+  expect(wholeReads).toEqual([]);
+  // The film is in its first part: the player reads nothing more.
+  await expect.poll(() => container.querySelector('video')?.getAttribute('src')).toMatch(/^blob:/);
+  expect(ranges).toEqual([['./film.mp4', 0, 64 * 1024]]);
+
+  // Any other name is read whole, without asking for parts.
+  await rerender(container, <FilePreview request={{ ...base, locator: './notes.txt', context }} onClose={() => {}} />);
+  await expect.poll(() => container.textContent).toContain('plain text');
+  expect(wholeReads).toEqual(['read']);
+  expect(ranges).toHaveLength(1);
+  // A media name whose bytes are not media, and a Controller from before ranged reads, are read whole.
+  await rerender(container, <FilePreview request={{ ...base, locator: './not-really.mp3', context }} onClose={() => {}} />);
+  await expect.poll(() => wholeReads.length).toBe(2);
+  const older = { ...context, readRange: async () => { throw new Error('unsupported_command'); } };
+  await rerender(container, <FilePreview request={{ ...base, locator: './old.mp4', context: older }} onClose={() => {}} />);
+  await expect.poll(() => wholeReads.length).toBe(3);
+});
+
+it('says plainly when media is over 512 MiB, or over 64 MiB where nothing streams, and reads none of it', async () => {
+  const ranges: number[] = [];
+  const base = request('large-media', async () => contents('never read'));
+  const answer = (locator: string, offset: number) => locator.includes('huge')
+    ? { status: 'unavailable' as const, reason: 'Local media exceeds the 512 MiB limit.', code: 'too_large' as const }
+    : { status: 'available' as const, mediaType: 'video/mp4', byteLength: 65 * 1024 * 1024, version: 'v1', offset, contentBase64: btoa('\0\0\0\0') };
+  const context = { ...base.context, readRange: async (locator: string, _source: string | undefined, offset: number) => { ranges.push(offset); return answer(locator, offset); } };
+  const container = await render(<FilePreview request={{ ...base, locator: './huge.mp4', context }} onClose={() => {}} />);
+  await expect.poll(() => container.querySelector('[role="alert"]')?.textContent).toContain('over 512 MiB');
+  await rerender(container, <FilePreview request={{ ...base, locator: './long.mp4', context }} onClose={() => {}} />);
+  await expect.poll(() => container.querySelector('[role="alert"]')?.textContent).toContain('over 64 MiB');
+  expect(container.querySelector('video')).toBeNull();
+  expect(ranges).toEqual([0, 0]);
+});

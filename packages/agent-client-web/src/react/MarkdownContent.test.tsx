@@ -361,7 +361,9 @@ it('opens local file links through resource RPC without navigating the site', as
   for (const button of local) await act(async () => button.click());
   expect(opened).toEqual(['/workspace/report.md', './src/main.ts', 'file:///workspace/report.md']);
   expect(triggers).toEqual(local);
-  expect(container.querySelector('a[href="https://example.com"]')).not.toBeNull();
-  expect(container.querySelector('a[href="#details"]')).not.toBeNull();
+  // A web link leaves for the browser; an anchor stays on the page. Neither replaces the app's own window.
+  expect(container.querySelector('a[href="https://example.com"]')?.getAttribute('target')).toBe('_blank');
+  expect(container.querySelector('a[href="https://example.com"]')?.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(container.querySelector('a[href="#details"]')?.hasAttribute('target')).toBe(false);
   expect(resourceContext.resolveResource).not.toHaveBeenCalled();
 });

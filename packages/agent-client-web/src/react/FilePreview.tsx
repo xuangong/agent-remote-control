@@ -5,6 +5,8 @@ import { FilePreviewContext, type FilePreviewRequest } from './FilePreviewContex
 import { createFilePreviewResourceContext } from './file-preview-resources.js';
 import { loadLocalResource } from './local-resource.js';
 import { MarkdownContent } from './MarkdownContent.js';
+import { hostMediaSource, MEDIA_PROBE_BYTES, MediaPlayer, memoryMediaSource } from './MediaPlayer.js';
+import type { MediaFileSource } from './media-stream.js';
 import { canPreviewImage } from './ResourceCard.js';
 import { ImagePreview } from './ImagePreview.js';
 import { renderHtmlPreview } from './html-preview.js';
@@ -14,6 +16,8 @@ import { useTranslate } from './locale.js';
 
 const ReadOnlyCode = lazy(() => import('./ReadOnlyCode.js'));
 type Loaded = Awaited<ReturnType<typeof loadLocalResource>>;
+/** The names of audio and video files the agent may link. */
+const MEDIA_NAME = /\.(?:mp4|m4v|mov|webm|mkv|ogv|3gp|mp3|m4a|m4b|aac|wav|flac|ogg|oga|opus)$/i;
 const textTypes = new Set(['text/plain', 'text/markdown', 'text/x-markdown', 'text/html', 'application/json', 'image/svg+xml']);
 
 export function FilePreview({ request, onClose }: { readonly request: FilePreviewRequest; readonly onClose: () => void }) {
@@ -25,6 +29,9 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
   const [result, setResult] = useState<{ request: FilePreviewRequest; value: Loaded }>();
   const [failure, setFailure] = useState<string>();
   const [loading, setLoading] = useState(true);
+  const [unplayable, setUnplayable] = useState<{ attempt: number; reason?: string }>();
+  /** An audio or video file read in parts, which the viewer streams. */
+  const [streamed, setStreamed] = useState<{ request: FilePreviewRequest; source: MediaFileSource }>();
   const target = fileTarget(request.locator);
   const filename = displayFilename(target.locator);
   const previewId = useId();
@@ -42,8 +49,26 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
     const deadline = window.setTimeout(() => {
       current = false; setLoading(false); setFailure(t('timeline.file.timedOut'));
     }, 20_000);
-    void loadLocalResource(request.context, target.locator, request.sourceLocator, undefined, attempt > 0).then(value => {
-      if (current) { setResult({ request, value }); setLoading(false); window.clearTimeout(deadline); }
+    setStreamed(undefined);
+    // A file named as audio or video is read in parts, whatever its size, when it is media by its bytes; any other file, or a
+    // Host that reads no parts, is read whole. The name only chooses which read goes first.
+    const readRange = request.context.readRange;
+    const probe = readRange && MEDIA_NAME.test(target.locator) ? readRange(target.locator, request.sourceLocator, 0, MEDIA_PROBE_BYTES).catch(() => undefined) : Promise.resolve(undefined);
+    void probe.then(first => {
+      if (!current) return;
+      if (first?.status === 'available' && readRange) {
+        setStreamed({ request, source: hostMediaSource(first, (offset, length) => readRange(target.locator, request.sourceLocator, offset, length)) });
+        setLoading(false); window.clearTimeout(deadline);
+        return;
+      }
+      // Media over the size the app plays says so, rather than the whole read's limit.
+      if (first?.status === 'unavailable' && first.code === 'too_large') {
+        setFailure(t('timeline.file.mediaTooLarge')); setLoading(false); window.clearTimeout(deadline);
+        return;
+      }
+      return loadLocalResource(request.context, target.locator, request.sourceLocator, undefined, attempt > 0).then(value => {
+        if (current) { setResult({ request, value }); setLoading(false); window.clearTimeout(deadline); }
+      });
     }).catch(error => {
       if (current) { setFailure(errorWords(error, t, 'timeline.file.loadFailed')); setLoading(false); window.clearTimeout(deadline); }
     });
@@ -55,6 +80,11 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
     ? { ...detail, contentBase64: detail.contentBase64 } : undefined;
   const isImage = available && canPreviewImage(available.mediaType);
   const mediaType = available?.mediaType.split(';', 1)[0]?.trim().toLowerCase();
+  const streamedSource = streamed?.request === request ? streamed.source : undefined;
+  const playedType = streamedSource?.mediaType ?? mediaType;
+  const media = playedType?.startsWith('video/') ? 'video' : playedType?.startsWith('audio/') ? 'audio' : undefined;
+  const mediaSource = useMemo(() => streamedSource ?? (available && media ? memoryMediaSource(available.mediaType, available.contentBase64) : undefined),
+    [streamedSource, available?.contentBase64, available?.mediaType, media]);
   const isMarkdown = mediaType === 'text/markdown' || mediaType === 'text/x-markdown' || /\.(?:md|markdown)$/i.test(filename);
   const isHtml = !isMarkdown && (mediaType === 'text/html' || /\.html?$/i.test(filename));
   const format = isMarkdown ? 'Markdown' : isHtml ? 'HTML' : undefined;
@@ -64,15 +94,15 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
   usePreviewVisibility(dialog, !isImage, `file:${request.context.scopeKey}:${request.locator}`);
   let text: string | undefined;
   let error = failure ?? (detail?.status === 'unavailable' ? detail.reason : detail?.status === 'failed' ? detail.message
-    : !loading && !available ? t('timeline.file.unavailable') : undefined);
-  if (available && !isImage) {
+    : !loading && !available && !streamedSource ? t('timeline.file.unavailable') : unplayable?.attempt === attempt ? unplayable.reason ?? t('timeline.file.mediaUnplayable') : undefined);
+  if (available && !isImage && !media) {
     try {
       if (!textTypes.has(mediaType!)) throw new Error(t('timeline.file.unsupported'));
       text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(available.contentBase64), character => character.charCodeAt(0)));
       if (text.includes('\0')) throw new Error(t('timeline.file.binary'));
     } catch (cause) { error = errorWords(cause, t, 'timeline.file.notText'); }
   }
-  if (available && isImage) return <ImagePreview src={`data:${available.mediaType};base64,${available.contentBase64}`} label={filename}
+  if (available && isImage) return <ImagePreview returnFocus={request.returnFocus} src={`data:${available.mediaType};base64,${available.contentBase64}`} label={filename}
     status={`${t('timeline.resource.bytes', { count: available.byteLength.toLocaleString() })} · ${t('timeline.file.readOnly')}`} onClose={onClose}
     actions={<button type="button" aria-label={t('timeline.file.refresh')} title={t('timeline.file.readAgain')} disabled={loading} onClick={() => retry(value => value + 1)}>{t('timeline.file.refresh')}</button>} />;
   return <dialog ref={dialog} className="agent-preview-browser agent-file-preview" aria-label={t('timeline.file.preview')} tabIndex={-1} autoFocus
@@ -91,12 +121,14 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
       <div className="agent-file-body" data-rendered-markdown={renderedMarkdown || undefined} data-rendered-html={renderedHtml || undefined} aria-busy={loading}>
         {loading ? <p className="agent-file-message" role="status">{t('timeline.file.loading')}</p>
           : error ? <div className="agent-file-message" role="alert"><p>{error}</p><button type="button" onClick={() => retry(value => value + 1)}>{t('common.retry')}</button></div>
+          : mediaSource && media ? <MediaPlayer key={attempt} kind={media} source={mediaSource} name={filename}
+            label={t(media === 'video' ? 'timeline.file.video' : 'timeline.file.audio', { filename })} onUnplayable={reason => setUnplayable({ attempt, ...(reason ? { reason } : {}) })} />
           : text !== undefined ? renderedMarkdown
             ? <MarkdownContent markdown={text} className="agent-file-markdown" resourceContext={resourceContext} sourceLocator={target.locator} />
             : renderedHtml ? <HtmlFileContent key={attempt} html={text} title={t('timeline.file.renderedHtml', { filename })} resourceContext={resourceContext} sourceLocator={target.locator} fresh={attempt > 0} />
             : <Suspense fallback={<p role="status" className="agent-file-message">{t('timeline.file.openingSource')}</p>}><ReadOnlyCode text={text} filename={filename} wrap={wrap} line={target.line} /></Suspense> : null}
       </div>
-      <footer className="agent-file-footer"><span>{t('timeline.file.readOnly')}</span><span>{available ? t('timeline.resource.bytes', { count: available.byteLength.toLocaleString() }) : t('timeline.file.localResource')}</span></footer>
+      <footer className="agent-file-footer"><span>{t('timeline.file.readOnly')}</span><span>{available || mediaSource ? t('timeline.resource.bytes', { count: (mediaSource ?? available)!.byteLength.toLocaleString() }) : t('timeline.file.localResource')}</span></footer>
     </div>
   </dialog>;
 }

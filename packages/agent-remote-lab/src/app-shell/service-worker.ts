@@ -5,6 +5,7 @@
  */
 import { appShellWorker, DIRECT_ROUTES, type AppShell } from './app-shell.js';
 import { installPushEvents, type PushWorkerScope } from './push-events.js';
+import { answerMediaStreamPing, respondToMediaStream, type MediaStreamFetch, type MediaStreamMessage, type MediaStreamWorkerScope } from '@orchardworks/agent-client-web/media-stream-worker';
 
 declare const __APP_SHELL__: AppShell;
 
@@ -12,7 +13,7 @@ interface ExtendableEvent extends Event { waitUntil(work: Promise<unknown>): voi
 /** Chromium's static routing: requests a route sends to the network never wake the worker. */
 interface InstallEvent extends ExtendableEvent { addRoutes?(routes: readonly unknown[]): Promise<void> }
 declare const URLPattern: (new (input: { pathname: string; baseURL?: string }) => unknown) | undefined;
-interface FetchEvent extends ExtendableEvent {
+interface FetchEvent extends ExtendableEvent, MediaStreamFetch {
   readonly request: Request;
   respondWith(response: Promise<Response>): void;
 }
@@ -22,9 +23,10 @@ interface WorkerScope {
   addEventListener(type: 'install', listener: (event: InstallEvent) => void): void;
   addEventListener(type: 'activate', listener: (event: ExtendableEvent) => void): void;
   addEventListener(type: 'fetch', listener: (event: FetchEvent) => void): void;
+  addEventListener(type: 'message', listener: (event: MediaStreamMessage) => void): void;
 }
 
-const scope = self as unknown as WorkerScope & PushWorkerScope;
+const scope = self as unknown as WorkerScope & PushWorkerScope & MediaStreamWorkerScope;
 const worker = appShellWorker<Request>(__APP_SHELL__, { caches, fetch: request => fetch(request) });
 
 /** The direct routes in the browser's terms, where it has them; a refusal leaves every request to the fetch event. */
@@ -41,8 +43,11 @@ function directRoutes(event: InstallEvent): Promise<void> {
 scope.addEventListener('install', event => event.waitUntil(Promise.all([directRoutes(event), worker.install()]).then(() => scope.skipWaiting())));
 scope.addEventListener('activate', event => event.waitUntil(worker.activate()));
 scope.addEventListener('fetch', event => {
+  // A Host audio or video file a page streams: the player's Range requests are answered with parts the page reads from the Host.
+  if (respondToMediaStream(scope, event)) return;
   const answer = worker.respond(event.request, { origin: scope.location.origin, waitUntil: work => event.waitUntil(work) });
   if (answer) event.respondWith(answer);
 });
+scope.addEventListener('message', event => { answerMediaStreamPing(event); });
 // A push shows its reminder and sets the badge's number; a click focuses the page that shows the conversation, or opens it.
 installPushEvents(scope);

@@ -34,4 +34,6 @@ it('allows preview connections and frames across the configured wildcard origin'
   expect(policy).toContain("connect-src 'self' https://*.arc.test:8443;");
   expect(policy).toContain("frame-src 'self' https://*.arc.test:8443;");
   expect(controllerContentSecurityPolicy('https://control.arc.test')).toContain("frame-src 'self';");
+  // Audio and video play from the page's own memory (blob:) or its service worker's stream address ('self'), and from nowhere else.
+  expect(policy).toContain("media-src 'self' blob:;");
 });

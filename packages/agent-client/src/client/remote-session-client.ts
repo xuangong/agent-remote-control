@@ -22,6 +22,8 @@ import {
   type HistoryPage,
   type InteractionResolvedMessage,
   type ResourceBinding,
+  type ResourceRangeResponse,
+  type ResourceRangeState,
   type ResourceResolveResponse,
   type ResourceResponse,
   type TimelineCursor,
@@ -81,7 +83,7 @@ export interface RemoteSessionClientOptions {
   readonly operationId?: () => string;
 }
 
-type RemoteOperationResult = HistoryPage | TimelineDetail | SessionControlMessage | ImageUploadResult | ResourceUploadResult | ResourceDownloadResult | CommandAcknowledgementMessage | InteractionResolvedMessage | ResourceResponse | ResourceResolveResponse | CommandListResponse | CommandResultResponse;
+type RemoteOperationResult = HistoryPage | TimelineDetail | SessionControlMessage | ImageUploadResult | ResourceUploadResult | ResourceDownloadResult | CommandAcknowledgementMessage | InteractionResolvedMessage | ResourceResponse | ResourceResolveResponse | ResourceRangeResponse | CommandListResponse | CommandResultResponse;
 
 interface PendingOperation {
   readonly matches: (message: RemoteServerMessage) => message is RemoteOperationResult;
@@ -618,6 +620,14 @@ export class RemoteSessionClient {
     return this.sendOperation(message, 'resource_response', (result): result is ResourceResponse => result.type === 'resource_response');
   }
 
+  /** Reads part of an audio or video file on the Host, for a player that streams it. The replica keeps nothing of it. */
+  async readResourceRange(locator: string, sourceLocator: string | undefined, offset: number, length: number): Promise<ResourceRangeState> {
+    const response = await this.sendOperation({ protocolVersion: PROTOCOL_VERSION, type: 'resource_range_request', payload: {
+      requestId: this.createRequestId(), agentId: this.agentId, locator, ...(sourceLocator === undefined ? {} : { sourceLocator }), offset, length,
+    } }, 'resource_range_response', (result): result is ResourceRangeResponse => result.type === 'resource_range_response');
+    return response.payload.state;
+  }
+
   async resolveResource(locator: string, sourceLocator?: string): Promise<ResourceBinding> {
     const message = {
       protocolVersion: PROTOCOL_VERSION,
@@ -777,6 +787,9 @@ export class RemoteSessionClient {
           protocolVersion: PROTOCOL_VERSION, type: 'resource_update',
           payload: { agentId: message.payload.agentId, resourceId: message.payload.binding.resourceId, state: message.payload.state },
         });
+        this.resolvePendingOperation(message.payload.requestId, message);
+        return;
+      case 'resource_range_response':
         this.resolvePendingOperation(message.payload.requestId, message);
         return;
       case 'resource_update':

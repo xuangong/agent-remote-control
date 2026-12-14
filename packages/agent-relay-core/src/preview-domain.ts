@@ -38,5 +38,5 @@ export function controllerContentSecurityPolicy(controlOrigin: string, previewDo
     url.hostname = `*.${previewDomain}`;
     source = url.origin;
   }
-  return `default-src 'self'; connect-src 'self'${source ? ' ' + source : ''}; frame-src 'self'${source ? ' ' + source : ''}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'`;
+  return `default-src 'self'; connect-src 'self'${source ? ' ' + source : ''}; frame-src 'self'${source ? ' ' + source : ''}; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'`;
 }

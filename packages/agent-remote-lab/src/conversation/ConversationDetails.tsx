@@ -117,7 +117,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
     files, ...(filePreview && state ? { openFile: (file, trigger) => {
       const entry = state.timeline.entries.find(item => timelineEntryKey(item) === file.entryKey);
       filePreview.open({ locator: file.path, returnFocus: trigger, context: { scopeKey: JSON.stringify([state.agent?.id, file.entryKey]), bindings: entry?.resources ?? [],
-        resources: state.resources, ...(actions.resolveResource ? { resolveResource: actions.resolveResource } : {}), ...(actions.requestResource ? { requestResource: actions.requestResource } : {}) } });
+        resources: state.resources, ...(actions.resolveResource ? { resolveResource: actions.resolveResource } : {}), ...(actions.requestResource ? { requestResource: actions.requestResource } : {}), ...(actions.readResourceRange ? { readRange: actions.readResourceRange } : {}) } });
     } } : {}),
   } : undefined;
   // A native subagent is not an assistant: its details are its own small view, from the same files and live state.

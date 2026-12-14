@@ -2,7 +2,7 @@ import { ResourceDownloadContext, type DownloadResource } from './ResourceDownlo
 import { ItemDetailContext, type ItemDetailReader } from './ItemDetail.js';
 import { EmptyState } from '../primitives/EmptyState.js';
 import { TimelineSkeleton } from './TimelineSkeleton.js';
-import type { ResourceResponseState } from '@orchardworks/agent-remote-protocol';
+import type { ResourceRangeState, ResourceResponseState } from '@orchardworks/agent-remote-protocol';
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   AgentInteractionRequest,
@@ -90,6 +90,8 @@ export interface AgentTimelineProps {
   readonly interactionsReadOnly?: boolean;
   readonly onResourceRequest?: (binding: ResourceBinding) => Promise<void | ResourceResponseState>;
   readonly onResourceResolve?: (locator: string, sourceLocator?: string) => Promise<ResourceBinding>;
+  /** Reads part of an audio or video file on the Host, so the media viewer streams it. */
+  readonly onResourceRangeRead?: (locator: string, sourceLocator: string | undefined, offset: number, length: number) => Promise<ResourceRangeState>;
   /** Reads the detail of a step whose detail stays on the computer, when the person opens it. */
   readonly onReadDetail?: ItemDetailReader;
   readonly questionDrafts?: Readonly<Record<string, QuestionDraft>>;
@@ -134,6 +136,7 @@ export function AgentTimeline({
   onDownloadResource,
   onResourceRequest,
   onResourceResolve,
+  onResourceRangeRead,
   onReadDetail,
   questionDrafts,
   onQuestionDraftChange,
@@ -158,6 +161,7 @@ export function AgentTimeline({
   const inspectEntry = useTimelineAction(scopeKey, onInspectEntry);
   const resolveResource = useTimelineAction(scopeKey, onResourceResolve);
   const requestResource = useTimelineAction(scopeKey, onResourceRequest);
+  const readResourceRange = useTimelineAction(scopeKey, onResourceRangeRead);
   const editablePrompts = useMemo(() => {
     const prompts = new Set<import('@orchardworks/agent-remote-protocol').ProjectedTimelineEntry>();
     const turns = new Set<string>();
@@ -245,7 +249,7 @@ export function AgentTimeline({
       selectionLabel={selectionLabel} onSelect={selectEntry}
       onInspectEntry={inspectEntry} inspected={inspectedEntryKey === key}
       resolveSessionLink={entry.item.type === 'tool_call' ? sessionLinks : undefined}
-      onResourceResolve={resolveResource} onResourceRequest={requestResource}
+      onResourceResolve={resolveResource} onResourceRequest={requestResource} onResourceRangeRead={readResourceRange}
       previews={previews} extension={registry?.render(entry.item)}
       {...presentation} />;
     if (key !== unreadKey) return row;
@@ -375,7 +379,7 @@ export function AgentTimeline({
           })}
       {turns.length === 0 && asked.length ? <AnswerLines lines={asked} /> : null}
       {turns.length === 0 && sides.length ? <SideCards cards={sides} agentId={agentId} /> : null}
-      {outgoing.map(message => <OutgoingMessageItem key={message.id} message={message} resourceContext={onResourceResolve && onResourceRequest ? { scopeKey: JSON.stringify([state.agent?.id]), bindings: [], resources: state.resources, resolveResource: onResourceResolve, requestResource: onResourceRequest } : undefined} onRetry={onRetryMessage} onDelete={onDeleteMessage} />)}
+      {outgoing.map(message => <OutgoingMessageItem key={message.id} message={message} resourceContext={onResourceResolve && onResourceRequest ? { scopeKey: JSON.stringify([state.agent?.id]), bindings: [], resources: state.resources, resolveResource: onResourceResolve, requestResource: onResourceRequest, readRange: onResourceRangeRead } : undefined} onRetry={onRetryMessage} onDelete={onDeleteMessage} />)}
       {turns.length === 0 ? pending : null}
       {live && !liveInTurn ? live : null}
       {timelineEnd ?? null}

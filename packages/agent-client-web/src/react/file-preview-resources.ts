@@ -8,16 +8,18 @@ export function createFilePreviewResourceContext(
 ): MarkdownResourceContext {
   const directoryEnd = Math.max(documentLocator.lastIndexOf('/'), documentLocator.lastIndexOf('\\')) + 1;
   const resolveResource = context.resolveResource;
+  const readRange = context.readRange;
+  // A path relative to the previewed document names a file beside it, for every read.
+  const located = (locator: string, source: string | undefined): [string, string | undefined] =>
+    source !== documentLocator || !isRelativeLocator(documentLocator) || !isRelativeLocator(locator)
+      ? [locator, source === documentLocator ? localSourceLocator(source) : source]
+      : [documentLocator.slice(0, directoryEnd) + locator, sourceLocator];
   return {
     ...context,
     scopeKey,
-    resolveResource: resolveResource ? (locator, source) => {
-      if (source !== documentLocator || !isRelativeLocator(documentLocator) || !isRelativeLocator(locator)) {
-        return resolveResource(locator, source === documentLocator ? localSourceLocator(source) : source);
-      }
-      // Keep encoded characters and parent segments for the Host's path policy.
-      return resolveResource(documentLocator.slice(0, directoryEnd) + locator, sourceLocator);
-    } : undefined,
+    readRange: readRange ? (locator, source, offset, length) => readRange(...located(locator, source), offset, length) : undefined,
+    // Keep encoded characters and parent segments for the Host's path policy.
+    resolveResource: resolveResource ? (locator, source) => resolveResource(...located(locator, source)) : undefined,
   };
 }
 

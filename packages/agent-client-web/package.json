@@ -29,6 +29,10 @@
       "types": "./dist/react/send-network.d.ts",
       "import": "./dist/react/send-network.js"
     },
+    "./media-stream-worker": {
+      "types": "./dist/media-stream-worker.d.ts",
+      "import": "./dist/media-stream-worker.js"
+    },
     "./theme": {
       "types": "./dist/theme/index.d.ts",
       "import": "./dist/theme/index.js"

@@ -13,6 +13,8 @@ import {
   InteractionResponseMessage,
 } from './interactions.js';
 import {
+  ResourceRangeRequest,
+  ResourceRangeResponse,
   ResourceRequest,
   ResourceResolveRequest,
   ResourceResolveResponse,
@@ -252,6 +254,7 @@ export const ClientMessage = Type.Union([
   InteractionResponseMessage,
   ResourceRequest,
   ResourceResolveRequest,
+  ResourceRangeRequest,
 ]);
 export type ClientMessage = Static<typeof ClientMessage>;
 
@@ -278,6 +281,7 @@ export const ServerMessage = Type.Union([
   InteractionInvalidatedMessage,
   ResourceResponse,
   ResourceResolveResponse,
+  ResourceRangeResponse,
   ResourceUpdate,
   TimelineResourceBindingReplacement,
   ProtocolErrorMessage,

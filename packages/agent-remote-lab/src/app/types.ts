@@ -1,5 +1,5 @@
 import type { WorkbenchMode } from '../kernel/workbench-mode.js';
-import type { NativeSessionOwner, ResourceResponseState, AgentCommand, AgentCommandResult, AgentMessageOptions, AgentInteractionResponse, AgentPersistenceHandle, AgentProviderDescriptor, AgentSessionConfig, AgentSessionResponse, ResourceBinding } from '@orchardworks/agent-remote-protocol';
+import type { NativeSessionOwner, ResourceRangeState, ResourceResponseState, AgentCommand, AgentCommandResult, AgentMessageOptions, AgentInteractionResponse, AgentPersistenceHandle, AgentProviderDescriptor, AgentSessionConfig, AgentSessionResponse, ResourceBinding } from '@orchardworks/agent-remote-protocol';
 import type { useSessionTracking } from '../features/sessions/useSessionTracking.js';
 import type { SessionConnectionMessage } from '../kernel/SessionConnectionNotice.js';
 import type { ReactNode } from 'react';
@@ -63,6 +63,7 @@ export interface AppActions extends LabWorkbenchActions {
   respondToInteraction?(requestId: string, response: AgentInteractionResponse): Promise<void>;
   requestResource?(binding: ResourceBinding): Promise<void | ResourceResponseState>;
   resolveResource?(locator: string, sourceLocator?: string): Promise<ResourceBinding>;
+  readResourceRange?(locator: string, sourceLocator: string | undefined, offset: number, length: number): Promise<ResourceRangeState>;
   advanceFixture?(): void | Promise<void>;
   rehydrateFixture?(): void | Promise<void>;
   stopReader?(): void | Promise<void>;

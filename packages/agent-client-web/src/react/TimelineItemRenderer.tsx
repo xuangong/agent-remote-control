@@ -1,6 +1,6 @@
 import { CommunicationLetter } from './CommunicationLetter.js';
 import type { ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
-import type { ResourceResponseState } from '@orchardworks/agent-remote-protocol';
+import type { ResourceRangeState, ResourceResponseState } from '@orchardworks/agent-remote-protocol';
 import type { AgentTimelineItem, ResourceBinding } from '@orchardworks/agent-remote-protocol';
 import { memo, useMemo } from 'react';
 
@@ -24,16 +24,17 @@ export interface TimelineItemRendererProps {
   readonly resourceScopeKey?: string;
   readonly onResourceResolve?: (locator: string, sourceLocator?: string) => Promise<ResourceBinding>;
   readonly onResourceRequest?: (binding: ResourceBinding) => Promise<void | ResourceResponseState>;
+  readonly onResourceRangeRead?: (locator: string, sourceLocator: string | undefined, offset: number, length: number) => Promise<ResourceRangeState>;
   /** The foot of an answer bubble: the assistant's avatar on the last one (still in earlier turns), its room on the others. */
   readonly foot?: 'avatar' | 'still' | 'space';
 }
 
-export const TimelineItemRenderer = memo(function TimelineItemRenderer({ item, entry, messageGroup, resolveSessionLink, resources, resourceBindings, resourceScopeKey, onResourceResolve, onResourceRequest, foot }: TimelineItemRendererProps) {
+export const TimelineItemRenderer = memo(function TimelineItemRenderer({ item, entry, messageGroup, resolveSessionLink, resources, resourceBindings, resourceScopeKey, onResourceResolve, onResourceRequest, onResourceRangeRead, foot }: TimelineItemRendererProps) {
   const markdownResources = useMemo(() => (
     resources && resourceBindings && resourceScopeKey
-      ? { scopeKey: resourceScopeKey, resources, bindings: resourceBindings, resolveResource: onResourceResolve, requestResource: onResourceRequest }
+      ? { scopeKey: resourceScopeKey, resources, bindings: resourceBindings, resolveResource: onResourceResolve, requestResource: onResourceRequest, readRange: onResourceRangeRead }
       : undefined
-  ), [onResourceRequest, onResourceResolve, resourceBindings, resourceScopeKey, resources]);
+  ), [onResourceRequest, onResourceResolve, onResourceRangeRead, resourceBindings, resourceScopeKey, resources]);
   switch (item.type) {
     case 'user_message': return <UserMessageItem item={item} messageGroup={messageGroup} resourceContext={markdownResources} />;
     case 'assistant_message': return <AssistantMessageItem item={item} messageGroup={messageGroup} resourceContext={markdownResources} foot={foot} />;

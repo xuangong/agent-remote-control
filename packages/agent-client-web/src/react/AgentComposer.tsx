@@ -102,6 +102,8 @@ export interface AgentComposerProps {
   /** Current-session waiting messages and unsettled message submissions. */
   onPendingInputChange?(count: number): void;
   onSendMessage?(text: string, options?: AgentMessageOptions): Promise<void>;
+  /** The composer took one of the person's messages: sent now, waiting for the session, or kept for an offline Host. */
+  onOwnSend?(): void;
   /** The account's bots, offered after `@`; `@Name text` asks the bot instead of writing to this session (bots plan 8d). */
   mentions?: { readonly bots: readonly MentionBot[]; ask(bot: MentionBot, text: string): Promise<void> };
   onCancel?(): Promise<void>;
@@ -153,7 +155,7 @@ interface Draft {
 const TRANSIENT_BLOCKS: ReadonlySet<string> = new Set(['failed', 'read_only']);
 export const TRANSIENT_BLOCK_GRACE_MS = 2_500;
 
-export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppliedSessionState, readOnly: forcedReadOnly = false, readOnlyHint: suppliedReadOnlyHint, draftOnly: draftOnlyRequested = false, opening = false, openFailed = false, mutationBlocked = false, readOnlyLabel, readOnlyNotice, recipient, readOnlyCollapsed = false, state, sessionControls, settings = 'inline', renderSessionSettingError, renderCommandError, sessionKey, host, pendingFirstInputContext: firstInputContext, draft: controlledDraft, onDraftChange, onPendingInputChange, onSendMessage, onCancel, onSetSessionSetting, onListCommands, onExecuteCommand, onInspectCommand, onRequestResource, onResolveResource, attachments, consoleCommands = [], onExecuteConsoleCommand, visible = true, activityVisible = visible, draftScope, imageDraftBinding, imageRecipient, onUploadImage, onUploadResource, onSendMessageContent, sendLater, quote, mentions }: AgentComposerProps) {
+export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppliedSessionState, readOnly: forcedReadOnly = false, readOnlyHint: suppliedReadOnlyHint, draftOnly: draftOnlyRequested = false, opening = false, openFailed = false, mutationBlocked = false, readOnlyLabel, readOnlyNotice, recipient, readOnlyCollapsed = false, state, sessionControls, settings = 'inline', renderSessionSettingError, renderCommandError, sessionKey, host, pendingFirstInputContext: firstInputContext, draft: controlledDraft, onDraftChange, onPendingInputChange, onSendMessage, onOwnSend, onCancel, onSetSessionSetting, onListCommands, onExecuteCommand, onInspectCommand, onRequestResource, onResolveResource, attachments, consoleCommands = [], onExecuteConsoleCommand, visible = true, activityVisible = visible, draftScope, imageDraftBinding, imageRecipient, onUploadImage, onUploadResource, onSendMessageContent, sendLater, quote, mentions }: AgentComposerProps) {
   const t = useTranslate();
   const draftOnly = draftOnlyRequested;
   const pendingFirstInputContext = firstInputContext !== undefined;
@@ -415,6 +417,7 @@ export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppli
     setText('');
     focusInput();
     refresh(value => value + 1);
+    onOwnSend?.();
   }
 
   const sendButtonPress = useSendButtonPress(agentId, (canSubmit || !!mentioned || laterMode && !laterBlocked && hasContent) && !readOnly && !busy, () => {
@@ -558,6 +561,7 @@ export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppli
     currentDraft.pending = 'send';
     currentDraft.feedback = undefined;
     refresh((value) => value + 1);
+    onOwnSend?.();
     try {
       await sendLater.send(submitted.trim());
       // The message now shows as waiting in the conversation; the composer is ready for the next one.
@@ -628,6 +632,7 @@ export function AgentComposer({ keyboardDismissBoundaryRef, sessionState: suppli
     currentDraft.pending = kind;
     currentDraft.feedback = undefined;
     refresh((value) => value + 1);
+    onOwnSend?.();
     try {
       if (richEnabled) {
         const ownsSubmission = () => mounted.current && latest.current.agentId === agentId && !latest.current.draftOnly && !latest.current.mutationBlocked

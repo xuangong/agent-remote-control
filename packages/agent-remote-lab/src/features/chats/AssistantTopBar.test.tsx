@@ -99,3 +99,23 @@ it('says the connection in the title while it is down, never Working, and keeps 
   expect(sentence(live)).toBe('Working');
   expect(live.querySelector('.lab-assistant-sentence')?.getAttribute('data-presence')).toBe('working');
 });
+
+it('says Connecting, never Offline, while the page has not been live since it loaded, and every other word as it is (N23, T13)', async () => {
+  const t = translator('en');
+  const offline = presenceView({ activity: 'offline', asleep: false, host: { online: false, name: 'Mac mini' } }, t)!;
+  const online = presenceView({ activity: 'idle', asleep: false, residency: { resident: true }, host: { online: true } }, t)!;
+  const opened = (presence: ReturnType<typeof presenceView>, opening: boolean) => <AssistantTopBar id="a" name="Chief" status={{ state: 'host_offline', sentence: 'Mac mini is offline', mood: 'idle' } as never}
+    {...(presence ? { presence } : {})} opening={opening} detailsOpen={false} onToggleDetails={() => {}} />;
+  expect(offline.label).toBe('Offline');
+  const connecting = await render(opened(offline, true));
+  expect(sentence(connecting)).toBe('Connecting…');
+  expect(connecting.querySelector('.lab-assistant-sentence')?.getAttribute('data-connection')).toBe('connecting');
+  expect(connecting.querySelector('.lab-assistant-sentence')?.hasAttribute('title')).toBe(false);
+  expect(connecting.querySelector('.orchard-presence-dot')).toBeNull();
+  expect(connecting.textContent).not.toContain('Offline');
+  // Without a presence, the sentence of an offline Host gives way the same.
+  expect(sentence(await render(opened(undefined, true)))).toBe('Connecting…');
+  // An online word is shown while the link opens; once live, a real Offline is said.
+  expect(sentence(await render(opened(online, true)))).toBe('Online');
+  expect(sentence(await render(opened(offline, false)))).toBe('Offline');
+});

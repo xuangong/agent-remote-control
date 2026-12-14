@@ -125,7 +125,8 @@ export interface RemoteHostUplinkClientOptions {
    * client also asks for the sessions pages show (`journalShown=1`), and `shown` is called with each complete set the Relay sends.
    */
   readonly journal?: {
-    available(writer: { send(json: string): void } | undefined): void;
+    /** `historyStart`: the Relay acknowledged `journalStart: 1`, so a window may say it holds the start of a session's history. */
+    available(writer: { send(json: string): void; historyStart?: true } | undefined): void;
     receive(message: JournalRelayMessage): void;
     shown?(sessionKeys: readonly string[], warm?: JournalWarm): void;
     /** With `shown`: also asks for the keep-warm set (`journalWarm=1`), which then arrives with each shown set. */
@@ -245,6 +246,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     if (options.outbox) endpoint.searchParams.set('outbox', '1');
     endpoint.searchParams.set('control', '1');
     if (options.journal) endpoint.searchParams.set('journal', String(JOURNAL_VERSION));
+    if (options.journal) endpoint.searchParams.set('journalStart', '1');
     if (options.journal?.shown) endpoint.searchParams.set('journalShown', '1');
     if (options.journal?.shown && options.journal.warm) endpoint.searchParams.set('journalWarm', '1');
     if (options.journal?.shown && options.journal.warm && options.journal.presenceActions) endpoint.searchParams.set('presenceActions', '1');
@@ -265,7 +267,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     let stallForgiven = false;
     let retirement: DiagnosticDetails | undefined;
     let operationScope: string | undefined;
-    let journalWriter: { send(json: string): void } | undefined;
+    let journalWriter: { send(json: string): void; historyStart?: true } | undefined;
     let successionContext: TrustedSuccessionContext | undefined;
     let unsubscribeProviders: (() => void) | undefined;
     let unsubscribePreviews: (() => void) | undefined;
@@ -423,7 +425,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
           options.outbox.onAvailable(!!sendOutbox);
         }
         if (options.journal) {
-          if (decoded.value.journal === JOURNAL_VERSION) journalWriter = { send: json => { writer.send(json); } };
+          if (decoded.value.journal === JOURNAL_VERSION) journalWriter = { send: json => { writer.send(json); }, ...(decoded.value.journalStart === 1 ? { historyStart: true as const } : {}) };
           options.journal.available(journalWriter);
         }
         if (options.providerChanges) {

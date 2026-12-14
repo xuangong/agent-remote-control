@@ -9,7 +9,8 @@ import {
 export type { JournalPublisherDiagnostic, JournalSource, PublisherLimits } from './journal-publication.js';
 
 /** The connection's way to write journal messages, held while the Relay's grant holds. */
-interface JournalWriter { send(json: string): void }
+/** `historyStart`: the Relay takes a window's word that it holds the start of a session's history (`journalStart: 1`). */
+interface JournalWriter { send(json: string): void; historyStart?: true }
 
 interface JournalPublisherOptions {
   /** The providers whose adapters declare journal support. Sessions of any other provider are not published. */
@@ -100,6 +101,7 @@ export function createJournalPublisher(options: JournalPublisherOptions): Journa
 
   const context: PublicationContext = {
     publisherId, limits, now: options.now ?? Date.now,
+    historyStart: () => writer?.historyStart === true,
     send(message, providerId) {
       const connection = writer;
       if (!connection) return 'offline';

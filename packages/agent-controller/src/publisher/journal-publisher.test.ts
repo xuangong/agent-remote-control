@@ -16,7 +16,7 @@ afterEach(() => { for (const close of closers.splice(0)) close(); });
 interface Answer { ack(): void; refuse(reason: string): void; ignore(): void }
 
 /** A Relay that answers the publisher by script and keeps the keys of the items it was sent. Every message the publisher writes is recorded. */
-function scriptedRelay(options: { watermark?: number; holdOpened?: boolean; refuseOpen?(opens: number): boolean; onPublish?(message: Wire, answer: Answer): void } = {}) {
+function scriptedRelay(options: { watermark?: number; historyStart?: true; holdOpened?: boolean; refuseOpen?(opens: number): boolean; onPublish?(message: Wire, answer: Answer): void } = {}) {
   const written: Wire[] = [];
   const writtenAt: number[] = [];
   const refusedAt: number[] = [];
@@ -41,7 +41,7 @@ function scriptedRelay(options: { watermark?: number; holdOpened?: boolean; refu
       else if (value.op === 'complete' && at >= 0) held.model[at] = { ...held.model[at]!, state: 'complete' };
     }
   };
-  const writer = { send(json: string) {
+  const writer = { ...(options.historyStart ? { historyStart: true as const } : {}), send(json: string) {
     const message: Wire = JSON.parse(json);
     written.push(message);
     writtenAt.push(clock.now());
@@ -122,6 +122,27 @@ const sourceOf = (manager: Awaited<ReturnType<typeof attachScripted>>, overrides
   subscribeJournal: tap => manager.subscribeJournal(tap), timelineRows: () => manager.timelineRows(), itemRows: key => manager.itemRows(key),
   attentionItemKey: () => manager.attentionItemKey(), snapshot: () => manager.snapshot(), hasOlderHistory: () => manager.hasOlderHistory(),
   loadOlderHistory: () => manager.loadOlderHistory(), ...overrides,
+});
+
+describe('the start of a session\'s history (N22)', () => {
+  it('is said by the window of a session the Host holds whole, to a Relay that acknowledged journalStart', async () => {
+    const relay = scriptedRelay({ historyStart: true });
+    const publisher = publisherFor(relay);
+    await attachSession(publisher, [item('history', 'm1', 'Hello'), item('history', 'm2', 'World')]);
+    await live(relay);
+    expect(relay.windows()[0]).toMatchObject({ start: true });
+  });
+
+  it('is not said while native history holds older pages, nor to a Relay that did not acknowledge it', async () => {
+    const older = scriptedRelay({ historyStart: true });
+    await attachSession(publisherFor(older), [item('history', 'm3', 'Newer')], [{ observations: [item('history', 'm1', 'Old')] }]);
+    await live(older);
+    expect(older.windows()[0]).not.toHaveProperty('start');
+    const plain = scriptedRelay();
+    await attachSession(publisherFor(plain), [item('history', 'm1', 'Hello')]);
+    await live(plain);
+    expect(plain.windows()[0]).not.toHaveProperty('start');
+  });
 });
 
 describe('publishing a session', () => {

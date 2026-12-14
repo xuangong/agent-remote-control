@@ -76,6 +76,8 @@ export interface JournalMeta {
   head?: JournalHead;
   /** Set when a publication of the session was refused and its rows are missing; cleared by a replacement, which rebuilds the journal. */
   incomplete?: true;
+  /** The journal holds the first item of the session's history: a window said so (`start`). Cleared by a replacement that does not say it. */
+  start?: true;
 }
 
 export interface JournalState {

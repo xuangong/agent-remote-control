@@ -53,6 +53,22 @@ describe('the publisher against the Relay\'s journal service', () => {
     expect(journal.head?.snapshot.id).toBe('agent-1');
   });
 
+  it('serves the tail of a session the Host holds whole with nothing older above it, and one with older native pages with more (N22)', async () => {
+    const tail = { requestId: 'r', agentId: 'agent', direction: 'tail' as const, limit: 50 };
+    const olderOf = async (relay: ReturnType<typeof relayLoopback>) => {
+      const page = (await relay.journal(SESSION))?.page(tail, { olderBeyondJournal: true });
+      return page?.kind === 'page' ? page.page.payload.hasOlder : undefined;
+    };
+    const whole = relayLoopback(clock, { historyStart: true });
+    await follow(start(whole), [item('history', 'm1', 'Hello'), item('history', 'm2', 'World')]);
+    await until(async () => (await whole.journal(SESSION))?.head !== undefined, 'the head');
+    expect(await olderOf(whole)).toBe(false);
+    const longer = relayLoopback(clock, { historyStart: true });
+    await follow(start(longer), [item('history', 'm2', 'World')], [{ observations: [item('history', 'm1', 'Hello')] }]);
+    await until(async () => (await longer.journal(SESSION))?.head !== undefined, 'the head');
+    expect(await olderOf(longer)).toBe(true);
+  });
+
   it('keeps the epoch and every row across a Controller restart, and publishes nothing for an unchanged session', async () => {
     const relay = relayLoopback(clock);
     const first = start(relay, 'controller-before');

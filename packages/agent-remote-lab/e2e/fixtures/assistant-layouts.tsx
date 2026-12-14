@@ -56,6 +56,8 @@ const chiefName = longName ? LONG : SAMPLE.names[0]!;
 const currentTitle = longName ? LONG : SAMPLE.current;
 // ?longTags=1 gives Builder a long label and makes Chief the primary assistant: the tags a row must keep off its name's line.
 const longTags = new URLSearchParams(location.search).has('longTags');
+/** `?host=offline`: the Relay's word on the Host is that it is offline. */
+const hostFacts = () => ({ online: new URLSearchParams(location.search).get('host') !== 'offline', name: 'Mac mini' });
 const quiet = Array.from({ length: extra }, (_, index) => ({ id: `helper-${index + 1}`, title: SAMPLE.helper(index + 1) }));
 // Chief is pinned and has an Ask; Builder carries a label; Reviewer is Chief's Side, so its row shows the role tag.
 // A Side follows the view it is attached to, as a Window keeps it, so the group stays valid for the group operations.
@@ -220,10 +222,10 @@ export function BotFixture({ conversation }: { conversation(props: { assistant: 
   const roster = projectBotRoster(groups, [], {
     status: activityOf,
     reply: session => { const reply = ASSISTANTS.find(item => `${item.id}-session` === session.nativeSessionId && 'reply' in item); return reply && 'reply' in reply ? { replyAt: Date.now() - 120_000, preview: reply.reply } : undefined; },
-    unread: (_session: unknown, replyAt: number | undefined) => replyAt !== undefined, host: () => ({ online: true, name: 'Mac mini' }), t, activityAt: subagentActivityAt, workEndedAt,
+    unread: (_session: unknown, replyAt: number | undefined) => replyAt !== undefined, host: hostFacts, t, activityAt: subagentActivityAt, workEndedAt,
   });
   const phone = usePhoneLayout();
-  const everyone = projectBotRoster(groups, [], { status: activityOf, host: () => ({ online: true, name: 'Mac mini' }), t, everyone: true, activityAt: subagentActivityAt, workEndedAt });
+  const everyone = projectBotRoster(groups, [], { status: activityOf, host: hostFacts, t, everyone: true, activityAt: subagentActivityAt, workEndedAt });
   const go = (target: Parameters<typeof navigation.open>[0]) => navigation.open(target, navigation.page ? 'replace' : 'push');
   const place = navigation.place;
   const group = place?.kind === 'bot' || place?.kind === 'section' ? readGroup(place.groupId) : undefined;

@@ -23,9 +23,9 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
     test.use({ locale });
     const words = locale === 'en-US'
       ? { waiting: 'Waiting for network…', working: 'Working', lastKnown: /^Last known: Working, just now$/, sendWaiting: 'Waiting for network', sending: 'Sending…',
-        online: 'Online', onlineKnown: 'Last known: Online, just now', release: 'Let it sleep' }
+        online: 'Online', onlineKnown: 'Last known: Online, just now', release: 'Let it sleep', connecting: 'Connecting…', offline: 'Offline' }
       : { waiting: '等待网络…', working: '忙碌', lastKnown: /^最后在线时：忙碌，刚刚$/, sendWaiting: '等待网络', sending: '正在发送…',
-        online: '在线', onlineKnown: '最后在线时：在线，刚刚', release: '让它休眠' };
+        online: '在线', onlineKnown: '最后在线时：在线，刚刚', release: '让它休眠', connecting: '连接中…', offline: '离线' };
 
     test('the conversation\'s title says it waits for the network within a second, never Working, and goes back by itself', async ({ page, context }) => {
       await open(page, '&section=notes&bot=builder');
@@ -48,6 +48,27 @@ for (const locale of ['en-US', 'zh-CN'] as const) {
       await context.setOffline(false);
       await expect(line).toHaveText(words.working, SOON);
       await expect(delivery).toHaveText(words.sending);
+      await expect(page.locator('.lab-connection-title')).toHaveCount(0);
+    });
+
+    test('a new page says Connecting, never Offline, until its activity channel first opens; then a Host the Relay calls offline reads Offline (N23, T13)', async ({ page }) => {
+      // Sampled every animation frame from the first paint: no frame may say Offline while the link has not opened yet.
+      await page.addInitScript(() => {
+        const seen: string[] = [];
+        (window as unknown as { seenLines: string[] }).seenLines = seen;
+        const read = () => { const line = document.querySelector('[data-workbench-mode="bot"] .lab-assistant-sentence'); if (line && seen.at(-1) !== line.textContent) seen.push(line.textContent ?? ''); requestAnimationFrame(read); };
+        requestAnimationFrame(read);
+      });
+      await open(page, '&section=notes&bot=builder&host=offline');
+      const line = page.locator('[data-workbench-mode="bot"] .lab-assistant-sentence');
+      await expect(line).toHaveText(words.connecting);
+      await expect(line).toBeInViewport();
+      await page.waitForTimeout(1_500);
+      await expect(line).toHaveText(words.connecting);
+      await expect(page.locator('[data-workbench-mode="bot"] .lab-assistant-top-bar')).not.toContainText(words.offline);
+      expect(await page.evaluate(() => (window as unknown as { seenLines: string[] }).seenLines)).not.toContain(words.offline);
+      await page.evaluate(() => (window as unknown as { reportRelayLink(link: string): void }).reportRelayLink('up'));
+      await expect(line).toHaveText(words.offline, SOON);
       await expect(page.locator('.lab-connection-title')).toHaveCount(0);
     });
 

@@ -129,6 +129,75 @@ describe('a turn Claude Code starts itself', () => {
     await session.dispose();
   });
 
+  // Claude Code 2.1.335's own order when a background command ends between turns (native-assumptions.local.test.ts): the notification, the level
+  // that no task runs, its state `running`, then the turn. One job ends once: no update between its end and its report reads finished (N24).
+  const wake = (task: string, status: string) => [
+    { type: 'system', subtype: 'task_updated', session_id: 'native', uuid: `u-${task}`, task_id: task, patch: { status } },
+    { type: 'system', subtype: 'task_notification', session_id: 'native', uuid: `n-${task}`, task_id: task, status, output_file: '/tmp/out', summary: 'done' },
+    { type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: `b-${task}`, tasks: [] },
+  ];
+  const state = (event: any) => event.activeTurnId || event.runtimeInfo.status !== 'idle' ? 'working'
+    : event.runtimeInfo.backgroundTasks?.some((task: { status: string }) => task.status === 'running') ? 'background' : 'finished';
+  async function backgroundTurn(native: ReturnType<typeof runtime>) {
+    const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+    const output = session.observe()[Symbol.asyncIterator]();
+    await session.sendMessage('Run the check in the background.');
+    native.push({ type: 'system', subtype: 'task_started', session_id: 'native', uuid: 's1', task_id: 'task-1', task_type: 'local_bash', description: 'sleep 3' });
+    native.push({ type: 'system', subtype: 'background_tasks_changed', session_id: 'native', uuid: 'b1', tasks: [{ task_id: 'task-1', task_type: 'local_bash' }] });
+    native.push({ type: 'result', subtype: 'success', is_error: false, session_id: 'native', uuid: 'r1', usage: {} });
+    await nextEvent(output, 'turn_completed');
+    native.push({ type: 'system', subtype: 'session_state_changed', session_id: 'native', uuid: 'i1', state: 'idle' });
+    return { session, output };
+  }
+  async function statesUntil(output: AsyncIterator<ProviderStreamItem>, last: string) {
+    const states: string[] = [];
+    for (;;) {
+      const next = await output.next();
+      if (next.done) throw new Error('Observation ended');
+      if (next.value.type !== 'observation') continue;
+      if (next.value.event.type === 'runtime_updated' && states.at(-1) !== state(next.value.event)) states.push(state(next.value.event));
+      if (next.value.event.type === last) return states;
+    }
+  }
+
+  it('starts when Claude Code is told a background command completed, so the job never reads finished before its report (N24)', async () => {
+    const native = runtime();
+    const { session, output } = await backgroundTurn(native);
+    for (const frame of wake('task-1', 'completed')) native.push(frame);
+    native.push({ type: 'system', subtype: 'session_state_changed', session_id: 'native', uuid: 'i2', state: 'running' });
+    native.push({ type: 'system', subtype: 'init', session_id: 'native', uuid: 'init-2', model: 'claude' });
+    native.push(assistant('a2', 'The check passed.'));
+    native.push({ type: 'result', subtype: 'success', is_error: false, session_id: 'native', uuid: 'r2', usage: {}, origin: { kind: 'task-notification' } });
+    const states = await statesUntil(output, 'turn_completed');
+    expect(states).not.toContain('finished');
+    expect((await session.runtimeInfo()).status).toBe('idle');
+    await session.dispose();
+  });
+
+  it('starts none for a task that was stopped, which Claude Code does not report', async () => {
+    const native = runtime();
+    const { session, output } = await backgroundTurn(native);
+    for (const frame of wake('task-1', 'stopped')) native.push(frame);
+    native.push({ type: 'system', subtype: 'session_state_changed', session_id: 'native', uuid: 'i2', state: 'idle' });
+    await expect.poll(() => session.nativeState().quiet).toBe(true);
+    expect((await session.runtimeInfo()).status).toBe('idle');
+    const kinds: string[] = [];
+    for (;;) { const next = await output.next(); if (next.value.type !== 'observation') continue; kinds.push(next.value.event.type); if (next.value.event.type === 'runtime_updated' && state(next.value.event) === 'finished') break; }
+    expect(kinds).not.toContain('turn_started');
+    await session.dispose();
+  });
+
+  it('ends a wake Claude Code gave up before any reply when it says it is idle again', async () => {
+    const native = runtime();
+    const { session, output } = await backgroundTurn(native);
+    for (const frame of wake('task-1', 'failed')) native.push(frame);
+    native.push({ type: 'system', subtype: 'session_state_changed', session_id: 'native', uuid: 'i2', state: 'idle' });
+    await nextEvent(output, 'turn_started');
+    await nextEvent(output, 'turn_completed');
+    await expect.poll(() => session.nativeState().quiet).toBe(true);
+    await session.dispose();
+  });
+
   it('does not take the reply of a subagent for a turn of its own', async () => {
     const native = runtime();
     const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });

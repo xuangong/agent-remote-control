@@ -91,4 +91,34 @@ describe(`the installed Claude Code (${installed ?? 'no version'}) against the d
       await expect.poll(() => session.nativeState().quiet, { timeout: 30_000, message: `Claude Code ${installed}: the adapter still counts the background command after it ended (${JSON.stringify(signals())})` }).toBe(true);
     } finally { await session.dispose(); await fixture.close(); }
   }, 90_000);
+
+  it('wakes itself to report a background command that completed, saying so first, so the job reads finished once, after the report (N24)', async () => {
+    let call = 0;
+    const fixture = await nativeFixture((_body, response) => {
+      call++;
+      if (call === 1) nativeReply(response, [{ type: 'tool_use', id: 'toolu_bg', name: 'Bash', input: { command: 'sleep 2; echo MARK', description: 'background sleep', run_in_background: true } }]);
+      else nativeReply(response, [{ type: 'text', text: `REPORT_${call}` }]);
+    });
+    const session = await ClaudeAgentSession.open({ sessionId: crypto.randomUUID(), cwd: fixture.cwd, model: MODEL, yolo: true }, fixture.options);
+    // What the session reads after each of its updates: working (a turn), background (a task runs) or finished.
+    const states: string[] = [];
+    const reports: string[] = [];
+    const follow = (async () => {
+      for await (const item of session.observe()) {
+        if (item.type !== 'observation') continue;
+        const event = item.event as { type: string; activeTurnId?: string | null; runtimeInfo?: { status: string; backgroundTasks?: { status: string }[] } };
+        if (event.type === 'turn_completed') reports.push('turn_completed');
+        if (event.type !== 'runtime_updated' || !event.runtimeInfo) continue;
+        const state = event.activeTurnId || event.runtimeInfo.status !== 'idle' ? 'working'
+          : event.runtimeInfo.backgroundTasks?.some(task => task.status === 'running') ? 'background' : 'finished';
+        if (states.at(-1) !== state) states.push(state);
+      }
+    })();
+    try {
+      await session.sendMessage('Start a background sleep, then report it.');
+      await expect.poll(() => reports.length, { timeout: 30_000, message: `Claude Code ${installed}: no wake turn reported the background command (${JSON.stringify(states)})` }).toBe(2);
+      expect(states.slice(states.indexOf('background')), `Claude Code ${installed}: the session read ${JSON.stringify(states)}; a job must read finished once, after the turn that reports it`)
+        .toEqual(['background', 'working', 'finished']);
+    } finally { await session.dispose(); await follow.catch(() => undefined); await fixture.close(); }
+  }, 90_000);
 });

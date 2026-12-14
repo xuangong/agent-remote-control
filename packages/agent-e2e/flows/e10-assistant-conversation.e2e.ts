@@ -37,6 +37,11 @@ describe.each(variants)('E10 at %s', (_name, view) => {
     const { context, page, words } = await openPage(browser, stack.sessionUrl('chief'), view);
     try {
       await waitForEntries(page, 2);
+      // The conversation begins on screen: nothing above its first message offers older activity, before any read (V19, N22).
+      for (let sample = 0; sample < 10; sample++) {
+        expect(await page.getByRole('button', { name: 'Load earlier activity' }).count()).toBe(0);
+        await page.waitForTimeout(100);
+      }
       await send(page, PROMPT);
       // While the test command runs, one live line says so.
       const live = page.locator('.agent-turn-status [role="status"]');

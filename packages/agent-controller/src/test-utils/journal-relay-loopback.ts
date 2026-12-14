@@ -10,6 +10,8 @@ import { sequentialEpochs } from '@orchardworks/agent-remote-journal/testing';
 export const HOST_ID = 'host-1';
 
 export interface RelayLoopbackOptions {
+  /** The Relay acknowledged `journalStart`: a window may say it holds the start of a session's history. */
+  historyStart?: true;
   /** The store a Relay that came back finds, so a reconnecting Controller meets the journal it left. */
   store?: MemoryJournalStore;
   /** The service's own limits, to make a quota refuse what a test publishes. */
@@ -70,6 +72,7 @@ export function relayLoopback(clock: VirtualClock, options: RelayLoopbackOptions
     published: (sessionKey, result) => { published.push({ sessionKey, result }); },
   });
   const writer = {
+    ...(options.historyStart ? { historyStart: true as const } : {}),
     send(json: string): void {
       const message = JSON.parse(json);
       fromPublisher.push(message);

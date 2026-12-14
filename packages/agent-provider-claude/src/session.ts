@@ -110,6 +110,8 @@ export class ClaudeAgentSession implements AgentSession {
    * which a resumed process runs before or with ours). A result for an input of ours ends the running turn once; a second one for it ends none.
    */
   private readonly answered: string[] = [];
+  /** The running turn began with the word that a background task finished, and Claude Code has not answered in it yet: its `idle` ends it (`adoptNativeTurn`). */
+  private wakeUnanswered = false;
   /** The input that started the running turn is still in Claude Code's queue behind input it runs first: a result now ends that input's turn, not ours. */
   private turnQueued = false;
   private readonly timeout: number;
@@ -369,11 +371,16 @@ export class ClaudeAgentSession implements AgentSession {
    * it is reported like any other turn and a sub-session's answer written after its background work reaches its bot (coordination gaps design 5).
    */
   private adoptNativeTurn(message: SDKMessage): void {
-    if (this.turnId || this.steering.size || this.disposed || this.failure) return;
     if ('parent_tool_use_id' in message && message.parent_tool_use_id) return;
     const replies = message.type === 'assistant' && message.message.model !== '<synthetic>' || message.type === 'stream_event' && (message.event.type as string) !== 'ping';
     const resultOnly = message.type === 'result' && !message.user_message_uuid && !this.resultIds.has(message.uuid);
-    if (!replies && !resultOnly) return;
+    if (replies || message.type === 'result') this.wakeUnanswered = false;
+    if (this.turnId || this.steering.size || this.disposed || this.failure) return;
+    // The word that a background task finished is where Claude Code's turn reporting it begins: from it to the report's result the session works,
+    // so one job reads finished once, after its report (N24), never between its end and the report.
+    const woken = this.background.reportsEnd(message as Record<string, any>);
+    if (!replies && !resultOnly && !woken) return;
+    this.wakeUnanswered = woken;
     this.turnId = randomUUID();
     this.turnQueued = false;
     this.usageLimit = undefined;
@@ -794,6 +801,17 @@ export class ClaudeAgentSession implements AgentSession {
       || message.type === 'assistant' && message.message.model === '<synthetic>' || message.type === 'system' && message.subtype === 'informational');
   }
 
+  /** Claude Code went idle without reporting the task that woke it: the turn opened for the report ends with nothing in it. */
+  private endUnansweredWake(): void {
+    this.wakeUnanswered = false;
+    this.children.finishTurn();
+    this.finishOpenItems();
+    this.emit({ type: 'turn_completed', provider: 'claude', usage: {} });
+    this.turnId = undefined;
+    this.status = 'idle';
+    this.runtimeUpdated();
+  }
+
   /** Whether the adapter knows a native message or transcript record; one it does not know is a diagnostic and no row (gap 10). */
   private known(message: unknown, delivery: 'live' | 'history'): boolean {
     return claudeNativeKnown(message, delivery, this.options.onDiagnostic);
@@ -819,6 +837,7 @@ export class ClaudeAgentSession implements AgentSession {
           try { acceptance?.({ disposition: 'started' }); } catch { /* Observers cannot fail the native runtime. */ }
         }
         this.adoptNativeTurn(message);
+        if (this.wakeUnanswered && message.type === 'system' && message.subtype === 'session_state_changed' && message.state === 'idle') { this.endUnansweredWake(); continue; }
         this.children.consume(message, this.turnId);
         this.background.consume(message);
         if ('parent_tool_use_id' in message && message.parent_tool_use_id) continue;

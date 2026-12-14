@@ -32,7 +32,7 @@ import { botViews, type BotPicture, type WindowGroupOperation } from '@orchardwo
 import { errorWords, type ConversationSync } from '@orchardworks/agent-client';
 import { FilePreviewOutlet, FilePreviewProvider, FilePreviewScope, OpeningReplyContext, TimelineSkeleton, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
 import { AssistantTopBar } from './AssistantTopBar.js';
-import { useConnectionTitle } from '../../kernel/ConnectionTitle.js';
+import { useConnectionTitle, useLinkOpening } from '../../kernel/ConnectionTitle.js';
 import { presenceView } from '../../kernel/bot-presence-view.js';
 import { AssistantDetailsHostContext, type AssistantDetailsHost } from '../../conversation/assistant/details-host.js';
 import { useAssistantNames } from '../../kernel/names-context.js';
@@ -351,10 +351,11 @@ const SharedTopBar = forwardRef<HTMLButtonElement, Omit<ComponentProps<typeof As
   shown: boolean;
 }>(function SharedTopBar({ place, row, project, name, shown, ...props }, ref) {
   const connection = useConnectionTitle(shown);
+  const opening = useLinkOpening();
   const shared = useSharedFeed(snapshot => project && row ? snapshot : undefined);
   const current = useMemo(() => row && project && shared ? projectShared(project, shared).sections.find(section => section.groupId === row.groupId)?.rows.find(item => item.viewId === row.viewId) ?? row : row, [row, project, shared]);
   const t = useTranslate();
   const presence = current ? presenceView(current.presenceFacts, t, current.assistant.state === 'needs_you' || !!current.staffNeedsYou) : undefined;
   const id = place.kind === 'bot' ? place.viewId : place.kind === 'session' ? `${place.session.providerId}:${place.session.nativeSessionId}` : place.groupId;
-  return <AssistantTopBar ref={ref} id={id} picture={current?.details.picture} name={current ? current.name : name} status={current?.assistant} {...(presence ? { presence } : {})} {...(connection ? { connection } : {})} {...props} />;
+  return <AssistantTopBar ref={ref} id={id} picture={current?.details.picture} name={current ? current.name : name} status={current?.assistant} {...(presence ? { presence } : {})} {...(connection ? { connection } : {})} {...(opening ? { opening } : {})} {...props} />;
 });

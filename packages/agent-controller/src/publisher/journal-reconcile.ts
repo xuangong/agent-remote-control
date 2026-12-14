@@ -8,11 +8,14 @@ import { digestOf, entryBytes, mergedRow, newestItems, type PublishOp, type Size
  */
 /**
  * The window entry of the newest items. `order` is the provider's declared reread order: a provider whose reread may permute the siblings of
- * a turn says so on the window, and the Relay compares each turn's siblings as a set (gap 11).
+ * a turn says so on the window, and the Relay compares each turn's siblings as a set (gap 11). `start` (with a Relay that acknowledged `journalStart`):
+ * the Host holds no history older than the timeline, so a window that holds all of it says it holds the start, and no reader is offered more above it.
  */
-export async function windowOp(timeline: readonly TimelineItem[], order: 'live' | 'siblings_unordered' = 'live', budget?: number): Promise<{ op: SizedOp; count: number; refused: string[] }> {
+export async function windowOp(timeline: readonly TimelineItem[], order: 'live' | 'siblings_unordered' = 'live', budget?: number, options: { start?: boolean } = {}): Promise<{ op: SizedOp; count: number; refused: string[] }> {
   const { block, refused } = await newestItems(timeline, digestOf, budget);
-  const op: PublishOp = { op: 'window', items: block, ...(order === 'siblings_unordered' ? { order } : {}) };
+  // `start`: the caller knows nothing older is on the Host; the window says so only when it holds every item, the first included.
+  const whole = block.length > 0 && block.length === timeline.length && refused.length === 0;
+  const op: PublishOp = { op: 'window', items: block, ...(order === 'siblings_unordered' ? { order } : {}), ...(options.start && whole ? { start: true as const } : {}) };
   return { op: { op, bytes: entryBytes(op) ?? 0 }, count: block.length, refused };
 }
 

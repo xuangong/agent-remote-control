@@ -5,6 +5,8 @@ import { FilePreviewContext, type FilePreviewRequest } from './FilePreviewContex
 import { createFilePreviewResourceContext } from './file-preview-resources.js';
 import { loadLocalResource } from './local-resource.js';
 import { MarkdownContent } from './MarkdownContent.js';
+import { hostMediaSource, MEDIA_PROBE_BYTES, MediaPlayer, memoryMediaSource } from './MediaPlayer.js';
+import type { MediaFileSource } from './media-stream.js';
 import { canPreviewImage } from './ResourceCard.js';
 import { ImagePreview } from './ImagePreview.js';
 import { renderHtmlPreview } from './html-preview.js';
@@ -26,6 +28,8 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
   const [failure, setFailure] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [unplayable, setUnplayable] = useState<number>();
+  /** An audio or video file read in parts, which the viewer streams. */
+  const [streamed, setStreamed] = useState<{ request: FilePreviewRequest; source: MediaFileSource }>();
   const target = fileTarget(request.locator);
   const filename = displayFilename(target.locator);
   const previewId = useId();
@@ -43,8 +47,20 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
     const deadline = window.setTimeout(() => {
       current = false; setLoading(false); setFailure(t('timeline.file.timedOut'));
     }, 20_000);
-    void loadLocalResource(request.context, target.locator, request.sourceLocator, undefined, attempt > 0).then(value => {
-      if (current) { setResult({ request, value }); setLoading(false); window.clearTimeout(deadline); }
+    setStreamed(undefined);
+    // Audio and video are read in parts, whatever their size; any other file, or a Host that reads no parts, is read whole.
+    const readRange = request.context.readRange;
+    const probe = readRange ? readRange(target.locator, request.sourceLocator, 0, MEDIA_PROBE_BYTES).catch(() => undefined) : Promise.resolve(undefined);
+    void probe.then(first => {
+      if (!current) return;
+      if (first?.status === 'available' && readRange) {
+        setStreamed({ request, source: hostMediaSource(first, (offset, length) => readRange(target.locator, request.sourceLocator, offset, length)) });
+        setLoading(false); window.clearTimeout(deadline);
+        return;
+      }
+      return loadLocalResource(request.context, target.locator, request.sourceLocator, undefined, attempt > 0).then(value => {
+        if (current) { setResult({ request, value }); setLoading(false); window.clearTimeout(deadline); }
+      });
     }).catch(error => {
       if (current) { setFailure(errorWords(error, t, 'timeline.file.loadFailed')); setLoading(false); window.clearTimeout(deadline); }
     });
@@ -56,7 +72,11 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
     ? { ...detail, contentBase64: detail.contentBase64 } : undefined;
   const isImage = available && canPreviewImage(available.mediaType);
   const mediaType = available?.mediaType.split(';', 1)[0]?.trim().toLowerCase();
-  const media = mediaType?.startsWith('video/') ? 'video' : mediaType?.startsWith('audio/') ? 'audio' : undefined;
+  const streamedSource = streamed?.request === request ? streamed.source : undefined;
+  const playedType = streamedSource?.mediaType ?? mediaType;
+  const media = playedType?.startsWith('video/') ? 'video' : playedType?.startsWith('audio/') ? 'audio' : undefined;
+  const mediaSource = useMemo(() => streamedSource ?? (available && media ? memoryMediaSource(available.mediaType, available.contentBase64) : undefined),
+    [streamedSource, available?.contentBase64, available?.mediaType, media]);
   const isMarkdown = mediaType === 'text/markdown' || mediaType === 'text/x-markdown' || /\.(?:md|markdown)$/i.test(filename);
   const isHtml = !isMarkdown && (mediaType === 'text/html' || /\.html?$/i.test(filename));
   const format = isMarkdown ? 'Markdown' : isHtml ? 'HTML' : undefined;
@@ -66,7 +86,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
   usePreviewVisibility(dialog, !isImage, `file:${request.context.scopeKey}:${request.locator}`);
   let text: string | undefined;
   let error = failure ?? (detail?.status === 'unavailable' ? detail.reason : detail?.status === 'failed' ? detail.message
-    : !loading && !available ? t('timeline.file.unavailable') : unplayable === attempt ? t('timeline.file.mediaUnplayable') : undefined);
+    : !loading && !available && !streamedSource ? t('timeline.file.unavailable') : unplayable === attempt ? t('timeline.file.mediaUnplayable') : undefined);
   if (available && !isImage && !media) {
     try {
       if (!textTypes.has(mediaType!)) throw new Error(t('timeline.file.unsupported'));
@@ -93,35 +113,16 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
       <div className="agent-file-body" data-rendered-markdown={renderedMarkdown || undefined} data-rendered-html={renderedHtml || undefined} aria-busy={loading}>
         {loading ? <p className="agent-file-message" role="status">{t('timeline.file.loading')}</p>
           : error ? <div className="agent-file-message" role="alert"><p>{error}</p><button type="button" onClick={() => retry(value => value + 1)}>{t('common.retry')}</button></div>
-          : available && media ? <MediaPlayer key={attempt} kind={media} mediaType={available.mediaType} contentBase64={available.contentBase64}
+          : mediaSource && media ? <MediaPlayer key={attempt} kind={media} source={mediaSource} name={filename}
             label={t(media === 'video' ? 'timeline.file.video' : 'timeline.file.audio', { filename })} onUnplayable={() => setUnplayable(attempt)} />
           : text !== undefined ? renderedMarkdown
             ? <MarkdownContent markdown={text} className="agent-file-markdown" resourceContext={resourceContext} sourceLocator={target.locator} />
             : renderedHtml ? <HtmlFileContent key={attempt} html={text} title={t('timeline.file.renderedHtml', { filename })} resourceContext={resourceContext} sourceLocator={target.locator} fresh={attempt > 0} />
             : <Suspense fallback={<p role="status" className="agent-file-message">{t('timeline.file.openingSource')}</p>}><ReadOnlyCode text={text} filename={filename} wrap={wrap} line={target.line} /></Suspense> : null}
       </div>
-      <footer className="agent-file-footer"><span>{t('timeline.file.readOnly')}</span><span>{available ? t('timeline.resource.bytes', { count: available.byteLength.toLocaleString() }) : t('timeline.file.localResource')}</span></footer>
+      <footer className="agent-file-footer"><span>{t('timeline.file.readOnly')}</span><span>{available || mediaSource ? t('timeline.resource.bytes', { count: (mediaSource ?? available)!.byteLength.toLocaleString() }) : t('timeline.file.localResource')}</span></footer>
     </div>
   </dialog>;
-}
-
-/**
- * Plays audio or video the Host sent whole, from a local object URL, so the player never leaves the page. Media the device
- * cannot decode is reported, and the preview says so with its Retry.
- */
-function MediaPlayer({ kind, mediaType, contentBase64, label, onUnplayable }: {
-  readonly kind: 'video' | 'audio'; readonly mediaType: string; readonly contentBase64: string; readonly label: string; readonly onUnplayable: () => void;
-}) {
-  const [url, setUrl] = useState<string>();
-  useEffect(() => {
-    const bytes = Uint8Array.from(atob(contentBase64), character => character.charCodeAt(0));
-    const value = URL.createObjectURL(new Blob([bytes], { type: mediaType }));
-    setUrl(value);
-    return () => URL.revokeObjectURL(value);
-  }, [contentBase64, mediaType]);
-  if (!url) return null;
-  const common = { className: 'agent-file-media', src: url, controls: true, preload: 'metadata', 'aria-label': label, onError: onUnplayable } as const;
-  return kind === 'video' ? <video {...common} playsInline /> : <audio {...common} />;
 }
 
 /** How long the file frame may take to load before the preview shows a static copy instead. */

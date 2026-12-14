@@ -13,7 +13,7 @@ import type { RuntimeNoticePresentation } from './RuntimeNoticeGroup.js';
 import { type AgentReplicaState } from '@orchardworks/agent-client';
 
 interface ConversationEntryProps extends Pick<AgentTimelineProps, 'onEditPrompt' | 'onInspectEntry' | 'resolveSessionLink'
-  | 'onResourceResolve' | 'onResourceRequest'>, RuntimeNoticePresentation {
+  | 'onResourceResolve' | 'onResourceRequest' | 'onResourceRangeRead'>, RuntimeNoticePresentation {
   entry: ProjectedTimelineEntry;
   entryKey: string;
   messageGroup?: MessageGroupPosition;
@@ -47,7 +47,7 @@ function sameRow(previous: ConversationEntryProps, next: ConversationEntryProps)
 
 // Unchanged history stays mounted without rebuilding its controls on every delta.
 export const ConversationEntry = memo(function ConversationEntry({ entry, entryKey, messageGroup, foot, agentId,
-  scopeKey, resources, onEditPrompt, onInspectEntry, inspected, searchSelected, resolveSessionLink, onResourceResolve, onResourceRequest,
+  scopeKey, resources, onEditPrompt, onInspectEntry, inspected, searchSelected, resolveSessionLink, onResourceResolve, onResourceRequest, onResourceRangeRead,
   previews, extension, noticeExpanded, noticeCount, onToggleNotice, noticeDetailsId, noticeControls, selection, selectionLabel, onSelect }: ConversationEntryProps) {
   const collapsed = noticeExpanded === false;
   // A message lists its attachments by their labels, without the images its prose already shows; Full, today's preview level,
@@ -65,7 +65,7 @@ export const ConversationEntry = memo(function ConversationEntry({ entry, entryK
           detailsId={noticeDetailsId} controls={noticeControls} />
       : <TimelineItemRenderer item={entry.item} entry={entry} messageGroup={messageGroup} resolveSessionLink={resolveSessionLink}
       resources={resources} resourceBindings={entry.resources} resourceScopeKey={scopeKey}
-      onResourceResolve={onResourceResolve} onResourceRequest={onResourceRequest} foot={foot} />}
+      onResourceResolve={onResourceResolve} onResourceRequest={onResourceRequest} onResourceRangeRead={onResourceRangeRead} foot={foot} />}
     {previews && agentId && entry.item.type !== 'error' && previewable(entry.item) ? <PreviewActions agentId={agentId} itemId={entryKey} text={previewText(entry.item)} controller={previews} /> : null}
     {!collapsed ? extension : null}
     {!collapsed ? <ResourceList bindings={everyResource ? entry.resources : attachments.bindings} labels={attachments.labels}

@@ -4,7 +4,7 @@
 // ?layout=window shows the same message in Window mode's workspace instead. ?codec=webm gives the film and the tone as WebM (VP9,
 // Opus) and Ogg (Opus), for a browser without H.264 and AAC (Playwright's Chromium on Linux); the default is the iPhone's MP4 and M4A.
 import { createRoot } from 'react-dom/client';
-import type { ResourceBinding, ResourceResponseState } from '@orchardworks/agent-remote-protocol';
+import type { ResourceBinding, ResourceRangeState, ResourceResponseState } from '@orchardworks/agent-remote-protocol';
 import { HttpPreviewClient, type AgentReplicaState } from '@orchardworks/agent-client';
 import { LocaleProvider, PreviewProvider, PreviewWorkspace } from '@orchardworks/agent-client-web/react';
 import { deviceChoices } from '../../src/kernel/device-choices.js';
@@ -41,6 +41,15 @@ const requestResource = async (binding: ResourceBinding): Promise<ResourceRespon
   return files[binding.locator] ?? { status: 'unavailable', reason: 'Local resource does not exist.' };
 };
 
+/** Parts of the audio and video, as the Host's reader answers `resource_range_request`. */
+const readResourceRange = async (locator: string, _source: string | undefined, offset: number, length: number): Promise<ResourceRangeState> => {
+  reads.push(`${locator}@${offset}`);
+  const held = files[locator];
+  if (held?.status !== 'available' || !/^(?:audio|video)\//.test(held.mediaType)) return { status: 'unavailable', reason: 'Local resource is not audio or video.' };
+  const bytes = atob(held.contentBase64);
+  return { status: 'available', mediaType: held.mediaType, byteLength: bytes.length, version: held.sha256, offset, contentBase64: btoa(bytes.slice(offset, offset + length)) };
+};
+
 const markdown = [
   '## The film is ready',
   `[▶ Watch the film](/work/Hedong/${clipName}) · [See a frame](/work/Hedong/preview.jpg) · [Hear the tone](./${toneName}) · [Old cut]( ./gone.mp4 ) · [Web page](https://example.com/)`,
@@ -65,7 +74,7 @@ const state: AgentReplicaState = {
 };
 
 localStorage.setItem('agent-remote:process-mode', 'concise');
-const conversation = <LabWorkbench state={state} sessionStatus="ready" actions={{ sendMessage: async () => {}, resolveResource, requestResource }} />;
+const conversation = <LabWorkbench state={state} sessionStatus="ready" actions={{ sendMessage: async () => {}, resolveResource, requestResource, readResourceRange }} />;
 const previews = new HttpPreviewClient('http://fixture/');
 
 function Fixture() {

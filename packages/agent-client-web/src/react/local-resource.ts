@@ -1,4 +1,4 @@
-import type { ResourceBinding, ResourceResponseState } from '@orchardworks/agent-remote-protocol';
+import type { ResourceBinding, ResourceRangeState, ResourceResponseState } from '@orchardworks/agent-remote-protocol';
 import { keyedError, type AgentReplicaState } from '@orchardworks/agent-client';
 
 export interface MarkdownResourceContext {
@@ -7,6 +7,8 @@ export interface MarkdownResourceContext {
   readonly resources: AgentReplicaState['resources'];
   readonly resolveResource?: (locator: string, sourceLocator?: string) => Promise<ResourceBinding>;
   readonly requestResource?: (binding: ResourceBinding) => Promise<void | ResourceResponseState>;
+  /** Reads part of an audio or video file on the Host; the media viewer streams through it. */
+  readonly readRange?: (locator: string, sourceLocator: string | undefined, offset: number, length: number) => Promise<ResourceRangeState>;
 }
 
 interface ResourceResolution { promise: Promise<ResourceBinding>; binding?: ResourceBinding }

@@ -138,3 +138,33 @@ it('plays video and audio the Host sent in the viewer, and says so with a retry 
   await rerender(container, <FilePreview request={{ ...audio, locator: './song.mp3' }} onClose={() => {}} />);
   await expect.poll(() => container.querySelector('audio')?.getAttribute('aria-label')).toBe('Audio: song.mp3');
 });
+
+it('reads audio and video in parts when the Host reads parts, and any other file whole', async () => {
+  URL.createObjectURL ??= () => 'blob:media';
+  URL.revokeObjectURL ??= () => {};
+  const ranges: [string, number, number][] = [];
+  const wholeReads: string[] = [];
+  const base = request('ranged-file', async () => { wholeReads.push('read'); return contents('plain text'); });
+  const film = btoa('\0'.repeat(100));
+  const context = { ...base.context, readRange: async (locator: string, _source: string | undefined, offset: number, length: number) => {
+    ranges.push([locator, offset, length]);
+    return locator.endsWith('.mp4')
+      ? { status: 'available' as const, mediaType: 'video/mp4', byteLength: 100, version: 'v1', offset, contentBase64: film }
+      : { status: 'unavailable' as const, reason: 'Local resource is not audio or video.' };
+  } };
+  const container = await render(<FilePreview request={{ ...base, locator: './film.mp4', context }} onClose={() => {}} />);
+  await expect.poll(() => container.querySelector('video')?.getAttribute('aria-label')).toBe('Video: film.mp4');
+  expect(container.textContent).toContain('100 bytes');
+  expect(wholeReads).toEqual([]);
+  // The film is in its first part: the player reads nothing more.
+  await expect.poll(() => container.querySelector('video')?.getAttribute('src')).toMatch(/^blob:/);
+  expect(ranges).toEqual([['./film.mp4', 0, 64 * 1024]]);
+
+  await rerender(container, <FilePreview request={{ ...base, locator: './notes.txt', context }} onClose={() => {}} />);
+  await expect.poll(() => container.textContent).toContain('plain text');
+  expect(wholeReads).toEqual(['read']);
+  // A Controller from before ranged reads refuses them: the file is read whole.
+  const older = { ...context, readRange: async () => { throw new Error('unsupported_command'); } };
+  await rerender(container, <FilePreview request={{ ...base, locator: './old.txt', context: older }} onClose={() => {}} />);
+  await expect.poll(() => wholeReads.length).toBe(2);
+});

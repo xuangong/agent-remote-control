@@ -181,6 +181,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
               onDownloadResource={actions.downloadResource}
               onResourceRequest={actions.requestResource}
               onResourceResolve={actions.resolveResource}
+              onResourceRangeRead={actions.readResourceRange}
               onReadDetail={actions.readDetail}
               questionDrafts={questionDrafts}
               onQuestionDraftChange={onQuestionDraftChange}

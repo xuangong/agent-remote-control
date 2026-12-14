@@ -7,7 +7,7 @@ import {
 import { canonicalJson } from './item-digest.js';
 import { pageJournal, type JournalPageRequest, type JournalPageResult } from './journal-pages.js';
 import { evictable, retainedFrom } from './retention.js';
-import { replacementOrder } from './replacement.js';
+import { interruptedWords, replacementOrder } from './replacement.js';
 import { CONTENT_REPLACING_TYPES, decideWindow, type WindowOrder, type WindowTail } from './window-decision.js';
 import { utf8ByteLength } from './utf8-size.js';
 import {
@@ -157,9 +157,12 @@ export class SessionJournal {
     return this.liveOnlyTotal;
   }
 
-  /** What a replacement keeps of this journal: its meta and its live-only items. */
+  /** What a replacement keeps of this journal at most: its meta, its live-only items and its open replies, which it carries when the reread lacks them. */
   keptBytes(): number {
-    return this.residentBytes() - (this.sizedTotal - this.liveOnlyTotal);
+    const resident = this.residentBytes();
+    let open = 0;
+    for (const item of this.items) if (!item.liveOnly && interruptedWords(item)) open += this.sizes.get(item.itemKey) ?? 0;
+    return resident - (this.sizedTotal - this.liveOnlyTotal) + open;
   }
 
   /**

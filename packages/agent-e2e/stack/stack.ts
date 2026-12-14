@@ -4,7 +4,8 @@
  *
  * Contract. `startStack(options)` resolves when the Relay serves the Workbench and the Controller is registered. `origin` is the page's
  * address; a fresh headless browser context is signed in as the local user by the Relay. `stopController` / `startController` stop and
- * start the Controller alone (its provider keeps its sessions); `restartRelay` stops the Relay and starts it again on the same port and
+ * start the Controller alone (its provider keeps its sessions), and `killController` stops it as SIGKILL does, keeping none of what it wrote while
+ * stopping; `restartRelay` stops the Relay and starts it again on the same port and
  * state, and the Controller reconnects by itself. `close` stops everything and removes the state. Nothing reads the user's home, their
  * Controller or any credential; each stack has its own state directory and invitation.
  *
@@ -12,7 +13,8 @@
  * context is signed out, a page opened on a session asks to sign in, and the issuer's page (or, with `automaticSignIn`, its redirect)
  * returns to the session as the owner `alice`. The Controller is paired through an invitation made as that owner.
  */
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { startOnFreePort } from './free-port.js';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -24,6 +26,7 @@ import { createDevboxServer } from '@orchardworks/agent-relay-node/devbox';
 import { actAsLocalUser } from './owner.js';
 import { createSignInGateway } from './gateway.js';
 import { scriptedProvider, type ScriptedProviderOptions } from './scripted-provider.js';
+import { startUplinkHold, type UplinkHold } from './uplink-hold.js';
 
 const WORKBENCH_DIST = resolve(import.meta.dirname, '../../agent-remote-lab/dist');
 /**
@@ -117,6 +120,8 @@ export async function startStack(options: StackOptions = {}) {
   let hostId = '';
   /** The device credential the Relay issued at the first connection; a Controller that starts again presents it, as an installed one does. */
   let credential: string | undefined;
+  /** The relay the next started Controller connects through while a flow holds its first read of the bots (`holdBotsRead`). */
+  let uplinkHold: UplinkHold | undefined;
   const startController = async () => {
     if (controller) throw new Error('The Controller is already running.');
     // The state directory is what gives the Controller its outbox (receipts of the messages it took), so a message sent while it is away waits at the Relay.
@@ -124,10 +129,29 @@ export async function startStack(options: StackOptions = {}) {
     controller = createAgentHost({ machine: STEADY_MACHINE, ...(options.incidents ? { incidents: { stateDir: join(state, 'incidents'), controllerVersion: runningVersion ?? '0.0.0-e2e' } } : {}), ...(options.summaryIntervalMs ? { summarySampling: true as const, summaryIntervalMs: options.summaryIntervalMs } : {}), ...(options.maintenance ? { maintenance: { stateDir: join(state, 'maintenance'), startedAt: Date.now(), ...(options.maintenance.supervisor ? { supervisor: { kind: 'launchd' as const } } : {}), exit: () => { maintenance.exits += 1; }, config: () => ({}), versions: () => ({}), log: () => undefined } } : {}), ...(options.teams ? { team: { stateDirectory: join(state, 'teams') } } : {}), ...(identity ? { controller: { identity, stateDir: join(state, 'controller'),
       restart: async (version: string) => { updates.restarts.push(version); }, release: async () => update!.release,
       install: async (release: ControllerRelease) => { updates.installed.push(release.version); } } } : {}), ...(options.succession ? { succession: { controllerId: installationId, stateDirectory: join(state, 'succession'), enrollment: true as const } } : {}),
-      ...(options.succession || options.workspaces ? { executionPolicy: { defaultWorkspace: workspace, allowedWorkspaceRoots: [workspace], lockPermissions: false } } : {}), ...(options.watcherLimits ? { transcriptWatcherLimits: options.watcherLimits } : {}), preview: { stateDirectory: join(state, 'controller') }, registrations: [provider.registration, ...otherProviders.map(other => other.registration)], installationId, name: 'E2E Host', uplink: { url: `ws://127.0.0.1:${port}/ws/remote-host`, remoteKey: credential ?? connection.remoteKey, onCredential: async issued => { credential = issued; } } });
+      ...(options.succession || options.workspaces ? { executionPolicy: { defaultWorkspace: workspace, allowedWorkspaceRoots: [workspace], lockPermissions: false } } : {}), ...(options.watcherLimits ? { transcriptWatcherLimits: options.watcherLimits } : {}), preview: { stateDirectory: join(state, 'controller') }, registrations: [provider.registration, ...otherProviders.map(other => other.registration)], installationId, name: 'E2E Host', uplink: { url: uplinkHold?.url ?? `ws://127.0.0.1:${port}/ws/remote-host`, remoteKey: credential ?? connection.remoteKey, onCredential: async issued => { credential = issued; } } });
     hostId = (await controller.ready).hostId;
   };
-  const stopController = async () => { const running = controller; controller = undefined; await running?.close(); };
+  const stopController = async () => {
+    const running = controller; controller = undefined; await running?.close();
+    const hold = uplinkHold; uplinkHold = undefined; await hold?.close();
+  };
+  /**
+   * The Controller is killed, as SIGKILL ends it: it writes nothing after this moment. Its process stops here as `stopController` stops it,
+   * and its state directories are put back as they were when it was killed, so what a graceful stop records (a turn it saw end) is not kept.
+   */
+  const killController = async () => {
+    const kept = await mkdtemp(join(tmpdir(), 'arc-e2e-killed-'));
+    const directories = ['teams', 'controller', 'succession', 'maintenance', 'incidents'];
+    try {
+      for (const name of directories) await cp(join(state, name), join(kept, name), { recursive: true }).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; });
+      await stopController();
+      for (const name of directories) {
+        await rm(join(state, name), { recursive: true, force: true });
+        await cp(join(kept, name), join(state, name), { recursive: true }).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; });
+      }
+    } finally { await rm(kept, { recursive: true, force: true }); }
+  };
   await startController();
 
   const asOwner = async <T>(call: Parameters<typeof actAsLocalUser<T>>[1]): Promise<T> => {
@@ -159,7 +183,18 @@ export async function startStack(options: StackOptions = {}) {
       return { code, output: JSON.parse(output) as Record<string, any> };
     },
     get hostName() { return 'E2E Host'; },
-    startController, stopController,
+    startController, stopController, killController,
+    /**
+     * The Controller started next reads which sessions are bots only once the returned function is called: its `bot_enablement` request waits
+     * on its way to the Relay, everything else passes. Call it before `startController`; the hold ends with that Controller.
+     */
+    async holdBotsRead(): Promise<() => void> {
+      if (controller) throw new Error('Hold the read of the bots before the Controller starts.');
+      await uplinkHold?.close();
+      const hold = await startUplinkHold(origin.replace(/^http/, 'ws'), text => text.includes('"type":"team_request"') && text.includes('"action":"bot_enablement"'));
+      uplinkHold = hold;
+      return () => hold.release();
+    },
     /** What the Controller's updater did: the versions it installed and the versions it asked the launcher to restart into. */
     updates,
     /** What the maintenance actions did: how many times a restart asked the Controller to exit. */
@@ -213,6 +248,18 @@ export async function startStack(options: StackOptions = {}) {
     /** The Relay goes away, as when the network is down: every request to it fails until `startRelay`, which starts it with its state. */
     async stopRelay() { if (gateway) throw new Error('The sign-in Relay keeps no state to start again from.'); await relay.close(); },
     async startRelay() { relay = await startRelay(); },
+    /**
+     * How many items the Relay's journal holds for a session of this Host, as its store has them now: a row the page showed from the
+     * Controller's live stream is in the journal once this counts it. Zero for a session it holds nothing of.
+     */
+    journalItems(nativeSessionId: string, providerId: string = provider.providerId): number {
+      if (gateway) throw new Error('The sign-in Relay keeps no journals.');
+      const db = new DatabaseSync(join(state, 'relay', 'relay', 'journals.sqlite'), { readOnly: true });
+      try {
+        const row = db.prepare('SELECT count(*) AS items FROM journal_items WHERE session_key LIKE ?').get(`%${providerId}%${nativeSessionId}`) as { items: number } | undefined;
+        return row?.items ?? 0;
+      } finally { db.close(); }
+    },
     async close() { await stopController(); await relay.close(); await gateway?.close(); await Promise.all([provider, ...otherProviders].map(each => each.registration.directory.close?.())); await rm(state, { recursive: true, force: true }); },
   };
 }

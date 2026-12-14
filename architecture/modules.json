@@ -268,7 +268,8 @@
         "E3",
         "E48",
         "E50",
-        "E51"
+        "E51",
+        "E61"
       ],
       "invariants": [
         "contiguous-sequence",
@@ -521,7 +522,8 @@
         "E55",
         "E57",
         "E58",
-        "E59"
+        "E59",
+        "E61"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -573,7 +575,8 @@
         "E2",
         "E4",
         "E5",
-        "E58"
+        "E58",
+        "E61"
       ],
       "invariants": [
         "native-owner"
@@ -733,7 +736,8 @@
         "E56",
         "E58",
         "E59",
-        "E59b"
+        "E59b",
+        "E61"
       ],
       "invariants": [
         "replica-absorb-by-key",
@@ -773,7 +777,7 @@
         "E52c",
         "E55",
         "E58",
-        "E60"
+        "E61"
       ],
       "invariants": [
         "replica-absorb-by-key"

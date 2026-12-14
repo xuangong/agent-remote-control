@@ -152,10 +152,21 @@ describe('open items', () => {
     expect(sync([{ row: row('u', 'ask', { item: { type: 'user_message', text: 'ask' } }) }])).toEqual({ outcome: 'unchanged' });
   });
 
-  it('does not carry an open item that is not live-only through a replacement', () => {
-    const { journal, sync } = seeded([done('a'), open('o', 'partial'), done('b')]);
+  it('carries an open item the reread lacks through a replacement, as live-only, and the next window without it changes nothing', () => {
+    const { journal, sync } = seeded([done('a'), done('b'), open('o', 'partial')]);
     expect(sync([done('a', 'changed'), done('b')])).toMatchObject({ outcome: 'replaced' });
-    expect(keys(journal)).toEqual(['a', 'b']);
+    const text = (key: string) => (journal.state().items.find(item => item.itemKey === key)?.body?.item as { text?: string } | undefined)?.text;
+    expect(journal.state().items.map(item => [item.itemKey, item.state, item.liveOnly])).toEqual([['a', 'complete', false], ['b', 'complete', false], ['o', 'open', true]]);
+    expect(text('o')).toBe('partial');
+    expect(journal.liveOnlyCount).toBe(1);
+    expect(sync([done('a', 'changed'), done('b')])).toEqual({ outcome: 'unchanged' });
+  });
+
+  it('replaces a carried open item by the reread that holds its key', () => {
+    const { journal, sync } = seeded([done('a'), open('o', 'partial')]);
+    sync([done('a', 'changed')]);
+    expect(sync([done('a', 'changed'), done('o', 'partial and the rest')])).toMatchObject({ outcome: 'replaced' });
+    expect(journal.state().items.map(item => [item.itemKey, item.state, item.liveOnly])).toEqual([['a', 'complete', false], ['o', 'complete', false]]);
   });
 });
 
@@ -165,6 +176,13 @@ describe('the room', () => {
     const meta = new SessionJournal({ meta: journal.state().meta, items: [] }, sequentialEpochs()).residentBytes();
     expect(journal.keptBytes()).toBe(meta + journal.liveOnlyBytes());
     expect(journal.liveOnlyBytes()).toBeGreaterThan(0);
+  });
+
+  it('counts an open item as kept, since a replacement carries it when the reread lacks it', () => {
+    const { journal } = seeded([done('a', 'a'.repeat(300)), open('o', 'o'.repeat(300))]);
+    const meta = new SessionJournal({ meta: journal.state().meta, items: [] }, sequentialEpochs()).residentBytes();
+    expect(journal.keptBytes()).toBeGreaterThan(meta + 300);
+    expect(journal.keptBytes()).toBeLessThan(journal.residentBytes() - 300);
   });
 });
 

@@ -48,11 +48,11 @@ export class WorkInFlight {
     this.writing = this.writing.then(() => this.store.write(text)).catch(() => undefined);
     return this.writing;
   }
-  /** A turn of the session started. */
-  turnStarted(ref: NativeSessionRef): Promise<void> {
+  /** A turn of the session started; `record` false only counts it as started in this run, for a session that is no bot's main session. */
+  turnStarted(ref: NativeSessionRef, record = true): Promise<void> {
     const key = nativeSessionRefKey(ref), was = this.running.get(key);
     this.started.add(key);
-    if (was?.turn) return this.writing;
+    if (!record || was?.turn) return this.writing;
     if (this.running.size >= KEPT && !was) return this.writing;
     this.running.set(key, { ...was, ref, turn: true });
     return this.save();

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
-import { BOT_INSTRUCTIONS_VERSION, busyNoteText, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, restartedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
+import { parseTaskInputs, BOT_INSTRUCTIONS_VERSION, busyNoteText, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, restartedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
 import { TaskDirectoryContext } from '../TaskDirectory.js';
 import { render } from '../../test/setup.js';
 import { UserMessageItem } from './MessageItem.js';
+import { foldedEventCount, onlyFoldedEvents } from './TaskInputItem.js';
 
 const message = (text: string) => ({ type: 'user_message' as const, text });
 
@@ -158,6 +159,18 @@ it('keeps a single event as its own line, and cards beside folded events stay vi
   const mixed = await render(<UserMessageItem item={message(text)} />);
   expect(mixed.querySelector('.agent-task-input')).not.toBeNull();
   expect(mixed.querySelector('.orchard-activity-group .orchard-disclosure-button')?.textContent).toBe('2 background events');
+});
+
+it('keeps the restart line in sight beside folded events, and an entry with one never joins a run of background events', async () => {
+  const text = joinTaskInputs([standingInstructionsText('Watch.'), itemChangedText({ title: 'T', what: 'w' }), restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 0 })]);
+  const container = await render(<UserMessageItem item={message(text)} />);
+  expect(container.querySelector('.orchard-activity-group .orchard-disclosure-button')?.textContent).toBe('2 background events');
+  const line = container.querySelector('details[data-item-change="restarted"]')!;
+  expect(line.closest('.orchard-activity-group')).toBeNull();
+  expect(line.querySelector('summary')?.textContent).toMatch(/^Controller restarted · .+ · work ended$/);
+  const inputs = parseTaskInputs(text)!;
+  expect(onlyFoldedEvents(inputs)).toBe(false);
+  expect(foldedEventCount(inputs)).toBe(2);
 });
 
 it('names the item an assignment serves in the folded line, and off the text, for a message and a brief', async () => {

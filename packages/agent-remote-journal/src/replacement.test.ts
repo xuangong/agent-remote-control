@@ -3,10 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { replacementOrder } from './replacement.js';
 import type { CompleteItemInput, JournalItem } from './types.js';
 
-/** An old item; a trailing `*` marks it live-only and a trailing `~` open. */
+/** An old item; a trailing `*` marks it live-only, a trailing `~` an open reply and a trailing `!` an open tool call. */
 const old = (name: string): JournalItem => ({
-  itemKey: name.replace(/[*~]$/, ''), providerId: 'codex', seqStart: 1, seqEnd: 1, sourceSeqRanges: [],
-  state: name.endsWith('~') ? 'open' : 'complete', liveOnly: name.endsWith('*'), body: null,
+  itemKey: name.replace(/[*~!]$/, ''), providerId: 'codex', seqStart: 1, seqEnd: 1, sourceSeqRanges: [],
+  state: /[~!]$/.test(name) ? 'open' : 'complete', liveOnly: name.endsWith('*'),
+  body: name.endsWith('~') ? { item: { type: 'assistant_message', text: 'The keeper climbed' }, timestamp: '2026-12-15T00:00:00.000Z', collapsed: [], resources: [] }
+    : name.endsWith('!') ? { item: { type: 'tool_call', callId: 'c1', name: 'shell', status: 'running', error: null, detail: { type: 'shell', command: 'ls' } }, timestamp: '2026-12-15T00:00:00.000Z', collapsed: [], resources: [] }
+    : null,
 });
 const read = (key: string): CompleteItemInput => ({
   row: { itemKey: key, providerId: 'codex', sourceKey: key, occurredAt: 0, item: { type: 'reasoning', text: key } },
@@ -32,7 +35,9 @@ describe('replacementOrder', () => {
     ['only live-only items', ['a*', 'b*'], ['m1'], ['a*', 'b*', 'm1']],
     ['a reordered reread', ['m1', 'a*', 'm2', 'b*'], ['m2', 'm1'], ['m2', 'b*', 'm1', 'a*']],
     ['a live-only key that the reread contains', ['m1', 'a*', 'm2'], ['m1', 'a', 'm2'], ['m1', 'a', 'm2']],
-    ['an open item the reread lacks', ['m1', 'x~', 'm2'], ['m1', 'm2'], ['m1', 'm2']],
+    ['an open reply the reread lacks, which never reached native history', ['m1', 'm2', 'x~'], ['m1', 'm2'], ['m1', 'm2', 'x*']],
+    ['an open reply the reread lacks between items', ['m1', 'x~', 'm2'], ['m1', 'm2'], ['m1', 'x*', 'm2']],
+    ['an open tool call the reread lacks', ['m1', 'x!', 'm2'], ['m1', 'm2'], ['m1', 'm2']],
     ['an open item that the reread contains', ['m1', 'x~', 'm2'], ['m1', 'x', 'm2'], ['m1', 'x', 'm2']],
     ['a live-only item after a live-only item the reread contains', ['m1', 'a*', 'b*'], ['m1', 'a'], ['m1', 'a', 'b*']],
   ])('%s', (_name, previous, reread, expected) => {
@@ -41,6 +46,11 @@ describe('replacementOrder', () => {
 });
 
 describe('replacementOrder carried open items', () => {
+  it('carries an open reply the reread lacks as live-only and still open, with its body', () => {
+    const [, carried] = replacementOrder([old('m1'), old('x~')], [read('m1')]);
+    expect(carried).toMatchObject({ kind: 'carried', item: { itemKey: 'x', state: 'open', liveOnly: true, body: { item: { text: 'The keeper climbed' } } } });
+  });
+
   it('carries an open live-only item as it is, still open', () => {
     const open = { ...old('x~'), liveOnly: true };
     const [carried] = replacementOrder([open], []);

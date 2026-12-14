@@ -37,7 +37,7 @@ Module: `agent-client/src/presentation/turns.ts` (`foldTurns`), `process-mode.ts
 - C19. A turn's `key` is its turn id when its rows carry one and no earlier turn took it, otherwise `pos:<first entry key>`; keys are unique in a fold, so views keep identity across folds.
 - C20. Names are stable: a name is picked by the FNV-1a hash of the assistant's key, so every device and both languages call the same assistant the same name, and no two assistants of an account share a name.
 - C21. The live line says what the assistant is doing now (tests, command, reading/editing/writing a named file, searching, fetching, a tool, compaction, background, thinking, planning, writing a reply, working) and the progress of the latest todo ("2 of 5 done"); in Chinese in the design voice.
-- C22. Times in the conversation are the person's own: the line of a Controller restart says "Controller restarted · Today 10:45 · work ended" / "Controller 已重启 · 今天 10:45 · 工作已中断" with the day line's words (`dayLineLabel`), never the UTC stamp the Relay wrote into the bot's input (IM audit N15). (Tests: agent-client-web `TaskInputItem.test.tsx` > "shows the notice of a Controller restart…by the person's own clock…"; e2e `e58-restart-and-wake-agree.e2e.ts`.)
+- C22. Times in the conversation are the person's own: the line of a Controller restart says "Controller restarted · Today 10:45 · work ended" / "Controller 已重启 · 今天 10:45 · 工作已中断" with the day line's words (`dayLineLabel`), never the UTC stamp the Relay wrote into the bot's input (IM audit N15). The line stays in sight: it is never folded with the background events (standing instructions, routines, item changes), since it explains a reply the person saw cut short, which stays above it (journal C30; IM audit N20). (Tests: agent-client-web `TaskInputItem.test.tsx` > "shows the notice of a Controller restart…by the person's own clock…", "keeps the restart line in sight beside folded events…"; e2e `e58-restart-and-wake-agree.e2e.ts`, `e61-restart-keeps-the-reply.e2e.ts`.)
 
 | Clause | Test(s) that prove it |
 |---|---|
@@ -62,7 +62,7 @@ Module: `agent-client/src/presentation/turns.ts` (`foldTurns`), `process-mode.ts
 | C19 | `turns.test.ts` > vector row "key: a turn is keyed by its id, a second turn of the same id and a turn without one by its first entry", and "T-1: every kind of row ..." (unique keys); "a long timeline" > "keys the same entries the same on every fold", "keeps the keys of the earlier turns when a row or a turn is appended" |
 | C20 | `assistant-name.test.ts` > "gives every assistant of an account a different name, the same in each language and order", "names one assistant among the others of its account, and alone by default", vector rows |
 | C21 | `work-summary.test.ts` > "liveStatus" (12 rows), "adds the progress of the latest todo", "speaks Chinese in the design voice" |
-| C22 | agent-client-web `TaskInputItem.test.tsx`; e2e `e58-restart-and-wake-agree.e2e.ts` |
+| C22 | agent-client-web `TaskInputItem.test.tsx`; e2e `e58-restart-and-wake-agree.e2e.ts`, `e61-restart-keeps-the-reply.e2e.ts` |
 
 Gaps: none. Closed 2026-11-21: C15, C16 and C19. Not covered by any clause: no test shows the work line, process mode and turn fold
 rendered together in the Workbench (component tier); out of scope for this module, noted for the browser layer.

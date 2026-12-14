@@ -6,20 +6,34 @@ import { browserStream, connectToRelay } from '@orchardworks/agent-remote-fixtur
 import { MemoryJournalStore } from '@orchardworks/agent-remote-journal';
 import { PROTOCOL_VERSION } from '@orchardworks/agent-remote-protocol';
 import { createRemoteHostUplinkClient } from '@orchardworks/agent-session-runtime';
+import { createHash } from 'node:crypto';
 import { vi } from 'vitest';
 
 export type Frame = Record<string, any>;
 const ORIGIN = 'http://relay.test';
 
-/** Fake timers and clock for everything below: the Relay, the uplink, the Controller's idle sweep and the simulator. */
+/**
+ * SHA-256 digests (the journal's item digests) computed at once on this thread: Web Crypto resolves them on a worker thread
+ * after real time, which a loaded machine stretches while the fake clock runs on. The digests are the same bytes.
+ */
+function digestsOnTheFakeClock(): void {
+  const subtle = globalThis.crypto.subtle;
+  subtle.digest = (async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
+    const name = (typeof algorithm === 'string' ? algorithm : algorithm.name).toUpperCase();
+    if (name !== 'SHA-256') throw new Error(`The seam digests SHA-256 only, not ${name}.`);
+    const bytes = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
+    const hash = createHash('sha256').update(bytes).digest();
+    return hash.buffer.slice(hash.byteOffset, hash.byteOffset + hash.byteLength);
+  }) as typeof subtle.digest;
+}
+
+/** Fake timers and clock for everything below: the Relay, the uplink, the Controller's idle sweep, the simulator and the digests. */
 export function fakeTime(): void {
+  digestsOnTheFakeClock();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
 }
 
-/**
- * Lets virtual time pass in steps until `check` holds, yielding to work that runs off the fake clock (digests) between steps; fails
- * after `withinMs` of virtual time, naming what never happened.
- */
+/** Lets virtual time pass in steps until `check` holds, yielding to the in-memory hand-offs between steps; fails after `withinMs` of virtual time, naming what never happened. */
 export async function until(check: () => boolean, label: string, withinMs = 5000): Promise<void> {
   for (let spent = 0; spent <= withinMs; spent += 50) {
     if (check()) return;

@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { CHAIN_APPROVAL_POLICY, isChainApprovalPolicy, SUB_SESSION_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TaskGoalReport, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
-import { AgentOperationRefusedError, type AgentSession, type AgentSessionGoal, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import { AgentOperationRefusedError, type AgentInputPart, type AgentMessageOptions, type AgentSession, type AgentSessionGoal, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { accountUsage, type SessionUsage, type UsageParts } from '../session-usage.js';
 import { worktreeAllows } from './worktree-defaults.js';
 import { watchBackground, type BackgroundWatch, type BackgroundWatchPorts } from './background-watch.js';
@@ -85,6 +85,9 @@ const REPORT_TOOL = /(^|[_.:\-/])(communicate_update|update_goal)$/;
 const goalReport = (goal: AgentSessionGoal): TaskGoalReport => ({ status: goal.status, ...(goal.iterations !== undefined ? { iterations: goal.iterations } : {}), ...(goal.tokensUsed !== undefined ? { tokensUsed: goal.tokensUsed } : {}),
   ...(goal.tokenBudget !== undefined && goal.tokenBudget >= 1 ? { tokenBudget: goal.tokenBudget } : {}), ...(goal.lastReason ? { lastReason: goal.lastReason.slice(0, 1024) } : {}) });
 
+/** How long the person's message waits for an automatic turn it stopped to end (S14) before it goes anyway. */
+export const YIELD_DEADLINE_MS = 5_000;
+
 /** What the person wrote into the session: their words and the id of the message. */
 export interface PersonInput { messageId: string; text: string }
 
@@ -95,6 +98,9 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
   // Whether input reached the session since the last turn ended: a turn without it is one the agent started itself (a background task woke it), which
   // answers no one's message again. A watch runs after a finished turn that left background work running, until a turn starts.
   let input = false, watch: BackgroundWatch | undefined;
+  // Whether a turn runs now, and who waits for it to end: the person's message makes an automatic turn yield (S14).
+  let turnRunning = false, turnEnded: Array<() => void> = [];
+  const endTurn = () => { turnRunning = false; const waiting = turnEnded; turnEnded = []; for (const resolve of waiting) resolve(); };
   const causeOfTurn = (): TurnCause | undefined => { const cause = causes.of(ref); return input || cause?.kind !== 'framed' ? cause : { kind: 'framed' }; };
   const pending = async () => (await session.nativeEvidence?.inspectReadiness())?.activeChildren;
   let counted = { tokens: 0, costUsd: 0 }, countedParts: UsageParts = {}, reportedLimit: string | undefined;
@@ -137,7 +143,8 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
               autoAnswer = () => { void approvals.covers(cwd).then(covered => covered ? approvals.allow(request.requestId) : undefined).catch(() => undefined); };
             }
           }
-          if (event.type === 'turn_started') { watch?.stop(); watch = undefined; background?.started?.(); }
+          if (event.type === 'turn_started') { turnRunning = true; watch?.stop(); watch = undefined; background?.started?.(); }
+          if (event.type === 'turn_completed' || event.type === 'turn_failed' || event.type === 'turn_canceled') endTurn();
           if (event.type === 'timeline' && event.item.type === 'user_message' && !event.item.withdrawn && event.item.text.trim()) {
             input = true;
             const cause = inputCause(event.item);
@@ -181,8 +188,27 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
       }
     } finally { watch?.stop(); await source.return?.(); }
   }
+  /**
+   * S14: the person's message never waits behind an automatic turn (one framed input started, or the agent started itself, such as a bot's turn after a
+   * Controller restart). The turn is stopped first and the message starts a turn of its own; what the stopped turn did stays in the conversation. The
+   * person's own turn, input queued for the next turn, a session that cannot stop a turn and framed input change nothing.
+   */
+  const yieldFor = async (text: string, options: AgentMessageOptions | undefined): Promise<void> => {
+    if (!turnRunning || options?.delivery === 'next_turn' || !session.cancel || session.capabilities.cancel === false) return;
+    if (causeOfTurn()?.kind !== 'framed' || inputCause({ text }).kind !== 'person') return;
+    const ended = new Promise<void>(resolve => turnEnded.push(resolve));
+    await session.cancel();
+    // The message goes after the stopped turn has ended, or at the deadline whatever the CLI did, never later.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([ended, new Promise<void>(resolve => { timer = setTimeout(resolve, YIELD_DEADLINE_MS); timer.unref?.(); })]).finally(() => clearTimeout(timer));
+  };
   return new Proxy(session, { get(target, key) {
     if (key === 'observe') return observe;
+    if (key === 'sendMessage') return async (text: string, options?: AgentMessageOptions) => { await yieldFor(text, options); return target.sendMessage(text, options); };
+    if (key === 'sendMessageContent' && target.sendMessageContent) return async (parts: readonly AgentInputPart[], options?: AgentMessageOptions) => {
+      await yieldFor(parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n'), options);
+      return target.sendMessageContent!(parts, options);
+    };
     if (key === 'respondToInteraction') return async (requestId: string, response: AgentInteractionResponse) => {
       const original = offered.get(requestId);
       // The person's choice for the chain: recorded, and the adapter hears the ordinary allow once.

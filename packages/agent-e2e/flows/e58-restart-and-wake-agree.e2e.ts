@@ -96,6 +96,8 @@ describe.each([
     // The restart ended the story's turn: the bot is woken with a turn of its own, which runs a while.
     await expect.poll(() => inputs(stack, session).filter(each => each.kind === 'restarted').length, { timeout: 20_000 }).toBe(restartsBefore + 1);
     await expect.poll(() => stack.provider.session(session)?.isRunning(), { timeout: 10_000 }).toBe(true);
+    // The person sees the bot at work on its own, and writes to it.
+    await page.waitForFunction(() => [...document.querySelectorAll('.lab-assistant-sentence')].some(line => (line as HTMLElement).offsetParent !== null && line.getAttribute('data-presence') === 'working'), undefined, { timeout: 10_000 });
     await expect.poll(() => input.isEditable(), { timeout: 10_000 }).toBe(true);
 
     const text = `Reply with AFTER ${layout}.`;
@@ -106,8 +108,9 @@ describe.each([
     expect(timed.replyMs, 'the message did not wait behind the bot\'s restart turn').toBeLessThan(ORDINARY_REPLY_MS);
     expect((stack.provider.session(session)?.sent ?? []).filter(sent => sent === text), 'delivered once').toHaveLength(1);
 
-    // The restart's line gives the person's local time, never the Relay's UTC stamp. It is folded with the other background events.
+    // Every frame from the stop to the answer, the header and the conversation said the same.
     const disagreeing = disagreements(await samples(page), stoppedAt);
+    // The restart's line gives the person's local time, never the Relay's UTC stamp. It is folded with the other background events.
     await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('.lab-bot-conversation .orchard-disclosure-button')].filter(button => button.textContent?.includes('background event')).at(-1)?.click());
     const restartLine = await page.locator('.lab-bot-conversation details[data-item-change="restarted"] > summary:visible').last().textContent();
     // The Controller started again within the last minute or two, by the page's own clock and zone.

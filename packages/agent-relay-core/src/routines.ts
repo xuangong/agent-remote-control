@@ -80,12 +80,13 @@ function unjudge(routine: Routine, run: number): void {
 /**
  * A run's result reached its bot: a routine wake, kept as the work routine's last wake (`beat.wokeAt`) so wakes close together go as one (W33).
  * Within `WORK_BATCH_MINUTES` of the last wake the result waits as a normal input instead: it goes with the bot's next input, or when its hold ends.
+ * The result of the person's test goes at once: they are waiting for it.
  */
-function batchResult(teams: readonly SavedTeam[], inbox: SavedTeam, chain: string, now: number): void {
+function batchResult(teams: readonly SavedTeam[], inbox: SavedTeam, chain: string, now: number, test: boolean): void {
   const box = inbox.inbox!, work = box.routines?.find(routine => routine.work);
   if (!work) return;
   const beat = work.beat ??= { watch: boardWatch(box.board), step: 0 };
-  if (now >= (beat.wokeAt ?? -Infinity) + WORK_BATCH_MINUTES * 60_000) { beat.wokeAt = now; return; }
+  if (test || now >=(beat.wokeAt ?? -Infinity) + WORK_BATCH_MINUTES * 60_000) { beat.wokeAt = now; return; }
   for (const team of teams) for (const message of team.messages) if (message.chain === chain && message.status === 'queued') message.priority = 'normal';
 }
 /** The work routine starts counting again from the floor: the board changed, a message reached the bot, or a run woke it. */
@@ -339,7 +340,7 @@ export class BotRoutines {
         // The run's own cost is settled: its record has a follow-on figure from now on, empty until the turn it woke ends.
         if (own) run.followOn ??= { turns: 0, tokens: 0, usd: 0 };
         // A run in a sub-session of its own that finished carries what it found, and the time it read up to, to the next run (design E).
-        if (own && by === 'run' && outcome === 'finished' && !routine.work && !routine.review) { this.carry(routine, run, reason, now); if (!routineSilent(reason)) batchResult(teams, team, chainId, now); }
+        if (own && by === 'run' && outcome === 'finished' && !routine.work && !routine.review) { this.carry(routine, run, reason, now); if (!routineSilent(reason)) batchResult(teams, team, chainId, now, run.trigger === 'test'); }
         if (used && own) {
           routine.usage = addUsage(routine.usage, dayKey(now, this.zone(routine)), { usd: used.usd, tokens: used.tokens });
           run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags;

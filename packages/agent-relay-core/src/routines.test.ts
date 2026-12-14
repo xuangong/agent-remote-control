@@ -435,6 +435,25 @@ describe('a standing bot\'s routines', () => {
     f.advance(30 * 60_000);
     expect(await polled()).toContain(held()[0]!.id);
   });
+  it('gives the result of the person\'s test of a routine at once, even within 30 minutes of the last wake', async () => {
+    const f = fixture();
+    await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Release', status: 'waiting' }] });
+    await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: { kind: 'every', minutes: 180 }, model: 'haiku' });
+    f.read(); f.advance(180 * 60_000); await f.fire();
+    const first = f.state().find(team => team.task)!;
+    await f.take(first.members[0]!.nativeSessionId!);
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: first.id, memberId: first.members[0]!.id, outcome: 'finished', text: 'First.' });
+    await f.take('chief');
+    const polled = async () => (await f.broker.hostCall('mac', { action: 'poll' }) as Array<{ messages: Array<{ id: string }> }>).flatMap(team => team.messages.map(message => message.id));
+    f.advance(60_000);
+    await f.broker.routineTest(ids.chief, 'Summary');
+    const test = f.state().filter(team => team.task).at(-1)!;
+    await f.take(test.members[0]!.nativeSessionId!);
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: test.id, memberId: test.members[0]!.id, outcome: 'finished', text: 'Tested.' });
+    const result = f.state().flatMap(team => team.messages).find(message => message.status === 'queued' && message.text.includes('Tested.'))!;
+    expect(result.priority).toBeUndefined();
+    expect(await polled()).toContain(result.id);
+  });
   it('settles a run on its own turn when another bot\'s turn in its chain ends first, and never counts that turn as the run\'s', async () => {
     const f = fixture();
     await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen });

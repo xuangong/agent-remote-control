@@ -30,8 +30,6 @@ import { PreviewProvider, PreviewWorkspace, SessionExcerptNavigation, TaskDirect
 import { SessionDockProvider } from '../kernel/SessionDock.js';
 import { SidebarResize } from '../features/windows/SidebarResize.js';
 import { VscodeTunnelScope } from '../kernel/vscode-tunnel.js';
-import { CommandPalette } from '../shell/CommandPalette.js';
-import { ShortcutsSheet } from '../shell/ShortcutsSheet.js';
 import type { AppScope } from './types.js';
 import { WindowRecovery } from './views/WindowRecovery.js';
 import { WindowMenus } from './views/WindowMenus.js';
@@ -51,7 +49,7 @@ import { EmptyWindow } from './views/EmptyWindow.js';
 import { WorkspaceNotices } from './views/WorkspaceNotices.js';
 import { SessionDocks } from './views/SessionDocks.js';
 import { TraceSection } from './views/TraceSection.js';
-import { useScreenPreload } from './lazy-screens.js';
+import { LazyCommandPalette, LazyShortcutsSheet, useScreenPreload } from './lazy-screens.js';
 import { SessionDialogs } from './views/SessionDialogs.js';
 import { InspectorRail } from './views/InspectorRail.js';
 import { WindowSheets } from './views/WindowSheets.js';
@@ -188,8 +186,8 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
     <PageSurface scope={scope} />
     </DesktopFrame>
     {/* Mounted only while open (it closes its modal as it unmounts, returning focus), so a closed palette adds no dialog to the page. */}
-    {searchOpen ? <CommandPalette open items={commandItems()} searchMessages={searchMessageText} onClose={() => setSearchOpen(false)} /> : null}
-    {shortcutsOpen ? <ShortcutsSheet windowMode={windowMode} onClose={closeShortcuts} /> : null}
+    {searchOpen ? <LazyCommandPalette open items={commandItems()} searchMessages={searchMessageText} onClose={() => setSearchOpen(false)} /> : null}
+    {shortcutsOpen ? <LazyShortcutsSheet windowMode={windowMode} onClose={closeShortcuts} /> : null}
     {sessionUseDialog}
   </SessionConversationSurfaces></RecoveryScope.Provider></PreviewScope></VscodeTunnelScope></ConversationConnectionScope.Provider></TrackViewScope.Provider></SessionDockProvider></WindowLayoutContext.Provider></WindowSessionBridgeContext.Provider></AskViewScope.Provider></SessionViewOperationsContext.Provider></SessionExcerptNavigation.Provider></SessionDescriptionsContext.Provider></LiveConnectionsContext.Provider></SharedDraftsContext.Provider></SharedFeedsContext.Provider></BotWorkbenchProvider></AssistantNamesContext.Provider></TaskDirectoryContext.Provider></HostUninstallationsContext.Provider></EndedWorkSessionsContext.Provider></IncidentReportContext.Provider>;
 }

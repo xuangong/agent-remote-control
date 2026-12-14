@@ -1,4 +1,4 @@
-import { RenameSessionDialog } from './RenameSessionDialog.js';
+import { LazyFavoriteDialog, LazyRenameSessionDialog } from '../lazy-session-dialogs.js';
 import { createPortal } from 'react-dom';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
@@ -7,7 +7,7 @@ import type { SessionTracking } from '../useSessionTracking.js';
 import type { VisibleSessionStar } from '../session-stars-client.js';
 import { sessionKey } from '../../../kernel/session-tree.js';
 import { favoriteChildren, favoriteNodes, visibleFavoriteNodes, type FavoriteNode } from '../favorite-tree.js';
-import { FavoriteDialog, type FavoriteEdit } from './FavoriteDialog.js';
+import type { FavoriteEdit } from './FavoriteDialog.js';
 import { useFavoriteDrag } from './useFavoriteDrag.js';
 export function FavoriteIcon({folder,expanded}:{folder?:boolean;expanded?:boolean}) {
   return <svg className="lab-favorite-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -108,7 +108,7 @@ export function FavoriteTree({favorites,tracking,trackedOnly=false,onFilterChang
       </div>
     </div>
     <p className="lab-favorite-drag-status" role="status">{drag.drag ? drag.drag.target ? t('sessions.favorites.movingPlace',{title:drag.drag.title}) : t('sessions.favorites.movingChoose',{title:drag.drag.title}) : ''}</p>
-    {renameSession?<RenameSessionDialog favorites={favorites} session={renameSession} onClose={()=>{setRenameSession(undefined);requestAnimationFrame(()=>focusNode(renameSession.favoriteId!));}}/>:null}
-    {edit?<FavoriteDialog favorites={favorites} edit={edit} onClose={()=>{const id=edit&&'node' in edit?edit.node.id:undefined;setEdit(undefined);requestAnimationFrame(()=>{if(id)focusNode(id);else root.current?.parentElement?.querySelector<HTMLButtonElement>('.lab-favorites-toolbar button')?.focus();});}}/>:null}
+    {renameSession?<LazyRenameSessionDialog favorites={favorites} session={renameSession} onClose={()=>{setRenameSession(undefined);requestAnimationFrame(()=>focusNode(renameSession.favoriteId!));}}/>:null}
+    {edit?<LazyFavoriteDialog favorites={favorites} edit={edit} onClose={()=>{const id=edit&&'node' in edit?edit.node.id:undefined;setEdit(undefined);requestAnimationFrame(()=>{if(id)focusNode(id);else root.current?.parentElement?.querySelector<HTMLButtonElement>('.lab-favorites-toolbar button')?.focus();});}}/>:null}
   </div>;
 }

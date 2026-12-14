@@ -1,13 +1,12 @@
-import type { WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
 import { runsInstalled } from './installed-app.js';
+import { attachLayoutRecorder, getLayoutDiagnosticsStatus, publishLayoutDiagnostics as publish, stopLayoutDiagnostics, type StopReason, type ViewportDecision,
+  type WindowSelectionDiagnostic } from './layout-diagnostics-status.js';
 
-// Diagnostics are opt-in and page-local. Never read text, URLs, session IDs or storage.
+export { getLayoutDiagnosticsStatus, recordKeyboardRefocus, recordViewportDecision, recordWindowSelection, stopLayoutDiagnostics, subscribeLayoutDiagnostics } from './layout-diagnostics-status.js';
+
+// Diagnostics are opt-in and page-local. Never read text, URLs, session IDs or storage. The recorder: the settings that start a
+// recording load it; the shell's calls reach it through `layout-diagnostics-status.ts`.
 const limits = { maxSamples: 800, frameWindowMs: 3000, recordingMs: 600_000 };
-type StopReason = 'manual' | 'timeout' | 'pagehide' | 'unmount';
-type Status = { recording: boolean; hasRecording: boolean; stopReason?: StopReason };
-type ViewportDecision = { aligned: boolean; height: number; layoutHeight: number; referenceHeight: number; editing: boolean; occluded: boolean };
-let status: Status = { recording: false, hasRecording: false };
-const listeners = new Set<() => void>();
 let samples: Record<string, unknown>[] = [];
 let startedAt: string | null = null;
 let stoppedAt: string | null = null;
@@ -21,7 +20,6 @@ let paneIds = new WeakMap<Element, number>();
 let windowIds = new WeakMap<object, number>();
 let nextPaneId = 0, nextWindowId = 0;
 const paneSelector = '.lab-session-family-pane, .lab-primary-conversation, .lab-side-conversation';
-type WindowSelectionDiagnostic = { source: 'local' | 'remote' | 'settled' | 'rejected' | 'discarded' | 'conflict'; previous: number; selected: number; revision: number; pending: number; bindingChanged?: true; operation?: WindowGroupOperation['type'] };
 function paneId(pane: Element) {
   let id = paneIds.get(pane);
   if (id === undefined) { id = ++nextPaneId; paneIds.set(pane, id); }
@@ -39,12 +37,6 @@ function describeTarget(target: EventTarget | null) {
 }
 
 
-export function getLayoutDiagnosticsStatus() { return status; }
-export function subscribeLayoutDiagnostics(listener: () => void) {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-function publish(next: Status) { status = next; listeners.forEach(listener => listener()); }
 const rounded = (value: number) => Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
 
 function bounds(element: Element | null) {
@@ -54,7 +46,7 @@ function bounds(element: Element | null) {
 }
 
 function capture(reason: string, decision?: ViewportDecision, event?: Event, selection?: WindowSelectionDiagnostic & { window?: number }) {
-  if (!status.recording) return;
+  if (!getLayoutDiagnosticsStatus().recording) return;
   const shell = document.querySelector<HTMLElement>('.lab-shell');
   const header = shell?.querySelector<HTMLElement>('.lab-mobile-navigation');
   const shellStyle = shell ? getComputedStyle(shell) : null;
@@ -92,18 +84,7 @@ function capture(reason: string, decision?: ViewportDecision, event?: Event, sel
   if (samples.length > limits.maxSamples) { samples.shift(); droppedSamples++; }
 }
 
-export function recordViewportDecision(phase: 'before' | 'after', decision: ViewportDecision) {
-  capture(`viewport-${phase}`, decision);
-}
-
-/** Records the shell asking the browser not to scroll for a field the keyboard will cover. */
-export function recordKeyboardRefocus(trigger: 'focusin' | 'click') {
-  capture(`refocus-${trigger}`);
-}
-
-/** Callers provide only layout indices and operation kinds, never bindings or request bodies. */
-export function recordWindowSelection(selection: WindowSelectionDiagnostic, owner?: object) {
-  if (!status.recording) return;
+function windowSelection(selection: WindowSelectionDiagnostic, owner?: object) {
   try {
     let window = owner && windowIds.get(owner);
     if (owner && window === undefined) { window = ++nextWindowId; windowIds.set(owner, window); }
@@ -112,7 +93,7 @@ export function recordWindowSelection(selection: WindowSelectionDiagnostic, owne
 }
 
 export function startLayoutDiagnostics() {
-  if (status.recording) return;
+  if (getLayoutDiagnosticsStatus().recording) return;
   samples = []; droppedSamples = 0; lastGeometry = '';
   paneIds = new WeakMap(); windowIds = new WeakMap(); nextPaneId = 0; nextWindowId = 0;
   startedAt = new Date().toISOString(); stoppedAt = null; origin = performance.now();
@@ -134,7 +115,7 @@ export function startLayoutDiagnostics() {
   const removals: (() => void)[] = [];
   const tick = () => {
     frame = 0;
-    if (!status.recording || document.hidden) return;
+    if (!getLayoutDiagnosticsStatus().recording || document.hidden) return;
     capture('frame');
     if (performance.now() < until) frame = requestAnimationFrame(tick);
   };
@@ -169,8 +150,7 @@ export function startLayoutDiagnostics() {
   transition('start');
 }
 
-export function stopLayoutDiagnostics(reason: StopReason = 'manual') {
-  if (!status.recording) return;
+function stop(reason: StopReason) {
   capture(`stop-${reason}`);
   cleanup?.(); cleanup = undefined;
   stoppedAt = new Date().toISOString();
@@ -183,6 +163,12 @@ export function clearLayoutDiagnostics() {
   publish({ recording: false, hasRecording: false });
 }
 
+attachLayoutRecorder({
+  viewportDecision: (phase, decision) => capture(`viewport-${phase}`, decision),
+  keyboardRefocus: trigger => capture(`refocus-${trigger}`),
+  windowSelection, stop,
+});
+
 export function exportLayoutDiagnostics() {
   // Omit unchanged fields so a short rotation report can be pasted into a conversation.
   let previous: Record<string, unknown> = {};
@@ -193,7 +179,7 @@ export function exportLayoutDiagnostics() {
     return JSON.stringify(changed);
   });
   const metadata = { format: 'arc-layout-diagnostics', version: 1, startedAt, stoppedAt,
-    recording: status.recording, stopReason: status.stopReason ?? null, environment, limits, droppedSamples,
+    recording: getLayoutDiagnosticsStatus().recording, stopReason: getLayoutDiagnosticsStatus().stopReason ?? null, environment, limits, droppedSamples,
     sampleEncoding: 'First sample is complete. Later samples inherit omitted top-level fields from the previous sample.' };
   return `${JSON.stringify(metadata).slice(0, -1)},"samples":[\n${encoded.join(',\n')}\n]}`;
 }

@@ -12,7 +12,7 @@ import type { MoveChoice } from './assistant/MoveDialog.js';
 import { delegatedWork, sessionFiles, timelineEntryKey, type AgentReplicaState, type RemoteSessionState, type RemoteSessionStatus } from '@orchardworks/agent-client';
 import { FilePreviewContext, useTaskDirectory, useTranslate, type AgentChildSessionView } from '@orchardworks/agent-client-web/react';
 import type { AssistantRef } from './assistant/AssistantDetails.js';
-import { SubagentDetails } from './assistant/SubagentDetails.js';
+import { LazySubagentDetails } from './assistant/lazy-subagent-details.js';
 import { subagentState } from '../kernel/bot-roster.js';
 import { ModelSettings } from './assistant/ModelSettings.js';
 import { PlanningControl } from './PlanningControl.js';
@@ -125,7 +125,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   } : undefined;
   // A native subagent is not an assistant: its details are its own small view, from the same files and live state.
   const liveState = state?.agent ? subagentState(state.agent.status) : undefined;
-  const subagentPanel = detailsShown && host?.subagent ? <SubagentDetails hostId={host.subagent.hostId} kind={host.subagent.kind ?? 'subagent'} title={host.subagent.title} parent={host.subagent.parent} goal={host.subagent.goal} state={host.subagent.state && host.subagent.state !== 'unknown' ? host.subagent.state : liveState} files={files}
+  const subagentPanel = detailsShown && host?.subagent ? <LazySubagentDetails hostId={host.subagent.hostId} kind={host.subagent.kind ?? 'subagent'} title={host.subagent.title} parent={host.subagent.parent} goal={host.subagent.goal} state={host.subagent.state && host.subagent.state !== 'unknown' ? host.subagent.state : liveState} files={files}
     openFile={assistantRef?.openFile} surface={host.surface} onClose={() => host.setOpen(false)} /> : null;
   const panel = host?.subagent ? subagentPanel : assistantRef && host ? <Suspense fallback={null}><AssistantDetails assistant={assistantRef} surface={host.surface} onClose={() => host.setOpen(false)} /></Suspense> : null;
   return panel && host?.surface === 'panel' && host.slot ? createPortal(panel, host.slot) : panel;

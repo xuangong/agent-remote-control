@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { getLayoutDiagnosticsStatus, recordKeyboardRefocus, recordViewportDecision } from './layout-diagnostics.js';
+import { getLayoutDiagnosticsStatus, recordKeyboardRefocus, recordViewportDecision } from './layout-diagnostics-status.js';
 
 const editable = 'input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]';
 

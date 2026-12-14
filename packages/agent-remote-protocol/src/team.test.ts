@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { decodeRemoteHostUplinkMessage, encodeRemoteHostUplinkMessage } from './remote-host-uplink.js';
-import { isTeam, isTeamAction, isTeamCreate, isTeamDelete, isTeamHostCall } from './team.js';
+import { isTeam, isTeamAction, isTeamCreate, isTeamDelete } from './team.js';
+import { isTeamHostCall } from './team-host.js';
 it('admits only the bounded Team contract over the Host uplink',()=>{
   const call={action:'claim',teamId:'team',memberId:'worker',messageId:'message'};
   expect(isTeamHostCall(call)).toBe(true);

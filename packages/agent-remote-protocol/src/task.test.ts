@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeRemoteHostUplinkMessage } from './remote-host-uplink.js';
-import { isTeam, isTeamHostCall, isTeamSeat, type Team } from './team.js';
+import { isTeam, type Team } from './team.js';
+import { isTeamHostCall, isTeamSeat } from './team-host.js';
 import { BOT_INSTRUCTIONS_VERSION, standingInstructionsText } from './bots.js';
 import { goalView, subGoalText, SUB_GOAL_OBJECTIVE_LIMIT, assistantMessageText, chiefChangedText, itemChangedText, itemTagText, splitItemTag, personWroteText, PERSON_WROTE_LIMIT, restartedText, isTaskView, roomTurnText, subSessionActivity, liveSubSessionActivity, botSubSessions, isTeamTask, joinTaskInputs, parseTaskInput, parseTaskInputs, taskBriefText, taskResultText, taskSenderName, taskUpdateText, TASK_BRIEF_LIMIT, TASK_GUIDANCE, TASK_RESULT_GUIDANCE } from './task.js';
 

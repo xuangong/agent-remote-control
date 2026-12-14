@@ -66,6 +66,7 @@ export * from './creation-source.js';
 export { BackgroundActivity, mergeBackgroundActivity } from './background-activity.js';
 
 export * from './team.js';
+export * from './team-host.js';
 export * from './task.js';
 
 export * from './resource-input.js';

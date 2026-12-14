@@ -6,7 +6,7 @@ import { BotFact, standingDelta, toldOf } from './bots.js';
 import { isChainAction } from './chains.js';
 import { isRoutine } from './routines.js';
 import { isRecordReview, ReviewLogEntry, reviewReason, REVIEW_LOG_KEPT, REVIEW_MIN_GAP_MS, REVIEW_MIN_TURNS, REVIEW_QUIET_MINUTES, REVIEW_READ_CHARS, REVIEW_RUNS_PER_DAY, REVIEW_WRITES } from './review.js';
-import { isTeamHostCall } from './team.js';
+import { isTeamHostCall } from './team-host.js';
 import { isUnattendedSettings } from './unattended.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/review.v1.json', import.meta.url), 'utf8'));

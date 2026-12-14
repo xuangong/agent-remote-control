@@ -14,6 +14,7 @@ import { SessionConversation, type SessionConversationProps } from './SessionCon
 import { hiddenConversationUnchanged } from './conversation-props.js';
 import { ToastActivity } from '../kernel/Toast.js';
 import { AssistantDetailsHostContext } from './assistant/details-host.js';
+import { FilePreviewContext } from '@orchardworks/agent-client-web/react';
 
 interface ConversationPresentation {
   visible: boolean;
@@ -38,6 +39,11 @@ interface CapturedDescriptor extends SessionSurfaceDescriptor {
   track: ContextType<typeof TrackViewScope>; ask: ContextType<typeof AskViewScope>;
   /** Where the assistant's details open, in either mode. */
   details: ContextType<typeof AssistantDetailsHostContext>;
+  /**
+   * Where a file the conversation opens shows, in either mode: the preview outlet of the surface that shows it (message-links L3). The
+   * conversation renders in a portal under the surfaces, above both modes, so it takes this from its destination, not from where it renders.
+   */
+  files: ContextType<typeof FilePreviewContext>;
 }
 interface Registration { mode: WorkbenchMode; active: boolean; destination: HTMLElement; descriptor: CapturedDescriptor }
 interface SurfaceEntry {
@@ -180,7 +186,9 @@ const ConversationSurface = memo(function ConversationSurface({ registry, entry,
     <WindowSessionBridgeContext.Provider value={descriptor.bridge}><WindowPresentationContext.Provider value={descriptor.presentedViewId}>
       <SessionTitleInteractionContext.Provider value={descriptor.titleInteraction}>
         <TrackViewScope.Provider value={descriptor.track}><AskViewScope.Provider value={descriptor.ask}>
-            <AssistantDetailsHostContext.Provider value={descriptor.details}><ConversationGate {...props} /></AssistantDetailsHostContext.Provider>
+            <AssistantDetailsHostContext.Provider value={descriptor.details}><FilePreviewContext.Provider value={descriptor.files}>
+              <ConversationGate {...props} />
+            </FilePreviewContext.Provider></AssistantDetailsHostContext.Provider>
         </AskViewScope.Provider></TrackViewScope.Provider>
       </SessionTitleInteractionContext.Provider>
     </WindowPresentationContext.Provider></WindowSessionBridgeContext.Provider>
@@ -192,14 +200,14 @@ export function SessionConversationMount({ mode, descriptor, active }: { mode: W
   const layout = useContext(WindowLayoutContext), bridge = useContext(WindowSessionBridgeContext);
   const presentedViewId = useContext(WindowPresentationContext), titleInteraction = useContext(SessionTitleInteractionContext);
   const track = useContext(TrackViewScope), ask = useContext(AskViewScope);
-  const details = useContext(AssistantDetailsHostContext);
+  const details = useContext(AssistantDetailsHostContext), files = useContext(FilePreviewContext);
   const destination = useRef<HTMLDivElement>(null), token = useRef(Symbol('conversation destination'));
   const captured: CapturedDescriptor = mode === 'window' ? { ...descriptor,
     layout: descriptor.layout ?? layout, bridge: descriptor.bridge ?? bridge,
     presentedViewId: descriptor.presentedViewId ?? presentedViewId, titleInteraction: descriptor.titleInteraction ?? titleInteraction,
-    track, ask, details,
+    track, ask, details, files,
   } : { ...descriptor, layout: undefined, bridge: undefined, presentedViewId: undefined, titleInteraction: undefined,
-    track: undefined, ask: undefined, details,
+    track: undefined, ask: undefined, details, files,
     props: { ...descriptor.props, familyRoot: false },
   };
   useLayoutEffect(() => {

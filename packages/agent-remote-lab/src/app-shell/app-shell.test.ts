@@ -16,6 +16,9 @@ describe('which requests the worker answers', () => {
     ['sign-in', get('/auth/login', 'navigate'), 'navigation'],
     ['a preview page', get('/p/abc/', 'navigate'), 'navigation'],
     ['the file frame', get('/file-frame', 'navigate'), 'navigation'],
+    ['a Host video the page streams', get('/__media-stream/0f8e3c2a-1b2c-4d5e-8f90-123456789abc/film.mp4'), 'stream'],
+    ['a stream address with a range', get('/__media-stream/token/clip%20one.webm?x=1'), 'stream'],
+    ['another origin\'s stream address', get('/__media-stream/token/film.mp4', 'cors', 'https://cdn.example'), 'pass'],
     ['the API', get('/v1/remote/hosts'), 'pass'],
     ['an account\'s API', get('/u/alice/v1/windows'), 'pass'],
     ['the access status', get('/auth/status'), 'pass'],
@@ -39,6 +42,7 @@ describe('the static routes, where the browser has them', () => {
     get('/assets/App-1a2b3c.js'), get('/assets/index-9f8e.css'),
     get('/v1/remote/hosts'), get('/u/alice/v1/windows'), get('/auth/status'), get('/app/icon-192.png'), get('/sw.js'),
     get('/assets/App-1a2b3c.js', 'cors', 'https://cdn.example'),
+    get('/__media-stream/0f8e3c2a-1b2c-4d5e-8f90-123456789abc/film.mp4'), get('/__media-stream/token/film.mp4', 'cors', 'https://cdn.example'),
   ])('send $url ($mode) where the worker would: to it only when it answers', request => {
     expect(routed(request)).toBe(routeOf(request, ORIGIN) === 'pass' ? 'network' : 'fetch-event');
   });

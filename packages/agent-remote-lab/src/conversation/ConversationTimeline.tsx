@@ -15,7 +15,7 @@ import { sessionReadKey, SharedFeedsContext, useSharedFeed } from '../kernel/sha
 
 export const ConversationTimeline = memo(function ConversationTimeline({ hostId, nativeTakeover, readOnly, state, sessionStatus, attachingAgentId, visible, readingPositions, actions, revealEntry,
   notice, hasTarget, runtimeMutationDisabled, syncing = false, onInspectEntry, onOpenChildSession, childrenFor, resolveSessionLink,
-  questionDrafts, onQuestionDraftChange, toolsTargetRef, toolsCollapsible, toolsScope, searchTriggerTarget, entrySelection, timelineStart, timelineEnd, loadingNotice, assistant, onQuote }: Pick<SessionWorkbenchProps, 'readOnly' | 'state' | 'sessionStatus' | 'attachingAgentId' | 'visible' | 'actions' | 'revealEntry' | 'onInspectEntry' | 'onOpenChildSession' | 'childrenFor' | 'resolveSessionLink' | 'questionDrafts' | 'onQuestionDraftChange' | 'timelineStart' | 'timelineEnd' | 'entrySelection' | 'loadingNotice' | 'assistant' | 'hostId'> & {
+  questionDrafts, onQuestionDraftChange, toolsTargetRef, toolsCollapsible, toolsScope, searchTriggerTarget, entrySelection, timelineStart, timelineEnd, loadingNotice, assistant, onQuote, ownSends = 0 }: Pick<SessionWorkbenchProps, 'readOnly' | 'state' | 'sessionStatus' | 'attachingAgentId' | 'visible' | 'actions' | 'revealEntry' | 'onInspectEntry' | 'onOpenChildSession' | 'childrenFor' | 'resolveSessionLink' | 'questionDrafts' | 'onQuestionDraftChange' | 'timelineStart' | 'timelineEnd' | 'entrySelection' | 'loadingNotice' | 'assistant' | 'hostId'> & {
     readingPositions: NonNullable<Parameters<typeof useTimelineScroll>[2]>; toolsTargetRef(node: HTMLDivElement | null): void; toolsCollapsible: boolean; toolsScope?: string;
     /** The session's notice when it belongs above the timeline: refused, failed or unavailable. */
     notice?: SessionNotice;
@@ -28,12 +28,15 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
     syncing?: boolean;
     /** Quotes a message into this conversation's composer; absent while the composer takes no text. */
     onQuote?(text: string): void;
+    /** How many messages the person has sent from the composer: each one shows at the latest, wherever the reader was. */
+    ownSends?: number;
   }) {
   const t = useTranslate();
   const reportStale = useStaleInteractionReport(hostId, state?.agent?.id);
   // After a request that ended, the person goes on with one action: a session that waits with nothing to answer is stopped first, then asked to continue.
   const continueSession = actions.sendMessage && !readOnly ? async () => {
     if (state?.agent?.status === 'waiting' && actions.cancel) await actions.cancel();
+    scroll.scrollToLatest();
     await actions.sendMessage!(t('timeline.interaction.continue'));
   } : undefined;
   const searchScope = JSON.stringify([state?.agent?.id, state?.timeline.epoch]);
@@ -56,6 +59,13 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
   const scroll = useTimelineScroll(JSON.stringify([state?.agent?.id]), visible, readingPositions, undefined,
     actions.loadOlder ? { hasOlder: state?.timeline.hasOlder === true, cursor: state?.timeline.entries[0]?.seqStart.toString(), load: actions.loadOlder } : undefined, contentRevision, 'bottom',
     lastEntry ? timelineEntryKey(lastEntry) : undefined, syncing);
+  // The person's own message shows at the latest, as in IM apps: wherever they were reading, the divider included, the timeline follows the end.
+  const sentShown = useRef(ownSends);
+  useLayoutEffect(() => {
+    if (sentShown.current === ownSends) return;
+    sentShown.current = ownSends;
+    scroll.scrollToLatest();
+  }, [ownSends]);
   // A message's context menu: Copy with its formatting, Quote into the composer, Resend a message not sent.
   const messageMenu = useMessageMenu({ state, ...(onQuote ? { onQuote } : {}), ...(actions.retryMessage && !readOnly ? { onResend: actions.retryMessage } : {}) });
   const consumedReveal = useRef<string>();

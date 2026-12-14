@@ -17,7 +17,7 @@ type Passed = Pick<SessionWorkbenchProps, 'composerStatus' | 'composerContext' |
 export function ConversationComposer({ composerStatus, composerContext, composerNotice, authenticationNotice, reauthenticate, hostNotice, uninstalledNotice, nativeTakeover, host, opening, openFailed,
   onPendingInputChange, pendingFirstInputContext, consoleCommands, onExecuteConsoleCommand, draftSessionKey, draftScope, imageDraftBinding, imageRecipient, messageDraft, onMessageDraftChange,
   sendLater, renderSessionSettingError, renderCommandError, handoff, readOnlyHint, endedNote, state, session, sessionStatus, visible, draftOnly, hasTarget, readOnly, controlReadOnly, recordingReadOnly,
-  mutationBlocked, chromeless, recipient, actions, feedbackActions, takeControl, onInspectCommand, quote, mentions }: Passed & {
+  mutationBlocked, chromeless, recipient, actions, feedbackActions, takeControl, onInspectCommand, onOwnSend, quote, mentions }: Passed & {
   state?: AgentReplicaState; session: RemoteSessionState; sessionStatus: RemoteSessionStatus; visible: boolean; draftOnly: boolean;
   /** The view has a session to show, resolved or not. */
   hasTarget: boolean;
@@ -33,6 +33,8 @@ export function ConversationComposer({ composerStatus, composerContext, composer
   /** The actions the view offers, and the same actions with their failures reported (sending goes through these). */
   actions: LabWorkbenchActions; feedbackActions: LabWorkbenchActions; takeControl: LabWorkbenchActions['takeControl'];
   onInspectCommand(command: AgentCommand): void;
+  /** The composer took one of the person's messages: the conversation shows it at the latest. */
+  onOwnSend(): void;
   /** A message quoted from the timeline, which the composer puts at the end of its draft. */
   quote?: { id: number; text: string };
   /** The bots `@` offers, and the ask. */
@@ -100,6 +102,7 @@ export function ConversationComposer({ composerStatus, composerContext, composer
             onDraftChange={onMessageDraftChange}
             onSendMessage={readOnly || mutationBlocked ? undefined : feedbackActions.sendMessage}
             sendLater={readOnly ? undefined : sendLater}
+            onOwnSend={onOwnSend}
             onCancel={actions.cancel}
             onSetSessionSetting={actions.setSessionSetting}
             renderSessionSettingError={renderSessionSettingError}

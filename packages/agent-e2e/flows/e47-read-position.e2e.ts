@@ -8,6 +8,8 @@
 // Claude Code's does, so a dormant bot is known only by what its Controller remembers. E47c (V20): a desktop tab's title starts with the
 // number of unread chats as one turns unread, and drops it once that chat is opened. E47d (V18): a chat read earlier on a device stays mounted
 // when the reader moves on, and coming back to it after a reply is a new opening with its own divider, on the desktop and on the phone.
+// E47e (V25): a chat opened at its divider, more unread than a screen holds, and the owner sends: their message shows at the latest, and
+// "Back to latest" neither stays nor counts it, on the desktop and on the phone.
 // Desktop and a phone viewport; `E2E_BROWSER=webkit` runs both in WebKit.
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -23,11 +25,14 @@ async function send(page: Page, text: string): Promise<void> {
 }
 
 const REPLY = 'The build is green.';
+/** A reply longer than a phone's or a desktop's screen. */
+const REPORT = Array.from({ length: 40 }, (_, index) => `Section ${index + 1}: step ${index + 1} of the release passed with every check green.`).join('\n\n');
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
   // The catalog lists sessions it does not hold open with no state, as Claude Code's does: a dormant bot is known only by what its Controller remembers.
   stack = await startStack({ teams: true, catalogState: 'unknown',
     turns: text => text.includes('Write the notes.') ? [{ reply: 'Notes written.', streamMs: 1000 }]
+      : text.includes('Write the report.') ? [{ reply: REPORT }]
       : text.includes('Check the build.') ? [{ tool: 'Bash', input: 'npm run build', output: 'built', ms: 3000 }, { reply: REPLY }] : undefined,
     sessions: {
       chief: { title: 'Chief', history: [{ role: 'user', text: 'Plan the release.' }, { role: 'assistant', text: 'Chief is ready.' }] },
@@ -258,5 +263,48 @@ it('E47d: a chat read earlier on this device and left mounted opens at a "New me
     await row(phone.page, 'Chief').click();
     await expect.poll(() => belowDivider(phone.page), { timeout: 10_000 }).toContain('Notes written.');
     expect(await phone.page.locator('.lab-bot-conversation [data-unread-divider]:visible').count()).toBe(1);
+  } finally { await phoneContext.close(); await desktop.context.close(); }
+}, 60_000);
+
+/** Where the conversation on screen stands: its distance from the latest, the "Back to latest" pill, and whether a message is wholly on screen. */
+const standing = (page: Page, text: string) => page.evaluate(text => {
+  const timeline = [...document.querySelectorAll<HTMLElement>('.lab-bot-conversation [data-testid="timeline"]')].find(node => node.offsetParent !== null)!;
+  const bounds = timeline.getBoundingClientRect();
+  const pill = [...document.querySelectorAll<HTMLElement>('.lab-bot-conversation .lab-back-to-latest')].find(node => node.offsetParent !== null);
+  const found = [...timeline.querySelectorAll<HTMLElement>('p, div')].filter(node => node.textContent?.trim() === text).at(-1)?.getBoundingClientRect();
+  return { fromLatest: Math.round(-timeline.scrollTop), pill: pill ? pill.innerText.replace(/\s+/g, ' ').trim() : null,
+    shown: !!found && found.height > 0 && found.top >= bounds.top && found.bottom <= bounds.bottom + 1 };
+}, text);
+
+it('E47e: sent from a chat opened at its "New messages" divider, your message shows at the latest and "Back to latest" never counts it, on a desktop and on a phone', async () => {
+  const desktop = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 } });
+  await team(stack, desktop.context);
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    const phone = await openPageIn(phoneContext, stack.origin + '/?mode=bot', { viewport: { width: 390, height: 844 }, mobile: true });
+    await row(phone.page, 'Chief').waitFor();
+    await row(desktop.page, 'Tracker').click();
+    await expect.poll(() => desktop.page.title(), { timeout: 10_000 }).toContain('Tracker · Orchard');
+    for (const [device, page, own] of [['desktop', desktop.page, 'Thanks, ship it.'], ['phone', phone.page, 'Thanks, tag it.']] as const) {
+      // Chief writes a report longer than the screen while no device shows it: unread.
+      expect((await stack.sessionCommand(['send', CHIEF(), 'Write the report.'])).code).toBe(0);
+      await expect.poll(() => unread(page, 'Chief'), { timeout: 20_000 }).toBe(true);
+      // Opened, Chief lands on the divider with the report below it and "Back to latest" offered.
+      await row(page, 'Chief').click();
+      await expect.poll(() => belowDivider(page), { timeout: 10_000 }).toContain('Section 1:');
+      await expect.poll(async () => (await standing(page, own)).pill, { timeout: 10_000 }).not.toBeNull();
+      // The owner answers from there: their message shows at the latest, with no pill and nothing counted.
+      await page.locator('.lab-bot-conversation [data-testid="prompt-input"]:visible').first().click();
+      await page.keyboard.type(own);
+      await page.locator('.lab-bot-conversation [data-testid="prompt-submit"]:visible').first().click();
+      await expect.poll(() => standing(page, own), { timeout: 5_000 }).toMatchObject({ shown: true, pill: null });
+      expect((await standing(page, own)).fromLatest, device).toBeLessThanOrEqual(64);
+      // Chief's answer to it follows at the latest too.
+      await expect.poll(() => stack.provider.session('chief')?.sent.some(text => text.includes(own)) ?? false, { timeout: 10_000 }).toBe(true);
+      await page.waitForTimeout(1_000);
+      expect(await standing(page, own), device).toMatchObject({ pill: null });
+      // Each device leaves Chief before the next report.
+      if (device === 'desktop') await row(page, 'Tracker').click();
+    }
   } finally { await phoneContext.close(); await desktop.context.close(); }
 }, 60_000);

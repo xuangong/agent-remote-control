@@ -77,6 +77,9 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   // A message quoted from the timeline's menu goes into this conversation's composer, when the composer takes text.
   const [quote, setQuote] = useState<{ id: number; text: string }>();
   const quoteMessage = useCallback((text: string) => setQuote(previous => ({ id: (previous?.id ?? 0) + 1, text })), []);
+  // Each message the person sends from the composer: the timeline shows it at the latest.
+  const [ownSends, setOwnSends] = useState(0);
+  const countOwnSend = useCallback(() => setOwnSends(count => count + 1), []);
   // Rows kept from an earlier read stay on screen at once; while the Relay has not confirmed them the header says so and their requests wait.
   const online = useBrowserOnline();
   const sync = conversationSync(state, { online, ...(host ? { hostOnline: host.online } : {}) });
@@ -129,7 +132,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
       notice={timelineNotice} hasTarget={hasTarget} runtimeMutationDisabled={runtimeMutationDisabled} syncing={sync !== undefined}
       onInspectEntry={onInspectEntry} onOpenChildSession={onOpenChildSession} childrenFor={childrenFor} resolveSessionLink={resolveSessionLink}
       questionDrafts={questionDrafts} onQuestionDraftChange={onQuestionDraftChange} entrySelection={entrySelection} timelineStart={timelineStart} timelineEnd={timelineEnd} loadingNotice={loadingNotice} assistant={timelineAssistant}
-      onQuote={quotable ? quoteMessage : undefined} /></OpeningReplyContext.Provider>
+      onQuote={quotable ? quoteMessage : undefined} ownSends={ownSends} /></OpeningReplyContext.Provider>
     {headingMode === 'toolbar' && timelineToolsTarget ? createPortal(<SessionHeadingActionsPresentationContext.Provider value="inline">{workspaceLink}{sessionManager}{viewOptions}{toggle}</SessionHeadingActionsPresentationContext.Provider>, timelineToolsTarget) : null}
     <ConversationComposer composerStatus={composerStatus} composerContext={composerContext} composerNotice={composerNotice} authenticationNotice={authenticationNotice} reauthenticate={reauthenticate}
       hostNotice={hostNotice} {...(notice?.kind === 'host_uninstalled' ? { uninstalledNotice: notice } : {})} nativeTakeover={nativeTakeover} host={host} opening={opening} openFailed={openFailed} onPendingInputChange={onPendingInputChange}
@@ -138,7 +141,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
       sendLater={sendLater} readOnlyHint={readOnlyHint} {...(endedNote ? { endedNote } : {})} renderSessionSettingError={renderSessionSettingError} renderCommandError={renderCommandError} handoff={handoff} state={state} session={session}
       sessionStatus={sessionStatus} visible={visible} draftOnly={draftOnly} hasTarget={hasTarget} readOnly={readOnly} controlReadOnly={controlReadOnly} recordingReadOnly={recordingReadOnly}
       mutationBlocked={mutationBlocked} chromeless={assistantChrome || tileChrome} recipient={assistant?.name} actions={actions} feedbackActions={suppliedFeedbackActions}
-      takeControl={suppliedActions.takeControl} mentions={mentions} onInspectCommand={command => { if (state?.agent) setInspected({ agentId: state.agent.id, command }); }} quote={quote} />
+      takeControl={suppliedActions.takeControl} mentions={mentions} onInspectCommand={command => { if (state?.agent) setInspected({ agentId: state.agent.id, command }); }} onOwnSend={countOwnSend} quote={quote} />
     {selectedCommand && state ? <AgentCommandDetails key={`${state.agent?.id}:${selectedCommand.id}`} command={selectedCommand} resources={state.resources}
       onRequestResource={actions.requestResource} onResolveResource={actions.resolveResource}
       resourceScopeKey={JSON.stringify([state.agent?.id, selectedCommand.id])}

@@ -146,7 +146,8 @@
         "E53",
         "E54",
         "E55",
-        "E56"
+        "E56",
+        "E58"
       ],
       "invariants": [
         "wire-compatibility"
@@ -398,7 +399,8 @@
         "E54",
         "E55",
         "E57",
-        "E56"
+        "E56",
+        "E58"
       ],
       "invariants": [
         "lease-single-owner",
@@ -510,7 +512,8 @@
         "E53",
         "E54",
         "E55",
-        "E57"
+        "E57",
+        "E58"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -561,7 +564,8 @@
         "E1",
         "E2",
         "E4",
-        "E5"
+        "E5",
+        "E58"
       ],
       "invariants": [
         "native-owner"
@@ -718,7 +722,8 @@
         "E48",
         "E50",
         "E54",
-        "E56"
+        "E56",
+        "E58"
       ],
       "invariants": [
         "replica-absorb-by-key",
@@ -756,7 +761,8 @@
         "E52",
         "E52b",
         "E52c",
-        "E55"
+        "E55",
+        "E58"
       ],
       "invariants": [
         "replica-absorb-by-key"
@@ -963,7 +969,8 @@
         "E52c",
         "E55",
         "E57",
-        "E56"
+        "E56",
+        "E58"
       ],
       "invariants": [
         "draft-ownership",
@@ -988,7 +995,8 @@
         "E5",
         "E6",
         "E47",
-        "E56"
+        "E56",
+        "E58"
       ],
       "invariants": []
     },
@@ -1011,7 +1019,8 @@
         "E5",
         "E10",
         "E22",
-        "E47"
+        "E47",
+        "E58"
       ],
       "invariants": [
         "recovery-notice"

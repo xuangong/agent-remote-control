@@ -9,7 +9,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools, inputs, team } from './bot-team.js';
-import { launchBrowser, openPage, openPageIn } from './browser.js';
+import { launchBrowser, openPageIn } from './browser.js';
 import { holdsText, showsText } from './page.js';
 import { botIdOf, presenceOf, release, sendAndTime } from './send-at-release.js';
 
@@ -19,6 +19,7 @@ const RESTART_TURN_MS = 8_000;
 const ORDINARY_REPLY_MS = 3_000;
 const COLD_RESUME_MS = 2_500;
 const STORY = 'Tell the lighthouse story.';
+const PERSON_ZONE = 'Asia/Shanghai';
 
 let stack: Stack; let browser: Browser;
 const contexts: Partial<Record<'desktop' | 'phone', BrowserContext>> = {};
@@ -31,11 +32,10 @@ beforeAll(async () => {
       tracker: { title: 'Tracker', history: [{ role: 'user', text: 'Track the build.' }, { role: 'assistant', text: 'Tracker is ready.' }] },
     } });
   browser = await launchBrowser();
-  const desktop = await openPage(browser, stack.origin + '/', { viewport: { width: 1280, height: 800 } });
-  await team(stack, desktop.context);
-  await desktop.page.close();
-  contexts.desktop = desktop.context;
-  contexts.phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  // The person lives eight hours from UTC, as CI's machines do not: a UTC time shown as local would read eight hours off.
+  contexts.desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: PERSON_ZONE });
+  await team(stack, contexts.desktop);
+  contexts.phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: PERSON_ZONE });
   for (const context of Object.values(contexts)) await context!.addInitScript(watchAgreement);
 });
 afterAll(async () => { await browser?.close(); await stack?.close(); });
@@ -113,8 +113,8 @@ describe.each([
     // The restart's line gives the person's local time, never the Relay's UTC stamp. It is folded with the other background events.
     await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('.lab-bot-conversation .orchard-disclosure-button')].filter(button => button.textContent?.includes('background event')).at(-1)?.click());
     const restartLine = await page.locator('.lab-bot-conversation details[data-item-change="restarted"] > summary:visible').last().textContent();
-    // The Controller started again within the last minute or two, by the page's own clock and zone.
-    const clocks = await page.evaluate(() => [0, 60_000, 120_000].map(ago => { const at = new Date(Date.now() - ago); return [at.getHours(), at.getMinutes()].map(part => String(part).padStart(2, '0')).join(':'); }));
+    // The Controller started again within the last minute or two, by the clock of the person's zone (never the test machine's, which may be UTC).
+    const clocks = [0, 60_000, 120_000].map(ago => new Intl.DateTimeFormat('en-GB', { timeZone: PERSON_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(Date.now() - ago));
     expect(restartLine).not.toMatch(/\d{4}-\d\d-\d\dT\d\d:\d\dZ/);
     expect(clocks.map(clock => `Controller restarted · Today ${clock} · work ended`)).toContain(restartLine);
 

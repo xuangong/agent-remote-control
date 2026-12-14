@@ -136,13 +136,15 @@ it('shows a stop of everything the bot ran as one quiet line naming who stopped 
 });
 
 it('shows the notice of a Controller restart as one line saying since when by the person\'s own clock, with what ended beneath (sub-session results R9, timeline-turns C22)', async () => {
-  // A minute after the restart: the same day wherever the person is, since every zone's offset is a whole quarter hour.
+  // The person is in Shanghai (UTC+8), whatever zone the test machine has: 11:00 UTC is their 19:00, a minute before now.
+  const zone = process.env.TZ;
+  process.env.TZ = 'Asia/Shanghai';
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(Date.parse('2026-12-10T11:01:00Z'));
-  const restarted = new Date(Date.parse('2026-12-10T11:00:00Z')), clock = [restarted.getHours(), restarted.getMinutes()].map(part => String(part).padStart(2, '0')).join(':');
-  const container = await render(<UserMessageItem item={message(restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 1 }))} />).finally(() => vi.useRealTimers());
+  const container = await render(<UserMessageItem item={message(restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 1 }))} />)
+    .finally(() => { vi.useRealTimers(); if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
   const line = container.querySelector('details[data-item-change="restarted"]')!;
-  expect(line.querySelector('summary')?.textContent).toBe(`Controller restarted · Today ${clock} · work ended`);
+  expect(line.querySelector('summary')?.textContent).toBe('Controller restarted · Today 19:00 · work ended');
   expect(line.querySelector('summary')?.textContent).not.toContain('2026-12-10T11:00Z');
   expect(line.textContent).toContain('your running turn and 1 background task');
   expect(container.querySelector('.agent-message-user')).toBeNull();

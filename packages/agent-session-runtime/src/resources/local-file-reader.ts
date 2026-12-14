@@ -64,9 +64,10 @@ export async function createLocalFileResourceReader(
         const bytes = buffer.slice(0, length);
         const mediaType = detectMediaType(bytes);
         const image = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(mediaType);
-        if (!image) {
+        const media = mediaType.startsWith('audio/') || mediaType.startsWith('video/');
+        if (!image && !media) {
           if (!['text/plain', 'text/html', 'image/svg+xml', 'application/json'].includes(mediaType) || bytes.includes(0)) {
-            return unavailable('Local resource is not a supported image or UTF-8 text file.');
+            return unavailable('Local resource is not a supported image, audio, video or UTF-8 text file.');
           }
           if (bytes.byteLength > DEFAULT_MAX_LOCAL_TEXT_BYTES) return unavailable('Text preview exceeds the 1 MiB limit.');
         }

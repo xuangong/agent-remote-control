@@ -55,6 +55,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
     ? { ...detail, contentBase64: detail.contentBase64 } : undefined;
   const isImage = available && canPreviewImage(available.mediaType);
   const mediaType = available?.mediaType.split(';', 1)[0]?.trim().toLowerCase();
+  const media = mediaType?.startsWith('video/') ? 'video' : mediaType?.startsWith('audio/') ? 'audio' : undefined;
   const isMarkdown = mediaType === 'text/markdown' || mediaType === 'text/x-markdown' || /\.(?:md|markdown)$/i.test(filename);
   const isHtml = !isMarkdown && (mediaType === 'text/html' || /\.html?$/i.test(filename));
   const format = isMarkdown ? 'Markdown' : isHtml ? 'HTML' : undefined;
@@ -65,7 +66,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
   let text: string | undefined;
   let error = failure ?? (detail?.status === 'unavailable' ? detail.reason : detail?.status === 'failed' ? detail.message
     : !loading && !available ? t('timeline.file.unavailable') : undefined);
-  if (available && !isImage) {
+  if (available && !isImage && !media) {
     try {
       if (!textTypes.has(mediaType!)) throw new Error(t('timeline.file.unsupported'));
       text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(available.contentBase64), character => character.charCodeAt(0)));
@@ -91,6 +92,8 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
       <div className="agent-file-body" data-rendered-markdown={renderedMarkdown || undefined} data-rendered-html={renderedHtml || undefined} aria-busy={loading}>
         {loading ? <p className="agent-file-message" role="status">{t('timeline.file.loading')}</p>
           : error ? <div className="agent-file-message" role="alert"><p>{error}</p><button type="button" onClick={() => retry(value => value + 1)}>{t('common.retry')}</button></div>
+          : available && media ? <MediaPlayer key={attempt} kind={media} mediaType={available.mediaType} contentBase64={available.contentBase64}
+            label={t(media === 'video' ? 'timeline.file.video' : 'timeline.file.audio', { filename })} onRetry={() => retry(value => value + 1)} />
           : text !== undefined ? renderedMarkdown
             ? <MarkdownContent markdown={text} className="agent-file-markdown" resourceContext={resourceContext} sourceLocator={target.locator} />
             : renderedHtml ? <HtmlFileContent key={attempt} html={text} title={t('timeline.file.renderedHtml', { filename })} resourceContext={resourceContext} sourceLocator={target.locator} fresh={attempt > 0} />
@@ -99,6 +102,29 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
       <footer className="agent-file-footer"><span>{t('timeline.file.readOnly')}</span><span>{available ? t('timeline.resource.bytes', { count: available.byteLength.toLocaleString() }) : t('timeline.file.localResource')}</span></footer>
     </div>
   </dialog>;
+}
+
+/**
+ * Plays audio or video the Host sent whole, from a local object URL, so the player never leaves the page. A file the device
+ * cannot decode says so where the player was, with a retry that reads the file again.
+ */
+function MediaPlayer({ kind, mediaType, contentBase64, label, onRetry }: {
+  readonly kind: 'video' | 'audio'; readonly mediaType: string; readonly contentBase64: string; readonly label: string; readonly onRetry: () => void;
+}) {
+  const t = useTranslate();
+  const [url, setUrl] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const bytes = Uint8Array.from(atob(contentBase64), character => character.charCodeAt(0));
+    const value = URL.createObjectURL(new Blob([bytes], { type: mediaType }));
+    setUrl(value); setFailed(false);
+    return () => URL.revokeObjectURL(value);
+  }, [contentBase64, mediaType]);
+  if (failed) return <div className="agent-file-message" role="alert"><p>{t('timeline.file.mediaUnplayable')}</p>
+    <button type="button" onClick={onRetry}>{t('common.retry')}</button></div>;
+  if (!url) return null;
+  const common = { className: 'agent-file-media', src: url, controls: true, preload: 'metadata', 'aria-label': label, onError: () => setFailed(true) } as const;
+  return kind === 'video' ? <video {...common} playsInline /> : <audio {...common} />;
 }
 
 /** How long the file frame may take to load before the preview shows a static copy instead. */

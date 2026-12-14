@@ -30,7 +30,7 @@ import { useToast } from '../../kernel/Toast.js';
 import { useScrollHold } from '../../kernel/useScrollHold.js';
 import { botViews, type BotPicture, type WindowGroupOperation } from '@orchardworks/agent-remote-protocol';
 import { errorWords, type ConversationSync } from '@orchardworks/agent-client';
-import { OpeningReplyContext, TimelineSkeleton, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
+import { FilePreviewOutlet, FilePreviewProvider, FilePreviewScope, OpeningReplyContext, TimelineSkeleton, useTaskDirectory, useTranslate } from '@orchardworks/agent-client-web/react';
 import { AssistantTopBar } from './AssistantTopBar.js';
 import { useConnectionTitle } from '../../kernel/ConnectionTitle.js';
 import { presenceView } from '../../kernel/bot-presence-view.js';
@@ -295,6 +295,9 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
       {/* When the Relay cannot be reached the roster is the device's copy, and says so in one quiet line below the list, which moves no row. */}
     </aside>
     {phone ? <div ref={stack.scrim} className="lab-bot-scrim" aria-hidden="true" /> : null}
+    {/* Bot mode keeps its own file previews: Window mode's preview outlet is hidden while this page shows, and a preview opened
+        there would be an invisible modal that leaves every tap dead. Changing conversation closes the one it opened. */}
+    <FilePreviewProvider><FilePreviewScope resourceScope={panelKey}>
     <section ref={stack.conversation} className="lab-bot-conversation orchard-panel" aria-label={t('navigation.botConversation')} hidden={phone && !panelShown}>
       {phone && !stack.systemSwipe ? <div ref={stack.edge} className="lab-bot-edge" aria-hidden="true" /> : null}
       {panelConversation ? <SharedTopBar ref={title} shown={visible && !covered && panelShown} place={panelPlace} row={botRow} project={projectRoster} name={name} sync={sync}
@@ -323,6 +326,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
           <p>{place?.kind === 'section' ? t('assistants.chooseInGroup') : (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? t('assistants.chooseHintTouch') : t('assistants.chooseHint', { keys: shortcutKeys('search', applePlatform()).shown }))}</p>
         </div>}
     </section>
+    </FilePreviewScope><FilePreviewOutlet /></FilePreviewProvider>
     <aside ref={setDetailsSlot} id={detailsId} className="lab-assistant-details orchard-panel" aria-label={t('details.title')} hidden={!detailsShown || phone}>
       <header className="lab-assistant-details-head"><h2>{t('details.title')}</h2>
         <IconButton icon="close" label={t('details.close')} onClick={() => setDetailsOpen(false)} /></header>

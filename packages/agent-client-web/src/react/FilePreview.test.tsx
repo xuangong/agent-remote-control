@@ -115,3 +115,26 @@ it('shows a static copy without scripts where the website does not serve the fil
   expect(copy).not.toContain('<script');
   expect(copy).not.toContain('data-agent-file-link');
 });
+
+it('plays video and audio the Host sent in the viewer, and says so with a retry when the device cannot decode it', async () => {
+  URL.createObjectURL ??= () => 'blob:media';
+  URL.revokeObjectURL ??= () => {};
+  const media = (mediaType: string): ResourceResponseState => ({ status: 'available', byteLength: 4, mediaType, sha256: mediaType, contentBase64: btoa('\0\0\0\0') });
+  let reads = 0;
+  const video = request('video-file', async () => { reads++; return media('video/mp4'); });
+  const container = await render(<FilePreview request={{ ...video, locator: './clip.mp4' }} onClose={() => {}} />);
+  await expect.poll(() => container.querySelector('video')).not.toBeNull();
+  const player = container.querySelector('video')!;
+  expect(player.getAttribute('aria-label')).toBe('Video: clip.mp4');
+  expect(player.hasAttribute('controls')).toBe(true);
+  expect(player.getAttribute('src')).toMatch(/^blob:/);
+  await act(async () => player.dispatchEvent(new Event('error')));
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain('cannot be played');
+  await act(async () => Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Retry')!.click());
+  await expect.poll(() => container.querySelector('video')).not.toBeNull();
+  expect(reads).toBe(2);
+
+  const audio = request('audio-file', async () => media('audio/mpeg'));
+  await rerender(container, <FilePreview request={{ ...audio, locator: './song.mp3' }} onClose={() => {}} />);
+  await expect.poll(() => container.querySelector('audio')?.getAttribute('aria-label')).toBe('Audio: song.mp3');
+});

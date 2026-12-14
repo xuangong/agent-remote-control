@@ -86,6 +86,24 @@ describe('local file resource reader', () => {
     await expect(reader.read('directory.png')).resolves.toMatchObject({ status: 'unavailable' });
   });
 
+  test('reads audio and video the agent produced, by their bytes rather than their names', async () => {
+    const root = await workspace();
+    const box = (brand: string) => Uint8Array.from([0, 0, 0, 24, ...Buffer.from(`ftyp${brand}`), 0, 0, 0, 0, ...Buffer.from('isom')]);
+    await writeFile(join(root, 'clip.mp4'), box('isom'));
+    await writeFile(join(root, 'clip.mov'), box('qt  '));
+    await writeFile(join(root, 'voice.m4a'), box('M4A '));
+    await writeFile(join(root, 'clip.webm'), Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]));
+    await writeFile(join(root, 'song.mp3'), Uint8Array.from([...Buffer.from('ID3'), 4, 0, 0, 0, 0]));
+    await writeFile(join(root, 'tone.wav'), Uint8Array.from([...Buffer.from('RIFF'), 0, 0, 0, 0, ...Buffer.from('WAVE')]));
+    await writeFile(join(root, 'named-video.mp4'), 'plain text, not a video');
+    const reader = await createLocalFileResourceReader({ roots: [root] });
+
+    const types = await Promise.all(['clip.mp4', 'clip.mov', 'voice.m4a', 'clip.webm', 'song.mp3', 'tone.wav']
+      .map(async name => (await reader.read(name) as { mediaType?: string }).mediaType));
+    expect(types).toEqual(['video/mp4', 'video/quicktime', 'audio/mp4', 'video/webm', 'audio/mpeg', 'audio/wav']);
+    await expect(reader.read('named-video.mp4')).resolves.toMatchObject({ status: 'available', mediaType: 'text/plain' });
+  });
+
   test('keeps the default raster payload within the single-frame transport budget', async () => {
     const root = await workspace();
     const bytes = new Uint8Array(4 * 1024 * 1024 + 1);

@@ -440,7 +440,7 @@ export function createHostJournals(options: HostJournalsOptions): HostJournals {
       case 'complete': journal.complete(publication, entry.itemKey, entry.digest); break;
       case 'alias': journal.alias(publication, entry.itemKey, entry.clientMessageId); break;
       case 'window': {
-        const result = journal.sync(publication, entry.items, { roomBytes, ...(entry.order ? { order: entry.order } : {}) });
+        const result = journal.sync(publication, entry.items, { roomBytes, ...(entry.order ? { order: entry.order } : {}), ...(entry.start ? { start: true as const } : {}) });
         const bytes = utf8ByteLength(JSON.stringify(entry));
         published.window = result.outcome === 'replaced' ? { outcome: 'replaced', reason: result.reason, bytes } : { outcome: result.outcome, bytes };
         if (result.outcome === 'appended') for (const row of result.rows) published.events.push({ kind: 'row', row, itemSeqStart: journal.seqStartOf(row.itemKey) ?? row.seq });

@@ -65,6 +65,8 @@ export interface PublicationContext {
   /** Waits for room to have one more message of `bytes` in flight; the returned function gives the room back. */
   reserve(bytes: number): Promise<() => void>;
   diagnostic(entry: JournalPublisherDiagnostic): void;
+  /** The Relay takes a window's word that it holds the start of the session's history (`journalStart: 1`). */
+  historyStart?(): boolean;
   schedule(callback: () => void, delayMs: number): unknown;
   cancel(timer: unknown): void;
 }
@@ -356,14 +358,15 @@ export class SessionPublication {
     const lastSeq = subscription.rows[subscription.rows.length - 1]?.seq ?? 0;
     let rows = subscription.rows;
     let timeline = this.sendable(rows);
-    let window = await windowOp(timeline, this.options.order, this.limits.messageBudgetBytes);
+    const start = () => ({ start: this.context.historyStart?.() === true && !this.source.hasOlderHistory() });
+    let window = await windowOp(timeline, this.options.order, this.limits.messageBudgetBytes, start());
     // An empty window replaces the journal with nothing: while native history may hold older pages, they are read first.
     for (let reads = 0; window.count === 0 && reads < this.limits.gapReadsMax && this.source.hasOlderHistory(); reads += 1) {
       await this.source.loadOlderHistory();
       this.check(token);
       rows = this.source.timelineRows().filter(row => row.seq <= lastSeq);
       timeline = this.sendable(rows);
-      window = await windowOp(timeline, this.options.order, this.limits.messageBudgetBytes);
+      window = await windowOp(timeline, this.options.order, this.limits.messageBudgetBytes, start());
     }
     this.check(token);
     for (const key of window.refused) this.skip(key);

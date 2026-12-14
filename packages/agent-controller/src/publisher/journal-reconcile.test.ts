@@ -23,6 +23,17 @@ describe('what a Controller says when it opens a journal', () => {
     expect(window.items[0]!.digest).toBe(await digestOf(timeline[1]!));
   });
 
+  it('says the window holds the start of the history only when it holds every item and none is refused (N22)', async () => {
+    const whole = await windowOp(items(row('a', 'One'), row('b', 'Two')), 'live', undefined, { start: true });
+    expect(whole.op.op).toMatchObject({ op: 'window', start: true });
+    expect(whole.op.bytes).toBeGreaterThan((await windowOp(items(row('a', 'One'), row('b', 'Two')))).op.bytes);
+    const cut = await windowOp(items(row('a', 'x'.repeat(Math.floor(MESSAGE_BUDGET_BYTES * 0.6))), row('b', 'x'.repeat(Math.floor(MESSAGE_BUDGET_BYTES * 0.5)))), 'live', undefined, { start: true });
+    expect(cut.count).toBe(1);
+    expect(cut.op.op).not.toHaveProperty('start');
+    expect((await windowOp(items(row('a', 'One'), row('k'.repeat(4097), 'Too long')), 'live', undefined, { start: true })).op.op).not.toHaveProperty('start');
+    expect((await windowOp(items(row('a', 'One')))).op.op).not.toHaveProperty('start');
+  });
+
   it('names the items the wire refuses and leaves them out', async () => {
     const long = 'k'.repeat(4097);
     const { count, refused } = await windowOp(items(row('a', 'One'), row(long, 'Too long')));

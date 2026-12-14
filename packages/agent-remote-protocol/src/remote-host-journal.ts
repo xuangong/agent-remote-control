@@ -80,8 +80,10 @@ export const JournalPublishEntry = Type.Union([
    * The Controller's newest window of native history, oldest first. The Relay compares it with the journal and leaves it, appends to it or
    * replaces it. `order` `siblings_unordered`: the provider's reread may list the siblings of one turn in another order than it showed them
    * live (its declared `reread.order`), so the Relay compares the siblings of each turn as a set; absent, the window is in the live order.
+   * `start`: the window holds the session's first item and the Host has no history older than it, so the journal knows where the conversation
+   * begins and tells no reader there is more above it. Sent only after the Relay acknowledged `journalStart: 1` in `registered`.
    */
-  Type.Object({ sequence, op: Type.Literal('window'), items, order: Type.Optional(Type.Literal('siblings_unordered')) }, object),
+  Type.Object({ sequence, op: Type.Literal('window'), items, order: Type.Optional(Type.Literal('siblings_unordered')), start: Type.Optional(Type.Literal(true)) }, object),
   /** Older items, oldest first, asked for by a reader. */
   Type.Object({ sequence, op: Type.Literal('prepend'), items }, object),
   /**

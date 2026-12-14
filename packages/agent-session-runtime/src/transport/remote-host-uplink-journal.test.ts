@@ -14,7 +14,7 @@ async function until(check: () => boolean): Promise<void> {
   throw new Error('Timed out.');
 }
 
-async function connect(options: { acknowledge: boolean; journal: boolean; shown?: boolean; warm?: boolean; actions?: boolean; residentBudget?: boolean }) {
+async function connect(options: { acknowledge: boolean; journal: boolean; acknowledgeStart?: boolean; shown?: boolean; warm?: boolean; actions?: boolean; residentBudget?: boolean }) {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise<void>(resolve => server.once('listening', resolve));
   closeables.push(() => new Promise<void>(resolve => { for (const socket of server.clients) socket.terminate(); server.close(() => resolve()); }));
@@ -23,6 +23,7 @@ async function connect(options: { acknowledge: boolean; journal: boolean; shown?
   let askedWarm: string | null = null;
   let askedActions: string | null = null;
   let askedBudget: string | null = null;
+  let askedStart: string | null = null;
   let relaySocket: WebSocket | undefined;
   let connections = 0;
   const received: Array<Record<string, unknown>> = [];
@@ -33,16 +34,17 @@ async function connect(options: { acknowledge: boolean; journal: boolean; shown?
     askedWarm = new URL(request.url!, 'http://relay').searchParams.get('journalWarm');
     askedActions = new URL(request.url!, 'http://relay').searchParams.get('presenceActions');
     askedBudget = new URL(request.url!, 'http://relay').searchParams.get('residentBudget');
+    askedStart = new URL(request.url!, 'http://relay').searchParams.get('journalStart');
     relaySocket = socket;
     socket.on('message', data => {
       const message = JSON.parse(data.toString());
-      if (message.type === 'register') socket.send(JSON.stringify({ uplinkVersion: 2, type: 'registered', hostId: 'host', heartbeat: { intervalMs: 30000, timeoutMs: 10000 }, ...(options.acknowledge ? { journal: 1 } : {}) }));
+      if (message.type === 'register') socket.send(JSON.stringify({ uplinkVersion: 2, type: 'registered', hostId: 'host', heartbeat: { intervalMs: 30000, timeoutMs: 10000 }, ...(options.acknowledge ? { journal: 1, ...(options.acknowledgeStart ? { journalStart: 1 } : {}) } : {}) }));
       else if (message.type.startsWith('journal_')) received.push(message);
     });
   });
   const relay = createAgentRemoteRelay({ providers: [] });
   closeables.push(() => relay.close());
-  const available: Array<{ send(json: string): void } | undefined> = [];
+  const available: Array<{ send(json: string): void; historyStart?: true } | undefined> = [];
   const messages: JournalRelayMessage[] = [];
   const shown: string[][] = [];
   const warmSets: unknown[] = [];
@@ -52,7 +54,7 @@ async function connect(options: { acknowledge: boolean; journal: boolean; shown?
       ...(options.shown ? { shown: (sessionKeys: readonly string[], warm?: unknown) => { shown.push([...sessionKeys]); if (warm) warmSets.push(warm); }, ...(options.warm ? { warm: true as const, ...(options.actions ? { presenceActions: true as const } : {}), ...(options.residentBudget ? { residentBudget: true as const } : {}) } : {}) } : {}) } } : {}) });
   closeables.push(() => client.close());
   await client.ready;
-  return { client, available, messages, shown, received, connections: () => connections, asked: () => asked, askedShown: () => askedShown, askedWarm: () => askedWarm, askedActions: () => askedActions, askedBudget: () => askedBudget, warmSets, relaySocket: () => relaySocket! };
+  return { client, available, messages, shown, received, connections: () => connections, asked: () => asked, askedShown: () => askedShown, askedWarm: () => askedWarm, askedActions: () => askedActions, askedBudget: () => askedBudget, askedStart: () => askedStart, warmSets, relaySocket: () => relaySocket! };
 }
 
 describe('the journal grant on the Host uplink', () => {
@@ -69,6 +71,15 @@ describe('the journal grant on the Host uplink', () => {
     available[0]!.send(JSON.stringify({ uplinkVersion: 2, type: 'journal_open', requestId: 'open-1', sessionKey: 'codex:thread-1', publisherId: 'controller-1' }));
     await until(() => received.length === 1);
     expect(received[0]).toMatchObject({ type: 'journal_open', requestId: 'open-1' });
+  });
+
+  it('asks to say where a session\'s history starts, and tells the owner whether the Relay acknowledged it (N22)', async () => {
+    const acknowledged = await connect({ acknowledge: true, acknowledgeStart: true, journal: true });
+    expect(acknowledged.askedStart()).toBe('1');
+    expect(acknowledged.available[0]?.historyStart).toBe(true);
+    const older = await connect({ acknowledge: true, journal: true });
+    expect(older.available).toHaveLength(1);
+    expect(older.available[0]?.historyStart).toBeUndefined();
   });
 
   it('hands every journal message of the Relay to its owner, decoded', async () => {

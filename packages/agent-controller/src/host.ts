@@ -206,7 +206,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       ...(options.succession?.enrollment ? { successionEnrollment: { control: runtime.enrollFromRelay } } : {}),
       // A Controller with no journal-capable provider does not ask for the grant, and a Relay without it never offers one.
       ...(runtime.journals.capable() ? { journal: {
-        available: (writer: { send(json: string): void } | undefined) => { fence.whenCurrent(current, () => {
+        available: (writer: { send(json: string): void; historyStart?: true } | undefined) => { fence.whenCurrent(current, () => {
           runtime.journals.available(writer);
           // The watcher starts with the first grant of journals and tells each new connection from when it covers every chat.
           if (writer) { runtime.transcriptWatcher?.start(); runtime.transcriptWatcher?.reconnected(); }

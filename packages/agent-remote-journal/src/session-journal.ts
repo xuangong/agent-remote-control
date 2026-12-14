@@ -368,9 +368,18 @@ export class SessionJournal {
    * shared item are not a change, because older history is not uploaded until it is asked for. A journal that is missing
    * rows is always replaced. The caller has checked that the window and the live-only items fit the room.
    */
-  sync(publication: JournalPublication, window: readonly JournalItemInput[], options: { roomBytes: number; order?: WindowOrder }): SyncResult {
+  sync(publication: JournalPublication, window: readonly JournalItemInput[], options: { roomBytes: number; order?: WindowOrder; start?: true }): SyncResult {
     if (this.duplicate(publication)) return { outcome: 'unchanged' };
     this.requireDistinct(window);
+    const result = this.syncWindow(publication, window, options);
+    // A window that holds the session's first item says so; a replacement without that word no longer knows where the history begins.
+    if (options.start && window.length > 0) this.meta.start = true;
+    else if (result.outcome === 'replaced') delete this.meta.start;
+    this.metaDirty = true;
+    return result;
+  }
+
+  private syncWindow(publication: JournalPublication, window: readonly JournalItemInput[], options: { roomBytes: number; order?: WindowOrder }): SyncResult {
     const decision = decideWindow(this.windowTail(), window, options);
     if (decision.outcome === 'unchanged') {
       this.advance(publication);
@@ -516,9 +525,12 @@ export class SessionJournal {
     return item;
   }
 
-  /** A page of the journal; `olderBeyondJournal` says whether the Host still holds history older than the journal. */
+  /**
+   * A page of the journal; `olderBeyondJournal` says whether the Host may still hold history older than the journal. A journal whose window said it
+   * holds the start of the history (`start`) has nothing older, whatever the caller assumes.
+   */
   page(request: JournalPageRequest, options: { olderBeyondJournal: boolean }): JournalPageResult {
-    return pageJournal({ epoch: this.meta.epoch, items: this.items, nextSeq: this.meta.nextSeq }, request, options);
+    return pageJournal({ epoch: this.meta.epoch, items: this.items, nextSeq: this.meta.nextSeq }, request, { olderBeyondJournal: options.olderBeyondJournal && this.meta.start !== true });
   }
 
   /**

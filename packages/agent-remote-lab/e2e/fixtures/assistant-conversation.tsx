@@ -69,12 +69,14 @@ const manyChildren: AgentChildSession[] = params.get('children') !== 'many' ? []
     status: 'closed' as const, observation: 'saved_history' as const, createdAt: minutesAgo(120 + index * 60), updatedAt: minutesAgo(60 + index * 60) })),
 ];
 const base = createReplicaState();
-const answered = params.get('pending') === 'none';
-const state: AgentReplicaState = { ...base, agent: { ...conversation.snapshot, status: answered ? 'running' : 'waiting', runtimeInfo: { ...conversation.snapshot.runtimeInfo, sessionId: conversation.snapshot.runtimeInfo?.sessionId ?? 'chief-session',
+// ?empty=1 is a new assistant's chat: no row yet, nothing waiting, though the page may still claim older history (?older=1).
+const empty = params.get('empty') === '1';
+const answered = empty || params.get('pending') === 'none';
+const state: AgentReplicaState = { ...base, agent: { ...conversation.snapshot, status: empty ? 'idle' : answered ? 'running' : 'waiting', runtimeInfo: { ...conversation.snapshot.runtimeInfo, sessionId: conversation.snapshot.runtimeInfo?.sessionId ?? 'chief-session',
   ...(manyChildren.length ? { childSessions: manyChildren } : {}) } },
   pendingInteractions: answered ? [] : [...conversation.pendingInteractions, invalid],
-  timeline: { ...base.timeline, epoch: 'fixture', initialized: true, entries: conversation.entries, nextSeq: conversation.entries.length + 1, hasOlder: params.get('older') === '1' },
-  outgoingMessages: [
+  timeline: { ...base.timeline, epoch: 'fixture', initialized: true, entries: empty ? [] : conversation.entries, nextSeq: empty ? 1 : conversation.entries.length + 1, hasOlder: params.get('older') === '1' },
+  outgoingMessages: empty ? [] : [
     { id: 'outgoing-sending', agentId: conversation.snapshot.id, text: zh ? '顺便把标题改成「IM 原则」。' : 'Also rename the title to IM principles.', status: 'sending' },
     { id: 'outgoing-failed', agentId: conversation.snapshot.id, text: zh ? '再加一行总结。' : 'And add a summary line.', status: 'failed', error: zh ? '电脑没有接收这条消息。' : 'The Host did not accept the message.' },
   ] };
@@ -146,7 +148,7 @@ export function EveryKindWorkbench({ selected, setSelected, respond, setInspecte
       assistant={{ name: SAMPLE.names[0]!, avatar: <AssistantAvatar id="chief" picture={{ shape: 'triangle', color: '#ff8a3d', gaze: 1 }} size={26} mood="working" /> }}
       onInspectEntry={key => setInspected(key)}
       entrySelection={{ selected, label: translator(locale)('sessions.quotes.quote'), select(keys, value) { const next = new Set(selected); for (const key of keys) if (value) next.add(key); else next.delete(key); setSelected(next); } }}
-      timelineStart={<EarlierConversation baseUrl="http://fixture/" transport={earlierTransport} directory={earlierDirectory}
+      timelineStart={empty ? null : <EarlierConversation baseUrl="http://fixture/" transport={earlierTransport} directory={earlierDirectory}
         sessions={[{ hostId: 'local', providerId: 'claude', nativeSessionId: 'earlier', title: SAMPLE.earlier }, { hostId: 'local', providerId: 'claude', nativeSessionId: 'oldest', title: SAMPLE.oldest }]}
         readCached={() => undefined} />}
       actions={{

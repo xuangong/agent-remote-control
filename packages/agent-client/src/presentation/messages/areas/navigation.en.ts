@@ -214,6 +214,7 @@ export const navigation = {
   'navigation.groups.markRead': 'Mark as read',
   'navigation.markAllRead': 'Mark all as read',
   'navigation.readAll': 'Read all',
+  'navigation.chatsMenu': 'Chat list menu',
   'navigation.groups.editDone': 'Done',
   'navigation.groups.handleBot': 'Drag to move {name}',
   'navigation.groups.handleGroup': 'Drag to reorder {group}',

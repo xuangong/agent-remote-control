@@ -22,6 +22,8 @@ export interface AssistantFacts {
   /** The session's business notice, when its replica is open. */
   readonly notice?: SessionNotice;
   readonly replyPreview?: string;
+  /** The reply is one the reader has not seen (a list row's unread dot): the row says it, while the assistant still works too. */
+  readonly replyUnread?: boolean;
 }
 
 export type AssistantState = 'needs_you' | 'working' | 'waiting_to_send' | 'failed' | 'ended' | 'host_uninstalled' | 'host_reconnecting' | 'host_offline' | 'resting' | 'idle' | 'unknown';
@@ -68,7 +70,7 @@ function sentenceOf(state: AssistantState, facts: AssistantFacts, t: Translate):
     case 'failed': return t('assistant.failed');
     case 'ended': return t('assistant.ended');
     case 'resting': return t('assistant.resting');
-    case 'working': return t('assistant.working');
+    case 'working': return facts.replyUnread && preview(facts.replyPreview) || t('assistant.working');
     case 'waiting_to_send': return t('assistant.waitingToSend');
     case 'idle': return preview(facts.replyPreview) || t('assistant.ready');
     case 'unknown': return preview(facts.replyPreview);

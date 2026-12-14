@@ -187,7 +187,9 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
       // Never fewer than the rows beneath the bot show working: a sub-session the Teams have not listed yet already shows its live state.
       const delegated = { subSessions: Math.max(options.workingSubSessions?.(session) ?? 0, workSessions.filter(child => child.state === 'working').length),
         subagents: subagents.filter(child => child.state === 'working').length };
-      const assistant = assistantStatus({ activity, ...(host ? { host } : {}), asleep: !!details.asleep, waitingToSend: waiting, ...(reply ? { replyPreview: reply.preview } : {}) }, options.t);
+      // The dot and the sentence read the same reply: an unread one is said at once, though the turn that wrote it still runs.
+      const unread = !!options.unread?.(readPlace.session, readPlace.replyAt);
+      const assistant = assistantStatus({ activity, ...(host ? { host } : {}), asleep: !!details.asleep, waitingToSend: waiting, ...(reply ? { replyPreview: reply.preview, replyUnread: unread } : {}) }, options.t);
       const presenceFacts: BotPresenceFacts = { activity, ...(host ? { host } : {}), asleep: !!details.asleep,
         ...(options.provider?.(session.hostId, session.providerId) ? { provider: options.provider(session.hostId, session.providerId)! } : {}),
         ...(options.residency?.(session) ? { residency: options.residency(session)! } : {}), ...(delegated.subSessions + delegated.subagents ? { delegated } : {}),
@@ -199,7 +201,7 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
         asks: asks.filter(ask => ask.closeWith === view.id).map(ask => ({ viewId: ask.id, title: ask.binding?.title ?? 'Ask' })),
         subagents,
         workSessions,
-        ...(reply ? { reply } : {}), readPlace, ...(options.unread?.(readPlace.session, readPlace.replyAt) ? { unread: true as const } : {}),
+        ...(reply ? { reply } : {}), readPlace, ...(unread ? { unread: true as const } : {}),
         ...(draft?.trim() ? { draft } : {}), ...(waiting ? { waiting: true as const } : {}), ...(details.muted || group.bots?.muted ? { muted: true as const } : {}),
         ...(everyone && (details.hidden || !hasBotAppearance(group)) ? { hiddenInChats: true as const } : {}),
         ...(details.chief && byBotId.has(details.chief) ? { chief: byBotId.get(details.chief)! } : {}) };

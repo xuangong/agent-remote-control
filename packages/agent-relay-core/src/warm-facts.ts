@@ -3,7 +3,7 @@
  *
  * Contract.
  * - F1 A candidate is a binding of the Host that is the owner's own main session: not a native child, and not a session another user created.
- * - F2 `busy` is a running or waiting state, or the pending question on a bot's inbox. `activeAt` is the latest of the state's change, update and reply times, the last
+ * - F2 `busy` is a running, waiting or background state, or the pending question on a bot's inbox. `activeAt` is the latest of the state's change, update and reply times, the last
  *   time a page showed the session and the time of its journal head (which the Relay keeps across its own restarts, when no page is listening for states).
  * - F3 A standing bot is `bot` with its primary mark and `botSession`; its earliest routine still to run (not paused, not finished) is `routineDueAt`.
  * - F4 A live sub-session (a task whose requester seat is the bot's main session) is `botSession` and `subOf` its bot's session key; an ended one is a plain session.
@@ -11,11 +11,12 @@
  *
  * Pure: the state is the caller's.
  */
+import type { SessionActivityState } from '@orchardworks/agent-remote-protocol';
 import type { SavedTeam } from './team-delivery.js';
 import type { WarmCandidate } from './warm-set.js';
 
 export interface WarmBinding { hostId: string; providerId: string; nativeSessionId: string; agentId: string; creatorSubject?: string; parentNativeSessionId?: string }
-export interface WarmState { providerId: string; nativeSessionId: string; state: 'running' | 'waiting' | 'idle' | 'failed'; changedAt: number; updatedAt?: number; replyAt?: number }
+export interface WarmState { providerId: string; nativeSessionId: string; state: SessionActivityState; changedAt: number; updatedAt?: number; replyAt?: number }
 export interface WarmBot { key: string; hostId: string; providerId: string; nativeSessionId: string; primary?: boolean }
 export interface WarmFacts {
   hostId: string;
@@ -58,7 +59,8 @@ export function collectWarmCandidates(facts: WarmFacts): WarmCandidate[] {
     const routines = (box?.routines ?? []).filter(routine => !routine.paused && !routine.finished && routine.dueAt !== undefined);
     const due = routines.length ? Math.min(...routines.map(routine => routine.dueAt!)) : undefined;
     const times = [state?.changedAt, state?.updatedAt, state?.replyAt, facts.lastShownAt.get(sessionKey), facts.headActivity?.get(sessionKey)].filter((time): time is number => time !== undefined);
-    const busy = state?.state === 'running' || state?.state === 'waiting' || box?.waiting === true;
+    // Background work still running after a turn keeps its runtime as busy as the turn did: releasing it would end that work.
+    const busy = state?.state === 'running' || state?.state === 'waiting' || state?.state === 'background' || box?.waiting === true;
     candidates.push({ sessionKey, agentId: binding.agentId, ...(busy ? { busy: true } : {}), ...(bot ? { bot: bot.primary ? { primary: true } : {} } : {}),
       ...(bot || parent ? { botSession: true } : {}), ...(due !== undefined ? { routineDueAt: due } : {}), ...(times.length ? { activeAt: Math.max(...times) } : {}),
       ...(facts.shown.has(sessionKey) ? { shown: true } : {}), ...(parent ? { subOf: parent } : {}) });

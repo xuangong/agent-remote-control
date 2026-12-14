@@ -269,8 +269,11 @@ does not count against the account's stream limit. The Controller adds
 Controller send `session_states`, so older Relays and Controllers never see the
 new fields. A report carries `{ full, states, removed? }`, where each state is
 `{ providerId, nativeSessionId, state, updatedAt? }` with `state` one of
-`running`, `waiting`, `idle` or `failed`, and `updatedAt` the native update time
-in milliseconds. No titles or content travel. A full report replaces the Host's
+`running`, `waiting`, `idle`, `failed` or `background`, and `updatedAt` the native
+update time in milliseconds. `background` is an open session whose turn ended while
+background work its CLI started still runs (`runtimeInfo.backgroundTasks`); it turns
+`idle` when the last of that work ends, and only that change, like `running` to
+`idle`, is a finished reminder (`sessionReminder`). No titles or content travel. A full report replaces the Host's
 states and confirms them; the Controller sends one at least every 60 seconds
 (`SESSION_STATE_CONFIRMATION_MS`). Other reports change or remove the listed
 states and confirm only those. At most 4,096 states per Host are kept.

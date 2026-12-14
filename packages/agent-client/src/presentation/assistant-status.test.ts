@@ -57,6 +57,12 @@ describe('assistantStateWord', () => {
       .toEqual(['Needs you', 'Working', 'Failed', 'Host offline', undefined, undefined, undefined, undefined, undefined]);
     expect(assistantStateWord('needs_you', translator('zh'))).toBe('需要你');
   });
+
+  it('words background work after a turn apart from working and from done (conversation-column V28)', () => {
+    expect(assistantStateWord('background')).toBe('In the background');
+    expect(assistantStateWord('background', translator('zh'))).toBe('后台运行中');
+    expect(assistantStatus(facts({ activity: 'background' }), translator('zh')).sentence).toBe('后台运行中');
+  });
 });
 
 describe('an assistant on an uninstalled Host', () => {

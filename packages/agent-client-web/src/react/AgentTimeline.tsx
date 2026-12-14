@@ -58,7 +58,7 @@ export interface AgentTimelineProps {
    * The conversation's activity as the page states it, the one its header's presence reads (conversation-column V27). When given, the live line
    * follows it rather than the replica alone, so the header and the body never disagree (a turn a restart ended stops showing with the header).
    */
-  readonly activity?: import('@orchardworks/agent-remote-protocol').AgentStatus | 'unknown' | 'offline';
+  readonly activity?: import('@orchardworks/agent-remote-protocol').AgentStatus | 'background' | 'unknown' | 'offline';
   readonly onDownloadResource?: DownloadResource;
   readonly searchEntryKey?: string;
   readonly searchRequestId?: number;

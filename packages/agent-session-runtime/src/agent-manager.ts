@@ -313,7 +313,7 @@ export class AgentManager {
     return { connected: !state.runtimeInfo.connection || state.runtimeInfo.connection.state === 'connected',
       synchronized: this.boundarySeen, closed: this.closed, status: state.status, activeTurn: state.activeTurn !== null,
       pendingInteractions: state.pendingInteractions.length, commandWork: this.pendingCommandExecutions,
-      settingWork: this.settingChanges.hasUnsettledWork() };
+      settingWork: this.settingChanges.hasUnsettledWork(), backgroundTasks: state.runtimeInfo.backgroundTasks ?? [] };
   }
 
   /** Small safety predicate without cloning the potentially large snapshot. */

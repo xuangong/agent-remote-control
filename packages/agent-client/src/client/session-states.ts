@@ -43,9 +43,9 @@ export interface ShownSession {
   /** The conversation left the screen. */
   end(): void;
 }
-/** What a live conversation says of its session: its agent's status. */
-export type ShownActivity = 'starting' | 'idle' | 'running' | 'waiting' | 'failed' | 'closed';
-const SHOWN_STATES: Readonly<Record<ShownActivity, SessionActivityState>> = { starting: 'running', running: 'running', waiting: 'waiting', idle: 'idle', closed: 'idle', failed: 'failed' };
+/** What a live conversation says of its session: its agent's status, `background` while its turn ended and its background work runs (`sessionStateWithBackground`). */
+export type ShownActivity = 'starting' | 'idle' | 'running' | 'waiting' | 'failed' | 'closed' | 'background';
+const SHOWN_STATES: Readonly<Record<ShownActivity, SessionActivityState>> = { starting: 'running', running: 'running', waiting: 'waiting', idle: 'idle', closed: 'idle', failed: 'failed', background: 'background' };
 
 const key = (session: SessionStateRef) => JSON.stringify([session.hostId, session.providerId, session.nativeSessionId]);
 

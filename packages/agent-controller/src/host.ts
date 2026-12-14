@@ -50,7 +50,7 @@ import { WorkInFlight } from './session-core/work-in-flight.js';
 import { randomUUID } from 'node:crypto';
 import { resolveAgentProviderBehaviour, type AgentSession, type AgentSessionConfig, type AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
 import { type HostEnvironment } from '@orchardworks/agent-remote-protocol';
-import { createSessionStatePublisher, liveSessionState, staleWaiting } from './session-state-publisher.js';
+import { createSessionStatePublisher, liveSessionState, reportedSessionState, staleWaiting } from './session-state-publisher.js';
 import { sessionRefOf } from './observability/index.js';
 import { createSessionReplies } from './session-replies.js';
 import { SessionOutbox } from './session-outbox.js';
@@ -406,7 +406,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     ...(options.inputResources ? { inputResourceStore: new InputResourceStore(options.inputResources) } : {}) });
   const sessions = createBoundSessions(liveAgent);
   const liveSessionStates = () => sessions.live().flatMap(({ binding, agent }) => {
-    const facts = agent.handoffAdmissionState(), state = liveSessionState(facts);
+    const facts = agent.handoffAdmissionState(), state = reportedSessionState(facts);
     return state ? [{ providerId: binding.providerId, nativeSessionId: binding.nativeSessionId, state, ...(staleWaiting(facts) ? { staleWaiting: true as const } : {}) }] : [];
   });
   // Each open session's latest reply is read when its timeline moves, and remembered after it is released.

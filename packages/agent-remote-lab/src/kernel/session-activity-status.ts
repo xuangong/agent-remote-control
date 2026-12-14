@@ -3,12 +3,16 @@ import { storedWords, translator, type SessionStateRef, type SessionStatesView, 
 import { sessionKey } from './session-tree.js';
 import type { SessionObservation } from './tracking-state.js';
 
-/** offline: the session's Host is not connected. unknown: no live or recently confirmed state. */
-export type SessionActivityStatus = AgentStatus | 'unknown' | 'offline';
+/**
+ * offline: the session's Host is not connected. unknown: no live or recently confirmed state. background: its turn ended while background work its CLI
+ * started still runs (conversation-column V28); it is neither working nor idle.
+ */
+export type SessionActivityStatus = AgentStatus | 'background' | 'unknown' | 'offline';
 
 /** The status groups Track counts and filters by, in the order it shows them; a session's own state is worded by assistantStatus. */
 export const activityGroups: readonly { status: SessionActivityStatus; label: string; activities: readonly SessionActivityStatus[] }[] = [
   { status: 'running', label: 'Working', activities: ['running'] },
+  { status: 'background', label: 'In the background', activities: ['background'] },
   { status: 'waiting', label: 'Pending', activities: ['waiting', 'starting'] },
   { status: 'idle', label: 'Idle', activities: ['idle'] },
   { status: 'failed', label: 'Failed', activities: ['failed'] },
@@ -38,10 +42,14 @@ export function sessionActivity(session: SessionStateRef, observations?: Readonl
   return reported ?? 'unknown';
 }
 
-/** What a group of sessions most needs: waiting for the owner, then failed, then working (a starting session works), then idle. Nothing when none is known. */
-export function windowActivity(statuses: readonly SessionActivityStatus[]): 'waiting' | 'failed' | 'running' | 'idle' | undefined {
+/**
+ * What a group of sessions most needs: waiting for the owner, then failed, then working (a starting session works), then work running in the background,
+ * then idle. Nothing when none is known.
+ */
+export function windowActivity(statuses: readonly SessionActivityStatus[]): 'waiting' | 'failed' | 'running' | 'background' | 'idle' | undefined {
   if (statuses.includes('waiting')) return 'waiting';
   if (statuses.includes('failed')) return 'failed';
   if (statuses.some(status => status === 'running' || status === 'starting')) return 'running';
+  if (statuses.includes('background')) return 'background';
   return statuses.includes('idle') ? 'idle' : undefined;
 }

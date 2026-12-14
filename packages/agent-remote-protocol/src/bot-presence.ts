@@ -22,6 +22,8 @@ import { FirstReplySummary } from './first-reply.js';
  * - P5 Delegated work: a bot whose own turn is not running but whose sub-sessions or native subagents work is online and carries their counts (`delegated`), whatever
  *   its own runtime or Host is doing (dormant, offline, not reported yet), so a bot never looks asleep or gone while work runs for it. Needs you and working (its own
  *   turn) beat it.
+ * - P6 Its own background work: a bot whose turn ended while work its CLI started beside the turn still runs (session state `background`, conversation-column V28) is
+ *   online and says so (`background`), whatever else works for it; needs you, an offline Host and its own working turn beat it.
  *
  * Routes (owner only, `team-routes.ts`): `GET /v1/remote/bots/<botId>/presence` answers a `PresenceRecord`; `POST /v1/remote/bots/<botId>/presence/actions` takes a
  * `PresenceActionRequest` and answers the record after it.
@@ -44,7 +46,7 @@ export const PRESENCE_STALE_WAITING_MS = 2 * 60_000;
 export type PresenceHost = 'online' | 'reconnecting' | 'offline' | 'uninstalled';
 export interface PresenceFacts {
   /** The bot's main session's activity: a running or starting turn, a pending request (`waiting`), or quiet. */
-  readonly activity: 'running' | 'starting' | 'waiting' | 'idle' | 'failed' | 'closed' | 'unknown' | 'offline';
+  readonly activity: 'running' | 'starting' | 'waiting' | 'idle' | 'failed' | 'closed' | 'background' | 'unknown' | 'offline';
   /** The bot's Host as the reader last knew it; absent when it knows nothing of it. */
   readonly host?: PresenceHost;
   /** Whether the Host offers the bot's provider (found and switched on); absent when unknown. */
@@ -65,6 +67,8 @@ export interface DerivedPresence {
   readonly state: PresenceState; readonly reason?: OfflineReason; /** The code of the failure behind `open_failed`. */ readonly failure?: string;
   /** Only on `online`, and only when something works for the bot (P5). */
   readonly delegated?: DelegatedWork;
+  /** Only on `online`: its own turn ended while its background work still runs (P6). */
+  readonly background?: true;
 }
 const delegatedOf = (work: DelegatedWork | undefined): { delegated: DelegatedWork } | Record<string, never> => {
   const subSessions = Math.max(0, Math.floor(work?.subSessions ?? 0)), subagents = Math.max(0, Math.floor(work?.subagents ?? 0));
@@ -74,7 +78,7 @@ const delegatedOf = (work: DelegatedWork | undefined): { delegated: DelegatedWor
 export function derivePresence(facts: PresenceFacts): DerivedPresence | undefined {
   const own = ownPresence(facts), work = delegatedOf(facts.delegated);
   if (!('delegated' in work) || own?.state === 'needs_you' || own?.state === 'working') return own;
-  return { state: 'online', ...work };
+  return { state: 'online', ...work, ...(own?.background ? { background: true as const } : {}) };
 }
 
 /** The presence of the bot's own session, before work going on for it is read. */
@@ -86,6 +90,8 @@ function ownPresence(facts: PresenceFacts): DerivedPresence | undefined {
   if (host === 'offline' || activity === 'offline') return { state: 'offline', reason: 'host_offline' };
   if (providerAvailable === false) return { state: 'offline', reason: 'provider_unavailable' };
   if (activity === 'running' || activity === 'starting') return { state: 'working' };
+  // A session whose background work runs is open by definition: its runtime holds that work.
+  if (activity === 'background') return { state: 'online', background: true };
   if (residency?.openFailure && !residency.resident) return { state: 'offline', reason: 'open_failed', failure: residency.openFailure };
   if (!residency) return undefined;
   return residency.resident || residency.waking ? { state: 'online' } : { state: 'dormant' };

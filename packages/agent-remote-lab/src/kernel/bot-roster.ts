@@ -13,9 +13,10 @@ export interface BotAsk { viewId: string; title: string }
 export interface BotSessionRef { hostId: string; providerId: string; nativeSessionId: string }
 /**
  * What a subagent is doing, in the person's terms: working, waiting for them, finished or failed; `unknown` while nothing has said.
- * `ended` is a work session whose sub-session ended: it opens read-only.
+ * `ended` is a work session whose sub-session ended: it opens read-only. `background`: its turn ended while background work its CLI started still runs;
+ * it is not done until the last of that work ends (conversation-column V28).
  */
-export type SubagentState = 'working' | 'needs_you' | 'done' | 'failed' | 'ended' | 'unknown';
+export type SubagentState = 'working' | 'background' | 'needs_you' | 'done' | 'failed' | 'ended' | 'unknown';
 /**
  * A native subagent a bot opened: shown nested under that bot, never as a bot of its own. It has no picture, name or details,
  * moves with its bot, and the person may dismiss it.
@@ -33,7 +34,7 @@ export interface SubagentRow {
  */
 export type WorkSessionRow = SubagentRow;
 export const subagentState = (activity: SessionActivityStatus): SubagentState =>
-  activity === 'running' || activity === 'starting' ? 'working' : activity === 'waiting' ? 'needs_you' : activity === 'idle' || activity === 'closed' ? 'done' : activity === 'failed' ? 'failed' : 'unknown';
+  activity === 'running' || activity === 'starting' ? 'working' : activity === 'background' ? 'background' : activity === 'waiting' ? 'needs_you' : activity === 'idle' || activity === 'closed' ? 'done' : activity === 'failed' ? 'failed' : 'unknown';
 export interface BotRow {
   groupId: string; viewId: string; binding: WindowSessionBinding;
   /** The name the assistant is called by: its stored name or its generated one, never its session's title. */
@@ -185,8 +186,10 @@ export function projectBotRoster(groups: readonly WindowGroup[], directory: read
       const subagents = subagentViewsOf(group, view).map(child => childRow(group.window.id, child));
       const workSessions = workSessionViewsOf(group, view).map(child => childRow(group.window.id, child, true));
       // Never fewer than the rows beneath the bot show working: a sub-session the Teams have not listed yet already shows its live state.
-      const delegated = { subSessions: Math.max(options.workingSubSessions?.(session) ?? 0, workSessions.filter(child => child.state === 'working').length),
-        subagents: subagents.filter(child => child.state === 'working').length };
+      // Background work a child runs after its turn is work going on for the bot, as the Relay's Teams count it.
+      const going = (child: SubagentRow) => child.state === 'working' || child.state === 'background';
+      const delegated = { subSessions: Math.max(options.workingSubSessions?.(session) ?? 0, workSessions.filter(going).length),
+        subagents: subagents.filter(going).length };
       // The dot and the sentence read the same reply: an unread one is said at once, though the turn that wrote it still runs.
       const unread = !!options.unread?.(readPlace.session, readPlace.replyAt);
       const assistant = assistantStatus({ activity, ...(host ? { host } : {}), asleep: !!details.asleep, waitingToSend: waiting, ...(reply ? { replyPreview: reply.preview, replyUnread: unread } : {}) }, options.t);

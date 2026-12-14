@@ -1,4 +1,4 @@
-import { SESSION_STATE_CONFIRMATION_MS, SESSION_STATE_LIMIT, SESSION_STATE_STALE_MS, type HostSessionState, type HostSessionStates, type SessionActivityState } from '@orchardworks/agent-remote-protocol';
+import { SESSION_STATE_CONFIRMATION_MS, SESSION_STATE_LIMIT, SESSION_STATE_STALE_MS, sessionStateWithBackground, type AgentBackgroundTask, type HostSessionState, type HostSessionStates, type SessionActivityState } from '@orchardworks/agent-remote-protocol';
 
 export interface SessionStateCatalog {
   readonly providerId: string;
@@ -33,14 +33,25 @@ export interface SessionStatePublisher {
 }
 
 /** What an open session's agent manager reports about its work. */
-export interface LiveSessionFacts { closed: boolean; connected: boolean; pendingInteractions: number; status: string; activeTurn: boolean }
-/** The state an open session shows, or undefined while it is closed or out of touch with its agent. */
-export function liveSessionState(facts: LiveSessionFacts): SessionActivityState | undefined {
+export interface LiveSessionFacts { closed: boolean; connected: boolean; pendingInteractions: number; status: string; activeTurn: boolean;
+  /** The work its CLI runs beside its turns, as its runtime reports it (`runtimeInfo.backgroundTasks`). */
+  backgroundTasks?: readonly Pick<AgentBackgroundTask, 'status'>[] }
+/** The state an open session's turn shows, or undefined while it is closed or out of touch with its agent; its background work is read apart (`sessionStateWithBackground`). */
+export function liveSessionState(facts: LiveSessionFacts): Exclude<SessionActivityState, 'background'> | undefined {
   if (facts.closed || !facts.connected) return undefined;
   if (facts.pendingInteractions > 0 || facts.status === 'waiting') return 'waiting';
   if (facts.status === 'failed') return 'failed';
   if (facts.status === 'running' || facts.status === 'starting' || facts.activeTurn) return 'running';
   return facts.status === 'idle' ? 'idle' : undefined;
+}
+
+/**
+ * The state an open session reports to the Relay: its turn's state, except that a turn that ended while its CLI's background work still runs is
+ * `background` until the last of that work ends (conversation-column V28). One rule over `runtimeInfo.backgroundTasks`, no tracker of its own.
+ */
+export function reportedSessionState(facts: LiveSessionFacts): SessionActivityState | undefined {
+  const state = liveSessionState(facts);
+  return state && sessionStateWithBackground(state, facts.backgroundTasks);
 }
 
 /** A request for the person is shown (`waiting`) but nothing is pending at the CLI: the card cannot be answered. */

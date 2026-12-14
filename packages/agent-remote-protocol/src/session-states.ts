@@ -1,4 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
+import type { AgentBackgroundTask } from './snapshot.js';
 
 /**
  * Session states a Controller reports to its Relay, which shares them with every page of the account without
@@ -6,16 +7,29 @@ import { Type, type Static } from '@sinclair/typebox';
  * agreed to them, two facts about the session's latest reply; no titles and no other content.
  * A session without a reported state is unknown.
  */
-export const SessionActivityState = Type.Union([Type.Literal('running'), Type.Literal('waiting'), Type.Literal('idle'), Type.Literal('failed')]);
+/**
+ * `background`: the session's turn ended while work its CLI started beside the turn still runs (`runtimeInfo.backgroundTasks`, conversation-column V22);
+ * it is not done until the last of that work ends, and then it reads `idle` (conversation-column V28).
+ */
+export const SessionActivityState = Type.Union([Type.Literal('running'), Type.Literal('waiting'), Type.Literal('idle'), Type.Literal('failed'), Type.Literal('background')]);
 export type SessionActivityState = Static<typeof SessionActivityState>;
 /**
  * The reminder a change of a session's state is worth, on every page and at the Relay: it starts waiting for its owner (`waiting`), or
- * it finishes working (`idle`, from `running`). Only a change between two known states counts: the first state seen is no news.
+ * it finishes working (`idle`, from `running`, or from `background` when its last background work ends; a turn that ends with background work
+ * still running is not finished). Only a change between two known states counts: the first state seen is no news.
  */
 export function sessionReminder(before: SessionActivityState | undefined, state: SessionActivityState | undefined): 'waiting' | 'idle' | undefined {
   if (!before || !state || before === state) return undefined;
   if (state === 'waiting') return 'waiting';
-  return before === 'running' && state === 'idle' ? 'idle' : undefined;
+  return (before === 'running' || before === 'background') && state === 'idle' ? 'idle' : undefined;
+}
+
+/**
+ * The state a session shows from its own state and its runtime's background work (`runtimeInfo.backgroundTasks`, the one source): a session whose
+ * turn ended while a background task still runs is `background`, never `idle` (conversation-column V28). Every other state stands as it is.
+ */
+export function sessionStateWithBackground<State extends string>(state: State, backgroundTasks: readonly Pick<AgentBackgroundTask, 'status'>[] | undefined): State | 'background' {
+  return state === 'idle' && backgroundTasks?.some(task => task.status === 'running') ? 'background' : state;
 }
 
 /** A Controller confirms every state it knows at least this often. */

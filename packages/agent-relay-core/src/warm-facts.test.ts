@@ -19,6 +19,10 @@ describe('collectWarmCandidates', () => {
     expect([by(list, 'r')!.busy, by(list, 'w')!.busy, by(list, 'i')!.busy]).toEqual([true, true, undefined]);
     expect([by(list, 'r')!.activeAt, by(list, 'w')!.activeAt, by(list, 'i')!.activeAt]).toEqual([10, 30, 50]);
   });
+  it('marks a session whose background work runs after its turn busy: releasing its runtime would end that work', () => {
+    const list = collectWarmCandidates(facts({ bindings: [binding('b')], states: [{ providerId: 'claude', nativeSessionId: 'b', state: 'background', changedAt: 60 }] }));
+    expect(by(list, 'b')).toMatchObject({ busy: true, activeAt: 60 });
+  });
   it('marks a standing bot, its primary mark, a pending question on its inbox, and the earliest routine still to run', () => {
     const inbox = (extra: Record<string, unknown>) => ({ inbox: { botId: 'b_1', ...extra }, members: [] }) as never;
     const list = collectWarmCandidates(facts({ bindings: [binding('bot')], bots: [{ key: 'b_1', hostId: 'h', providerId: 'claude', nativeSessionId: 'bot', primary: true }],

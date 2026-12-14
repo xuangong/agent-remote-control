@@ -144,7 +144,7 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
   })), []);
 
   // Bot mode's reminders: a bot that starts waiting or finishes, unless its conversation is on screen.
-  const sharedAttention = useRef(new Map<string, 'running' | 'waiting' | 'idle' | 'failed'>());
+  const sharedAttention = useRef(new Map<string, import('@orchardworks/agent-remote-protocol').SessionActivityState>());
 
   const botTargetKeys = JSON.stringify(botTargets.map(sessionKey).sort());
 

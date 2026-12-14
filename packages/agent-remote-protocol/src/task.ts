@@ -185,7 +185,7 @@ export const subSessionActivity = (view: Pick<TaskView, 'state'>): SubSessionAct
 /** What a reader knows now of a sub-session's own session from its Host: whether the Host is connected, the session's state and whether its runtime is resident. */
 export interface SubSessionLive {
   readonly host?: 'online' | 'reconnecting' | 'offline' | 'uninstalled';
-  readonly state?: 'running' | 'starting' | 'waiting' | 'idle' | 'failed' | 'closed' | 'unknown' | 'offline';
+  readonly state?: 'running' | 'starting' | 'waiting' | 'idle' | 'failed' | 'closed' | 'background' | 'unknown' | 'offline';
   readonly resident?: boolean;
 }
 /**
@@ -202,6 +202,8 @@ export function liveSubSessionActivity(view: Pick<TaskView, 'state'>, live: SubS
   if (!hostAway && live.state === 'waiting') return 'needs_you';
   if (recorded !== 'working') return recorded;
   if (hostAway || live.state === 'offline' || live.resident === false) return 'idle';
+  // Background work its CLI still runs holds it working, as the Team's own hold does (conversation-column V28).
+  if (live.state === 'background') return recorded;
   return !held && (live.state === 'idle' || live.state === 'failed' || live.state === 'closed') ? 'idle' : recorded;
 }
 /** Whether background work a sub-session started holds it working after its turn ended (`TeamTask.background`). */

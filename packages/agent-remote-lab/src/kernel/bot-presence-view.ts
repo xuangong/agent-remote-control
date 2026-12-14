@@ -4,7 +4,7 @@ import type { BotPicturePresence } from './BotPicture.js';
 /** A bot's presence as every surface shows it: the state, its one word, its reason and its full text (tooltip and accessible name). */
 export interface PresenceView {
   presence: BotPresence; label: string; detail?: string; title: string; picture: BotPicturePresence;
-  /** What works for an online bot ("2 sub-sessions working"), which the header and the card say after the word. */
+  /** What works for an online bot ("2 sub-sessions working", "Running in the background"), which the header and the card say after the word. */
   delegated?: string;
 }
 
@@ -17,5 +17,5 @@ export function presenceView(facts: BotPresenceFacts, t: Translate, needsYou = f
   if (!presence) return undefined;
   const names = { ...(facts.host?.name ? { host: facts.host.name } : {}), ...(facts.provider?.name ? { provider: facts.provider.name } : {}) };
   const { label, detail } = presenceWords(presence, t, names), title = presenceTitle(presence, t, names);
-  return { presence, label, ...(detail ? { detail } : {}), ...(presence.delegated && detail ? { delegated: detail } : {}), title, picture: { state: presence.state, label: title, ...(presence.delegated ? { halo: true as const } : {}) } };
+  return { presence, label, ...(detail ? { detail } : {}), ...((presence.delegated || presence.background) && detail ? { delegated: detail } : {}), title, picture: { state: presence.state, label: title, ...(presence.delegated || presence.background ? { halo: true as const } : {}) } };
 }

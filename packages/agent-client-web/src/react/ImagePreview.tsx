@@ -13,13 +13,15 @@ interface ImagePreviewProps {
   error?: string;
   progress?: number;
   actions?: ReactNode;
+  /** The control that opened the viewer, which takes focus back when it closes; else whatever had focus when it opened. */
+  returnFocus?: HTMLElement;
   onClose(): void;
 }
 
 // Portal events must not change conversation focus, follow mode, or history loading.
 function containPreviewEvent(event: SyntheticEvent): void { event.stopPropagation(); }
 
-export function ImagePreview({ blob, src, label: labelProp, status, error, progress, actions, onClose }: ImagePreviewProps) {
+export function ImagePreview({ blob, src, label: labelProp, status, error, progress, actions, returnFocus, onClose }: ImagePreviewProps) {
   const t = useTranslate();
   const label = labelProp ?? t('timeline.resource.image');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -35,7 +37,8 @@ export function ImagePreview({ blob, src, label: labelProp, status, error, progr
     element.style.setProperty('--image-controls-opacity', String(Math.max(0, 1 - motion.progress * 4)));
   }, []);
   useEffect(() => {
-    const trigger = document.activeElement;
+    // A tap does not focus a button in WebKit, so the opener is named rather than read from the focus.
+    const trigger = returnFocus ?? document.activeElement;
     const modal = dialog.current!;
     modal.showModal();
     return () => {

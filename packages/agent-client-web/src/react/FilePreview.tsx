@@ -74,7 +74,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
       if (text.includes('\0')) throw new Error(t('timeline.file.binary'));
     } catch (cause) { error = errorWords(cause, t, 'timeline.file.notText'); }
   }
-  if (available && isImage) return <ImagePreview src={`data:${available.mediaType};base64,${available.contentBase64}`} label={filename}
+  if (available && isImage) return <ImagePreview returnFocus={request.returnFocus} src={`data:${available.mediaType};base64,${available.contentBase64}`} label={filename}
     status={`${t('timeline.resource.bytes', { count: available.byteLength.toLocaleString() })} · ${t('timeline.file.readOnly')}`} onClose={onClose}
     actions={<button type="button" aria-label={t('timeline.file.refresh')} title={t('timeline.file.readAgain')} disabled={loading} onClick={() => retry(value => value + 1)}>{t('timeline.file.refresh')}</button>} />;
   return <dialog ref={dialog} className="agent-preview-browser agent-file-preview" aria-label={t('timeline.file.preview')} tabIndex={-1} autoFocus

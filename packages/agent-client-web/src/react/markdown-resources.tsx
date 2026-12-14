@@ -75,8 +75,9 @@ export function MarkdownResourceImage({
   const live = !!context?.resolveResource && !!context.requestResource;
   const [result, setResult] = useState<{ key: string; binding?: ResourceBinding; failure?: string;
     detail?: Awaited<ReturnType<typeof loadLocalResource>>['detail']; resources?: MarkdownResourceContext['resources'] }>();
-  const [openedKey, setOpenedKey] = useState<string>();
-  useEffect(() => { setOpenedKey(undefined); }, [key]);
+  const [opened, setOpened] = useState<{ key: string; trigger: HTMLElement }>();
+  const openedKey = opened?.key;
+  useEffect(() => { setOpened(undefined); }, [key]);
   const binding = (result?.key === key ? result.binding : undefined)
     ?? (context && locator ? cachedLocalResourceBinding(context, locator, sourceLocator) : undefined);
   const failure = result?.key === key ? result.failure : undefined;
@@ -113,7 +114,7 @@ export function MarkdownResourceImage({
     dimensions={detail?.status === 'available' ? detail.imageDimensions : undefined} />;
   return !imageNode?.data?.linked ? <>
     <button type="button" className="agent-resource-image-open" aria-label={t('timeline.resource.openImage', { title: alt ?? locator })} disabled={!src && !preview}
-      onClick={() => { if (src) setOpenedKey(key); else preview?.open({ locator, sourceLocator, context }); }}>{frame}</button>
-    {openedKey === key && src ? <ImagePreview src={src} label={alt ?? locator} onClose={() => setOpenedKey(undefined)} /> : null}
+      onClick={event => { const trigger = event.currentTarget; if (src) setOpened({ key, trigger }); else preview?.open({ locator, sourceLocator, context, returnFocus: trigger }); }}>{frame}</button>
+    {opened && openedKey === key && src ? <ImagePreview src={src} label={alt ?? locator} returnFocus={opened.trigger} onClose={() => setOpened(undefined)} /> : null}
   </> : frame;
 }

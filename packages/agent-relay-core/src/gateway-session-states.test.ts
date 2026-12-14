@@ -124,6 +124,37 @@ it('gives the background state only to pages that know it; an older page gets th
   host.close(1000);
 });
 
+it('reads a state a later Controller adds as idle, short or long, and keeps the Controller connected (protocol.md, Enumerated values)', async () => {
+  const f = await fixture(); const alice = await f.login('alice');
+  const pairing = await (await f.json(alice.basePath + 'v1/remote/pairings', alice.cookie, {})).json() as { key: string };
+  const host = await f.upgrade('/ws/remote-host?sessionStates=1&sessionReplyFacts=1&sessionBackground=1', { authorization: `Bearer ${pairing.key}` });
+  const frames: any[] = [];
+  host.addEventListener('message', event => {
+    const frame = JSON.parse(String(event.data)); frames.push(frame);
+    if (frame.type === 'heartbeat') send(host, { type: 'heartbeat_ack', nonce: frame.nonce });
+    if (frame.type === 'credential_issued') send(host, { type: 'credential_saved' });
+  });
+  send(host, { type: 'register', credentialRotation: true, installationId: 'workers-later-host', name: 'Workers Host', providers: [{ providerId: 'codex', displayName: 'Codex' }] });
+  await f.poll(() => frames.find(frame => frame.type === 'registered')).toBeTruthy();
+  const messages: any[] = [];
+  const page = await f.upgrade(alice.basePath + 'v1/session-channel?observation=activity&states=2&background=1', { cookie: alice.cookie, origin });
+  page.addEventListener('message', event => messages.push(JSON.parse(String(event.data))));
+  const states = () => messages.filter(message => message.type === 'session_states').flatMap(message => message.states ?? []);
+  const thread = { providerId: 'codex', nativeSessionId: 'thread', updatedAt: 5 };
+  send(host, { type: 'session_states', full: true, states: [{ ...thread, state: 'running' }] });
+  await f.poll(() => states().at(-1)?.state).toBe('running');
+  send(host, { type: 'session_states', full: false, states: [{ ...thread, state: 'hibernating', updatedAt: 6 }] });
+  await f.poll(() => states().at(-1)).toMatchObject({ state: 'idle', updatedAt: 6 });
+  send(host, { type: 'session_states', full: false, states: [{ ...thread, state: 'running', updatedAt: 7 }] });
+  await f.poll(() => states().at(-1)?.state).toBe('running');
+  send(host, { type: 'session_states', full: false, states: [{ ...thread, state: `later-${'x'.repeat(994)}`, updatedAt: 8 }] });
+  await f.poll(() => states().at(-1)).toMatchObject({ state: 'idle', updatedAt: 8 });
+  // Neither the Controller nor the page was disconnected, and the Controller registered once.
+  expect([host.readyState, page.readyState]).toEqual([1, 1]);
+  expect(frames.filter(frame => frame.type === 'registered')).toHaveLength(1);
+  host.close(1000);
+});
+
 it('acknowledges the background state only to a Controller that asks for it, so an older Controller still reads its registration', async () => {
   const f = await fixture(); const alice = await f.login('alice');
   const pairing = await (await f.json(alice.basePath + 'v1/remote/pairings', alice.cookie, {})).json() as { key: string };

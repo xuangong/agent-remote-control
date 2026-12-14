@@ -117,6 +117,37 @@ describe('the link of the activity channel', () => {
   });
 });
 
+describe('a value a later Relay adds to a closed set', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('reads as the set\'s fallback, short or long, and the channel stays open (protocol.md, Enumerated values)', () => {
+    const sockets: FakeSocket[] = [], states: unknown[] = [], outboxes: unknown[] = [];
+    const channels = new SessionChannelPool({
+      stateRetryMs: 10, createSocket: () => { const socket = new FakeSocket(); sockets.push(socket); return socket; },
+      connectDirect: () => { throw new Error('No direct connection in this test.'); }, observe: () => {}, diagnostic: () => {},
+      onSessionStates: frame => states.push(frame), onSessionOutbox: frame => outboxes.push(frame),
+    });
+    const links: ChannelLink[] = [];
+    channels.subscribeRelayLink(link => links.push(link));
+    channels.watchStates();
+    sockets[0]!.open(); sockets[0]!.ready();
+    const frame = (value: Record<string, unknown>) => sockets[0]!.onmessage?.({ data: JSON.stringify({ protocolVersion: PROTOCOL_VERSION, ...value }) });
+    const thread = { hostId: 'host', providerId: 'codex', nativeSessionId: 'thread', ageMs: 0 };
+    const entry = { id: '0b6f1d4e-3c1a-4f7e-9a51-2d9c8b7a6e5f', hostId: 'host', providerId: 'codex', nativeSessionId: 'thread', text: 'Run the suite.', createdAt: 1_000 };
+    frame({ type: 'session_states', states: [{ ...thread, state: 'hibernating' }] });
+    frame({ type: 'session_states', states: [{ ...thread, state: `later-${'x'.repeat(994)}` }] });
+    frame({ type: 'session_outbox', entries: [{ ...entry, status: 'sent' }] });
+    expect(states).toEqual([1, 2].map(() => ({ protocolVersion: PROTOCOL_VERSION, type: 'session_states', states: [{ ...thread, state: 'idle' }] })));
+    expect(outboxes).toEqual([{ protocolVersion: PROTOCOL_VERSION, type: 'session_outbox', entries: [{ ...entry, status: 'unknown' }] }]);
+    // A refused frame would have closed the socket and called the link down.
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0]!.readyState).toBe(1);
+    expect(links).toEqual(['up']);
+    channels.dispose();
+  });
+});
+
 describe('a Relay that does not know negotiate.preparing', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });

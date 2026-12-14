@@ -15,8 +15,8 @@ vi.mock('./useTimelineScroll.js', async () => {
 const roots: Array<{ unmount(): void }> = [];
 afterEach(() => { for (const root of roots.splice(0)) act(() => root.unmount()); document.body.replaceChildren(); scrollToLatest.mockReset(); });
 
-const view = (ownSends: number) => createElement(ConversationTimeline, {
-  state: replicaState, hostId: 'host', sessionStatus: 'ready', visible: true, readingPositions: new Map(), actions: {},
+const view = (ownSends: number, state = replicaState) => createElement(ConversationTimeline, {
+  state, hostId: 'host', sessionStatus: 'ready', visible: true, readingPositions: new Map(), actions: {},
   toolsTargetRef: () => {}, toolsCollapsible: false, hasTarget: true, runtimeMutationDisabled: false, ownSends } as never);
 
 it('goes to the latest once for each message the person sends, and not on opening', async () => {
@@ -33,4 +33,17 @@ it('goes to the latest once for each message the person sends, and not on openin
   expect(scrollToLatest).toHaveBeenCalledTimes(1);
   await act(async () => root.render(view(2)));
   expect(scrollToLatest).toHaveBeenCalledTimes(2);
+});
+
+it('stays where the reader is when the person\'s message comes from another device', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  await act(async () => root.render(view(0)));
+  // The same person's message, sent from their phone or the command line, arrives as a row: only a send from this page moves the reader.
+  const fromElsewhere = { providerId: 'recorded', itemKey: 'user_message:elsewhere', item: { type: 'user_message', text: 'Check the build.', messageId: 'elsewhere' },
+    turnId: 't-elsewhere', timestamp: '2026-12-14T08:00:00.000Z', seqStart: 9_000, seqEnd: 9_000, sourceSeqRanges: [], collapsed: [], resources: [] };
+  await act(async () => root.render(view(0, { ...replicaState, timeline: { ...replicaState.timeline, entries: [...replicaState.timeline.entries, fromElsewhere as never] } })));
+  expect(scrollToLatest).not.toHaveBeenCalled();
 });

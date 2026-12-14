@@ -111,7 +111,9 @@ it('E3: with smart reading off, the reader keeps their line through a Controller
     const before = await readTo(page, 'Row 30 padding');
     await legacy.stopController();
     await legacy.startController();
-    await send(page, 'after the restart');
+    // New rows arrive from the session, not from this page: a send from this page takes the reader to the latest (conversation-column V25).
+    await expect.poll(() => legacy.provider.session('replaced') !== undefined, { timeout: 10_000 }).toBe(true);
+    legacy.provider.session('replaced')!.write('assistant', 'Echo: after the restart');
     await holdsText(page, 'Echo: after the restart');
     expect(Math.abs((await rowOffset(page, 'Row 30 padding'))! - before)).toBeLessThanOrEqual(2);
     // The journal now serves the session: the same rows arrive under their item keys, so every row key changes at once.
@@ -123,7 +125,8 @@ it('E3: with smart reading off, the reader keeps their line through a Controller
     });
     await legacy.stopController();
     await legacy.startController();
-    await send(page, 'after smart reading');
+    await expect.poll(() => legacy.provider.session('replaced') !== undefined, { timeout: 10_000 }).toBe(true);
+    legacy.provider.session('replaced')!.write('assistant', 'Echo: after smart reading');
     await holdsText(page, 'Echo: after smart reading');
     await expect.poll(rowKey, { timeout: 10_000 }).not.toBe(controllerKey);
     expect(Math.abs((await rowOffset(page, 'Row 30 padding'))! - before)).toBeLessThanOrEqual(2);
@@ -157,7 +160,9 @@ it('E3: the reader keeps their line when a Controller restart replaces the journ
   stack.provider.replaceHistory('rewritten', changed);
   await stack.stopController();
   await stack.startController();
-  await send(page, 'after the replacement');
+  // The new row comes from the session, not from this page, whose own send would take the reader to the latest (V25).
+  await expect.poll(() => stack.provider.session('rewritten') !== undefined, { timeout: 10_000 }).toBe(true);
+  stack.provider.session('rewritten')!.write('assistant', 'Echo: after the replacement');
   await holdsText(page, 'Echo: after the replacement');
   expect(Math.abs((await rowOffset(page, 'Row 30 padding'))! - before)).toBeLessThanOrEqual(2);
   // The replacement did arrive: reading up to row 10 shows the rewritten text.

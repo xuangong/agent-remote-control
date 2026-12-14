@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { render } from '../test/setup.js';
-import { SessionTransferDialog } from './SessionLink.js';
+import { SessionTransferDialog } from './SessionTransferDialog.js';
 
 const { readQrImage } = vi.hoisted(() => ({ readQrImage: vi.fn() }));
 vi.mock('./qr-image.js', async importOriginal => ({ ...await importOriginal<typeof import('./qr-image.js')>(), readQrImage }));

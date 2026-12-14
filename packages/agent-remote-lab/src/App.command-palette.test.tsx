@@ -1,8 +1,12 @@
 import { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWindowView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { botGroup, botTarget, mountBotApp, seedGroup, until, visibleButton } from './test/bot-mode-fixtures.js';
 import { chooseFreeWorkbench } from './test/new-workbench.js';
+import { loadScreens } from './app/lazy-screens.js';
+
+// The palette's code is warmed, as on a page that has been idle after its first rows.
+beforeAll(() => loadScreens());
 
 // jsdom has no modal dialogs; like browsers, closing queues the close event. The stubs are removed after each test.
 const dialogMethods = ['showModal', 'close'] as const;

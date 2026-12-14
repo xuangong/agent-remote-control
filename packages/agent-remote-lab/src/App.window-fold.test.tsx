@@ -1,7 +1,11 @@
 import { act } from 'react';
-import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createWindowView } from '@orchardworks/agent-remote-protocol';
 import { botGroup, botTarget, mountBotApp, seedGroup, until, visibleButton } from './test/bot-mode-fixtures.js';
+import { loadScreens } from './app/lazy-screens.js';
+
+// The removal sheet's code is warmed, as on a page that has been idle after its first rows.
+beforeAll(() => loadScreens());
 
 const dialogMethods = ['showModal', 'close'] as const;
 const originalDialog = Object.fromEntries(dialogMethods.map(name => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)]));

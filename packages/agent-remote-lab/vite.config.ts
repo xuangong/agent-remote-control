@@ -22,10 +22,18 @@ export default defineConfig({
   // and its divider, the connection title, notification previews, message search, the quiet update and the transcript watcher's search reach:
   // App 600.9 KB, about 15 KB under it. The sign-in entry is 66.6 KB: the image drafts' store left it in 0.3.52.
   // 0.3.51 reached 608.6 KB; the succession dialog and the file, image and browser previews now load as chunks of their own: App 597.3 KB.
+  // 2026-12-15 (item 118): the App chunk had grown back to 609.5 KB. GFM is read without remark-gfm's Markdown writer (the
+  // workbench never writes Markdown), a Host's Team calls and seats left the client's schemas, and the sheets and dialogs a person opens
+  // (the command palette, the shortcuts, the favorites', rename and use dialogs, the bot and group sheets, a subagent's and a skill's
+  // details, the conversation's search, the session's transfer dialog with its scanner) load as chunks of their own, warmed when the page
+  // is idle, and the layout recorder loads with Settings, which starts it: App 587.9 KB, and the code the first paint loads (App and the chunks it imports) 767.0 -> 750.3 KB.
+  // The budget fell from 616 KB to 598 KB, the new size and the 10 KB of headroom under which the build warns, so the first growth shows.
   // The build warns when a chunk is less than 10 KB under its budget (BUNDLE_HEADROOM_WARNING_BYTES).
-  plugins: [react(), startChunkStyles('App'), launchScreen(), bundleBudget([{ chunk: 'entry', gzipBytes: 70_000 }, { chunk: 'App', gzipBytes: 616_000 }]),
+  plugins: [react(), startChunkStyles('App'), launchScreen(), bundleBudget([{ chunk: 'entry', gzipBytes: 70_000 }, { chunk: 'App', gzipBytes: 598_000 }]),
     // The installed app's service worker (/sw.js) with this build's shell: the entry, the App chunk it loads at once and the screens the first paint leaves for later.
-    appShellWorker({ worker: fileURLToPath(new URL('./src/app-shell/service-worker.ts', import.meta.url)), startChunks: ['App', 'SettingsPage', 'TraceView', 'ReplicaInspector', 'BoardList', 'SessionSuccessionDialog', 'FilePreview', 'ImageViewport', 'PreviewBrowser'] }), {
+    appShellWorker({ worker: fileURLToPath(new URL('./src/app-shell/service-worker.ts', import.meta.url)), startChunks: ['App', 'SettingsPage', 'TraceView', 'ReplicaInspector', 'BoardList', 'SessionSuccessionDialog', 'FilePreview', 'ImageViewport', 'PreviewBrowser',
+      'CommandPalette', 'ShortcutsSheet', 'FavoriteDialog', 'RenameSessionDialog', 'SessionUseDialog', 'NewBotSheet', 'RemoveBotSheet', 'GroupSheets', 'SubagentDetails',
+      'TimelineSearch', 'AgentCommandDetails', 'SessionTransferDialog'] }), {
     name: 'agent-file-frame',
     configureServer(server) {
       server.middlewares.use(FILE_FRAME_PATH, (_request, response) => { response.writeHead(200, fileFrameHeaders); response.end(fileFrameDocument); });

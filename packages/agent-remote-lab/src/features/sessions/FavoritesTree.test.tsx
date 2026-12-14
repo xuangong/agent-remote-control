@@ -1,9 +1,13 @@
 import { act } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { render } from '../../test/setup.js';
 import { FavoritesList, StarButton } from './SessionFavorites.js';
 import type { SessionStars } from './useSessionStars.js';
 import type { SessionTracking } from './useSessionTracking.js';
+import { preloadSessionDialogs } from './lazy-session-dialogs.js';
+
+// The dialogs' code is warmed, as on a page that has been idle after its first rows.
+beforeAll(() => preloadSessionDialogs());
 const star = { favoriteId:'s',folderId:'a',order:0,hostId:'h',providerId:'codex',nativeSessionId:'n',title:'Research',starredAt:1,available:true,online:true };
 const tracking = { sessions:[],toggle:vi.fn() } as unknown as SessionTracking;
 function fixture(): SessionStars { return {enabled:true,ready:true,scope:'test',revision:1,stars:[star],folders:[{id:'a',parentId:null,title:'Work',order:0}],loading:false,pending:undefined,error:undefined,refresh:vi.fn(),toggle:vi.fn(),change:vi.fn(async()=>true)}; }

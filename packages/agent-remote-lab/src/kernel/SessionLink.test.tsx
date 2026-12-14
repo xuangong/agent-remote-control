@@ -1,7 +1,8 @@
 import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { render } from '../test/setup.js';
-import { SessionTransferDialog, SessionWorkspaceContext } from './SessionLink.js';
+import { SessionWorkspaceContext } from './SessionLink.js';
+import { SessionTransferDialog } from './SessionTransferDialog.js';
 
 const { toDataURL } = vi.hoisted(() => ({ toDataURL: vi.fn() }));
 vi.mock('qrcode', () => ({ toDataURL, default: { toDataURL } }));

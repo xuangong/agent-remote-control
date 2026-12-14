@@ -1,6 +1,6 @@
 // The parts of the Workbench the first screen never shows (Settings, the Trace, the Replica Inspector, the succession dialog, and the
 // sheets and dialogs a person opens: the command palette, the shortcuts, the favorites' and rename dialogs, a session's use, a new or
-// removed bot, a subagent's details, the camera's scanner) load as chunks of their own, so the roster and the conversation start without their code. The build
+// removed bot, a subagent's details, the session's transfer dialog with its scanner) load as chunks of their own, so the roster and the conversation start without their code. The build
 // stores these chunks with the app shell, and the idle preload below warms them after the first paint, so opening one costs no network.
 import { lazy, useEffect, useState } from 'react';
 import { lazySurface, preloadAgentCommandDetails, preloadPreviews, preloadTimelineSearch } from '@orchardworks/agent-client-web/react';
@@ -10,7 +10,7 @@ import type { ShortcutsSheet } from '../shell/ShortcutsSheet.js';
 import { preloadSessionDialogs } from '../features/sessions/lazy-session-dialogs.js';
 import { preloadBotSheets } from '../features/chats/lazy-bot-sheets.js';
 import { preloadSubagentDetails } from '../conversation/assistant/lazy-subagent-details.js';
-import { preloadSessionScanner } from '../kernel/SessionLink.js';
+import { preloadSessionTransferDialog } from '../kernel/SessionLink.js';
 
 const loadSettings = () => import('../features/settings/SettingsPage.js');
 const loadTrace = () => import('../features/diagnostics/TraceView.js');
@@ -28,7 +28,7 @@ export const LazyShortcutsSheet = shortcutsSheet.Later;
 
 /** Loads the code of every screen and sheet, and of the previews and search a conversation opens on demand. */
 export const loadScreens = () => Promise.all([loadSettings(), loadTrace(), loadInspector(), loadSessionSuccessionDialog(), preloadPreviews(), preloadTimelineSearch(), preloadAgentCommandDetails(),
-  commandPalette.preload(), shortcutsSheet.preload(), preloadSessionDialogs(), preloadBotSheets(), preloadSubagentDetails(), preloadSessionScanner()]);
+  commandPalette.preload(), shortcutsSheet.preload(), preloadSessionDialogs(), preloadBotSheets(), preloadSubagentDetails(), preloadSessionTransferDialog()]);
 
 /** Loads the screens' code once the page is idle; a failed load is retried when the screen opens. */
 export function useScreenPreload(): void {

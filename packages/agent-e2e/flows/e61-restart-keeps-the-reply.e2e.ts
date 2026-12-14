@@ -1,7 +1,9 @@
 // E61, a Controller killed while a bot's reply streams loses nothing and doubles nothing (IM audit N20, N21; item 115). The Controller and the
 // CLI it started die together, as a killed Controller's process group does, so the reply never reaches the native history: the reread after the
 // restart does not hold it. What the person already read of it stays in the conversation, a line in their local time says the Controller
-// restarted, and their next message, sent as soon as the page takes input again, shows once, is delivered once and never reads as unconfirmed.
+// restarted, and their next message, sent while the Controller is away or as soon as the page takes input again, shows once on this device
+// and on the person's other one, reaches the runtime once and never reads as unconfirmed; the restart reaches the bot even when that message's
+// turn runs before the Controller has read which sessions are bots.
 // Desktop and phone; `E2E_BROWSER=webkit` runs it in WebKit.
 import { randomUUID } from 'node:crypto';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
@@ -17,6 +19,11 @@ const STORY = 'Tell the lighthouse story.';
 const PARTIAL = 'The keeper climbed the stairs';
 const PERSON_ZONE = 'Asia/Shanghai';
 const RESUME_MS = 2_500;
+/**
+ * How long the answer to a message sent while the Controller is away streams: its turn, which starts as soon as the Controller is back, still runs
+ * when the Controller has read which sessions are bots, and the restart of the bot must still be reported then.
+ */
+const HELD_REPLY_MS = 4_000;
 
 /** One bot for each layout and each moment of the send, so every case starts from a conversation no restart touched. */
 const BOTS = {
@@ -32,7 +39,8 @@ const contexts: Partial<Record<'desktop' | 'phone', BrowserContext>> = {};
 beforeAll(async () => {
   stack = await startStack({ teams: true, tools: true, steer: true,
     turns: text => text.includes(STORY) ? [{ reply: `${PARTIAL} at dusk and lit the lamp, and the ships came home. QUARTZ`, streamMs: 60_000 }]
-      : text.includes('[Controller restarted · ') ? [{ reply: 'Looked at what the restart ended.' }] : undefined,
+      : text.includes('[Controller restarted · ') ? [{ reply: 'Looked at what the restart ended.' }]
+      : /AFTER \w+ down\./.test(text) ? [{ reply: `Echo: ${text}`, streamMs: HELD_REPLY_MS }] : undefined,
     sessions: Object.fromEntries(Object.entries(BOTS).map(([session, bot]) => [session, { title: bot.name, history: [{ role: 'user' as const, text: 'Keep the light.' }, { role: 'assistant' as const, text: bot.greeting }] }])) });
   browser = await launchBrowser();
   contexts.desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: PERSON_ZONE });
@@ -71,6 +79,8 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
   const killMidReplyAndSend = async (when: 'down' | 'back') => {
     const session: Case = `${layout}-${when}`, { name, greeting } = BOTS[session];
     const page = await openChat(contexts[layout]!, name, greeting);
+    // The person's other device has the same chat open throughout.
+    const other = await openChat(contexts[layout === 'desktop' ? 'phone' : 'desktop']!, name, greeting);
     await hasTools(stack, session);
     const input = page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first();
     await input.focus();
@@ -93,7 +103,13 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
     }
     // A CLI resumes its session in seconds, as Claude Code does: the page takes input again before the session's history was read again.
     if (when === 'back') stack.provider.slowResume(RESUME_MS);
+    // The message that waited at the Relay runs as soon as the Controller is back, before the Controller has read which sessions are bots.
+    const readBots = when === 'down' ? await stack.holdBotsRead() : undefined;
     await stack.startController();
+    if (readBots) {
+      await expect.poll(() => (stack.provider.session(session)?.sent ?? []).includes(text) && stack.provider.session(session)?.isRunning(), { timeout: 15_000 }).toBe(true);
+      readBots();
+    }
     if (when === 'back') {
       await expect.poll(() => input.isEditable(), { timeout: 15_000 }).toBe(true);
       sending = sendAndTime(page, text, `Echo: ${text}`, submit);
@@ -104,14 +120,14 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
     // Its echo settles the sent copy; a copy its echo did not settle stays beside it, and is counted below.
     await settled(page, text, `Echo: ${text}`).catch(() => undefined);
     // The restart reached the bot, and its own turn about it has ended: nothing else is still to come.
-    await expect.poll(() => inputs(stack, session).filter(each => each.kind === 'restarted').length, { timeout: 20_000 }).toBe(restartsBefore + 1);
+    await expect.poll(() => inputs(stack, session).filter(each => each.kind === 'restarted').length, { timeout: 20_000, message: 'the bot is told of the restart' }).toBe(restartsBefore + 1);
     await expect.poll(() => stack.provider.session(session)?.isRunning(), { timeout: 10_000 }).toBe(false);
     await holdsText(page, 'Looked at what the restart ended.');
 
     // One copy of the message, delivered once, and none left saying its delivery is in doubt.
     expect(await ownBubbles(page, text), 'the message shows once').toBe(1);
     expect(await page.locator('.lab-bot-conversation .agent-outgoing-message', { hasText: text }).count(), 'no sent copy waits beside its echo').toBe(0);
-    expect((stack.provider.session(session)?.sent ?? []).filter(sent => sent === text), 'delivered once').toHaveLength(1);
+    expect((stack.provider.session(session)?.sent ?? []).filter(sent => sent === text), 'the runtime received the message once').toHaveLength(1);
     expect(await page.locator('.lab-bot-conversation [data-delivery-state="unconfirmed"], .lab-bot-conversation [data-delivery-state="failed"]').count(), 'no copy reads as unconfirmed or failed').toBe(0);
     expect(await conversationText(page)).not.toContain('Delivery not confirmed');
 
@@ -127,8 +143,17 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
       return { reply: rows.findIndex(row => row.innerText.includes(partial)), restart: rows.map(row => row.matches('details')).lastIndexOf(true) };
     }, PARTIAL);
     expect(order.reply, 'the kept reply comes before the restart line').toBeLessThan(order.restart);
+
+    // The other device shows the same: the message once, the reply kept and the restart's line.
+    await holdsText(other, `Echo: ${text}`);
+    await holdsText(other, 'Looked at what the restart ended.');
+    expect(await ownBubbles(other, text), 'the other device shows the message once').toBe(1);
+    expect(await other.locator('.lab-bot-conversation .agent-outgoing-message').count(), 'the other device holds no sent copy').toBe(0);
+    expect(await conversationText(other), 'the other device keeps the reply written before the kill').toContain(PARTIAL);
+    expect(await other.locator('.lab-bot-conversation details[data-item-change="restarted"] > summary:visible').count(), 'the other device shows the restart line').toBeGreaterThan(0);
     await page.close();
+    await other.close();
   };
-  it(`E61 (${layout}): a message sent while the killed Controller is away shows and is delivered once, and the reply written before the kill stays`, () => killMidReplyAndSend('down'));
-  it(`E61 (${layout}): a message sent as soon as the restarted Controller takes input shows and is delivered once, and the restart line gives local time`, () => killMidReplyAndSend('back').finally(() => stack.provider.slowResume(0)));
+  it(`E61 (${layout}): a message sent while the killed Controller is away shows and is delivered once, and the reply written before the kill stays`, () => killMidReplyAndSend('down'), 45_000);
+  it(`E61 (${layout}): a message sent as soon as the restarted Controller takes input shows and is delivered once, and the restart line gives local time`, () => killMidReplyAndSend('back').finally(() => stack.provider.slowResume(0)), 45_000);
 });

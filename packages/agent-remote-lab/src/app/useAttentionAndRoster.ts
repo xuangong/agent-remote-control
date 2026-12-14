@@ -200,8 +200,9 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
     const { rows, previews } = senderFacts.current, row = rows.get(sessionKey(session));
     const ref = { hostId: session.hostId ?? 'local', providerId: session.providerId, nativeSessionId: session.nativeSessionId };
     const shared = sharedFeeds.get(), reply = shared.states?.reply(ref);
-    const unread = reply && (shared.reads ? shared.reads.unread(ref, reply.replyAt) : true);
-    const text = previews && unread ? reply.preview : undefined;
+    // The Relay's rule (`reminderText`): the reply's preview while the reply is after the session's read position.
+    const readAt = shared.reads?.readAt(ref);
+    const text = previews && reply && (readAt === undefined || reply.replyAt > readAt) ? reply.preview : undefined;
     if (!row) return { name: session.title, url: windowSessionAddress(session), ...(text ? { text } : {}) };
     const chief = reminder === 'waiting' && row.details.chief ? [...rows.values()].find(other => other.details.botId === row.details.chief) : undefined;
     return { ...(chief ? { name: chief.name, member: row.name, tag: pushTag(chief.binding) } : { name: row.name }), url: assistantAddress(row.groupId, row.viewId), ...(text ? { text } : {}) };

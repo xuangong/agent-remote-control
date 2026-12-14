@@ -3,7 +3,7 @@ import { SESSION_CONNECTION_PATTERN } from '@orchardworks/agent-client/testing';
 import { createHash, webcrypto } from 'node:crypto';
 import { StrictMode, useContext, type ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
-import { type AgentChildSession, type ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
+import { pushTag, type AgentChildSession, type ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 import { readImageDraft, writeImageDraft } from '@orchardworks/agent-client-web/browser';
 import { CommunicationNavigationContext, type CommunicationNavigation } from '@orchardworks/agent-client-web/react';
 import { type OpenedSession } from './kernel/directory-client.js';
@@ -128,7 +128,8 @@ it('old desktop A notification still opens concrete A history after B and C conf
   });
   expect(notices).toHaveLength(1);
   const original = notices[0]!, receipt = createHash('sha256').update(JSON.stringify([f.scope, sessionKey(locator), 'idle', cursor])).digest('hex');
-  expect(original.options.tag).toBe(`arc:${receipt}`);
+  // Tagged by its session, as its pushes are; the receipt names the transition.
+  expect(original.options.tag).toBe(pushTag({ hostId: locator.hostId ?? 'local', providerId: locator.providerId, nativeSessionId: locator.nativeSessionId }));
   expect(JSON.parse(localStorage.getItem('agent-remote:notification-receipts')!)).toEqual([receipt]);
   const receipts = localStorage.getItem('agent-remote:notification-receipts');
   for (const replay of [committed(), committed('B', 'C', 3)]) {
@@ -140,7 +141,8 @@ it('old desktop A notification still opens concrete A history after B and C conf
   await settleAppEagerly(() => { expect(succession.binding?.session.nativeSessionId).toBe('A'); expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.state?.timeline.initialized).toBe(true); expect(new URL(window.location.href).searchParams.get('session')).toBe('A'); });
   expect(opened).toEqual([locator]);
   expect(source).toEqual(locator);
-  expect(original.options.tag).toBe(`arc:${receipt}`);
+  // Tagged by its session, as its pushes are; the receipt names the transition.
+  expect(original.options.tag).toBe(pushTag({ hostId: locator.hostId ?? 'local', providerId: locator.providerId, nativeSessionId: locator.nativeSessionId }));
   expect(localStorage.getItem('agent-remote:notification-receipts')).toBe(receipts);
   expect(notices[0]).toBe(original);
   expect(original.close).toHaveBeenCalledOnce(); expect(focus).toHaveBeenCalledOnce();

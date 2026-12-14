@@ -31,10 +31,11 @@ it('follows bots through the shared channel without a stream each and reminds of
     await act(async () => app.emitStates({ states: [state('A1', 'idle', { replyAt: 5, preview: 'Done.' }), state('A2', 'waiting')] }));
     await until(() => expect(status('A2')).toBe('needs_you'));
     // A1 is on screen: no reminder for it.
-    await until(() => expect(notices.map(notice => [notice.title, notice.options.body])).toEqual([['Session needs your input', 'A2']]));
+    await until(() => expect(notices.map(notice => [notice.title, notice.options.body])).toEqual([['A2 needs you', undefined]]));
     await act(async () => app.emitStates({ states: [state('A2', 'running')] }));
     await act(async () => app.emitStates({ states: [state('A2', 'idle', { replyAt: 9, preview: 'Shipped.' })] }));
-    await until(() => expect(notices.map(notice => notice.title)).toEqual(['Session needs your input', 'Session completed']));
+    // The push format: the assistant's name and the start of its unread reply.
+    await until(() => expect(notices.map(notice => [notice.title, notice.options.body])).toEqual([['A2 needs you', undefined], ['A2 finished', 'Shipped.']]));
   } finally { await app.close(); }
 });
 

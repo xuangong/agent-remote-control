@@ -34,7 +34,9 @@ const components: Components = {
       if (locator) return preview && resourceContext
         ? <button type="button" className="agent-resource-link" title={locator} onClick={event => preview.open({ locator, sourceLocator, context: resourceContext, returnFocus: event.currentTarget })}>{children}</button>
         : <span title={t('timeline.markdown.localFile', { path: locator })}>{children}</span>;
-      return href ? <a {...props} href={href} rel="noreferrer" aria-describedby={describedBy === 'footnote-label' ? `${prefix}footnote-label` : describedBy}>{children}</a> : <>{children}</>;
+      // A web link opens outside the app: an installed app has no back button to return from its own window.
+      const external = !!href && !href.startsWith('#');
+      return href ? <a {...props} href={href} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : { rel: 'noreferrer' })} aria-describedby={describedBy === 'footnote-label' ? `${prefix}footnote-label` : describedBy}>{children}</a> : <>{children}</>;
     },
 
   img: function Image({ node, alt }) {

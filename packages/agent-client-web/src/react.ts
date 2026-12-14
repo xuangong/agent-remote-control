@@ -62,7 +62,7 @@ export type { AgentChildSessionListProps, AgentChildSessionView } from './react/
 export type { SessionLinkResolver } from './react/items/ToolCallItem.js';
 
 export { PreviewWorkspace } from './react/PreviewWorkspace.js';
-export { FilePreviewScope } from './react/FilePreviewScope.js';
+export { FilePreviewOutlet, FilePreviewProvider, FilePreviewScope } from './react/FilePreviewScope.js';
 export { preloadPreviews } from './react/lazy-previews.js';
 export { FilePreviewContext, type FilePreviewRequest } from './react/FilePreviewContext.js';
 export { TaskDirectoryContext, useTaskDirectory, type TaskDirectory, type AskLine, type SideCard, type PageView, type AnswerSession, type WorkLogLine, type MoveHost } from './react/TaskDirectory.js';

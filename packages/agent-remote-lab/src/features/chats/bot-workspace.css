@@ -7,6 +7,8 @@
   font: var(--orchard-type-body-size) / var(--orchard-type-body-leading) var(--orchard-font-text); }
 .lab-bot-workspace[data-details] { grid-template-columns: var(--lab-panel-sidebar, 260px) minmax(0, 1fr) var(--lab-panel-details, 300px); }
 .lab-bot-workspace > .orchard-panel.orchard-panel { min-width: 0; min-height: 0; }
+/* A file opened from a conversation lies over the panels beside it, above their sticky heads and the composer; on a phone it is a modal over everything. */
+.lab-bot-workspace > .agent-preview-browser { z-index: 20; }
 .lab-bot-workspace > .lab-bot-roster.orchard-panel { display: flex; flex-direction: column; gap: var(--orchard-space-xs); overflow: auto; padding: var(--orchard-space-xl) var(--orchard-space-m) 0; }
 .lab-bot-workspace > .lab-bot-conversation.orchard-panel { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 .lab-bot-workspace > .lab-assistant-details.orchard-panel { display: flex; flex-direction: column; overflow: auto; padding: 0; }

@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, useState } from 'react';
 import { expect, it } from 'vitest';
 import type { PresenceRecord } from '@orchardworks/agent-remote-protocol';
 import { LocaleContext } from '@orchardworks/agent-client-web/react';
@@ -124,4 +124,22 @@ it('leaves the last known state to the card while the connection is down, offers
   expect(back.querySelector('.lab-status-now-line strong')?.textContent).toBe('Online');
   expect(back.querySelector('.lab-status-now-line')?.hasAttribute('data-connection')).toBe(false);
   expect(back.querySelector<HTMLButtonElement>('[data-presence-action="release"]')?.disabled).toBe(false);
+});
+
+it('reads the record again when the Relay\'s own reading changes, though the page said the change first (bot-presence P20)', async () => {
+  const relay = { state: 'dormant' };
+  const read = () => relay.state === 'dormant' ? record({ current: { state: 'dormant', since: NOW }, actions: ['prepare'] }) : record({ current: { state: 'online', since: NOW }, actions: ['release'] });
+  // The page's open wakes the bot: it is online on the page before the Relay records it.
+  const online = { presence: { state: 'online' as const, asleep: false }, label: 'Online', title: 'Online', picture: { state: 'online' as const, label: 'Online' } };
+  const log: StatusLogChoice = choice(() => read(), undefined, { reported: '["idle",false]' });
+  let report!: (reported: string) => void;
+  function Shown() { const [reported, setReported] = useState(log.reported!); report = setReported; (log as { reported?: string }).reported = reported; return <StatusLog log={log} presence={online} />; }
+  const container = await render(<Shown />);
+  await act(async () => {});
+  expect(container.querySelector('[data-presence-action="prepare"]')).not.toBeNull();
+  // The Host reports the runtime resident: the page's presence is still Online, and the log now offers to let it sleep.
+  relay.state = 'online';
+  await act(async () => { report('["idle",true]'); });
+  await act(async () => {});
+  expect(container.querySelector('[data-presence-action="release"]')).not.toBeNull();
 });

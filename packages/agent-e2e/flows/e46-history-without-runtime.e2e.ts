@@ -2,7 +2,7 @@
 // history; then its runtime is let go (warming off, the Controller restarted) and every later open of it takes 4 s, as a cold native resume
 // does. A browser that has never shown Chief (no device store) opens it from the chat list: the Relay answers the attach without waiting for
 // the Controller, the latest rows paint in under 1 s from the click while the resume still runs, and the header says the bot's presence
-// (Dormant, then its presence once the runtime is ready), never a runtime state. Smart reading is off, as on a Host whose owner never turned it
+// (Online from the open, which wakes it, never Dormant on the way), never a runtime state. Smart reading is off, as on a Host whose owner never turned it
 // on: a bot's main session is read from its journal whatever the switch says. Timed inside the page (`E46 timings`). Desktop and phone
 // viewports; `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser, BrowserContext } from '@playwright/test';
@@ -94,15 +94,16 @@ describe.each(variants)('E46 at %s', (name, view) => {
       await expect.poll(() => stack.provider.opens('chief'), { timeout: 10_000 }).toBeGreaterThan(opensBefore);
       await expect.poll(resumed, { timeout: RESUME_MS + 10_000 }).toBe(true);
       const sentence = page.locator('.lab-bot-conversation .lab-assistant-sentence');
-      await expect.poll(async () => (await sentence.textContent()) ?? '', { timeout: 10_000 }).not.toBe('Dormant');
-      expect(await sentence.getAttribute('data-presence')).not.toBeNull();
+      await expect.poll(async () => (await sentence.textContent()) ?? '', { timeout: 10_000 }).toBe('Online');
+      expect(await sentence.getAttribute('data-presence')).toBe('online');
       const header = await page.evaluate(() => (window as unknown as { __e46: { header: string[] } }).__e46.header);
       process.stderr.write(`E46 timings ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', view: name, firstRowMs, attachMs: attaches, header, resumeMs: RESUME_MS })}\n`);
       expect(firstRowMs).toBeLessThan(FIRST_PAINT_BUDGET_MS);
       expect(attaches.length).toBeGreaterThan(0);
       expect(Math.max(...attaches)).toBeLessThan(ATTACH_BUDGET_MS);
-      // The header speaks of the bot's presence: Dormant while the runtime is away, then its presence once it is ready; never a runtime or loading state.
-      expect(header[0]).toBe('Dormant');
+      // The header speaks of the bot's presence: Online from the open, which wakes it, and never Dormant on the way; never a runtime or loading state (bot-presence P20).
+      expect(header[0]).toBe('Online');
+      expect(header).not.toContain('Dormant');
       expect(header.filter(words => /Preparing|Syncing|正在准备|正在同步/.test(words))).toEqual([]);
     } finally { await context.close(); }
   }, 60_000);

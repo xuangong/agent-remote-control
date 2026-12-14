@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, rerender } from '../test/setup.js';
 import { AgentComposer } from './AgentComposer.js';
 import { createReplicaState, type AgentReplicaState, remoteSessionState } from '@orchardworks/agent-client';
-import { buildSessionFacts, CONTROL, SESSION_PRESENTATION_VECTORS, SESSION_CONNECTION_PATTERN } from '@orchardworks/agent-client/testing';
+import { buildSessionFacts, buildSnapshot, CONTROL, SESSION_PRESENTATION_VECTORS, SESSION_CONNECTION_PATTERN } from '@orchardworks/agent-client/testing';
 
 
 it.each(['connecting', 'catching_up', 'disconnected'] as const)('says no connection word while a local draft has no native binding (%s)', async connection => {
@@ -45,6 +45,19 @@ describe('the composer follows composerAvailability, row by row', () => {
     expect(input.disabled || input.readOnly).toBe(row.composer.input === 'disabled');
     expect(container.textContent).not.toMatch(SESSION_CONNECTION_PATTERN);
   });
+});
+
+it('shows Stop by the activity the page states for the conversation, the header\'s, over a replica whose turn a restart ended (conversation-column V24)', async () => {
+  const stop = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('[data-testid="cancel-submit"]')!.hidden;
+  const runtime = buildSnapshot().runtimeInfo;
+  const stale = buildSessionFacts('ready', { snapshot: { status: 'running', activeTurn: { turnId: 't1', startedAt: '2026-11-15T00:00:00.000Z' }, runtimeInfo: { ...runtime, status: 'running' } }, control: CONTROL.granted });
+  const container = await render(<AgentComposer sessionKey="agent-1" state={stale.replica} sessionState={stale.session} onCancel={vi.fn()} />);
+  expect(stop(container)).toBe(false);
+  await rerender(container, <AgentComposer sessionKey="agent-1" state={stale.replica} sessionState={stale.session} activity="idle" onCancel={vi.fn()} />);
+  expect(stop(container)).toBe(true);
+  const idle = buildSessionFacts('ready', { snapshot: { status: 'idle', runtimeInfo: { ...runtime, status: 'idle' } }, control: CONTROL.granted });
+  await rerender(container, <AgentComposer sessionKey="agent-1" state={idle.replica} sessionState={idle.session} activity="running" onCancel={vi.fn()} />);
+  expect(stop(container)).toBe(false);
 });
 
 describe('while the Controller prepares the runtime', () => {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_STATE_STALE_MS } from '@orchardworks/agent-remote-protocol';
 import { SessionStateStore } from './session-states.js';
 
@@ -101,4 +101,66 @@ it("tells which sessions are resident from the Host's reports, and says nothing 
   expect(store.view().residency(thread)).toBeUndefined();
   store.apply(frame({ hosts: [{ hostId: 'host', online: false }] }));
   expect(store.view().residency(broken)).toBeUndefined();
+});
+
+describe('a conversation this page shows (conversation-column V24, bot-presence P16)', () => {
+  const online = (states: object[] = []) => frame({ hosts: [{ hostId: 'host', online: true, confirmedAgeMs: 0 }], states });
+  it('is the session\'s state while it is live, and the Relay\'s report speaks again once it is not', () => {
+    const store = new SessionStateStore(), heard: string[] = [];
+    store.apply(online([{ ...thread, state: 'running', ageMs: 0, resident: true }]));
+    store.subscribe(view => heard.push(view.state(thread).state));
+    const shown = store.view().open!(thread);
+    // A Controller restarted: the live conversation is not live, and the Host says the turn it ran is over.
+    shown.live(undefined);
+    store.apply(online([{ ...thread, state: 'idle', ageMs: 0 }]));
+    expect(store.view().state(thread)).toEqual({ state: 'idle' });
+    // Live again, the conversation's own turn speaks at once, before the Host's report of it; a starting turn is a running one.
+    shown.live('starting');
+    expect(store.view().state(thread)).toEqual({ state: 'running', shown: true });
+    shown.live('idle');
+    expect(heard.slice(-3)).toEqual(['idle', 'running', 'idle']);
+    // The Host's report of an offline Host outranks a conversation that has not noticed yet.
+    store.apply(frame({ hosts: [{ hostId: 'host', online: false }] }));
+    expect(store.view().state(thread)).toEqual({ state: 'offline' });
+    shown.end();
+    store.apply(online([{ ...thread, state: 'running', ageMs: 0 }]));
+    expect(store.view().state(thread)).toEqual({ state: 'running' });
+  });
+
+  it('wakes a dormant session: waking from the show until the Host reports it resident, never dormant meanwhile', () => {
+    const store = new SessionStateStore();
+    store.apply(online([{ ...thread, state: 'idle', ageMs: 0 }]));
+    const shown = store.view().open!(thread);
+    expect(store.view().residency(thread)).toEqual({ resident: false, waking: true });
+    // Its Host has not confirmed its states for a while: the show still wakes it.
+    vi.advanceTimersByTime(SESSION_STATE_STALE_MS + 1);
+    expect(store.view().residency(thread)).toEqual({ resident: false, waking: true });
+    store.apply(online([{ ...thread, state: 'idle', ageMs: 0, resident: true }]));
+    expect(store.view().residency(thread)).toEqual({ resident: true });
+    // The owner lets it sleep while it is shown: it is dormant, not waking again.
+    store.apply(online([{ ...thread, state: 'idle', ageMs: 0 }]));
+    expect(store.view().residency(thread)).toEqual({ resident: false });
+    // Its Host goes away and comes back: the show opens it again.
+    store.apply(frame({ hosts: [{ hostId: 'host', online: false }] }));
+    store.apply(online([{ ...thread, state: 'idle', ageMs: 0 }]));
+    expect(store.view().residency(thread)).toEqual({ resident: false, waking: true });
+    shown.end();
+    expect(store.view().residency(thread)).toEqual({ resident: false });
+  });
+
+  it('does not wake a session resident when shown, nor one whose open failed, and counts two conversations of one session', () => {
+    const store = new SessionStateStore(), broken = { ...thread, nativeSessionId: 'broken' };
+    store.apply(online([{ ...thread, state: 'idle', ageMs: 0, resident: true }, { ...broken, state: 'idle', ageMs: 0, openFailure: 'native_unresponsive' }]));
+    const first = store.view().open!(thread), second = store.view().open!(thread), failing = store.view().open!(broken);
+    store.apply(online([{ ...thread, state: 'idle', ageMs: 0 }]));
+    expect(store.view().residency(thread)).toEqual({ resident: false });
+    expect(store.view().residency(broken)).toEqual({ resident: false, openFailure: 'native_unresponsive' });
+    first.end(); first.end();
+    first.live('running');
+    expect(store.view().state(thread).shown).toBeUndefined();
+    second.live('running');
+    expect(store.view().state(thread)).toEqual({ state: 'running', shown: true });
+    second.end(); failing.end();
+    expect(store.view().state(thread)).toEqual({ state: 'idle' });
+  });
 });

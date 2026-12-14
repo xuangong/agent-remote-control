@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { readTolerant, withFallback } from './tolerant-read.js';
 import type { WireDecodeResult, WireEncodeResult } from './codec.js';
 
 export const UPLINK_VERSION = 1;
@@ -20,7 +21,7 @@ export const UplinkMessage = Type.Union([
   Type.Object({ uplinkVersion: version, type: Type.Literal('register'), agentId: identity }, object),
   Type.Object({ uplinkVersion: version, type: Type.Literal('registered'), agentId: identity }, object),
   Type.Object({ ...rpc, type: Type.Literal('rpc_request'),
-    method: Type.Union([Type.Literal('GET'), Type.Literal('POST')]),
+    method: withFallback(Type.Union([Type.Literal('GET'), Type.Literal('POST')]), 'GET'),
     path: Type.String({ maxLength: 8192, pattern: '^/v1/(providers|sessions)([/?][^#]*)?$' }),
     body: Type.Optional(Type.String()),
   }, object),
@@ -44,6 +45,9 @@ export function decodeUplinkMessage(json: string): WireDecodeResult<UplinkMessag
   try { value = JSON.parse(json); } catch {
     return { status: 'rejected', issues: [{ code: 'invalid_json', path: '', message: 'Invalid uplink JSON.' }] };
   }
+  // A value a closed set does not name reads as the set's fallback (`tolerant-read.ts`); the rules below then apply to what was read.
+  const read = readTolerant<UplinkMessage>(UplinkMessage, value, { fields: false });
+  if (read.ok) value = read.value;
   if (!validMessage(value)) {
     return { status: 'rejected', issues: [{ code: 'invalid_shape', path: '', message: 'Invalid uplink envelope.' }] };
   }

@@ -1,9 +1,10 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { withFallback } from './tolerant-read.js';
 
 const object = { additionalProperties: false } as const;
 const label = Type.String({ minLength: 1, maxLength: 160, pattern: '^[^\\x00-\\x1f\\x7f]+$' });
-export const HostDetectionStatus = Type.Union([Type.Literal('found'), Type.Literal('not-found'), Type.Literal('unknown')]);
+export const HostDetectionStatus = withFallback(Type.Union([Type.Literal('found'), Type.Literal('not-found'), Type.Literal('unknown')]), 'unknown');
 const tool = Type.Object({ id: label, name: label, status: HostDetectionStatus }, object);
 /** Describes the Controller execution environment, not permissions or remote-control capabilities. */
 export const HostEnvironment = Type.Object({
@@ -16,7 +17,7 @@ export const HostEnvironment = Type.Object({
   node: Type.Optional(label),
   wsl: Type.Union([Type.Boolean(), Type.Null()]),
   container: Type.Union([Type.Boolean(), Type.Null()]),
-  shell: Type.Object({ name: Type.Optional(label), source: Type.Union([Type.Literal('account'), Type.Literal('environment'), Type.Literal('unknown')]) }, object),
+  shell: Type.Object({ name: Type.Optional(label), source: withFallback(Type.Union([Type.Literal('account'), Type.Literal('environment'), Type.Literal('unknown')]), 'unknown') }, object),
   shells: Type.Array(tool, { maxItems: 16 }),
   browsers: Type.Array(tool, { maxItems: 16 }),
   vscode: Type.Object({ status: HostDetectionStatus }, object),

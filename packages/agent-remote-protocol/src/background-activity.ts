@@ -1,10 +1,11 @@
 import { Type, type Static } from '@sinclair/typebox';
+import { withFallback } from './tolerant-read.js';
 
 /** Host-owned annotation; native message content and execution state remain authoritative. */
 export const BackgroundActivity = Type.Object({
   id: Type.String({ minLength: 1, maxLength: 128 }),
   kind: Type.Literal('review'),
-  status: Type.Union((['pending', 'silent', 'visible', 'failed'] as const).map(value => Type.Literal(value))),
+  status: withFallback(Type.Union((['pending', 'silent', 'visible', 'failed'] as const).map(value => Type.Literal(value))), 'pending'),
   summary: Type.Optional(Type.String({ maxLength: 2048 })),
 }, { additionalProperties: false });
 export type BackgroundActivity = Static<typeof BackgroundActivity>;

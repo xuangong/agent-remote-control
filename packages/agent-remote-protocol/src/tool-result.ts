@@ -1,4 +1,5 @@
 import { type Static, Type } from '@sinclair/typebox';
+import { withFallback } from './tolerant-read.js';
 
 const strict = { additionalProperties: false } as const;
 export const AgentToolResultJson = Type.Recursive((value) => Type.Union([
@@ -6,9 +7,9 @@ export const AgentToolResultJson = Type.Recursive((value) => Type.Union([
 ]));
 export type AgentToolResultJson = Static<typeof AgentToolResultJson>;
 export const AgentToolResultContent = Type.Union([
-  Type.Object({ type: Type.Literal('text'), text: Type.String(), stream: Type.Optional(Type.Union([
+  Type.Object({ type: Type.Literal('text'), text: Type.String(), stream: Type.Optional(withFallback(Type.Union([
     Type.Literal('stdout'), Type.Literal('stderr'), Type.Literal('combined'),
-  ])) }, strict),
+  ]), 'combined')) }, strict),
   Type.Object({ type: Type.Literal('json'), value: AgentToolResultJson }, strict),
 ]);
 export type AgentToolResultContent = Static<typeof AgentToolResultContent>;

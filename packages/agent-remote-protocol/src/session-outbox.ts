@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { withFallback } from './tolerant-read.js';
 
 /**
  * The outbox: messages the owner sent to a session whose Host was offline. Each waits on the Relay, visible and
@@ -25,7 +26,7 @@ const encoder = new (globalThis as unknown as { TextEncoder: new () => { encode(
 const fits = (value: { text: string }) => encoder.encode(value.text).length <= OUTBOX_TEXT_BYTES;
 
 /** waiting: for its Host; delivering: its Controller claimed it; failed: the session refused it; unknown: a claim lost its outcome. */
-export const OutboxStatus = Type.Union([Type.Literal('waiting'), Type.Literal('delivering'), Type.Literal('failed'), Type.Literal('unknown')]);
+export const OutboxStatus = withFallback(Type.Union([Type.Literal('waiting'), Type.Literal('delivering'), Type.Literal('failed'), Type.Literal('unknown')]), 'unknown');
 export type OutboxStatus = Static<typeof OutboxStatus>;
 export const OutboxRequest = Type.Object({ id, hostId: identity, providerId: identity, nativeSessionId: nativeId, text }, object);
 export type OutboxRequest = Static<typeof OutboxRequest>;
@@ -43,7 +44,7 @@ export type OutboxPoll = Static<typeof OutboxPoll>;
 export const OutboxHostCall = Type.Union([
   Type.Object({ action: Type.Literal('poll') }, object),
   Type.Object({ action: Type.Literal('claim'), id }, object),
-  Type.Object({ action: Type.Literal('settle'), id, outcome: Type.Union([Type.Literal('accepted'), Type.Literal('rejected'), Type.Literal('unknown')]), error: Type.Optional(reason) }, object),
+  Type.Object({ action: Type.Literal('settle'), id, outcome: withFallback(Type.Union([Type.Literal('accepted'), Type.Literal('rejected'), Type.Literal('unknown')]), 'unknown'), error: Type.Optional(reason) }, object),
 ]);
 export type OutboxHostCall = Static<typeof OutboxHostCall>;
 

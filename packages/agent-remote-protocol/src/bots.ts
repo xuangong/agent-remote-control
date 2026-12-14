@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { fitProfile } from './memory-tiers.js';
+import { withFallback } from './tolerant-read.js';
 
 const strict = { additionalProperties: false } as const;
 const time = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
@@ -85,11 +86,11 @@ export const BOARD_BRIEF_LIMIT = 1000;
 export const BOARD_LINK_LIMIT = 10;
 export const BOARD_PLAN_LIMIT = 1000;
 export const BOARD_PLAN_CHANGES = 20;
-export const BoardStatus = Type.Union([Type.Literal('open'), Type.Literal('working'), Type.Literal('waiting'), Type.Literal('done'), Type.Literal('cancelled')]);
+export const BoardStatus = withFallback(Type.Union([Type.Literal('open'), Type.Literal('working'), Type.Literal('waiting'), Type.Literal('done'), Type.Literal('cancelled')]), 'open');
 export type BoardStatus = Static<typeof BoardStatus>;
 export const boardItemOpen = (status: BoardStatus) => status !== 'done' && status !== 'cancelled';
 /** What an item points at: a commit, branch, pull request or file by its text, an attachment by its id, another bot by its id, the Host and folder a bot works in by the Host's name and the folder's path. */
-export const BoardLink = Type.Object({ kind: Type.Union([Type.Literal('commit'), Type.Literal('branch'), Type.Literal('pr'), Type.Literal('file'), Type.Literal('attachment'), Type.Literal('bot'), Type.Literal('sub_session'), Type.Literal('host'), Type.Literal('folder')]),
+export const BoardLink = Type.Object({ kind: withFallback(Type.Union([Type.Literal('commit'), Type.Literal('branch'), Type.Literal('pr'), Type.Literal('file'), Type.Literal('attachment'), Type.Literal('bot'), Type.Literal('sub_session'), Type.Literal('host'), Type.Literal('folder')]), 'file'),
   value: Type.String({ minLength: 1, maxLength: 300 }) }, strict);
 export type BoardLink = Static<typeof BoardLink>;
 /** The fields of an item a writer sets; `changedAt` keeps the version at which each last changed, so a stale write can say what it overwrote. */

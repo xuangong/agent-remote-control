@@ -27,6 +27,7 @@ import { ProtocolVersionSchema } from './version.js';
 import { ListCommandsRequest, ExecuteCommandRequest, CommandListResponse, CommandResultResponse } from './commands.js';
 import { OperationId, AgentInputAcceptance } from './operations.js';
 import { TimelineCursor } from './cursor.js';
+import { withFallback } from './tolerant-read.js';
 
 const NonEmptyString = Type.String({ minLength: 1 });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(
@@ -80,8 +81,8 @@ export const SendMessageRequest = Strict({
   // `settle`: send nothing; answer whether this operation's input reached the CLI, as native history shows it (gap 5). Acknowledged when it
   // arrived, refused `input_not_delivered` when it never did, `operation_outcome_unknown` otherwise.
   payload: Type.Union([
-    Strict({ requestId: NonEmptyString, operationId: OperationId, agentId: NonEmptyString, text: Type.String(), delivery: Type.Optional(Type.Union([Type.Literal('immediate'), Type.Literal('next_turn')])), settle: Type.Optional(Type.Literal(true)) }),
-    Strict({ requestId: NonEmptyString, operationId: OperationId, agentId: NonEmptyString, content: Type.Array(MessagePart, { minItems: 1, maxItems: 1024 }), delivery: Type.Optional(Type.Union([Type.Literal('immediate'), Type.Literal('next_turn')])), settle: Type.Optional(Type.Literal(true)) }),
+    Strict({ requestId: NonEmptyString, operationId: OperationId, agentId: NonEmptyString, text: Type.String(), delivery: Type.Optional(withFallback(Type.Union([Type.Literal('immediate'), Type.Literal('next_turn')]), 'next_turn')), settle: Type.Optional(Type.Literal(true)) }),
+    Strict({ requestId: NonEmptyString, operationId: OperationId, agentId: NonEmptyString, content: Type.Array(MessagePart, { minItems: 1, maxItems: 1024 }), delivery: Type.Optional(withFallback(Type.Union([Type.Literal('immediate'), Type.Literal('next_turn')]), 'next_turn')), settle: Type.Optional(Type.Literal(true)) }),
   ]),
 });
 export type SendMessageRequest = Static<typeof SendMessageRequest>;
@@ -172,10 +173,10 @@ export const CommandAcknowledgementMessage = Strict({
     inputAcceptance: Type.Optional(AgentInputAcceptance),
     /** Host-prepared exact UTF-8 text. Correlates a complete echo, independently of native disposition. */
     submittedTextSha256: Type.Optional(Type.String({ pattern: '^[a-f0-9]{64}$', minLength: 64, maxLength: 64 })),
-    command: Type.Union([
+    command: withFallback(Type.Union([
       Type.Literal('send_message'), Type.Literal('steer'), Type.Literal('cancel'), Type.Literal('set_planning'), Type.Literal('set_session_setting'),
       Type.Literal('interaction_response'),
-    ]),
+    ]), 'send_message'),
   }),
 });
 export type CommandAcknowledgementMessage = Static<typeof CommandAcknowledgementMessage>;

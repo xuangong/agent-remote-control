@@ -31,7 +31,7 @@ import {
 } from './resources.js';
 import { AgentSnapshot, type AgentSnapshot as AgentSnapshotValue } from './snapshot.js';
 import { BORGEE_AGENT_REMOTE_PROTOCOL_VERSION } from './version.js';
-import { checkTolerant, dropUnknown } from './tolerant-read.js';
+import { readTolerant, type TolerantMode } from './tolerant-read.js';
 
 export interface WireIssue {
   code: 'invalid_json' | 'invalid_shape' | 'incompatible_protocol_version' | 'not_json_serializable';
@@ -86,16 +86,18 @@ function decode<T extends { protocolVersion: string }>(json: string, schema: TSc
   return issues.length > 0 ? { status: 'rejected', issues } : { status: 'ok', value: typed };
 }
 
+const ENUMS: TolerantMode = { fields: false };
+const PAGE: TolerantMode = { fields: true };
 /**
- * Decodes what a page reads from the Relay: fields its schema does not name are accepted and dropped (`tolerant-read.ts`), so a field a
- * newer Relay adds never fails an open page built before it. Every named field and every frame type keep their rules.
+ * Decodes a wire frame as its reader reads it (`tolerant-read.ts`): a value a closed set does not name reads as the set's fallback, and on a
+ * page (`fields`) a field its schema does not name is accepted and dropped, so a value or field a newer sender adds never fails a reader built
+ * before it. Every named field and every frame type keep their rules.
  */
-function decodeTolerant<T extends { protocolVersion: string }>(json: string, schema: TSchema): WireDecodeResult<T> {
+function decodeTolerant<T extends { protocolVersion: string }>(json: string, schema: TSchema, mode: TolerantMode = ENUMS): WireDecodeResult<T> {
   const strict = decode<T>(json, schema);
   if (strict.status === 'ok' || strict.issues.some(issue => issue.code !== 'invalid_shape')) return strict;
-  const value: unknown = JSON.parse(json);
-  if (!checkTolerant(schema, value)) return strict;
-  return { status: 'ok', value: dropUnknown(schema, value as T) };
+  const read = readTolerant<T>(schema, JSON.parse(json), mode);
+  return read.ok ? { status: 'ok', value: read.value } : strict;
 }
 
 function decodeShape<T>(json: string, schema: TSchema): WireDecodeResult<T> {
@@ -124,7 +126,7 @@ function encode<T extends { protocolVersion: string }>(value: T, schema: TSchema
 }
 
 export function decodeAgentSnapshot(json: string): WireDecodeResult<AgentSnapshotValue> {
-  return decode(json, AgentSnapshot);
+  return decodeTolerant(json, AgentSnapshot);
 }
 
 export function encodeAgentSnapshot(value: AgentSnapshotValue): WireEncodeResult {
@@ -132,7 +134,7 @@ export function encodeAgentSnapshot(value: AgentSnapshotValue): WireEncodeResult
 }
 
 export function decodeHistoryPage(json: string): WireDecodeResult<HistoryPageValue> {
-  return decode(json, HistoryPage);
+  return decodeTolerant(json, HistoryPage);
 }
 
 export function encodeHistoryPage(value: HistoryPageValue): WireEncodeResult {
@@ -140,7 +142,7 @@ export function encodeHistoryPage(value: HistoryPageValue): WireEncodeResult {
 }
 
 export function decodeAgentStreamMessage(json: string): WireDecodeResult<AgentStreamMessageValue> {
-  return decode(json, AgentStreamMessage);
+  return decodeTolerant(json, AgentStreamMessage);
 }
 
 export function encodeAgentStreamMessage(value: AgentStreamMessageValue): WireEncodeResult {
@@ -148,7 +150,7 @@ export function encodeAgentStreamMessage(value: AgentStreamMessageValue): WireEn
 }
 
 export function decodeResourceResponse(json: string): WireDecodeResult<ResourceResponseValue> {
-  return decode(json, ResourceResponse);
+  return decodeTolerant(json, ResourceResponse);
 }
 
 export function encodeResourceResponse(value: ResourceResponseValue): WireEncodeResult {
@@ -156,7 +158,7 @@ export function encodeResourceResponse(value: ResourceResponseValue): WireEncode
 }
 
 export function decodeResourceUpdate(json: string): WireDecodeResult<ResourceUpdateValue> {
-  return decode(json, ResourceUpdate);
+  return decodeTolerant(json, ResourceUpdate);
 }
 
 export function encodeResourceUpdate(value: ResourceUpdateValue): WireEncodeResult {
@@ -164,7 +166,7 @@ export function encodeResourceUpdate(value: ResourceUpdateValue): WireEncodeResu
 }
 
 export function decodeCreateAgentRequest(json: string): WireDecodeResult<CreateAgentRequestValue> {
-  return decode(json, CreateAgentRequest);
+  return decodeTolerant(json, CreateAgentRequest);
 }
 
 export function encodeCreateAgentRequest(value: CreateAgentRequestValue): WireEncodeResult {
@@ -172,7 +174,7 @@ export function encodeCreateAgentRequest(value: CreateAgentRequestValue): WireEn
 }
 
 export function decodeResumeAgentRequest(json: string): WireDecodeResult<ResumeAgentRequestValue> {
-  return decode(json, ResumeAgentRequest);
+  return decodeTolerant(json, ResumeAgentRequest);
 }
 
 export function encodeResumeAgentRequest(value: ResumeAgentRequestValue): WireEncodeResult {
@@ -180,7 +182,7 @@ export function encodeResumeAgentRequest(value: ResumeAgentRequestValue): WireEn
 }
 
 export function decodeAgentSessionResponse(json: string): WireDecodeResult<AgentSessionResponseValue> {
-  return decode(json, AgentSessionResponse);
+  return decodeTolerant(json, AgentSessionResponse);
 }
 
 export function encodeAgentSessionResponse(value: AgentSessionResponseValue): WireEncodeResult {
@@ -188,7 +190,7 @@ export function encodeAgentSessionResponse(value: AgentSessionResponseValue): Wi
 }
 
 export function decodeProviderListResponse(json: string): WireDecodeResult<ProviderListResponseValue> {
-  return decode(json, ProviderListResponse);
+  return decodeTolerant(json, ProviderListResponse);
 }
 
 export function encodeProviderListResponse(value: ProviderListResponseValue): WireEncodeResult {
@@ -198,7 +200,7 @@ export function encodeProviderListResponse(value: ProviderListResponseValue): Wi
 export function decodeCommandAcknowledgementMessage(
   json: string,
 ): WireDecodeResult<CommandAcknowledgementMessageValue> {
-  return decode(json, CommandAcknowledgementMessage);
+  return decodeTolerant(json, CommandAcknowledgementMessage);
 }
 
 export function encodeCommandAcknowledgementMessage(
@@ -208,7 +210,7 @@ export function encodeCommandAcknowledgementMessage(
 }
 
 export function decodeClientMessage(json: string): WireDecodeResult<ClientMessageValue> {
-  return decode(json, ClientMessage);
+  return decodeTolerant(json, ClientMessage);
 }
 
 export function encodeClientMessage(value: ClientMessageValue): WireEncodeResult {
@@ -216,7 +218,7 @@ export function encodeClientMessage(value: ClientMessageValue): WireEncodeResult
 }
 
 export function decodeServerMessage(json: string): WireDecodeResult<ServerMessageValue> {
-  return decode(json, ServerMessage);
+  return decodeTolerant(json, ServerMessage);
 }
 
 export function decodeIncompatibleProtocolVersionError(
@@ -230,7 +232,7 @@ export function encodeServerMessage(value: ServerMessageValue): WireEncodeResult
 }
 
 export function decodeSessionChannelClientMessage(json: string): WireDecodeResult<SessionChannelClientMessage> {
-  return decode(json, SessionChannelClientMessage);
+  return decodeTolerant(json, SessionChannelClientMessage);
 }
 
 export function encodeSessionChannelClientMessage(value: SessionChannelClientMessage): WireEncodeResult {
@@ -238,14 +240,14 @@ export function encodeSessionChannelClientMessage(value: SessionChannelClientMes
 }
 
 export function decodeSessionChannelServerMessage(json: string): WireDecodeResult<SessionChannelServerMessage> {
-  // A committed succession is read strictly: its replay is checked whole, and a field it does not name is a forgery, not an addition.
-  const strict = decode<SessionChannelServerMessage>(json, SessionChannelServerMessage);
-  const decoded = strict.status === 'ok' || /"type"\s*:\s*"session_succession_committed"/.test(json) ? strict : decodeTolerant<SessionChannelServerMessage>(json, SessionChannelServerMessage);
+  // A committed succession keeps its objects closed: its replay is checked whole, and a field it does not name is a forgery, not an addition.
+  const committed = /"type"\s*:\s*"session_succession_committed"/.test(json);
+  const decoded = decodeTolerant<SessionChannelServerMessage>(json, SessionChannelServerMessage, committed ? ENUMS : PAGE);
   if (decoded.status === 'ok' && decoded.value.type === 'session_succession_committed' && !isSessionSuccessionReplay(decoded.value.succession)) return { status: 'rejected', issues: [{ code: 'invalid_shape', path: '/succession', message: 'Invalid committed succession replay.' }] };
   return decoded;
 }
 
-/** The same frames read strictly, as the Relay checks the records it keeps of them: a field the schema does not name is refused. */
+/** The same frames read strictly, as the Relay checks the records it keeps of them: a field the schema does not name, or a value a closed set does not name, is refused. */
 export function decodeSessionChannelServerMessageStrictly(json: string): WireDecodeResult<SessionChannelServerMessage> {
   const decoded = decode<SessionChannelServerMessage>(json, SessionChannelServerMessage);
   if (decoded.status === 'ok' && decoded.value.type === 'session_succession_committed' && !isSessionSuccessionReplay(decoded.value.succession)) return { status: 'rejected', issues: [{ code: 'invalid_shape', path: '/succession', message: 'Invalid committed succession replay.' }] };

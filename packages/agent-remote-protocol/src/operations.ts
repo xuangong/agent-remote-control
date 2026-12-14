@@ -1,4 +1,5 @@
 import { type Static, Type } from '@sinclair/typebox';
+import { withFallback } from './tolerant-read.js';
 
 export const OperationId = Type.String({
   minLength: 36,
@@ -9,6 +10,6 @@ export type OperationId = Static<typeof OperationId>;
 
 /** Acceptance describes the submitted input, not execution completion or session idleness. */
 export const AgentInputAcceptance = Type.Object({
-  disposition: Type.Union([Type.Literal('started'), Type.Literal('queued'), Type.Literal('handled')]),
+  disposition: withFallback(Type.Union([Type.Literal('started'), Type.Literal('queued'), Type.Literal('handled')]), 'handled'),
 }, { additionalProperties: false });
 export type AgentInputAcceptance = Static<typeof AgentInputAcceptance>;

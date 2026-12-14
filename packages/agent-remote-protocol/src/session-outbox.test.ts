@@ -50,5 +50,7 @@ it('shares the outbox on the session channel', () => {
   expect(frame({ snapshot: true, entries: [entry] })).toBe('ok');
   expect(frame({ entries: [], removed: [id] })).toBe('ok');
   expect(frame({ entries: Array.from({ length: OUTBOX_LIMIT + 1 }, () => entry) })).not.toBe('ok');
-  expect(frame({ entries: [{ ...entry, status: 'sent' }] })).not.toBe('ok');
+  // A status a later Relay adds reads as unknown.
+  expect(decodeSessionChannelServerMessage(JSON.stringify({ protocolVersion: '1.8.0', type: 'session_outbox', entries: [{ ...entry, status: 'sent' }] })))
+    .toEqual({ status: 'ok', value: { protocolVersion: '1.8.0', type: 'session_outbox', entries: [{ ...entry, status: 'unknown' }] } });
 });

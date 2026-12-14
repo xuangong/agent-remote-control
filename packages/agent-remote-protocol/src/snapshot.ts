@@ -25,7 +25,7 @@ export type AgentStatus = Static<typeof AgentStatus>;
 
 export const AgentCapabilities = Strict({
   // Legacy snapshots and recordings may contain either value; live Relay snapshots advertise shared access.
-  sessionControl: Type.Optional(Type.Union([Type.Literal('shared'), Type.Literal('exclusive')])),
+  sessionControl: Type.Optional(withFallback(Type.Union([Type.Literal('shared'), Type.Literal('exclusive')]), 'exclusive')),
   resourceInput: Type.Optional(ResourceInputCapabilities),
   imageInput: Type.Optional(ImageInputCapabilities),
   history: Type.Boolean(),
@@ -62,10 +62,10 @@ export const AgentPlanningState = Strict({
 export type AgentPlanningState = Static<typeof AgentPlanningState>;
 
 export const AgentRuntimeConnection = Strict({
-  state: Type.Union([
+  state: withFallback(Type.Union([
     Type.Literal('connected'), Type.Literal('reconnecting'),
     Type.Literal('restoring'), Type.Literal('unavailable'),
-  ]),
+  ]), 'unavailable'),
   reason: Type.Optional(NonEmptyString),
   attempt: Type.Optional(Type.Integer({ minimum: 0 })),
   nextRetryAt: Type.Optional(Type.Number({ minimum: 0 })),
@@ -82,7 +82,7 @@ export const AgentChildSession = Strict({
   parentTurnId: Type.Optional(NonEmptyString),
   parentCallId: Type.Optional(NonEmptyString),
   status: AgentStatus,
-  observation: Type.Union([Type.Literal('live'), Type.Literal('saved_history')]),
+  observation: withFallback(Type.Union([Type.Literal('live'), Type.Literal('saved_history')]), 'saved_history'),
 });
 export type AgentChildSession = Static<typeof AgentChildSession>;
 
@@ -92,19 +92,19 @@ export type AgentChildSession = Static<typeof AgentChildSession>;
  */
 export const AgentBackgroundTask = Strict({
   id: NonEmptyString,
-  kind: Type.Union([Type.Literal('command'), Type.Literal('monitor'), Type.Literal('workflow'), Type.Literal('scheduled'), Type.Literal('other')]),
+  kind: withFallback(Type.Union([Type.Literal('command'), Type.Literal('monitor'), Type.Literal('workflow'), Type.Literal('scheduled'), Type.Literal('other')]), 'other'),
   /** The command line or the CLI's description of the task, at most 1,000 characters. */
   title: Type.String({ maxLength: 1000 }),
   /** When it started, or when this runtime first saw it. */
   startedAt: NonEmptyString,
-  status: Type.Union([Type.Literal('running'), Type.Literal('completed'), Type.Literal('failed'), Type.Literal('stopped')]),
+  status: withFallback(Type.Union([Type.Literal('running'), Type.Literal('completed'), Type.Literal('failed'), Type.Literal('stopped')]), 'stopped'),
   endedAt: Type.Optional(NonEmptyString),
 });
 export type AgentBackgroundTask = Static<typeof AgentBackgroundTask>;
 
 export const AgentSessionGoal = Strict({
   objective: Type.String({ minLength: 1, maxLength: 4096 }),
-  status: Type.Union([Type.Literal('active'), Type.Literal('paused'), Type.Literal('blocked'), Type.Literal('usage_limited'), Type.Literal('budget_limited'), Type.Literal('complete')]),
+  status: withFallback(Type.Union([Type.Literal('active'), Type.Literal('paused'), Type.Literal('blocked'), Type.Literal('usage_limited'), Type.Literal('budget_limited'), Type.Literal('complete')]), 'paused'),
   iterations: Type.Optional(Type.Integer({ minimum: 0 })),
   tokensUsed: Type.Optional(Type.Integer({ minimum: 0 })),
   tokenBudget: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -112,7 +112,7 @@ export const AgentSessionGoal = Strict({
   lastReason: Type.Optional(Type.String({ maxLength: 1024 })),
   startedAt: Type.Optional(Type.Integer({ minimum: 0 })),
   updatedAt: Type.Optional(Type.Integer({ minimum: 0 })),
-  actions: Type.Optional(Type.Array(Strict({ kind: Type.Union([Type.Literal('clear'), Type.Literal('pause'), Type.Literal('resume')]), commandId: NonEmptyString, args: Type.String({ maxLength: 64 }) }), { maxItems: 3 })),
+  actions: Type.Optional(Type.Array(Strict({ kind: withFallback(Type.Union([Type.Literal('clear'), Type.Literal('pause'), Type.Literal('resume')]), 'pause'), commandId: NonEmptyString, args: Type.String({ maxLength: 64 }) }), { maxItems: 3 })),
 });
 export type AgentSessionGoal = Static<typeof AgentSessionGoal>;
 

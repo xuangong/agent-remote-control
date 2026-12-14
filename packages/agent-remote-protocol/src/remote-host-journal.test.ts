@@ -87,7 +87,6 @@ describe('journal uplink envelopes', () => {
     ['a request refusal with an extra field', message({ type: 'journal_request_refused', requestId: 'f', sessionKey: SESSION, reason: 'not_ready', detail: 'x' })],
     ['an unserve for generation zero', message({ type: 'journal_unserve', sessionKey: SESSION, generation: 0 })],
     ['a request refusal without a reason', message({ type: 'journal_request_refused', requestId: 'f', sessionKey: SESSION })],
-    ['a request refusal with an unknown reason', message({ type: 'journal_request_refused', requestId: 'f', sessionKey: SESSION, reason: 'tired' })],
     ['a publication with too many entries', publish(Array.from({ length: JOURNAL_PUBLISH_MAX_ENTRIES + 1 }, (_, at) => complete(at + 1)))],
     ['a publication above the byte bound', publish([{ sequence: 1, op: 'append', row: { ...row, item: { type: 'assistant_message', text: 'x'.repeat(JOURNAL_MESSAGE_MAX_BYTES) } } }])],
     ['a fill that repeats an item', message({ type: 'journal_fill', requestId: 'f', sessionKey: SESSION, items: [{ row, digest: DIGEST }, { row, digest: DIGEST }] })],
@@ -109,16 +108,25 @@ describe('journal uplink envelopes', () => {
     ['a window in an order the protocol does not name', publish([{ sequence: 1, op: 'window', items: [{ row }], order: 'live' }])],
     ['a refusal that names an item', message({ type: 'journal_refused', sessionKey: SESSION, generation: 1, sequence: 1, reason: 'invalid', itemKey: 'item-1' })],
     ['an extend with an item that has no digest', publish([{ sequence: 1, op: 'extend', items: [{ row }] }])],
-    ['a refusal for a removed reason', message({ type: 'journal_refused', sessionKey: SESSION, generation: 1, sequence: 1, reason: 'stale_revision' })],
     ['an open refusal for a removed reason', message({ type: 'journal_open_refused', requestId: 'o', sessionKey: SESSION, reason: 'index_too_large' })],
     ['an acknowledgement without an epoch', message({ type: 'journal_ack', sessionKey: SESSION, generation: 1, watermark: 1, cursor: { seq: 1 } })],
-    ['a refusal with an unknown reason', message({ type: 'journal_refused', sessionKey: SESSION, generation: 1, sequence: 1, reason: 'nope' })],
     ['an open refusal with an unknown reason', message({ type: 'journal_open_refused', requestId: 'o', sessionKey: SESSION, reason: 'nope' })],
     ['an open refusal without a request id', message({ type: 'journal_open_refused', sessionKey: SESSION, reason: 'unavailable' })],
     ['an open refusal with a generation', message({ type: 'journal_open_refused', requestId: 'o', sessionKey: SESSION, reason: 'unavailable', generation: 1 })],
     ['an open without a publisher', message({ type: 'journal_open', requestId: 'o', sessionKey: SESSION })],
   ])('rejects %s', (_name, value) => {
     expect(decodeRemoteHostUplinkMessage(JSON.stringify(value)).status).toBe('rejected');
+    expect(encodeRemoteHostUplinkMessage(value as never).status).toBe('rejected');
+  });
+});
+
+describe('journal reasons a later sender adds', () => {
+  it.each([
+    ['a refusal for a removed reason', message({ type: 'journal_refused', sessionKey: SESSION, generation: 1, sequence: 1, reason: 'stale_revision' }), 'invalid'],
+    ['a refusal with an unknown reason', message({ type: 'journal_refused', sessionKey: SESSION, generation: 1, sequence: 1, reason: 'nope' }), 'invalid'],
+    ['a request refusal with an unknown reason', message({ type: 'journal_request_refused', requestId: 'f', sessionKey: SESSION, reason: 'tired' }), 'not_ready'],
+  ])('reads %s as its fallback, and a sender never writes one', (_name, value, fallback) => {
+    expect(decodeRemoteHostUplinkMessage(JSON.stringify(value))).toEqual({ status: 'ok', value: { ...value, reason: fallback } });
     expect(encodeRemoteHostUplinkMessage(value as never).status).toBe('rejected');
   });
 });

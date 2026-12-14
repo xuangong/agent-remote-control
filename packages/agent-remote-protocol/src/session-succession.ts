@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { withFallback } from './tolerant-read.js';
 
 const object = { additionalProperties: false };
 const id = Type.String({ minLength: 1, maxLength: 512, pattern: '^[^\\u0000-\\u001f]+$' });
@@ -23,7 +24,7 @@ const request = { preparation: Type.Optional(NativePrefixSelection), operationId
 export const SuccessionRequest = Type.Object(request, object);
 export type SuccessionRequest = Static<typeof SuccessionRequest>;
 export const SuccessionParticipant = Type.Object({ relationId: id,
-  kind: Type.Union([Type.Literal('side'), Type.Literal('ask')]), before: NativeSessionRef, after: NativeSessionRef }, object);
+  kind: withFallback(Type.Union([Type.Literal('side'), Type.Literal('ask')]), 'side'), before: NativeSessionRef, after: NativeSessionRef }, object);
 export type SuccessionParticipant = Static<typeof SuccessionParticipant>;
 export const PreparedSuccession = Type.Object({ ...request, associationRevision: counter,
   to: NativeSessionRef, workspace: SuccessionWorkspace,
@@ -31,11 +32,11 @@ export const PreparedSuccession = Type.Object({ ...request, associationRevision:
   capture: Type.Object({ epoch: id, seq: counter, capturedAt: id }, object),
 }, object);
 export type PreparedSuccession = Static<typeof PreparedSuccession>;
-export const SuccessionPhase = Type.Union((['preparing', 'quiescing', 'transferring', 'ready', 'committed', 'unknown', 'rejected', 'cancelled'] as const).map(value => Type.Literal(value)));
+export const SuccessionPhase = withFallback(Type.Union((['preparing', 'quiescing', 'transferring', 'ready', 'committed', 'unknown', 'rejected', 'cancelled'] as const).map(value => Type.Literal(value))), 'unknown');
 export type SuccessionPhase = Static<typeof SuccessionPhase>;
 export const SuccessionRecord = Type.Object({ ...request, phase: SuccessionPhase,
   startedAt: id, updatedAt: id, to: Type.Optional(NativeSessionRef), prepared: Type.Optional(PreparedSuccession),
-  resumePhase: Type.Optional(Type.Union((['preparing', 'quiescing', 'transferring', 'ready'] as const).map(value => Type.Literal(value)))),
+  resumePhase: Type.Optional(withFallback(Type.Union((['preparing', 'quiescing', 'transferring', 'ready'] as const).map(value => Type.Literal(value))), 'preparing')),
   failureCode: Type.Optional(id), committedRevision: Type.Optional(revision),
 }, object);
 export type SuccessionRecord = Static<typeof SuccessionRecord>;

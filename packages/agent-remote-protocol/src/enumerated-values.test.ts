@@ -5,8 +5,12 @@ import { decodeClientMessage, decodeServerMessage, decodeSessionChannelServerMes
 import { sessionStateWithBackground } from './session-states.js';
 import { activityAcceptedAt0356, statesFrameAcceptedAt0358 } from './testing/old-readers.js';
 import { checkTolerant, dropUnknown, withFallback } from './tolerant-read.js';
+import { frameWith, sampleAt, valueAtMark, WIRE_READERS, wireEnums } from './testing/wire-enums.js';
+import { RemoteHostHeartbeat } from './remote-host-uplink.js';
+import { SessionSuccessionReplay } from './session-succession-replay.js';
+import { SuccessionRecord } from './session-succession.js';
 
-// Enumerated values (protocol.md): a page reads a value a newer Relay added to a closed set as the set's declared fallback, and never refuses the frame.
+// Enumerated values (protocol.md): a reader reads a value a newer sender added to a closed set as the set's declared fallback, and never refuses the frame.
 const states = (state: string) => ({ protocolVersion: '1.8.0', type: 'session_states', states: [{ hostId: 'h', providerId: 'codex', nativeSessionId: 's', state, ageMs: 0 }] });
 const activity = (status: string, extra: Record<string, unknown> = {}) => ({ protocolVersion: '1.8.0', type: 'message', subscriptionId: 1,
   message: { protocolVersion: '1.8.0', type: 'agent_activity', payload: { agentId: 'a', status, ...extra } } });
@@ -14,7 +18,7 @@ const activity = (status: string, extra: Record<string, unknown> = {}) => ({ pro
 it('reads a session state a later Relay adds as idle, and keeps the frame', () => {
   expect(decodeSessionChannelServerMessage(JSON.stringify(states('hibernating')))).toMatchObject({ status: 'ok', value: { states: [{ state: 'idle' }] } });
   expect(decodeSessionChannelServerMessage(JSON.stringify(states('background')))).toMatchObject({ status: 'ok', value: { states: [{ state: 'background' }] } });
-  // A value of the set stays as it is; anything that is not a short string is still refused.
+  // A value of the set stays as it is; anything that is not a non-empty string is still refused.
   expect(decodeSessionChannelServerMessage(JSON.stringify(states('waiting')))).toMatchObject({ status: 'ok', value: { states: [{ state: 'waiting' }] } });
   expect(decodeSessionChannelServerMessage(JSON.stringify(states(''))).status).toBe('rejected');
   expect(decodeSessionChannelServerMessage(JSON.stringify({ ...states('x'), states: [{ ...states('x').states[0], state: 7 }] })).status).toBe('rejected');
@@ -62,3 +66,45 @@ it('decodes the activity frame with its count of background tasks, and reads eac
 it('refuses a count that is not a whole number from 1 to 1000', () => {
   for (const payload of backgroundFixture.invalid) expect(decodeServerMessage(activityMessage(payload)).status, JSON.stringify(payload)).toBe('rejected');
 });
+
+// Every closed set of strings in every frame a page, the Relay or a Controller reads declares a fallback, and its reader reads a value the set
+// does not name, short or long, as that fallback and keeps the frame (protocol.md, "Enumerated values").
+// Values a sample cannot take from the schema alone, because their fields must agree: a heartbeat times out before its next beat, and a committed
+// succession's replay is checked whole (session-succession-replay.ts).
+const ref = (nativeSessionId: string) => ({ controllerId: 'installation', providerId: 'fixture', nativeSessionId });
+const workspace = { controllerId: 'installation', canonicalCwd: '/workspace' };
+const request = { operationId: 'op', roleId: 'role', expectedRevision: 1, from: ref('A') };
+const committedReplay = { version: 1, projection: { version: 1, role: { id: 'role', revision: 2, origin: ref('A'), current: ref('B'), workspace },
+  receipt: { ...request, to: ref('B'), phase: 'committed', committedRevision: 2, startedAt: 'now', updatedAt: 'now',
+    prepared: { ...request, to: ref('B'), workspace, associationRevision: 1, participants: [{ relationId: 'r', kind: 'side', before: ref('S'), after: ref('T') }],
+      capture: { epoch: 'e', seq: 1, capturedAt: 'now' } } } },
+  from: { hostId: 'host', providerId: 'fixture', nativeSessionId: 'A' }, to: { hostId: 'host', providerId: 'fixture', nativeSessionId: 'B' } };
+const SAMPLES = new Map<object, unknown>([[RemoteHostHeartbeat, { intervalMs: 30_000, timeoutMs: 10_000 }], [SessionSuccessionReplay, committedReplay]]);
+// A committed succession is evidence its reader checks by meaning: its receipt's phase is `committed` and it holds no `resumePhase`, so any
+// other value there, known or not, refuses the frame for what it says, not for its set. Its other sets read as every set does.
+const CHECKED_BY_MEANING = new Set<object>([SuccessionRecord.properties.phase, SuccessionRecord.properties.resumePhase]);
+const LATER_VALUE = 'value-a-later-sender-added';
+const LONG_VALUE = `long-${'x'.repeat(995)}`;
+for (const reader of WIRE_READERS) {
+  it(`reads every closed set of ${reader.name} with its fallback, keeping the frame`, () => {
+    const faults: string[] = [];
+    for (const entry of wireEnums(reader.schema)) {
+      const where = `${entry.values.join('|')} at /${entry.path.join('/')}`;
+      if (entry.fallback === undefined) { faults.push(`${where}: no fallback`); continue; }
+      if (CHECKED_BY_MEANING.has(entry.set)) continue;
+      const frame = sampleAt(reader.schema, entry.path, SAMPLES);
+      if (frame === undefined) { faults.push(`${where}: no sample frame`); continue; }
+      for (const value of entry.values) {
+        const read = reader.decode(frameWith(frame, value));
+        if (read.status !== 'ok') { faults.push(`${where}: the known value ${value} is refused: ${JSON.stringify(read.issues[0])}`); continue; }
+        if (valueAtMark(frame, read.value) !== value) faults.push(`${where}: the known value ${value} reads as ${String(valueAtMark(frame, read.value))}`);
+      }
+      for (const value of [LATER_VALUE, LONG_VALUE]) {
+        const read = reader.decode(frameWith(frame, value));
+        if (read.status !== 'ok') faults.push(`${where}: an unknown value of ${value.length} characters is refused`);
+        else if (valueAtMark(frame, read.value) !== entry.fallback) faults.push(`${where}: an unknown value of ${value.length} characters reads as ${String(valueAtMark(frame, read.value))}, not ${entry.fallback}`);
+      }
+    }
+    expect(faults).toEqual([]);
+  });
+}

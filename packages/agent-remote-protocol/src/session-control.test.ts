@@ -19,7 +19,8 @@ describe('session control wire contract', () => {
     } };
     expect(decodeClientMessage(JSON.stringify(request)).status).toBe('ok');
     expect(decodeClientMessage(JSON.stringify({ ...request, payload: { ...request.payload, clientKind: 'headless' } })).status).toBe('ok');
-    expect(decodeClientMessage(JSON.stringify({ ...request, payload: { ...request.payload, clientKind: 'native_cli' } })).status).toBe('rejected');
+    // A client kind a later page adds reads as unknown.
+    expect(decodeClientMessage(JSON.stringify({ ...request, payload: { ...request.payload, clientKind: 'native_cli' } }))).toEqual({ status: 'ok', value: { ...request, payload: { ...request.payload, clientKind: 'unknown' } } });
     expect(decodeClientMessage(JSON.stringify({ ...request, payload: { ...request.payload, revision: '' } })).status).toBe('rejected');
     expect(decodeClientMessage(JSON.stringify({ ...request, payload: { ...request.payload, resumeToken: 'x'.repeat(257) } })).status).toBe('rejected');
   });

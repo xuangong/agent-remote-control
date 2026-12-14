@@ -53,7 +53,9 @@ it('carries the goals an adapter declares in a Host\'s registration, and refuses
     providers: [{ providerId: 'codex', displayName: 'Codex', sessionGoals }] })).status;
   expect(register({ native: true, origins: ['user', 'automatic'] })).toBe('ok');
   expect(register({ native: false, origins: [] })).toBe('rejected');
-  expect(register({ native: true, origins: ['robot'] })).toBe('rejected');
+  // An origin a later Controller adds reads as automatic.
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify({ uplinkVersion: 2, type: 'register', installationId: 'host', name: 'Host',
+    providers: [{ providerId: 'codex', displayName: 'Codex', sessionGoals: { native: true, origins: ['robot'] } }] }))).toMatchObject({ status: 'ok', value: { providers: [{ sessionGoals: { origins: ['automatic'] } }] } });
 });
 
 it('carries the read-only sessions an adapter declares, which a self-review needs, and refuses a declaration that is not one', () => {

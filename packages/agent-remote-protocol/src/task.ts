@@ -4,6 +4,7 @@ import { BotId, SubSessionId } from './bots.js';
 import type { Team } from './team.js';
 import { FORK_CONTEXT_LIMIT, FORK_TURNS_LIMIT } from './session-context.js';
 import { BUSY_GUIDANCE, busyFrame } from './main-session-busy.js';
+import { withFallback } from './tolerant-read.js';
 
 /**
  * A task an assistant's main session handed to a worker session. It travels as a Team whose Leader is the worker and whose
@@ -29,7 +30,7 @@ export const SUB_SESSION_LINE_LIMIT = 120;
 export const TaskState = Type.Union([Type.Literal('working'), Type.Literal('idle'), Type.Literal('needs_input'), Type.Literal('ended')]);
 export type TaskState = Static<typeof TaskState>;
 /** How a turn of the sub-session ended. */
-export const TaskOutcome = Type.Union([Type.Literal('finished'), Type.Literal('failed'), Type.Literal('interrupted')]);
+export const TaskOutcome = withFallback(Type.Union([Type.Literal('finished'), Type.Literal('failed'), Type.Literal('interrupted')]), 'interrupted');
 export type TaskOutcome = Static<typeof TaskOutcome>;
 /** The result of the latest piece of work: the `final_summary` it reported, or the final text of its turn. */
 export const TaskResult = Type.Object({ outcome: TaskOutcome, text: Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT }), at: Type.Number() }, object);
@@ -51,7 +52,7 @@ export type TaskWaiting = Static<typeof TaskWaiting>;
 export const SubSessionFork = Type.Object({ turns: Type.Integer({ minimum: 1, maximum: FORK_TURNS_LIMIT }), context: Type.String({ minLength: 1, maxLength: FORK_CONTEXT_LIMIT }), shortened: Type.Optional(Type.Literal(true)) }, object);
 export type SubSessionFork = Static<typeof SubSessionFork>;
 /** Where a sub-session works: its bot's directory, the same read-only, or its own worktree at a commit of its bot's repository. */
-export const TaskWorkspace = Type.Union([Type.Literal('same'), Type.Literal('read_only'), Type.Literal('worktree')]);
+export const TaskWorkspace = withFallback(Type.Union([Type.Literal('same'), Type.Literal('read_only'), Type.Literal('worktree')]), 'read_only');
 export type TaskWorkspace = Static<typeof TaskWorkspace>;
 /** The most a goal's objective says; one the model reads every turn. */
 export const SUB_GOAL_OBJECTIVE_LIMIT = 4000;
@@ -63,7 +64,7 @@ export const SUB_GOAL_BLOCKED_TURNS = 3;
 export const SUB_GOAL_TURN_LIMIT = 100;
 export const SUB_GOAL_REASON_LIMIT = 1024;
 /** Where a goal stands: the words of the session goal of a CLI (`runtimeInfo.goal`). */
-export const TaskGoalStatus = Type.Union([Type.Literal('active'), Type.Literal('paused'), Type.Literal('blocked'), Type.Literal('usage_limited'), Type.Literal('budget_limited'), Type.Literal('complete')]);
+export const TaskGoalStatus = withFallback(Type.Union([Type.Literal('active'), Type.Literal('paused'), Type.Literal('blocked'), Type.Literal('usage_limited'), Type.Literal('budget_limited'), Type.Literal('complete')]), 'paused');
 export type TaskGoalStatus = Static<typeof TaskGoalStatus>;
 /** What a bot asks of a goal: the objective and the limits of its own on top of the account's unattended budget. */
 export const TaskGoalAsk = Type.Object({ objective: Type.String({ minLength: 1, maxLength: SUB_GOAL_OBJECTIVE_LIMIT, pattern: '\\S' }),

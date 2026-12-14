@@ -17,9 +17,15 @@ describe('Remote Host heartbeat envelopes', () => {
     expect(decodeRemoteHostUplinkMessage(JSON.stringify(value))).toEqual({ status: 'ok', value });
   });
 
-  it.each(['codex', 'admin', '', null])('rejects an invalid pairing purpose: %j', pairingPurpose => {
+  it.each(['', null])('rejects an invalid pairing purpose: %j', pairingPurpose => {
     expect(decodeRemoteHostUplinkMessage(JSON.stringify({ uplinkVersion: 2, type: 'registered', hostId: 'host', pairingPurpose,
       heartbeat: { intervalMs: 30000, timeoutMs: 10000 } })).status).toBe('rejected');
+  });
+
+  it.each(['codex', 'admin'])('reads a pairing purpose a later Relay adds as host-only, the least it grants, and never writes one: %j', pairingPurpose => {
+    const value = { uplinkVersion: 2, type: 'registered', hostId: 'host', pairingPurpose, heartbeat: { intervalMs: 30000, timeoutMs: 10000 } };
+    expect(decodeRemoteHostUplinkMessage(JSON.stringify(value))).toEqual({ status: 'ok', value: { ...value, pairingPurpose: 'host-only' } });
+    expect(encodeRemoteHostUplinkMessage(value as never).status).toBe('rejected');
   });
 
   it('requires heartbeat timing in registration acknowledgements', () => {

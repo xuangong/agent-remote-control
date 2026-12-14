@@ -2,6 +2,7 @@ import { type Static, Type } from '@sinclair/typebox';
 
 import { ProtocolVersionSchema } from './version.js';
 import { OperationId } from './operations.js';
+import { withFallback } from './tolerant-read.js';
 
 const NonEmptyString = Type.String({ minLength: 1 });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(
@@ -35,7 +36,7 @@ export const AgentQuestion = Strict({
   prompt: NonEmptyString,
   description: Type.Optional(Type.String()),
   required: Type.Boolean(),
-  selection: Type.Union([Type.Literal('single'), Type.Literal('multiple')]),
+  selection: withFallback(Type.Union([Type.Literal('single'), Type.Literal('multiple')]), 'single'),
   options: Type.Array(AgentQuestionOption),
   allowCustomText: Type.Boolean(),
   allowDismiss: Type.Boolean(),
@@ -43,17 +44,17 @@ export const AgentQuestion = Strict({
 });
 export type AgentQuestion = Static<typeof AgentQuestion>;
 
-export const AgentPlanAction = Type.Union([
+export const AgentPlanAction = withFallback(Type.Union([
   Type.Literal('approve'),
   Type.Literal('approve_and_resume'),
   Type.Literal('reject'),
-]);
+]), 'reject');
 export type AgentPlanAction = Static<typeof AgentPlanAction>;
 
-export const AgentToolDecision = Type.Union([Type.Literal('allow'), Type.Literal('deny'), Type.Literal('cancel')]);
+export const AgentToolDecision = withFallback(Type.Union([Type.Literal('allow'), Type.Literal('deny'), Type.Literal('cancel')]), 'deny');
 export type AgentToolDecision = Static<typeof AgentToolDecision>;
 
-export const AgentToolApprovalScope = Type.Union([Type.Literal('once'), Type.Literal('session'), Type.Literal('policy')]);
+export const AgentToolApprovalScope = withFallback(Type.Union([Type.Literal('once'), Type.Literal('session'), Type.Literal('policy')]), 'once');
 export type AgentToolApprovalScope = Static<typeof AgentToolApprovalScope>;
 
 export const AgentFormOption = Strict({ value: NonEmptyString, label: NonEmptyString });
@@ -64,7 +65,7 @@ const FormFieldBase = {
 };
 const NonNegativeInteger = Type.Integer({ minimum: 0 });
 export const AgentFormField = Type.Union([
-  Strict({ ...FormFieldBase, type: Type.Literal('text'), minLength: Type.Optional(NonNegativeInteger), maxLength: Type.Optional(NonNegativeInteger), format: Type.Optional(Type.Union([Type.Literal('email'), Type.Literal('uri'), Type.Literal('date'), Type.Literal('date-time')])), defaultValue: Type.Optional(Type.String()) }),
+  Strict({ ...FormFieldBase, type: Type.Literal('text'), minLength: Type.Optional(NonNegativeInteger), maxLength: Type.Optional(NonNegativeInteger), format: Type.Optional(withFallback(Type.Union([Type.Literal('email'), Type.Literal('uri'), Type.Literal('date'), Type.Literal('date-time')]), 'uri')), defaultValue: Type.Optional(Type.String()) }),
   Strict({ ...FormFieldBase, type: Type.Literal('number'), integer: Type.Optional(Type.Boolean()), minimum: Type.Optional(Type.Number()), maximum: Type.Optional(Type.Number()), defaultValue: Type.Optional(Type.Number()) }),
   Strict({ ...FormFieldBase, type: Type.Literal('boolean'), defaultValue: Type.Optional(Type.Boolean()) }),
   Strict({ ...FormFieldBase, type: Type.Literal('select'), options: Type.Array(AgentFormOption, { minItems: 1 }), defaultValue: Type.Optional(Type.String()) }),
@@ -75,11 +76,11 @@ export const AgentFormValue = Type.Union([Type.String(), Type.Number(), Type.Boo
 export type AgentFormValue = Static<typeof AgentFormValue>;
 export const AgentFormValues = Type.Record(Type.String(), AgentFormValue);
 export type AgentFormValues = Static<typeof AgentFormValues>;
-export const AgentPermissionScope = Type.Union([Type.Literal('turn'), Type.Literal('session')]);
+export const AgentPermissionScope = withFallback(Type.Union([Type.Literal('turn'), Type.Literal('session')]), 'turn');
 export type AgentPermissionScope = Static<typeof AgentPermissionScope>;
 export const AgentPermission = Strict({
-  resource: Type.Union([Type.Literal('filesystem'), Type.Literal('network')]),
-  access: Type.Union([Type.Literal('read'), Type.Literal('write'), Type.Literal('deny'), Type.Literal('connect')]),
+  resource: withFallback(Type.Union([Type.Literal('filesystem'), Type.Literal('network')]), 'filesystem'),
+  access: withFallback(Type.Union([Type.Literal('read'), Type.Literal('write'), Type.Literal('deny'), Type.Literal('connect')]), 'write'),
   target: NonEmptyString,
 });
 export type AgentPermission = Static<typeof AgentPermission>;
@@ -128,27 +129,25 @@ export const AgentInteractionResponse = Type.Union([
     answers: Type.Array(AgentQuestionAnswer),
     dismissed: Type.Optional(Type.Boolean()),
   }),
-  Strict({
-    kind: Type.Literal('plan_approval'),
-    action: Type.Union([Type.Literal('approve'), Type.Literal('approve_and_resume')]),
-  }),
+  // The set holds every plan action, so an action a reader does not know reads as `reject` and never as an approval; feedback travels only with a rejection.
+  Strict({ kind: Type.Literal('plan_approval'), action: AgentPlanAction }),
   Strict({ kind: Type.Literal('plan_approval'), action: Type.Literal('reject'), feedback: Type.Optional(Type.String()) }),
   Strict({
     kind: Type.Literal('tool_approval'),
     decision: Type.Literal('allow'),
-    scope: Type.Union([Type.Literal('once'), Type.Literal('session')]),
+    scope: withFallback(Type.Union([Type.Literal('once'), Type.Literal('session')]), 'once'),
   }),
   Strict({ kind: Type.Literal('tool_approval'), decision: Type.Literal('allow'), scope: Type.Literal('policy'), policyId: NonEmptyString }),
   Strict({
     kind: Type.Literal('tool_approval'),
-    decision: Type.Union([Type.Literal('deny'), Type.Literal('cancel')]),
+    decision: withFallback(Type.Union([Type.Literal('deny'), Type.Literal('cancel')]), 'deny'),
     message: Type.Optional(Type.String()),
   }),
   Strict({ kind: Type.Literal('form'), action: Type.Literal('submit'), values: AgentFormValues, redactedFields: Type.Optional(Type.Array(NonEmptyString, { uniqueItems: true })) }),
-  Strict({ kind: Type.Literal('form'), action: Type.Union([Type.Literal('decline'), Type.Literal('cancel')]) }),
+  Strict({ kind: Type.Literal('form'), action: withFallback(Type.Union([Type.Literal('decline'), Type.Literal('cancel')]), 'decline') }),
   Strict({ kind: Type.Literal('permission_approval'), decision: Type.Literal('allow'), scope: AgentPermissionScope }),
   Strict({ kind: Type.Literal('permission_approval'), decision: Type.Literal('deny') }),
-  Strict({ kind: Type.Literal('external_action'), action: Type.Union([Type.Literal('completed'), Type.Literal('decline'), Type.Literal('cancel')]) }),
+  Strict({ kind: Type.Literal('external_action'), action: withFallback(Type.Union([Type.Literal('completed'), Type.Literal('decline'), Type.Literal('cancel')]), 'decline') }),
 ]);
 export type AgentInteractionResponse = Static<typeof AgentInteractionResponse>;
 

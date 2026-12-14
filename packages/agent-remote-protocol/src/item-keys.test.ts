@@ -41,6 +41,7 @@ describe('item keys', () => {
     const compaction = (state: string) => pageOf([entry({ item: { type: 'compaction', status: state } })]);
     expect(status(decodeServerMessage, compaction('failed'))).toBe('ok');
     expect(status(decodeServerMessage, compaction('loading'))).toBe('ok');
-    expect(status(decodeServerMessage, compaction('aborted'))).toBe('rejected');
+    // A status a later sender adds reads as completed.
+    expect(decodeServerMessage(JSON.stringify(compaction('aborted')))).toEqual({ status: 'ok', value: compaction('completed') });
   });
 });

@@ -9,12 +9,16 @@ import { FirstReplySummary } from './first-reply.js';
  * - P1 `derivePresence` is the only rule for the state. The Relay (to record transitions) and the page (to draw dots and words) both call it with facts
  *   they read from their own sources, so they agree by construction; `testing` carries the vector table both sides' tests read.
  * - P2 Priority, first match wins: needs you; offline for a reason that is not the session's (uninstalled, reconnecting, Host offline, provider missing);
- *   working; offline because the session cannot be opened; online (the runtime is resident); dormant (it is not). Residency not yet reported is no presence (`undefined`).
+ *   working; offline because the session cannot be opened; online (the runtime is resident, or the reader's own open wakes it); dormant (it is not). Residency not
+ *   yet reported is no presence (`undefined`).
  * - P3 Offline is not dormant: a dormant bot can be woken (opening takes a few seconds of preparing), an offline one cannot be now. `reconnecting` is offline with its own
  *   words while the Host's grace lasts. The Resting mark and a pause are not presence: they sit beside it.
  * - P4 A transition records from, to, the reason code and its words, the Host and provider, the time and how long the bot stayed in the previous state. An abnormal one
  *   (`PRESENCE_ABNORMAL`) also names its cause and the incident it opened; nothing in a record is conversation content. History keeps the last
  *   `PRESENCE_HISTORY_LIMIT` transitions of a bot and nothing older than `PRESENCE_HISTORY_MS`.
+ * - P20 An open is a wake, not dormancy: a page that shows a dormant bot's session has the Controller open its runtime (residency R1), so to that page the bot
+ *   is online from the moment it shows it until the Host reports the runtime resident (online stays) or failing (offline). A page that already saw it resident
+ *   while showing it (the owner let it sleep there) does not count: that bot is dormant again.
  * - P5 Delegated work: a bot whose own turn is not running but whose sub-sessions or native subagents work is online and carries their counts (`delegated`), whatever
  *   its own runtime or Host is doing (dormant, offline, not reported yet), so a bot never looks asleep or gone while work runs for it. Needs you and working (its own
  *   turn) beat it.
@@ -45,8 +49,11 @@ export interface PresenceFacts {
   readonly host?: PresenceHost;
   /** Whether the Host offers the bot's provider (found and switched on); absent when unknown. */
   readonly providerAvailable?: boolean;
-  /** What the Host's Controller reports of the session's runtime; absent until it reports. */
-  readonly residency?: { readonly resident: boolean; readonly openFailure?: string };
+  /**
+   * What the Host's Controller reports of the session's runtime; absent until it reports. `waking`: the reader itself opens the runtime by showing
+   * the session (P20), which only a page says of its own open; the Relay never does.
+   */
+  readonly residency?: { readonly resident: boolean; readonly openFailure?: string; readonly waking?: boolean };
   /** The bot needs the person for a reason beyond its own turn: a bot it leads, a side task or a chain waits on them. */
   readonly needsYou?: boolean;
   /** The bot's sub-sessions working now and its native subagents running now, when the reader knows them. */
@@ -81,7 +88,7 @@ function ownPresence(facts: PresenceFacts): DerivedPresence | undefined {
   if (activity === 'running' || activity === 'starting') return { state: 'working' };
   if (residency?.openFailure && !residency.resident) return { state: 'offline', reason: 'open_failed', failure: residency.openFailure };
   if (!residency) return undefined;
-  return residency.resident ? { state: 'online' } : { state: 'dormant' };
+  return residency.resident || residency.waking ? { state: 'online' } : { state: 'dormant' };
 }
 
 const object = { additionalProperties: false } as const;

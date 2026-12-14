@@ -91,10 +91,13 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   const hostWords = where?.host, providerWords = where?.provider, hasLog = !!directory?.presenceLog;
   const mover = useRef(directory?.moveBot); mover.current = directory?.moveBot;
   const hasMover = !!directory?.moveBot;
+  // The Relay's own reading of the bot, without this page's conversation or wake, which its record follows.
+  const reportedResidency = sessionRef ? states?.residency(sessionRef) : undefined;
+  const reported = detailsShown && sessionRef && states ? JSON.stringify([sessionActivity(sessionRef, undefined, states, { shown: false }), reportedResidency?.resident, reportedResidency?.openFailure]) : undefined;
   const statusLog = useMemo<StatusLogChoice | undefined>(() => hasLog && botId ? { read: () => presenceLog.current!.read(botId), act: action => presenceLog.current!.act(botId, action),
     names: { ...(hostWords ? { host: hostWords } : {}), ...(providerWords ? { provider: providerWords } : {}) },
     hostName: hostId => mover.current?.hosts().find(item => item.id === hostId)?.name ?? hostId,
-    ...(openComputers ? { openIncident: () => openComputers() } : {}) } : undefined, [hasLog, botId, hostWords, providerWords, openComputers]);
+    ...(openComputers ? { openIncident: () => openComputers() } : {}), ...(reported ? { reported } : {}) } : undefined, [hasLog, botId, hostWords, providerWords, openComputers, reported]);
   // Moving the bot to another computer: what it is doing now decides whether it may start; the Relay checks the rest.
   const presenceState = presence?.presence.state, assistantName = details?.name ?? assistant?.name;
   const move = useMemo<MoveChoice | undefined>(() => hasMover && botId && detailsShown ? { name: assistantName ?? botId,

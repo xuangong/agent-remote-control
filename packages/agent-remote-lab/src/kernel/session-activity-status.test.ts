@@ -16,6 +16,15 @@ describe('sessionActivity', () => {
     expect(sessionActivity(session, {}, shared('offline'))).toBe('offline');
   });
 
+  it('reads the conversation this page shows before Track and the Relay, so its header and body say the same (conversation-column V27)', () => {
+    const shown: SessionStatesView = { ...shared('running'), shown: () => 'idle' };
+    expect(sessionActivity(session, { [sessionKey(session)]: { connection: 'ready', activity: 'running' } }, shown)).toBe('idle');
+    expect(sessionActivity(session, undefined, shown)).toBe('idle');
+    // A Host the Relay says is away outranks a conversation that has not noticed yet; a reader may leave the conversation out.
+    expect(sessionActivity(session, undefined, { ...shared('offline'), shown: () => 'running' })).toBe('offline');
+    expect(sessionActivity(session, undefined, shown, { shown: false })).toBe('running');
+  });
+
   it('is unknown without any source', () => {
     expect(sessionActivity(session)).toBe('unknown');
   });

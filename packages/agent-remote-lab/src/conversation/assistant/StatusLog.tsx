@@ -19,6 +19,11 @@ export interface StatusLogChoice {
   openIncident?(incidentId: string, hostId: string | undefined): void;
   /** A computer's name, for the bot's moves; its id where none is known. */
   hostName?(hostId: string): string;
+  /**
+   * What the Relay itself last reported of the bot (its shared state and residency): the record is the Relay's, so it is read again when this changes.
+   * The page's presence can say a change first (its own conversation, its own wake: bot-presence P20), before the Relay has recorded it.
+   */
+  reported?: string;
 }
 
 /** A span as a person reads it: seconds, minutes, hours, days. */
@@ -49,7 +54,7 @@ export function StatusLog({ log, presence }: { log: StatusLogChoice; presence?: 
   const [historyOpen, setHistoryOpen] = useState(false);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const key = presence ? `${presence.presence.state}/${presence.presence.reason ?? ''}/${presence.presence.failure ?? ''}` : '';
+  const key = `${presence ? `${presence.presence.state}/${presence.presence.reason ?? ''}/${presence.presence.failure ?? ''}` : ''}|${log.reported ?? ''}`;
   useEffect(() => {
     let current = true;
     log.read().then(next => { if (current) { setRecord(next); setFailed(false); } }, () => { if (current) setFailed(true); });

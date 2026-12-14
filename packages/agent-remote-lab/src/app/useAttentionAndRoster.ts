@@ -298,7 +298,8 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
   /** The selected bot's activity: a finished turn may have named its session. */
   const selectedBotSessionRef = botPlace ? botRoster.sections.find(section => section.groupId === botPlace.groupId)?.rows.find(row => row.viewId === botPlace.viewId)?.session : undefined;
 
-  const selectedBotStatus = useSharedFeedOf(sharedFeeds, shared => selectedBotSessionRef ? sessionActivity(selectedBotSessionRef, tracking.liveObservations, shared.states) : undefined);
+  // Only the window titles' trigger: the shown conversation renders its own state, so App does not render again for it.
+  const selectedBotStatus = useSharedFeedOf(sharedFeeds, shared => selectedBotSessionRef ? sessionActivity(selectedBotSessionRef, tracking.liveObservations, shared.states, { shown: false }) : undefined);
   late.tracking = tracking;
   return { attention, tracking, openTrackedSession, windowSessionStatus, otherSessions, botRoster, projectSharedRoster, projectSharedDirectory, selectedBotStatus };
 }

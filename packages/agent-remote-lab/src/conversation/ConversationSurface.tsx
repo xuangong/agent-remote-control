@@ -2,7 +2,7 @@
 // details and the assistant's details, from the session's state and the actions its operations allow.
 import { useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { conversationSync, createSyncMeter, type SyncObservation, remoteSessionState, sessionActivityLabel, sessionNotice, sessionNoticeWords, type SessionFacts } from '@orchardworks/agent-client';
+import { conversationSync, createSyncMeter, type SyncObservation, remoteSessionState, sessionActivityLabel, sessionNotice, sessionNoticeWords, type SessionFacts, type ShownSession } from '@orchardworks/agent-client';
 import type { AgentCommand, BotFact } from '@orchardworks/agent-remote-protocol';
 import { AgentCommandDetails, LocaleContext, OpeningReplyContext, PreviewDock, ProcessModeContext, SessionAttributions, TimelineLettersVisible, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionViewFrame } from './SessionViewFrame.js';
@@ -21,6 +21,8 @@ import { sessionActions } from './session-actions.js';
 import { useActionFeedback } from './useActionFeedback.js';
 import type { SessionWorkbenchProps } from './session-workbench-props.js';
 import { deviceSyncTrace } from '../kernel/device-sync-trace.js';
+import { SharedFeedsContext, useSharedFeed } from '../kernel/shared-feeds.js';
+import { sessionActivity } from '../kernel/session-activity-status.js';
 
 export type { LabWorkbenchActions, SessionWorkbenchProps } from './session-workbench-props.js';
 
@@ -113,6 +115,24 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   const locale = useContext(LocaleContext);
   const notice = sessionNotice(facts);
   const activity = session.activity;
+  // The "writing" line and Stop read the activity the header's presence reads (conversation-column V27); without shared states the replica speaks alone.
+  const slash = nativeSession?.indexOf('/') ?? -1;
+  const sessionRef = hostId && nativeSession && slash > 0 ? { hostId, providerId: nativeSession.slice(0, slash), nativeSessionId: nativeSession.slice(slash + 1) } : undefined;
+  const shownActivity = useSharedFeed(shared => sessionRef && shared.states ? sessionActivity(sessionRef, undefined, shared.states) : undefined);
+  // The conversation on screen is its session's state on this page while it is live, and showing it has its Host open the runtime, so its presence
+  // reads as waking, not dormant, until the Host says it is resident (bot-presence P20).
+  const feeds = useContext(SharedFeedsContext), statesShared = useSharedFeed(shared => shared.states !== undefined);
+  const shownKey = visible && sessionRef ? JSON.stringify([sessionRef.hostId, sessionRef.providerId, sessionRef.nativeSessionId]) : undefined;
+  const [shown, setShown] = useState<ShownSession>();
+  useEffect(() => {
+    if (!shownKey || !statesShared) return undefined;
+    const [shownHost, providerId, nativeSessionId] = JSON.parse(shownKey) as [string, string, string];
+    const opened = feeds?.get().states?.open?.({ hostId: shownHost, providerId, nativeSessionId });
+    setShown(opened);
+    return () => { opened?.end(); setShown(undefined); };
+  }, [feeds, shownKey, statesShared]);
+  const liveActivity = session.connection === 'ready' ? state?.agent?.status : undefined;
+  useEffect(() => { shown?.live(liveActivity); }, [shown, liveActivity]);
   const t = useTranslate();
   const activityLabel = sessionActivityLabel(facts, false, t) ?? '';
   const timelineNotice = notice && (notice.kind === 'unavailable' || notice.kind === 'agent_unavailable' || notice.kind === 'failed' && !failureInTimeline) ? notice : undefined;
@@ -132,14 +152,14 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
       notice={timelineNotice} hasTarget={hasTarget} runtimeMutationDisabled={runtimeMutationDisabled} syncing={sync !== undefined}
       onInspectEntry={onInspectEntry} onOpenChildSession={onOpenChildSession} childrenFor={childrenFor} resolveSessionLink={resolveSessionLink}
       questionDrafts={questionDrafts} onQuestionDraftChange={onQuestionDraftChange} entrySelection={entrySelection} timelineStart={timelineStart} timelineEnd={timelineEnd} loadingNotice={loadingNotice} assistant={timelineAssistant}
-      onQuote={quotable ? quoteMessage : undefined} ownSends={ownSends} /></OpeningReplyContext.Provider>
+      onQuote={quotable ? quoteMessage : undefined} ownSends={ownSends} {...(shownActivity ? { activity: shownActivity } : {})} /></OpeningReplyContext.Provider>
     {headingMode === 'toolbar' && timelineToolsTarget ? createPortal(<SessionHeadingActionsPresentationContext.Provider value="inline">{workspaceLink}{sessionManager}{viewOptions}{toggle}</SessionHeadingActionsPresentationContext.Provider>, timelineToolsTarget) : null}
     <ConversationComposer composerStatus={composerStatus} composerContext={composerContext} composerNotice={composerNotice} authenticationNotice={authenticationNotice} reauthenticate={reauthenticate}
       hostNotice={hostNotice} {...(notice?.kind === 'host_uninstalled' ? { uninstalledNotice: notice } : {})} nativeTakeover={nativeTakeover} host={host} opening={opening} openFailed={openFailed} onPendingInputChange={onPendingInputChange}
       pendingFirstInputContext={pendingFirstInputContext} consoleCommands={consoleCommands} onExecuteConsoleCommand={onExecuteConsoleCommand} draftSessionKey={draftSessionKey}
       draftScope={draftScope} imageDraftBinding={imageDraftBinding} imageRecipient={imageRecipient} messageDraft={messageDraft} onMessageDraftChange={onMessageDraftChange}
       sendLater={sendLater} readOnlyHint={readOnlyHint} {...(endedNote ? { endedNote } : {})} renderSessionSettingError={renderSessionSettingError} renderCommandError={renderCommandError} handoff={handoff} state={state} session={session}
-      sessionStatus={sessionStatus} visible={visible} draftOnly={draftOnly} hasTarget={hasTarget} readOnly={readOnly} controlReadOnly={controlReadOnly} recordingReadOnly={recordingReadOnly}
+      sessionStatus={sessionStatus} {...(shownActivity ? { activity: shownActivity } : {})} visible={visible} draftOnly={draftOnly} hasTarget={hasTarget} readOnly={readOnly} controlReadOnly={controlReadOnly} recordingReadOnly={recordingReadOnly}
       mutationBlocked={mutationBlocked} chromeless={assistantChrome || tileChrome} recipient={assistant?.name} actions={actions} feedbackActions={suppliedFeedbackActions}
       takeControl={suppliedActions.takeControl} mentions={mentions} onInspectCommand={command => { if (state?.agent) setInspected({ agentId: state.agent.id, command }); }} onOwnSend={countOwnSend} quote={quote} />
     {selectedCommand && state ? <AgentCommandDetails key={`${state.agent?.id}:${selectedCommand.id}`} command={selectedCommand} resources={state.resources}

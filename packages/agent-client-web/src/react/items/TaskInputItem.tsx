@@ -1,9 +1,10 @@
 import { createContext, useContext, type ReactNode } from 'react';
+import { dayLineLabel, type Locale, type Translate } from '@orchardworks/agent-client';
 import { splitItemTag, type TaskInput } from '@orchardworks/agent-remote-protocol';
 import { Card } from '../../primitives/Card.js';
 import { ActivityGroup } from '../../primitives/Disclosure.js';
 import { MarkdownContent } from '../MarkdownContent.js';
-import { useTranslate } from '../locale.js';
+import { LocaleContext, useTranslate } from '../locale.js';
 import type { MarkdownResourceContext } from '../markdown-resources.js';
 import { useTaskDirectory } from '../TaskDirectory.js';
 
@@ -35,6 +36,7 @@ export const onlyFoldedEvents = (inputs: readonly TaskInput[], exchanges = false
 
 export function TaskInputItem({ inputs, resourceContext }: { readonly inputs: readonly TaskInput[]; readonly resourceContext?: MarkdownResourceContext }) {
   const t = useTranslate();
+  const locale = useContext(LocaleContext);
   const markers = useContext(ExchangeMarkersShown);
   // Other assistants' messages fold into one line per sender, unless marker lines show them; task updates are cards.
   const messages = new Map<string, AssistantInput[]>();
@@ -58,7 +60,7 @@ export function TaskInputItem({ inputs, resourceContext }: { readonly inputs: re
     ...logged.map((input, index) => <details key={`log:${index}`} className="agent-assistant-messages" data-work-log-new={input.count}>
       <summary>{t('timeline.workLog', { count: input.count })}</summary><MarkdownContent markdown={input.body} resourceContext={resourceContext} /></details>),
     ...changes.map((change, index) => <details key={`change:${index}`} className="agent-assistant-messages" data-item-change={change.kind}>
-      <summary>{change.kind === 'item_changed' ? t('timeline.itemChanged', { title: change.title }) : change.kind === 'stopped' ? t('timeline.stopped', { by: change.by }) : change.kind === 'restarted' ? t('timeline.restarted', { since: change.since }) : t('timeline.chiefChanged')}</summary>
+      <summary>{change.kind === 'item_changed' ? t('timeline.itemChanged', { title: change.title }) : change.kind === 'stopped' ? t('timeline.stopped', { by: change.by }) : change.kind === 'restarted' ? t('timeline.restarted', { since: localMoment(change.since, locale, t) }) : t('timeline.chiefChanged')}</summary>
       <MarkdownContent markdown={change.kind === 'item_changed' ? change.what : change.body} resourceContext={resourceContext} /></details>),
     ...busy.map((input, index) => <p key={`busy:${index}`} className="agent-assistant-messages" data-busy-turn={input.turnMinutes}>{t('timeline.busyMainSession', { turn: input.turnMinutes, step: input.stepMinutes })}</p>),
     ...routines.map((routine, index) => <details key={`routine:${index}`} className="agent-assistant-messages" data-routine={routine.name}>
@@ -74,6 +76,10 @@ export function TaskInputItem({ inputs, resourceContext }: { readonly inputs: re
     {asked.map((input, index) => <details key={`ask:${index}`} className="agent-assistant-messages" data-asked-from={input.from}>
       <summary>{t('timeline.personAsks', { from: input.from })}</summary><MarkdownContent markdown={input.body} resourceContext={resourceContext} /></details>)}
   </div>;
+}
+/** A moment the Relay wrote in UTC (`2026-12-10T11:00Z`), as the person's own clock and calendar say it ("Today 19:00"); text that is no time stays as it is. */
+function localMoment(utc: string, locale: Locale, t: Translate): string {
+  return Number.isFinite(Date.parse(utc)) ? dayLineLabel(utc, Date.now(), locale, t) : utc;
 }
 type AssistantInput = Extract<TaskInput, { kind: 'assistant' }>;
 type RoomInput = Extract<TaskInput, { kind: 'room' }>;

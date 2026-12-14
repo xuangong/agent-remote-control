@@ -1,11 +1,11 @@
 import type { ProviderObservation, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
-import { assistantMessageText, joinTaskInputs, nativeSessionRefKey, standingInstructionsText } from '@orchardworks/agent-remote-protocol';
-import { describe, expect, it } from 'vitest';
+import { assistantMessageText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText } from '@orchardworks/agent-remote-protocol';
+import { describe, expect, it, vi } from 'vitest';
 import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 
 import { boundary, ScriptedSession } from '../test-utils/journal-scripted-session.js';
 import { BotTools } from '../bot-tools.js';
-import { inputCause, TurnCauses, watchChainTurns, type PersonInput, type TurnReport } from './chain-turns.js';
+import { inputCause, TurnCauses, watchChainTurns, YIELD_DEADLINE_MS, type PersonInput, type TurnReport } from './chain-turns.js';
 
 let sequence = 0;
 const event = (value: ProviderObservation['event'], delivery: 'live' | 'history' = 'live'): ProviderObservation => ({ type: 'observation', sourceKey: `fake:${++sequence}`, occurredAt: 0, delivery, event: value });
@@ -389,5 +389,71 @@ describe('a turn the agent started itself, and background work at a turn\'s end 
     await advance(10 * 60_000);
     expect(ended).toEqual([]);
     expect(turns[1]).not.toHaveProperty('background');
+  });
+});
+
+describe('the person\'s message and an automatic turn (controller-session-core C42)', () => {
+  const started = () => event({ type: 'turn_started', provider: 'fake', turnId: 'n' });
+  const restart = restartedText({ since: '2026-12-14T02:45Z', turn: true, background: 0 });
+  /** A session that stops a turn as Claude Code does: the stop ends it canceled, unless `stuck`. */
+  function stoppable(stuck = false) {
+    const session = new ScriptedSession('fake', 'native', [boundary()]), log: string[] = [];
+    Object.assign(session, { capabilities: { ...session.capabilities, cancel: true }, cancel: async () => { log.push('stop'); if (!stuck) session.push(event({ type: 'turn_canceled', provider: 'fake', turnId: 'n', reason: 'stopped' })); } });
+    session.sendMessage = async (text: string) => { log.push(`send ${text}`); };
+    Object.assign(session, { sendMessageContent: async (parts: Array<{ type: string; text?: string }>) => { log.push(`content ${parts.map(part => part.text ?? part.type).join(' ')}`); } });
+    const causes = new TurnCauses(), turns: TurnReport[] = [];
+    const watchedSession = watchChainTurns(session, ref, causes, turn => turns.push(turn));
+    void (async () => { for await (const _ of watchedSession.observe()) { /* drained */ } })();
+    const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
+    return { session, watchedSession, log, turns, settle };
+  }
+
+  it('stops the bot\'s own turn after a restart, then sends the person\'s message, which starts its own turn', async () => {
+    const { session, watchedSession, log, turns, settle } = stoppable();
+    session.push(started()); session.push(input(restart));
+    await settle();
+    await watchedSession.sendMessage('What happened?');
+    expect(log).toEqual(['stop', 'send What happened?']);
+    expect(turns).toEqual([expect.objectContaining({ cause: { kind: 'framed' }, outcome: 'interrupted' })]);
+  });
+
+  it('stops a turn the agent started itself and a turn a bot\'s message started, for a message with images too', async () => {
+    const { session, watchedSession, log, settle } = stoppable();
+    session.push(input(message('m0123456789ab'))); session.push(completed({ tokenScope: 'turn', totalTokens: 1 }));
+    session.push(started());
+    await settle();
+    await watchedSession.sendMessageContent!([{ type: 'text', text: 'Look at this.' }, { type: 'image', path: '/a.png', mediaType: 'image/png', sha256: 'x', label: 'a' }]);
+    session.push(started()); session.push(input(message('m0123456789ac')));
+    await settle();
+    await watchedSession.sendMessage('And this.');
+    expect(log).toEqual(['stop', 'content Look at this. image', 'stop', 'send And this.']);
+  });
+
+  it('leaves the person\'s own turn, an idle session, input for the next turn and framed input alone', async () => {
+    const { session, watchedSession, log, settle } = stoppable();
+    await watchedSession.sendMessage('Hello.');
+    session.push(started()); session.push(input('Hello.', 'u1'));
+    await settle();
+    await watchedSession.sendMessage('One more thing.');
+    session.push(completed()); session.push(started()); session.push(input(restart));
+    await settle();
+    await watchedSession.sendMessage('Later.', { delivery: 'next_turn' });
+    await watchedSession.sendMessage(message('m0123456789ad'));
+    expect(log).toEqual(['send Hello.', 'send One more thing.', 'send Later.', `send ${message('m0123456789ad')}`]);
+  });
+
+  it('sends the message at the deadline when the stopped turn does not end, never later', async () => {
+    vi.useFakeTimers();
+    try {
+      const { session, watchedSession, log } = stoppable(true);
+      session.push(started()); session.push(input(restart));
+      await vi.advanceTimersByTimeAsync(0);
+      const sending = watchedSession.sendMessage('Still there?');
+      await vi.advanceTimersByTimeAsync(YIELD_DEADLINE_MS - 1);
+      expect(log).toEqual(['stop']);
+      await vi.advanceTimersByTimeAsync(1);
+      await sending;
+      expect(log).toEqual(['stop', 'send Still there?']);
+    } finally { vi.useRealTimers(); }
   });
 });

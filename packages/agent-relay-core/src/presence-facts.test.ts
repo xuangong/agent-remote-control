@@ -6,10 +6,11 @@ import { observationOf, presenceFactsOf, reasonWords, type PresenceWorld } from 
 const NOW = 5_000_000;
 /**
  * The world the Relay would read for the facts of a vector row, or undefined when the Relay cannot hold such a world (it never knows a Host's sessions while the Host is away).
- * The Relay counts a bot's working sub-sessions but knows no native subagents, so it reads no row with subagents.
+ * The Relay counts a bot's working sub-sessions but knows no native subagents, so it reads no row with subagents; a page's own open (P20) is the page's, so it reads
+ * no waking row either.
  */
 function worldOf(facts: PresenceFacts): PresenceWorld | undefined {
-  if (facts.needsYou || facts.delegated?.subagents || !facts.host || facts.host !== 'online' && facts.activity !== 'offline') return undefined;
+  if (facts.needsYou || facts.delegated?.subagents || facts.residency?.waking || !facts.host || facts.host !== 'online' && facts.activity !== 'offline') return undefined;
   const host = { online: facts.host === 'online', ...(facts.host === 'reconnecting' ? { reconnecting: true } : {}), ...(facts.host === 'uninstalled' ? { uninstalled: true } : {}) };
   const state = facts.activity === 'starting' ? 'running' : facts.activity === 'unknown' ? 'idle' : ['running', 'waiting', 'idle', 'failed'].includes(facts.activity) ? facts.activity as 'running' : undefined;
   const session = facts.residency && state ? { state, changedAt: NOW - 1_000, resident: facts.residency.resident, ...(facts.residency.openFailure ? { openFailure: facts.residency.openFailure } : {}) } : undefined;

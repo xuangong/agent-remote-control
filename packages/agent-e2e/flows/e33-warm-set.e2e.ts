@@ -1,6 +1,6 @@
 // E33, the Host side kept ready ahead of the person. Two bots are opened once, so the Relay knows them. The Controller restarts with a slow native resume: it resumes the bots
 // itself, without a page, and the page that opens one later finds it resident (no second resume, no wait). Then warming is turned off and the Controller restarts again: the page
-// that opens a bot reads its history from the Relay's journal at once, sees the bot Dormant (its presence, never a runtime state) while the native resume runs, types, and the
+// that opens a bot reads its history from the Relay's journal at once, sees the bot Online (its presence, never a runtime state: the open wakes it) while the native resume runs, types, and the
 // message is delivered when the runtime is ready.
 // Timings are printed (`E33 timings`). Desktop viewport; `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser } from '@playwright/test';
@@ -93,8 +93,8 @@ describe('E33 the Host side is kept ready', () => {
     await showsText(page, 'Chief is ready.');
     timings.coldOpenToHistoryMs = Date.now() - began;
     const sentence = page.locator('.lab-bot-conversation .lab-assistant-sentence');
-    // While the native resume runs the bot is dormant, and its header says so from its presence.
-    await expect.poll(async () => [await sentence.textContent(), await sentence.getAttribute('data-presence')], { timeout: 10_000 }).toEqual(['Dormant', 'dormant']);
+    // While the native resume runs, the open is waking the bot: its header says Online from its presence, never Dormant (bot-presence P20).
+    await expect.poll(async () => [await sentence.textContent(), await sentence.getAttribute('data-presence')], { timeout: 10_000 }).toEqual(['Online', 'online']);
     expect(stack.provider.session('chief')).toBe(away);
     // The native resume is still running; the page is usable now.
     expect(timings.coldOpenToHistoryMs).toBeLessThan(RESUME_MS);

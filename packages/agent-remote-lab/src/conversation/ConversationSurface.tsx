@@ -160,7 +160,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
       pendingFirstInputContext={pendingFirstInputContext} consoleCommands={consoleCommands} onExecuteConsoleCommand={onExecuteConsoleCommand} draftSessionKey={draftSessionKey}
       draftScope={draftScope} imageDraftBinding={imageDraftBinding} imageRecipient={imageRecipient} messageDraft={messageDraft} onMessageDraftChange={onMessageDraftChange}
       sendLater={sendLater} readOnlyHint={readOnlyHint} {...(endedNote ? { endedNote } : {})} renderSessionSettingError={renderSessionSettingError} renderCommandError={renderCommandError} handoff={handoff} state={state} session={session}
-      sessionStatus={sessionStatus} {...(shownActivity ? { activity: shownActivity } : {})} visible={visible} draftOnly={draftOnly} hasTarget={hasTarget} readOnly={readOnly} controlReadOnly={controlReadOnly} recordingReadOnly={recordingReadOnly}
+      sessionStatus={sessionStatus} {...(shownActivity ? { activity: shownActivity } : {})} syncing={sync !== undefined} visible={visible} draftOnly={draftOnly} hasTarget={hasTarget} readOnly={readOnly} controlReadOnly={controlReadOnly} recordingReadOnly={recordingReadOnly}
       mutationBlocked={mutationBlocked} chromeless={assistantChrome || tileChrome} recipient={assistant?.name} actions={actions} feedbackActions={suppliedFeedbackActions}
       takeControl={suppliedActions.takeControl} mentions={mentions} onInspectCommand={command => { if (state?.agent) setInspected({ agentId: state.agent.id, command }); }} onOwnSend={countOwnSend} quote={quote} />
     {selectedCommand && state ? <AgentCommandDetails key={`${state.agent?.id}:${selectedCommand.id}`} command={selectedCommand} resources={state.resources}

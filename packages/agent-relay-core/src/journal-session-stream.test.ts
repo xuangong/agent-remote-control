@@ -8,6 +8,7 @@ import { createJournalSessionStream, type JournalReads } from './journal-session
 import { BROKER_MAX_FRAME_BYTES } from './transport.js';
 import { sequentialEpochs } from '@orchardworks/agent-remote-journal/testing';
 import { activityAcceptedAt0356 } from '@orchardworks/agent-remote-protocol/testing';
+import { readFileSync } from 'node:fs';
 
 type Wire = Record<string, any>;
 /** The stream answers within a few microtask turns, so the check repeats every millisecond instead of vitest's 50 ms. */
@@ -18,6 +19,9 @@ const row = (itemKey: string, text: string) => ({
   itemKey, providerId: 'codex', sourceKey: `${itemKey}:${text}`, occurredAt: 1_725_000_000_000, turnId: 'turn-1',
   item: { type: 'assistant_message' as const, text, messageId: itemKey },
 });
+const backgroundFixture = JSON.parse(readFileSync(new URL('../../agent-remote-protocol/src/fixtures/agent-activity-background.v1.json', import.meta.url), 'utf8')) as {
+  negotiate: Record<string, unknown>; sequence: Array<{ name: string; runtime: { status: 'idle' | 'running'; backgroundTasks: any[] }; payload: Record<string, unknown>; activity: string }>;
+};
 const snapshot = (status: 'idle' | 'running' = 'idle', backgroundTasks?: AgentSnapshotPayload['runtimeInfo']['backgroundTasks']): AgentSnapshotPayload => ({
   id: 'native-id', providerId: 'codex', createdAt: '2026-11-15T00:00:00.000Z', updatedAt: '2026-11-15T00:00:01.000Z', status, activeTurn: null,
   capabilities: { history: true, sendMessage: true, steer: true, cancel: true, readResource: true, interactions: { question: true, planApproval: true, toolApproval: true } },
@@ -451,6 +455,16 @@ describe('a journal-served session stream', () => {
     f.stream.deliver(f.setHead('idle', [task('a', 'completed'), task('b', 'completed')]));
     expect(f.sent.at(-1)!.type).toBe('agent_activity');
     expect(f.sent.at(-1)!.payload).not.toHaveProperty('backgroundTasks');
+  });
+  it('produces the activity frames of the shared fixture from its runtimes, 2 to 1 to none (agent-activity-background.v1.json)', async () => {
+    const f = fixture();
+    f.stream.receive(message(backgroundFixture.negotiate));
+    await settle(() => expect(f.types()).toEqual(['negotiated', 'agent_activity']));
+    for (const step of backgroundFixture.sequence) {
+      f.stream.deliver(f.setHead(step.runtime.status, step.runtime.backgroundTasks));
+      const { cursor: _cursor, agentId: _agentId, ...payload } = f.sent.at(-1)!.payload as Record<string, unknown>;
+      expect(payload, step.name).toEqual(step.payload);
+    }
   });
   it('never tells an observer that did not ask, so a page built before it keeps reading its frames (0.3.56 reader)', async () => {
     const f = fixture();

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // @vitest-environment node
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { RemoteActivityClient, type RemoteActivityState } from './remote-activity-client.js';
@@ -81,6 +82,23 @@ it('reads an idle session whose CLI runs background work as in the background, a
   expect(values.at(-1)?.activity).toBe('running');
   listener.onMessage({ protocolVersion: '1.8.0', type: 'agent_activity', payload: { agentId: 'agent', status: 'idle' } });
   expect(values.at(-1)?.activity).toBe('idle');
+  client.stop();
+});
+
+it('reads the activity frames of the shared fixture as it says, 2 to 1 to none (agent-activity-background.v1.json)', () => {
+  const fixture = JSON.parse(readFileSync(new URL('../../../agent-remote-protocol/src/fixtures/agent-activity-background.v1.json', import.meta.url), 'utf8')) as {
+    negotiate: Record<string, unknown>; sequence: Array<{ name: string; payload: { status: 'idle' | 'running'; backgroundTasks?: number }; activity: string }>;
+  };
+  let listener!: RemoteTransportListener; const send = vi.fn();
+  const transport = { connect: (_id: string, next: RemoteTransportListener) => { listener = next; return { send, close: vi.fn() }; } } as unknown as RemoteAgentTransport;
+  const values: RemoteActivityState[] = [];
+  const client = new RemoteActivityClient('agent', transport, value => values.push(value));
+  client.start(); listener.onOpen();
+  expect(send.mock.calls[0]![0]).toEqual(fixture.negotiate);
+  for (const step of fixture.sequence) {
+    listener.onMessage({ protocolVersion: '1.8.0', type: 'agent_activity', payload: { agentId: 'agent', ...step.payload } });
+    expect(values.at(-1)?.activity, step.name).toBe(step.activity);
+  }
   client.stop();
 });
 

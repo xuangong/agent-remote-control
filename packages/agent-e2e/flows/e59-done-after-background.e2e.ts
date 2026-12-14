@@ -28,6 +28,8 @@ const turns = (text: string): ScriptedStep[] | undefined => text.includes(PROBE)
   : text === WATCH ? [{ tool: 'Bash', input: 'deploy --staging', output: 'Deployed', ms: 4_000 }, { backgroundTask: { id: 'deploy', title: 'tail -f deploy.log', kind: 'monitor' } }, { reply: 'Watching the deploy log.' }]
   : undefined;
 
+/** The background-work line of the conversation on screen (V22). */
+const line = (page: Page) => page.locator('.lab-bot-conversation:visible .agent-background-line');
 const botRow = (page: Page, name: string) => page.locator('.lab-bot-row:visible', { hasText: name }).first();
 /** Back to the list on a phone, where no chat is shown; the desktop list is always beside the chat. */
 async function showList(page: Page, phone: boolean): Promise<void> {
@@ -114,17 +116,46 @@ describe.each(variants)('E59 at %s', (_name, view) => {
       expect(await tracker.locator('.lab-bot-sentence').textContent()).toBe('Running in the background');
       expect(push.received()).toEqual([]);
 
-      // The watch ends: Tracker is done, and exactly one finished push names it.
+      // The person reads Tracker while its watch runs, so the page keeps a copy of its conversation with the count in it.
+      await tracker.click();
+      await showsText(page, 'Watching the deploy log.');
+      await expect.poll(() => line(page).locator('summary').textContent(), { timeout: 20_000 }).toBe('1 running in the background');
+      // The page is closed while the watch still runs, and the watch ends while it is: exactly one finished push names Tracker.
+      await page.goto('about:blank');
       stack.provider.endBackground('tracker', 'deploy', 'completed');
-      await expect.poll(() => tracker.getAttribute('data-state'), { timeout: 30_000 }).toBe('idle');
       await expect.poll(() => push.received().length, { timeout: 15_000 }).toBe(1);
       await new Promise(resolve => setTimeout(resolve, 1_500));
       expect(push.received()).toHaveLength(1);
       const [delivered] = await push.delivered(subscription.endpoint);
       expect(JSON.parse(delivered!.payload!)).toMatchObject({ kind: 'finished', name: 'Tracker', text: 'Watching the deploy log.' });
+      // Opened again, the page keeps nothing of the count it saw: Tracker's row and its conversation never say the work runs.
+      await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
+      await tracker.waitFor({ timeout: 20_000 });
+      const seen = new Set<string | null>();
+      for (let sample = 0; sample < 20; sample++) { seen.add(await tracker.getAttribute('data-state')); await new Promise(resolve => setTimeout(resolve, 100)); }
+      expect([...seen]).not.toContain('background');
+      await expect.poll(() => tracker.getAttribute('data-state'), { timeout: 30_000 }).toBe('idle');
+      await tracker.click();
+      await showsText(page, 'Watching the deploy log.');
+      // From its first frame, Syncing included: the saved copy's count is not shown before the Relay confirms the copy (V13).
+      for (let sample = 0; sample < 20; sample++) { expect(await line(page).count()).toBe(0); await new Promise(resolve => setTimeout(resolve, 100)); }
 
-      // The probe ends: the work session is done.
+      // The work session runs a second task and its probe ends, 2 to 1: its conversation counts one, its row still says the background.
+      await showList(page, phone);
+      await work.locator('.lab-subagent-open').click();
+      await showsText(page, 'The probe runs in the background.');
+      await expect.poll(() => line(page).locator('summary').textContent(), { timeout: 20_000 }).toBe('1 running in the background');
+      stack.provider.startBackground(worker()!, { id: 'watch', title: 'Watch the deploy log', kind: 'monitor' });
+      await expect.poll(() => line(page).locator('summary').textContent(), { timeout: 20_000 }).toBe('2 running in the background');
       stack.provider.endBackground(worker()!, 'probe', 'completed');
+      await expect.poll(() => line(page).locator('summary').textContent(), { timeout: 20_000 }).toBe('1 running in the background');
+      await showList(page, phone);
+      expect(await workState()).toBe('In the background');
+      await new Promise(resolve => setTimeout(resolve, 1_500));
+      expect(await workState()).toBe('In the background');
+
+      // The last ends: the work session is done.
+      stack.provider.endBackground(worker()!, 'watch', 'completed');
       await expect.poll(workState, { timeout: 30_000 }).toBe('Done');
     } finally { await context.close(); await first.context.close().catch(() => undefined); }
   }, 150_000);

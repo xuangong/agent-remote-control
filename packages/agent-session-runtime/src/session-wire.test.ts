@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { AgentManagerEvent } from './agent-manager-events.js';
 import { UnsupportedAgentCapabilityError } from './agent-manager.js';
 import type { SessionWireAgent } from './session-wire.js';
@@ -664,6 +665,28 @@ it('sends an observer that asked how many background tasks run with the activity
     const ended = agent.snapshot(); ended.payload.runtimeInfo = { ...ended.payload.runtimeInfo, backgroundTasks: [task('completed')] };
     emit({ type: 'agent_state', agentId: agent.agentId, snapshot: ended, cursor: { epoch: 'epoch-1', seq: 3 } });
     expect(output.at(-1).payload).toEqual({ agentId: agent.agentId, status: 'idle', cursor: { epoch: 'epoch-1', seq: 3 } });
+  } finally { wire.close(); vi.useRealTimers(); }
+});
+
+const backgroundFixture = JSON.parse(readFileSync(new URL('../../agent-remote-protocol/src/fixtures/agent-activity-background.v1.json', import.meta.url), 'utf8')) as {
+  negotiate: Record<string, unknown>; sequence: Array<{ name: string; runtime: { status: 'idle' | 'running'; backgroundTasks: any[] }; payload: Record<string, unknown> }>;
+};
+it('produces the activity frames of the shared fixture from its runtimes, 2 to 1 to none (agent-activity-background.v1.json)', async () => {
+  vi.useFakeTimers();
+  const { agent, emit } = fakeAgent();
+  Object.assign(agent, { timelineCursor: () => ({ epoch: 'epoch-1', seq: 3 }) });
+  const output: any[] = [];
+  const wire = createSessionWire(agent, json => output.push(JSON.parse(json)));
+  try {
+    await wire.receive(JSON.stringify(backgroundFixture.negotiate));
+    for (const step of backgroundFixture.sequence) {
+      const snapshot = agent.snapshot();
+      snapshot.payload.status = step.runtime.status;
+      snapshot.payload.runtimeInfo = { ...snapshot.payload.runtimeInfo, status: step.runtime.status, backgroundTasks: step.runtime.backgroundTasks };
+      emit({ type: 'agent_state', agentId: agent.agentId, snapshot, cursor: { epoch: 'epoch-1', seq: 3 } });
+      const { cursor: _cursor, agentId: _agentId, ...payload } = output.at(-1).payload;
+      expect(payload, step.name).toEqual(step.payload);
+    }
   } finally { wire.close(); vi.useRealTimers(); }
 });
 

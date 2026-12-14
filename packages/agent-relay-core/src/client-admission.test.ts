@@ -62,7 +62,7 @@ describe('client admission', () => {
     expect(bytes.closed).toEqual([{ code: 1008, reason: 'Image upload rate exceeded' }]);
   });
 
-  it.each(['resource_upload_chunk', 'resource_download_request', 'resource_resolve_request', 'resource_request'])('counts %s as a resource transfer, not a control message', type => {
+  it.each(['resource_upload_chunk', 'resource_download_request', 'resource_resolve_request', 'resource_request', 'resource_range_request'])('counts %s as a resource transfer, not a control message', type => {
     const s = stream(), raw = message(type);
     expect(admitAll(s, raw, 8192)).toBe(8192); expect(s.admit(raw, false)).toBe(false);
     expect(s.closed).toEqual([{ code: 1008, reason: 'Resource transfer rate exceeded' }]);
@@ -99,6 +99,13 @@ describe('client admission', () => {
     expect(s.closed).toEqual([{ code: 1008, reason: 'Invalid session message' }]);
   });
 
+  it('lets only the Host owner read parts of a local media file', () => {
+    const range = JSON.stringify({ type: 'resource_range_request', payload: { locator: '/work/clip.mp4', offset: 0, length: 1024 } });
+    const guest = stream({ owner: false });
+    expect(guest.admit(range, false)).toBe(false);
+    expect(guest.closed).toEqual([{ code: 1008, reason: 'Only the Host owner can read local media' }]);
+    expect(stream({ owner: true }).admit(range, false)).toBe(true);
+  });
   it('lets only the Host owner resolve a locator other than an input image', () => {
     const input = JSON.stringify({ type: 'resource_resolve_request', payload: { locator: 'input-image:00000000-0000-0000-0000-000000000000' } });
     const file = JSON.stringify({ type: 'resource_resolve_request', payload: { locator: 'file:/etc/passwd' } });

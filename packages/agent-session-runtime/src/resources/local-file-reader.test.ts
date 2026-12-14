@@ -104,6 +104,37 @@ describe('local file resource reader', () => {
     await expect(reader.read('named-video.mp4')).resolves.toMatchObject({ status: 'available', mediaType: 'text/plain' });
   });
 
+  test('reads parts of an audio or video file of up to 512 MiB, and nothing else', async () => {
+    const root = await workspace();
+    const outside = await workspace();
+    const video = Uint8Array.from({ length: 1000 }, (_, index) => index % 251);
+    video.set([0, 0, 0, 24, ...Buffer.from('ftypisom')]);
+    await writeFile(join(root, 'clip.mp4'), video);
+    await writeFile(join(root, 'notes.txt'), 'not media');
+    await writeFile(join(outside, 'clip.mp4'), video);
+    const { truncate } = await import('node:fs/promises');
+    await writeFile(join(root, 'huge.mp4'), video);
+    await truncate(join(root, 'huge.mp4'), 512 * 1024 * 1024 + 1);
+    await writeFile(join(root, 'largest.mp4'), video);
+    await truncate(join(root, 'largest.mp4'), 512 * 1024 * 1024);
+    const reader = await createLocalFileResourceReader({ roots: [root] });
+
+    const part = await reader.readRange('clip.mp4', undefined, 100, 50);
+    expect(part).toMatchObject({ status: 'available', mediaType: 'video/mp4', byteLength: 1000, offset: 100 });
+    expect([...Buffer.from((part as { contentBase64: string }).contentBase64, 'base64')]).toEqual([...video.slice(100, 150)]);
+    const tail = await reader.readRange('clip.mp4', undefined, 990, 4 * 1024 * 1024);
+    expect(Buffer.from((tail as { contentBase64: string }).contentBase64, 'base64').byteLength).toBe(10);
+    expect((tail as { version: string }).version).toBe((part as { version: string }).version);
+    await expect(reader.readRange('clip.mp4', undefined, 1000, 10)).resolves.toMatchObject({ status: 'available', contentBase64: '' });
+    await expect(reader.readRange('largest.mp4', undefined, 512 * 1024 * 1024 - 4, 4)).resolves.toMatchObject({ status: 'available', byteLength: 512 * 1024 * 1024 });
+    await expect(reader.readRange('huge.mp4', undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local media exceeds the 512 MiB limit.' });
+    await expect(reader.readRange('notes.txt', undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local resource is not audio or video.' });
+    await expect(reader.readRange(join(outside, 'clip.mp4'), undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local resource is outside the authorized roots.' });
+    await expect(reader.readRange('clip.mp4', undefined, 0, 4 * 1024 * 1024 + 1)).resolves.toMatchObject({ status: 'unavailable' });
+    await writeFile(join(root, 'clip.mp4'), video.slice(0, 900));
+    expect((await reader.readRange('clip.mp4', undefined, 0, 10) as { version: string }).version).not.toBe((part as { version: string }).version);
+  });
+
   test('keeps the default raster payload within the single-frame transport budget', async () => {
     const root = await workspace();
     const bytes = new Uint8Array(4 * 1024 * 1024 + 1);

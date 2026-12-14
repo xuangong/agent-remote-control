@@ -30,6 +30,8 @@ import {
   type AgentSnapshot,
   type TimelineCursor,
   type HistoryPage,
+  type ResourceRangeResponse,
+  type ResourceRangeState,
   type ResourceResolveResponse,
   type ResourceResponse,
 } from '@orchardworks/agent-remote-protocol';
@@ -765,6 +767,13 @@ export class AgentManager {
       type: 'resource_resolve_response',
       payload: { requestId, agentId: this.agentId, binding, state: this.resourceIngestor.readState(this.agentId, binding.resourceId) },
     };
+  }
+
+  async readResourceRange(requestId: string, locator: string, sourceLocator: string | undefined, offset: number, length: number): Promise<ResourceRangeResponse> {
+    const reader = await this.localResourceReader;
+    const state: ResourceRangeState = reader ? await reader.readRange(locator, sourceLocator, offset, length)
+      : { status: 'unavailable', reason: 'This Agent session has no authorized local resource root.' };
+    return { protocolVersion: PROTOCOL_VERSION, type: 'resource_range_response', payload: { requestId, agentId: this.agentId, state } };
   }
 
   async close(): Promise<void> {

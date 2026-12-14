@@ -20,6 +20,7 @@ import {
   type HistoryPage,
   type NativeSessionOwner,
   type ResourceResponse,
+  type ResourceRangeResponse,
   type ResourceResolveResponse,
   type ServerMessage,
 } from '@orchardworks/agent-remote-protocol';
@@ -78,6 +79,7 @@ export interface SessionWireAgent {
   setGoalOverlay?(goal: AgentSessionGoal | undefined): void;
   readResource?(requestId: string, resourceId: string, scope?: string): Promise<ResourceResponse>;
   resolveResource?(requestId: string, locator: string, sourceLocator?: string, scope?: string): Promise<ResourceResolveResponse>;
+  readResourceRange?(requestId: string, locator: string, sourceLocator: string | undefined, offset: number, length: number): Promise<ResourceRangeResponse>;
 }
 
 export interface SessionWire {
@@ -510,6 +512,16 @@ export function createSessionWire(
             message.payload.sourceLocator,
             ...(options.imageScope ? [options.imageScope()] : []),
           ));
+          return;
+        case 'resource_range_request':
+          // A ranged read names a Host file as resolving one does, so it needs the same permission.
+          if (options.authorize && !await options.authorize('resolve_resource')) {
+            sendMessage(protocolError('forbidden', 'The authenticated principal is not authorized to read local media.', true, message.payload.requestId));
+            return;
+          }
+          if (!boundAgent.readResourceRange) throw new UnsupportedSessionCommandError('resource_range_request');
+          sendMessage(await boundAgent.readResourceRange(message.payload.requestId, message.payload.locator, message.payload.sourceLocator,
+            message.payload.offset, message.payload.length));
           return;
       }
     } catch (error) {

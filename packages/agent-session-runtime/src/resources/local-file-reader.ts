@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { detectMediaType } from './media-type.js';
 
 import type { AgentResourceReadResult } from '@orchardworks/agent-provider-sdk';
+import { RESOURCE_RANGE_MAX_BYTES, RESOURCE_RANGE_MAX_FILE_BYTES, type ResourceRangeState } from '@orchardworks/agent-remote-protocol';
 
 export const DEFAULT_MAX_LOCAL_RESOURCE_BYTES = 4 * 1024 * 1024;
 
@@ -12,7 +13,15 @@ export const DEFAULT_MAX_LOCAL_TEXT_BYTES = 1024 * 1024;
 
 export interface LocalFileResourceReader {
   read(locator: string, sourceLocator?: string): Promise<AgentResourceReadResult>;
+  /**
+   * Reads part of an audio or video file, at most `RESOURCE_RANGE_MAX_BYTES` from `offset`, of a file of at most
+   * `RESOURCE_RANGE_MAX_FILE_BYTES`. The file is authorized as `read` authorizes it, and its type is read from its first bytes.
+   */
+  readRange(locator: string, sourceLocator: string | undefined, offset: number, length: number): Promise<ResourceRangeState>;
 }
+
+/** Enough of a file's head to recognise its container. */
+const SIGNATURE_BYTES = 64;
 
 export interface LocalFileResourceReaderOptions {
   roots: readonly string[];
@@ -78,7 +87,52 @@ export async function createLocalFileResourceReader(
         await handle?.close().catch(() => undefined);
       }
     },
+
+    async readRange(locator, sourceLocator, offset, length) {
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 1 || length > RESOURCE_RANGE_MAX_BYTES) {
+        return { status: 'unavailable', reason: 'Local resource range is not permitted.' };
+      }
+      const candidate = localPath(locator, sourceLocator, roots);
+      if (!candidate) return { status: 'unavailable', reason: 'Local resource locator is not permitted.' };
+      let canonical: string;
+      try {
+        canonical = await realpath(candidate);
+      } catch {
+        return { status: 'unavailable', reason: 'Local resource does not exist.' };
+      }
+      if (!roots.some((root) => contains(root, canonical))) return { status: 'unavailable', reason: 'Local resource is outside the authorized roots.' };
+      let handle;
+      try {
+        handle = await open(canonical, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));
+        const opened = await handle.stat();
+        if (!opened.isFile()) return { status: 'unavailable', reason: 'Local resource is not a regular file.' };
+        if (opened.size === 0) return { status: 'unavailable', reason: 'Local resource is empty.' };
+        if (opened.size > RESOURCE_RANGE_MAX_FILE_BYTES) return { status: 'unavailable', reason: 'Local media exceeds the 512 MiB limit.' };
+        const head = new Uint8Array(Math.min(SIGNATURE_BYTES, opened.size));
+        await readAt(handle, head, 0);
+        const mediaType = detectMediaType(head);
+        if (!mediaType.startsWith('audio/') && !mediaType.startsWith('video/')) return { status: 'unavailable', reason: 'Local resource is not audio or video.' };
+        const part = new Uint8Array(Math.max(0, Math.min(length, opened.size - offset)));
+        if (part.byteLength) await readAt(handle, part, offset);
+        return { status: 'available', mediaType, byteLength: opened.size, version: `${opened.size}:${opened.mtimeMs}:${opened.ino}`,
+          offset, contentBase64: Buffer.from(part).toString('base64') };
+      } catch {
+        return { status: 'unavailable', reason: 'Local resource could not be read.' };
+      } finally {
+        await handle?.close().catch(() => undefined);
+      }
+    },
   };
+}
+
+/** Fills `buffer` from `position`, or throws when the file ends first. */
+async function readAt(handle: { read(buffer: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }> }, buffer: Uint8Array, position: number): Promise<void> {
+  let filled = 0;
+  while (filled < buffer.byteLength) {
+    const { bytesRead } = await handle.read(buffer, filled, buffer.byteLength - filled, position + filled);
+    if (bytesRead === 0) throw new Error('Local resource changed while it was read.');
+    filled += bytesRead;
+  }
 }
 
 function localPath(locator: string, sourceLocator: string | undefined, roots: readonly string[]): string | undefined {

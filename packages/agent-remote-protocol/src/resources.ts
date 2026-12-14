@@ -110,6 +110,52 @@ export const ResourceResolveResponse = Strict({
 });
 export type ResourceResolveResponse = Static<typeof ResourceResolveResponse>;
 
+/** The most bytes one ranged read of a Host file carries. */
+export const RESOURCE_RANGE_MAX_BYTES = 4 * 1024 * 1024;
+/** The largest audio or video file the Host serves by ranged reads. */
+export const RESOURCE_RANGE_MAX_FILE_BYTES = 512 * 1024 * 1024;
+
+/**
+ * Reads part of an audio or video file on the Host, named as a message names it, so a player streams it without the whole file
+ * crossing in one message. The Host authorizes the locator as it does `resource_resolve_request`.
+ */
+export const ResourceRangeRequest = Strict({
+  protocolVersion: ProtocolVersionSchema,
+  type: Type.Literal('resource_range_request'),
+  payload: Strict({
+    requestId: NonEmptyString,
+    agentId: NonEmptyString,
+    locator: NonEmptyString,
+    sourceLocator: Type.Optional(NonEmptyString),
+    offset: Type.Integer({ minimum: 0, maximum: RESOURCE_RANGE_MAX_FILE_BYTES }),
+    length: Type.Integer({ minimum: 1, maximum: RESOURCE_RANGE_MAX_BYTES }),
+  }),
+});
+export type ResourceRangeRequest = Static<typeof ResourceRangeRequest>;
+
+export const ResourceRangeState = Type.Union([
+  Strict({
+    status: Type.Literal('available'),
+    mediaType: NonEmptyString,
+    /** The whole file's size. */
+    byteLength: Type.Integer({ minimum: 1, maximum: RESOURCE_RANGE_MAX_FILE_BYTES }),
+    /** Changes when the file does, so parts of two versions are never joined. */
+    version: NonEmptyString,
+    offset: NonNegativeInteger,
+    /** The bytes from `offset`, fewer than asked at the end of the file; empty past it. */
+    contentBase64: Type.String({ format: 'base64' }),
+  }),
+  Strict({ status: Type.Literal('unavailable'), reason: NonEmptyString }),
+]);
+export type ResourceRangeState = Static<typeof ResourceRangeState>;
+
+export const ResourceRangeResponse = Strict({
+  protocolVersion: ProtocolVersionSchema,
+  type: Type.Literal('resource_range_response'),
+  payload: Strict({ requestId: NonEmptyString, agentId: NonEmptyString, state: ResourceRangeState }),
+});
+export type ResourceRangeResponse = Static<typeof ResourceRangeResponse>;
+
 export const ResourceUpdate = Strict({
   protocolVersion: ProtocolVersionSchema,
   type: Type.Literal('resource_update'),

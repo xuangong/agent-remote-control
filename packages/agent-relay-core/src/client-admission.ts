@@ -33,8 +33,8 @@ export function createClientAdmission(ports: ClientAdmissionPorts) {
         imageChunkBytes += bytes;
         if (bytes > 48 * 1024 || ++imageChunkCount > 2048 || imageChunkBytes > 48 * 1024 * 1024) return refuse(1008, 'Image upload rate exceeded');
       } else if (publicMessage?.type === 'resource_upload_chunk' || publicMessage?.type === 'resource_download_request'
-        // A conversation's images and a previewed file's local resources resolve and read one message each.
-        || publicMessage?.type === 'resource_resolve_request' || publicMessage?.type === 'resource_request') {
+        // A conversation's images and a previewed file's local resources resolve and read one message each; a played video one per part.
+        || publicMessage?.type === 'resource_resolve_request' || publicMessage?.type === 'resource_request' || publicMessage?.type === 'resource_range_request') {
         const bytes = Buffer.byteLength(raw.toString()); resourceBytes += bytes;
         if (bytes > 48 * 1024 || ++resourceCount > 8192 || resourceBytes > 192 * 1024 * 1024) return refuse(1008, 'Resource transfer rate exceeded');
       } else if (publicMessage?.type === 'timeline_request' || publicMessage?.type === 'timeline_detail_request') {
@@ -52,6 +52,7 @@ export function createClientAdmission(ports: ClientAdmissionPorts) {
         return false;
       }
       if (!owner(subject)) {
+        if (publicMessage.type === 'resource_range_request') return refuse(1008, 'Only the Host owner can read local media');
         try { if (publicMessage.type === 'resource_resolve_request' && !(typeof publicMessage.payload?.locator === 'string' && /^input-image:[a-f0-9-]{36}$/.test(publicMessage.payload.locator))) return refuse(1008, 'Only the Host owner can resolve local files'); }
         catch { return refuse(1008, 'Invalid session message'); }
       }

@@ -495,6 +495,23 @@ describe('resource and session messages', () => {
     expect(decodeResourceResponse(JSON.stringify(message)).status).toBe('ok');
   });
 
+  it('carries ranged reads of a Host media file within the chunk and file limits', () => {
+    const request = { protocolVersion: version, type: 'resource_range_request', payload: {
+      requestId: 'range', agentId: 'agent-7', locator: '/work/clip.mp4', offset: 0, length: 4 * 1024 * 1024 } };
+    expect(decodeClientMessage(JSON.stringify(request))).toEqual({ status: 'ok', value: request });
+    for (const payload of [{ ...request.payload, length: 4 * 1024 * 1024 + 1 }, { ...request.payload, length: 0 }, { ...request.payload, offset: -1 },
+      { ...request.payload, offset: 512 * 1024 * 1024 + 1 }]) {
+      expect(decodeClientMessage(JSON.stringify({ ...request, payload })).status).toBe('rejected');
+    }
+    const part = { status: 'available', mediaType: 'video/mp4', byteLength: 100 * 1024 * 1024, version: '104857600:1', offset: 0, contentBase64: 'AAAA' };
+    for (const state of [part, { ...part, offset: 100 * 1024 * 1024, contentBase64: '' }, { status: 'unavailable', reason: 'Local resource is not audio or video.' }]) {
+      const response = { protocolVersion: version, type: 'resource_range_response', payload: { requestId: 'range', agentId: 'agent-7', state } };
+      expect(decodeServerMessage(JSON.stringify(response))).toEqual({ status: 'ok', value: response });
+    }
+    const tooLarge = { protocolVersion: version, type: 'resource_range_response', payload: { requestId: 'range', agentId: 'agent-7', state: { ...part, byteLength: 512 * 1024 * 1024 + 1 } } };
+    expect(decodeServerMessage(JSON.stringify(tooLarge)).status).toBe('rejected');
+  });
+
   it('accepts image dimensions in metadata and rejects malformed sizes', () => {
     const state = { status: 'available', mediaType: 'image/png', byteLength: 300, sha256: 'digest', imageDimensions: { width: 800, height: 600 } };
     const message = { protocolVersion: version, type: 'resource_resolve_response', payload: {

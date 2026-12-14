@@ -1,6 +1,6 @@
 import type { HostPlaces } from './host-places.js';
 import type { BotHostNotes } from './host-notes.js';
-import { compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, type SavedTeam } from './team-delivery.js';
+import { compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, heldInput, hostView, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 export { teamMessageBudgetBytes } from './team-delivery.js';
 import type { AttachmentStore } from './attachments.js';
@@ -332,8 +332,7 @@ export class TeamBroker {
     let bot: string | undefined;
     try { bot = this.bots.callerKey(seat.hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' }); } catch { return; }
     const worked = { hostId: worker.hostId, providerId: worker.providerId, nativeSessionId: worker.nativeSessionId };
-    const found = this.chains.known(this.ports.read(), worked, call.cause ?? { kind: 'framed' });
-    if (!found) return;
+    const found = this.chains.known(this.ports.read(), worked, call.cause ?? { kind: 'framed' });    if (!found) return;
     const estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings()), tokens = estimate.tokens || call.tokens || 0;
     await this.chains.record(chainScope(found.id), { cause: found.cause, bot }, { tokens, estimatedUsd: estimate.usd });
     if (!this.chains.unattended(found.id)) return;
@@ -391,9 +390,15 @@ export class TeamBroker {
     const visible = (team: SavedTeam) => (!team.task || this.ports.tasks?.capable(hostId) === true)
       && (!team.link && !team.room && !team.inbox && !team.ask || this.ports.assistants?.capable(hostId) === true);
     if (call.action === 'poll') await this.bots?.endRetired().catch(() => undefined);
-    if (call.action === 'poll') return this.ports.read().filter(team => team.status !== 'archived' && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
-      // A paused bot's messages wait on the Relay until the person resumes it.
-      .map(team => this.project(team.inbox?.paused ? { ...team, messages: team.messages.filter(message => message.status !== 'queued') } : withoutHeldInput(withoutUnsettledApproval(team, this.ports.now()), this.ports.now())));
+    if (call.action === 'poll') {
+      const now = this.ports.now(), shown = this.ports.read().filter(team => team.status !== 'archived' && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
+        // A paused bot's messages wait on the Relay until the person resumes it.
+        .map(team => team.inbox?.paused ? { ...team, messages: team.messages.filter(message => message.status !== 'queued') } : withoutUnsettledApproval(team, now));
+      // A held input goes with the next input of its session, whichever team that input comes from.
+      const sessionOf = (team: SavedTeam, memberId: string) => { const seat = team.members.find(item => item.id === memberId); return seat?.nativeSessionId ? `${seat.hostId}\n${seat.providerId}\n${seat.nativeSessionId}` : undefined; };
+      const given = new Set(shown.flatMap(team => team.messages.filter(message => message.status === 'queued' && !heldInput(message, now)).map(message => sessionOf(team, message.to)).filter(key => key !== undefined)));
+      return shown.map(team => this.project(hostView(withoutHeldInput(team, now, memberId => given.has(sessionOf(team, memberId) ?? '')))));
+    }
     // The Host's sessions that are bots: they get the bots' tools and standing instructions. Bots another bot created join their group here.
     if (call.action === 'bot_enablement') {
       if (!this.assistants) return { bots: [] };
@@ -508,7 +513,7 @@ export class TeamBroker {
       const team = find(teams, call.teamId), self = member(team, call.memberId), now = this.ports.now();
       if (self.hostId !== hostId || self.creation !== 'ready') fail('This Host is not the registered Team member.');
       if (!visible(team)) fail(tasksUpgrade);
-      if (call.action === 'read') return { ...this.project(team), receipts: team.deliveryReceipts?.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => receipt) ?? [] };
+      if (call.action === 'read') return { ...this.project(hostView(team)), receipts: team.deliveryReceipts?.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => receipt) ?? [] };
       if (call.action === 'presence') {
         const before = self.activity;
         if (team.task) { self.activity = call.activity; taskPresence(team, self, before, call.interaction, now); if (before !== call.activity) self.updatedAt = now; return team.status; }

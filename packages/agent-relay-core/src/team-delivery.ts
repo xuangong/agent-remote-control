@@ -145,14 +145,24 @@ export function assertTeamQueueCapacity(team: Team, message: TeamMessage): void 
   }
 }
 
+/** A queued input that waits for its receiver's next one: an acknowledgement, or a normal message within `NORMAL_HOLD_MS`. */
+export const heldInput = (message: TeamMessage, now: number): boolean => message.status === 'queued' && (message.ack === true || message.priority === 'normal' && now - message.createdAt < NORMAL_HOLD_MS);
+/**
+ * What a Host reads of a team: an inbox only names its bot. Its routines, board and lists are the Relay's and the page's, change with every
+ * release, and a Controller that read them would reject the whole poll for a field it does not know (item 113: a run's `carry` held every
+ * delivery of a Host on 0.3.56 for 4.5 hours).
+ */
+export function hostView<T extends { inbox?: SavedTeam['inbox'] }>(team: T): T {
+  return team.inbox ? { ...team, inbox: { botId: team.inbox.botId } } : team;
+}
 /**
  * What a Host is given of a team (coordination gaps design 4): a queued acknowledgement, and a bot's normal message for `NORMAL_HOLD_MS`, wait for the
- * receiver's next turn, so neither starts one by itself. Once another input is queued for the same seat, or a normal message has waited its time,
- * they go with it.
+ * receiver's next turn, so neither starts one by itself. Once another input is queued for the same seat, or for the same session in another team
+ * (`awakeElsewhere`, named by the seat), or a normal message has waited its time, they go with it.
  */
-export function withoutHeldInput(team: SavedTeam, now: number): SavedTeam {
-  const waits = (message: TeamMessage) => message.status === 'queued' && (message.ack === true || message.priority === 'normal' && now - message.createdAt < NORMAL_HOLD_MS);
+export function withoutHeldInput(team: SavedTeam, now: number, awakeElsewhere: (memberId: string) => boolean = () => false): SavedTeam {
+  const waits = (message: TeamMessage) => heldInput(message, now);
   const awake = new Set(team.messages.filter(message => message.status === 'queued' && !waits(message)).map(message => message.to));
-  const held = (message: TeamMessage) => waits(message) && !awake.has(message.to);
+  const held = (message: TeamMessage) => waits(message) && !awake.has(message.to) && !awakeElsewhere(message.to);
   return team.messages.some(held) ? { ...team, messages: team.messages.filter(message => !held(message)) } : team;
 }

@@ -2,6 +2,7 @@ import { Type, type Static } from '@sinclair/typebox';
 import { NativeSessionRef } from './session-succession.js';
 import { SkillBody, SkillDescription, SkillFiles, SkillName } from './account-library.js';
 import { Value } from '@sinclair/typebox/value';
+import { checkTolerant, dropUnknown } from './tolerant-read.js';
 import { HOST_NOTE_LIMIT, HOST_NOTE_WHY_LIMIT } from './host-notes.js';
 import { ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, AttachmentId, BotAttachment, BotId, BotFact, BotGuidance, BotMission, BotName, BotPersonality, STYLE_LIMIT, Board, BOARD_ITEM_LIMIT, BOARD_PLAN_LIMIT, BoardItem, BoardItemEdit, BoardPlanEdit, Page, PageId, PAGES_PER_BOT } from './bots.js';
 import { ChainId, StandingApproval, TurnCause } from './chains.js';
@@ -458,6 +459,15 @@ const validShape = (value: Team) => {
     && (value.members[0]!.workspace === undefined || value.members[0]!.workspace.kind === 'worktree');
   return false;
 };
+/**
+ * A Team as a Controller reads it from its Relay (`tolerant-read.ts`): fields the schema does not name are dropped, so a field a newer Relay adds
+ * never stops a Host's deliveries; a team that is still not a Team is undefined, and the Host reads the others.
+ */
+export function readTeam(value: unknown): Team | undefined {
+  if (!checkTolerant(Team, value)) return undefined;
+  const team = dropUnknown(Team, value as Team);
+  return isTeam(team) ? team : undefined;
+}
 export const isTeam = (value: unknown): value is Team => Value.Check(Team, value)
   // A link binds two main sessions; every other Team starts with its Leader.
   && (value.link || value.room || value.inbox ? true : value.members[0]?.role === 'leader' && value.members.slice(1).every(member => member.role === 'member' || member.role === 'requester')) && validShape(value)

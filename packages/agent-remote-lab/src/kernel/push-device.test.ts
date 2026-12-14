@@ -194,7 +194,7 @@ describe('keeping push on where it was turned on', () => {
   ] as const)('a renewal that fails (%s) is tried once: push says off, with the tap to turn it on, and later starts try nothing', async (_name, refuses) => {
     const d = device({ permission: 'granted', wanted: true, ...refuses, relayDevice: { endpoint: 'https://fcm.googleapis.com/fcm/send/old', locale: 'en' } });
     await d.controller.refresh();
-    expect(d.log.filter(line => line.startsWith('subscribe') || line.startsWith('save'))).toHaveLength(refuses.relayRefuses ? 2 : 1);
+    expect(d.log.filter(line => line.startsWith('subscribe') || line.startsWith('save'))).toHaveLength('relayRefuses' in refuses ? 2 : 1);
     expect(d.log.at(-1)).toBe('forget');
     expect(d.controller.view()).toEqual({ availability: 'available', status: 'off' });
     expect(pushOffWhileAllowed(d.controller.view(), true)).toBe(true);

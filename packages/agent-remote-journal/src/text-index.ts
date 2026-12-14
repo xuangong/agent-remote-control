@@ -63,8 +63,11 @@ export const textDocumentBytes = (document: Pick<TextDocument, 'scope' | 'key' |
 const KEY_LABEL = ['PRIV', 'ATE KEY'].join('');
 const EDGE = '-'.repeat(5);
 const PRIVATE_KEY_BLOCK = new RegExp(`${EDGE}BEGIN [A-Z0-9 ]*${KEY_LABEL}${EDGE}[\\s\\S]*?(?:${EDGE}END [A-Z0-9 ]*${KEY_LABEL}${EDGE}|$)`, 'g');
-/** The user name and password a URL can carry before its host. */
-const URL_USER_INFO = /(\w+:\/\/)[^\s/:@]+:[^\s/@]+@/g;
+/**
+ * The user name and password a URL can carry before its host. The scheme starts at a word boundary, so a long run of word
+ * characters is scanned once rather than once from each of its characters.
+ */
+const URL_USER_INFO = /\b(\w+:\/\/)[^\s/:@]+:[^\s/@]+@/g;
 /** The value of an Authorization header's Bearer or Basic scheme: a word with a digit, so prose such as "basic understanding" stays. */
 const AUTH_SCHEME = /\b(bearer|basic)(\s+)(?=[^\s"',;]*\d)[^\s"',;]{8,}/gi;
 /** A field whose name says it holds a secret, and its value, quoted (spaces included) or up to the next space. */

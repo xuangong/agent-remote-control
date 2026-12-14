@@ -3,7 +3,6 @@ import { supportsJournal } from '@orchardworks/agent-provider-sdk';
 import { describe, expect, it } from 'vitest';
 
 import { ClaudeAgentProvider } from '@orchardworks/agent-provider-claude';
-import { MESSAGE_BUDGET_BYTES } from './publisher/journal-items.js';
 import { recording } from './test-utils/recordings.js';
 import { windowHarness } from './test-utils/journal-window-harness.js';
 
@@ -12,6 +11,8 @@ import { windowHarness } from './test-utils/journal-window-harness.js';
  * provider shares are in journal-window.recordings.journal.test.ts.
  */
 const h = windowHarness('claude');
+// A message carries 256 KiB in the scroll case rather than 4 MiB: the window holds the same items, and each open encodes and copies far less.
+const BUDGET = 256 * 1024;
 const itemsOf = async (relay: ReturnType<typeof h.relay>) => (await h.journalOf(relay)).state().items;
 
 describe('a recorded Claude Code session that is opened again', () => {
@@ -64,10 +65,10 @@ describe('a recorded Claude Code session that is opened again', () => {
     const template = recording('claude', 'settled').reread.find(({ event }) => event.type === 'timeline' && event.item.type === 'assistant_message')!;
     if (template.event.type !== 'timeline' || template.event.item.type !== 'assistant_message') throw new Error('The recording has no assistant message.');
     const large = (key: string): ProviderObservation => ({ ...template, sourceKey: `claude:public:${key}`, itemIdentity: { key: `assistant:${key}`, completes: true },
-      event: { ...template.event, item: { ...template.event.item, messageId: key, text: 'x'.repeat(Math.floor(MESSAGE_BUDGET_BYTES * 0.3)) } } } as ProviderObservation);
+      event: { ...template.event, item: { ...template.event.item, messageId: key, text: 'x'.repeat(Math.floor(BUDGET * 0.3)) } } } as ProviderObservation);
     const history = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map(large);
     const relay = h.relay();
-    const publisher = h.start(relay);
+    const publisher = h.start(relay, { messageBudgetBytes: BUDGET });
     const { session } = await h.follow(publisher, history);
     expect(session.readTimelineHistory).toBeUndefined();
     await h.settled(relay);

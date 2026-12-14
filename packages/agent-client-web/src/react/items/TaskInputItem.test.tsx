@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { BOT_INSTRUCTIONS_VERSION, busyNoteText, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, restartedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
 import { TaskDirectoryContext } from '../TaskDirectory.js';
 import { render } from '../../test/setup.js';
@@ -135,10 +135,15 @@ it('shows a stop of everything the bot ran as one quiet line naming who stopped 
   expect(container.querySelector('.agent-message-user')).toBeNull();
 });
 
-it('shows the notice of a Controller restart as one line saying since when, with what ended beneath (sub-session results R9)', async () => {
-  const container = await render(<UserMessageItem item={message(restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 1 }))} />);
+it('shows the notice of a Controller restart as one line saying since when by the person\'s own clock, with what ended beneath (sub-session results R9, timeline-turns T21)', async () => {
+  // A minute after the restart: the same day wherever the person is, since every zone's offset is a whole quarter hour.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.parse('2026-12-10T11:01:00Z'));
+  const restarted = new Date(Date.parse('2026-12-10T11:00:00Z')), clock = [restarted.getHours(), restarted.getMinutes()].map(part => String(part).padStart(2, '0')).join(':');
+  const container = await render(<UserMessageItem item={message(restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 1 }))} />).finally(() => vi.useRealTimers());
   const line = container.querySelector('details[data-item-change="restarted"]')!;
-  expect(line.querySelector('summary')?.textContent).toBe('Controller restarted at 2026-12-10T11:00Z · work ended');
+  expect(line.querySelector('summary')?.textContent).toBe(`Controller restarted · Today ${clock} · work ended`);
+  expect(line.querySelector('summary')?.textContent).not.toContain('2026-12-10T11:00Z');
   expect(line.textContent).toContain('your running turn and 1 background task');
   expect(container.querySelector('.agent-message-user')).toBeNull();
 });

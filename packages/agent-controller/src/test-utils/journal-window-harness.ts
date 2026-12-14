@@ -24,8 +24,9 @@ export function windowHarness(provider: RecordedProvider) {
   afterEach(() => { for (const close of closers.splice(0)) close(); });
   const SESSION = `${provider}:public`;
 
-  const start = (relay: Relay): JournalPublisher => {
-    const publisher = createJournalPublisher({ providers: () => [provider], scheduler: clock, now: clock.now, limits });
+  /** `extra` overrides the publisher's limits, such as a lower `messageBudgetBytes` so a window of a few items stays small. */
+  const start = (relay: Relay, extra: { messageBudgetBytes?: number } = {}): JournalPublisher => {
+    const publisher = createJournalPublisher({ providers: () => [provider], scheduler: clock, now: clock.now, limits: { ...limits, ...extra } });
     closers.push(() => publisher.close());
     relay.connect(publisher);
     return publisher;

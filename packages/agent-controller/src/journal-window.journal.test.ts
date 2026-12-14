@@ -110,7 +110,7 @@ describe('a window that the Relay compares with its journal', () => {
       item('history', 'p1', 'First'), big('p2', 0.12), big('p3', 0.12), big('b1', 0.6, changed === 'b1' ? 'rewritten ' : ''), big('b2', 0.35, changed === 'b2' ? 'rewritten ' : ''),
     ];
 
-    it('settles after a rewrite, with an interrupted open item the journal holds beside the window', async () => {
+    it('settles after a rewrite, keeping the interrupted reply the journal holds beside the window, which the reread lacks', async () => {
       const relay = relayLoopback(clock);
       const first = start(relay);
       await follow(first, history('none'), { live: [item('live', 'o', 'Interrupted', { completes: false })] });
@@ -119,7 +119,7 @@ describe('a window that the Relay compares with its journal', () => {
       const replaced = replacements(relay);
       const next = await restart(relay, first, history('b1'));
       expect(replacements(relay)).toBe(replaced + 1);
-      expect(await keysOf(relay)).toEqual(['b1', 'b2']);
+      expect(await keysOf(relay)).toEqual(['b1', 'b2', 'o']);
       await expectSettled(relay, next.publisher);
     });
 

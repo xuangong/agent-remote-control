@@ -464,7 +464,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       throw new Error('The process did not end.');
     } } : {}),
     ...(options.nativeProcess ? { incidentFacts: async (nativeSessionId: string) => { const process = options.nativeProcess!(nativeSessionId); return { ...(process ? { nativeProcess: { ...process, children: [] } } : {}), otherWriters: [] }; } } : {}),
-    ...(options.workspaceRoot && !options.succession ? { sessionWorkspace: async (nativeSessionId: string) => startedIn.get(nativeSessionId) ?? options.workspaceRoot! } : {}),
+    // A session's workspace is on record without opening it, as a real provider keeps it.
+    ...((options.workspaceRoot || options.cwd) && !options.succession ? { sessionWorkspace: async (nativeSessionId: string) => startedIn.get(nativeSessionId) ?? options.workspaceRoot ?? options.cwd! } : {}),
     ...(options.succession ? { sessionWorkspace: async () => options.succession!.workspace, supportsSourceReferences: true, supportsBoundedSourceCreate: async () => true,
       sourceReferences: async () => [], setSourceBindingReader: () => {} } : {}),
     // A session that something else wrote to continues from its own last message; the Controller releases it and reads it again.

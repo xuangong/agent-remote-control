@@ -11,7 +11,7 @@ import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
 
 const pendingApproval: AgentSnapshotPayload['pendingInteractions'][number] = { requestId: 'approval', kind: 'tool_approval', toolCallId: 'call', toolName: 'shell', summary: 'Run', detail: { type: 'shell', command: 'pwd' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
 
-async function fixture(options: { resident?: () => boolean } = {}) {
+async function fixture(options: { resident?: () => boolean; workspace?: (directory: string) => string | undefined } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'team-dispatch-')), cache = createOperationCache();
   const ref = (nativeSessionId: string): NativeSessionRef => ({ controllerId: 'controller', providerId: 'fixture', nativeSessionId });
   const payload: AgentSnapshotPayload = {
@@ -46,6 +46,7 @@ async function fixture(options: { resident?: () => boolean } = {}) {
     sessionRouting: { resolve: anchor => ({ anchor, target: anchor, operationIds: [] }), assertCurrent: (anchor, target) => { if (!current || anchor.nativeSessionId !== target.nativeSessionId) throw new Error('Wrong recipient'); } },
     async create() { return 'worker'; }, async acquire(_provider, id) { acquired.push(id); return { agent: agent(id), release() {} }; },
     ...(options.resident ? { resident: options.resident } : {}),
+    ...(options.workspace ? { workspace: async () => options.workspace!(directory) } : {}),
     execute: createOperationExecutor(cache, 'team-test', { admit: () => { if (changeOnAdmission === 'connection') payload.runtimeInfo.connection = { state: 'reconnecting' }; if (changeOnAdmission === 'route') current = false; } }),
   };
   runtime = new TeamRuntime(directory, access, call => broker.hostCall('host', call), 1000000);
@@ -55,9 +56,9 @@ async function fixture(options: { resident?: () => boolean } = {}) {
   const source = { hostId: 'host', providerId: 'fixture', nativeSessionId: 'worker', title: 'Work' };
   const message: TeamMessage = { id: 'task', from: member.id, to: member.id, text: 'Read the result while working.', status: 'queued', createdAt: 1 };
   state = [{ id: 'team', operationId: 'inbox', revision: 1, source, title: 'Worker', status: 'active', members: [member], messages: [message], createdAt: 1, updatedAt: 1, inbox: { botId: `b_${'0'.repeat(32)}` } }];
-  await runtime.create({ teamId: 'team', source, member: { ...member, creation: 'reserved' }, inbox: { botId: `b_${'0'.repeat(32)}` } });
+  const bound = await runtime.create({ teamId: 'team', source, member: { ...member, creation: 'reserved' }, inbox: { botId: `b_${'0'.repeat(32)}` } });
   const team = state[0]!;
-  return { runtime, payload, deliveries, acquired, message, recipient: ref('worker'),
+  return { runtime, payload, deliveries, acquired, message, recipient: ref('worker'), directory, bound,
     /** The bot's inbox holds nothing, and the busy its Host last reported stands. */
     lastReportedBusy() { state[0]!.messages = []; state[0]!.members[0]!.activity = 'busy'; acquired.length = 0; },
     acceptAs(value: typeof acceptance) { acceptance = value; },
@@ -154,5 +155,21 @@ it.each([[false, 'is reported idle and not opened again (let sleep)'], [true, 'i
     await context.runtime.tick();
     expect(context.acquired).toEqual(resident ? ['worker'] : []);
     expect((await context.read()).members[0]!.activity).toBe('idle');
+  } finally { await context.close(); }
+}, 5000);
+
+it.each([[false, 'is not opened: its working directory is the one its provider recorded'], [true, 'is read where it runs']] as const)('binding a bot\'s inbox seat whose runtime is resident %s %s', async (resident, _outcome) => {
+  const context = await fixture({ resident: () => resident, workspace: directory => join(directory, 'recorded') });
+  try {
+    expect(context.acquired).toEqual(resident ? ['worker'] : []);
+    expect(context.bound.cwd).toBe(resident ? context.directory : join(context.directory, 'recorded'));
+  } finally { await context.close(); }
+}, 5000);
+
+it('binding a bot\'s inbox seat whose runtime sleeps opens it only when its provider recorded no working directory', async () => {
+  const context = await fixture({ resident: () => false, workspace: () => undefined });
+  try {
+    expect(context.acquired).toEqual(['worker']);
+    expect(context.bound.cwd).toBe(context.directory);
   } finally { await context.close(); }
 }, 5000);

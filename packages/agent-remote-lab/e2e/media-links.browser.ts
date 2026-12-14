@@ -25,12 +25,17 @@ const names = (engine: typeof webkit) => engine === chromium
 
 /**
  * A playable video grown to `size` bytes by an element its players skip at its end, a long film without the encoding: an MP4
- * `free` box, or a WebM Void element (ID 0xEC with an eight-byte size).
+ * `free` box, or a WebM Void element (ID 0xEC with an eight-byte size) inside its Segment, which grows to hold it as a long film's
+ * Segment holds all its bytes. Bytes after a WebM's Segment are no part of it: a demuxer that meets them on a seek reads them all.
  */
 async function paddedVideo(path: string, size: number, webm: boolean) {
   const clip = await readFile(fixtureFile(webm ? 'media-clip.webm' : 'media-clip.mp4'));
   let header: Buffer;
   if (webm) {
+    const segment = clip.indexOf(Buffer.from([0x18, 0x53, 0x80, 0x67]));
+    if (segment < 0 || clip[segment + 4] !== 0x01) throw new Error('The WebM clip needs a Segment with an eight-byte size.');
+    clip.writeBigUInt64BE(BigInt(size - segment - 12), segment + 4);
+    clip[segment + 4] = 0x01;
     header = Buffer.alloc(9);
     header[0] = 0xec;
     header.writeBigUInt64BE(BigInt(size - clip.byteLength - 9), 1);
@@ -189,6 +194,8 @@ for (const engine of [webkit, chromium]) for (const width of [390, 1280]) {
       (media as HTMLMediaElement).currentTime = 1.5;
     }));
     expect(await video.evaluate(media => [(media as HTMLMediaElement).seeking, Math.round((media as HTMLMediaElement).currentTime * 10) / 10])).toEqual([false, 1.5]);
+    // The seek read only the parts around where it landed, not the rest of the film.
+    expect(await reads(new RegExp(`${named.film}$`))).toBeLessThan(16 * MiB);
     await expect.poll(() => video.evaluate(media => (media as HTMLMediaElement).readyState)).toBeGreaterThanOrEqual(2);
     // The bytes a player gets for any range of the stream are the file's own, at its start, inside it, past a part's end and at its end.
     const file = await readFile(join(workspace, named.film));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { MemoryTextIndex, redactCredentials, searchableText, TEXT_DOCUMENT_MAX_CHARS } from './text-index.js';
+import { MemoryTextIndex, redactCredentials, searchableText, TEXT_DOCUMENT_MAX_CHARS, URL_USER_INFO } from './text-index.js';
 
 /**
  * Synthetic key shapes, built at run time from a repeating pattern so no test source carries a string that reads as a
@@ -60,6 +60,47 @@ describe('what a text index never keeps', () => {
   it('reads only the start of a very long message', () => {
     const started = performance.now();
     expect(searchableText('x'.repeat(16 * 1024 * 1024))).toHaveLength(TEXT_DOCUMENT_MAX_CHARS);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+});
+
+describe('the URL password rule', () => {
+  /** The rule as it was before its scheme had to start at a word boundary: the reference for what it matches. */
+  const unanchored = new RegExp(['(\\w+:\\/\\/)', '[^\\s/:@]+', ':', '[^\\s/@]+', '@'].join(''), 'g');
+  const replaced = (text: string, rule: RegExp) => text.replace(new RegExp(rule.source, rule.flags), '$1•••@');
+  /** Every URL of the corpus is assembled from parts, so no source line holds a URL with a user and a password. */
+  const AT = String.fromCharCode(64);
+  const COLON = String.fromCharCode(58);
+  const SLASHES = `${COLON}//`;
+  const userInfo = (name: string, code: string) => [name, code].join(COLON);
+  const url = (scheme: string, info: string, host: string) => [scheme, SLASHES, info, AT, host].join('');
+
+  it.each([
+    ['a URL with a user and a password', () => `clone ${url('https', userInfo('someone', 'sample'), 'example.com/repo')}`],
+    ['a scheme glued to a word', () => `see${url('https', userInfo('a', 'b'), 'host')} and ${url('git+ssh', userInfo('c', 'd'), 'host')}`],
+    ['a scheme with digits and underscores', () => url('s3_v2', userInfo('u', 'p'), 'bucket')],
+    ['Chinese around a URL', () => `仓库在${url('https', userInfo('用户', '口令'), '例子.中国/项目')}，请看`],
+    ['punctuation around a URL', () => `("${url('https', userInfo('a', 'b'), 'h')}"), [${url('ftp', userInfo('c', 'd'), 'h')}]; <${url('x', userInfo('e', 'f'), 'g')}>`],
+    ['several URLs on one line', () => `${url('a', userInfo('1', '2'), 'x')} ${url('b', userInfo('3', '4'), 'y')} ${url('c', 'only-a-name', 'z')}`],
+    ['a URL whose path holds a colon and an at sign', () => `https${SLASHES}example.com/${userInfo('a', 'b')}${AT}c and mailto${COLON}someone${AT}example.com`],
+    ['a long word before a URL', () => `${'w'.repeat(5000)}${SLASHES}${userInfo('u', 'p')}${AT}h ${'x'.repeat(3000)}`],
+    ['a long word with no URL', () => `${'Qx7_'.repeat(2000)} 今天${'字'.repeat(2000)}!?`],
+    ['a broken URL', () => `http${COLON}/${userInfo('u', 'p')}${AT}h https//${userInfo('u', 'p')}${AT}h ${url('https', userInfo('u', ''), 'h')}`],
+  ])('matches what the unanchored rule matched: %s', (_name, text) => {
+    expect(replaced(text(), URL_USER_INFO)).toBe(replaced(text(), unanchored));
+  });
+
+  it.each([
+    ['one word', (length: number) => 'x'.repeat(length)],
+    ['a mixed word', (length: number) => 'Qx7_'.repeat(length / 4)],
+    ['a word ending in a scheme', (length: number) => `${'w'.repeat(length - 3)}://`],
+    ['Chinese', (length: number) => '字'.repeat(length)],
+  ])('takes linear time on a long input: %s', (_name, input) => {
+    // At 64 KiB a rule that restarts at every character runs for over a second; one pass takes a millisecond.
+    const text = input(64 * 1024);
+    const started = performance.now();
+    replaced(text, URL_USER_INFO);
+    redactCredentials(text);
     expect(performance.now() - started).toBeLessThan(200);
   });
 });

@@ -197,9 +197,9 @@ it('shows only the reminders its rule admits: a muted assistant none, a group se
 describe('through the service worker registration', () => {
   function withRegistration() {
     const { notifier: _unused, instances, FakeNotification } = setup(); _unused.dispose();
-    const shown: { title: string; options: NotificationOptions & { data: { url: string; at: number; kind: string }; tag: string }; close: ReturnType<typeof vi.fn> }[] = [];
+    const shown: { title: string; options: NotificationOptions & { data: { url: string; at: number; kind: string }; tag: string }; close: ReturnType<typeof vi.fn<() => void>> }[] = [];
     const registration: NotificationRegistration = {
-      showNotification: async (title, options) => { shown.push({ title, options: options as never, close: vi.fn() }); },
+      showNotification: async (title, options) => { shown.push({ title, options: options as never, close: vi.fn<() => void>() }); },
       getNotifications: async filter => shown.filter(item => !filter?.tag || item.options.tag === filter.tag).map(item => ({ data: item.options.data, close: item.close })),
     };
     const open = vi.fn();

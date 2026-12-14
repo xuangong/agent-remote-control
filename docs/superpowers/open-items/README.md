@@ -31,7 +31,7 @@ open
 ```
 
 <!-- open-items:start (generated from the item files by scripts/open-items.mjs; pnpm postmerge writes it on main) -->
-12 open, 6 partly closed and 58 closed.
+12 open, 6 partly closed and 59 closed.
 
 | # | Item | Found in | Owner step | Status |
 |---|---|---|---|---|
@@ -111,4 +111,5 @@ open
 | [O75](O75.md) | Two-party threads for rooms, sub-sessions and subagents | board item 32, the build of two-party threads (2026-12-10, `feat/two-party-threads`) | item 32, its next piece | open |
 | [O76](O76.md) | The Relay's one Durable Object restarts every few hours and spends most of its CPU on fixed work per commit | end-to-end lag measurement of 2026-12-12 (wrangler tail, Workers analytics, Controller and Relay diagnostics) | Relay | partly closed |
 | [O77](O77.md) | Every publish of the session succession renders the whole Workbench and every shown conversation | item 80, the App test speed work (branch item-80-render-refactor, merged in 8d064255) | a later product round on Workbench rendering | open |
+| [O78](O78.md) | Window mode's tracked sessions do not see a turn that ended with background work still running | item 110 (conversation-column V28) | the bot that owns item 110 | closed in item 110 (branch item-110-background-state) |
 <!-- open-items:end -->

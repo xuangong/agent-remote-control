@@ -87,7 +87,8 @@ test('every flow file is named by a module in modules.json, and every named flow
   const files = readdirSync(join(root, 'packages/agent-e2e/flows')).filter(name => flowIdOf(name));
   const fileIds = new Set(files.map(flowIdOf));
   const named = new Set(readModules(root).filter(module => module.name !== 'e2e').flatMap(module => module.flows ?? []));
-  assert.deepEqual([...fileIds].filter(id => !named.has(id)), [], 'add the new flow to the flows of the modules it exercises');
+  const unnamed = files.filter(name => !named.has(flowIdOf(name))).map(name => `${flowIdOf(name)} (packages/agent-e2e/flows/${name})`);
+  assert.deepEqual(unnamed, [], 'add the new flow to the flows of the modules it exercises in architecture/modules.json');
   assert.deepEqual([...named].filter(id => !fileIds.has(id)), [], 'a module names a flow that has no file');
   assert.ok(readFileSync(join(root, 'packages/agent-e2e/vitest.e2e.config.ts'), 'utf8').includes('flows/**/*.e2e.ts'));
 });

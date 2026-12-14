@@ -151,10 +151,13 @@ it("shows the state of a session this page does not observe in the Windows list,
   } finally { await app.close(); }
 });
 
-it('leaves an assistant\'s reminders to push while this device\'s push is on: the page shows none of its own', async () => {
+it.each([
+  ['push is on: the Relay pushes, and the page shows none of its own', {}, []],
+  ['push is on but its renewal waits out a passing fault: the page shows its own', { retrying: true as const }, ['A2 needs you', 'A2 finished']],
+])('leaves an assistant\'s reminders to push while %s', async (_name, renewal, shown) => {
   const scope = 'http://localhost/u/bot-push-on/';
   seedGroup(scope, botGroup('A')); history.replaceState(null, '', '/?window=A');
-  const pushOn: PushDeviceControls = { availability: 'available', status: 'on', enable() {}, disable() {}, previews: true, setPreviews() {} };
+  const pushOn: PushDeviceControls = { availability: 'available', status: 'on', ...renewal, enable() {}, disable() {}, previews: true, setPreviews() {} };
   vi.spyOn(pushDevice, 'usePushDevice').mockReturnValue(pushOn);
   const notices: string[] = [];
   vi.stubGlobal('Notification', class { static permission = 'granted'; close() {} constructor(readonly title: string) { notices.push(title); } });
@@ -174,6 +177,6 @@ it('leaves an assistant\'s reminders to push while this device\'s push is on: th
     await act(async () => app.emitStates({ states: [state('A2', 'idle', { replyAt: 9, preview: 'Shipped.' })] }));
     await until(() => expect(status('A2')).not.toBe('working'));
     await act(() => new Promise(resolve => setTimeout(resolve, 50)));
-    expect(notices).toEqual([]);
+    expect(notices).toEqual(shown);
   } finally { await app.close(); }
 });

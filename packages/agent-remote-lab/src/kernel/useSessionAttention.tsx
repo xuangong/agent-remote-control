@@ -110,7 +110,7 @@ export function useSessionAttention(scope: string, active: boolean, onOpen: (ses
   /** This device's session notifications, for an assistant's details: one choice that every assistant shares. */
   const notifications = useMemo(() => ({ enabled: notificationChoice, available: !mobile && notificationPermission !== 'unsupported', permission: notificationPermission,
     requestFailed: permissionError, push, ...notificationHandlers }), [notificationChoice, mobile, notificationPermission, permissionError, push, notificationHandlers]);
-  const enabled = active && !mobile && notificationChoice && notificationPermission === 'granted', pushOn = push.status === 'on';
+  const enabled = active && !mobile && notificationChoice && notificationPermission === 'granted', pushOn = push.status === 'on' && !push.retrying;
   // While push is on for this device, the Relay reminds it of its assistants: the page leaves those reminders to it (`pushOn`).
   return useMemo(() => ({ enabled, trackVisible, setTrackVisible: setTrackShown, executeTrack, controls, observe, notifier, notifications, pushOn }),
     [enabled, trackVisible, setTrackShown, executeTrack, controls, observe, notifier, notifications, pushOn]);

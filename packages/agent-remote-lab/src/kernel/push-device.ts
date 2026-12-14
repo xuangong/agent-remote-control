@@ -13,7 +13,9 @@
  *   lost while the browser still allows notifications makes it again instead of turning push off. The Relay forgets a device at
  *   sign-out, at a revoked browser and at a push service's 404 or 410, and a browser drops its own subscription when it expires or the
  *   site's data is cleared; before this, any of these left push off for good on a device whose notifications stayed allowed. A renewal
- *   that fails is tried once: the page then forgets the choice and says push is off, with the tap that turns it on.
+ *   refused (`transientPushFailure` false) is tried once: the page then forgets the choice and says push is off, with the tap that turns
+ *   it on. A passing fault keeps push on and tries again at a later start or return after a bounded backoff (`renewalBackoffMs`), while
+ *   the page shows its own reminders.
  */
 import type { PushDevice, PushLocale, PushSubscriptionRequest } from '@orchardworks/agent-remote-protocol';
 
@@ -69,6 +71,21 @@ export function renewPush(relay: PushDevice, browser: BrowserPush | undefined, w
   return wanted && permission === 'granted' && !!relay.publicKey && (!relay.device || !browser);
 }
 
+/**
+ * Whether a failed renewal is a passing fault, tried again later, rather than a refusal: the network or a timeout (a failed fetch, a
+ * push service out of reach, which browsers report as `AbortError`), or a Relay that answered 408, 429 or 5xx. A refused permission,
+ * an invalid subscription or key, or any other answer of the Relay is a refusal.
+ */
+export function transientPushFailure(error: unknown): boolean {
+  const failure = error as { name?: unknown; status?: unknown } | null;
+  if (failure?.name === 'PushRequestError') return typeof failure.status === 'number' && (failure.status >= 500 || failure.status === 408 || failure.status === 429);
+  return error instanceof TypeError || failure?.name === 'AbortError' || failure?.name === 'NetworkError' || failure?.name === 'TimeoutError';
+}
+/** How long a renewal that met a passing fault waits before the next start or return tries again: doubling from 30 s, at most 30 min. */
+export function renewalBackoffMs(failures: number): number {
+  return Math.min(30_000 * 2 ** Math.max(0, failures - 1), 30 * 60_000);
+}
+
 /** A subscription as the browser hands it out. */
 export interface BrowserSubscription {
   readonly endpoint: string;
@@ -89,6 +106,8 @@ export interface PushPorts {
   /** The page's service worker registration, when it has one. */
   registration(): Promise<PushRegistration | undefined>;
   requestPermission(): Promise<NotificationPermission>;
+  /** The time, for the backoff of a renewal that met a passing fault. */
+  now?(): number;
   /** This device's own memory that the person turned push on here, so a lost subscription is made again (`renewPush`). */
   readonly wanted?: { read(): boolean; write(on: boolean): void };
 }
@@ -100,6 +119,8 @@ export interface PushDeviceView {
   readonly status: PushStatus;
   /** Why the last tap did not turn push on: the browser's permission was refused, the browser could not subscribe, or the Relay refused. */
   readonly failure?: 'denied' | 'subscribe' | 'relay';
+  /** Push stays on, but its renewal met a passing fault and waits to be tried again: until then the page shows its own reminders. */
+  readonly retrying?: true;
 }
 
 const toBase64url = (bytes: ArrayBuffer | Uint8Array) => {
@@ -118,8 +139,11 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
   let relay: PushDevice | undefined;
   let registered = false;
   const listeners = new Set<() => void>();
+  /** Renewals that met a passing fault in a row, and when the next may be tried. */
+  let renewal = { failures: 0, retryAt: 0 };
+  const now = () => ports.now?.() ?? Date.now();
   const set = (next: Partial<PushDeviceView>) => {
-    const { failure: _failure, ...rest } = view;
+    const { failure: _failure, retrying: _retrying, ...rest } = view;
     view = { ...rest, ...next, availability: pushAvailability({ ...ports.facts(), serviceWorker: registered, ...(relay ? { relayKey: !!relay.publicKey } : {}) }) };
     for (const listener of listeners) listener();
   };
@@ -157,22 +181,40 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
      * test build, which has no push daemon, hangs the page on one).
      */
     async refresh(): Promise<void> {
-      try { relay = await ports.relay.device(); } catch { await registration(); set({ status: view.status === 'checking' ? 'off' : view.status }); return; }
-      const renewing = wanted() && ports.facts().permission === 'granted';
-      const browser = relay.device || renewing ? await current() : (await registration(), null);
+      const keeping = () => wanted() && ports.facts().permission === 'granted';
+      try { relay = await ports.relay.device(); } catch (error) {
+        await registration();
+        if (keeping() && transientPushFailure(error)) { set({ status: 'on', retrying: true }); return; }
+        set({ status: view.status === 'checking' ? 'off' : view.status }); return;
+      }
+      // A renewal that met a passing fault waits out its backoff: starts and returns within it try nothing.
+      if (renewal.failures > 0 && now() < renewal.retryAt && keeping()) { set({ status: 'on', retrying: true }); return; }
+      const fault = (error: unknown) => {
+        if (!keeping() || !transientPushFailure(error)) return false;
+        renewal = { failures: renewal.failures + 1, retryAt: now() + renewalBackoffMs(renewal.failures + 1) };
+        set({ status: 'on', retrying: true });
+        return true;
+      };
+      const browser = relay.device || keeping() ? await current() : (await registration(), null);
       let backed = browser;
       if (renewPush(relay, browserPush(browser), wanted(), ports.facts().permission) && relay.publicKey) {
-        try { const target = await registration(); if (target) { await subscribeWith(target, relay.publicKey, browser); backed = await current(); } }
-        // A renewal the browser or the Relay refuses is not tried again by itself: the page forgets the choice, so it says push is off
-        // with the tap that turns it on, and a record the browser no longer backs is forgotten below.
-        catch { remember(false); }
+        try {
+          const target = await registration();
+          if (target) { await subscribeWith(target, relay.publicKey, browser); backed = await current(); }
+        } catch (error) {
+          // A passing fault keeps push on and tries again at a later start or return, after a backoff that grows to a bound. A refusal is
+          // not tried again by itself: the page forgets the choice, so it says push is off with the tap that turns it on.
+          if (fault(error)) return;
+          remember(false);
+        }
       }
       const action = reconcilePush(relay, browserPush(backed), { locale: settings.locale(), paused: settings.paused(), hidePreviews: settings.hidePreviews() });
       try {
         if (action === 'forget') relay = await ports.relay.unsubscribe();
         else if (action === 'save' && backed) relay = await ports.relay.subscribe(request(backed));
         else if (action === 'resubscribe' && relay.publicKey) { const target = await registration(); if (target) await subscribeAgain(target, relay.publicKey, backed); }
-      } catch { /* The next start tries again; the Relay's record stays as it was. */ }
+      } catch (error) { if (fault(error)) return; /* Otherwise the next start tries again; the Relay's record stays as it was. */ }
+      renewal = { failures: 0, retryAt: 0 };
       // A device the Relay keeps a subscription of was turned on here, before this page remembered the choice too.
       if (relay.device) remember(true);
       set({ status: relay.device ? 'on' : 'off' });
@@ -188,7 +230,7 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
         const target = await registration();
         if (!relay.publicKey || !target) { set({ status: 'failed', failure: 'subscribe' }); return; }
         await subscribeWith(target, relay.publicKey, await target.pushManager.getSubscription().catch(() => null));
-        remember(true);
+        remember(true); renewal = { failures: 0, retryAt: 0 };
         set({ status: 'on' });
       } catch (error) {
         set({ status: 'failed', failure: error instanceof Error && error.name === 'PushRequestError' ? 'relay' : 'subscribe' });

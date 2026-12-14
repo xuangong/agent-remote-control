@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PushDevice, PushSubscriptionRequest } from '@orchardworks/agent-remote-protocol';
 import { pushOffWhileAllowed } from './usePushDevice.js';
-import { createPushDevice, pushAvailability, reconcilePush, renewPush, type BrowserSubscription, type PushFacts, type PushRegistration } from './push-device.js';
+import { createPushDevice, pushAvailability, reconcilePush, renewalBackoffMs, renewPush, transientPushFailure, type BrowserSubscription, type PushFacts, type PushRegistration } from './push-device.js';
 
 const KEY = 'BJCvH34pg0ewCKH6gjeQ0zKQ5AVHcXEq9FAwfZ2q8QgvchIBo6aNBy69BP9Gu4ndH8GG7coRd_b2m8QvfdaK0T4';
 const OTHER_KEY = 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4';
@@ -45,7 +45,7 @@ describe('bringing the browser and the Relay together at a start', () => {
 });
 
 /** A browser with a push manager and a permission the test sets, and a Relay that keeps one record. */
-function device(options: { permission?: NotificationPermission; registered?: boolean; browserKey?: string; held?: boolean; relayDevice?: PushDevice['device']; relayRefuses?: boolean; wanted?: boolean; browserRefuses?: boolean } = {}) {
+function device(options: { permission?: NotificationPermission; registered?: boolean; browserKey?: string; held?: boolean; relayDevice?: PushDevice['device']; relayRefuses?: boolean | number; wanted?: boolean; browserRefuses?: string; clock?: { at: number }; failTimes?: number } = {}) {
   const log: string[] = [];
   let permission: NotificationPermission = options.permission === 'granted' ? 'granted' : 'default';
   let browser: BrowserSubscription | null = null;
@@ -55,7 +55,7 @@ function device(options: { permission?: NotificationPermission; registered?: boo
   let relay: PushDevice = { publicKey: KEY, ...(options.relayDevice ? { device: options.relayDevice } : {}) };
   const registration: PushRegistration = { pushManager: {
     getSubscription: async () => { log.push('ask browser'); return browser; },
-    subscribe: async ({ applicationServerKey }) => { log.push(`subscribe ${applicationServerKey.length}`); if (options.browserRefuses) throw new DOMException('push service unavailable', 'AbortError'); browser = subscription('https://fcm.googleapis.com/fcm/send/new', KEY); return browser; },
+    subscribe: async ({ applicationServerKey }) => { log.push(`subscribe ${applicationServerKey.length}`); if (options.browserRefuses && (options.failTimes === undefined || options.failTimes-- > 0)) throw new DOMException('push service unavailable', options.browserRefuses); browser = subscription('https://fcm.googleapis.com/fcm/send/new', KEY); return browser; },
   } };
   let locale: 'en' | 'zh' = 'en', paused = false, hidePreviews = false, wanted = options.wanted ?? false;
   const controller = createPushDevice({
@@ -64,7 +64,7 @@ function device(options: { permission?: NotificationPermission; registered?: boo
       device: async () => relay,
       subscribe: async (request: PushSubscriptionRequest) => {
         log.push(`save ${request.endpoint} ${request.locale}${request.paused ? ' paused' : ''}${request.hidePreviews ? ' no-previews' : ''}`);
-        if (options.relayRefuses) throw Object.assign(new Error('refused'), { name: 'PushRequestError' });
+        if (options.relayRefuses) throw Object.assign(new Error('refused'), { name: 'PushRequestError', ...(typeof options.relayRefuses === 'number' ? { status: options.relayRefuses } : {}) });
         relay = { publicKey: KEY, device: { endpoint: request.endpoint, locale: request.locale, ...(request.paused ? { paused: true as const } : {}), ...(request.hidePreviews ? { hidePreviews: true as const } : {}) } }; return relay;
       },
       unsubscribe: async () => { log.push('forget'); relay = { publicKey: KEY }; return relay; },
@@ -72,6 +72,7 @@ function device(options: { permission?: NotificationPermission; registered?: boo
     registration: async () => options.registered === false ? undefined : registration,
     requestPermission: async () => { log.push('permission'); permission = options.permission === 'denied' ? 'denied' : 'granted'; return permission; },
     wanted: { read: () => wanted, write: on => { wanted = on; } },
+    ...(options.clock ? { now: () => options.clock!.at } : {}),
   }, { locale: () => locale, paused: () => paused, hidePreviews: () => hidePreviews });
   return { controller, log, setLocale: (next: 'en' | 'zh') => { locale = next; }, setPaused: (next: boolean) => { paused = next; }, setHidePreviews: (next: boolean) => { hidePreviews = next; }, browser: () => browser, wanted: () => wanted };
 }
@@ -189,9 +190,10 @@ describe('keeping push on where it was turned on', () => {
   });
 
   it.each([
-    ['the browser cannot subscribe', { browserRefuses: true }],
-    ['the Relay refuses the subscription', { relayRefuses: true }],
-  ] as const)('a renewal that fails (%s) is tried once: push says off, with the tap to turn it on, and later starts try nothing', async (_name, refuses) => {
+    ['the browser refuses the permission', { browserRefuses: 'NotAllowedError' }],
+    ['the subscription is invalid', { browserRefuses: 'InvalidAccessError' }],
+    ['the Relay rejects the subscription', { relayRefuses: 400 }],
+  ] as const)('a renewal refused (%s) is tried once: push says off, with the tap to turn it on, and later starts try nothing', async (_name, refuses) => {
     const d = device({ permission: 'granted', wanted: true, ...refuses, relayDevice: { endpoint: 'https://fcm.googleapis.com/fcm/send/old', locale: 'en' } });
     await d.controller.refresh();
     expect(d.log.filter(line => line.startsWith('subscribe') || line.startsWith('save'))).toHaveLength('relayRefuses' in refuses ? 2 : 1);
@@ -204,4 +206,46 @@ describe('keeping push on where it was turned on', () => {
     expect(d.log.slice(tried).filter(line => line.startsWith('subscribe') || line.startsWith('save'))).toEqual([]);
     expect(d.controller.view().status).toBe('off');
   });
+
+  it.each([
+    ['the push service is out of reach', { browserRefuses: 'AbortError' }],
+    ['the Relay answers 503', { relayRefuses: 503 }],
+  ] as const)('a renewal that meets a passing fault (%s) keeps push on and tries again later, after a backoff that grows to a bound', async (_name, fault) => {
+    const clock = { at: 1_000_000 };
+    const d = device({ permission: 'granted', wanted: true, clock, ...fault, relayDevice: { endpoint: 'https://fcm.googleapis.com/fcm/send/old', locale: 'en' } });
+    const attempts = () => d.log.filter(line => line.startsWith('subscribe') || line.startsWith('save')).length;
+    await d.controller.refresh();
+    expect(d.controller.view()).toEqual({ availability: 'available', status: 'on', retrying: true });
+    expect(pushOffWhileAllowed(d.controller.view(), true)).toBe(false);
+    expect([d.wanted(), d.log.includes('forget')]).toEqual([true, false]);
+    // Within the backoff a start or a return tries nothing; after it, one more try, and the wait doubles (30 s, then 60 s).
+    let tried = attempts();
+    for (let start = 0; start < 5; start += 1) await d.controller.refresh();
+    expect(attempts()).toBe(tried);
+    clock.at += 30_000; await d.controller.refresh();
+    expect(attempts()).toBeGreaterThan(tried); tried = attempts();
+    clock.at += 30_000; await d.controller.refresh();
+    expect(attempts()).toBe(tried);
+    clock.at += 30_000; await d.controller.refresh();
+    expect(attempts()).toBeGreaterThan(tried);
+    expect(d.controller.view()).toMatchObject({ status: 'on', retrying: true });
+    expect([1, 2, 3, 7, 20].map(renewalBackoffMs)).toEqual([30_000, 60_000, 120_000, 30 * 60_000, 30 * 60_000]);
+  });
+
+  it('a passing fault that clears renews push at the next try', async () => {
+    const clock = { at: 0 };
+    const d = device({ permission: 'granted', wanted: true, clock, browserRefuses: 'NetworkError', failTimes: 1 });
+    await d.controller.refresh();
+    expect(d.controller.view()).toMatchObject({ status: 'on', retrying: true });
+    clock.at += 30_000; await d.controller.refresh();
+    expect(d.controller.view()).toEqual({ availability: 'available', status: 'on' });
+    expect(d.log.filter(line => line.startsWith('save'))).toEqual(['save https://fcm.googleapis.com/fcm/send/new en']);
+  });
+
+  it.each([
+    [new TypeError('Failed to fetch'), true], [Object.assign(new Error('x'), { name: 'PushRequestError', status: 502 }), true],
+    [Object.assign(new Error('x'), { name: 'PushRequestError', status: 429 }), true], [new DOMException('x', 'TimeoutError'), true],
+    [Object.assign(new Error('x'), { name: 'PushRequestError', status: 403 }), false], [new DOMException('x', 'NotAllowedError'), false],
+    [new DOMException('x', 'InvalidStateError'), false], [new Error('unknown'), false],
+  ] as const)('%s is a passing fault: %s', (error, transient) => { expect(transientPushFailure(error)).toBe(transient); });
 });

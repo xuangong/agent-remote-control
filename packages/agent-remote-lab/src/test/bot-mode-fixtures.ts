@@ -13,6 +13,10 @@ import { render, unmount } from './setup.js';
 import { WorkspaceReady } from '../kernel/workspace-access.js';
 import { loadScreens } from '../app/lazy-screens.js';
 
+// A mounted Workbench has its on-demand sheets and dialogs warmed, as a page that has been idle after its first rows; they load when
+// the test file loads, so no test's time counts them.
+await loadScreens();
+
 export const botTarget = (id: string) => ({ hostId: 'local', providerId: 'recorded', nativeSessionId: id, title: id });
 export function botGroup(id: string, section = true): WindowGroup {
   return { window: { schemaVersion: 3, id, revision: 0, title: id, selectedPrimaryViewId: `${id}2`, selectedViewId: `${id}2`,
@@ -41,8 +45,6 @@ export async function mountBotApp(scope: string, options: { hosted?: boolean; ho
   snapshots?: Readonly<Record<string, Partial<NonNullable<AgentReplicaState['agent']>>>>;
   /** The session's changeable settings: the Provider offers them and takes a change. */
   settings?: NonNullable<AgentReplicaState['agent']>['runtimeInfo']['settings'] } = {}) {
-  // The Workbench's on-demand sheets and dialogs are warmed, as on a page that has been idle after its first rows.
-  await loadScreens();
   let workspace!: ReturnType<typeof workspaceHooks.useWindowWorkspace>;
   let succession!: ReturnType<typeof successionHooks.useSessionSuccession>;
   // A desktop window, where Bot mode's details sit beside the conversation (jsdom's own is 1024 px wide, where they wait to be opened).

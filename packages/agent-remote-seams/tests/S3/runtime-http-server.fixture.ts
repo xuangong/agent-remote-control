@@ -119,7 +119,8 @@ interactionCases.push(
     request: { kind: 'external_action', requestId: 'external-one', title: 'Authenticate', message: 'Complete authentication', url: 'https://example.com/auth' },
     response: { kind: 'external_action', action: 'completed' },
     invalid: { kind: 'form', action: 'cancel' },
-    malformed: { kind: 'external_action', action: 'navigate' },
+    // An action another kind of response names is a wrong frame, not a newer one (protocol.md, "Enumerated values"); an action no response names reads as `decline`.
+    malformed: { kind: 'external_action', action: 'submit' },
   },
 );
 

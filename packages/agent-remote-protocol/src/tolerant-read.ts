@@ -69,29 +69,37 @@ export function dropUnknown<T>(schema: TSchema, value: T, mode: TolerantMode = P
   return strip(schema, value, mode).value as T;
 }
 
-/** Reads `value` with the schema: as it is when it satisfies it, else tolerantly, else not at all. */
+/** Reads `value` with the schema: as it is when it satisfies it, else tolerantly when what was read satisfies it, else not at all. */
 export function readTolerant<T>(schema: TSchema, value: unknown, mode: TolerantMode): { ok: true; value: T } | { ok: false } {
   if (Value.Check(schema, value)) return { ok: true, value: value as T };
-  return checkTolerant(schema, value, mode) ? { ok: true, value: dropUnknown<T>(schema, value as T, mode) } : { ok: false };
+  if (!checkTolerant(schema, value, mode)) return { ok: false };
+  const read = dropUnknown<T>(schema, value as T, mode);
+  return Value.Check(schema, read) ? { ok: true, value: read } : { ok: false };
 }
 
 type Node = { anyOf?: TSchema[]; type?: string; properties?: Record<string, TSchema>; additionalProperties?: unknown; items?: TSchema | TSchema[]; uniqueItems?: boolean };
-/** The value read through `schema`, and how many unknown values and fields it set aside: a union reads through the variant that sets aside fewest. */
-function strip(schema: TSchema, value: unknown, mode: TolerantMode): { value: unknown; changes: number } {
+/**
+ * The value read through `schema`, and how many unknown values and fields it set aside. A union reads through the variant whose reading
+ * satisfies it with fewest set aside. A value is unknown only when no variant of the enclosing union names it for the same field (`siblings`):
+ * a value another variant names is a frame that is wrong, not one that is newer, and it is kept, so the reading does not satisfy the schema.
+ */
+function strip(schema: TSchema, value: unknown, mode: TolerantMode, siblings?: ReadonlySet<string>, fields?: ReadonlyMap<string, ReadonlySet<string>>): { value: unknown; changes: number } {
   const node = schema as Node;
   if (!needsReading(schema)) return { value, changes: 0 };
   const fallback = fallbackOf(node);
   if (fallback !== undefined) {
-    const known = typeof value !== 'string' || node.anyOf!.some(item => (item as { const?: unknown }).const === value);
+    const known = typeof value !== 'string' || node.anyOf!.some(item => (item as { const?: unknown }).const === value) || !!siblings?.has(value);
     return known ? { value, changes: 0 } : { value: fallback, changes: 1 };
   }
   if (node.anyOf) {
-    let best: { value: unknown; changes: number } | undefined;
+    const named = namedByField(node.anyOf);
+    let best: { value: unknown; changes: number; valid: boolean } | undefined;
     for (const variant of node.anyOf) {
       if (!checkTolerant(variant, value, mode)) continue;
-      const read = strip(variant, value, mode);
-      if (!best || read.changes < best.changes) best = read;
-      if (best.changes === 0) break;
+      const read = { ...strip(variant, value, mode, undefined, named), valid: false };
+      read.valid = Value.Check(variant, read.value);
+      if (!best || read.valid && !best.valid || read.valid === best.valid && read.changes < best.changes) best = read;
+      if (best.valid && best.changes === 0) break;
     }
     return best ?? { value, changes: 0 };
   }
@@ -101,7 +109,7 @@ function strip(schema: TSchema, value: unknown, mode: TolerantMode): { value: un
     for (const [key, field] of Object.entries(value as Record<string, unknown>)) {
       const known = node.properties[key];
       if (known) {
-        const read = strip(known, field, mode);
+        const read = strip(known, field, mode, fields?.get(key));
         kept[key] = read.value;
         changes += read.changes;
       } else if (node.additionalProperties !== false) kept[key] = field;
@@ -117,6 +125,23 @@ function strip(schema: TSchema, value: unknown, mode: TolerantMode): { value: un
     return { value: read, changes: reads.reduce((sum, each) => sum + each.changes, 0) };
   }
   return { value, changes: 0 };
+}
+
+const naming = new WeakMap<object, Map<string, Set<string>>>();
+/** For each field of a union's object variants, every string a variant names there, as a value or in a set. */
+function namedByField(variants: TSchema[]): Map<string, Set<string>> {
+  const known = naming.get(variants);
+  if (known) return known;
+  const named = new Map<string, Set<string>>();
+  for (const variant of variants) {
+    for (const [key, field] of Object.entries((variant as Node).properties ?? {})) {
+      const values = typeof (field as { const?: unknown }).const === 'string' ? [(field as unknown as { const: string }).const]
+        : isClosedStringSet(field) ? field.anyOf.map(item => item.const) : [];
+      for (const value of values) named.set(key, (named.get(key) ?? new Set()).add(value));
+    }
+  }
+  naming.set(variants, named);
+  return named;
 }
 
 const reading = new WeakMap<object, boolean>();

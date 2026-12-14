@@ -1,4 +1,4 @@
-import { type Static, Type } from '@sinclair/typebox';
+import { type Static, type TLiteral, type TUnion, Type } from '@sinclair/typebox';
 
 import { ProtocolVersionSchema } from './version.js';
 import { OperationId } from './operations.js';
@@ -130,7 +130,8 @@ export const AgentInteractionResponse = Type.Union([
     dismissed: Type.Optional(Type.Boolean()),
   }),
   // The set holds every plan action, so an action a reader does not know reads as `reject` and never as an approval; feedback travels only with a rejection.
-  Strict({ kind: Type.Literal('plan_approval'), action: AgentPlanAction }),
+  // Its type names only the approvals: a `reject` without feedback is also a value of the next variant, so the two types still cover every value.
+  Strict({ kind: Type.Literal('plan_approval'), action: AgentPlanAction }) as unknown as ReturnType<typeof Strict<{ kind: TLiteral<'plan_approval'>; action: TUnion<[TLiteral<'approve'>, TLiteral<'approve_and_resume'>]> }>>,
   Strict({ kind: Type.Literal('plan_approval'), action: Type.Literal('reject'), feedback: Type.Optional(Type.String()) }),
   Strict({
     kind: Type.Literal('tool_approval'),

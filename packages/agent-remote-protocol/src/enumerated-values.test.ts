@@ -39,6 +39,17 @@ it('takes the fallback from the set itself, and refuses a fallback the set does 
   expect(() => withFallback(Type.Union([Type.Literal('a')]), 'z')).toThrow();
 });
 
+it('reads a value as unknown only when no variant names it for that field: one another variant names refuses the frame', () => {
+  const respond = (response: Record<string, unknown>) => JSON.stringify({ protocolVersion: '1.8.0', type: 'interaction_response',
+    payload: { agentId: 'a', requestId: 'r', submissionId: 's', operationId: '00000000-0000-4000-8000-000000000002', response } });
+  // No response names `navigate`: a later page's action, read as the most cautious one.
+  expect(decodeClientMessage(respond({ kind: 'external_action', action: 'navigate' }))).toMatchObject({ status: 'ok', value: { payload: { response: { kind: 'external_action', action: 'decline' } } } });
+  expect(decodeClientMessage(respond({ kind: 'plan_approval', action: 'approve_with_edits' }))).toMatchObject({ status: 'ok', value: { payload: { response: { kind: 'plan_approval', action: 'reject' } } } });
+  // A form names `submit`, and an allow without its scope is an allow: neither is read as a decline or a deny.
+  expect(decodeClientMessage(respond({ kind: 'external_action', action: 'submit' })).status).toBe('rejected');
+  expect(decodeClientMessage(respond({ kind: 'tool_approval', decision: 'allow' })).status).toBe('rejected');
+});
+
 it('a page built before the background state refuses it, which is why only pages that ask for it get it (old readers)', () => {
   expect(statesFrameAcceptedAt0358(states('idle'))).toBe(true);
   expect(statesFrameAcceptedAt0358(states('background'))).toBe(false);

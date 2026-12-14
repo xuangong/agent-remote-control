@@ -157,9 +157,12 @@ export class SessionJournal {
     return this.liveOnlyTotal;
   }
 
-  /** What a replacement keeps of this journal: its meta and its live-only items. */
+  /** What a replacement keeps of this journal at most: its meta, its live-only items and its open items, which it carries when the reread lacks them. */
   keptBytes(): number {
-    return this.residentBytes() - (this.sizedTotal - this.liveOnlyTotal);
+    const resident = this.residentBytes();
+    let open = 0;
+    for (const item of this.items) if (item.state === 'open' && !item.liveOnly) open += this.sizes.get(item.itemKey) ?? 0;
+    return resident - (this.sizedTotal - this.liveOnlyTotal) + open;
   }
 
   /**

@@ -1,0 +1,127 @@
+// E60, a Controller killed while a bot's reply streams loses nothing and doubles nothing (IM audit N20, N21; item 115). The Controller and the
+// CLI it started die together, as a killed Controller's process group does, so the reply never reaches the native history: the reread after the
+// restart does not hold it. What the person already read of it stays in the conversation, a line in their local time says the Controller
+// restarted, and their next message, sent as soon as the page takes input again, shows once, is delivered once and never reads as unconfirmed.
+// Desktop and phone; `E2E_BROWSER=webkit` runs it in WebKit.
+import { randomUUID } from 'node:crypto';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createWindowView } from '@orchardworks/agent-remote-protocol';
+import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
+import { hasTools, inputs } from './bot-team.js';
+import { launchBrowser, openPageIn, resetWindows } from './browser.js';
+import { holdsText, showsText } from './page.js';
+import { ownBubbles, sendAndTime, settled } from './send-at-release.js';
+
+const STORY = 'Tell the lighthouse story.';
+const PARTIAL = 'The keeper climbed the stairs';
+const PERSON_ZONE = 'Asia/Shanghai';
+
+/** One bot for each layout and each moment of the send, so every case starts from a conversation no restart touched. */
+const BOTS = {
+  'desktop-down': { name: 'Chief', greeting: 'Chief is ready.' },
+  'desktop-back': { name: 'Tracker', greeting: 'Tracker is ready.' },
+  'phone-down': { name: 'Keeper', greeting: 'Keeper is ready.' },
+  'phone-back': { name: 'Warden', greeting: 'Warden is ready.' },
+} as const;
+type Case = keyof typeof BOTS;
+
+let stack: Stack; let browser: Browser;
+const contexts: Partial<Record<'desktop' | 'phone', BrowserContext>> = {};
+beforeAll(async () => {
+  stack = await startStack({ teams: true, tools: true, steer: true,
+    turns: text => text.includes(STORY) ? [{ reply: `${PARTIAL} at dusk and lit the lamp, and the ships came home. QUARTZ`, streamMs: 60_000 }]
+      : text.includes('[Controller restarted · ') ? [{ reply: 'Looked at what the restart ended.' }] : undefined,
+    sessions: Object.fromEntries(Object.entries(BOTS).map(([session, bot]) => [session, { title: bot.name, history: [{ role: 'user' as const, text: 'Keep the light.' }, { role: 'assistant' as const, text: bot.greeting }] }])) });
+  browser = await launchBrowser();
+  contexts.desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: PERSON_ZONE });
+  await group(contexts.desktop);
+  contexts.phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: PERSON_ZONE });
+}, 60_000);
+afterAll(async () => { await browser?.close(); await stack?.close(); });
+
+/** One group of the account with the four bots, from a Window that holds nothing else. */
+async function group(context: BrowserContext): Promise<void> {
+  await resetWindows(context, stack.origin);
+  const status = await (await context.request.get(stack.origin + '/auth/status')).json() as { basePath: string };
+  const sessions = Object.entries(BOTS);
+  const response = await context.request.post(stack.origin + status.basePath + 'v1/windows', { headers: { origin: stack.origin }, data: { operationId: randomUUID(), issuedAt: Date.now(),
+    window: { schemaVersion: 3, id: randomUUID(), title: 'Lighthouse', revision: 0, selectedPrimaryViewId: sessions[0]![0], selectedViewId: sessions[0]![0],
+      views: sessions.map(([session, bot]) => createWindowView(session, { hostId: stack.hostId, providerId: stack.provider.providerId, nativeSessionId: session, title: bot.name }, 'primary')) },
+    bots: { rank: 'm', members: Object.fromEntries(sessions.map(([session, bot]) => [session, { name: bot.name }])) } } });
+  if (!response.ok()) throw new Error(`The group could not be created (${response.status()}).`);
+}
+
+async function openChat(context: BrowserContext, name: string, greeting: string): Promise<Page> {
+  const { page } = await openPageIn(context, stack.origin + '/?mode=bot');
+  await page.locator('.lab-bot-row:visible', { hasText: name }).first().click();
+  await holdsText(page, greeting);
+  return page;
+}
+const conversationText = (page: Page) => page.locator('.lab-bot-conversation:visible').first().innerText();
+
+describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E60 on the $layout', ({ layout }) => {
+  // A phone's keyboard Enter makes a new line: the send button sends there.
+  const submit = (page: Page) => layout === 'phone' ? page.locator('.lab-bot-conversation [data-testid="prompt-submit"]:visible').first().click() : page.keyboard.press('Enter');
+  /**
+   * Kills the Controller and its CLI while the story streams and starts it again; the person sends `text` while it is away (`down`) or as soon as
+   * the page takes input again (`back`). Then checks that nothing was lost or doubled.
+   */
+  const killMidReplyAndSend = async (when: 'down' | 'back') => {
+    const session: Case = `${layout}-${when}`, { name, greeting } = BOTS[session];
+    const page = await openChat(contexts[layout]!, name, greeting);
+    await hasTools(stack, session);
+    const input = page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first();
+    await input.focus();
+    await page.keyboard.insertText(STORY);
+    await submit(page);
+    await showsText(page, PARTIAL);
+
+    // The Controller is killed, and its CLI with it: the reply's words reach no transcript.
+    const restartsBefore = inputs(stack, session).filter(each => each.kind === 'restarted').length;
+    stack.provider.cliKilled(session);
+    await stack.stopController();
+    const text = `Reply with AFTER ${layout} ${when}.`;
+    let sending: ReturnType<typeof sendAndTime> | undefined;
+    if (when === 'down') {
+      await expect.poll(() => input.isEditable(), { timeout: 15_000 }).toBe(true);
+      sending = sendAndTime(page, text, `Echo: ${text}`, submit);
+      await page.waitForFunction(needle => [...document.querySelectorAll<HTMLElement>('.lab-bot-conversation .agent-message-user')].some(row => row.offsetParent !== null && row.innerText.includes(needle)), text);
+    }
+    await stack.startController();
+    if (when === 'back') {
+      await expect.poll(() => input.isEditable(), { timeout: 15_000 }).toBe(true);
+      sending = sendAndTime(page, text, `Echo: ${text}`, submit);
+    }
+    const timed = await sending!;
+    process.stderr.write(`E60 ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', layout, when, ...timed })}\n`);
+    expect(timed.replyMs, 'the message was answered').toBeGreaterThan(0);
+    await settled(page, text, `Echo: ${text}`);
+    // The restart reached the bot, and its own turn about it has ended: nothing else is still to come.
+    await expect.poll(() => inputs(stack, session).filter(each => each.kind === 'restarted').length, { timeout: 20_000 }).toBe(restartsBefore + 1);
+    await expect.poll(() => stack.provider.session(session)?.isRunning(), { timeout: 10_000 }).toBe(false);
+    await holdsText(page, 'Looked at what the restart ended.');
+
+    // One copy of the message, delivered once, and none left saying its delivery is in doubt.
+    expect(await ownBubbles(page, text), 'the message shows once').toBe(1);
+    expect((stack.provider.session(session)?.sent ?? []).filter(sent => sent === text), 'delivered once').toHaveLength(1);
+    expect(await page.locator('.lab-bot-conversation [data-delivery-state="unconfirmed"], .lab-bot-conversation [data-delivery-state="failed"]').count(), 'no copy reads as unconfirmed or failed').toBe(0);
+    expect(await conversationText(page)).not.toContain('Delivery not confirmed');
+
+    // What the person read of the reply is still there, before the restart's line, which gives their local time unfolded.
+    expect(await conversationText(page), 'the reply written before the kill stays').toContain(PARTIAL);
+    const restartLine = page.locator('.lab-bot-conversation details[data-item-change="restarted"] > summary:visible').last();
+    await expect.poll(() => restartLine.count(), { timeout: 5_000 }).toBeGreaterThan(0);
+    const clocks = [0, 60_000, 120_000].map(ago => new Intl.DateTimeFormat('en-GB', { timeZone: PERSON_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(Date.now() - ago));
+    expect(clocks.map(clock => `Controller restarted · Today ${clock} · work ended`)).toContain(await restartLine.textContent());
+    const order = await page.evaluate(partial => {
+      const conversation = [...document.querySelectorAll<HTMLElement>('.lab-bot-conversation')].find(node => node.offsetParent !== null)!;
+      const rows = [...conversation.querySelectorAll<HTMLElement>('.agent-message-assistant, details[data-item-change="restarted"]')];
+      return { reply: rows.findIndex(row => row.innerText.includes(partial)), restart: rows.findLastIndex(row => row.matches('details')) };
+    }, PARTIAL);
+    expect(order.reply, 'the kept reply comes before the restart line').toBeLessThan(order.restart);
+    await page.close();
+  };
+  it(`E60 (${layout}): a message sent while the killed Controller is away shows and is delivered once, and the reply written before the kill stays`, () => killMidReplyAndSend('down'));
+  it(`E60 (${layout}): a message sent as soon as the restarted Controller takes input shows and is delivered once, and the restart line gives local time`, () => killMidReplyAndSend('back'));
+});

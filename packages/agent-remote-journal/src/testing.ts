@@ -349,6 +349,7 @@ export const journalStoreCases: ReadonlyArray<StoreConformanceCase<JournalStoreU
       const { store } = await open();
       const { journal, at } = openJournal();
       journal.append(at(), row('m1', 'x'.repeat(500)));
+      journal.complete(at(), 'm1', 'digest-1');
       await store.apply(journal.takeChanges()!);
       const before = (await store.catalog.list(''))[0]!.bytes;
       journal.sync(at(), [{ row: row('m2', 'y'), digest: 'digest-2' }], { roomBytes: Number.MAX_SAFE_INTEGER });
@@ -549,6 +550,7 @@ function journalTextCases(): ReadonlyArray<StoreConformanceCase<JournalStoreUnde
         journal.complete(at(), 'l1', 'digest-l1');
         await store.apply(journal.takeChanges()!);
         journal.append(at(), { ...message('m1', ' and plums', 1) });
+        journal.complete(at(), 'm1', 'digest-m1');
         await store.apply(journal.takeChanges()!);
         expectEqual((await searchOf(store, 'host-1:', 'apples plums')).map(match => match[1]), ['m1'], 'the rewritten message');
         journal.dropOldestLiveOnly(0);

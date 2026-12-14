@@ -8,7 +8,7 @@
  * running session sees live, `terminalWrite` adds rows only to the native history, as a terminal does while the Controller's session
  * follows its own last message (the provider then reports the divergence, as the Claude one does, and the Controller reads it again).
  * `terminalTakes` makes a terminal the native owner of a session (the Controller lets the session go and refuses sends until a person takes it
- * back). `cliOutlivesController` leaves a session held by its CLI across a Controller restart, until `cliOutsideEnds`. `fork` adds a session
+ * back). `cliOutlivesController` leaves a session held by its CLI across a Controller restart, until `cliOutsideEnds`; `cliKilled` kills it with the Controller, and the reply it streamed never reaches the native history. `fork` adds a session
  * whose history is a copy of another's, as a terminal fork does. Item keys are stable per session and position,
  * so a reload shows the same rows. The provider reads nothing outside this process.
  *
@@ -180,6 +180,9 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     runtimeReporters.get(id)?.();
   };
   const live = new Map<string, ScriptedSessionHandle & ScriptedSession>();
+  /** What kills each open session's CLI (`cliKilled`), and the history entries a killed CLI never wrote, which no read returns. */
+  const kills = new Map<string, () => void>();
+  const unwritten = new WeakSet<HistoryEntry>();
   /** What each session was given by the Controller: its instructions and its tools, as it opened, was created or was changed. */
   const given = new Map<string, { instructions?: string; tools: AgentSessionTool[] }>();
   const give = (id: string, extensions: { instructions?: string; tools?: readonly AgentSessionTool[]; toolNamespaces?: readonly { tools: readonly AgentSessionTool[] }[] } | undefined) => {
@@ -207,7 +210,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     const saved = known.get(nativeSessionId) ?? childKnown.get(nativeSessionId);
     if (!saved) throw new AgentRuntimeError('native_session_unavailable', `No scripted session ${nativeSessionId}.`);
     saved.diverged = false;
-    const items: ProviderStreamItem[] = [...saved.history.map((entry, at) => observation(nativeSessionId, entry, at + 1, 'history')), { type: 'history_boundary' }];
+    const items: ProviderStreamItem[] = [...saved.history.flatMap((entry, at) => unwritten.has(entry) ? [] : [observation(nativeSessionId, entry, at + 1, 'history')]), { type: 'history_boundary' }];
     const base = new ScriptedSession(providerId, nativeSessionId, items);
     const sent: string[] = [];
     const write = (role: ScriptedRow['role'], text: string) => {
@@ -240,6 +243,16 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     let steerArrived: (() => void) | undefined;
     /** A stop of the running turn (`steer` sessions): the turn ends canceled at its next step, and a step that waits ends its wait. */
     let stopRequested = false, stopWait: (() => void) | undefined;
+    /** The CLI was killed (`cliKilled`): the turn it ran says nothing more, and the reply it streamed never reaches the native history. */
+    let killed = false;
+    const streaming = new Set<HistoryEntry>();
+    kills.set(nativeSessionId, () => {
+      killed = true;
+      // The entry keeps its place, so the rows written after it keep keys of their own, as a CLI's message ids never repeat.
+      for (const entry of streaming) unwritten.add(entry);
+      saved.updatedAt = new Date().toISOString();
+      stopWait?.(); steerArrived?.();
+    });
     const pause = (ms: number) => new Promise<void>(resolve => { const timer = setTimeout(resolve, ms); stopWait = () => { clearTimeout(timer); resolve(); }; });
     /** Input Claude Code queued behind the running turn (steered, and taken by no step of it) runs as the next turn once that turn ends. */
     const takeQueued = () => { const next = steered.shift(); if (next !== undefined) take(next); };
@@ -270,9 +283,11 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         if ('reply' in step && step.streamMs) {
           const key = `${nativeSessionId}:h${saved.history.length + 1}`, item = { type: 'assistant_message' as const, text: step.reply, messageId: key };
           const entry: HistoryEntry = { role: 'assistant', text: step.reply, key: key.slice(nativeSessionId.length + 1) };
-          saved.history.push(entry);
+          saved.history.push(entry); streaming.add(entry);
           emit({ type: 'timeline', provider: providerId, turnId, item: { ...item, text: step.reply.slice(0, Math.ceil(step.reply.length / 2)) } }, `${key}:piece`, { key });
           await pause(step.streamMs);
+          streaming.delete(entry);
+          if (killed) return;
           if (stopRequested) break;
           const completed = { type: 'observation' as const, sourceKey: `history:${key}`, occurredAt: Date.now(), delivery: 'history' as const,
             event: { type: 'timeline' as const, provider: providerId, turnId, item }, itemIdentity: { key, completes: true as const } };
@@ -429,7 +444,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       if (!saved) throw new AgentRuntimeError('native_session_unavailable', `No scripted session ${nativeSessionId}.`);
       const start = read.cursor !== undefined ? Number(read.cursor) : read.fromStart ? 0 : saved.history.length;
       if (!Number.isSafeInteger(start) || start > saved.history.length) return { observations: [], cursor: String(saved.history.length), reset: true as const };
-      const observations = saved.history.slice(start).map((entry, at) => observation(nativeSessionId, entry, start + at + 1, 'history'));
+      const observations = saved.history.slice(start).flatMap((entry, at) => unwritten.has(entry) ? [] : [observation(nativeSessionId, entry, start + at + 1, 'history')]);
       return { observations, cursor: String(saved.history.length) };
     } } : {}),
     ...(options.succession ? { readSessionHistory: async () => ({ entries: [] }), nativeEvidence: {
@@ -503,7 +518,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     session: (nativeSessionId: string) => live.get(nativeSessionId),
     known: () => [...known.keys()],
     /** The rows of a session's native history now, its replies included. */
-    history: (nativeSessionId: string) => [...(known.get(nativeSessionId)?.history ?? [])].flatMap(entry => 'role' in entry ? [entry] : []),
+    history: (nativeSessionId: string) => [...(known.get(nativeSessionId)?.history ?? [])].flatMap(entry => 'role' in entry && !unwritten.has(entry) ? [entry] : []),
     /** The instructions and tools the Controller gave a session, once it opened or was created with them. */
     given: (nativeSessionId: string) => given.get(nativeSessionId),
     /** Calls one of a session's tools as its model would, and reads the answer. */
@@ -563,6 +578,15 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     cliOutlivesController(nativeSessionId: string, generation: string = randomUUID()) { owners.set(nativeSessionId, { kind: 'native_cli', generation }); },
     /** The CLI that held the session ends by itself; the next open succeeds. */
     cliOutsideEnds(nativeSessionId: string) { owners.delete(nativeSessionId); },
+    /**
+     * The session's CLI is killed with its Controller, as a Controller's process group takes it: the turn it ran ends without a word, and the reply it
+     * was streaming never reaches the native history, as Claude Code writes a message to its transcript only once it is complete.
+     */
+    cliKilled(nativeSessionId: string) {
+      const kill = kills.get(nativeSessionId);
+      if (!kill) throw new Error(`Session ${nativeSessionId} is not open.`);
+      kill();
+    },
     /** A session whose history is a copy of another's, as `claude --fork-session` in a terminal makes one. */
     fork(sourceId: string, nativeSessionId: string, title: string) {
       const source = known.get(sourceId);

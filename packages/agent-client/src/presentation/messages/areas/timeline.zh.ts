@@ -344,6 +344,8 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.file.unsupported': '这种文件预览不了。',
   'timeline.file.binary': '二进制文件没法当文字预览。',
   'timeline.file.mediaUnplayable': '这个媒体在这台设备上播放不了。',
+  'timeline.file.mediaTooLarge': '这个音视频超过 512 MiB，应用里放不了这么大的。请在电脑上打开。',
+  'timeline.file.mediaNeedsStreaming': '这个文件超过 64 MiB，不能流式播放时在这里放不了。重新打开应用就能流式播放，或者在电脑上打开。',
   'timeline.file.mediaLoading': '正在加载…',
   'timeline.file.mediaBuffered': '已加载 {percent}%',
   'timeline.file.mediaDownloading': '正在下载 {percent}%',

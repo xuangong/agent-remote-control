@@ -504,7 +504,7 @@ describe('resource and session messages', () => {
       expect(decodeClientMessage(JSON.stringify({ ...request, payload })).status).toBe('rejected');
     }
     const part = { status: 'available', mediaType: 'video/mp4', byteLength: 100 * 1024 * 1024, version: '104857600:1', offset: 0, contentBase64: 'AAAA' };
-    for (const state of [part, { ...part, offset: 100 * 1024 * 1024, contentBase64: '' }, { status: 'unavailable', reason: 'Local resource is not audio or video.' }]) {
+    for (const state of [part, { ...part, offset: 100 * 1024 * 1024, contentBase64: '' }, { status: 'unavailable', reason: 'Local resource is not audio or video.', code: 'not_media' }, { status: 'unavailable', reason: 'Local media exceeds the 512 MiB limit.', code: 'too_large' }]) {
       const response = { protocolVersion: version, type: 'resource_range_response', payload: { requestId: 'range', agentId: 'agent-7', state } };
       expect(decodeServerMessage(JSON.stringify(response))).toEqual({ status: 'ok', value: response });
     }

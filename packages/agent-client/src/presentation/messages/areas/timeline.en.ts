@@ -344,6 +344,8 @@ export const timeline = {
   'timeline.file.unsupported': 'This file type cannot be previewed.',
   'timeline.file.binary': 'Binary files cannot be previewed as text.',
   'timeline.file.mediaUnplayable': 'This media cannot be played on this device.',
+  'timeline.file.mediaTooLarge': 'This audio or video is over 512 MiB, more than the app plays. Open it on the computer.',
+  'timeline.file.mediaNeedsStreaming': 'This file is over 64 MiB, too large to play here without streaming. Open the app again to stream it, or open it on the computer.',
   'timeline.file.mediaLoading': 'Loading…',
   'timeline.file.mediaBuffered': '{percent}% loaded',
   'timeline.file.mediaDownloading': 'Downloading {percent}%',

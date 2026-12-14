@@ -20,8 +20,8 @@ const MiB = 1024 * 1024;
  * names the message links, by engine.
  */
 const names = (engine: typeof webkit) => engine === chromium
-  ? { clip: 'clip.webm', tone: 'tone.ogg', film: 'film.webm', short: 'short.webm' }
-  : { clip: 'clip.mp4', tone: 'tone.m4a', film: 'film.mp4', short: 'short.mp4' };
+  ? { clip: 'clip.webm', tone: 'tone.ogg', film: 'film.webm', short: 'short.webm', long: 'long.webm', huge: 'huge.webm' }
+  : { clip: 'clip.mp4', tone: 'tone.m4a', film: 'film.mp4', short: 'short.mp4', long: 'long.mp4', huge: 'huge.mp4' };
 
 /**
  * A playable video grown to `size` bytes by an element its players skip at its end, a long film without the encoding: an MP4
@@ -54,6 +54,9 @@ async function open(engine: typeof webkit, width: number, streaming: boolean) {
   await copyFile(fixtureFile('media-preview.jpg'), join(workspace, 'preview.jpg'));
   await paddedVideo(join(workspace, named.film), 100 * MiB, webm);
   await paddedVideo(join(workspace, named.short), 12 * MiB, webm);
+  // Over what a page downloads whole where nothing streams, and over what the Host streams at all.
+  await paddedVideo(join(workspace, named.long), 70 * MiB, webm);
+  await paddedVideo(join(workspace, named.huge), 512 * MiB + 1, webm);
   const css = await readFile(new URL('../../agent-client-web/src/styles.css', import.meta.url), 'utf8');
   const scripts: Record<string, string> = {};
   const fixture = await previewFixture({ workspace, servePage: async (request, response) => {
@@ -72,7 +75,7 @@ async function open(engine: typeof webkit, width: number, streaming: boolean) {
     return false;
   } });
   // As the agent wrote it: an absolute path with spaces inside the parentheses, relative paths and a file that is gone.
-  const markdown = `[▶ Film]( ${workspace}/${named.film} ) · [Short](./${named.short}) · [Clip](./${named.clip}) · [Tone](./${named.tone}) · [Picture](./preview.jpg) · [Broken](./gone.mp4)\n\n![Inline](./preview.jpg)`;
+  const markdown = `[▶ Film]( ${workspace}/${named.film} ) · [Short](./${named.short}) · [Clip](./${named.clip}) · [Tone](./${named.tone}) · [Picture](./preview.jpg) · [Long](./${named.long}) · [Huge](./${named.huge}) · [Broken](./gone.mp4)\n\n![Inline](./preview.jpg)`;
   const page = `
     import React, { useSyncExternalStore } from 'react';
     import { createRoot } from 'react-dom/client';
@@ -132,7 +135,7 @@ async function open(engine: typeof webkit, width: number, streaming: boolean) {
     await tab.reload();
   }
   await expect.poll(() => tab.getByRole('button', { name: '▶ Film', exact: true }).count()).toBe(1);
-  return { page: tab, errors, phone };
+  return { page: tab, errors, phone, workspace };
 }
 
 function helpers(page: Page, phone: boolean) {
@@ -166,7 +169,7 @@ function helpers(page: Page, phone: boolean) {
 
 for (const engine of [webkit, chromium]) for (const width of [390, 1280]) {
   it(`streams a 100 MB film through the service worker and plays the rest, in ${engine.name()} at ${width}px`, async () => {
-    const { page, errors, phone } = await open(engine, width, true);
+    const { page, errors, phone, workspace } = await open(engine, width, true);
     const { panel, tap, close, usable, reads, plays } = helpers(page, phone);
 
     const started = Date.now();
@@ -177,9 +180,28 @@ for (const engine of [webkit, chromium]) for (const width of [390, 1280]) {
     expect(Date.now() - started).toBeLessThan(8_000);
     expect(await panel.locator('video').getAttribute('src')).toMatch(new RegExp(`^/__media-stream/[0-9a-f-]{36}/${named.film.replace('.', '\\.')}$`));
     expect(await reads(new RegExp(`${named.film}$`))).toBeLessThan(16 * MiB);
-    // A seek to the end reads there, not everything before it.
-    await panel.locator('video').evaluate(media => { (media as HTMLMediaElement).currentTime = 1.5; });
-    await expect.poll(() => panel.locator('video').evaluate(media => (media as HTMLMediaElement).currentTime)).toBeGreaterThanOrEqual(1.5);
+    // A seek lands where it was asked and shows a frame from there.
+    const video = panel.locator('video');
+    await video.evaluate(media => new Promise<void>(resolve => {
+      // Paused, so the position read after the seek is the seek's, not where playback has run on to.
+      (media as HTMLMediaElement).pause();
+      media.addEventListener('seeked', () => resolve(), { once: true });
+      (media as HTMLMediaElement).currentTime = 1.5;
+    }));
+    expect(await video.evaluate(media => [(media as HTMLMediaElement).seeking, Math.round((media as HTMLMediaElement).currentTime * 10) / 10])).toEqual([false, 1.5]);
+    await expect.poll(() => video.evaluate(media => (media as HTMLMediaElement).readyState)).toBeGreaterThanOrEqual(2);
+    // The bytes a player gets for any range of the stream are the file's own, at its start, inside it, past a part's end and at its end.
+    const file = await readFile(join(workspace, named.film));
+    const src = (await video.getAttribute('src'))!;
+    for (const [start, end] of [[0, 1023], [5000, 9000], [50 * MiB - 10, 50 * MiB + 2 * MiB + 10], [100 * MiB - 700, 100 * MiB - 1]] as const) {
+      const answer = await page.evaluate(async ({ src, start, end }) => {
+        const response = await fetch(src, { headers: { range: `bytes=${start}-${end}` } });
+        return { status: response.status, range: response.headers.get('content-range'), bytes: Array.from(new Uint8Array(await response.arrayBuffer())) };
+      }, { src, start, end });
+      const served = Math.min(end - start + 1, 2 * MiB);
+      expect([answer.status, answer.range]).toEqual([206, `bytes ${start}-${start + served - 1}/${100 * MiB}`]);
+      expect(Buffer.from(answer.bytes).equals(file.subarray(start, start + served))).toBe(true);
+    }
     await close();
     await usable();
 
@@ -198,6 +220,14 @@ for (const engine of [webkit, chromium]) for (const width of [390, 1280]) {
       await expect.poll(() => image.count()).toBe(0);
       await usable();
     }
+
+    // Over 512 MiB the viewer says so at once, reads none of it and still closes.
+    await tap('Huge');
+    await expect.poll(() => panel.getByRole('alert').textContent(), { timeout: 3_000 }).toContain('over 512 MiB');
+    expect(await reads(new RegExp(`${named.huge}$`))).toBe(0);
+    expect(await panel.locator('video').count()).toBe(0);
+    await close();
+    await usable();
 
     await tap('Broken');
     await expect.poll(() => panel.getByRole('alert').textContent()).toContain('does not exist');
@@ -219,6 +249,12 @@ for (const engine of [webkit, chromium]) {
     await plays('video', `Video: ${named.short}`, 2);
     expect(await panel.locator('video').getAttribute('src')).toMatch(/^blob:/);
     expect(await reads(new RegExp(`${named.short}$`))).toBeGreaterThanOrEqual(12 * MiB);
+    await close();
+    await usable();
+    // Over 64 MiB nothing is downloaded whole: the viewer says why and offers the ways that work.
+    await tap('Long');
+    await expect.poll(() => panel.getByRole('alert').textContent(), { timeout: 3_000 }).toContain('over 64 MiB');
+    expect(await reads(new RegExp(`${named.long}$`))).toBeLessThanOrEqual(64 * 1024);
     await close();
     await usable();
     expect(errors).toEqual([]);

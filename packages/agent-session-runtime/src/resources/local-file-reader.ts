@@ -107,11 +107,11 @@ export async function createLocalFileResourceReader(
         const opened = await handle.stat();
         if (!opened.isFile()) return { status: 'unavailable', reason: 'Local resource is not a regular file.' };
         if (opened.size === 0) return { status: 'unavailable', reason: 'Local resource is empty.' };
-        if (opened.size > RESOURCE_RANGE_MAX_FILE_BYTES) return { status: 'unavailable', reason: 'Local media exceeds the 512 MiB limit.' };
+        if (opened.size > RESOURCE_RANGE_MAX_FILE_BYTES) return { status: 'unavailable', reason: 'Local media exceeds the 512 MiB limit.', code: 'too_large' };
         const head = new Uint8Array(Math.min(SIGNATURE_BYTES, opened.size));
         await readAt(handle, head, 0);
         const mediaType = detectMediaType(head);
-        if (!mediaType.startsWith('audio/') && !mediaType.startsWith('video/')) return { status: 'unavailable', reason: 'Local resource is not audio or video.' };
+        if (!mediaType.startsWith('audio/') && !mediaType.startsWith('video/')) return { status: 'unavailable', reason: 'Local resource is not audio or video.', code: 'not_media' };
         const part = new Uint8Array(Math.max(0, Math.min(length, opened.size - offset)));
         if (part.byteLength) await readAt(handle, part, offset);
         return { status: 'available', mediaType, byteLength: opened.size, version: `${opened.size}:${opened.mtimeMs}:${opened.ino}`,

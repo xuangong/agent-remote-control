@@ -29,7 +29,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
   const [result, setResult] = useState<{ request: FilePreviewRequest; value: Loaded }>();
   const [failure, setFailure] = useState<string>();
   const [loading, setLoading] = useState(true);
-  const [unplayable, setUnplayable] = useState<number>();
+  const [unplayable, setUnplayable] = useState<{ attempt: number; reason?: string }>();
   /** An audio or video file read in parts, which the viewer streams. */
   const [streamed, setStreamed] = useState<{ request: FilePreviewRequest; source: MediaFileSource }>();
   const target = fileTarget(request.locator);
@@ -61,6 +61,11 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
         setLoading(false); window.clearTimeout(deadline);
         return;
       }
+      // Media over the size the app plays says so, rather than the whole read's limit.
+      if (first?.status === 'unavailable' && first.code === 'too_large') {
+        setFailure(t('timeline.file.mediaTooLarge')); setLoading(false); window.clearTimeout(deadline);
+        return;
+      }
       return loadLocalResource(request.context, target.locator, request.sourceLocator, undefined, attempt > 0).then(value => {
         if (current) { setResult({ request, value }); setLoading(false); window.clearTimeout(deadline); }
       });
@@ -89,7 +94,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
   usePreviewVisibility(dialog, !isImage, `file:${request.context.scopeKey}:${request.locator}`);
   let text: string | undefined;
   let error = failure ?? (detail?.status === 'unavailable' ? detail.reason : detail?.status === 'failed' ? detail.message
-    : !loading && !available && !streamedSource ? t('timeline.file.unavailable') : unplayable === attempt ? t('timeline.file.mediaUnplayable') : undefined);
+    : !loading && !available && !streamedSource ? t('timeline.file.unavailable') : unplayable?.attempt === attempt ? unplayable.reason ?? t('timeline.file.mediaUnplayable') : undefined);
   if (available && !isImage && !media) {
     try {
       if (!textTypes.has(mediaType!)) throw new Error(t('timeline.file.unsupported'));
@@ -117,7 +122,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
         {loading ? <p className="agent-file-message" role="status">{t('timeline.file.loading')}</p>
           : error ? <div className="agent-file-message" role="alert"><p>{error}</p><button type="button" onClick={() => retry(value => value + 1)}>{t('common.retry')}</button></div>
           : mediaSource && media ? <MediaPlayer key={attempt} kind={media} source={mediaSource} name={filename}
-            label={t(media === 'video' ? 'timeline.file.video' : 'timeline.file.audio', { filename })} onUnplayable={() => setUnplayable(attempt)} />
+            label={t(media === 'video' ? 'timeline.file.video' : 'timeline.file.audio', { filename })} onUnplayable={reason => setUnplayable({ attempt, ...(reason ? { reason } : {}) })} />
           : text !== undefined ? renderedMarkdown
             ? <MarkdownContent markdown={text} className="agent-file-markdown" resourceContext={resourceContext} sourceLocator={target.locator} />
             : renderedHtml ? <HtmlFileContent key={attempt} html={text} title={t('timeline.file.renderedHtml', { filename })} resourceContext={resourceContext} sourceLocator={target.locator} fresh={attempt > 0} />

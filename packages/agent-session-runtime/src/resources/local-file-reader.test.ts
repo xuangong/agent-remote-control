@@ -72,6 +72,32 @@ describe('local file resource reader', () => {
     await expect(reader.read('linked.png')).resolves.toMatchObject({ status: 'unavailable' });
   });
 
+  test('denies ranged reads outside the authorized roots by the same rules: traversal, absolute paths, file URLs and symlinks out', async () => {
+    const root = await workspace();
+    const outsideRoot = await workspace();
+    const video = Uint8Array.from([0, 0, 0, 24, ...Buffer.from('ftypisom'), 1, 2, 3, 4]);
+    const outside = join(outsideRoot, 'secret.mp4');
+    await writeFile(outside, video);
+    await writeFile(join(root, 'inside.mp4'), video);
+    await symlink(outside, join(root, 'linked.mp4'));
+    await mkdir(join(root, 'docs'));
+    await symlink(outsideRoot, join(root, 'docs', 'escape'));
+    const reader = await createLocalFileResourceReader({ roots: [root] });
+    const escapes = [outside, `file://${outside}`, `../${basename(outsideRoot)}/secret.mp4`, 'docs/../../' + `${basename(outsideRoot)}/secret.mp4`,
+      encodeURI(`../${basename(outsideRoot)}/secret.mp4`).replace('..', '%2E%2E'), 'linked.mp4', 'docs/escape/secret.mp4'];
+    for (const locator of escapes) {
+      const answer = await reader.readRange(locator, undefined, 0, 16);
+      expect(answer.status, locator).toBe('unavailable');
+      expect(answer).not.toHaveProperty('contentBase64');
+    }
+    // Relative to a source document outside the roots, or with a source that is not a path, nothing is read either.
+    await expect(reader.readRange('secret.mp4', join(outsideRoot, 'notes.md'), 0, 16)).resolves.toMatchObject({ status: 'unavailable' });
+    await expect(reader.readRange('inside.mp4', 'https://example.com/notes.md', 0, 16)).resolves.toMatchObject({ status: 'unavailable' });
+    await expect(reader.readRange('inside.mp4', join(root, 'notes.md'), 0, 16)).resolves.toMatchObject({ status: 'available' });
+    // The old path refuses the same locators.
+    for (const locator of escapes) await expect(reader.read(locator)).resolves.toMatchObject({ status: 'unavailable' });
+  });
+
   test('denies unsupported, empty, non-regular, and oversized files before returning bytes', async () => {
     const root = await workspace();
     await writeFile(join(root, 'binary.bin'), Uint8Array.from([0, 1, 2, 255]));
@@ -127,8 +153,8 @@ describe('local file resource reader', () => {
     expect((tail as { version: string }).version).toBe((part as { version: string }).version);
     await expect(reader.readRange('clip.mp4', undefined, 1000, 10)).resolves.toMatchObject({ status: 'available', contentBase64: '' });
     await expect(reader.readRange('largest.mp4', undefined, 512 * 1024 * 1024 - 4, 4)).resolves.toMatchObject({ status: 'available', byteLength: 512 * 1024 * 1024 });
-    await expect(reader.readRange('huge.mp4', undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local media exceeds the 512 MiB limit.' });
-    await expect(reader.readRange('notes.txt', undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local resource is not audio or video.' });
+    await expect(reader.readRange('huge.mp4', undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local media exceeds the 512 MiB limit.', code: 'too_large' });
+    await expect(reader.readRange('notes.txt', undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local resource is not audio or video.', code: 'not_media' });
     await expect(reader.readRange(join(outside, 'clip.mp4'), undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local resource is outside the authorized roots.' });
     await expect(reader.readRange('clip.mp4', undefined, 0, 4 * 1024 * 1024 + 1)).resolves.toMatchObject({ status: 'unavailable' });
     await writeFile(join(root, 'clip.mp4'), video.slice(0, 900));

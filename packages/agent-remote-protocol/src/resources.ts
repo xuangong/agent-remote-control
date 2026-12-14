@@ -145,7 +145,12 @@ export const ResourceRangeState = Type.Union([
     /** The bytes from `offset`, fewer than asked at the end of the file; empty past it. */
     contentBase64: Type.String({ format: 'base64' }),
   }),
-  Strict({ status: Type.Literal('unavailable'), reason: NonEmptyString }),
+  Strict({
+    status: Type.Literal('unavailable'),
+    reason: NonEmptyString,
+    /** Why, where a reader acts on it: a file over the size limit, or one that is not audio or video. */
+    code: Type.Optional(Type.Union([Type.Literal('too_large'), Type.Literal('not_media')])),
+  }),
 ]);
 export type ResourceRangeState = Static<typeof ResourceRangeState>;
 

@@ -172,3 +172,18 @@ it('reads audio and video in parts when the Host reads parts, and any other file
   await rerender(container, <FilePreview request={{ ...base, locator: './old.mp4', context: older }} onClose={() => {}} />);
   await expect.poll(() => wholeReads.length).toBe(3);
 });
+
+it('says plainly when media is over 512 MiB, or over 64 MiB where nothing streams, and reads none of it', async () => {
+  const ranges: number[] = [];
+  const base = request('large-media', async () => contents('never read'));
+  const answer = (locator: string, offset: number) => locator.includes('huge')
+    ? { status: 'unavailable' as const, reason: 'Local media exceeds the 512 MiB limit.', code: 'too_large' as const }
+    : { status: 'available' as const, mediaType: 'video/mp4', byteLength: 65 * 1024 * 1024, version: 'v1', offset, contentBase64: btoa('\0\0\0\0') };
+  const context = { ...base.context, readRange: async (locator: string, _source: string | undefined, offset: number) => { ranges.push(offset); return answer(locator, offset); } };
+  const container = await render(<FilePreview request={{ ...base, locator: './huge.mp4', context }} onClose={() => {}} />);
+  await expect.poll(() => container.querySelector('[role="alert"]')?.textContent).toContain('over 512 MiB');
+  await rerender(container, <FilePreview request={{ ...base, locator: './long.mp4', context }} onClose={() => {}} />);
+  await expect.poll(() => container.querySelector('[role="alert"]')?.textContent).toContain('over 64 MiB');
+  expect(container.querySelector('video')).toBeNull();
+  expect(ranges).toEqual([0, 0]);
+});

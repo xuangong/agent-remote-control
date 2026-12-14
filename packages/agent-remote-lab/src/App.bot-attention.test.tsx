@@ -122,7 +122,9 @@ it('shows the live line while a bot works, in its conversation, and says it in i
     await until(() => expect(row('A2')?.querySelector('.lab-bot-sentence')?.textContent).toBe('Working on it'));
     expect(row('A2')!.querySelector<HTMLElement>('.orchard-avatar')?.dataset.mood).toBe('working');
     expect(row('A2')!.getAttribute('aria-description')).toContain('Working on it');
-    // The row says what it wants in a sentence; the top bar says the state, from the same shared feeds.
+    // The row says what it wants in a sentence; the top bar says the state, from the same shared feeds. A1's own conversation is on screen, and
+    // it is the session's state on this page (conversation-column V25): it says the same as the Host.
+    await act(async () => app.emitStatus('agent-A1', 'waiting'));
     await until(() => expect(app.container.querySelector('.lab-assistant-top-bar .lab-assistant-sentence')?.textContent).toBe('Needs you'));
     expect(row('A1')!.querySelector('.lab-bot-sentence')!.textContent).toBe('Wants to ask you something');
   } finally { await app.close(); }

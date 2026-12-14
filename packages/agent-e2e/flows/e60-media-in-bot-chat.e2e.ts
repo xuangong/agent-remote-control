@@ -83,17 +83,24 @@ describe.each(variants)('E60 at %s', (_name, view) => {
       const viewer = page.getByRole('dialog', { name: 'File preview' });
 
       for (const [link, name, size] of [['Watch the film', film, 100 * MiB], ['Short clip', clip, 8 * MiB]] as const) {
+        const opener = chat.getByRole('button', { name: link, exact: true }).last();
         const tapped = Date.now();
-        await tap(chat.getByRole('button', { name: link, exact: true }).last());
-        // The viewer shows over the bot's chat, not in Window mode's hidden workspace.
+        await tap(opener);
+        // The viewer shows over the bot's chat, not in Window mode's hidden workspace: on screen, covering a phone's width, and its close
+        // control the topmost thing where it is, above the bot's panels, so a finger reaches it.
         await expect.poll(() => shownOnScreen(page), { timeout: 5_000 }).toBe(true);
+        const close = viewer.getByRole('button', { name: 'Close file preview', exact: true });
+        expect(await close.evaluate(button => { const box = button.getBoundingClientRect(); return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); })).toBe(true);
+        if (phone) expect((await viewer.boundingBox())!.width).toBeGreaterThanOrEqual(view.viewport!.width - 1);
         // It plays at the stream address the worker answers, started within a few seconds of the tap from its first parts, whatever its
         // size. Until then the viewer's own words are read, so a refusal ("cannot be played on this device") is what the failure says.
         await expect.poll(() => playback(page), { timeout: 8_000 }).toMatchObject({
           src: expect.stringMatching(new RegExp(`^/__media-stream/[0-9a-f-]{36}/${name.replace('.', '\\.')}$`)), playing: true });
         expect(Date.now() - tapped, `${name} (${size / MiB} MiB) started`).toBeLessThan(8_000);
-        await viewer.getByRole('button', { name: 'Close file preview' }).click();
+        // Closing gives back the link that opened it.
+        await tap(close);
         await expect.poll(() => page.locator('dialog[open]').count()).toBe(0);
+        await expect.poll(() => opener.evaluate(element => element === document.activeElement)).toBe(true);
       }
 
       // The page is the person's again.

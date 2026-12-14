@@ -2,13 +2,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 // Item 106: a tap inside a message never leaves the app unusable. Media the agent linked opens in an in-app viewer with a close
-// control and plays; a file that cannot load says so in the viewer with a retry; a web link opens outside the app. Checked in Bot
-// mode, where Window mode's preview outlet is hidden, and in Window mode's own workspace.
+// control and plays; a file that cannot load says so in the viewer with a retry; a web link opens outside the app. Checked in Window
+// mode's workspace. Where a bot's chat opens its viewer needs the app's own composition, the surfaces that move a conversation between
+// the modes, and is E60's, on the built Workbench.
 
-const layouts = [{ name: 'Bot mode', query: '?mode=bot&section=notes&bot=chief' }, { name: 'Window mode', query: '?layout=window' }];
+const layouts = [{ name: 'Window mode', query: '' }];
 
 /** Playwright's Chromium builds without H.264 and AAC (as on Linux) get WebM and Ogg; WebKit plays the iPhone's MP4 and M4A. */
-const codecQuery = (browserName: string) => browserName === 'chromium' ? '&codec=webm' : '';
+const codecQuery = (browserName: string) => browserName === 'chromium' ? '?codec=webm' : '';
 const clipName = (browserName: string) => browserName === 'chromium' ? 'clip.webm' : 'clip.mp4';
 
 async function open(page: Page, query: string) {

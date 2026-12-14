@@ -11,7 +11,9 @@ import { onPreviewCleanup, previewFixture } from '@orchardworks/agent-relay-node
 // Item 106 over the real path: media the agent produced on its computer is read by the Host's file reader in parts, sent through
 // the Relay to the signed-in page under the website's own content policy, and played in the in-app viewer. With the app's
 // service worker a 100 MB video starts after its first parts; without one it downloads first, with its progress. A picture
-// opens the image viewer, a missing file says so, and the page stays usable after each one.
+// opens the image viewer, a missing file says so, and the page stays usable after each one. The worker is the app's own
+// (`app-shell/service-worker.ts`, with its static routes), built here with an empty shell; where it lives in the app and the
+// viewer in Bot mode is E60's, on the built Workbench.
 const fixtureFile = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 const MiB = 1024 * 1024;
 
@@ -70,6 +72,8 @@ async function open(engine: typeof webkit, width: number, streaming: boolean) {
       response.setHeader('content-type', 'application/javascript; charset=utf-8'); response.setHeader('cache-control', 'no-store');
       response.end(scripts[path]); return true;
     }
+    // The page the worker's install stores as the app's shell.
+    if (path === '/') { response.setHeader('content-type', 'text/html'); response.end('<!doctype html><title>Shell</title>'); return true; }
     if (path === '/media-test') {
       response.setHeader('content-type', 'text/html');
       response.setHeader('content-security-policy', controllerContentSecurityPolicy(fixture.url));
@@ -110,19 +114,12 @@ async function open(engine: typeof webkit, width: number, streaming: boolean) {
     client.start();
     ${streaming ? "if (!navigator.serviceWorker.controller) navigator.serviceWorker.register('/sw.js', { scope: '/' });" : ''}
   `;
-  // The app's worker wires the same two calls (app-shell/service-worker.ts); this one also takes the page at once.
-  const worker = `
-    import { answerMediaStreamPing, respondToMediaStream } from '@orchardworks/agent-client-web/media-stream-worker';
-    self.addEventListener('install', () => self.skipWaiting());
-    self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
-    self.addEventListener('fetch', event => { respondToMediaStream(self, event); });
-    self.addEventListener('message', event => { answerMediaStreamPing(event); });
-  `;
-  for (const [path, contents] of [['/media-test.js', page], ['/sw.js', worker]] as const) {
-    const bundled = await build({ stdin: { contents, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) },
-      bundle: true, write: false, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } });
-    scripts[path] = bundled.outputFiles[0]!.text;
-  }
+  const bundle = async (options: Parameters<typeof build>[0]) => (await build({ ...options, bundle: true, write: false, format: 'iife', platform: 'browser',
+    define: { 'process.env.NODE_ENV': '"production"', ...options.define } })).outputFiles![0]!.text;
+  scripts['/media-test.js'] = await bundle({ stdin: { contents: page, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) } });
+  // The app's worker as the build makes it (app-shell-plugin.ts), with a shell of the page alone.
+  scripts['/sw.js'] = await bundle({ entryPoints: [fileURLToPath(new URL('../src/app-shell/service-worker.ts', import.meta.url))],
+    define: { __APP_SHELL__: JSON.stringify({ version: 'media-links-test', files: [] }) } });
   const browser = await engine.launch({ headless: true });
   onPreviewCleanup(() => browser.close());
   const phone = width <= 760;
@@ -136,8 +133,10 @@ async function open(engine: typeof webkit, width: number, streaming: boolean) {
   tab.on('console', message => { if (message.type() === 'error' && /Content Security Policy|Refused/i.test(message.text())) errors.push(message.text()); });
   await tab.goto(fixture.url + '/media-test');
   if (streaming) {
-    await expect.poll(() => tab.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 10_000 }).toBe(true);
+    // The worker installs on the first visit and takes the page from the next start, as in the app.
+    await tab.evaluate(async () => { await navigator.serviceWorker.ready; });
     await tab.reload();
+    expect(await tab.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   }
   await expect.poll(() => tab.getByRole('button', { name: '▶ Film', exact: true }).count()).toBe(1);
   return { page: tab, errors, phone, workspace };

@@ -1,7 +1,5 @@
 // A bot's message that links the media it produced on its computer (item 106): a video, a picture, an audio file, a clip that
-// is gone and a web page, with the picture also shown inline. Bot mode as the app lays it out: the provider of file previews
-// wraps both modes, and Window mode, whose preview outlet sits in its own workspace, is hidden behind Bot mode.
-// ?layout=window shows the same message in Window mode's workspace instead. ?codec=webm gives the film and the tone as WebM (VP9,
+// is gone and a web page, with the picture also shown inline, in Window mode's workspace. ?codec=webm gives the film and the tone as WebM (VP9,
 // Opus) and Ogg (Opus), for a browser without H.264 and AAC (Playwright's Chromium on Linux); the default is the iPhone's MP4 and M4A.
 import { createRoot } from 'react-dom/client';
 import type { ResourceBinding, ResourceRangeState, ResourceResponseState } from '@orchardworks/agent-remote-protocol';
@@ -10,10 +8,8 @@ import { LocaleProvider, PreviewProvider, PreviewWorkspace } from '@orchardworks
 import { deviceChoices } from '../../src/kernel/device-choices.js';
 import { MotionProvider } from '@orchardworks/agent-client-web/primitives';
 import { LabWorkbench } from '../../src/conversation/LabWorkbench.js';
-import { ToastProvider } from '../../src/kernel/Toast.js';
 import { replicaState } from '../../src/test/fixtures.js';
 import '../../src/session-view-styles';
-import { BotFixture } from './assistant-layouts.js';
 
 const params = new URLSearchParams(location.search);
 const base64 = async (name: string) => {
@@ -78,13 +74,10 @@ const conversation = <LabWorkbench state={state} sessionStatus="ready" actions={
 const previews = new HttpPreviewClient('http://fixture/');
 
 function Fixture() {
-  // Window mode's workspace keeps its preview outlet; in Bot mode the app hides it, as WorkbenchView does.
-  const windowMode = params.get('layout') === 'window';
   return <PreviewProvider client={previews} hostId="mac" canManage={false} enabled={false}>
-    <main hidden={!windowMode} {...(!windowMode ? { inert: '' } : {})} data-workbench-mode="window">
-      <PreviewWorkspace style={{ height: '100dvh' }} resourceScope="window">{windowMode ? conversation : null}</PreviewWorkspace>
+    <main data-workbench-mode="window">
+      <PreviewWorkspace style={{ height: '100dvh' }} resourceScope="window">{conversation}</PreviewWorkspace>
     </main>
-    {windowMode ? null : <ToastProvider><BotFixture conversation={() => conversation} /></ToastProvider>}
   </PreviewProvider>;
 }
 

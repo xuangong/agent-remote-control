@@ -105,26 +105,24 @@ it("tells which sessions are resident from the Host's reports, and says nothing 
 
 describe('a conversation this page shows (conversation-column V25, bot-presence P20)', () => {
   const online = (states: object[] = []) => frame({ hosts: [{ hostId: 'host', online: true, confirmedAgeMs: 0 }], states });
-  it('is the session\'s state while it is live, and the Relay\'s report speaks again once it is not', () => {
-    const store = new SessionStateStore(), heard: string[] = [];
+  it('says what the live conversation says while it is live, and nothing once it is not, telling listeners of each change', () => {
+    const store = new SessionStateStore(), heard: Array<string | undefined> = [];
     store.apply(online([{ ...thread, state: 'running', ageMs: 0, resident: true }]));
-    store.subscribe(view => heard.push(view.state(thread).state));
+    store.subscribe(view => heard.push(view.shown!(thread)));
     const shown = store.view().open!(thread);
-    // A Controller restarted: the live conversation is not live, and the Host says the turn it ran is over.
+    // A Controller restarted: the conversation is not live, and the Relay's report of the turn being over is what remains.
     shown.live(undefined);
     store.apply(online([{ ...thread, state: 'idle', ageMs: 0 }]));
+    expect(store.view().shown!(thread)).toBeUndefined();
     expect(store.view().state(thread)).toEqual({ state: 'idle' });
     // Live again, the conversation's own turn speaks at once, before the Host's report of it; a starting turn is a running one.
     shown.live('starting');
-    expect(store.view().state(thread)).toEqual({ state: 'running', shown: true });
+    expect(store.view().shown!(thread)).toBe('running');
+    shown.live('running');
     shown.live('idle');
-    expect(heard.slice(-3)).toEqual(['idle', 'running', 'idle']);
-    // The Host's report of an offline Host outranks a conversation that has not noticed yet.
-    store.apply(frame({ hosts: [{ hostId: 'host', online: false }] }));
-    expect(store.view().state(thread)).toEqual({ state: 'offline' });
+    expect(heard.slice(-2)).toEqual(['running', 'idle']);
     shown.end();
-    store.apply(online([{ ...thread, state: 'running', ageMs: 0 }]));
-    expect(store.view().state(thread)).toEqual({ state: 'running' });
+    expect(store.view().shown!(thread)).toBeUndefined();
   });
 
   it('wakes a dormant session: waking from the show until the Host reports it resident, never dormant meanwhile', () => {
@@ -157,10 +155,10 @@ describe('a conversation this page shows (conversation-column V25, bot-presence 
     expect(store.view().residency(broken)).toEqual({ resident: false, openFailure: 'native_unresponsive' });
     first.end(); first.end();
     first.live('running');
-    expect(store.view().state(thread).shown).toBeUndefined();
+    expect(store.view().shown!(thread)).toBeUndefined();
     second.live('running');
-    expect(store.view().state(thread)).toEqual({ state: 'running', shown: true });
+    expect(store.view().shown!(thread)).toBe('running');
     second.end(); failing.end();
-    expect(store.view().state(thread)).toEqual({ state: 'idle' });
+    expect(store.view().shown!(thread)).toBeUndefined();
   });
 });

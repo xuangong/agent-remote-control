@@ -26,13 +26,16 @@ export function activityGroupLabel(group: { readonly label: string }, t: Transla
 /**
  * A session's activity as every surface of the page shows it: the live conversation this page shows of it (the states' `shown` reading), then Track's
  * live observation, then the state the Relay shares. A shown conversation's header and body both read it, so they never disagree (conversation-column V25).
+ * `shown: false` leaves the shown conversation out, for a reader that only needs to hear of a change some time (a window title's trigger).
  */
-export function sessionActivity(session: SessionStateRef, observations?: Readonly<Record<string, SessionObservation>>, states?: SessionStatesView): SessionActivityStatus {
-  const shared = states?.state(session);
-  if (shared?.shown) return shared.state;
+export function sessionActivity(session: SessionStateRef, observations?: Readonly<Record<string, SessionObservation>>, states?: SessionStatesView, { shown = true }: { shown?: boolean } = {}): SessionActivityStatus {
+  const reported = states?.state(session).state;
+  // A Host the Relay says is away outranks a conversation that has not noticed yet.
+  const live = shown && reported !== 'offline' ? states?.shown?.(session) : undefined;
+  if (live) return live;
   const observed = observations?.[sessionKey(session)];
   if (observed?.connection === 'ready' && observed.activity) return observed.activity;
-  return shared?.state ?? 'unknown';
+  return reported ?? 'unknown';
 }
 
 /** What a group of sessions most needs: waiting for the owner, then failed, then working (a starting session works), then idle. Nothing when none is known. */

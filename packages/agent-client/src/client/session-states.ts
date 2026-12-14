@@ -9,9 +9,7 @@ export interface SessionReply { replyAt: number; preview: string }
  * What the page knows of one session: its state, and the facts of its Host's Controller that decide its presence. `resident`: the runtime is open now;
  * `openFailure`: the code of the failure that keeps it from opening. Both are absent while the state is unknown or the Host is away.
  */
-export interface SharedSessionReading { state: SharedSessionState; updatedAt?: number; resident?: true; openFailure?: string;
-  /** The state is this page's own live conversation of the session (`ShownSession.live`), not the Relay's report. */
-  shown?: true }
+export interface SharedSessionReading { state: SharedSessionState; updatedAt?: number; resident?: true; openFailure?: string }
 /** `waking`: this page shows the session, which has its Host open the runtime, and the Host has not yet reported it resident or failing (bot-presence P20). */
 export interface SessionResidency { resident: boolean; openFailure?: string; waking?: true }
 export interface SessionStatesView {
@@ -25,6 +23,8 @@ export interface SessionStatesView {
   reply(session: SessionStateRef): SessionReply | undefined;
   /** Whether a Host is connected, as the Relay last said; undefined before it said anything about that Host. */
   host(hostId: string): { online: boolean; reconnecting?: true } | undefined;
+  /** What the live conversation this page shows of the session says of it (`ShownSession.live`), while it is live; it outranks the Relay's report. */
+  shown?(session: SessionStateRef): SessionActivityState | undefined;
   /**
    * This page shows the session's conversation (conversation-column V25, bot-presence P20). Answers the show, which the conversation keeps while it is on screen.
    */
@@ -90,29 +90,35 @@ export class SessionStateStore {
   view(): SessionStatesView {
     return { state: session => this.state(session), residency: session => this.residency(session), reply: session => { const reply = this.replies.get(key(session)); return reply && { ...reply }; },
       host: hostId => { const host = this.hosts.get(hostId); return host && { online: host.online, ...(!host.online && host.reconnectingUntil !== undefined && this.now() < host.reconnectingUntil ? { reconnecting: true as const } : {}) }; },
-      open: session => this.open(session) };
+      shown: session => this.shows.get(key(session))?.live, open: session => this.open(session) };
   }
 
   private open(session: SessionStateRef): ShownSession {
-    const id = key(session), entry = this.entries.get(id), shown = this.shows.get(id);
-    if (shown) shown.count += 1; else this.shows.set(id, { count: 1 });
-    if (entry?.resident || entry?.openFailure) this.woken.add(id);
-    this.notify();
+    const id = key(session);
+    // A show changes what the page reads only through the state and residency it gives; listeners hear only such a change.
+    const change = (apply: () => void) => {
+      const reading = () => JSON.stringify([this.shows.get(id)?.live, this.residency(session)]), before = reading();
+      apply();
+      if (reading() !== before) this.notify();
+    };
+    change(() => {
+      const entry = this.entries.get(id), shown = this.shows.get(id);
+      if (shown) shown.count += 1; else this.shows.set(id, { count: 1 });
+      if (entry?.resident || entry?.openFailure) this.woken.add(id);
+    });
     let ended = false;
     return {
       live: activity => {
         const current = this.shows.get(id), next = activity === undefined ? undefined : SHOWN_STATES[activity];
         if (ended || !current || current.live === next) return;
-        if (next === undefined) delete current.live; else current.live = next;
-        this.notify();
+        change(() => { if (next === undefined) delete current.live; else current.live = next; });
       },
       end: () => {
         if (ended) return;
         ended = true;
         const current = this.shows.get(id);
         if (current && current.count > 1) { current.count -= 1; return; }
-        this.shows.delete(id); this.woken.delete(id);
-        this.notify();
+        change(() => { this.shows.delete(id); this.woken.delete(id); });
       },
     };
   }
@@ -129,10 +135,9 @@ export class SessionStateStore {
   }
 
   private state(session: SessionStateRef): SharedSessionReading {
-    const host = this.hosts.get(session.hostId), live = this.shows.get(key(session))?.live;
-    if (host && !host.online) return { state: 'offline' };
-    if (live) return { state: live, shown: true };
+    const host = this.hosts.get(session.hostId);
     if (!host) return { state: 'unknown' };
+    if (!host.online) return { state: 'offline' };
     const entry = this.entries.get(key(session));
     if (!entry || this.now() - this.confirmedAt(entry, host) > SESSION_STATE_STALE_MS) return { state: 'unknown' };
     return { state: entry.state, ...(entry.updatedAt === undefined ? {} : { updatedAt: entry.updatedAt }), ...(entry.resident ? { resident: entry.resident } : {}), ...(entry.openFailure ? { openFailure: entry.openFailure } : {}) };

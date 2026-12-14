@@ -491,3 +491,130 @@ Measured on 2026-12-14 between 05:00 and 06:00 (UTC+8) at commit `1f08881c`: rel
 ### Obvious one-line fixes
 
 None made (the brief says fix nothing). The raw timestamp of N15 and the "No timeline activity." wording of N16 may each be one line, but they are left to U2 and U3.
+
+## Re-measure 2026-12-15
+
+Measured on 2026-12-15 between 00:27 and 01:45 (UTC+8) at release 0.3.59 (commit `43c59967`). Shipped since the last re-measure: 0.3.58 (IM round 4, U1–U3, items 102–104; media links and streaming, item 106; a sleeping bot stays asleep, item 107) and 0.3.59 (one notification format and push renewal, item 109; the background state 后台运行中, item 110).
+
+### Setup
+
+- **Stack.** This checkout's `pnpm local up`, journals on. Three new assistants:
+  - Pudding: Claude, chat A, about 110 rows by the end.
+  - Pinecone: Claude, chat B, 132 rows (50 short turns for G2; one of them failed in the CLI and was skipped). One reply contains "Quillmarsh".
+  - Nest: Codex, measured empty first (N16), then given links to Host videos for the media rows. Released at the end (`released: true`).
+- **Media files** in the instance workspace, made with ffmpeg: `film.mp4` (H.264/AAC, 182 MB, 2 min, `moov` at the end), `film-fast.mp4` (the same with `+faststart`), `film.webm` (VP8/Opus, 164 MB), `small.mp4` (8.0 MB, 5 s), `small.webm` (6.6 MB), and a link to a missing `gone.mp4`.
+- **Browsers.** Chromium and real Apple WebKit, desktop 1440 × 900 and phone 390 × 844. Offline rows use Chromium. The notification probe needs Chromium's full headless build (`channel: 'chromium'`): the default headless shell denies notifications even when granted.
+- **Order per combination.** `sleep.mjs`, `rows.mjs`, `switch.mjs`, `sleep.mjs`, `audit.mjs`, `sleep.mjs` Pudding then at once `audit.mjs` with `STEPS=send` (N2), `scroll-unread.mjs`, `phone-position.mjs` on phones, `history.mjs` on Pinecone. Then `markread.mjs` per engine, `send-from-divider.mjs` (Chromium desktop, WebKit phone, each after a fresh long unread reply), `bgline.mjs`, `send-flash.mjs`, `recover.mjs` (Chromium desktop, WebKit phone).
+- **New probes, committed with this section:** `media.mjs`, `viewer.mjs`, `notify.mjs`, `empty.mjs`, `header-open.mjs`. `markread.mjs` now opens the desktop list's ⋯ menu (N14); `bgline.mjs` and `empty.mjs` take `LOCALE` (the zh row of the background state).
+- **Setup noise.** The instance ran 78 minutes without the 10-minute stops of earlier rounds. The Mac was shared: load average 8.8–11.7 on 10 cores during the Chromium desktop pass, so its times are the slowest of the four; where one number is out of line it says so. In the first `sleep.mjs` of the Chromium desktop pass, Pinecone's "Let it sleep" was not found (it was clicked in every later pass).
+- **Not measured.** A real iPhone; real push delivery (headless Chromium has no push service, so the page reminds); the iOS app badge; the E54 case where the CLI outlives the Controller.
+
+### Gaps: then and now
+
+| Gap | 0.3.55 | 0.3.57 | 0.3.59 | Verdict |
+|---|---|---|---|---|
+| **A1** first open of a dormant assistant on a new device | 56–132 ms | 70–129 ms | `switch.mjs`, first click on A / B, rows painted. **Chromium:** desktop 116 / 132 ms, phone 96 / 85 ms. **WebKit:** desktop 138 / 158 ms, phone 144 / 104 ms. `audit.mjs` `open-A-cold`: 173 / 148 / 181 ms (WebKit desktop, Chromium phone, WebKit phone); **729 ms** on Chromium desktop under the load above. | **Closed**, holds. Real iPhone still open |
+| **A2** "Dormant" in the header | "Online" | "Dormant" for 1.7–3.3 s (N13) | Opening a sleeping assistant 20 s after "Let it sleep" reads "Online" from the first sample (`header-open.mjs`: 592 ms Chromium desktop, 567 ms WebKit phone). | **Closed**; see N13, N23 |
+| **B1** own message makes the chat unread | dot with the reply | dot with the reply | `audit.mjs` `unread`: the dot at 13,559 / 10,109 / 13,757 / 8,299 ms (Chromium desktop, WebKit desktop, Chromium phone, WebKit phone), each with "UNREAD" as the sentence; no dot while only the own message is there. | **Closed**, holds |
+| **B2** "New messages" divider | 0 | 1 in all four | `open-unread-A`: 1 divider in all four, nothing unread after opening. | **Closed**, holds |
+| **B3** counts | "(1) Cloud · Orchard" | holds | "(1) Pinecone · Orchard" (desktop), "(1) Orchard" (phone), both engines; badge under Mark all read. | **Closed**, holds |
+| **C1** offline indicator | 2–3 ms | 3–4 ms | 13 / 2 / 2 / 4 ms, "Waiting for network…" | **Closed**, holds |
+| **C2** statuses live offline | "Last known" | holds | "Last known: Online, just now" once, "Let it sleep" disabled, grey account dot (`08-offline`, Chromium desktop). | **Closed**, holds |
+| **C3** "Sending…" offline | 216–226 ms | 217–229 ms | Chromium: delivered 270 ms (desktop) and 225 ms (phone) after the network returns; reply 5.6 / 5.3 s. | **Closed**, holds |
+| **D1** message search | 212–332 ms | 228–327 ms | ⌘K "Quillmarsh": 331 / 221 / 217 / 214 ms. | **Closed**, holds |
+| **E1**, **E2** push content, badge | code | code | The page's reminder now has the push format: "Pudding finished", the start of the unread reply as its body, `lang` en, the app's icon, shown through the service worker. See Notifications. | **Closed**; see N24 |
+| **F1** first-paint guard | 61 ms | 60–140 ms | Reopen median of 5: **269 ms** (Chromium desktop, samples 110–376, under load), 134 ms (WebKit desktop), 68 ms (Chromium phone), 146 ms (WebKit phone). List rows 152–332 ms after the document. | **Closed**, holds outside the loaded pass; re-read Chromium desktop on a quiet Mac |
+| **G1** phone position | kept | kept | `phone-position.mjs`: Chromium 1,300 → 1,263 px (same first row, 37 px lower), WebKit 1,237 → 1,237 px. Desktop (`scroll-unread.mjs`) Chromium 1,300 → 1,300 px. | **Closed**, holds within a row on the Chromium phone |
+| **G2** history beyond a page | 830–850 ms | 825–862 ms | `history.mjs`, 132 rows: the older page in 804 / 852 / 825 / 843 ms; the start "Today 00:28" is reached. | **Closed**, holds |
+| **G3** presence after a send from another device | 2.2–2.5 s | 2.1–2.5 s | Working 2,498 / 2,554 / 2,177 / 2,261 ms after `session send`. | **Closed** against 2.7 s, holds |
+
+### Earlier findings: then and now
+
+| # | 0.3.57 | 0.3.59 | Verdict |
+|---|---|---|---|
+| **N1** dormant row keeps its reply | closed | Every row keeps its last reply and time at 0.5 s and 8 s, all four. | **Closed**, holds |
+| **N2** a send right after "Let it sleep" | bubble 22–53 ms | Bubble 89 / 33 / 37 / 66 ms; "Sending…" until the assistant wakes, 1.4–1.9 s (WebKit desktop, both phones) and **5.2 s** on the loaded Chromium desktop; delivered once, never refused. | **Closed**, holds |
+| **N3**, **N4**, **N10** connection marks, Details offline | closed | One mark each; see C2. | **Closed**, hold |
+| **N5** "Load earlier activity" at the start | closed in Claude chats | Still gone at the start of the 132-row Claude chat. A **Codex** chat of two turns shows it above its first message ([phone](assets/2026-12-12-im-audit/remeasure4-codex-load-earlier.png)). | **Reopened for Codex** as N22 |
+| **N6**, **N16** empty chat | "Load earlier activity" and "No timeline activity." | `empty.mjs`, Nest before its first message, Chromium desktop and WebKit phone, at 0.5 s and 3 s: the row and the conversation say "No messages yet" and nothing else. One earlier `rows.mjs` read (00:32) showed the row as "Ready when you are"; every later read said "No messages yet". | **Closed** (U3) |
+| **N7** phone: a reply read while open | closed | `scroll-unread.mjs`, phones: `unreadBefore: null` in both engines. | **Closed**, holds |
+| **N8** pill counts loaded history | closed | No count at the start of Pinecone, all four. | **Closed**, holds |
+| **N9** divider missing | closed | See B2. | **Closed**, holds |
+| **N11** phone list tint | closed | No tint after Back, both phones. | **Closed**, holds |
+| **N12** own send from the divider stays up | "↓ 1", own bubble below the fold | `send-from-divider.mjs`: opened 304 px up (Chromium desktop) and 923 px up (WebKit phone) at the divider; 0.3 s after the send both are at the latest, no pill, and the divider is gone. | **Closed** (U1) |
+| **N13** "Dormant" on each open | 1.7–3.3 s | Not seen on opening a sleeping assistant (A2). After a Controller restart the header still reads "Dormant" for **2.0 s** (Chromium desktop) and 0.25 s (WebKit phone) before "Online", with no working row beside it. | **Closed** for opens; the restart case is part of N20 |
+| **N14** no desktop control for Mark all read | right-click only | The chat list's ⋯ ("Chat list menu") offers "Mark all as read" ([menu](assets/2026-12-12-im-audit/remeasure4-desktop-list-menu.png)); see Mark all read. | **Closed** (U3) |
+| **N15** after a restart | "Dormant" beside "writing a reply"; turn 2 waits 9–10 s; raw UTC | Chromium desktop: the writing row ends with the outage, and turn 2 goes from "Sending…" to working in 250 ms instead of waiting behind the assistant's own turn. But no "Controller restarted" line shows at all now, and the reply that streamed before the kill is gone (N20); WebKit phone shows turn 2 twice (N21). | **Partly closed**: the wait and the contradiction are gone; N20 and N21 are new |
+| **N17** dot before the sentence | 0.4–0.5 s | `scroll-unread.mjs`: the dot and "SECOND…" arrive in the same sample (Chromium desktop 8,475 ms, Chromium phone 9,902 ms, WebKit phone 10,318 ms). WebKit desktop stops at the arrival step, as before. | **Closed** (U3) |
+
+### New features
+
+- **Media links** (`media.mjs`, each link tapped in a new browser context, then again after a reload once the service worker controls the page; `play()` called muted as a tap on the player would):
+
+  | Link | First visit, no worker yet | After a reload, the worker controls the page |
+  |---|---|---|
+  | `film.mp4`, `film-fast.mp4`, `film.webm` (164–182 MB) | "This file is over 64 MiB, too large to play here without streaming. Open the app again to stream it, or open it on the computer." with Retry, 125–160 ms after the tap, all four | **"This media cannot be played on this device."** with Retry, 124–158 ms after the tap, Chromium desktop and WebKit phone |
+  | `small.mp4`, `small.webm` (6.6–8.0 MB) | Downloads with "Downloading 52%", then plays: 1 s played at 4.4 / 3.7 s (Chromium desktop), 1.7 / 1.8 s (WebKit desktop) | **"This media cannot be played on this device."**, both engines |
+  | `gone.mp4` (missing) | "Local resource does not exist." with Retry, 137–161 ms | the same |
+
+  So no Host video plays once the app's worker is in charge, at any size, in either engine (N19), and the viewer opened from a bot's chat cannot be seen and, on a phone, strands the app (N18). A large video never starts within a few seconds: on a first visit it is refused, after it it fails. The broken link says so at once, in non-IM wording ("Local resource").
+- **Background state** (`bgline.mjs`; `notify.mjs` case 2):
+  - English, Chromium desktop: the line "1 running in the background" 7.4 s after the send; the header says Working while the turn runs, then "Online · Running in the background" (13.4 s), the row "Running in the background"; the line goes at 47.8 s and the row shows the reply ([desktop](assets/2026-12-12-im-audit/remeasure4-desktop-background.png)).
+  - Chinese, WebKit phone: "后台 1 个任务运行中" at 19.2 s, opening to "Sleep 40 seconds then print a marker · 命令 · 0 分钟 · 运行中"; header 忙碌 while the turn runs, then "在线 · 后台运行中" (26.5 s), the row "后台运行中"; gone at 59.5 s ([phone](assets/2026-12-12-im-audit/remeasure4-phone-background-zh.png)).
+  - In every log the row and header never read done (已完成, finished) or idle while the task ran, and the reminder came when the work ended (48.3 s), not when the turn ended (23.9 s). **Meets the bar.** "0 分钟" / "0 min" for a task under a minute is the one rough word.
+- **Notifications** (`notify.mjs`, Chromium desktop, notifications granted, two tabs of one browser on chat B, push off since headless has no push service; the page then shows "Push is off on this device: Orchard reminds you only while it is open." with Not now and Turn on):
+  - A reply in A: **one** reminder for the two tabs, 22.1 s after the send, through the service worker: "Pudding finished", body the start of the unread replies, `lang` en, tag per session. **Meets the bar.**
+  - Background work: no reminder at the turn's end; one when the work ended (body "STARTED", the reply the person had already been reminded of), and a second "Pudding finished" 11.5 s later for Claude's own turn reporting the work (N24).
+  - Chat A shown in tab 1: tab 2, also on screen in the headless browser, reminded "Pudding finished" with no body. In a real browser the second tab would be hidden, so a person reading A in one tab is reminded of A by another tab (N24, weak: headless tabs are both visible).
+- **Mark all read and two devices** (`markread.mjs`, desktop now through the list's ⋯):
+
+  | Step | Chromium: this device / other device | WebKit: this / other |
+  |---|---|---|
+  | Two replies from the command line: rows, "(2)" and badge 2 | 14.5 s / 14.5 s after the send | 8.7 s / 8.7 s |
+  | Desktop: ⋯ > Mark all as read | 292 / 766 ms | 286 / 757 ms |
+  | Phone: long press, Mark as unread | 68 / 587 ms | 65 / 587 ms |
+  | Phone: Edit, Read all | 83 / 613 ms | 72 / 602 ms |
+
+  Rows, title and badge change together, no step back. **Meets the bar**, holds.
+- **Recovery after a Controller kill** (`recover.mjs`; the page is never reloaded):
+
+  | | Chromium desktop | WebKit phone |
+  |---|---|---|
+  | During the outage | "Connecting…"; the writing row ends | "Connecting…"; at reconnect the header says **Working** and "Pudding is writing a reply" again for 1.5 s, then "Dormant" for 0.25 s |
+  | Live again after `up` returned (4.2 s) | 2.3 s | 0.3 s |
+  | Turn 2: bubble / reply | 88 ms / 18.2 s | 69 ms / 17.6 s |
+  | Turn 2 shown | once, "Sending…" for 250 ms | **twice**: the answered copy, and a second copy below it with a red "!", Retry and Delete, "Delivery not confirmed" to the end ([phone](assets/2026-12-12-im-audit/remeasure4-recover-duplicate-unconfirmed.png)) |
+  | The reply streaming at the kill | **gone** from the conversation; the row still quotes it ("Elsie Marrow had kept the l…"); no "Controller restarted" line ([desktop](assets/2026-12-12-im-audit/remeasure4-recover-reply-gone.png)); after turn 2 Pudding starts writing again | gone, no restart line |
+
+  The page comes back and turn 2 is answered, but N20 and N21 fall below the bar.
+
+### New findings
+
+| # | Finding | Evidence | Severity |
+|---|---|---|---|
+| N18 | **A link in a bot's chat opens its viewer where it cannot be seen, and on a phone strands the app.** The viewer (`dialog.agent-file-preview`, open, modal) is rendered inside Window mode's shell (`main.lab-shell.lab-window-mode`), which Bot mode hides: its box is 0 × 0. On a phone the hidden modal makes the page inert: Back to chats cannot be tapped, the list never returns ([phone](assets/2026-12-12-im-audit/remeasure4-phone-viewer-hidden-stranded.png)). On the desktop nothing appears and the list still works. This is message-links L1, the case item 106 fixed, back in 0.3.59. | `viewer.mjs`: Codex chat (Nest) and Claude chat (Pinecone), WebKit and Chromium phones, Chromium desktop; `{"open":true,"rect":[0,0,0,0],"hiddenBy":"MAIN.lab-shell lab-window-mode"}`, `dialog:modal` true, the tap on Back times out | **blocks** |
+| N19 | **No Host video plays once the service worker controls the page.** The player's `GET /__media-stream/<token>/<name>` (Range `bytes=0-`) is answered by the website, `404 application/json`, not by the worker; the viewer then says "This media cannot be played on this device." for every file, an 8 MB clip included. A `fetch('/__media-stream/…')` from the page gets the same server 404 in both engines. Likely cause, not verified by a change: `DIRECT_ROUTES` in `app-shell/app-shell.ts` ends with `{ pathname: '/*', ownOrigin: false, source: 'network' }`, a URLPattern with no base URL, which matches the site's own paths too, so the browser's static routing sends the stream address to the network before the fetch event (Chromium's worker has `addRoutes`). On a first visit, before the worker, a file over 64 MiB is refused with "Open the app again to stream it", which then fails. | `media.mjs` (Chromium desktop, WebKit desktop, WebKit phone) with `DEBUG=1` network lines; the `fetch` check in both engines | **blocks** |
+| N20 | **After a Controller restart the reply that was streaming disappears** from the conversation while the chat's row still quotes it, and no "Controller restarted" line marks what happened. After the person's next message the assistant starts writing again. The header reads "Dormant" for 2.0 s before "Online" (Chromium desktop). | `recover.mjs` Chromium desktop `3-back` and its log; WebKit phone the same | annoys: a message the person saw is gone |
+| N21 | **WebKit phone after a restart: the next message shows twice**, once answered and once as "Delivery not confirmed" with Retry and Delete, which stays. At reconnect the header also says Working and "writing a reply" for the turn the kill ended (1.5 s). | `recover.mjs` WebKit phone `4-turn2`, `userBubbles: 2`; its log from 7,385 ms | **blocks**: a duplicate and a false failure invite a second send |
+| N22 | **A Codex chat shows "Load earlier activity" above its first message.** | Nest, two turns, Chromium desktop and WebKit phone ([phone](assets/2026-12-12-im-audit/remeasure4-codex-load-earlier.png)) | polish: leftover UI (N5 for Codex) |
+| N23 | **A new page's first open can say "Offline" for up to 2.3 s** before "Online" (WebKit phone: "离线" 2.3 s in `bgline.mjs` zh, "Offline" at 0.5 s in `empty.mjs`); `header-open.mjs` saw "Online" at once (567 ms) in a third run. Nothing is offline; the page is still connecting. | logs as named | polish: a state that flips at once |
+| N24 | **Reminders around background work and open chats.** One background job gives two "finished" reminders 11.5 s apart (the work's end, whose body repeats the already-reminded "STARTED", then Claude's own report). A second tab reminds of the chat the first tab shows. | `notify.mjs` cases 2 and 3 | polish; the tab case is weak in headless |
+
+**Probe notes, not product gaps.** The bottom-right chevron above the composer is "Hide message input", not a leftover. `send-flash.mjs` (WebKit phone) shows the own bubble re-laid out for one frame (y 675 → 606 → 645 px) as in 0.3.57. Chromium phone `phone-position.mjs` came back 37 px lower with the same first row (G1).
+
+**Unchanged and still meeting the bar.** Warm switches 19–98 ms in one frame each (`switch.mjs`); sending online: bubble 31–81 ms, "Sending…" clears in 240–560 ms, working at 350–663 ms; the arrival while scrolled up on Chromium desktop holds the view (1,300 → 1,467 px from the latest, same first row) and shows "Back to latest ↓ 1".
+
+### Next round: slices with disjoint files
+
+| Slice | Gaps | Owns | Test layer |
+|---|---|---|---|
+| V1: media plays in a bot's chat | N18, N19 | Where `FilePreview` mounts for a bot's chat (`FilePreviewScope.tsx`, BotWorkspace's preview outlet) and what keeps an open viewer from leaving the page inert; the worker's `DIRECT_ROUTES` (`app-shell/app-shell.ts`, `service-worker.ts`) so `/__media-stream/` reaches the fetch event. Also why `media-links.spec.ts` and `media-links.browser.ts` passed: they must run against the built worker with its static routes, in Bot mode, on a phone. | Unit for the route table (the stream path is never sent to the network); `media-links.browser.ts` on the production build's worker; an E-flow on the WebKit phone: tap a link in a bot's chat, the video plays, Back works. |
+| V2: what a restart leaves | N20, N21, the restart part of N13 | The conversation's interrupted reply and restart line after the Host registers again; the outbox copy of a message sent while the page reconnects (one copy, confirmed by its delivery); the presence word while the Host registers. | Unit vectors for the outbox and the ended turn; E54 extended with `recover.mjs`'s checks on the WebKit phone. |
+| V3: polish | N22, N23, N24, "0 min" | Codex history paging at its start; the header while a new page connects; the reminder rule for a background job's end and the assistant's own report, and for a chat shown in another tab. | Unit; a component fixture for the connecting header. |
+
+- V1 comes first: every Host video fails, and on a phone one tap strands the app.
+- A1 still needs the real iPhone table; real push delivery and the iOS badge are still read from code.
+
+### Obvious one-line fixes
+
+None made (the brief says fix nothing). N19's route may be one line (`ownOrigin: true` semantics or a base URL for the last route), but whether other paths depend on it is V1's question.

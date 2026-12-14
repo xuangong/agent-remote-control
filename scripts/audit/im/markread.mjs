@@ -67,8 +67,8 @@ out.steps.bothUnread = { desktop: await until(desktop.page, expect2, 2, t), phon
 await desktop.page.screenshot({ path: join(outDir, 'desktop-two-unread.png') });
 await phone.page.screenshot({ path: join(outDir, 'phone-two-unread.png') });
 
-// 2. Desktop: right-click the list's blank space, Mark all as read.
-await desktop.page.locator('.lab-bot-other > summary').click({ button: 'right' });
+// 2. Desktop: the chat list's ⋯ menu, Mark all as read.
+await desktop.page.getByRole('button', { name: 'Chat list menu' }).click();
 await desktop.page.screenshot({ path: join(outDir, 'desktop-list-menu.png') });
 t = Date.now();
 await desktop.page.getByRole('menuitem', { name: 'Mark all as read', exact: true }).click();

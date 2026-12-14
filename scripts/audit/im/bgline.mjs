@@ -13,7 +13,7 @@ const { origin } = JSON.parse(execFileSync('pnpm', ['--silent', 'local', 'status
 const pw = createRequire(join(root, 'packages/agent-remote-lab/package.json'))('@playwright/test');
 const phone = layout === 'phone';
 const browser = await pw[engine].launch({ headless: true });
-const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
+const context = await browser.newContext({ ...(process.env.LOCALE ? { locale: process.env.LOCALE } : {}), ...(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } }) });
 await context.addInitScript(name => {
   const log = []; let last = '';
   const visible = e => e.offsetParent !== null;

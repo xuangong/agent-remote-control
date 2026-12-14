@@ -17,6 +17,11 @@ export interface DeviceLink {
   claim(shown: boolean): () => void;
   /** The connection state the title of every screen shows within about a second, while the link is down (`connection-title.ts`). */
   readonly connection?: ConnectionView;
+  /**
+   * The page has not been live since it loaded: its activity channel has not opened yet, with a network and no sign-in asked for. What it shows
+   * of a Host or a session comes from reads no live link confirmed, so a top bar says "Connecting…" rather than an offline word (connection-title T13).
+   */
+  readonly opening?: true;
   /** A top bar on screen claims the connection title for its own title while `shown`; the gateway shows it over the page otherwise. */
   claimTitle(shown: boolean): () => void;
 }

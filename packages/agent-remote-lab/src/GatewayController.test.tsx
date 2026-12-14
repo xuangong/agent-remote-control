@@ -5,7 +5,7 @@ import { SESSION_CONNECTION_PATTERN } from '@orchardworks/agent-e2e/faults/conne
 import { render } from './test/setup.js';
 import { GatewayController } from './GatewayController.js';
 import { SendNetworkContext } from '@orchardworks/agent-client-web/react';
-import { useConnectionTitle } from './kernel/ConnectionTitle.js';
+import { useConnectionTitle, useLinkOpening } from './kernel/ConnectionTitle.js';
 import { useDeviceLink } from './kernel/DeviceLinkIndicator.js';
 import type { AccountFacts } from './kernel/account.js';
 import { rememberWorkspaceAccess, forgetWorkspaceAccess, RelayLinkReport } from './kernel/workspace-access.js';
@@ -447,6 +447,23 @@ describe('the device link indicator', () => {
       await setLink('down');
       await act(async () => { await vi.advanceTimersByTimeAsync(800); });
       expect(title(view)).toBe('Connecting…');
+    });
+
+    it('says the page is opening until its activity channel first opens, and never again after, a later loss included (T13)', async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal('fetch', async () => Response.json({ basePath: '/u/' + 'a'.repeat(64) + '/', expiresAt: Date.now() + 600_000, refreshAfterMs: 300_000 }));
+      const seen: boolean[] = [];
+      function Opening() { seen.push(useLinkOpening()); return null; }
+      let setLink!: (link: ChannelLink) => void;
+      function Page() { const [link, set] = useState<ChannelLink>('unknown'); setLink = set; return <GatewayController>{() => <><LinkReporter link={link} /><Opening /></>}</GatewayController>; }
+      await render(<Page />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+      expect(seen.at(-1)).toBe(true);
+      await act(async () => setLink('up'));
+      expect(seen.at(-1)).toBe(false);
+      await act(async () => setLink('down'));
+      await act(async () => setLink('unknown'));
+      expect(seen.at(-1)).toBe(false);
     });
 
     it('leaves the page\'s top to a top bar on screen that shows it in its own title, and tells sends to wait for the network', async () => {

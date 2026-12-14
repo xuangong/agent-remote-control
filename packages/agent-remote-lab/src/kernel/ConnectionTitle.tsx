@@ -31,3 +31,8 @@ export function useConnectionTitle(shown = true): ConnectionView | undefined {
 export function useConnection(): ConnectionView | undefined {
   return useContext(DeviceLinkContext)?.connection;
 }
+
+/** Whether the page has not been live since it loaded (`DeviceLink.opening`), for a top bar that would otherwise say an offline word. */
+export function useLinkOpening(): boolean {
+  return useContext(DeviceLinkContext)?.opening === true;
+}

@@ -56,6 +56,10 @@ export function GatewayController({ children, navigate = navigateToLogin, automa
   const notice = useRecoveryNotice('device-link', link.state !== 'online', !!access);
   // The title of every screen says it within about a second, from the browser's network events and the activity channel's link.
   const connection = useConnectionView(browserOnline, link.state);
+  // Until the activity channel first opens, nothing on the page was confirmed by a live link (connection-title T13).
+  const everLinked = useRef(false);
+  if (channelLink === 'up') everLinked.current = true;
+  const opening = !everLinked.current && browserOnline && !needsSignIn;
   const [titleClaims, setTitleClaims] = useState(0);
   const claimTitle = useMemo(() => (shown: boolean) => {
     if (!shown) return () => {};
@@ -238,7 +242,7 @@ export function GatewayController({ children, navigate = navigateToLogin, automa
   };
   const signIn = { href: '/auth/login' + returnPath.slice(1), onClick: rememberTarget };
   const retryLink = () => { setAttempt(value => value + 1); reopenLink.current?.(); };
-  const deviceLink: DeviceLink = { claim, claimTitle, ...(connection ? { connection } : {}), ...(notice && !securityOpen ? { notice: { state: link.state === 'sign_in' ? 'sign_in' : 'offline', signIn, retry: retryLink } } : {}) };
+  const deviceLink: DeviceLink = { claim, claimTitle, ...(connection ? { connection } : {}), ...(opening ? { opening: true as const } : {}), ...(notice && !securityOpen ? { notice: { state: link.state === 'sign_in' ? 'sign_in' : 'offline', signIn, retry: retryLink } } : {}) };
   if (access) return <WorkspaceReady.Provider value={ready}><WorkspaceReadable.Provider value={readable}><RelayLinkReport.Provider value={relayLinkReporter}><DeviceLinkContext.Provider value={deviceLink}><SendNetworkContext.Provider value={connection ? 'offline' : 'online'}>
     <div className="gateway-private" key={access.basePath} hidden={securityOpen} data-connection={connection?.state} {...(securityOpen ? { inert: '' } : {})}>{children(new URL(access.basePath, window.location.origin).href, account, ready)}</div>
     {connection && !titleClaims && !securityOpen ? <div className="gateway-connection"><Suspense fallback={null}><ConnectionTitle connection={connection} /></Suspense></div> : null}

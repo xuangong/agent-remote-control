@@ -1,8 +1,8 @@
 // The connection title on builder states, with no Relay: Bot mode's real layout inside the real gateway, whose access check the spec answers
 // (`page.route('/auth/status')`). The browser's own network events drive it (`context.setOffline`). The conversation holds one message that has
 // not reached the Relay yet, so its words follow the connection. `?bot=<id>` opens a conversation, none shows the list (phone) or the welcome.
-// `?view=details` shows an online assistant's details instead: its card and its status log read the same connection.
-import { useSyncExternalStore } from 'react';
+// `?host=offline` has the Relay say its Host is offline; `window.reportRelayLink` reports the activity channel's link. `?view=details` shows an online assistant's details instead: its card and its status log read the same connection.
+import { useContext, useEffect, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AgentReplica, translator, type AgentReplicaState } from '@orchardworks/agent-client';
 import { buildSessionToStore, TimelineRows } from '@orchardworks/agent-client/testing';
@@ -12,6 +12,8 @@ import { deviceChoices } from '../../src/kernel/device-choices.js';
 import { LabWorkbench } from '../../src/conversation/LabWorkbench.js';
 import { ToastProvider } from '../../src/kernel/Toast.js';
 import { GatewayController } from '../../src/GatewayController.js';
+import { RelayLinkReport } from '../../src/kernel/workspace-access.js';
+import type { ChannelLink } from '@orchardworks/agent-client';
 import '../../src/session-view-styles';
 import { BotFixture } from './assistant-layouts.js';
 import { AssistantDetails } from '../../src/conversation/assistant/AssistantDetails.js';
@@ -64,7 +66,14 @@ function Details() {
   </aside>;
 }
 
+/** The activity channel's link as the spec reports it (`window.reportRelayLink`): no Relay here, so it opens only when the spec says so. */
+function LinkReport() {
+  const report = useContext(RelayLinkReport);
+  useEffect(() => { (window as unknown as { reportRelayLink(link: ChannelLink): void }).reportRelayLink = link => report.report(link); }, [report]);
+  return null;
+}
+
 const details = new URLSearchParams(location.search).get('view') === 'details';
 createRoot(document.getElementById('root')!).render(<LocaleProvider language={deviceChoices().language}><MotionProvider><ToastProvider>
-  <GatewayController automaticAccess>{() => details ? <Details /> : <BotFixture conversation={props => <Conversation {...props} />} />}</GatewayController>
+  <GatewayController automaticAccess>{() => <><LinkReport />{details ? <Details /> : <BotFixture conversation={props => <Conversation {...props} />} />}</>}</GatewayController>
 </ToastProvider></MotionProvider></LocaleProvider>);

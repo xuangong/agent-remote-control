@@ -87,6 +87,15 @@ it("carries each bot's latest reply and whether it is unread, and marks a group 
   expect(b!.unread).toBeUndefined();
 });
 
+// Conversation-column V25: the row's dot and its sentence come from one update of the reply, though the turn that wrote it still runs.
+it("says an unread reply with its dot while the assistant still works, and Working on it once the reply is read", () => {
+  const groups = [group('A', [createWindowView('a1', binding('a1'), 'primary')])];
+  const reply = { replyAt: 5, preview: 'UNREAD' };
+  const row = (readAt: number) => projectBotRoster(groups, [], { status: () => 'running', reply: () => reply, unread: (_value, replyAt) => (replyAt ?? 0) > readAt }).sections[0]!.rows[0]!;
+  expect([row(4).unread, row(4).assistant.sentence, row(4).assistant.state]).toEqual([true, 'UNREAD', 'working']);
+  expect([row(5).unread, row(5).assistant.sentence]).toEqual([undefined, 'Working on it']);
+});
+
 it("carries the unsent draft of a bot's current session", () => {
   const groups = [group('A', [createWindowView('a1', binding('a1'), 'primary'), createWindowView('a2', binding('a2'), 'primary')])];
   const drafts: Record<string, string> = { a1: 'Ship the notes', after: 'Continue from here' };

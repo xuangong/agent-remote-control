@@ -171,7 +171,7 @@ export const timeline = {
   'timeline.question.submit': 'Submit response',
   // The timeline itself: title, history, time and search.
   'timeline.label': 'Agent timeline',
-  'timeline.empty': 'No timeline activity.',
+  'timeline.empty': 'No messages yet',
   'timeline.newMessages': 'New messages',
   'timeline.delegated.label': "This session's sub-sessions and subagents",
   'timeline.delegated.subSessions': 'Sub-sessions',

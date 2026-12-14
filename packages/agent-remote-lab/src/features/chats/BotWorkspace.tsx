@@ -266,6 +266,8 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
         {/* Editing the list on a phone offers Read all beside Done, where Telegram's chat list offers it. */}
         {phone && editing ? <Button variant="plain" size="small" className="lab-roster-read-all" disabled={!anyUnread} onClick={markAllRead}>{t('navigation.readAll')}</Button> : null}
         {phone ? <Button variant="plain" size="small" className="lab-roster-edit" aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? t('navigation.groups.editDone') : t('navigation.groups.edit')}</Button> : null}
+        {/* A desktop list's own menu opens from a ⋯ beside Add too, as IM web apps put it at the top of the chat list. */}
+        {!phone ? <Menu label={t('navigation.chatsMenu')} items={[{ label: t('navigation.markAllRead'), icon: 'check', disabled: !anyUnread, onSelect: markAllRead }]} /> : null}
         <Menu label={t('navigation.sidebar.add')} icon="plus" items={[
           ...onNewBot ? [{ label: t('assistants.new'), icon: 'chat' as const, onSelect: () => onNewBot() }] : [],
           { label: t('navigation.groups.new'), icon: 'folder' as const, onSelect: groupActions.newGroup }]} /></>} />

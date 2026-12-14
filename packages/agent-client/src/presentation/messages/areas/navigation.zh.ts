@@ -214,6 +214,7 @@ export const navigation: AreaMessages<typeof english> = {
   'navigation.groups.markRead': '标为已读',
   'navigation.markAllRead': '全部标为已读',
   'navigation.readAll': '全部已读',
+  'navigation.chatsMenu': '聊天列表菜单',
   'navigation.groups.editDone': '完成',
   'navigation.groups.handleBot': '拖动以移动{name}',
   'navigation.groups.handleGroup': '拖动以调整“{group}”的顺序',

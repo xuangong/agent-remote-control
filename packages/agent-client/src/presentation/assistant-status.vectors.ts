@@ -51,6 +51,8 @@ export const ASSISTANT_STATUS_VECTORS: readonly AssistantStatusVector[] = [
   { name: 'starting works', facts: { activity: 'starting' }, state: 'working', sentence: 'Working on it', mood: 'working' },
   { name: 'working beats waiting to send', facts: { activity: 'running', waitingToSend: true }, state: 'working', sentence: 'Working on it', mood: 'working' },
   { name: 'working beats the reply preview', facts: { activity: 'running', replyPreview: 'Done' }, state: 'working', sentence: 'Working on it', mood: 'working' },
+  { name: 'an unread reply is said while the assistant still works, with its dot', facts: { activity: 'running', replyPreview: 'Done', replyUnread: true }, state: 'working', sentence: 'Done', mood: 'working' },
+  { name: 'an unread blank reply leaves working', facts: { activity: 'running', replyPreview: ' \n ', replyUnread: true }, state: 'working', sentence: 'Working on it', mood: 'working' },
   { name: 'an outbox entry waits', facts: { activity: 'idle', waitingToSend: true }, state: 'waiting_to_send', sentence: 'Will send when it is ready', mood: 'idle' },
   { name: 'waiting to send beats the reply preview', facts: { activity: 'idle', waitingToSend: true, replyPreview: 'Done' }, state: 'waiting_to_send', sentence: 'Will send when it is ready', mood: 'idle' },
   { name: 'waiting to send with an unknown activity', facts: { activity: 'unknown', waitingToSend: true }, state: 'waiting_to_send', sentence: 'Will send when it is ready', mood: 'idle' },

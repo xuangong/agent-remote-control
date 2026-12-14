@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 // What a person sees while the workbench has not heard from its data yet, on desktop and on a phone: a quiet shell, never a sentence that says
 // nothing is there, and a conversation never seen before opens with the shape of its layout.
 const bot = '/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&pending=none';
-const emptyWords = /No chats yet|Pick someone to talk to|No timeline activity|Nothing learned yet|No files changed/;
+const emptyWords = /No chats yet|Pick someone to talk to|Nothing learned yet|No files changed/;
 
 test('a roster nothing has answered keeps a quiet shell of the height of real rows and says nothing is missing', async ({ page }) => {
   await page.goto(bot + '&roster=unknown');
@@ -13,6 +13,7 @@ test('a roster nothing has answered keeps a quiet shell of the height of real ro
   await expect(shell.locator('.lab-bot-quiet-row')).toHaveCount(3);
   expect(await shell.locator('.lab-bot-quiet-row').first().evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(56);
   await expect(page.locator('body')).not.toContainText(emptyWords);
+  await expect(page.locator('.agent-timeline-empty')).toHaveCount(0);
   expect((await shell.textContent())?.trim()).toBe('');
 });
 
@@ -46,6 +47,7 @@ test('before the roster loads, the conversation side shows no welcome sentence',
   await page.goto(bot + '&roster=unknown');
   await expect(page.locator('.lab-bot-welcome[data-quiet]')).toBeVisible();
   await expect(page.locator('.lab-bot-conversation')).not.toContainText(emptyWords);
+  await expect(page.locator('.lab-bot-conversation .agent-timeline-empty')).toHaveCount(0);
   await expect(page.locator('.lab-bot-conversation')).not.toContainText('Pick someone');
 });
 
@@ -55,5 +57,6 @@ test('a conversation this device has not seen opens with the shape of its layout
   await expect(pending).toBeVisible();
   await expect(pending.locator('.agent-timeline-skeleton-bubble')).toHaveCount(4);
   await expect(page.locator('body')).not.toContainText(emptyWords);
+  await expect(page.locator('.agent-timeline-empty')).toHaveCount(0);
   expect(await pending.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThan(200);
 });

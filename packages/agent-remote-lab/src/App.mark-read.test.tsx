@@ -114,3 +114,35 @@ it('marks one group\'s chats read from its menu and leaves the other groups unre
     expect((await menu('B')).map(item => item.textContent)).not.toContain('Mark as read');
   } finally { await app.close(); }
 });
+
+it('offers Mark all as read from the ⋯ at the top of a desktop chat list, disabled while nothing is unread', async () => {
+  const scope = 'http://localhost/u/bot-mark-all-button/';
+  seedGroup(scope, botGroup('A')); history.replaceState(null, '', '/?window=A');
+  const app = await mountBotApp(scope, { hosted: true });
+  const row = (name: string) => [...app.container.querySelectorAll<HTMLElement>('[aria-label="Chats"] .lab-bot-row')]
+    .find(item => item.querySelector('.lab-bot-name')?.textContent === name)!;
+  const markAll = async () => {
+    const button = app.container.querySelector<HTMLButtonElement>('.lab-bot-roster [aria-label="Chat list menu"]');
+    expect(button).not.toBeNull();
+    await act(async () => button!.click());
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.map(item => item.textContent)).toEqual(['Mark all as read']);
+    return items[0]!;
+  };
+  try {
+    await until(() => expect(app.workspace().window?.id).toBe('A'));
+    await app.switchMode('bot');
+    const at = Date.now();
+    await act(async () => {
+      app.emitReads({ snapshot: true, since: at - 60_000, reads: [] });
+      app.emitStates({ snapshot: true, hosts: [host], states: [state('A1', { replyAt: at - 2_000, preview: 'Notes are ready.' }), state('A2', { replyAt: at - 1_000, preview: 'Build is green.' })] });
+    });
+    await until(() => expect([row('A1').dataset.unread, row('A2').dataset.unread]).toEqual(['true', 'true']));
+    const item = await markAll();
+    expect(item.getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => item.click());
+    expect(app.markedReads).toEqual(expect.arrayContaining([{ nativeSessionId: 'A1', readAt: at - 2_000 }, { nativeSessionId: 'A2', readAt: at - 1_000 }]));
+    await until(() => expect([row('A1').dataset.unread, row('A2').dataset.unread]).toEqual([undefined, undefined]));
+    expect((await markAll()).getAttribute('aria-disabled')).toBe('true');
+  } finally { await app.close(); }
+});

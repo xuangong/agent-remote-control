@@ -313,7 +313,8 @@ export function AgentTimeline({
   const subSessions = directory && nativeSessionId && state.agent?.providerId ? directory.owned({ providerId: state.agent.providerId, nativeSessionId }) : undefined;
   children.sort((a, b) => (Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? ''))
     || discovered.current.order.get(a.nativeSessionId)! - discovered.current.order.get(b.nativeSessionId)!);
-  const olderToRead = state.timeline.hasOlder && !historyAtStart;
+  // Older history is read from before the first row: a conversation without one has nothing above it to load, and shows its one empty state.
+  const olderToRead = state.timeline.hasOlder && !historyAtStart && state.timeline.entries.length > 0;
   return <ItemDetailContext.Provider value={onReadDetail}><ResourceDownloadContext.Provider value={onDownloadResource}><section className="agent-remote-surface" aria-label={t('timeline.label')}>
 
     {olderToRead ? <HistoryControls loading={historyLoading} error={historyError}

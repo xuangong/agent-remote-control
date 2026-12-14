@@ -24,13 +24,15 @@ const variants: Array<[string, PageOptions]> = [
   ['desktop 1280x800', { viewport: { width: 1280, height: 800 } }],
   ['phone 390x844', { viewport: { width: 390, height: 844 }, mobile: true }],
 ];
-const falseEmptyWords = ['No chats yet', 'Pick someone to talk to', 'No timeline activity'];
+// An empty conversation says "No messages yet", the words a list row without a reply uses too, so it is told by its element.
+const falseEmptyWords = ['No chats yet', 'Pick someone to talk to'];
 
 /** Records every empty-state sentence the page ever shows, from the first frame of any page of the context. */
 async function watchFalseEmpty(context: BrowserContext): Promise<void> {
   await context.addInitScript(words => {
     const seen: string[] = []; (window as unknown as { __falseEmpty: string[] }).__falseEmpty = seen;
-    new MutationObserver(() => { const text = document.body?.innerText ?? ''; for (const word of words) if (text.includes(word) && !seen.includes(word)) seen.push(word); })
+    new MutationObserver(() => { const text = document.body?.innerText ?? ''; for (const word of words) if (text.includes(word) && !seen.includes(word)) seen.push(word);
+      if (document.querySelector('.agent-timeline-empty') && !seen.includes('empty conversation')) seen.push('empty conversation'); })
       .observe(document, { childList: true, subtree: true, characterData: true });
   }, falseEmptyWords);
 }

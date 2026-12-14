@@ -15,7 +15,8 @@ it('opens with the shape of a conversation and the newest reply the list knows',
   const bubbles = [...container.querySelectorAll('.agent-timeline-skeleton-bubble')];
   expect(bubbles).toHaveLength(4);
   expect(bubbles.at(-1)?.textContent).toBe('The report is ready.');
-  expect(container.textContent).not.toContain('No timeline activity');
+  expect(container.querySelector('.agent-timeline-empty')).toBeNull();
+  expect(container.textContent).not.toContain('No messages yet');
 });
 
 it('opens with the shape alone when the list has no reply', async () => {

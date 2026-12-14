@@ -8,7 +8,7 @@
  * - The offline reason clears by itself with its cause: the Host returns, the provider is found, or an open works (the facts change).
  * - Delegated work (P5): the page counts the bot's working sub-sessions from the Relay's Teams and its running subagents from its subagent list; an online bot
  *   with any says so beside its word ("Online · 2 sub-sessions working") and its dot breathes.
- * - Its own background work (P6): an online bot whose turn ended while that work runs says so ("Online · Running in the background") and its dot breathes.
+ * - Its own background work (P21): an online bot whose turn ended while that work runs says so ("Online · Running in the background") and its dot breathes.
  */
 import { derivePresence, type DelegatedWork, type OfflineReason, type PresenceFacts, type PresenceHost, type PresenceState } from '@orchardworks/agent-remote-protocol';
 import { hostCondition, type HostFacts } from './host-condition.js';
@@ -41,7 +41,7 @@ export interface BotPresence {
   readonly failure?: string;
   /** Only on `online`: what works for the bot outside its own turn. */
   readonly delegated?: DelegatedWork;
-  /** Only on `online`: its own turn ended while its background work still runs (P6). */
+  /** Only on `online`: its own turn ended while its background work still runs (P21). */
   readonly background?: true;
   /** The Resting mark, beside the presence. */
   readonly asleep: boolean;

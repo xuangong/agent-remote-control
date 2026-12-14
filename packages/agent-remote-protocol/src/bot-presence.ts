@@ -22,7 +22,7 @@ import { FirstReplySummary } from './first-reply.js';
  * - P5 Delegated work: a bot whose own turn is not running but whose sub-sessions or native subagents work is online and carries their counts (`delegated`), whatever
  *   its own runtime or Host is doing (dormant, offline, not reported yet), so a bot never looks asleep or gone while work runs for it. Needs you and working (its own
  *   turn) beat it.
- * - P6 Its own background work: a bot whose turn ended while work its CLI started beside the turn still runs (session state `background`, conversation-column V28) is
+ * - P21 Its own background work: a bot whose turn ended while work its CLI started beside the turn still runs (session state `background`, conversation-column V28) is
  *   online and says so (`background`), whatever else works for it; needs you, an offline Host and its own working turn beat it.
  *
  * Routes (owner only, `team-routes.ts`): `GET /v1/remote/bots/<botId>/presence` answers a `PresenceRecord`; `POST /v1/remote/bots/<botId>/presence/actions` takes a
@@ -67,7 +67,7 @@ export interface DerivedPresence {
   readonly state: PresenceState; readonly reason?: OfflineReason; /** The code of the failure behind `open_failed`. */ readonly failure?: string;
   /** Only on `online`, and only when something works for the bot (P5). */
   readonly delegated?: DelegatedWork;
-  /** Only on `online`: its own turn ended while its background work still runs (P6). */
+  /** Only on `online`: its own turn ended while its background work still runs (P21). */
   readonly background?: true;
 }
 const delegatedOf = (work: DelegatedWork | undefined): { delegated: DelegatedWork } | Record<string, never> => {

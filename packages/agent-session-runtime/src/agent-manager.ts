@@ -322,6 +322,8 @@ export class AgentManager {
     return !this.closed && !this.settingChanges.hasUnsettledWork() && this.listeners.size === 0 && !this.historyLoading
       && this.pendingCommandExecutions === 0 && (state.status === 'idle' || state.status === 'closed') && state.activeTurn === null
       && state.pendingInteractions.length === 0
+      // Background work its CLI still runs after the turn is work in progress: releasing the runtime would end it (conversation-column V28).
+      && !state.runtimeInfo.backgroundTasks?.some(task => task.status === 'running')
       && (!state.runtimeInfo.connection || state.runtimeInfo.connection.state === 'connected');
   }
 

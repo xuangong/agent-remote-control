@@ -1490,6 +1490,27 @@ describe('shared session lifecycle', () => {
   });
 });
 
+describe('background work after a turn', () => {
+  it('keeps an idle runtime whose CLI still runs background work, and releases it once the last task ends (conversation-column V28)', async () => {
+    const stream = new ManualProviderStream();
+    stream.push({ type: 'history_boundary' });
+    const manager = await AgentManager.attach({ agentId: 'background', provider: { providerId: 'codex', displayName: 'Codex' }, epoch: 'e', session: sessionFor(stream) });
+    const task = (status: 'running' | 'completed') => ({ id: 'watch', kind: 'monitor' as const, title: 'tail -f deploy.log', startedAt: '2026-12-14T10:00:00.000Z', status,
+      ...(status === 'running' ? {} : { endedAt: '2026-12-14T10:05:00.000Z' }) });
+    const report = (key: string, status: 'running' | 'completed') => stream.push({ type: 'observation', sourceKey: key, occurredAt: 2, delivery: 'live',
+      event: { type: 'runtime_updated', provider: 'codex', runtimeInfo: { providerId: 'codex', sessionId: 'session-1', status: 'idle', backgroundTasks: [task(status)] } } });
+    try {
+      await manager.ready;
+      report('started', 'running');
+      await expect.poll(() => manager.snapshot().payload.runtimeInfo.backgroundTasks?.[0]?.status).toBe('running');
+      expect(manager.canReleaseIdle()).toBe(false);
+      expect(manager.handoffAdmissionState().backgroundTasks).toEqual([task('running')]);
+      report('ended', 'completed');
+      await expect.poll(() => manager.canReleaseIdle()).toBe(true);
+    } finally { await manager.close(); }
+  });
+});
+
 describe('native state authority', () => {
   it('does not use historical activity or interactions as current state', async () => {
     const stream = new ManualProviderStream();

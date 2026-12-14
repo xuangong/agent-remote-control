@@ -147,7 +147,8 @@
         "E54",
         "E55",
         "E56",
-        "E58"
+        "E58",
+        "E59"
       ],
       "invariants": [
         "wire-compatibility"
@@ -334,7 +335,8 @@
         "S8"
       ],
       "flows": [
-        "E14b"
+        "E14b",
+        "E59"
       ],
       "invariants": []
     },
@@ -400,7 +402,8 @@
         "E55",
         "E57",
         "E56",
-        "E58"
+        "E58",
+        "E59"
       ],
       "invariants": [
         "lease-single-owner",
@@ -441,7 +444,8 @@
       ],
       "flows": [
         "E14b",
-        "E56"
+        "E56",
+        "E59"
       ],
       "invariants": []
     },
@@ -513,7 +517,8 @@
         "E54",
         "E55",
         "E57",
-        "E58"
+        "E58",
+        "E59"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -723,7 +728,8 @@
         "E50",
         "E54",
         "E56",
-        "E58"
+        "E58",
+        "E59"
       ],
       "invariants": [
         "replica-absorb-by-key",
@@ -970,7 +976,8 @@
         "E55",
         "E57",
         "E56",
-        "E58"
+        "E58",
+        "E59"
       ],
       "invariants": [
         "draft-ownership",
@@ -996,7 +1003,8 @@
         "E6",
         "E47",
         "E56",
-        "E58"
+        "E58",
+        "E59"
       ],
       "invariants": []
     },

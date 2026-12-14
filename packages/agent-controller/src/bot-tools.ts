@@ -164,9 +164,13 @@ export class BotTools {
     const seat = this.ports.workerSeat?.(ref);
     if (seat) void this.ports.request({ action: 'sub_background', ...seat, ended }).catch(() => undefined);
   }
-  /** A turn of the session started: a bot's main session records it, so a restart that ends it is reported. */
+  /**
+   * A turn of the session started: a bot's main session records it, so a restart that ends it is reported. Before the bots are first read
+   * (a message that waited at the Relay runs as soon as the Controller is back) any session's turn is recorded, and every turn counts as
+   * started in this run, so the earlier run's report is not taken for work that outlived the restart.
+   */
   turnStarted(ref: NativeSessionRef): void {
-    if (this.mainBot(ref)) void this.ports.work?.turnStarted(ref);
+    void this.ports.work?.turnStarted(ref, this.mainBot(ref) || !this.loadedOnce);
   }
   /** A bot's main session: not a sub-session's seat, which the Team runtime reports itself (R8). */
   /** One read of `target` by `reader`, which keeps where the reader stopped. */

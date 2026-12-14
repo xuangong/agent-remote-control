@@ -16,6 +16,7 @@ import { ownBubbles, sendAndTime, settled } from './send-at-release.js';
 const STORY = 'Tell the lighthouse story.';
 const PARTIAL = 'The keeper climbed the stairs';
 const PERSON_ZONE = 'Asia/Shanghai';
+const RESUME_MS = 2_500;
 
 /** One bot for each layout and each moment of the send, so every case starts from a conversation no restart touched. */
 const BOTS = {
@@ -76,11 +77,13 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
     await page.keyboard.insertText(STORY);
     await submit(page);
     await showsText(page, PARTIAL);
+    // The reply has streamed a while, as in the audit, where the chat's row already quoted it: the Relay's journal holds every row shown.
+    await expect.poll(() => stack.journalItems(session), { timeout: 10_000 }).toBe(stack.provider.history(session).length);
 
     // The Controller is killed, and its CLI with it: the reply's words reach no transcript.
     const restartsBefore = inputs(stack, session).filter(each => each.kind === 'restarted').length;
     stack.provider.cliKilled(session);
-    await stack.stopController();
+    await stack.killController();
     const text = `Reply with AFTER ${layout} ${when}.`;
     let sending: ReturnType<typeof sendAndTime> | undefined;
     if (when === 'down') {
@@ -88,6 +91,8 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
       sending = sendAndTime(page, text, `Echo: ${text}`, submit);
       await page.waitForFunction(needle => [...document.querySelectorAll<HTMLElement>('.lab-bot-conversation .agent-message-user')].some(row => row.offsetParent !== null && row.innerText.includes(needle)), text);
     }
+    // A CLI resumes its session in seconds, as Claude Code does: the page takes input again before the session's history was read again.
+    if (when === 'back') stack.provider.slowResume(RESUME_MS);
     await stack.startController();
     if (when === 'back') {
       await expect.poll(() => input.isEditable(), { timeout: 15_000 }).toBe(true);
@@ -96,7 +101,8 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
     const timed = await sending!;
     process.stderr.write(`E60 ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', layout, when, ...timed })}\n`);
     expect(timed.replyMs, 'the message was answered').toBeGreaterThan(0);
-    await settled(page, text, `Echo: ${text}`);
+    // Its echo settles the sent copy; a copy its echo did not settle stays beside it, and is counted below.
+    await settled(page, text, `Echo: ${text}`).catch(() => undefined);
     // The restart reached the bot, and its own turn about it has ended: nothing else is still to come.
     await expect.poll(() => inputs(stack, session).filter(each => each.kind === 'restarted').length, { timeout: 20_000 }).toBe(restartsBefore + 1);
     await expect.poll(() => stack.provider.session(session)?.isRunning(), { timeout: 10_000 }).toBe(false);
@@ -104,6 +110,7 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
 
     // One copy of the message, delivered once, and none left saying its delivery is in doubt.
     expect(await ownBubbles(page, text), 'the message shows once').toBe(1);
+    expect(await page.locator('.lab-bot-conversation .agent-outgoing-message', { hasText: text }).count(), 'no sent copy waits beside its echo').toBe(0);
     expect((stack.provider.session(session)?.sent ?? []).filter(sent => sent === text), 'delivered once').toHaveLength(1);
     expect(await page.locator('.lab-bot-conversation [data-delivery-state="unconfirmed"], .lab-bot-conversation [data-delivery-state="failed"]').count(), 'no copy reads as unconfirmed or failed').toBe(0);
     expect(await conversationText(page)).not.toContain('Delivery not confirmed');
@@ -123,5 +130,5 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
     await page.close();
   };
   it(`E60 (${layout}): a message sent while the killed Controller is away shows and is delivered once, and the reply written before the kill stays`, () => killMidReplyAndSend('down'));
-  it(`E60 (${layout}): a message sent as soon as the restarted Controller takes input shows and is delivered once, and the restart line gives local time`, () => killMidReplyAndSend('back'));
+  it(`E60 (${layout}): a message sent as soon as the restarted Controller takes input shows and is delivered once, and the restart line gives local time`, () => killMidReplyAndSend('back').finally(() => stack.provider.slowResume(0)));
 });

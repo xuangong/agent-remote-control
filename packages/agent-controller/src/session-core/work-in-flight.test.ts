@@ -99,6 +99,36 @@ describe('a bot whose main-session work a restart ended', () => {
     expect(await third.reported()).toEqual([expect.objectContaining({ at: RESTART, turn: true })]);
   });
 
+  it('reports the restart when a message that waited at the Relay starts a turn before the bots are read', async () => {
+    const store = memory();
+    const first = await controller(store, RESTART - 60_000);
+    first.bots.turnStarted(ref('chief'));
+    await first.reported();
+    const calls: TeamHostCall[] = [], work = new WorkInFlight(store, RESTART);
+    const bots = new BotTools({ tasks: () => true, work, running: session => session.nativeSessionId === 'chief', request: async call => {
+      calls.push(call);
+      return call.action === 'bot_enablement' ? { bots: [{ providerId: 'claude', nativeSessionId: 'chief', mission: '' }] } : {};
+    } });
+    bots.turnStarted(ref('chief'));
+    await bots.refresh('local');
+    await new Promise(resolve => setImmediate(resolve));
+    expect(calls.filter(call => call.action === 'bot_restarted')).toEqual([{ action: 'bot_restarted', owner: { providerId: 'claude', nativeSessionId: 'chief' }, at: RESTART, turn: true, background: 0 }]);
+    // The turn that started before the bots were read is recorded too: a restart while it runs is reported as well.
+    const third = new WorkInFlight(store, RESTART + 60_000);
+    await third.ready;
+    expect(third.pending()).toEqual([{ ref: ref('chief'), at: RESTART + 60_000, turn: true, background: 0 }]);
+  });
+
+  it('counts a turn of a session that is no bot as started in this run, and records nothing of it', async () => {
+    const store = memory();
+    const { bots, work } = await controller(store, RESTART);
+    const writes = store.writes;
+    bots.turnStarted(ref('person'));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(work.startedHere(ref('person'))).toBe(true);
+    expect(store.writes).toBe(writes);
+  });
+
   it('drops the report of a session whose turn runs though this run started none: its work outlived the restart', async () => {
     const store = memory();
     const first = await controller(store, RESTART - 60_000);

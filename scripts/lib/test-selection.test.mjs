@@ -105,6 +105,18 @@ test("a module's script tests run when the module changes and when one of them c
   assert.equal(scripts(['packages/client/src/index.ts']), undefined);
 });
 
+test('a flow file and the module map run the script tests that read the flow directory and the map', () => {
+  const flowChecks = ['scripts/lib/flow-ids.test.mjs', 'scripts/lib/release-gate.test.mjs'];
+  const withFlowChecks = [...modules.map(module => module.name === 'e2e' ? { ...module, scriptTests: flowChecks } : module),
+    { name: 'architecture-map', layer: 5, paths: ['architecture/**'], scriptTests: flowChecks, seams: [] }];
+  const scriptFiles = [...flowChecks, 'scripts/lib/other.test.mjs'];
+  const scripts = changed => planTests({ changed, files, modules: withFlowChecks, packages, scriptFiles }).runs.find(entry => entry.command)?.files;
+  assert.deepEqual(scripts(['packages/app/e2e/e58-new-flow.e2e.ts']), flowChecks);
+  assert.deepEqual(scripts(['architecture/modules.json']), flowChecks);
+  assert.deepEqual(planTests({ changed: ['architecture/modules.json'], files, modules: withFlowChecks, packages, scriptFiles }).modules, ['architecture-map']);
+  assert.equal(scripts(['architecture/README.md']), undefined);
+});
+
 test('the setup suite is every script test but the ones that run elsewhere, so a new script test joins it', () => {
   const scriptTests = ['scripts/lib/b.test.mjs', 'scripts/a.test.mjs', 'scripts/opencode-native.test.mjs', 'scripts/controller/install-windows.test.mjs', 'scripts/new.test.mjs'];
   assert.deepEqual(setupTests(scriptTests, [/^scripts\/opencode-/, /^scripts\/controller\/install-windows\.test\.mjs$/]), ['scripts/a.test.mjs', 'scripts/lib/b.test.mjs', 'scripts/new.test.mjs']);

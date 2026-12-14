@@ -69,8 +69,9 @@ export function dependentTests({ changed, files, modules, graph, limit = DEPENDE
  * - A package file outside every module (a manifest or a configuration) runs that package's whole suite.
  * - A module's `scriptTests` (globs under scripts/, such as the OpenCode native checks, which skip without their CLI) run when the
  *   module changes or one of them changes; `scriptFiles` are the files under scripts/, repository-relative.
- * - A file outside `packages/` in a module that names a root `suite` (the repository's scripts: `test:setup`) runs that suite once;
- *   documents and other files outside `packages/` run nothing here.
+ * - A file outside `packages/` in a module that names a root `suite` (the repository's scripts: `test:setup`) runs that suite once,
+ *   and one in a module that names `scriptTests` (the module map) runs those; documents and other files outside `packages/` run
+ *   nothing here.
  * - With an import `graph`, the unit tests of the modules that import a changed module run too, when they reach the changed
  *   file (`dependentTests`); `dependents` reports how many and whether the limit cut some.
  * `files` are all files under `packages/`, repository-relative; `modules` and `packages` come from the module map and the manifests.
@@ -90,10 +91,12 @@ export function planTests({ changed, files, modules, packages, graph, dependentL
   const suites = new Set();
   for (const file of changed) {
     const directory = packageDirectory(file);
-    // A module outside packages/ (the repository's scripts) names the root suite that holds its tests.
+    // A module outside packages/ names the root suite that holds its tests (the repository's scripts) or its script tests (the
+    // module map, which the flow registration and flow-id checks read).
     if (!directory && !file.endsWith('.md')) {
       const module = assigned.get(file);
       if (module?.suite) { moduleNames.add(module.name); suites.add(module.suite); }
+      if (module?.scriptTests?.length) { moduleNames.add(module.name); addScriptTests(module); }
       continue;
     }
     if (!directory || !packages[directory] || file.endsWith('.md')) continue;

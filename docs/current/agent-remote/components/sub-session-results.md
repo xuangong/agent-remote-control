@@ -31,4 +31,4 @@ Not built: an E2E flow of R1 to R7 with the scripted provider, and a conformance
 | R6 | `background-watch.test.ts`, `sub-background.test.ts` |
 | R7 | `sub-background.test.ts` |
 | R8 | relay-core `sub-restart.test.ts`; controller `sub-restart.test.ts`; flow `e41-restart-ends-background.e2e.ts` |
-| R9 | controller `work-in-flight.test.ts`, `chain-turns.test.ts`; relay-core `bot-restart.test.ts`; protocol `task.test.ts`; client-web `TaskInputItem.test.tsx`; flows `e41-restart-ends-background.e2e.ts`, `e60-restart-keeps-the-reply.e2e.ts` |
+| R9 | controller `work-in-flight.test.ts`, `chain-turns.test.ts`; relay-core `bot-restart.test.ts`; protocol `task.test.ts`; client-web `TaskInputItem.test.tsx`; flows `e41-restart-ends-background.e2e.ts`, `e61-restart-keeps-the-reply.e2e.ts` |

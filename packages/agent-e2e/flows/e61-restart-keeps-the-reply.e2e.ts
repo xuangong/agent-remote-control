@@ -1,4 +1,4 @@
-// E60, a Controller killed while a bot's reply streams loses nothing and doubles nothing (IM audit N20, N21; item 115). The Controller and the
+// E61, a Controller killed while a bot's reply streams loses nothing and doubles nothing (IM audit N20, N21; item 115). The Controller and the
 // CLI it started die together, as a killed Controller's process group does, so the reply never reaches the native history: the reread after the
 // restart does not hold it. What the person already read of it stays in the conversation, a line in their local time says the Controller
 // restarted, and their next message, sent as soon as the page takes input again, shows once, is delivered once and never reads as unconfirmed.
@@ -61,7 +61,7 @@ async function openChat(context: BrowserContext, name: string, greeting: string)
 }
 const conversationText = (page: Page) => page.locator('.lab-bot-conversation:visible').first().innerText();
 
-describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E60 on the $layout', ({ layout }) => {
+describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E61 on the $layout', ({ layout }) => {
   // A phone's keyboard Enter makes a new line: the send button sends there.
   const submit = (page: Page) => layout === 'phone' ? page.locator('.lab-bot-conversation [data-testid="prompt-submit"]:visible').first().click() : page.keyboard.press('Enter');
   /**
@@ -99,7 +99,7 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
       sending = sendAndTime(page, text, `Echo: ${text}`, submit);
     }
     const timed = await sending!;
-    process.stderr.write(`E60 ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', layout, when, ...timed })}\n`);
+    process.stderr.write(`E61 ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', layout, when, ...timed })}\n`);
     expect(timed.replyMs, 'the message was answered').toBeGreaterThan(0);
     // Its echo settles the sent copy; a copy its echo did not settle stays beside it, and is counted below.
     await settled(page, text, `Echo: ${text}`).catch(() => undefined);
@@ -129,6 +129,6 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
     expect(order.reply, 'the kept reply comes before the restart line').toBeLessThan(order.restart);
     await page.close();
   };
-  it(`E60 (${layout}): a message sent while the killed Controller is away shows and is delivered once, and the reply written before the kill stays`, () => killMidReplyAndSend('down'));
-  it(`E60 (${layout}): a message sent as soon as the restarted Controller takes input shows and is delivered once, and the restart line gives local time`, () => killMidReplyAndSend('back').finally(() => stack.provider.slowResume(0)));
+  it(`E61 (${layout}): a message sent while the killed Controller is away shows and is delivered once, and the reply written before the kill stays`, () => killMidReplyAndSend('down'));
+  it(`E61 (${layout}): a message sent as soon as the restarted Controller takes input shows and is delivered once, and the restart line gives local time`, () => killMidReplyAndSend('back').finally(() => stack.provider.slowResume(0)));
 });

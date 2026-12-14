@@ -271,8 +271,6 @@ export const client: AreaMessages<typeof english> = {
   'client.siteUpdate.body': '这个网站有新版本了。离开这一页时会自动加载，也可以现在刷新。',
   'client.siteUpdate.reload': '刷新',
 
-  'client.notification.needsInput': '会话需要你的回复',
-  'client.notification.completed': '会话完成了',
 
   'client.describe.role': '角色',
   'client.describe.roleOrigin': '角色来源',

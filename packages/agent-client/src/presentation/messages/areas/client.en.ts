@@ -271,8 +271,6 @@ export const client = {
   'client.siteUpdate.body': 'A newer version of this site is available. It loads when you leave this page, or you can reload now.',
   'client.siteUpdate.reload': 'Reload',
 
-  'client.notification.needsInput': 'Session needs your input',
-  'client.notification.completed': 'Session completed',
 
   'client.describe.role': 'Role',
   'client.describe.roleOrigin': 'Role origin',

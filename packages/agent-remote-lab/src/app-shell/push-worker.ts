@@ -11,15 +11,11 @@
  * - A click focuses a page that already shows the conversation; otherwise it takes a page of the app there; with no page running, it
  *   opens the conversation's address.
  */
-import { decodePushReminder, type PushReminder, type PushReminderKind } from '@orchardworks/agent-remote-protocol';
+import { decodePushReminder, type PushReminderKind } from '@orchardworks/agent-remote-protocol';
+import { GENERIC_REMINDER_TITLE, REMINDER_BADGE, REMINDER_ICON, reminderAppearance } from '../kernel/reminder-notification.js';
 
-/** The notification's title for each kind, in each language a reminder speaks. */
-export const PUSH_TITLES: Readonly<Record<PushReminder['locale'], Readonly<Record<PushReminderKind, string>>>> = {
-  en: { needs_you: '{name} needs you', finished: '{name} finished' },
-  zh: { needs_you: '{name} 需要你', finished: '{name} 做完了' },
-};
-/** The title of a staff bot's need, which its chief's notification carries: the chief, then the bot. */
-const MEMBER_TITLES: Readonly<Record<PushReminder['locale'], string>> = { en: '{name}: {member} needs you', zh: '{name}：{member} 需要你' };
+/** The titles a reminder speaks, from the one format of every notification (`kernel/reminder-notification.ts`). */
+export { REMINDER_TITLES as PUSH_TITLES } from '../kernel/reminder-notification.js';
 const GENERIC_TAG = 'orchard';
 
 /** What a notification of ours carries for its click and for ordering. */
@@ -29,12 +25,10 @@ export interface ShownNotification { readonly title: string; readonly options: N
 /** The notification for a push's text, given the one already shown for the same tag, if any. */
 export function reminderNotification(text: string | undefined, shown: ShownNotification | undefined): ShownNotification {
   const reminder = decodePushReminder(text);
-  if (!reminder) return { title: 'Orchard', options: { tag: GENERIC_TAG, data: { url: '/', at: 0 }, icon: '/app/icon-192.png', badge: '/app/icon-monochrome-192.png' } };
+  if (!reminder) return { title: GENERIC_REMINDER_TITLE, options: { tag: GENERIC_TAG, data: { url: '/', at: 0 }, icon: REMINDER_ICON, badge: REMINDER_BADGE } };
   if (shown && shown.options.tag === reminder.tag && shown.options.data.at > reminder.at) return { title: shown.title, options: { ...shown.options, renotify: false } };
-  const title = reminder.member ? MEMBER_TITLES[reminder.locale].replace('{name}', reminder.name).replace('{member}', reminder.member) : PUSH_TITLES[reminder.locale][reminder.kind].replace('{name}', reminder.name);
-  return { title, options: {
-    ...(reminder.text ? { body: reminder.text } : {}), tag: reminder.tag, data: { url: reminder.url, at: reminder.at, kind: reminder.kind }, renotify: true, lang: reminder.locale === 'zh' ? 'zh-CN' : 'en',
-    icon: '/app/icon-192.png', badge: '/app/icon-monochrome-192.png' } };
+  const { title, options } = reminderAppearance(reminder);
+  return { title, options: { ...options, tag: reminder.tag, data: { url: reminder.url, at: reminder.at, kind: reminder.kind }, renotify: true } };
 }
 
 /** The address a click opens: a path on the app's own origin, never anything else. */

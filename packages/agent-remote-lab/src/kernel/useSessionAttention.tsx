@@ -35,12 +35,12 @@ export function useSessionAttention(scope: string, active: boolean, onOpen: (ses
   const locale = useContext(LocaleContext);
   const push = usePushDevice(scope, active, { locale, paused: !notificationChoice });
   const clickScope = useMemo(() => ({ mode, lifetime: {} }), [scope, mode, active, mobile, notificationChoice]);
-  const latest = useRef({ scope, active, mobile, notificationChoice, onOpen, clickScope });
-  latest.current = { scope, active, mobile, notificationChoice, onOpen, clickScope };
-  // Notifications speak the reader's language, as the page does.
+  const latest = useRef({ scope, active, mobile, notificationChoice, onOpen, clickScope, locale });
+  latest.current = { scope, active, mobile, notificationChoice, onOpen, clickScope, locale };
+  // Notifications speak the reader's language, as the page does, in the format a push has (`reminder-notification.ts`).
   const notifier = useMemo(() => new SessionAttentionNotifications(scope,
     () => latest.current.scope === scope && latest.current.active && !latest.current.mobile && latest.current.notificationChoice,
-    session => latest.current.onOpen(session), () => latest.current.clickScope, (key, params) => translate.current(key, params)), [scope]);
+    session => latest.current.onOpen(session), () => latest.current.clickScope, () => latest.current.locale), [scope]);
   const mountedNotifier = useRef<SessionAttentionNotifications>();
   useEffect(() => {
     mountedNotifier.current = notifier;

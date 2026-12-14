@@ -12,5 +12,7 @@ export const push: AreaMessages<typeof english> = {
   'push.unsupported': '这个浏览器没法在 Orchard 关闭时提醒你。',
   'push.server': '这台服务器不发送提醒。',
   'push.blocked': '这个网站的通知被屏蔽了，请在浏览器的网站设置里允许，再打开这里。',
+  'push.offAllowed': '这台设备允许通知，但推送没开：只有 Orchard 开着时才会提醒你。',
+  'push.offNotice': '这台设备的推送没开：Orchard 关着时收不到提醒。',
   'push.failed': '没能开启提醒，再试一次吧。',
 };

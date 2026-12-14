@@ -1,5 +1,7 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { SessionAttentionNotifications } from './session-notifications.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { encodePushReminder, pushTag } from '@orchardworks/agent-remote-protocol';
+import { reminderNotification } from '../app-shell/push-worker.js';
+import { SessionAttentionNotifications, type NotificationRegistration } from './session-notifications.js';
 import { sessionKey } from './session-tree.js';
 import type { SessionObservation } from './tracking-state.js';
 
@@ -7,7 +9,7 @@ const session = { hostId: 'host', providerId: 'codex', nativeSessionId: 'native'
 const value = (activity: SessionObservation['activity'], seq: number, epoch = 'epoch'): SessionObservation => ({ connection: 'ready', activity, cursor: { epoch, seq } });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 function setup() {
-  const instances: { onclick?: () => void; close: ReturnType<typeof vi.fn>; options: NotificationOptions }[] = [];
+  const instances: { title: string; onclick?: () => void; close: ReturnType<typeof vi.fn>; options: NotificationOptions }[] = [];
   class FakeNotification {
     static permission = 'granted';
     close = vi.fn();
@@ -28,7 +30,7 @@ it('authorizes only eligible native identities while displayed identities remain
     await notifier.observe(target, value('waiting', 3));
   }
   expect(instances).toHaveLength(2);
-  expect(instances.map(item => item.options.body)).toEqual(['Research', 'Research']);
+  expect(instances.map(item => item.title)).toEqual(['Research finished', 'Research needs you']);
   notifier.dispose();
 });
 
@@ -188,6 +190,56 @@ it('shows only the reminders its rule admits: a muted assistant none, a group se
   await notifier.remind(muted, 'waiting', 'asks');
   await notifier.remind(quiet, 'waiting', 'asks');
   await notifier.remind(session, 'idle', 'finished');
-  expect(instances.map(item => [(item as unknown as { title: string }).title, item.options.body])).toEqual([['Session needs your input', 'Research'], ['Session completed', 'Research']]);
+  expect(instances.map(item => item.title)).toEqual(['Research needs you', 'Research finished']);
   notifier.dispose();
+});
+
+describe('through the service worker registration', () => {
+  function withRegistration() {
+    const { notifier: _unused, instances, FakeNotification } = setup(); _unused.dispose();
+    const shown: { title: string; options: NotificationOptions & { data: { url: string; at: number; kind: string }; tag: string }; close: ReturnType<typeof vi.fn> }[] = [];
+    const registration: NotificationRegistration = {
+      showNotification: async (title, options) => { shown.push({ title, options: options as never, close: vi.fn() }); },
+      getNotifications: async filter => shown.filter(item => !filter?.tag || item.options.tag === filter.tag).map(item => ({ data: item.options.data, close: item.close })),
+    };
+    const open = vi.fn();
+    let locale: 'en' | 'zh' = 'zh';
+    const notifier = new SessionAttentionNotifications('worker', () => true, open, undefined, () => locale, async () => registration);
+    return { notifier, shown, instances, FakeNotification, open, setLocale: (next: 'en' | 'zh') => { locale = next; } };
+  }
+
+  it('shows the push format through the registration, never as the page\'s own notification', async () => {
+    const { notifier, shown, instances } = withRegistration();
+    notifier.setReminderSenders((target, reminder) => ({ name: 'Chief', text: 'Deployed. All checks pass.', url: '/?mode=bot&section=team&bot=chief', ...(reminder === 'waiting' ? { member: 'Reviewer' } : {}) }));
+    await notifier.remind(session, 'idle', 'finished');
+    await notifier.remind(session, 'waiting', 'asks');
+    expect(instances).toHaveLength(0);
+    const tag = pushTag({ hostId: 'host', providerId: 'codex', nativeSessionId: 'native' });
+    const push = (kind: 'finished' | 'needs_you', member?: string) => reminderNotification(encodePushReminder({ v: 1, kind, name: 'Chief', ...(member ? { member } : {}), locale: 'zh', url: '/?mode=bot&section=team&bot=chief', tag, at: 1, text: 'Deployed. All checks pass.' }), undefined);
+    expect(shown.map(item => ({ title: item.title, options: { ...item.options, data: { ...item.options.data, at: 1 } } }))).toEqual([push('finished'), push('needs_you', 'Reviewer')]);
+    notifier.dispose();
+  });
+
+  it('speaks for a session outside any assistant by its title, opening its Window address', async () => {
+    const { notifier, shown, setLocale } = withRegistration();
+    setLocale('en');
+    await notifier.observe(session, value('running', 1));
+    await notifier.observe(session, value('idle', 2));
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ title: 'Research finished', options: { lang: 'en', icon: '/app/icon-192.png', badge: '/app/icon-monochrome-192.png', data: { url: '/?host=host&provider=codex&session=native', kind: 'finished' } } });
+    expect(shown[0]!.options).not.toHaveProperty('body');
+    notifier.dispose();
+  });
+
+  it('closes what it showed when the session leaves Bot mode\'s reminders, and leaves a push of the same tag', async () => {
+    const { notifier, shown } = withRegistration();
+    notifier.setEligible([session]);
+    await notifier.remind(session, 'waiting', 'asks');
+    const push = { title: 'Chief needs you', options: { ...shown[0]!.options, data: { ...shown[0]!.options.data, at: -1 } }, close: vi.fn() };
+    shown.push(push);
+    notifier.setEligible([]);
+    await vi.waitFor(() => expect(shown[0]!.close).toHaveBeenCalledOnce());
+    expect(push.close).not.toHaveBeenCalled();
+    notifier.dispose();
+  });
 });

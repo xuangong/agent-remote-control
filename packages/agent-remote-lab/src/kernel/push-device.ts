@@ -8,7 +8,11 @@
  *   previews" switch (on by default; off, the Relay's reminders carry no text of the message).
  * - Each page start reconciles the browser's subscription with what the Relay keeps (`reconcilePush`): a subscription the browser no
  *   longer holds is forgotten, one made with an older key is made again, and a new endpoint, language or switches are told to the Relay.
- *   The push manager is asked only on a tap, and at a start only for a device the Relay keeps a subscription of.
+ *   The push manager is asked only on a tap, and at a start only for a device the Relay keeps a subscription of or that turned push on.
+ * - A device that turned push on keeps it on (`renewPush`): this page remembers the choice, and a start that finds the subscription
+ *   lost while the browser still allows notifications makes it again instead of turning push off. The Relay forgets a device at
+ *   sign-out, at a revoked browser and at a push service's 404 or 410, and a browser drops its own subscription when it expires or the
+ *   site's data is cleared; before this, any of these left push off for good on a device whose notifications stayed allowed.
  */
 import type { PushDevice, PushLocale, PushSubscriptionRequest } from '@orchardworks/agent-remote-protocol';
 
@@ -56,6 +60,14 @@ export function reconcilePush(relay: PushDevice, browser: BrowserPush | undefine
   return 'none';
 }
 
+/**
+ * Whether a start makes this device's subscription again: the person turned push on here and the browser still allows notifications, the
+ * Relay sends pushes, and the Relay's record or the browser's subscription is gone.
+ */
+export function renewPush(relay: PushDevice, browser: BrowserPush | undefined, wanted: boolean, permission: NotificationPermission): boolean {
+  return wanted && permission === 'granted' && !!relay.publicKey && (!relay.device || !browser);
+}
+
 /** A subscription as the browser hands it out. */
 export interface BrowserSubscription {
   readonly endpoint: string;
@@ -76,6 +88,8 @@ export interface PushPorts {
   /** The page's service worker registration, when it has one. */
   registration(): Promise<PushRegistration | undefined>;
   requestPermission(): Promise<NotificationPermission>;
+  /** This device's own memory that the person turned push on here, so a lost subscription is made again (`renewPush`). */
+  readonly wanted?: { read(): boolean; write(on: boolean): void };
 }
 export interface PushSettings { locale(): PushLocale; paused(): boolean; hidePreviews(): boolean }
 
@@ -119,6 +133,14 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
     return found;
   };
   const current = async () => (await registration())?.pushManager.getSubscription().catch(() => null) ?? null;
+  const wanted = () => ports.wanted?.read() ?? false;
+  const remember = (on: boolean) => ports.wanted?.write(on);
+  /** Gives the Relay the browser's subscription when it was made with the Relay's key, else makes a new one. */
+  async function subscribeWith(target: PushRegistration, key: string, existing: BrowserSubscription | null): Promise<void> {
+    const browser = browserPush(existing);
+    if (existing && (!browser?.key || browser.key === key)) relay = await ports.relay.subscribe(request(existing));
+    else await subscribeAgain(target, key, existing);
+  }
   async function subscribeAgain(target: PushRegistration, key: string, old: BrowserSubscription | null): Promise<void> {
     await old?.unsubscribe().catch(() => false);
     const fresh = await target.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64url(key) });
@@ -135,13 +157,21 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
      */
     async refresh(): Promise<void> {
       try { relay = await ports.relay.device(); } catch { await registration(); set({ status: view.status === 'checking' ? 'off' : view.status }); return; }
-      const browser = relay.device ? await current() : (await registration(), null);
-      const action = reconcilePush(relay, browserPush(browser), { locale: settings.locale(), paused: settings.paused(), hidePreviews: settings.hidePreviews() });
+      const renewing = wanted() && ports.facts().permission === 'granted';
+      const browser = relay.device || renewing ? await current() : (await registration(), null);
+      let backed = browser;
+      if (renewPush(relay, browserPush(browser), wanted(), ports.facts().permission) && relay.publicKey) {
+        try { const target = await registration(); if (target) { await subscribeWith(target, relay.publicKey, browser); backed = await current(); } }
+        catch { /* Made again at the next start; a record the browser no longer backs is forgotten below. */ }
+      }
+      const action = reconcilePush(relay, browserPush(backed), { locale: settings.locale(), paused: settings.paused(), hidePreviews: settings.hidePreviews() });
       try {
         if (action === 'forget') relay = await ports.relay.unsubscribe();
-        else if (action === 'save' && browser) relay = await ports.relay.subscribe(request(browser));
-        else if (action === 'resubscribe' && relay.publicKey) { const target = await registration(); if (target) await subscribeAgain(target, relay.publicKey, browser); }
+        else if (action === 'save' && backed) relay = await ports.relay.subscribe(request(backed));
+        else if (action === 'resubscribe' && relay.publicKey) { const target = await registration(); if (target) await subscribeAgain(target, relay.publicKey, backed); }
       } catch { /* The next start tries again; the Relay's record stays as it was. */ }
+      // A device the Relay keeps a subscription of was turned on here, before this page remembered the choice too.
+      if (relay.device) remember(true);
       set({ status: relay.device ? 'on' : 'off' });
     },
     /** The one tap: the permission first, while the tap is the person's gesture, then the subscription. */
@@ -154,10 +184,8 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
         relay ??= await ports.relay.device();
         const target = await registration();
         if (!relay.publicKey || !target) { set({ status: 'failed', failure: 'subscribe' }); return; }
-        const existing = await target.pushManager.getSubscription().catch(() => null);
-        const browser = browserPush(existing);
-        if (existing && (!browser?.key || browser.key === relay.publicKey)) relay = await ports.relay.subscribe(request(existing));
-        else await subscribeAgain(target, relay.publicKey, existing);
+        await subscribeWith(target, relay.publicKey, await target.pushManager.getSubscription().catch(() => null));
+        remember(true);
         set({ status: 'on' });
       } catch (error) {
         set({ status: 'failed', failure: error instanceof Error && error.name === 'PushRequestError' ? 'relay' : 'subscribe' });
@@ -167,6 +195,7 @@ export function createPushDevice(ports: PushPorts, settings: PushSettings) {
     async disable(): Promise<void> {
       set({ status: 'working' });
       try { relay = await ports.relay.unsubscribe(); } catch { set({ status: 'on' }); return; }
+      remember(false);
       await (await current())?.unsubscribe().catch(() => false);
       set({ status: 'off' });
     },

@@ -1,0 +1,6 @@
+/* One card above the bottom edge while push is off on a device that allows notifications; it leaves once push is on or declined. */
+.lab-push-off-notice {
+  position: fixed; z-index: 150; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  width: min(440px, calc(100vw - 32px)); border-radius: var(--orchard-radius-card); background: var(--orchard-surface); box-shadow: var(--orchard-elevation-floating); overflow: hidden;
+}
+.lab-push-off-notice .orchard-notice-action { display: flex; gap: var(--orchard-space-s); }

@@ -124,7 +124,7 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
     const order = await page.evaluate(partial => {
       const conversation = [...document.querySelectorAll<HTMLElement>('.lab-bot-conversation')].find(node => node.offsetParent !== null)!;
       const rows = [...conversation.querySelectorAll<HTMLElement>('.agent-message-assistant, details[data-item-change="restarted"]')];
-      return { reply: rows.findIndex(row => row.innerText.includes(partial)), restart: rows.findLastIndex(row => row.matches('details')) };
+      return { reply: rows.findIndex(row => row.innerText.includes(partial)), restart: rows.map(row => row.matches('details')).lastIndexOf(true) };
     }, PARTIAL);
     expect(order.reply, 'the kept reply comes before the restart line').toBeLessThan(order.restart);
     await page.close();

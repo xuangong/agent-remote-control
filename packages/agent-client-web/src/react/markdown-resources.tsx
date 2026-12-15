@@ -2,6 +2,7 @@ import { errorWords } from '@orchardworks/agent-client';
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { ResourceBinding } from '@orchardworks/agent-remote-protocol';
 
+import { Button } from '../primitives/Button.js';
 import { FilePreviewContext } from './FilePreviewContext.js';
 import { ImagePreview } from './ImagePreview.js';
 import { MarkdownImageFrame } from './MarkdownImageFrame.js';
@@ -120,9 +121,9 @@ export function MarkdownResourceImage({
   // A failure is a small line that says why, with Retry: never an empty box of the image's size.
   if (reason && !src) return <span className="agent-markdown-image-error">
     <span role="img" aria-label={`${alt ?? locator}: ${reason}`} title={reason}>{t('timeline.image.unavailable')}{' · '}{reason}</span>
-    <button type="button" className="agent-markdown-image-retry" aria-label={t('timeline.image.retryNamed', { alt: alt ?? locator })}
-      onClick={() => setRetried({ key, count: retries + 1 })}>{t('common.retry')}</button>
-    {preview ? <button type="button" className="agent-markdown-image-retry" onClick={event => preview.open({ locator, sourceLocator, context, returnFocus: event.currentTarget })}>{t('timeline.image.open')}</button> : null}
+    <Button size="small" className="agent-markdown-image-retry" aria-label={t('timeline.image.retryNamed', { alt: alt ?? locator })}
+      onClick={() => setRetried({ key, count: retries + 1 })}>{t('common.retry')}</Button>
+    {preview ? <Button size="small" className="agent-markdown-image-retry" onClick={event => preview.open({ locator, sourceLocator, context, returnFocus: event.currentTarget })}>{t('timeline.image.open')}</Button> : null}
   </span>;
   const frame = <MarkdownImageFrame key={key} frameRef={frameRef} src={src} alt={alt ?? locator} failure={reason}
     dimensions={detail?.status === 'available' ? detail.imageDimensions : undefined} />;

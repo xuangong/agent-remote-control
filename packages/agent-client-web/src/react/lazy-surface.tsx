@@ -3,6 +3,7 @@
 // keeps working. Nothing around a surface ever shows a fallback, and a surface whose code is already loaded renders in the frame that
 // opens it.
 import { createContext, createElement, useContext, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '../primitives/Button.js';
 import { Notice } from '../primitives/Notice.js';
 import { useSurfaceWords } from './surface-words.js';
@@ -103,15 +104,17 @@ function SurfaceWaiting({ frame, failed, retrying, pending, onRetry, onClose }: 
 /**
  * A dialog's, a sheet's or a viewer's waiting and failure states, in the place it would have opened: a card that belongs to the surface,
  * not to the page. It is not modal: everything else on the page stays usable. On a wide screen it stands where a dialog or popover
- * opens, near the top; on a phone at the bottom, where a sheet opens, above the tab bar (`--orchard-overlay-bottom-inset`, which the app
- * sets to its bar's height) and never over it. Escape and its Close close it; so does a change of place (`SurfacePlaceContext`), as
- * switching chats closes the surface.
+ * opens, near the top; on a phone at the top of the screen over the header, as an IM app's in-app banner, so it covers neither the
+ * latest lines of a chat (the link just tapped), its composer nor the tab bar. It renders in the document's body, above every part of the
+ * page, whatever frame opened it. Escape and its Close close it; so does a change of place (`SurfacePlaceContext`), as switching chats
+ * closes the surface.
  */
 function SurfaceCard({ failed, retrying, label, onClose, children }: { failed: boolean; retrying: boolean; label: string; onClose(): void; children: ReactNode }) {
   const place = useContext(SurfacePlaceContext);
   const opened = useRef(place);
   const latestClose = useRef(onClose); latestClose.current = onClose;
   useEffect(() => { if (place !== opened.current) latestClose.current(); }, [place]);
-  return <section role="dialog" aria-modal="false" aria-label={label} className="agent-surface-waiting agent-surface-card" data-frame="overlay" data-failed={failed ? '' : undefined} data-retrying={retrying ? '' : undefined}
+  const card = <section role="dialog" aria-modal="false" aria-label={label} className="agent-surface-waiting agent-surface-card" data-frame="overlay" data-failed={failed ? '' : undefined} data-retrying={retrying ? '' : undefined}
     onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>{children}</section>;
+  return typeof document === 'undefined' ? card : createPortal(card, document.body);
 }

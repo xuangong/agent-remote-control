@@ -94,7 +94,7 @@ it('says why a coding agent is unavailable from the Host\'s facts, and which pro
 it('has the same words for every reason in English and in Chinese', () => {
   const en = translator('en'), zh = translator('zh');
   const reasons = [['not_found', { searched: 3 }], ['shim_entry_missing', {}], ['version_too_old', { found: '1', minimum: '2' }], ['version_check_failed', { timeoutSeconds: 15 }],
-    ['version_check_failed', { exitCode: 1 }], ['version_check_failed', {}], ['codex_daemon', {}], ['not_absolute', {}], ['not_a_file', {}]] as const;
+    ['version_check_failed', { exitCode: 1 }], ['version_check_failed', {}], ['codex_daemon', {}], ['not_absolute', {}], ['not_a_file', {}], ['runtime_preparing', {}]] as const;
   for (const [code, data] of reasons) {
     const words = providerReasonWords(code, data)!;
     expect(words, code).toBeDefined();
@@ -103,6 +103,8 @@ it('has the same words for every reason in English and in Chinese', () => {
     expect(zh(words.key, words.params)).not.toBe(en(words.key, words.params));
   }
   expect(providerReasonWords('not_found')).toBeUndefined();
+  // A runtime that could not be prepared shows the Host's own text: npm's error and when it tries again.
+  expect(providerReasonWords('runtime_failed')).toBeUndefined();
   expect(errorWords(Object.assign(new Error('x'), { messageKey: 'hosts.providers.reason.notAFile' }), zh)).toBe('这个路径上没有文件。');
 });
 
@@ -192,4 +194,16 @@ it('records the settings it reads, and shows the recorded ones with no switch to
   expect(offline.querySelector('.lab-host-recorded')?.textContent).toMatch(/^Recorded .*(1969|1970).*, before it went offline$/);
   expect(container.querySelector('.lab-host-recorded')).toBeNull();
   expect(container.querySelector('[role="switch"]')).not.toBeNull();
+});
+
+it('shows Copilot as preparing while its Host prepares the runtime, and the Host\'s cause when that failed', async () => {
+  const settings: HostProviderSettings = { revision: 'one', providers: [
+    { providerId: 'copilot', displayName: 'GitHub Copilot', state: 'unavailable', reasonCode: 'runtime_preparing', reason: 'GitHub Copilot is being prepared.' },
+    { providerId: 'pi', displayName: 'pi', state: 'unavailable', reasonCode: 'runtime_failed', reason: 'Runtime could not be prepared: npm error code ETIMEDOUT.' },
+  ] };
+  const service = { providerSettings: vi.fn(async () => structuredClone(settings)), hosts: async () => ({ hosts: [host] }), pair: vi.fn() };
+  const container = await render(<HostProviders host={host} service={service as unknown as HostPairingService} visible />);
+  await act(async () => {});
+  expect(container.textContent).toContain('Preparing: this computer is downloading Copilot');
+  expect(container.textContent).toContain('npm error code ETIMEDOUT');
 });

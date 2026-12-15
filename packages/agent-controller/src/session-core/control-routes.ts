@@ -14,7 +14,7 @@ import { jsonBytes } from '../succession-persistence.js';
 import { changeSessionRef, describeSessionRefs, SessionRefError, validTarget } from '../session-refs.js';
 import { browseWorkspaceFolders, createWorkspaceFolder } from '../workspace-folders.js';
 import { inspectFolderRepository, policyFolderOpener, systemFolderGit } from '../folder-repository.js';
-import type { AgentHostRequestDiagnostic } from './types.js';
+import type { AgentHostRequestDiagnostic, AgentHostRuntimeOptions } from './types.js';
 import type { SessionCoreContext } from './context.js';
 import { boundedSourceIdentity, failureResponse, HostRequestError, json, parseAttachRequest, parseBody, parseCreateRequest, parseRenameRequest, parseStopRequest, publicBinding, requestOperation, requiredString } from './requests.js';
 
@@ -210,7 +210,7 @@ export function createControlRoutes(ctx: SessionCoreContext) {
         && existing?.providerId === selectedProvider && existing?.nativeSessionId === payload?.nativeSessionId
         && !!existing && !!liveAgent(existing.agentId) && payload?.takeOver === undefined;
       if (!recovering && typeof selectedProvider === 'string' && options.providerEnabled?.(selectedProvider) === false) {
-        throw new HostRequestError(403, 'provider_disabled', 'This provider is disabled or unavailable on the Host. Enable it in Settings.');
+        throw new HostRequestError(403, 'provider_disabled', providerRefusal(selectedProvider, options.providerState?.(selectedProvider)));
       }
       if (request.method === 'GET') {
         const providerId = requiredString(url.searchParams.get('providerId'), 'providerId');
@@ -360,4 +360,16 @@ export function createControlRoutes(ctx: SessionCoreContext) {
     } finally { clearTimeout(timer); release(); }
   }
   return { create, control, controlRequest, cancelAgent };
+}
+
+/** Why a provider refuses work, and what to do: it is turned off, its native program is missing or still being prepared, or it is unknown here. */
+export function providerRefusal(providerId: string, state: ReturnType<NonNullable<AgentHostRuntimeOptions['providerState']>>): string {
+  const name = state?.displayName ?? providerId;
+  if (state?.state === 'disabled') return `${name} is turned off on this Host. Turn it on in Settings > Computers > Providers.`;
+  if (state?.state === 'unavailable') {
+    const reason = state.reason?.trim() || `${name} was not found on this Host.`;
+    return /being prepared/.test(reason) ? `${reason} Retry when it is ready; nothing needs to be turned on.`
+      : `${name} is not available on this Host: ${reason} Fix that on the Host, or choose ${name}'s executable in Settings > Computers > Providers.`;
+  }
+  return `${name} is not available on this Host. Check Settings > Computers > Providers.`;
 }

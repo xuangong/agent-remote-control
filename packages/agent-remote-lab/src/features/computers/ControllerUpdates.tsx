@@ -33,6 +33,14 @@ export function ControllerUpdates({ service, hosts }: { service: HostPairingServ
   const [checking, setChecking] = useState(false);
   const refreshRelease = useRef<() => void>(() => {});
   const [statuses, setStatuses] = useState<Record<string, ControllerUpdateStatus>>({});
+  // The time the retry buttons were last judged by; it moves on when the next back-off ends so that button turns on.
+  const [clock, setClock] = useState(() => Date.now());
+  const nextRetry = Math.min(...Object.values(statuses).flatMap(status => status.phase === 'failed' && (status.retryAfter ?? 0) > clock ? [status.retryAfter!] : []));
+  useEffect(() => {
+    if (!Number.isFinite(nextRetry)) return;
+    const timer = setTimeout(() => setClock(Date.now()), Math.max(0, nextRetry - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [nextRetry]);
   const current = useRef({ service, hosts }); current.current = { service, hosts };
   const mutationEpoch = useRef(0);
   const requests = useRef(new Map<string, { version: string; operationId: string }>());
@@ -114,13 +122,16 @@ export function ControllerUpdates({ service, hosts }: { service: HostPairingServ
         const needsBridge = release && host.controller && controllerUpgradeBridgeVersion(release, host.controller);
         const continueUpdate = needs && eligible.includes(host) && status?.phase === 'succeeded' && status.version === host.controller?.version && status.version !== release?.version;
         const completed = status?.version === host.controller?.version && host.controller?.revision === release?.revision && host.online;
+        // A failed version may be retried once the Controller's back-off ends; a newer release can be installed at once.
+        const waitRetry = status?.phase === 'failed' && status.version === target?.version && (status.retryAfter ?? 0) > clock;
         return <li key={host.id}><div className="lab-controller-host-name" title={hostDisplayLabel(host, t)} role="region" aria-label={t('hosts.updates.hostName')} tabIndex={0}><strong>{labels.get(host.id) ?? host.name}</strong></div><span>{host.controller?.version ?? t('hosts.updates.versionMissing')} · {host.online ? t('common.online') : t('common.offline')}</span>
           {status && status.phase !== 'idle' ? <small role="status">{completed ? t('hosts.updates.phaseSucceeded') : continueUpdate ? t('hosts.updates.continueTo', { version: release?.version ?? '' }) : status.phase === 'succeeded' && status.version !== release?.version ? t('hosts.updates.bridgeInstalled') : t(phaseKeys[status.phase])}{!completed && status.message ? ` ${status.message}` : ''}</small> : null}
           {needsBridge ? <small>{target ? t('hosts.updates.bridgeTarget', { bridge: target.version, version: release?.version ?? '' }) : t('hosts.updates.bridgeNeeded')}</small> : null}
           {!host.controller?.remoteUpdate ? <small>{t('hosts.updates.launcher')}</small> : null}
           {needs && release && host.controller && !target && !needsBridge ? <small>{t('hosts.updates.unsupported', { version: release.version, current: host.controller.version })}</small> : null}
           {health[host.id] ? <ControllerHealthDetails value={health[host.id]!} /> : null}
-          {needs && eligible.includes(host) ? <Button disabled={busy || (!!status && ['downloading', 'waiting', 'restarting'].includes(status.phase))} onClick={() => setConfirm([host.id])}>{status?.phase === 'failed' ? t('hosts.updates.retryUpdate') : t('hosts.updates.updateHost')}</Button> : null}
+          {waitRetry ? <small>{t('hosts.updates.retryAt', { time: new Date(status!.retryAfter!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}</small> : null}
+          {needs && eligible.includes(host) ? <Button disabled={busy || waitRetry || (!!status && ['downloading', 'waiting', 'restarting'].includes(status.phase))} onClick={() => setConfirm([host.id])}>{status?.phase === 'failed' ? t('hosts.updates.retryUpdate') : t('hosts.updates.updateHost')}</Button> : null}
         </li>;
       })}</ul>
       {release ? <a href={`https://github.com/xuangong/agent-remote-control/releases/tag/controller-v${release.version}`} target="_blank" rel="noreferrer">{t('hosts.updates.notes')}</a> : null}

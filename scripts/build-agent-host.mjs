@@ -49,8 +49,23 @@ try {
     description: 'Agent Remote Controller CLI: connect local Codex, Claude Code, Copilot, OpenCode and pi to a Relay.',
     type: 'module', bin: { 'agent-remote-controller': 'dist/launcher.js' }, engines: { node: '>=22' }, os: ['darwin', 'linux', 'win32'],
     files: ['dist', 'README.md', 'licenses', 'NOTICE', 'build-info.json'],
-    dependencies: sdkDependencies,
+    dependencies: sdkDependencies, bundleDependencies: Object.keys(sdkDependencies).sort(),
   }, null, 2) + '\n');
+  // The package carries its whole dependency tree and declares nothing a registry would have to supply, so any npm install of it
+  // (a first install, this updater's offline install, or the online install of a Controller from before 0.3.61) fetches nothing.
+  console.log('Installing the bundled dependencies...');
+  await exec(...packageManager('npm', ['install', '--omit=optional', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock']),
+    { cwd: stage, timeout: 600000, maxBuffer: 8 * 1024 * 1024 });
+  // Koffi is the Copilot SDK's foreign-function binding for running the CLI inside this process; the provider runs the CLI over stdio
+  // and never loads it. Its prebuilt binaries are platform packages, so a bundled copy would try to compile itself at install.
+  await rm(join(stage, 'node_modules/koffi'), { recursive: true, force: true });
+  // The Copilot CLI's native runtime, a platform package of about 300 MB, is not part of the package: the Controller prepares it in its
+  // state directory when Copilot is first needed (copilot-runtime.ts). The bundled loader's list of those packages goes, so no npm
+  // install ever reaches for one.
+  const copilotManifest = join(stage, 'node_modules/@github/copilot/package.json');
+  const copilot = await readJson(copilotManifest);
+  delete copilot.optionalDependencies;
+  await writeFile(copilotManifest, JSON.stringify(copilot, null, 2) + '\n');
   const provenance = await controllerBuildProvenance(root);
   await writeFile(join(stage, 'build-info.json'), JSON.stringify({ version: manifest.version, ...provenance,
     builtAt: new Date().toISOString(), dependencies: sdkDependencies }, null, 2) + '\n');

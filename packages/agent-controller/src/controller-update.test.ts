@@ -2,7 +2,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { controllerNpm, createControllerUpdater, installControllerRelease, pruneControllerPackages, refreshInstalledLauncher, removeUnusedClaudeRuntime } from './controller-update.js';
+import { RETRY_BASE_MS, commandFailure, ControllerUpdateStepError, controllerNpm, createControllerUpdater, installControllerRelease, pruneControllerPackages, refreshInstalledLauncher, removeUnusedClaudeRuntime } from './controller-update.js';
 const roots: string[] = [];
 afterEach(async () => { vi.useRealTimers(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 async function directory() { const root = await mkdtemp(join(tmpdir(), 'controller-update-')); roots.push(root); return root; }
@@ -37,17 +37,43 @@ it('fails explicitly when restart admission is unavailable instead of polling in
     expect(restart).not.toHaveBeenCalled();
   } finally { await updater.close(); }
 });
-it('reports a failed download without stopping the running Controller and allows explicit retry', async () => {
-  const stateDir = await directory(); let attempts = 0; const restart = vi.fn();
-  const updater = createControllerUpdater({ stateDir, identity, release: async () => release,
+it('reports a failed download without stopping the running Controller and allows explicit retry after its back-off', async () => {
+  const stateDir = await directory(); let attempts = 0; const restart = vi.fn(); let now = 1_000_000;
+  const updater = createControllerUpdater({ stateDir, identity, release: async () => release, now: () => now,
     install: async () => { attempts++; throw new Error('Network unavailable'); }, beginRestart: () => true, restart });
   try {
     await updater.request('0.2.0', 'operation-one');
     await expect.poll(async () => (await updater.status()).phase).toBe('failed');
     expect(restart).not.toHaveBeenCalled();
+    now += RETRY_BASE_MS;
     await updater.request('0.2.0', 'operation-one');
     await expect.poll(() => attempts).toBe(2);
     await expect(updater.request('0.1.0', 'operation-old')).rejects.toThrow();
+  } finally { await updater.close(); }
+});
+it('backs off repeated failures of one version: a retry inside the wait answers with the failure and installs nothing', async () => {
+  const stateDir = await directory(); let attempts = 0; let now = 1_000_000;
+  const updater = createControllerUpdater({ stateDir, identity, release: async () => release, now: () => now,
+    install: async () => { attempts++; throw new Error('Controller update failed at install: exit code 1\nnpm error code ENOTCACHED'); }, beginRestart: () => true, restart: vi.fn() });
+  try {
+    await updater.request('0.2.0', 'operation-one');
+    await expect.poll(() => updater.status()).toMatchObject({ phase: 'failed', failures: 1, retryAfter: now + RETRY_BASE_MS,
+      message: expect.stringContaining('npm error code ENOTCACHED') });
+    for (const operation of ['operation-one', 'operation-two']) expect(await updater.request('0.2.0', operation)).toMatchObject({ phase: 'failed', failures: 1 });
+    expect(attempts).toBe(1);
+    now += RETRY_BASE_MS;
+    await updater.request('0.2.0', 'operation-one');
+    await expect.poll(() => updater.status()).toMatchObject({ phase: 'failed', failures: 2, retryAfter: now + 2 * RETRY_BASE_MS });
+    now += RETRY_BASE_MS;
+    expect(await updater.request('0.2.0', 'operation-one')).toMatchObject({ phase: 'failed', failures: 2 });
+    expect(attempts).toBe(2);
+    // The wait survives a restart of the Controller: it is read back from the saved status.
+    await updater.close();
+    const restarted = createControllerUpdater({ stateDir, identity, release: async () => release, now: () => now,
+      install: async () => { attempts++; }, beginRestart: () => true, restart: vi.fn() });
+    expect(await restarted.request('0.2.0', 'operation-three')).toMatchObject({ phase: 'failed', failures: 2 });
+    expect(attempts).toBe(2);
+    await restarted.close();
   } finally { await updater.close(); }
 });
 it('rejects tampered packages before npm or any current installation is changed', async () => {
@@ -207,4 +233,34 @@ it('removes only the Claude SDK platform runtime from an installed release', asy
   expect((await readdir(join(nodeModules, '@anthropic-ai'))).sort()).toEqual(['claude-agent-sdk', 'sdk']);
   expect(await readdir(join(nodeModules, '@github'))).toEqual(['copilot-darwin-arm64']);
   await removeUnusedClaudeRuntime(join(nodeModules, 'missing'));
+});
+
+it('names the failed step and keeps the end of what the tool printed', () => {
+  const npmOutput = ['npm http fetch GET https://mirrors.example/npm/zod attempt 1 failed', ...Array.from({ length: 20 }, (_, index) => `npm verbose line ${index}`),
+    'npm error code ETIMEDOUT', 'npm error network request to https://mirrors.example/npm/zod failed'].join('\n');
+  const timedOut = commandFailure(Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM', stderr: npmOutput }), 240000);
+  expect(timedOut.split('\n')[0]).toBe('timed out after 240 s');
+  expect(timedOut).toContain('npm error network request to https://mirrors.example/npm/zod failed');
+  expect(timedOut).not.toContain('attempt 1 failed');
+  expect(commandFailure(Object.assign(new Error('Command failed'), { code: 1, stderr: '', stdout: 'Error: Cannot find module zod' }), 1000))
+    .toBe('exit code 1\nError: Cannot find module zod');
+  expect(commandFailure(Object.assign(new Error('spawn node ENOENT'), { code: 'ENOENT' }), 1000)).toBe('ENOENT: spawn node ENOENT');
+  const long = new ControllerUpdateStepError('install', 'x'.repeat(5000) + 'npm error the real cause');
+  expect(long.message.startsWith('Controller update failed at install: …')).toBe(true);
+  expect(long.message.endsWith('npm error the real cause')).toBe(true);
+  expect(long.message.length).toBeLessThanOrEqual(1000);
+});
+it('reports the download step with the HTTP status when the release download fails', async () => {
+  await expect(installControllerRelease(await directory(), release, (async () => new Response('missing', { status: 404 })) as typeof fetch))
+    .rejects.toThrow('Controller update failed at download: HTTP 404');
+});
+
+it('names the download URL and the network cause when the release download fails or stops', async () => {
+  const refused = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED 140.82.112.3:443'), { code: 'ECONNREFUSED' }) });
+  await expect(installControllerRelease(await directory(), release, (async () => { throw refused; }) as typeof fetch))
+    .rejects.toThrow(/^Controller update failed at download: Could not fetch https:\/\/github\.com\/.*controller-v0\.2\.0\/orchardworks-agent-remote-controller-0\.2\.0\.tgz: connection refused \(ECONNREFUSED: connect ECONNREFUSED 140\.82\.112\.3:443\)\./);
+  const reset = Object.assign(new TypeError('terminated'), { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) });
+  const stopping = new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array([1])); }, pull() { throw reset; } });
+  await expect(installControllerRelease(await directory(), release, (async () => new Response(stopping)) as typeof fetch))
+    .rejects.toThrow(/at download: The download of https:\/\/github\.com\/\S+ stopped: connection reset \(UND_ERR_SOCKET: other side closed\)\./);
 });

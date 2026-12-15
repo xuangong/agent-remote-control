@@ -3,7 +3,7 @@ import { Value } from '@sinclair/typebox/value';
 const object = { additionalProperties: false } as const;
 const providerId = Type.String({ minLength: 1, maxLength: 64, pattern: '^[a-z][a-z0-9-]*$' });
 /** Why a provider is unavailable, or why a chosen executable was refused; the code is stable, the Host's `reason` text is for people. */
-export const HostProviderReasonCode = Type.Union(['not_found', 'shim_entry_missing', 'version_too_old', 'version_check_failed', 'codex_daemon', 'not_absolute', 'not_a_file']
+export const HostProviderReasonCode = Type.Union(['not_found', 'shim_entry_missing', 'version_too_old', 'version_check_failed', 'codex_daemon', 'not_absolute', 'not_a_file', 'runtime_preparing', 'runtime_failed']
   .map(code => Type.Literal(code)));
 export type HostProviderReasonCode = Static<typeof HostProviderReasonCode>;
 /** Facts that fill in a reason in the person's language; never a command line, an environment value or program output. */

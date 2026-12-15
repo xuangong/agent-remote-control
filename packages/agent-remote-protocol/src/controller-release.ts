@@ -71,4 +71,6 @@ export interface ControllerReleaseDiscovery {
   bridgeError?: string;
 }
 export type ControllerUpdatePhase = 'idle' | 'downloading' | 'waiting' | 'restarting' | 'succeeded' | 'failed';
-export interface ControllerUpdateStatus { phase: ControllerUpdatePhase; version?: string; operationId?: string; message?: string; updatedAt: number }
+export interface ControllerUpdateStatus { phase: ControllerUpdatePhase; version?: string; operationId?: string; message?: string; updatedAt: number;
+  /** After a failure: how many attempts at this version failed in a row, and the time (ms) before which a retry answers with the failure. */
+  failures?: number; retryAfter?: number }

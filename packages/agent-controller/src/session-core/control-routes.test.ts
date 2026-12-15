@@ -111,6 +111,20 @@ describe('control routes: attach', () => {
     }, disabled);
     expect(parse(await recovering.control(request('/remote/attach', attach, { sessionId: 'agent-1' }))).status).toBe(200);
   });
+
+  it('says why a provider refuses work and what to do: turned off, still being prepared, or missing with its cause', async () => {
+    const refusal = async (state: { state: 'disabled' | 'unavailable'; displayName?: string; reason?: string } | undefined) =>
+      parse(await routes({}, { providerEnabled: () => false, providerState: () => state }).control(request('/remote/attach', attach, { sessionId: 'agent-1' }))).body;
+    expect(await refusal({ state: 'disabled', displayName: 'GitHub Copilot' })).toMatchObject({ code: 'provider_disabled',
+      error: 'GitHub Copilot is turned off on this Host. Turn it on in Settings > Computers > Providers.' });
+    const preparing = await refusal({ state: 'unavailable', displayName: 'GitHub Copilot', reason: 'GitHub Copilot is being prepared: the Controller is downloading its 1.0.83 runtime for this computer.' });
+    expect(preparing.error).toContain('is being prepared');
+    expect(preparing.error).toContain('Retry when it is ready');
+    const failed = await refusal({ state: 'unavailable', displayName: 'GitHub Copilot', reason: "GitHub Copilot's 1.0.83 runtime could not be prepared: npm install failed (npm error code ETIMEDOUT)." });
+    expect(failed.error).toContain('npm error code ETIMEDOUT');
+    expect(failed.error).not.toContain('Enable it in Settings');
+    expect((await refusal(undefined)).error).toContain('is not available on this Host');
+  });
 });
 
 describe('control routes: stop', () => {

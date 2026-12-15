@@ -1,9 +1,8 @@
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from '@playwright/test';
-import { build } from 'esbuild';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { expect, it } from 'vitest';
 import { onPreviewCleanup, previewFixture } from '@orchardworks/agent-relay-node/testing/preview-tunnel-fixture';
 
@@ -48,9 +47,8 @@ for (const engine of [chromium, webkit]) for (const width of [390, 1280]) {
       client.subscribeStatus(status => { if (status === 'ready') root.render(<View />); });
       client.start();
     `;
-    const bundled = await build({ stdin: { contents: source, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) },
-      bundle: true, write: false, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } });
-    browserScript = bundled.outputFiles[0]!.text;
+    const bundled = await bundleFixturePage(source);
+    browserScript = bundled.script;
     const browser = await engine.launch({ headless: true });
     onPreviewCleanup(() => browser.close());
     const page = await browser.newPage({ viewport: { width, height: 800 } });

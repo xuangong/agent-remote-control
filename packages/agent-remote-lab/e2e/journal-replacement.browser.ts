@@ -1,7 +1,6 @@
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from '@playwright/test';
-import { build } from 'esbuild';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 /**
@@ -55,10 +54,9 @@ beforeAll(async () => {
     }
     createRoot(document.getElementById('root')).render(<Screen />);
   `;
-  const bundle = await build({ stdin: { contents: source, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) }, bundle: true, write: false,
-    outfile: 'fixture.js', loader: { '.woff2': 'dataurl' }, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"development"' } });
-  script = bundle.outputFiles.find(file => file.path.endsWith('.js'))!.text;
-  css = bundle.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? '';
+  const bundle = await bundleFixturePage(source, { nodeEnv: 'development' });
+  script = bundle.script;
+  css = bundle.css;
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   browser = await chromium.launch({ headless: true });

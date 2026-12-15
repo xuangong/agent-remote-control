@@ -1,7 +1,6 @@
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
 import { chromium, webkit, type Page } from '@playwright/test';
-import { build } from 'esbuild';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 let url = '';
@@ -43,9 +42,8 @@ beforeAll(async () => {
     }
     createRoot(document.getElementById('root')).render(<Fixture />);
   `;
-  const bundled = await build({ stdin: { contents: source, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) },
-    bundle: true, write: false, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } });
-  script = bundled.outputFiles[0]!.text;
+  const bundled = await bundleFixturePage(source);
+  script = bundled.script;
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });

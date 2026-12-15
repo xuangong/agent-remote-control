@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { chromium, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 import { expect, it } from 'vitest';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { onPreviewCleanup, previewFixture } from '@orchardworks/agent-relay-node/testing/preview-tunnel-fixture';
 
 it('loads a prefixed Vite page through the authenticated tunnel and receives a real hot update', async () => {
@@ -38,8 +39,6 @@ it('loads a prefixed Vite page through the authenticated tunnel and receives a r
 });
 
 for (const engine of [chromium, webkit]) it(`preserves local Markdown images across streaming updates in ${engine.name()}`, async () => {
-  const { build } = await import('esbuild');
-  const { fileURLToPath } = await import('node:url');
   const workspace = await realpath(await mkdtemp(join(tmpdir(), 'arc-markdown-browser-')));
   onPreviewCleanup(() => rm(workspace, { recursive: true, force: true }));
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOioAAAAASUVORK5CYII=';
@@ -70,9 +69,8 @@ for (const engine of [chromium, webkit]) it(`preserves local Markdown images acr
     client.subscribeStatus(status => { window.fixtureStatus = status; if(status === 'ready') root.render(<View />); });
     client.start();
   `;
-  const bundled = await build({ stdin: { contents: source, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) }, bundle: true, write: false,
-    format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } });
-  browserScript = bundled.outputFiles[0]!.text;
+  const bundled = await bundleFixturePage(source);
+  browserScript = bundled.script;
   const browser = await engine.launch({ headless: true }); onPreviewCleanup(() => browser.close());
   const page = await browser.newPage(); page.setDefaultTimeout(10_000);
   const separator = f.alice.cookie.indexOf('=');
@@ -107,7 +105,6 @@ for (const engine of [chromium, webkit]) it(`preserves local Markdown images acr
 });
 
 for (const engine of [chromium, webkit]) it(`keeps authenticated preview navigation inside the workbench in ${engine.name()}`, async () => {
-  const { build } = await import('esbuild');
   const { fileURLToPath } = await import('node:url');
   const { readFile } = await import('node:fs/promises');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'arc-embedded-preview-')));
@@ -146,7 +143,7 @@ for (const engine of [chromium, webkit]) it(`keeps authenticated preview navigat
     function Workspace(){const controller=usePreviewController();const [open,setOpen]=useState(false);const trigger=useRef(null);return <><button style={{position:'fixed',bottom:0,left:0,zIndex:5}} ref={trigger} onClick={()=>setOpen(true)}>Host previews</button><SupportingRail id="preview-rail" label="Context" className="lab-context-rail" compact open={open} triggerRef={trigger} onClose={()=>setOpen(false)}><HostPreviewList controller={controller} onOpen={()=>setOpen(false)}/></SupportingRail><PreviewWorkspace {...(open?{inert:''}:{})} style={{height:'100dvh'}}><View/></PreviewWorkspace></>;}
     createRoot(document.getElementById('root')).render(<PreviewProvider client={new HttpPreviewClient(${JSON.stringify(f.url + f.alice.basePath)})} hostId=${JSON.stringify(f.hostId)} canManage><Workspace/></PreviewProvider>);
   `;
-  browserScript = (await build({ stdin: { contents: source, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) }, bundle: true, write: false, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } })).outputFiles[0]!.text;
+  browserScript = (await bundleFixturePage(source)).script;
   const browser = await engine.launch({ headless: true }); onPreviewCleanup(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, ...(engine === webkit ? { isMobile: true, hasTouch: true } : {}) });
   const separator = f.alice.cookie.indexOf('=');

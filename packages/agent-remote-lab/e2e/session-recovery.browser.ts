@@ -1,6 +1,5 @@
-import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from '@playwright/test';
-import { build } from 'esbuild';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { expect, it } from 'vitest';
 import { onPreviewCleanup, previewFixture } from '@orchardworks/agent-relay-node/testing/preview-tunnel-fixture';
 
@@ -44,10 +43,9 @@ for (const engine of [chromium, webkit]) it(`restores sessions and failed input 
     createRoot(document.getElementById('root')).render(<App baseUrl={base} transport={transport} directory={new SessionDirectoryClient(base, undefined, ${JSON.stringify(fixture.hostId)})} />);
   `;
   // The page gets the product's styles, including those the components import, from the bundle.
-  const bundle = await build({ stdin: { contents: source, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) }, bundle: true, write: false,
-    outfile: 'recovery.js', loader: { '.woff2': 'dataurl' }, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } });
-  script = bundle.outputFiles.find(file => file.path.endsWith('.js'))!.text;
-  css = bundle.outputFiles.find(file => file.path.endsWith('.css'))!.text;
+  const bundle = await bundleFixturePage(source);
+  script = bundle.script;
+  css = bundle.css;
   const browser = await engine.launch({ headless: true }); onPreviewCleanup(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   page.setDefaultTimeout(10000);

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react';
-import { build } from 'esbuild';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { expect, it, vi } from 'vitest';
 import { controllerContentSecurityPolicy } from '@orchardworks/agent-relay-core';
 import { onPreviewCleanup, previewFixture } from '@orchardworks/agent-relay-node/testing/preview-tunnel-fixture';
@@ -66,13 +66,12 @@ it('opens a root-mounted React Vite app with isolated login, manifest, API, navi
     } });
   backendPort = f.port;
   policy = controllerContentSecurityPolicy(f.url, 'arc.test');
-  const bundle = await build({ stdin: { contents: `import React,{useState} from 'react';import{createRoot}from'react-dom/client';
+  const bundle = await bundleFixturePage(`import React,{useState} from 'react';import{createRoot}from'react-dom/client';
     import{HttpPreviewClient}from'@orchardworks/agent-client';
     import{PreviewBrowser}from'../../agent-client-web/src/react/PreviewBrowser.tsx';
     const client=new HttpPreviewClient(${JSON.stringify(f.url + f.alice.basePath)});
-    function App(){const[url,setUrl]=useState();return <><button onClick={async()=>{try{setUrl(await client.enter(await client.open(${JSON.stringify(f.hostId)},${JSON.stringify(f.registration.id)},${JSON.stringify(f.target + '/')}),${JSON.stringify(f.registration.id)}))}catch(e){document.body.dataset.error=e.message}}}>Open tunnel</button>{url&&<PreviewBrowser url={url} target="Local app" visible browserKey="fixture" onClose={()=>setUrl(undefined)} onMinimize={()=>{}}/>}</>};createRoot(document.getElementById('root')).render(<App/>);`,
-    loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) }, bundle: true, write: false, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } });
-  script = bundle.outputFiles[0]!.text;
+    function App(){const[url,setUrl]=useState();return <><button onClick={async()=>{try{setUrl(await client.enter(await client.open(${JSON.stringify(f.hostId)},${JSON.stringify(f.registration.id)},${JSON.stringify(f.target + '/')}),${JSON.stringify(f.registration.id)}))}catch(e){document.body.dataset.error=e.message}}}>Open tunnel</button>{url&&<PreviewBrowser url={url} target="Local app" visible browserKey="fixture" onClose={()=>setUrl(undefined)} onMinimize={()=>{}}/>}</>};createRoot(document.getElementById('root')).render(<App/>);`);
+  script = bundle.script;
   // Connect directly, bypassing every proxy: under a system proxy, --no-proxy-server alone still left the mapped names unreachable.
   const browser = await chromium.launch({ headless: true, args: ['--host-resolver-rules=MAP *.arc.test 127.0.0.1', '--proxy-server=direct://', '--proxy-bypass-list=*'] });
   onPreviewCleanup(() => browser.close()); const context = await browser.newContext({ ignoreHTTPSErrors: true });

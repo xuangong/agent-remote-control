@@ -6,9 +6,17 @@ import { createHash } from 'node:crypto';
 import { busyNoteText, mainSessionBusy, type TeamMember } from '@orchardworks/agent-remote-protocol';
 import { assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 
-/** In a change: the seat's activity as its Host reports it, with how long its current step has run when busy. */
-export function recordActivity(team: SavedTeam, self: TeamMember, activity: TeamMember['activity'], now: number, stepForMs?: number): void {
+/** How far the start of the turn the runtime reports may drift from the one the seat holds (each report's delay) and still be that turn. */
+export const TURN_CLOCK_SLACK_MS = 10_000;
+
+/**
+ * In a change: the seat's activity as its Host reports it, with how long its current step and turn have run when busy. The turn's length comes
+ * from the runtime: a turn a Controller restart ended, while the Relay still held the seat busy, is another turn and never counts (IM audit N26).
+ */
+export function recordActivity(team: SavedTeam, self: TeamMember, activity: TeamMember['activity'], now: number, stepForMs?: number, turnForMs?: number): void {
   if (activity !== 'busy') { delete self.busySince; delete self.stepSince; return; }
+  const started = turnForMs === undefined ? undefined : now - turnForMs;
+  if (started !== undefined && (self.busySince === undefined || Math.abs(self.busySince - started) > TURN_CLOCK_SLACK_MS)) { self.busySince = started; delete self.stepSince; }
   self.busySince ??= now;
   self.stepSince = Math.max(self.busySince, stepForMs === undefined ? self.stepSince ?? self.busySince : now - stepForMs);
   if (team.inbox) noteBusy(team, self, now);

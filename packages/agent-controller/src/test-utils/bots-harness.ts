@@ -104,9 +104,10 @@ export async function botsHarness(options: { /** The timeline entries the main s
       for (const id of sessions.keys()) { const payload = sessions.get(id)!.payload; payload.status = 'idle'; payload.activeTurn = null; payload.pendingInteractions = []; payload.runtimeInfo.status = 'idle'; }
       runtime = start(); await runtime.ready;
     },
-    busy(id: string, active: boolean) {
+    /** The session's runtime runs a turn, started `turnForMs` ago, or none. */
+    busy(id: string, active: boolean, turnForMs = 0) {
       const payload = sessions.get(id)!.payload;
-      payload.status = active ? 'running' : 'idle'; payload.activeTurn = active ? { turnId: 'turn' } : null; payload.runtimeInfo.status = payload.status;
+      payload.status = active ? 'running' : 'idle'; payload.activeTurn = active ? { turnId: 'turn', startedAt: new Date(Date.now() - turnForMs).toISOString() } : null; payload.runtimeInfo.status = payload.status;
     },
     async close() { await runtime.close(); await cache.close(); for (const path of [directory, state]) await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); },
   };

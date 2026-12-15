@@ -1,4 +1,4 @@
-// A conversation's composer region: its status line, the background-work line, the context above the input (host notice, references, notices), the
+// A conversation's composer region: its status line, then the dock in the conversation's column with the background-work line, the context above the input (host notice, references, notices), the
 // collapse toggle and the composer itself, which the region keeps collapsed or open.
 import { useId, useRef, useState, type ComponentProps } from 'react';
 import type { AgentReplicaState, RemoteSessionState, RemoteSessionStatus, SessionNotice } from '@orchardworks/agent-client';
@@ -53,10 +53,10 @@ export function ConversationComposer({ composerStatus, composerContext, composer
   const toastToggleAnchor = useToastAnchor<HTMLButtonElement>(visible && !!state?.agent);
   return <div className="lab-composer-region">
     {composerStatus}
-    {/* Work the session's CLI runs beside its turns: one line while any runs, in every conversation (V22). */}
-    {/* The line is a state like the header's: a saved copy the Relay has not confirmed yet may hold work long ended, so it waits for the confirmation (V13, V28). */}
-    <BackgroundTasksLine tasks={syncing ? undefined : state?.agent?.runtimeInfo.backgroundTasks} />
     <div ref={toastAnchor} className="lab-composer-dock" hidden={!state?.agent && !nativeTakeover && !draftOnly && !hasTarget} data-collapsed={composerHidden || undefined}>
+      {/* Work the session's CLI runs beside its turns: one line while any runs, in every conversation, in the conversation's column (V22). */}
+      {/* The line is a state like the header's: a saved copy the Relay has not confirmed yet may hold work long ended, so it waits for the confirmation (V13, V28). */}
+      <BackgroundTasksLine tasks={syncing ? undefined : state?.agent?.runtimeInfo.backgroundTasks} />
       <div className="lab-composer-context" hidden={composerHidden}>
         {uninstalledNotice ? <UninstalledHostNotice notice={uninstalledNotice} /> : null}
         {hostNotice ? <p className="lab-composer-host-notice" role="status">{hostNotice}</p> : null}

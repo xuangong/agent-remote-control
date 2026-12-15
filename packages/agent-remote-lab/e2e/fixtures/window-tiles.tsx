@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 // A Window of 1 to 4 tiles in the real Workbench (?tiles=N, default 3; ?bots=1 makes its group a group of bots), each tile a
 // long conversation; ?workbench=1 makes the Window the workbench of the standing bot Reviewer, with its main tile first and a kept sub-session second; ?docks=N docks 1 or 2 more sessions beside them, and ?working=tile-2,… names the sessions that are working.
-// ?settings gives each session a model and an effort setting, and ?users=N makes every Nth row a message of the person's.
+// ?settings gives each session a model and an effort setting, ?users=N makes every Nth row a message of the person's, and ?background=1 gives each session a long command running in the background.
 // The Window workspace answers from memory and the sessions from a recorded transport; no Relay runs.
 import { createRoot } from 'react-dom/client';
 import { applyGroupOperation, createWindowView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
@@ -48,6 +48,8 @@ const settings = params.has('settings') ? [
   { id: 'model', category: 'model' as const, label: 'Model', value: 'recorded-large', mutable: true, scope: 'session' as const, options: [{ value: 'recorded-large', label: 'Recorded Large' }, { value: 'recorded-small', label: 'Recorded Small' }] },
   { id: 'effort', category: 'model' as const, label: 'Reasoning effort', value: 'medium', mutable: true, scope: 'session' as const, options: [{ value: 'low', label: 'low' }, { value: 'medium', label: 'medium' }] },
 ] : undefined;
+const backgroundTasks = params.has('background') ? [{ id: 'watch', kind: 'command' as const, status: 'running' as const, startedAt: '2026-11-20T05:10:00Z',
+  title: `pnpm --filter @orchardworks/agent-remote-lab exec vitest --watch --reporter=verbose ${'src/conversation/ConversationComposer.test.tsx '.repeat(6)}` }] : undefined;
 const userEvery = Math.max(0, Number(params.get('users') ?? 0));
 const workbench = params.has('workbench');
 // ?width=N sets every tile's width and ?folded=tile-N,… folds the named tiles, to see a tile at a given width and as a rail.
@@ -103,7 +105,7 @@ const entries = (agentId: string) => Array.from({ length: TOTAL }, (_, index) =>
     ? { type: 'user_message' as const, messageId: `${agentId}-${index + 1}`, text: zh ? `${agentId} 的第 ${index + 1} 个问题` : `Question ${index + 1} of ${agentId}` }
     : guide ? { type: 'assistant_message' as const, messageId: `${agentId}-${index + 1}`, text: guideSay(agentId, index) }
     : { type: 'assistant_message' as const, messageId: `${agentId}-${index + 1}`, text: zh ? `${agentId} 的第 ${index + 1} 条。${'不能被遮住的对话文字。'.repeat(3)}` : `Item ${index + 1} of ${agentId}. ${'Readable conversation text that must stay uncovered. '.repeat(3)}` } }));
-const snapshot = (agentId: string) => ({ ...replicaState.agent!, id: agentId, status: statusOf(agentId), runtimeInfo: { ...replicaState.agent!.runtimeInfo, sessionId: agentId, status: statusOf(agentId), ...(settings ? { settings } : {}),
+const snapshot = (agentId: string) => ({ ...replicaState.agent!, id: agentId, status: statusOf(agentId), runtimeInfo: { ...replicaState.agent!.runtimeInfo, sessionId: agentId, status: statusOf(agentId), ...(settings ? { settings } : {}), ...(backgroundTasks ? { backgroundTasks } : {}),
   ...(guide && agentId === 'tile-2' ? { goal: { objective: zh ? 'pnpm test 连续三次通过' : 'pnpm test passes three times in a row', status: 'complete' as const, iterations: 4, tokensUsed: 41_200, timeUsedSeconds: 1260, actions: [] } } : {}) } });
 const transport: RemoteAgentTransport & Pick<HttpWebSocketTransport, 'listProviders' | 'createAgent' | 'resumeAgent'> = {
   listProviders: async () => [{ providerId: 'recorded', displayName: 'Recorded' }],

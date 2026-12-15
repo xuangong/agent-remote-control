@@ -72,8 +72,11 @@ const base = createReplicaState();
 // ?empty=1 is a new assistant's chat: no row yet, nothing waiting, though the page may still claim older history (?older=1).
 const empty = params.get('empty') === '1';
 const answered = empty || params.get('pending') === 'none';
+// ?background=1: a long command the conversation's CLI runs in the background (conversation-column V22).
+const backgroundTasks = params.get('background') === '1' ? [{ id: 'watch', kind: 'command' as const, status: 'running' as const, startedAt: '2026-11-20T05:10:00Z',
+  title: `pnpm --filter @orchardworks/agent-remote-lab exec vitest --watch --reporter=verbose ${'src/conversation/ConversationComposer.test.tsx '.repeat(6)}` }] : undefined;
 const state: AgentReplicaState = { ...base, agent: { ...conversation.snapshot, status: empty ? 'idle' : answered ? 'running' : 'waiting', runtimeInfo: { ...conversation.snapshot.runtimeInfo, sessionId: conversation.snapshot.runtimeInfo?.sessionId ?? 'chief-session',
-  ...(manyChildren.length ? { childSessions: manyChildren } : {}) } },
+  ...(manyChildren.length ? { childSessions: manyChildren } : {}), ...(backgroundTasks ? { backgroundTasks } : {}) } },
   pendingInteractions: answered ? [] : [...conversation.pendingInteractions, invalid],
   timeline: { ...base.timeline, epoch: 'fixture', initialized: true, entries: empty ? [] : conversation.entries, nextSeq: empty ? 1 : conversation.entries.length + 1, hasOlder: params.get('older') === '1' },
   outgoingMessages: empty ? [] : [

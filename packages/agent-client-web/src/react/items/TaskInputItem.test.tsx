@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
-import { parseTaskInputs, BOT_INSTRUCTIONS_VERSION, busyNoteText, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, restartedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
+import { parseTaskInputs, BOT_INSTRUCTIONS_VERSION, busyNoteText, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, restartedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText, withCutReplyNote } from '@orchardworks/agent-remote-protocol';
 import { TaskDirectoryContext } from '../TaskDirectory.js';
 import { render } from '../../test/setup.js';
 import { UserMessageItem } from './MessageItem.js';
@@ -149,6 +149,22 @@ it('shows the notice of a Controller restart as one line saying since when by th
   expect(line.querySelector('summary')?.textContent).not.toContain('2026-12-10T11:00Z');
   expect(line.textContent).toContain('your running turn and 1 background task');
   expect(container.querySelector('.agent-message-user')).toBeNull();
+});
+
+it('never shows the note of a cut reply the Controller gave the runtime: the restart stays one line and the person\'s bubble their own words (IM audit N26)', async () => {
+  const words = 'The keeper climbed the stairs';
+  const restart = await render(<UserMessageItem item={message(withCutReplyNote(restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 0 }), words))} />);
+  expect(restart.querySelectorAll('details[data-item-change="restarted"]')).toHaveLength(1);
+  expect(restart.textContent).not.toContain(words);
+  expect(restart.querySelector('.agent-message-user')).toBeNull();
+  const note = { revision: 1, references: [{ address: 'host/codex/main', title: 'Chief', origin: 'source' as const }] };
+  for (const item of [message(withCutReplyNote('Please continue the story.', words)), message(withCutReplyNote(appendSessionReferences('Please continue the story.', note), words)),
+    { ...message(withCutReplyNote('Please continue the story.', words)), content: [{ type: 'text' as const, text: 'Please continue the story.' }, { type: 'text' as const, text: withCutReplyNote('', words) }] }]) {
+    const person = await render(<UserMessageItem item={item} />);
+    expect(person.querySelector('.agent-message-user')?.textContent).toContain('Please continue the story.');
+    expect(person.textContent).not.toContain(words);
+    expect(person.textContent).not.toContain('cut-reply');
+  }
 });
 
 it('keeps a single event as its own line, and cards beside folded events stay visible', async () => {

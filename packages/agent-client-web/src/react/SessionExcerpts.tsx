@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Translate } from '@orchardworks/agent-client';
 import { useTranslate } from './locale.js';
-import { splitSessionExcerpts, splitSessionReferences, type AgentTimelineItem, type SessionExcerpt, type SessionReferenceNote } from '@orchardworks/agent-remote-protocol';
+import { splitCutReply, splitSessionExcerpts, splitSessionReferences, type AgentTimelineItem, type SessionExcerpt, type SessionReferenceNote } from '@orchardworks/agent-remote-protocol';
 
 /** Opens the session an excerpt was quoted from; without it, an excerpt only names its source. */
 export const SessionExcerptNavigation = createContext<((source: SessionExcerpt['source']) => void | Promise<void>) | undefined>(undefined);
@@ -20,17 +20,27 @@ export function withoutSessionExcerpts(item: UserMessage): { item: UserMessage; 
   return split.excerpts.length ? { item: { ...item, text: split.text }, excerpts: split.excerpts } : { item, excerpts: [] };
 }
 
-/** The user's message with the reference note at the end of its text, before any excerpts, taken out. */
+/**
+ * The user's message with the notes a Host added at the end of its text, before any excerpts, taken out: the reference note, which is shown,
+ * and a cut reply's note, which tells the agent what the person already sees above (IM audit N26).
+ */
 export function withoutSessionReferences(item: UserMessage): { item: UserMessage; note?: SessionReferenceNote } {
+  const referenced = withoutLastNote(item, text => { const split = splitSessionReferences(text); return split.note ? { text: split.text, note: split.note } : undefined; });
+  const cut = withoutLastNote(referenced.item, text => { const split = splitCutReply(text); return split.words === undefined ? undefined : { text: split.text }; });
+  return referenced.note ? { item: cut.item, note: referenced.note } : { item: cut.item };
+}
+type NoteSplit = (text: string) => { text: string; note?: SessionReferenceNote } | undefined;
+/** The message with one note taken off the end of its text, or off its last text part. */
+function withoutLastNote(item: UserMessage, split: NoteSplit): { item: UserMessage; note?: SessionReferenceNote } {
   const last = item.content?.at(-1);
   if (item.content && last?.type === 'text') {
-    const split = splitSessionReferences(last.text);
-    if (!split.note) return { item };
-    const content = split.text ? [...item.content.slice(0, -1), { ...last, text: split.text }] : item.content.slice(0, -1);
-    return { item: { ...item, text: splitSessionReferences(item.text).text, content }, note: split.note };
+    const taken = split(last.text);
+    if (!taken) return { item };
+    const content = taken.text ? [...item.content.slice(0, -1), { ...last, text: taken.text }] : item.content.slice(0, -1);
+    return { item: { ...item, text: split(item.text)?.text ?? item.text, content }, ...(taken.note ? { note: taken.note } : {}) };
   }
-  const split = splitSessionReferences(item.text);
-  return split.note ? { item: { ...item, text: split.text }, note: split.note } : { item };
+  const taken = split(item.text);
+  return taken ? { item: { ...item, text: taken.text }, ...(taken.note ? { note: taken.note } : {}) } : { item };
 }
 
 /** The references a message told its agent about, each opening its session where the page can. */

@@ -10,7 +10,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createWindowView } from '@orchardworks/agent-remote-protocol';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
-import { hasTools, inputs } from './bot-team.js';
+import { hasTools, inputs, said } from './bot-team.js';
 import { launchBrowser, openPageIn, resetWindows } from './browser.js';
 import { botRow, holdsText, showsText } from './page.js';
 import { ownBubbles, sendAndTime, settled } from './send-at-release.js';
@@ -108,7 +108,7 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
     const readBots = when === 'down' ? await stack.holdBotsRead() : undefined;
     await stack.startController();
     if (readBots) {
-      await expect.poll(() => (stack.provider.session(session)?.sent ?? []).includes(text) && stack.provider.session(session)?.isRunning(), { timeout: 15_000 }).toBe(true);
+      await expect.poll(() => said(stack, session).includes(text) && stack.provider.session(session)?.isRunning(), { timeout: 15_000 }).toBe(true);
       readBots();
     }
     if (when === 'back') {
@@ -128,7 +128,7 @@ describe.each([{ layout: 'desktop' as const }, { layout: 'phone' as const }])('E
     // One copy of the message, delivered once, and none left saying its delivery is in doubt.
     expect(await ownBubbles(page, text), 'the message shows once').toBe(1);
     expect(await page.locator('.lab-bot-conversation .agent-outgoing-message', { hasText: text }).count(), 'no sent copy waits beside its echo').toBe(0);
-    expect((stack.provider.session(session)?.sent ?? []).filter(sent => sent === text), 'the runtime received the message once').toHaveLength(1);
+    expect(said(stack, session).filter(sent => sent === text), 'the runtime received the message once').toHaveLength(1);
     expect(await page.locator('.lab-bot-conversation [data-delivery-state="unconfirmed"], .lab-bot-conversation [data-delivery-state="failed"]').count(), 'no copy reads as unconfirmed or failed').toBe(0);
     expect(await conversationText(page)).not.toContain('Delivery not confirmed');
 

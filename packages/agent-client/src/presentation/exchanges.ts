@@ -1,4 +1,4 @@
-import { parseTaskInputs, splitSessionReferences, type BotThreadMessage, type ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
+import { parseTaskInputs, splitCutReply, splitSessionReferences, type BotThreadMessage, type ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 import type { Turn } from './turns.js';
 
 /**
@@ -44,7 +44,7 @@ export const isBotMessageTool = (name: string): boolean => /^(?:mcp__)?agent_rem
 export function inboundFrames(entry: ProjectedTimelineEntry | undefined): { messages: Array<{ messageId: string; from: string; body: string }>; only: boolean } {
   const item = entry?.item;
   if (!item || item.type !== 'user_message' || item.content?.some(part => part.type !== 'text')) return { messages: [], only: false };
-  const inputs = parseTaskInputs(splitSessionReferences(item.text).text) ?? [];
+  const inputs = parseTaskInputs(splitCutReply(splitSessionReferences(item.text).text).text) ?? [];
   const messages = inputs.flatMap(input => input.kind === 'assistant' ? [{ messageId: input.messageId, from: input.from, body: input.body }] : []);
   return { messages, only: inputs.length > 0 && messages.length === inputs.length };
 }

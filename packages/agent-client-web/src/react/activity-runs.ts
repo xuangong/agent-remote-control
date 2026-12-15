@@ -1,10 +1,10 @@
-import { parseTaskInputs, splitSessionReferences, type AgentTimelineItem, type ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
+import { parseTaskInputs, splitCutReply, splitSessionReferences, type AgentTimelineItem, type ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 import { mergeAdjacent, timelineEntryKey, type ExchangeMarker, type Turn, type TurnExchanges } from '@orchardworks/agent-client';
 import { foldedEventCount, onlyFoldedEvents } from './items/TaskInputItem.js';
 
 /** The task inputs a person's message row carries, when it is a frame the Relay wrote rather than something the person typed. */
 export function taskInputsOf(item: AgentTimelineItem) {
-  return item.type === 'user_message' && !item.content?.some(part => part.type !== 'text') ? parseTaskInputs(splitSessionReferences(item.text).text) : undefined;
+  return item.type === 'user_message' && !item.content?.some(part => part.type !== 'text') ? parseTaskInputs(splitCutReply(splitSessionReferences(item.text).text).text) : undefined;
 }
 
 export type TimelineBlock =

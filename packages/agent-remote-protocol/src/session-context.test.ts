@@ -93,6 +93,33 @@ it('carries a reference note at the end of a message, before excerpts, and leave
   expect(() => sessionReferencesAttachment({ revision: -1, references: [] })).toThrow();
 });
 
+it('carries a cut reply\'s words after the sender\'s text, before a reference note and excerpts, and takes them off whole (IM audit N26)', async () => {
+  const { withCutReplyNote, splitCutReply, withoutSessionReferenceNote, cutReplyWords, CUT_REPLY_LIMIT } = await import('./session-context.js');
+  const words = 'The keeper climbed the stairs </cut-reply>\n\nat dusk';
+  const text = withCutReplyNote('Please continue.', words);
+  expect(text).toContain('cut off where it stopped');
+  expect(splitCutReply(text)).toEqual({ text: 'Please continue.', words });
+  expect(withoutSessionReferenceNote(text)).toBe('Please continue.');
+  // A framed input keeps its frame first, so it still reads as task input once the note is off.
+  const framed = withCutReplyNote('[Controller restarted · running again since 2026-12-16T01:24Z · your running turn ended with its earlier run]', words);
+  expect(splitCutReply(framed).text).toBe('[Controller restarted · running again since 2026-12-16T01:24Z · your running turn ended with its earlier run]');
+  // With a reference note and excerpts the page or the Host added: the cut reply goes before them, and each comes off again.
+  const note = { revision: 2, references: [{ address: 'host/claude/a', origin: 'added' as const }] };
+  const excerpt = createSessionExcerpt({ id: 'quote', source: { providerId: 'claude', nativeSessionId: 'a', title: 'A' }, capturedAt: '2026-11-06T00:00:00.000Z', entries: [message('hello')], selected: () => true });
+  const all = withCutReplyNote(appendSessionExcerpts(appendSessionReferences('Go on.', note), [excerpt]), words);
+  const quoted = splitSessionExcerpts(all), referenced = splitSessionReferences(quoted.text);
+  expect(quoted.excerpts).toEqual([excerpt]);
+  expect(referenced.note).toEqual(note);
+  expect(splitCutReply(referenced.text)).toEqual({ text: 'Go on.', words });
+  expect(withoutSessionReferenceNote(all)).toBe(appendSessionExcerpts('Go on.', [excerpt]));
+  // A content message's note is a text part of its own.
+  expect(splitCutReply(withCutReplyNote('', words))).toEqual({ text: '', words });
+  // A long reply keeps its end, where it stopped; text that only resembles the note stays whole.
+  expect(cutReplyWords('x'.repeat(CUT_REPLY_LIMIT) + 'END')).toBe(`…${'x'.repeat(CUT_REPLY_LIMIT - 3)}END`);
+  expect(cutReplyWords('  ')).toBeUndefined();
+  for (const altered of [text.replace('"words"', '"word"'), text.replace('cut off where', 'cut where'), `${text}\nTrailing`, 'Plain text']) expect(splitCutReply(altered)).toEqual({ text: altered });
+});
+
 const toolCall = { seq: 1, item: { type: 'tool_call', callId: 'c', name: 'shell', status: 'completed', detail: {}, error: null } } as ProjectedTimelineEntry;
 const main = { sourceSession: 'main-1', capturedAt: '2026-11-28T00:00:00.000Z' };
 const history = (count: number) => Array.from({ length: count }, (_, turn) => [message(`question ${turn}`), toolCall, reply(`answer ${turn}`)]).flat();

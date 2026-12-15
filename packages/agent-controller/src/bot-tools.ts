@@ -8,6 +8,7 @@ import { READ_HELP, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, read
 import { FIRST_REPLY_MAX_MS, HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { coreInstructions } from './bot-instructions.js';
 import type { WorkInFlight } from './session-core/work-in-flight.js';
+import type { CutReplies } from './session-core/cut-reply.js';
 import type { LibrarySkill } from './skill-library.js';
 
 /** The local files of attachments: one a bot sends, and one it downloads. */
@@ -172,6 +173,13 @@ export class BotTools {
   turnStarted(ref: NativeSessionRef): void {
     void this.ports.work?.turnStarted(ref, this.mainBot(ref) || !this.loadedOnce);
   }
+  /** The reply the session's running turn writes reads `words` so far: kept beside the turn, so a restart that cuts it leaves them (IM audit N26). */
+  replying(ref: NativeSessionRef, words: string): void { this.ports.work?.replying(ref, words); }
+  /** The words of the session's reply a restart cut, for its next input (`cut-reply.ts`); none without the record. */
+  cutReplies(ref: NativeSessionRef): CutReplies | undefined {
+    const work = this.ports.work;
+    return work ? { pending: () => work.cutReply(ref), given: () => work.cutGiven(ref), withdrawn: words => work.cutWithdrawn(ref, words) } : undefined;
+  }
   /** A bot's main session: not a sub-session's seat, which the Team runtime reports itself (R8). */
   /** One read of `target` by `reader`, which keeps where the reader stopped. */
   private readAs(reader: { providerId: string; nativeSessionId: string }, target: NativeSessionRef, query: ReadQuery, unavailable: string): Promise<Record<string, unknown>> {
@@ -195,7 +203,7 @@ export class BotTools {
         const ref = { ...report.ref, controllerId };
         if (this.tools(ref) !== 'tasks' || this.ports.workerSeat?.(ref)) { await work.done(report); continue; }
         // A turn runs that this run did not start: the earlier run's work outlived the restart (a runtime that survives one) and reports its own end.
-        if (this.ports.running?.(ref) && !work.startedHere(ref)) { await work.done(report); continue; }
+        if (this.ports.running?.(ref) && !work.startedHere(ref)) { await work.cutGiven(ref); await work.done(report); continue; }
         try {
           await this.ports.request({ action: 'bot_restarted', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, at: report.at, turn: report.turn, background: report.background });
           await work.done(report);

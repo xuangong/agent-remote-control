@@ -1,5 +1,5 @@
 import type { ProviderObservation, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
-import { assistantMessageText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText } from '@orchardworks/agent-remote-protocol';
+import { assistantMessageText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText, withCutReplyNote } from '@orchardworks/agent-remote-protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 
@@ -112,6 +112,11 @@ describe('which message a turn answers', () => {
     expect(inputCause({ text: joinTaskInputs([message('m0123456789ab'), message('m0123456789ac')]) })).toEqual({ kind: 'framed' });
     expect(inputCause({ text: standingInstructionsText('Review.') })).toEqual({ kind: 'framed' });
     expect(inputCause({ text: 'Please look.', messageId: 'u1' })).toEqual({ kind: 'person', messageId: 'u1' });
+  });
+  it('reads input that carries a cut reply\'s note by what its sender wrote (IM audit N26)', () => {
+    expect(inputCause({ text: withCutReplyNote(restartedText({ since: '2026-12-16T01:24Z', turn: true, background: 0 }), 'The keeper') })).toEqual({ kind: 'framed' });
+    expect(inputCause({ text: withCutReplyNote(message('m0123456789ab'), 'The keeper') })).toEqual({ kind: 'framed', answers: 'm0123456789ab' });
+    expect(inputCause({ text: withCutReplyNote('Please continue.', 'The keeper'), messageId: 'u2' })).toEqual({ kind: 'person', messageId: 'u2' });
   });
 });
 

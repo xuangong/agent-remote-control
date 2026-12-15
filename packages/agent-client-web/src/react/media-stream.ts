@@ -18,10 +18,11 @@ const checked = new WeakMap<object, Promise<boolean>>();
 /**
  * Opens a stream of `source` the app's service worker serves at its own address, so a player asks for the parts it needs as it
  * plays and seeks. There is none when no service worker of a build that streams controls the page: a development build, a
- * browser without service workers, or the first visit before the worker took the page; the caller downloads the file then.
+ * browser without service workers, or a first visit whose worker is not installed yet or does not take the page; the caller downloads the
+ * file then.
  */
 export async function openMediaStream(source: MediaFileSource, name: string, container = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker): Promise<{ url: string; close(): void } | undefined> {
-  const controller = container?.controller;
+  const controller = container?.controller ?? (container ? await adopt(container) : undefined);
   if (!container || !controller) return undefined;
   listen(container);
   if (!checked.has(controller)) checked.set(controller, ping(controller));
@@ -44,6 +45,21 @@ export async function downloadMedia(source: MediaFileSource, onProgress: (loaded
     onProgress(loaded);
   }
   return new Blob(parts, { type: source.mediaType });
+}
+
+/**
+ * On a first visit the app's worker is installed but does not control the page: the page asks it to (`media-stream-claim`) and waits
+ * for it, at most `PING_DEADLINE_MS`. No worker, or none that answers, leaves the page as it was.
+ */
+async function adopt(container: ServiceWorkerContainer): Promise<ServiceWorker | undefined> {
+  const active = (await container.getRegistration?.().catch(() => undefined))?.active;
+  if (!active) return undefined;
+  return new Promise(resolve => {
+    const done = () => { clearTimeout(timer); container.removeEventListener('controllerchange', done); resolve(container.controller ?? undefined); };
+    const timer = setTimeout(done, PING_DEADLINE_MS);
+    container.addEventListener('controllerchange', done);
+    active.postMessage({ type: 'media-stream-claim' });
+  });
 }
 
 function ping(controller: ServiceWorker): Promise<boolean> {

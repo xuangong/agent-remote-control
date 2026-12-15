@@ -87,10 +87,11 @@ it('offers nothing for a place the computer never shares, and shows why the Host
   expect(second.querySelectorAll('[role="alert"] button')).toHaveLength(0);
 });
 
-it('keeps Retry for a file that may still appear', async () => {
-  const input = request('missing-file', async () => ({ status: 'unavailable', reason: 'Local resource does not exist.' }));
+it('keeps Retry for a file that may still appear, said in the page\'s own words', async () => {
+  const input = request('missing-file', async () => ({ status: 'unavailable', code: 'missing', reason: 'Host words that the page replaces.' }));
   const container = await render(<FilePreview request={input} onClose={() => {}} />);
-  await expect.poll(() => container.textContent).toContain('Local resource does not exist.');
+  await expect.poll(() => container.textContent).toContain('This file is not on the computer. It may have been moved or deleted, or not written yet.');
+  expect(container.textContent).not.toContain('Host words');
   expect(Array.from(container.querySelectorAll('[role="alert"] button')).map(button => button.textContent)).toEqual(['Retry']);
 });
 

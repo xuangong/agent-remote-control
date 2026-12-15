@@ -3,7 +3,7 @@ import { open, readlink, realpath, stat, type FileHandle } from 'node:fs/promise
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectMediaType } from './media-type.js';
-import { canonicalHome, NEVER_SHARED_REASON, neverShared, tooBroad, usableRoots, within } from './host-file-policy.js';
+import { canonicalHome, MISSING_REASON, NEVER_SHARED_REASON, neverShared, tooBroad, usableRoots, within } from './host-file-policy.js';
 
 import type { AgentResourceReadResult } from '@orchardworks/agent-provider-sdk';
 import { RESOURCE_RANGE_MAX_BYTES, RESOURCE_RANGE_MAX_FILE_BYTES, type ResourceRangeState } from '@orchardworks/agent-remote-protocol';
@@ -49,7 +49,7 @@ export interface LocalFileResourceReaderOptions {
 /** How many folders a refusal names before it says how many more there are. */
 const NAMED_ROOTS = 6;
 
-type Refusal = { status: 'unavailable'; reason: string; code?: 'outside_conversation' | 'never_shared' };
+type Refusal = { status: 'unavailable'; reason: string; code?: 'outside_conversation' | 'never_shared' | 'missing' };
 type Opened = { handle: FileHandle; opened: Stats };
 
 /**
@@ -84,7 +84,7 @@ export async function createLocalFileResourceReader(
       canonical = await realpath(candidate);
     } catch {
       // Outside every root, a missing file is refused as an existing one is, so a refusal says nothing of what is there.
-      return allowed.some(root => within(root, candidate)) ? { status: 'unavailable', reason: 'Local resource does not exist.' } : outside(allowed);
+      return allowed.some(root => within(root, candidate)) ? { status: 'unavailable', reason: MISSING_REASON, code: 'missing' } : outside(allowed);
     }
     if (hidden(canonical)) return { status: 'unavailable', reason: NEVER_SHARED_REASON, code: 'never_shared' };
     if (!allowed.some(root => within(root, canonical))) return outside(allowed);

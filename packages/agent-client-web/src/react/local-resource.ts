@@ -73,3 +73,8 @@ function cache<T>(entries: Map<string, T>, key: string, value: T): void {
   entries.set(key, value);
   while (entries.size > MAX_CACHE_ENTRIES) entries.delete(entries.keys().next().value as string);
 }
+
+/** Why the Host did not give a file, in the reader's language where the Host names the case (`code`), else in the Host's words. */
+export function unavailableWords(detail: { readonly reason: string; readonly code?: string }, t: (key: 'timeline.file.missing') => string): string {
+  return detail.code === 'missing' ? t('timeline.file.missing') : detail.reason;
+}

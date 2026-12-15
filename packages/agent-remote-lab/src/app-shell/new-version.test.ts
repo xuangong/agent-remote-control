@@ -5,8 +5,8 @@ import { adoptNewVersions, IDLE_BEFORE_UPDATE_MS, isQuiet, OPEN_DIALOGS, RESTART
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
-/** A page with one composer, a dialog that can open, and a worker that can take over. */
-function page() {
+/** A page with one composer, a dialog that can open, and a worker that can take over; on a first visit no worker controls it yet. */
+function page({ firstVisit = false } = {}) {
   const listeners = new Map<string, Array<() => void>>();
   const on = (type: string, listener: () => void) => { listeners.set(type, [...listeners.get(type) ?? [], listener]); };
   const fire = (type: string) => { for (const listener of listeners.get(type) ?? []) listener(); };
@@ -21,7 +21,7 @@ function page() {
       querySelector: selectors => selectors === OPEN_DIALOGS && state.dialog ? {} as Element : null,
       addEventListener: on,
     },
-    serviceWorker: { addEventListener: on },
+    serviceWorker: { controller: firstVisit ? null : {}, addEventListener: on },
     sessionStorage: { setItem: (key, value) => { stored.set(key, value); } },
     addEventListener: on,
     setTimeout: (work, ms) => setTimeout(work, ms),
@@ -193,4 +193,16 @@ it('the next page reads why it started once, and a launch or an unknown mark rea
   stored.set(RESTART_KEY, 'other');
   expect(takeRestartReason(storage)).toBeUndefined();
   expect(takeRestartReason(undefined)).toBeUndefined();
+});
+
+it('on a first visit, the worker that takes the page (to stream a video) is its own build: no restart; a later takeover is a new build', () => {
+  const { events, takeOver, show } = page({ firstVisit: true });
+  takeOver();
+  show('hidden');
+  vi.advanceTimersByTime(IDLE_BEFORE_UPDATE_MS * 2);
+  expect(events).not.toContain('reload');
+  show('visible');
+  takeOver();
+  show('hidden');
+  expect(events).toEqual(['save', 'reload']);
 });

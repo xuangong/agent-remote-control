@@ -7,10 +7,11 @@ import { ImagePreview } from './ImagePreview.js';
 import { MarkdownImageFrame } from './MarkdownImageFrame.js';
 import { canPreviewImage } from './ResourceCard.js';
 import { useNearViewport } from './useNearViewport.js';
+import { isWaitingReader } from './useTimelineAction.js';
 
 export type { MarkdownResourceContext } from './local-resource.js';
 import { useTranslate } from './locale.js';
-import { cachedLocalResourceBinding, loadLocalResource, type MarkdownResourceContext } from './local-resource.js';
+import { cachedLocalResourceBinding, loadLocalResource, unavailableWords, type MarkdownResourceContext } from './local-resource.js';
 interface HastNode {
   type?: string;
   tagName?: string;
@@ -73,6 +74,8 @@ export function MarkdownResourceImage({
   const latestContext = useRef(context);
   latestContext.current = context;
   const live = !!context?.resolveResource && !!context.requestResource;
+  // The conversation cannot read yet (its view opening or syncing): the image waits as loading and reads once it can.
+  const waiting = isWaitingReader(context?.resolveResource) || isWaitingReader(context?.requestResource);
   const [result, setResult] = useState<{ key: string; binding?: ResourceBinding; failure?: string;
     detail?: Awaited<ReturnType<typeof loadLocalResource>>['detail']; resources?: MarkdownResourceContext['resources'] }>();
   const [opened, setOpened] = useState<{ key: string; trigger: HTMLElement }>();
@@ -83,7 +86,7 @@ export function MarkdownResourceImage({
   useEffect(() => { setOpened(undefined); }, [key]);
   const binding = (result?.key === key ? result.binding : undefined)
     ?? (context && locator ? cachedLocalResourceBinding(context, locator, sourceLocator) : undefined);
-  const failure = result?.key === key ? result.failure : undefined;
+  const failure = result?.key === key && !waiting ? result.failure : undefined;
   const held = binding && context ? context.resources[binding.resourceId] : undefined;
   // The bytes or a final reason are in the replica; loading starts again only if the replica loses them.
   const settled = binding?.status === 'unavailable' || held?.status === 'unavailable' || held?.status === 'failed'
@@ -92,7 +95,7 @@ export function MarkdownResourceImage({
   useEffect(() => {
     let current = true;
     const context = latestContext.current;
-    if (!near || !locator || !context || settled && !retries) return () => { current = false; };
+    if (!near || !locator || !context || waiting || settled && !retries) return () => { current = false; };
     if (retries) setResult(undefined);
     void loadLocalResource(context, locator, sourceLocator, (resolved) => {
       if (current) setResult({ key, binding: resolved });
@@ -103,14 +106,14 @@ export function MarkdownResourceImage({
         failure: errorWords(error, t, 'timeline.resource.imageUnavailable') }));
     });
     return () => { current = false; };
-  }, [!!context, live, key, locator, sourceLocator, near, settled, retries]);
+  }, [!!context, live, waiting, key, locator, sourceLocator, near, settled, retries]);
 
   if (!locator || !context) return <span>{alt}</span>;
   const detail = result?.key === key && result.resources === context.resources && result.detail
     ? result.detail : binding ? context.resources[binding.resourceId] : undefined;
   const src = detail?.status === 'available' && 'contentBase64' in detail && canPreviewImage(detail.mediaType)
     ? `data:${detail.mediaType};base64,${detail.contentBase64}` : undefined;
-  const reason = failure ?? (detail?.status === 'unavailable' ? detail.reason
+  const reason = failure ?? (detail?.status === 'unavailable' ? unavailableWords(detail, t)
     : detail?.status === 'failed' ? detail.message
     : binding?.status === 'unavailable' ? t('timeline.resource.imageUnavailable')
     : detail?.status === 'available' && !canPreviewImage(detail.mediaType) ? t('timeline.resource.notImage') : undefined);

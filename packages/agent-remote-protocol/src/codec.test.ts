@@ -565,6 +565,11 @@ describe('resource and session messages', () => {
     for (const message of [{ ...response, payload: { ...response.payload, state: never } }, { ...range, payload: { ...range.payload, state: never } }]) {
       expect(decodeServerMessage(JSON.stringify(message))).toEqual({ status: 'ok', value: message });
     }
+    // A file not at its path inside the conversation's folders says so by its code, which a page words in its own language.
+    const missing = { status: 'unavailable', reason: 'This file is not on this computer: it may have been moved or deleted, or not written yet.', code: 'missing' };
+    for (const message of [{ ...response, payload: { ...response.payload, state: missing } }, { ...range, payload: { ...range.payload, state: missing } }]) {
+      expect(decodeServerMessage(JSON.stringify(message))).toEqual({ status: 'ok', value: message });
+    }
   });
 
   it('round trips strict resource updates without a request identity', () => {

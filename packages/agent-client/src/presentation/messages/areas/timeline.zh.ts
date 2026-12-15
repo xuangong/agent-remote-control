@@ -350,6 +350,7 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.file.mediaTooLarge': '这个音视频超过 512 MiB，应用里放不了这么大的。请在电脑上打开。',
   'timeline.file.allowFolder': '允许这个文件夹',
   'timeline.file.allowFolderHint': '只有这台电脑的主人能允许。允许后，这个对话能打开这个文件夹里的文件。',
+  'timeline.file.missing': '电脑上没有这个文件，可能被移走或删掉了，也可能还没写出来。',
   'timeline.file.mediaNeedsStreaming': '这个文件超过 64 MiB，不能流式播放时在这里放不了。重新打开应用就能流式播放，或者在电脑上打开。',
   'timeline.file.mediaLoading': '正在加载…',
   'timeline.file.mediaBuffered': '已加载 {percent}%',

@@ -34,14 +34,16 @@ it('renders and opens cached Markdown images without live resource actions or du
   expect(document.querySelector('dialog[aria-label="Image preview"] img')?.getAttribute('src')).toBe('data:image/png;base64,AA==');
 });
 
-it('waits for live resource actions before loading uncached image bytes', async () => {
+it('waits as loading for live resource actions before loading uncached image bytes, never saying it is unavailable', async () => {
   const current = snapshot('cached-missing', false);
   const request = vi.fn(async () => bytes);
   const resolve = vi.fn(async () => binding);
   const view = (live: boolean) => <AgentTimeline state={current}
     onResourceResolve={live ? resolve : undefined} onResourceRequest={live ? request : undefined} />;
   const container = await render(view(false));
-  expect(container.querySelector('[role="img"]')?.getAttribute('aria-label')).toContain('Reconnect to load');
+  // Before the conversation can read, the image waits as loading: it never says it is unavailable.
+  expect(container.querySelector('[data-image-state="loading"]')).not.toBeNull();
+  expect(container.querySelector('[role="img"], .agent-markdown-image-error')).toBeNull();
   expect(container.querySelector('img')).toBeNull();
   expect(resolve).not.toHaveBeenCalled();
   expect(request).not.toHaveBeenCalled();
@@ -60,7 +62,7 @@ it('does not let an in-flight live request populate a display-only preview after
   const container = await render(view(true));
   expect(request).toHaveBeenCalledOnce();
   await rerender(container, view(false));
-  expect(container.querySelector('[role="img"]')?.getAttribute('aria-label')).toContain('Reconnect to load');
+  expect(container.querySelector('[data-image-state="loading"]')).not.toBeNull();
   await act(async () => finish(bytes));
   expect(container.querySelector('img')).toBeNull();
   expect(request).toHaveBeenCalledOnce();

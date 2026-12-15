@@ -1,5 +1,5 @@
 // Settings, over whichever mode is current; the mode keeps its place, so leaving returns to it.
-import { Suspense, useMemo } from 'react';
+import { useMemo } from 'react';
 import { LazySettingsPage as SettingsPage } from '../lazy-screens.js';
 import { usePhoneLayout } from '../../kernel/usePhoneLayout.js';
 import { type SettingsContext } from '../../features/settings/SettingsPage.js';
@@ -16,7 +16,7 @@ export function PageSurface({ scope }: { readonly scope: PageScope }) {
   const page = navigation.page;
   const phone = usePhoneLayout();
   return <main className="lab-page" data-workbench-mode="page" data-page={page?.destination} hidden={!page} {...(!page ? { inert: '' } : {})}>
-    {page?.destination === 'settings' ? <Suspense fallback={null}><SettingsSurface scope={scope} group={page.group} phone={phone} userScoped={userScoped} directoryAvailable={!!directory} /></Suspense> : null}
+    {page?.destination === 'settings' ? <SettingsSurface scope={scope} group={page.group} phone={phone} userScoped={userScoped} directoryAvailable={!!directory} /> : null}
   </main>;
 }
 

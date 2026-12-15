@@ -1,19 +1,16 @@
 // The new bot's, the bot removal's and the groups' sheets open on the person's request, so their code is a chunk of its own that the first paint does
 // not parse; the Workbench's idle preload loads it after the first rows.
 import { lazySurface } from '@orchardworks/agent-client-web/react';
-import type { NewBotSheet } from './NewBotSheet.js';
-import type { RemoveBotSheet } from './RemoveBotSheet.js';
-import type * as GroupSheets from './GroupSheets.js';
 
-const newBotSheet = lazySurface<typeof NewBotSheet>(() => import('./NewBotSheet.js').then(module => module.NewBotSheet));
-const removeBotSheet = lazySurface<typeof RemoveBotSheet>(() => import('./RemoveBotSheet.js').then(module => module.RemoveBotSheet));
+const newBotSheet = lazySurface(() => import('./NewBotSheet.js'), module => module.NewBotSheet, { frame: 'overlay' });
+const removeBotSheet = lazySurface(() => import('./RemoveBotSheet.js'), module => module.RemoveBotSheet, { frame: 'overlay' });
 
 const loadGroupSheets = () => import('./GroupSheets.js');
-const groupNameSheet = lazySurface<typeof GroupSheets.GroupNameSheet>(() => loadGroupSheets().then(module => module.GroupNameSheet));
-const groupNotificationsSheet = lazySurface<typeof GroupSheets.GroupNotificationsSheet>(() => loadGroupSheets().then(module => module.GroupNotificationsSheet));
-const addAssistantsSheet = lazySurface<typeof GroupSheets.AddAssistantsSheet>(() => loadGroupSheets().then(module => module.AddAssistantsSheet));
-const deleteGroupSheet = lazySurface<typeof GroupSheets.DeleteGroupSheet>(() => loadGroupSheets().then(module => module.DeleteGroupSheet));
-const moveToGroupSheet = lazySurface<typeof GroupSheets.MoveToGroupSheet>(() => loadGroupSheets().then(module => module.MoveToGroupSheet));
+const groupNameSheet = lazySurface(() => loadGroupSheets(), module => module.GroupNameSheet, { frame: 'overlay' });
+const groupNotificationsSheet = lazySurface(() => loadGroupSheets(), module => module.GroupNotificationsSheet, { frame: 'overlay' });
+const addAssistantsSheet = lazySurface(() => loadGroupSheets(), module => module.AddAssistantsSheet, { frame: 'overlay' });
+const deleteGroupSheet = lazySurface(() => loadGroupSheets(), module => module.DeleteGroupSheet, { frame: 'overlay' });
+const moveToGroupSheet = lazySurface(() => loadGroupSheets(), module => module.MoveToGroupSheet, { frame: 'overlay' });
 
 export const LazyNewBotSheet = newBotSheet.Later;
 export const LazyRemoveBotSheet = removeBotSheet.Later;

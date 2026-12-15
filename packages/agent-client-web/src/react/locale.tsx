@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { chooseLocale, translator, type LanguageChoice, type Locale, type Translate } from '@orchardworks/agent-client';
+import { SurfaceWordsContext, type SurfaceWords } from './surface-words.js';
 
 /**
  * The reader's locale for every word. A host provides it once (`LocaleProvider` over the device's language choice, or a fixed
@@ -20,7 +21,8 @@ const LanguageContext = createContext<LanguageSource | undefined>(undefined);
 /** Provides the locale of the device's language choice, and renders again in the new language when it changes, here or in another tab. */
 export function LocaleProvider({ language, children }: { language: LanguageSource; children: ReactNode }) {
   const locale = useSyncExternalStore(language.subscribe, () => language.locale, () => language.locale);
-  return <LanguageContext.Provider value={language}><LocaleContext.Provider value={locale}>{children}</LocaleContext.Provider></LanguageContext.Provider>;
+  const surfaceWords = useMemo<SurfaceWords>(() => { const t = translator(locale); return { loading: t('common.loading'), unavailable: t('common.partUnavailable'), retry: t('common.retry'), close: t('common.close') }; }, [locale]);
+  return <LanguageContext.Provider value={language}><LocaleContext.Provider value={locale}><SurfaceWordsContext.Provider value={surfaceWords}>{children}</SurfaceWordsContext.Provider></LocaleContext.Provider></LanguageContext.Provider>;
 }
 
 /** The device's language choice, for the control that changes it (Settings > General); undefined without a `LocaleProvider`. */

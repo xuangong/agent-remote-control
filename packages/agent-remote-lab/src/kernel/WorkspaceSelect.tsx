@@ -1,11 +1,11 @@
 import { errorWords } from '@orchardworks/agent-client';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SessionDirectoryClient, SessionWorkspace } from './directory-client.js';
 import { useFeedbackToast } from './Toast.js';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { lazySurface, useTranslate } from '@orchardworks/agent-client-web/react';
 import { Button, Field, Select } from '@orchardworks/agent-client-web/primitives';
 import { IconButton } from '../ui/IconButton.js';
-const WorkspaceFolderPicker = lazy(() => import('./WorkspaceFolderPicker.js').then(module => ({ default: module.WorkspaceFolderPicker })));
+const WorkspaceFolderPicker = lazySurface(() => import('./WorkspaceFolderPicker.js'), module => module.WorkspaceFolderPicker, { frame: 'overlay' }).Later;
 
 export interface WorkspaceSelection { workspaceId?: string; path?: string }
 interface Scope { directory: SessionDirectoryClient; providerId: string }
@@ -53,9 +53,9 @@ export function WorkspaceSelect({ directory, providerId, disabled, value, onChan
       </div>
     </Field>
     {browsing?.directory === directory && browsing.providerId === providerId && canBrowse && !disabled
-      ? <Suspense fallback={null}><WorkspaceFolderPicker directory={directory} providerId={providerId} workspaces={workspaces} opener={browseButton}
+      ? <WorkspaceFolderPicker directory={directory} providerId={providerId} workspaces={workspaces} opener={browseButton}
           initialPath={value.path ?? workspaces.find(workspace => workspace.id === value.workspaceId)?.path}
-          onClose={() => setBrowsing(undefined)} onSelect={path => { onChange({ path }); setBrowsing(undefined); }} /></Suspense> : null}
+          onClose={() => setBrowsing(undefined)} onSelect={path => { onChange({ path }); setBrowsing(undefined); }} /> : null}
     {failure ? <p className="lab-control-note" role="alert">{failure} <Button variant="plain" size="small" disabled={disabled} onClick={() => setRetry(value => value + 1)}>{t('sessions.workspace.retry')}</Button></p> : null}
   </div>;
 }

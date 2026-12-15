@@ -262,7 +262,7 @@ export function BotWorkspace({ visible, covered = false, compact, scope, rooms, 
     <h1 className="lab-bot-title agent-visually-hidden">{t('navigation.chats')}</h1>
     <aside ref={rosterElement} id={rosterId} className="lab-bot-roster orchard-panel" hidden={phone && showConversation && stack.motion !== 'push' && !stack.peek}>
       <SidebarHeader brand actions={<>
-        {phone && onSearch && !editing ? <IconButton icon="search" label={t('navigation.search')} onClick={onSearch} /> : null}
+        {phone && onSearch && !editing ? <IconButton icon="search" label={t('navigation.search')} data-surface-intent="palette" onClick={onSearch} /> : null}
         {/* Editing the list on a phone offers Read all beside Done, where Telegram's chat list offers it. */}
         {phone && editing ? <Button variant="plain" size="small" className="lab-roster-read-all" disabled={!anyUnread} onClick={markAllRead}>{t('navigation.readAll')}</Button> : null}
         {phone ? <Button variant="plain" size="small" className="lab-roster-edit" aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? t('navigation.groups.editDone') : t('navigation.groups.edit')}</Button> : null}

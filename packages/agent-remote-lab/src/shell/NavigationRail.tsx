@@ -28,8 +28,8 @@ export function NavigationRail({ current, onGo, onSearch, accountName, notice }:
 }) {
   const t = useTranslate();
   const search = shortcutKeys('search', applePlatform());
-  const button = (icon: IconName, label: string, active: boolean, onClick: () => void, title = label, keys?: string) =>
-    <button type="button" className="lab-rail-button" aria-label={label} title={title} aria-current={active ? 'page' : undefined} aria-keyshortcuts={keys} onClick={onClick}><Icon name={icon} size={24} /><span className="lab-rail-label" aria-hidden="true">{label}</span></button>;
+  const button = (icon: IconName, label: string, active: boolean, onClick: () => void, title = label, keys?: string, intent?: string) =>
+    <button type="button" className="lab-rail-button" aria-label={label} title={title} aria-current={active ? 'page' : undefined} aria-keyshortcuts={keys} data-surface-intent={intent} onClick={onClick}><Icon name={icon} size={24} /><span className="lab-rail-label" aria-hidden="true">{label}</span></button>;
   return <FloatingPanel as="aside" className="lab-rail">
     <nav aria-label={t('navigation.main')}>
       <OrchardMark size={34} className="lab-rail-mark" />
@@ -39,9 +39,9 @@ export function NavigationRail({ current, onGo, onSearch, accountName, notice }:
         return <span key={place.destination} className="lab-rail-item">{button(place.icon, label, current.destination === place.destination, () => onGo({ destination: place.destination }),
           keys ? t('navigation.shortcutTitle', { label, keys: keys.shown }) : label, keys?.aria)}</span>;
       })}
-      {button('search', t('navigation.search'), false, onSearch, t('navigation.searchShortcut', { keys: search.shown }), search.aria)}
+      {button('search', t('navigation.search'), false, onSearch, t('navigation.searchShortcut', { keys: search.shown }), search.aria, 'palette')}
       <span className="lab-rail-spacer" />
-      {button('gear', t('common.settings'), current.destination === 'settings', () => onGo({ destination: 'settings' }))}
+      {button('gear', t('common.settings'), current.destination === 'settings', () => onGo({ destination: 'settings' }), undefined, undefined, 'settings')}
       <RailAccount name={accountName} notice={notice} onAccount={() => onGo({ destination: 'settings', group: 'account' })} />
     </nav>
   </FloatingPanel>;

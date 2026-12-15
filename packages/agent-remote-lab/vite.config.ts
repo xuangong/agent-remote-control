@@ -6,6 +6,7 @@ import { bundleBudget } from './bundle-budget.js';
 import { appShellWorker } from './app-shell-plugin.js';
 import { launchScreen } from './launch-screen-plugin.js';
 import { startChunkStyles } from './start-chunk-styles-plugin.js';
+import { retryableImportsPlugin } from './retryable-imports-plugin.js';
 
 const relayTarget = process.env.VITE_AGENT_REMOTE_RELAY_TARGET ?? 'http://127.0.0.1:4910';
 const root = fileURLToPath(new URL('.', import.meta.url));
@@ -29,7 +30,7 @@ export default defineConfig({
   // is idle, and the layout recorder loads with Settings, which starts it: App 587.9 KB, and the code the first paint loads (App and the chunks it imports) 773.1 -> 751.4 KB.
   // The budget fell from 616 KB to 598 KB, the new size and the 10 KB of headroom under which the build warns, so the first growth shows.
   // The build warns when a chunk is less than 10 KB under its budget (BUNDLE_HEADROOM_WARNING_BYTES).
-  plugins: [react(), startChunkStyles('App'), launchScreen(), bundleBudget([{ chunk: 'entry', gzipBytes: 70_000 }, { chunk: 'App', gzipBytes: 598_000 }]),
+  plugins: [react(), startChunkStyles('App'), launchScreen(), retryableImportsPlugin(), bundleBudget([{ chunk: 'entry', gzipBytes: 70_000 }, { chunk: 'App', gzipBytes: 598_000 }]),
     // The installed app's service worker (/sw.js) with this build's shell: the entry, the App chunk it loads at once and the screens the first paint leaves for later.
     appShellWorker({ worker: fileURLToPath(new URL('./src/app-shell/service-worker.ts', import.meta.url)), startChunks: ['App', 'SettingsPage', 'TraceView', 'ReplicaInspector', 'BoardList', 'SessionSuccessionDialog', 'FilePreview', 'ImageViewport', 'PreviewBrowser',
       'CommandPalette', 'ShortcutsSheet', 'FavoriteDialog', 'RenameSessionDialog', 'SessionUseDialog', 'NewBotSheet', 'RemoveBotSheet', 'GroupSheets', 'SubagentDetails',

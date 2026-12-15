@@ -1,5 +1,4 @@
 // The Trace view.
-import { Suspense } from 'react';
 import { LazyTraceView as TraceView, useEverShown } from '../lazy-screens.js';
 import type { AppScope } from '../types.js';
 
@@ -14,12 +13,12 @@ export function TraceSection({ scope }: { readonly scope: Pick<AppScope, 'access
         aria-labelledby="lab-trace-tab"
         hidden={activeView !== 'trace' || pageOpen}
       >
-        {opened ? <Suspense fallback={null}><TraceView key={traceScope} state={state} visible={windowMode && activeView === 'trace' && !pageOpen}
+        {opened ? <TraceView key={traceScope} state={state} visible={windowMode && activeView === 'trace' && !pageOpen}
           headingStart={<div ref={setTraceViewTarget} data-pane-selection-ignore className="lab-global-view-slot" />}
           sessionTitle={activeOpened?.title} sessionStatus={!accessReady ? 'connecting' : hostOffline ? 'disconnected' : status}
           revealEntry={traceRequest?.view === 'trace' ? traceRequest : undefined}
           onShowConversation={key => inspectTimelineEntry(key, 'workbench')}
-          resolveSessionLink={primaryNavigation.resolveSessionLink} onLoadOlder={!hostOffline ? conversationActions.loadOlder : undefined} /></Suspense> : null}
+          resolveSessionLink={primaryNavigation.resolveSessionLink} onLoadOlder={!hostOffline ? conversationActions.loadOlder : undefined} /> : null}
       </section>
   </>;
 }

@@ -23,6 +23,7 @@ export const common = {
   'common.more': 'More',
   'common.moreActions': 'More actions',
   'common.loading': 'Loading…',
+  'common.partUnavailable': 'This part did not load. The rest of the app still works.',
   'common.search': 'Search',
   'common.settings': 'Settings',
   'common.signIn': 'Sign in',

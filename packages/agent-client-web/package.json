@@ -25,6 +25,10 @@
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
     },
+    "./lazy-surface": {
+      "types": "./dist/react/lazy-surface.d.ts",
+      "import": "./dist/react/lazy-surface.js"
+    },
     "./send-network": {
       "types": "./dist/react/send-network.d.ts",
       "import": "./dist/react/send-network.js"

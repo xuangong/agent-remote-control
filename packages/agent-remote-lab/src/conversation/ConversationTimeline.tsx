@@ -4,7 +4,7 @@ import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { Button } from '@orchardworks/agent-client-web/primitives';
 import { sessionNoticeWords, timelineEntryKey, type SessionNotice, type UnreadWindow } from '@orchardworks/agent-client';
-import { AgentTimeline, ConversationPins, LazyTimelineSearch, preloadTimelineSearch, ProcessModeContext, TimelineLettersVisible, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
+import { AgentTimeline, ConversationPins, LazyTimelineSearch, ProcessModeContext, TimelineLettersVisible, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionTimelineTools } from './SessionTimelineTools.js';
 import { useTimelineScroll } from './useTimelineScroll.js';
 import { arrivedSince } from './arrived-since.js';
@@ -120,11 +120,9 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
   const arrived = scroll.showLatest ? arrivedSince(state?.timeline.entries ?? [], latestSeen.current?.scope === searchScope ? latestSeen.current.seq : undefined) : 0;
   const hasReplica = state !== undefined;
   const isAttaching = !hasReplica && hasTarget;
-  // The search's code loads on intent, a pointer over its button or the button's focus, if the idle preload has not loaded it yet.
-  const preloadSearch = () => { preloadTimelineSearch().catch(() => undefined); };
   const searchButton = state?.timeline.initialized ? <button ref={searchTrigger} type="button" className="lab-timeline-search-trigger" data-menu-close
     hidden={searchOpen && !searchTriggerTarget} aria-label={t('composer.view.search')} title={t('composer.view.search')} aria-expanded={searchOpen}
-    onPointerEnter={preloadSearch} onFocus={preloadSearch}
+    data-surface-intent="search"
     onClick={() => { if (searchOpen) closeSearch(); else setOpenSearchScope(searchScope); }}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
   </button> : null;

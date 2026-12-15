@@ -1,5 +1,4 @@
 // The Replica Inspector rail.
-import { Suspense } from 'react';
 import { LazyReplicaInspector as ReplicaInspector, useEverShown } from '../lazy-screens.js';
 import { SupportingRail } from '../../features/windows/SupportingRail.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
@@ -24,7 +23,7 @@ export function InspectorRail({ scope }: { readonly scope: Pick<AppScope, 'close
         <p className="lab-eyebrow">{t('diagnostics.inspector.title')}</p>
         <span>{t('diagnostics.inspector.subtitle')}</span>
       </div>
-      {opened ? <Suspense fallback={null}><ReplicaInspector state={state} sessionStatus={status} providerName={providerName} /></Suspense> : null}
+      {opened ? <ReplicaInspector state={state} sessionStatus={status} providerName={providerName} /> : null}
     </SupportingRail>
   </>;
 }

@@ -1,6 +1,6 @@
 // The assistant's details for a conversation: what its place and its presentation know, with this conversation's process
 // mode, settings and files. They open in the host's panel, as a sheet on a phone, or in a tile's own panel.
-import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { UnattendedView } from '@orchardworks/agent-remote-protocol';
 import { createPortal } from 'react-dom';
 import { presenceView } from '../kernel/bot-presence-view.js';
@@ -10,7 +10,7 @@ import { HostUninstallationsContext } from '../kernel/host-uninstallations.js';
 import type { StatusLogChoice } from './assistant/StatusLog.js';
 import type { MoveChoice } from './assistant/MoveDialog.js';
 import { delegatedWork, sessionFiles, timelineEntryKey, type AgentReplicaState, type RemoteSessionState, type RemoteSessionStatus } from '@orchardworks/agent-client';
-import { FilePreviewContext, useTaskDirectory, useTranslate, type AgentChildSessionView } from '@orchardworks/agent-client-web/react';
+import { FilePreviewContext, lazySurface, useTaskDirectory, useTranslate, type AgentChildSessionView } from '@orchardworks/agent-client-web/react';
 import type { AssistantRef } from './assistant/AssistantDetails.js';
 import { LazySubagentDetails } from './assistant/lazy-subagent-details.js';
 import { subagentState } from '../kernel/bot-roster.js';
@@ -27,8 +27,8 @@ import { useWatchTeamRoster } from '../kernel/useTeamRoster.js';
 import type { LabWorkbenchActions, SessionWorkbenchProps } from './session-workbench-props.js';
 
 /** The details' code stays out of the App chunk; a conversation that can show them loads it once it is on screen, before a click. */
-const loadDetails = () => import('./assistant/AssistantDetails.js');
-const AssistantDetails = lazy(() => loadDetails().then(module => ({ default: module.AssistantDetails })));
+const assistantDetails = lazySurface(() => import('./assistant/AssistantDetails.js'), module => module.AssistantDetails);
+const AssistantDetails = assistantDetails.Later;
 
 export function ConversationDetails({ host, visible, state, details, assistant, displayScope, process, mission, personality, memory, botId, session, sessionStatus, readOnly, mutationBlocked, draftOnly, actions,
   renderSessionSettingError, childrenFor, onOpenChildSession, workspaceLink, nativeSession }: {
@@ -40,7 +40,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   nativeSession?: string;
 }) {
   const t = useTranslate();
-  useEffect(() => { if (host) void loadDetails().catch(() => undefined); }, [!!host]);
+  useEffect(() => { if (host) void assistantDetails.preload().catch(() => undefined); }, [!!host]);
   const filePreview = useContext(FilePreviewContext);
   const directory = useTaskDirectory();
   const [providerId, ...rest] = nativeSession?.split('/') ?? [];
@@ -127,7 +127,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   const liveState = state?.agent ? subagentState(state.agent.status) : undefined;
   const subagentPanel = detailsShown && host?.subagent ? <LazySubagentDetails hostId={host.subagent.hostId} kind={host.subagent.kind ?? 'subagent'} title={host.subagent.title} parent={host.subagent.parent} goal={host.subagent.goal} state={host.subagent.state && host.subagent.state !== 'unknown' ? host.subagent.state : liveState} files={files}
     openFile={assistantRef?.openFile} surface={host.surface} onClose={() => host.setOpen(false)} /> : null;
-  const panel = host?.subagent ? subagentPanel : assistantRef && host ? <Suspense fallback={null}><AssistantDetails assistant={assistantRef} surface={host.surface} onClose={() => host.setOpen(false)} /></Suspense> : null;
+  const panel = host?.subagent ? subagentPanel : assistantRef && host ? <AssistantDetails assistant={assistantRef} surface={host.surface} onClose={() => host.setOpen(false)} /> : null;
   return panel && host?.surface === 'panel' && host.slot ? createPortal(panel, host.slot) : panel;
 }
 

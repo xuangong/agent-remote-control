@@ -167,6 +167,17 @@ it('never shows the note of a cut reply the Controller gave the runtime: the res
   }
 });
 
+it('shows no line for the first standing instructions a session is given, which ride with a restart\'s notice; a change is still shown (IM audit N26)', async () => {
+  const restart = restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 0 });
+  const first = await render(<UserMessageItem item={message(joinTaskInputs([standingInstructionsText(undefined, undefined, undefined, undefined, undefined, true), restart]))} />);
+  expect(first.querySelectorAll('details[data-item-change="restarted"]')).toHaveLength(1);
+  expect(first.querySelector('[data-standing-version]')).toBeNull();
+  expect(first.textContent).not.toContain('Standing instructions updated');
+  expect(foldedEventCount(parseTaskInputs(standingInstructionsText(undefined, undefined, undefined, undefined, undefined, true))!)).toBe(0);
+  const changed = await render(<UserMessageItem item={message(joinTaskInputs([standingInstructionsText('Ship on Friday.'), restart]))} />);
+  expect(changed.querySelectorAll('[data-standing-version]')).toHaveLength(1);
+});
+
 it('keeps a single event as its own line, and cards beside folded events stay visible', async () => {
   const single = await render(<UserMessageItem item={message(itemChangedText({ title: 'Track main', what: 'brief changed' }))} />);
   expect(single.querySelector('.orchard-activity-group')).toBeNull();

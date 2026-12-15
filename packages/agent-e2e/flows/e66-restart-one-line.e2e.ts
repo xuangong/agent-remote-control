@@ -1,8 +1,9 @@
 // E66, a Controller restart leaves one quiet line and the bot carries on from what the person saw (IM audit N26, N27). The Controller and its
 // CLI are killed while a bot's reply streams, so the reply never reaches the native history. After the restart, what the person read of the
 // reply is part of what the runtime is given: asked to continue, the bot continues the cut reply instead of denying it; its turn about the
-// restart says the same. The conversation shows one restart line in the person's local time, no internal notice (the main session's busy
-// note), and the bot stops working as soon as its runtime is idle. Desktop and phone; `E2E_BROWSER=webkit` runs it in WebKit.
+// restart says the same. The conversation shows one restart line in the person's local time, as soon as the Controller is back and before the
+// person writes again; no internal notice (the main session's busy note); no line for the standing instructions the bot is first given with the
+// restart's notice; and the bot stops working as soon as its runtime is idle. Desktop and phone; `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
@@ -16,6 +17,8 @@ const REPLY = 'The keeper climbed the stairs at dusk and lit the lamp, and the s
 const SEEN = REPLY.slice(0, Math.ceil(REPLY.length / 2));
 const CONTINUE = 'Please continue the story.';
 const PERSON_ZONE = 'Asia/Shanghai';
+/** How long after the page takes input again the restart's line may take: the restart is known once the Controller is back. */
+const RESTART_LINE_MS = 1_500;
 /** The answers of a bot that was given what the person saw of its reply, and of one that was not. */
 const CONTINUED = 'Continuing where the restart cut me off: the ships came home.';
 const DENIED = 'I did not write that story.';
@@ -27,11 +30,14 @@ const RESTART_DENIED = 'Nothing needs to be rerun.';
  * it answers from what it was sent, as a real one answers from its history.
  */
 let given = false;
+/** Every input the scripted CLIs took, across restarts (a restarted CLI starts a fresh record of what it was sent). */
+const received: string[] = [];
 let stack: Stack; let browser: Browser;
 const contexts: Partial<Record<'desktop' | 'phone', BrowserContext>> = {};
 beforeAll(async () => {
   stack = await startStack({ teams: true, tools: true, steer: true,
     turns: text => {
+      received.push(text);
       if (text.includes(STORY)) return [{ reply: REPLY, streamMs: 60_000 }];
       given ||= text.includes(SEEN);
       if (text.includes('[Controller restarted · ')) return [{ reply: given ? RESTART_KNOWN : RESTART_DENIED }];
@@ -48,6 +54,10 @@ beforeAll(async () => {
   contexts.phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: PERSON_ZONE });
 }, 60_000);
 afterAll(async () => { await browser?.close(); await stack?.close(); });
+
+const restartLines = (page: Page) => page.locator('.lab-bot-conversation details[data-item-change="restarted"] > summary');
+/** A line for the bot's standing instructions; a bot without a mission is first given them with the restart's notice. */
+const standingLines = (page: Page) => page.locator('.lab-bot-conversation [data-standing-version]');
 
 async function openChat(context: BrowserContext, name: string, greeting: string): Promise<Page> {
   const { page } = await openPageIn(context, stack.origin + '/?mode=bot');
@@ -86,8 +96,12 @@ describe.each([
     await stack.killController();
     await stack.startController();
     await expect.poll(() => input.isEditable(), { timeout: 15_000 }).toBe(true);
+    // The restart's line shows as soon as the restart is known, before the person writes again.
+    const editableAt = Date.now();
+    await expect.poll(() => restartLines(page).count(), { timeout: RESTART_LINE_MS, message: 'the restart line shows before the next message' }).toBe(1);
+    process.stderr.write(`E66 ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', layout, restartLineAfterInputMs: Date.now() - editableAt })}\n`);
 
-    // The person asks the bot to go on, as soon as the page takes input again.
+    // The person asks the bot to go on.
     await input.focus();
     await page.keyboard.insertText(CONTINUE);
     await submit(page);
@@ -110,10 +124,13 @@ describe.each([
     expect(user.trim(), 'the person\'s bubble holds only their words').toBe(CONTINUE);
 
     // One restart line, in the person's local time, after the reply it cut.
-    const restartLines = page.locator('.lab-bot-conversation details[data-item-change="restarted"] > summary');
-    await expect.poll(() => restartLines.count(), { timeout: 5_000 }).toBe(1);
+    await expect.poll(() => restartLines(page).count(), { timeout: 5_000 }).toBe(1);
+    // The bot was first given its standing instructions with the restart's notice: nothing the person set changed, so no line says so.
+    expect(received.some(input => input.includes('[Controller restarted · ') && input.includes('[Your standing instructions · ')), 'the instructions rode with the notice').toBe(true);
+    expect(await standingLines(page).count(), 'no standing-instructions line').toBe(0);
+    expect(text).not.toContain('Standing instructions updated');
     const clocks = [0, 60_000, 120_000].map(ago => new Intl.DateTimeFormat('en-GB', { timeZone: PERSON_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(Date.now() - ago));
-    expect(clocks.map(clock => `Controller restarted · Today ${clock} · work ended`)).toContain(await restartLines.first().textContent());
+    expect(clocks.map(clock => `Controller restarted · Today ${clock} · work ended`)).toContain(await restartLines(page).first().textContent());
     await page.close();
   }, 45_000);
 });

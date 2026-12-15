@@ -130,6 +130,8 @@ export class TeamRuntime implements SessionRole {
   private creations = new Map<string, Promise<TeamMember>>();
   private leases = new Map<string, { target: NativeSessionRef; lease: RemoteHostSessionLease; unsubscribe?: () => void; stepAt?: number }>();
   private ticking = false;
+  /** A tick was asked for while one ran: another runs right after it, so what it was asked for is not left to the next poll. */
+  private tickAgain = false;
   private closed = false;
   /** Recipients with a claim request in flight, before its receipt is durable. */
   private readonly claiming = new Map<string, number>();
@@ -441,7 +443,8 @@ export class TeamRuntime implements SessionRole {
     throw new Error('Only bots carry Team tools.');
   }
   async tick(): Promise<void> {
-    if (this.closed || this.ticking || !this.access.available()) return;
+    if (this.ticking) { this.tickAgain = true; return; }
+    if (this.closed || !this.access.available()) return;
     this.ticking = true;
     try {
       await this.ready;
@@ -528,7 +531,10 @@ export class TeamRuntime implements SessionRole {
         catch { /* Receipts stay durable; the next poll settles them and retries what was never sent. */ }
       }
       for (const [id, held] of this.leases) if (!retained.has(id)) this.release(id, held);
-    } finally { this.ticking = false; }
+    } finally {
+      this.ticking = false;
+      if (this.tickAgain) { this.tickAgain = false; void this.tick().catch(() => undefined); }
+    }
   }
   /**
    * Forgets the seats of tasks that finished and whose deliveries settled, and of tasks the Relay removed: a task's seats are never

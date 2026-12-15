@@ -58,6 +58,8 @@ export interface BotToolsPorts {
   work?: WorkInFlight;
   /** Whether a turn of the session runs in this run now: such a session's work outlived the restart and reports its own end. */
   running?(ref: NativeSessionRef): boolean;
+  /** The Relay took a restart's report: the notice it queued for the bot is delivered now, not at the next poll, so its line shows at once. */
+  restartReported?(): void;
 }
 /** Which tools a session has: none, or every bot's tools. */
 export type WorkerTools = 'none' | 'tasks';
@@ -207,6 +209,7 @@ export class BotTools {
         try {
           await this.ports.request({ action: 'bot_restarted', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, at: report.at, turn: report.turn, background: report.background });
           await work.done(report);
+          try { this.ports.restartReported?.(); } catch { /* Delivery waits for the next poll. */ }
         } catch { /* The Relay did not take it: the next read of the bots sends it again. */ }
       }
     } finally { this.reporting = false; }

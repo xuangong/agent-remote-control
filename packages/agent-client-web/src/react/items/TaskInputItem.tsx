@@ -28,6 +28,7 @@ export function foldedEventCount(inputs: readonly TaskInput[], exchanges = false
   let count = 0;
   for (const input of inputs) {
     if (input.kind === 'assistant') { if (!exchanges) senders.add(input.from); }
+    else if (input.kind === 'standing' && input.first) continue;
     else if (input.kind === 'standing' || input.kind === 'routine' || input.kind === 'work_log' || input.kind === 'item_changed' || input.kind === 'chief_changed' || input.kind === 'stopped' || input.kind === 'busy') count++;
   }
   return count + senders.size;
@@ -43,7 +44,8 @@ export function TaskInputItem({ inputs, resourceContext }: { readonly inputs: re
   const messages = new Map<string, AssistantInput[]>();
   for (const input of inputs) if (input.kind === 'assistant' && !markers) messages.set(input.from, [...messages.get(input.from) ?? [], input]);
   const rooms = inputs.filter((input): input is RoomInput => input.kind === 'room');
-  const standing = inputs.filter((input): input is StandingInput => input.kind === 'standing');
+  // The first standing instructions a session is given change nothing the person set: no line (IM audit N26).
+  const standing = inputs.filter((input): input is StandingInput => input.kind === 'standing' && !input.first);
   const routines = inputs.filter((input): input is RoutineInput => input.kind === 'routine');
   const wrote = inputs.filter((input): input is PersonWroteInput => input.kind === 'person_wrote');
   const logged = inputs.filter((input): input is WorkLogInput => input.kind === 'work_log');

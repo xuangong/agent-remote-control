@@ -332,7 +332,7 @@ describe('messages between assistants', () => {
     expect(h.sessions.get('tracker')!.deliveries).toEqual([]);
     h.busy('tracker', false);
     await h.runtime.tick();
-    expect(h.sessions.get('tracker')!.deliveries).toEqual([{ delivery: 'immediate', text: expect.stringMatching(new RegExp(`^\\[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}\\]\\n[\\s\\S]*Your mission:\\nTrack the release\\.$`)) }]);
+    expect(h.sessions.get('tracker')!.deliveries).toEqual([{ delivery: 'immediate', text: expect.stringMatching(new RegExp(`^\\[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION} · first\\]\\n[\\s\\S]*Your mission:\\nTrack the release\\.$`)) }]);
     await h.host({ action: 'bot_enablement' });
     await h.runtime.tick();
     expect(h.sessions.get('tracker')!.deliveries).toHaveLength(1);

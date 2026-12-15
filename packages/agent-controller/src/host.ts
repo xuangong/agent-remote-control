@@ -633,7 +633,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   const workFile = options.team ? join(options.team.stateDirectory, 'work-in-flight.json') : undefined;
   const workInFlight = workFile ? new WorkInFlight({ read: () => readFile(workFile, 'utf8').catch(error => { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }),
     write: async text => { await mkdir(options.team!.stateDirectory, { recursive: true, mode: 0o700 }); await atomicWriteFile(workFile, text); } }) : undefined;
-  const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(workInFlight ? { work: workInFlight } : {}),
+  const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(workInFlight ? { work: workInFlight } : {}), restartReported: () => { void team?.tick().catch(() => undefined); },
     running: ref => { const binding = sessions.byNative(ref.providerId, ref.nativeSessionId), live = binding && liveAgent(binding.agentId); return !!live && live.snapshot().payload.activeTurn !== null; }, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), ownWorktree: ref => team?.ownWorktree(ref),
     approvalRefused: ({ ref, ...note }) => { options.onApprovalRefused?.(note); observability?.captureApprovalRefused(ref, note); },
     takesTools: ref => {
@@ -823,7 +823,9 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     directory: options.transcriptWatcherDirectory, ...(options.transcriptWatcherLimits ? { limits: options.transcriptWatcherLimits } : {}), journals,
     registrations: () => providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false),
   }) : undefined;
-  return { ...(observability ? { observability } : {}), relay, sessionStates, journals, ...(transcriptWatcher ? { transcriptWatcher } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
+  return { ...(observability ? { observability } : {}), relay, sessionStates, journals, ...(transcriptWatcher ? { transcriptWatcher } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) { warmKeeper.tick();
+    // The bots are read as soon as the Relay takes this Controller, so what a restart ended is told then, not at the first poll (IM audit N20).
+    if (workerSupport) void workerSupport.refresh(automationAccess.controllerId).catch(() => undefined); } },
     sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) {
       configuredResidentCap = warm.residentCap;
       warmKeeper.update({ members: parseWarmMembers(warm.members), limit: warm.limit });

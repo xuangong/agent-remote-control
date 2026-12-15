@@ -157,6 +157,21 @@ describe('a bot whose main-session work a restart ended', () => {
     expect(second.work.pending()).toEqual([]);
   });
 
+  it('asks for the notice to be delivered at once when the Relay took a report, so the restart line shows before the next poll', async () => {
+    const store = memory();
+    const first = await controller(store, RESTART - 60_000);
+    first.bots.turnStarted(ref('chief'));
+    await first.reported();
+    let delivered = 0;
+    const work = new WorkInFlight(store, RESTART);
+    const bots = new BotTools({ tasks: () => true, work, restartReported: () => { delivered++; }, request: async call => call.action === 'bot_enablement' ? { bots: [{ providerId: 'claude', nativeSessionId: 'chief', mission: '' }] } : {} });
+    await bots.refresh('local');
+    await expect.poll(() => delivered).toBe(1);
+    await bots.refresh('local');
+    await new Promise(resolve => setImmediate(resolve));
+    expect(delivered).toBe(1);
+  });
+
   it('sends a report the Relay refused again with the next read of the bots', async () => {
     const store = memory();
     const first = await controller(store, RESTART - 60_000);

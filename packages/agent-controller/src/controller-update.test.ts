@@ -254,3 +254,13 @@ it('reports the download step with the HTTP status when the release download fai
   await expect(installControllerRelease(await directory(), release, (async () => new Response('missing', { status: 404 })) as typeof fetch))
     .rejects.toThrow('Controller update failed at download: HTTP 404');
 });
+
+it('names the download URL and the network cause when the release download fails or stops', async () => {
+  const refused = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED 140.82.112.3:443'), { code: 'ECONNREFUSED' }) });
+  await expect(installControllerRelease(await directory(), release, (async () => { throw refused; }) as typeof fetch))
+    .rejects.toThrow(/^Controller update failed at download: Could not fetch https:\/\/github\.com\/.*controller-v0\.2\.0\/orchardworks-agent-remote-controller-0\.2\.0\.tgz: connection refused \(ECONNREFUSED: connect ECONNREFUSED 140\.82\.112\.3:443\)\./);
+  const reset = Object.assign(new TypeError('terminated'), { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) });
+  const stopping = new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array([1])); }, pull() { throw reset; } });
+  await expect(installControllerRelease(await directory(), release, (async () => new Response(stopping)) as typeof fetch))
+    .rejects.toThrow(/at download: The download of https:\/\/github\.com\/\S+ stopped: connection reset \(UND_ERR_SOCKET: other side closed\)\./);
+});

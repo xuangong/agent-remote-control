@@ -40,9 +40,9 @@ it('refreshes cached releases immediately and coalesces concurrent refreshes', a
 it('allows explicit retry during the failure cache window', async () => {
   let failed = true;
   const releases = createControllerReleases((async (url: string) => failed ? new Response(null, { status: 500 }) : Response.json(url.endsWith('controller-release.json') ? manifest : [entry])) as typeof fetch);
-  await expect(releases.latest()).rejects.toThrow('(500)');
+  await expect(releases.latest()).rejects.toThrow('HTTP 500 from https://api.github.com/repos/xuangong/agent-remote-control/releases?per_page=30.');
   failed = false;
-  await expect(releases.latest()).rejects.toThrow('(500)');
+  await expect(releases.latest()).rejects.toThrow('HTTP 500 from https://api.github.com/repos/xuangong/agent-remote-control/releases?per_page=30.');
   expect(await releases.latest({ refresh: true })).toEqual(manifest);
 });
 function limitedCatalog(options: { status?: number; location?: string; manifest?: unknown; assetStatus?: number } = {}) {
@@ -87,7 +87,20 @@ it('rejects mismatched manifests and missing published packages during fallback'
 });
 it('does not bypass other upstream failures and briefly caches failures', async () => {
   const { releases, requests } = limitedCatalog({ status: 500 });
-  await expect(releases.latest()).rejects.toThrow('(500)');
-  await expect(releases.latest()).rejects.toThrow('(500)');
+  await expect(releases.latest()).rejects.toThrow('HTTP 500 from https://api.github.com/repos/xuangong/agent-remote-control/releases?per_page=30.');
+  await expect(releases.latest()).rejects.toThrow('HTTP 500 from https://api.github.com/repos/xuangong/agent-remote-control/releases?per_page=30.');
   expect(requests).toHaveLength(1);
+});
+it.each([
+  ['DNS', Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo ENOTFOUND api.github.com'), { code: 'ENOTFOUND' }) }), 'DNS lookup failed (ENOTFOUND: getaddrinfo ENOTFOUND api.github.com)'],
+  ['TLS', Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }) }), 'TLS failed (UNABLE_TO_VERIFY_LEAF_SIGNATURE: unable to verify the first certificate)'],
+  ['connect timeout over several addresses', Object.assign(new TypeError('fetch failed'), { cause: new AggregateError([Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' })]) }), 'connection timed out (UND_ERR_CONNECT_TIMEOUT: Connect Timeout Error)'],
+  ['deadline', new DOMException('The operation was aborted due to timeout', 'TimeoutError'), 'the request timed out'],
+])('names the URL and the %s cause behind a bare "fetch failed"', async (_name, failure, cause) => {
+  const releases = createControllerReleases((async () => { throw failure; }) as typeof fetch);
+  await expect(releases.version('0.2.0')).rejects.toThrow(`Could not fetch https://api.github.com/repos/xuangong/agent-remote-control/releases/tags/controller-v0.2.0: ${cause}.`);
+});
+it('names the HTTP status and the URL of a refused discovery request', async () => {
+  const releases = createControllerReleases((async () => new Response('', { status: 502 })) as typeof fetch);
+  await expect(releases.version('0.2.0')).rejects.toThrow('Controller release discovery failed: HTTP 502 from https://api.github.com/repos/xuangong/agent-remote-control/releases/tags/controller-v0.2.0.');
 });

@@ -5,7 +5,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, rename, writeFile, rm, realp
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareControllerVersions, releaseCoversHost, type ControllerIdentity, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
-import { controllerAssetUrl, controllerReleases } from '@orchardworks/agent-relay-core';
+import { controllerAssetUrl, controllerReleases, describedFetch, networkFailure } from '@orchardworks/agent-relay-core';
 import { atomicPrivate } from './autostart-state.js';
 import { publishControllerPackage } from './controller-package.js';
 const exec = promisify(execFile);
@@ -94,10 +94,12 @@ export async function installControllerRelease(stateDir: string, release: Contro
   const stage = await mkdtemp(join(root, `${release.version}.staging-`));
   try {
     const bytes = await step('download', async () => {
-      const response = await fetcher(controllerAssetUrl(release.version, release.asset), { signal: AbortSignal.timeout(120000) });
-      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status} from the release download. The running version is unchanged.`);
+      const url = controllerAssetUrl(release.version, release.asset);
+      const response = await describedFetch(fetcher)(url, { signal: AbortSignal.timeout(120000) });
+      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status} from ${url}. The running version is unchanged.`);
       const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let size = 0;
-      try { while (true) { const part = await reader.read(); if (part.done) break;
+      const next = async () => { try { return await reader.read(); } catch (error) { throw new Error(`The download of ${url} stopped: ${networkFailure(error)}. The running version is unchanged.`, { cause: error }); } };
+      try { while (true) { const part = await next(); if (part.done) break;
         size += part.value.byteLength; if (size > 128 * 1024 * 1024) { await reader.cancel(); throw new Error('Controller package exceeds the download limit.'); }
         chunks.push(part.value);
       } } finally { reader.releaseLock(); }

@@ -248,7 +248,7 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
       config: () => ({ controllerVersion: identity?.version, launcherVersion: process.env.AGENT_HOST_LAUNCHER_VERSION, nodeVersion: process.versions.node, platform: process.platform, arch: process.arch, supervisor,
         launcherManaged: !!process.env.AGENT_HOST_LAUNCHER, remoteUpdate: identity?.remoteUpdate === true, relayUrl: serverUrl }),
       versions: () => ({ ...(identity ? { controller: identity.version } : {}), node: process.versions.node, ...(process.env.AGENT_HOST_LAUNCHER_VERSION ? { launcher: process.env.AGENT_HOST_LAUNCHER_VERSION } : {}) }),
-      log: line => writeDiagnostic(line, diagnosticSecrets) }, registrations, providerDiscovery, providerEnabled: providerDiscovery.enabled, environment: hostEnvironment, installationId, name: environment.AGENT_HOST_NAME?.trim() || hostname(),
+      log: line => writeDiagnostic(line, diagnosticSecrets) }, registrations, providerDiscovery, providerEnabled: providerDiscovery.enabled, providerState: id => providerDiscovery.snapshot().providers.find(provider => provider.providerId === id), environment: hostEnvironment, installationId, name: environment.AGENT_HOST_NAME?.trim() || hostname(),
     ...(supportsCodexDaemonControl(environment)
       ? { codexDaemon: { stateDir, restart: operationId => restartCodexDaemon({ stateDir, environment, operationId }) } } : {}),
     vscodeTunnel: { stateDirectory: stateDir, executable: environment.AGENT_HOST_VSCODE?.trim() || undefined,

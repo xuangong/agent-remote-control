@@ -98,6 +98,41 @@ describe('local file resource reader', () => {
     for (const locator of escapes) await expect(reader.read(locator)).resolves.toMatchObject({ status: 'unavailable' });
   });
 
+  test('reads files in the conversation\'s other folders, read again for each request, and still refuses traversal and symlinks out of all of them', async () => {
+    const own = await workspace();
+    const worktree = await workspace();
+    const outsideRoot = await workspace();
+    const video = Uint8Array.from([0, 0, 0, 24, ...Buffer.from('ftypisom'), 1, 2, 3, 4]);
+    await mkdir(join(worktree, 'outputs'));
+    await writeFile(join(worktree, 'outputs', 'reference.jpg'), Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]));
+    await writeFile(join(worktree, 'outputs', 'clip.mp4'), video);
+    await writeFile(join(outsideRoot, 'secret.png'), PNG);
+    await symlink(join(outsideRoot, 'secret.png'), join(worktree, 'linked.png'));
+    let conversation: string[] = [];
+    const reader = await createLocalFileResourceReader({ roots: [own], conversationRoots: async () => conversation });
+    const image = join(worktree, 'outputs', 'reference.jpg');
+
+    // Before the sub-session's worktree belongs to the conversation, its file is refused and the refusal names the folders that apply.
+    const refused = await reader.read(image);
+    expect(refused).toMatchObject({ status: 'unavailable' });
+    expect((refused as { reason: string }).reason).toContain(own);
+    expect((refused as { reason: string }).reason).not.toContain(worktree);
+
+    conversation = [worktree, join(outsideRoot, 'gone')];
+    await expect(reader.read(image)).resolves.toMatchObject({ status: 'available', mediaType: 'image/jpeg' });
+    await expect(reader.read(`file://${image}`)).resolves.toMatchObject({ status: 'available' });
+    await expect(reader.readRange(join(worktree, 'outputs', 'clip.mp4'), undefined, 0, 16)).resolves.toMatchObject({ status: 'available', mediaType: 'video/mp4' });
+    const escapes = [join(outsideRoot, 'secret.png'), `${worktree}/../${basename(outsideRoot)}/secret.png`, join(worktree, 'linked.png'), `../${basename(outsideRoot)}/secret.png`];
+    for (const locator of escapes) {
+      const answer = await reader.read(locator);
+      expect(answer.status, locator).toBe('unavailable');
+      expect((answer as { reason: string }).reason, locator).not.toContain('gone');
+    }
+    // A failing list of the conversation's folders leaves the session's own.
+    const failing = await createLocalFileResourceReader({ roots: [own], conversationRoots: async () => { throw new Error('unreadable'); } });
+    await expect(failing.read(image)).resolves.toMatchObject({ status: 'unavailable' });
+  });
+
   test('denies unsupported, empty, non-regular, and oversized files before returning bytes', async () => {
     const root = await workspace();
     await writeFile(join(root, 'binary.bin'), Uint8Array.from([0, 1, 2, 255]));
@@ -155,7 +190,7 @@ describe('local file resource reader', () => {
     await expect(reader.readRange('largest.mp4', undefined, 512 * 1024 * 1024 - 4, 4)).resolves.toMatchObject({ status: 'available', byteLength: 512 * 1024 * 1024 });
     await expect(reader.readRange('huge.mp4', undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local media exceeds the 512 MiB limit.', code: 'too_large' });
     await expect(reader.readRange('notes.txt', undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local resource is not audio or video.', code: 'not_media' });
-    await expect(reader.readRange(join(outside, 'clip.mp4'), undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: 'Local resource is outside the authorized roots.' });
+    await expect(reader.readRange(join(outside, 'clip.mp4'), undefined, 0, 10)).resolves.toMatchObject({ status: 'unavailable', reason: expect.stringContaining('outside the folders of this conversation') });
     await expect(reader.readRange('clip.mp4', undefined, 0, 4 * 1024 * 1024 + 1)).resolves.toMatchObject({ status: 'unavailable' });
     await writeFile(join(root, 'clip.mp4'), video.slice(0, 900));
     expect((await reader.readRange('clip.mp4', undefined, 0, 10) as { version: string }).version).not.toBe((part as { version: string }).version);

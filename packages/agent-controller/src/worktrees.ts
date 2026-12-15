@@ -15,10 +15,10 @@ const REPOSITORY_VARIABLES = new Set(['GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_C
   'GIT_WORK_TREE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE', 'GIT_INDEX_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_REPLACE_REF_BASE', 'GIT_PREFIX', 'GIT_SHALLOW_FILE', 'GIT_COMMON_DIR']);
 
 /** Runs git in a directory, on the repository found from it; its message is the error a coordinator or user reads. */
-async function git(cwd: string, args: string[], options: { maxBuffer?: number } = {}): Promise<string> {
+async function git(cwd: string, args: string[], options: { maxBuffer?: number; timeout?: number } = {}): Promise<string> {
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !REPOSITORY_VARIABLES.has(name))), GIT_TERMINAL_PROMPT: '0' };
   try {
-    const { stdout } = await run('git', ['-C', cwd, ...args], { timeout: 120_000, maxBuffer: options.maxBuffer ?? 16 * 1024 * 1024, windowsHide: true, env });
+    const { stdout } = await run('git', ['-C', cwd, ...args], { timeout: options.timeout ?? 120_000, maxBuffer: options.maxBuffer ?? 16 * 1024 * 1024, windowsHide: true, env });
     return stdout;
   } catch (error) {
     const stderr = error && typeof error === 'object' && 'stderr' in error ? String(error.stderr).trim() : '';
@@ -35,6 +35,12 @@ export async function headCommit(cwd: string): Promise<string> {
 /** The top-level directory of the repository that contains cwd. */
 export async function repositoryRoot(cwd: string): Promise<string> {
   return realpath((await git(cwd, ['rev-parse', '--show-toplevel'])).trim());
+}
+
+/** Every checkout of the repository that contains cwd: its main checkout and each worktree, as git lists them. */
+export async function repositoryCheckouts(cwd: string): Promise<string[]> {
+  const listed = await git(cwd, ['worktree', 'list', '--porcelain'], { timeout: 5_000, maxBuffer: 1024 * 1024 });
+  return listed.split('\n').filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length)).filter(path => path.length > 0);
 }
 
 /** Where a supporter's worktree lives: inside the repository, so it stays within the roots the repository is allowed in. */

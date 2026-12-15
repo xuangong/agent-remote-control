@@ -36,7 +36,7 @@ import { createObservability } from './observability/index.js';
 import { allowedWorkspace, protectHostDirectory } from './execution-policy.js';
 import { SessionRoles } from './session-role-succession.js';
 import { roleSessionConfig } from './role-session-creation.js';
-import { headCommit } from './worktrees.js';
+import { headCommit, repositoryCheckouts } from './worktrees.js';
 import { BotTools, botToolsGiven } from './bot-tools.js';
 import { syncSkillLibrary, type LibrarySkill } from './skill-library.js';
 import { botFiles } from './bot-files.js';
@@ -77,6 +77,7 @@ import { type SessionCallerCatalog } from './session-callers.js';
 import { type SessionRefContext } from './session-refs.js';
 import { type SessionCaller, type SessionCallResult } from './session-routes.js';
 import { CliError } from './command-output.js';
+import { conversationFileRoots, type ConversationSession } from './conversation-file-roots.js';
 import { runHostRequest } from './host-command.js';
 import { InputImageStore, InputResourceStore, createAgentRemoteRelay, createRemoteHostUplinkClient, type AgentRemoteHttpResult, type RemoteHostUplinkClientOptions, RemoteHostCatalog, type RemoteHostControlRequest, type RemoteHostUplinkClient, type RemoteHostUplinkDiagnostic, type SessionWireAgent, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -402,7 +403,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     },
     retain: agent => idle.retain(sessions.bindingOf(agent).agentId),
     uncertain: agent => { ledger.markUncertain(sessions.bindingOf(agent).agentId); },
-  }, ...(options.inputImages ? { inputImageStore: new InputImageStore(options.inputImages) } : {}),
+  }, conversationRoots: agentId => conversationRootsOf(agentId), ...(options.inputImages ? { inputImageStore: new InputImageStore(options.inputImages) } : {}),
     ...(options.inputResources ? { inputResourceStore: new InputResourceStore(options.inputResources) } : {}) });
   const sessions = createBoundSessions(liveAgent);
   const liveSessionStates = () => sessions.live().flatMap(({ binding, agent }) => {
@@ -526,6 +527,28 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   }
   function liveAgent(agentId: string) {
     try { return relay.requireAgent(agentId); } catch { return undefined; }
+  }
+  /** The folders of the conversation an agent's session belongs to on this Host, where the files its messages name open (message-links L12). */
+  async function conversationRootsOf(agentId: string): Promise<readonly string[]> {
+    const binding = sessions.byAgent(agentId);
+    if (!binding) return [];
+    const seatDirectories = new Map<string, string[]>(), key = (session: ConversationSession) => `${session.providerId}\0${session.nativeSessionId}`;
+    return conversationFileRoots(binding, {
+      children: session => {
+        const native = sessions.family(session.providerId, session.nativeSessionId).filter(child => child.parentNativeSessionId === session.nativeSessionId);
+        const seats = team?.startedBy(session) ?? [];
+        for (const seat of seats) seatDirectories.set(key(seat), seat.directories);
+        return [...native, ...seats];
+      },
+      directories: async session => {
+        const own = sessions.byNative(session.providerId, session.nativeSessionId), live = own && liveAgent(own.agentId);
+        const cwd = live?.snapshot().payload.runtimeInfo.cwd ?? await providers.get(session.providerId)?.directory.sessionWorkspace?.(session.nativeSessionId).catch(() => undefined);
+        return [...(cwd ? [cwd] : []), ...(seatDirectories.get(key(session)) ?? [])];
+      },
+      checkouts: directory => repositoryCheckouts(directory),
+      workspaces: async () => [...(options.executionPolicy?.allowedWorkspaceRoots ?? []), ...(await Promise.all(providers.all()
+        .map(async ({ directory }) => (await directory.workspaces()).map(workspace => workspace.path)))).flat()],
+    });
   }
   function executeOperation(scope: string): SessionWireOperationExecutor {
     return relay.executeOperation(scope);

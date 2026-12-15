@@ -24,9 +24,18 @@ export interface LocalFileResourceReader {
 const SIGNATURE_BYTES = 64;
 
 export interface LocalFileResourceReaderOptions {
+  /** The session's own folders; the first is where a relative path without a source document starts. */
   roots: readonly string[];
+  /**
+   * The other folders of the conversation, read again for every request because they change while it runs (its sub-sessions'
+   * working directories, their git worktrees, the Host's workspaces). One that no longer exists is left out.
+   */
+  conversationRoots?: () => Promise<readonly string[]>;
   maxBytes?: number;
 }
+
+/** How many folders a refusal names before it says how many more there are. */
+const NAMED_ROOTS = 6;
 
 export async function createLocalFileResourceReader(
   options: LocalFileResourceReaderOptions,
@@ -35,6 +44,13 @@ export async function createLocalFileResourceReader(
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new RangeError('Local resource byte limit must be positive.');
   const roots = [...new Set(await Promise.all(options.roots.map((root) => realpath(root))))];
   if (roots.length === 0) throw new Error('At least one local resource root is required.');
+  const currentRoots = async (): Promise<string[]> => {
+    if (!options.conversationRoots) return roots;
+    let listed: readonly string[];
+    try { listed = await options.conversationRoots(); } catch { return roots; }
+    const extra = await Promise.all(listed.filter(root => isAbsolute(root)).map(root => realpath(root).catch(() => undefined)));
+    return [...new Set([...roots, ...extra.filter((root): root is string => root !== undefined)])];
+  };
 
   return {
     async read(locator, sourceLocator) {
@@ -46,9 +62,8 @@ export async function createLocalFileResourceReader(
       } catch {
         return unavailable('Local resource does not exist.');
       }
-      if (!roots.some((root) => contains(root, canonical))) {
-        return unavailable('Local resource is outside the authorized roots.');
-      }
+      const allowed = await currentRoots();
+      if (!allowed.some((root) => contains(root, canonical))) return unavailable(outsideReason(allowed));
 
       let handle;
       try {
@@ -100,7 +115,8 @@ export async function createLocalFileResourceReader(
       } catch {
         return { status: 'unavailable', reason: 'Local resource does not exist.' };
       }
-      if (!roots.some((root) => contains(root, canonical))) return { status: 'unavailable', reason: 'Local resource is outside the authorized roots.' };
+      const allowed = await currentRoots();
+      if (!allowed.some((root) => contains(root, canonical))) return { status: 'unavailable', reason: outsideReason(allowed) };
       let handle;
       try {
         handle = await open(canonical, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));
@@ -165,6 +181,14 @@ function localSourcePath(locator: string): string | undefined {
 function contains(root: string, candidate: string): boolean {
   const path = relative(root, candidate);
   return path === '' || (path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path));
+}
+
+/** Names the folders a conversation may open files in, so the person sees why a file is refused. */
+function outsideReason(roots: readonly string[]): string {
+  const named = roots.slice(0, NAMED_ROOTS).join(', ');
+  const more = roots.length > NAMED_ROOTS ? ` and ${roots.length - NAMED_ROOTS} more` : '';
+  return `This file is outside the folders of this conversation on this computer: ${named}${more}. `
+    + 'They are the working directories of its sessions, sub-sessions and subagents, the git worktrees of their repositories and the computer\'s workspaces.';
 }
 
 function unavailable(reason: string): AgentResourceReadResult {

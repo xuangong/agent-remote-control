@@ -63,6 +63,11 @@ export interface AgentManagerAttachOptions {
   resourceIdKey?: string;
   /** See `ResourceIngestorOptions.resourceIdIndex`. */
   resourceIdIndex?: ResourceIdIndex;
+  /**
+   * The conversation's other folders on this Host, where a file a message names may also be opened (`local-file-reader.ts`):
+   * the Host reads them again for every request.
+   */
+  conversationRoots?: () => Promise<readonly string[]>;
 }
 
 export interface AgentManagerCreateOptions {
@@ -79,6 +84,11 @@ export interface AgentManagerCreateOptions {
   resourceIdKey?: string;
   /** See `ResourceIngestorOptions.resourceIdIndex`. */
   resourceIdIndex?: ResourceIdIndex;
+  /**
+   * The conversation's other folders on this Host, where a file a message names may also be opened (`local-file-reader.ts`):
+   * the Host reads them again for every request.
+   */
+  conversationRoots?: () => Promise<readonly string[]>;
 }
 
 export interface AgentManagerResumeOptions {
@@ -95,6 +105,11 @@ export interface AgentManagerResumeOptions {
   resourceIdKey?: string;
   /** See `ResourceIngestorOptions.resourceIdIndex`. */
   resourceIdIndex?: ResourceIdIndex;
+  /**
+   * The conversation's other folders on this Host, where a file a message names may also be opened (`local-file-reader.ts`):
+   * the Host reads them again for every request.
+   */
+  conversationRoots?: () => Promise<readonly string[]>;
 }
 
 export type AgentManagerListener = (event: AgentManagerEvent) => void;
@@ -192,11 +207,12 @@ export class AgentManager {
     private readonly settingIntent?: OperationLifecycle['settingIntent'],
     private readonly inputResourceStore?: InputResourceStore,
     private readonly journalContract = false,
+    conversationRoots?: () => Promise<readonly string[]>,
   ) {
     this.timeline = new TimelineStore(epoch);
     this.attentionCursor = { epoch, seq: 0 };
     this.localResourceReader = runtimeInfo.cwd
-      ? createLocalFileResourceReader({ roots: [runtimeInfo.cwd] }).catch(() => undefined)
+      ? createLocalFileResourceReader({ roots: [runtimeInfo.cwd], ...(conversationRoots ? { conversationRoots } : {}) }).catch(() => undefined)
       : Promise.resolve(undefined);
     this.state = {
       protocolVersion: PROTOCOL_VERSION,
@@ -260,6 +276,7 @@ export class AgentManager {
       options.settingIntent,
       options.inputResourceStore,
       options.journalContract === true,
+      options.conversationRoots,
     );
   }
 
@@ -297,6 +314,7 @@ export class AgentManager {
         ...(options.settingIntent === undefined ? {} : { settingIntent: options.settingIntent }),
         ...(options.resourceIdKey === undefined ? {} : { resourceIdKey: options.resourceIdKey }),
         ...(options.resourceIdIndex === undefined ? {} : { resourceIdIndex: options.resourceIdIndex }),
+        ...(options.conversationRoots === undefined ? {} : { conversationRoots: options.conversationRoots }),
       });
       await manager.ready;
       return manager;

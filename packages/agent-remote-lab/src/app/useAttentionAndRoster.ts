@@ -148,7 +148,10 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
 
   const botTargetKeys = JSON.stringify(botTargets.map(sessionKey).sort());
 
-  const onScreenBots = visibleBots.map(sessionKey).join('\n');
+  // The chats on this page's screen: no page reminds of one while a visible page shows it.
+  const onScreen = windowMode ? visibleWindows : readableBots;
+  const onScreenKeys = keySignature(onScreen, sessionKey);
+  useLayoutEffect(() => { attention.notifier.setOnScreen(onScreen); }, [attention.notifier, onScreenKeys]);
 
   useEffect(() => {
     if (windowMode || !attention.enabled) { sharedAttention.current = new Map(); return; }
@@ -160,12 +163,12 @@ export function useAttentionAndRoster(scope: Pick<AppInputs & WorkbenchShellSlic
       seen = states;
       const { next, reminders } = sharedReminders(sharedAttention.current, botTargets, states);
       sharedAttention.current = next;
-      const onScreen = new Set(document.visibilityState === 'hidden' ? [] : onScreenBots.split('\n'));
-      for (const { session, reminder, identity } of reminders) if (!onScreen.has(sessionKey(session))) void attention.notifier.remind(session, reminder, identity);
+      // The notifier leaves out a chat any visible page of this browser shows, this one included.
+      for (const { session, reminder, identity } of reminders) void attention.notifier.remind(session, reminder, identity);
     };
     remind();
     return sharedFeeds.subscribe(remind);
-  }, [sharedFeeds, windowMode, attention.enabled, attention.notifier, botTargetKeys, onScreenBots]);
+  }, [sharedFeeds, windowMode, attention.enabled, attention.notifier, botTargetKeys]);
 
   const botDirectorySources = useMemo<OtherSessionSource[]>(() => botDirectorySourcesOf({
     localProviders: providers, selectedHostId: selectedHost.id, selectedDirectory: directory, hosts: remoteHosts,

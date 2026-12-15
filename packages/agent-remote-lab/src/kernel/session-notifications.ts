@@ -30,6 +30,8 @@ export async function pageRegistration(): Promise<NotificationRegistration | und
   return found && typeof found.showNotification === 'function' ? found as unknown as NotificationRegistration : undefined;
 }
 const ledgerKey = 'agent-remote:notification-receipts';
+/** The lock a page holds for each chat it shows while it is visible, named by the account's scope and the chat. */
+const onScreenLock = (id: string) => `arc:notification-on-screen:${id}`;
 /** How many shown reminders a page keeps claiming; the persisted ledger answers for older ones. */
 const heldClaimLimit = 256;
 
@@ -52,11 +54,52 @@ export class SessionAttentionNotifications {
   private eligible: Map<string, symbol> | undefined;
   private disposed = false;
   private admits: ReminderRule = () => true;
+  /** The chats this page shows, and the on-screen locks it holds for them while it is visible. */
+  private onScreenKeys = new Set<string>();
+  private readonly onScreenHeld = new Map<string, () => void>();
+  private readonly visibilityChanged = () => this.holdOnScreen();
   constructor(private readonly scope: string, private readonly enabled: () => boolean,
     private readonly open: (session: SessionEntry) => void,
     private readonly clickScope: () => NotificationClickScope = () => this.defaultClickScope,
     private readonly locale: () => PushLocale = () => 'en',
-    private readonly registration: () => Promise<NotificationRegistration | undefined> = pageRegistration) {}
+    private readonly registration: () => Promise<NotificationRegistration | undefined> = pageRegistration) {
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.visibilityChanged);
+  }
+
+  /**
+   * The chats this page shows on screen. While the page is visible it holds a lock for each that every page of this browser sees, so
+   * no page reminds of a chat the person is reading in any visible tab or window, as an IM app does; a hidden page holds none.
+   */
+  setOnScreen(sessions: readonly Parameters<typeof sessionKey>[0][]): void {
+    this.onScreenKeys = new Set(sessions.map(sessionKey));
+    this.holdOnScreen();
+  }
+
+  private pageVisible(): boolean { return typeof document === 'undefined' || document.visibilityState !== 'hidden'; }
+
+  private holdOnScreen(): void {
+    const wanted = this.disposed || !this.pageVisible() ? new Set<string>() : this.onScreenKeys;
+    for (const [key, release] of this.onScreenHeld) if (!wanted.has(key)) { release(); this.onScreenHeld.delete(key); }
+    if (typeof navigator === 'undefined' || !navigator.locks || !crypto.subtle) return;
+    for (const key of wanted) {
+      if (this.onScreenHeld.has(key)) continue;
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      this.onScreenHeld.set(key, release);
+      void fingerprint(`${this.scope}:${key}`).then(id => {
+        if (this.onScreenHeld.get(key) !== release) return;
+        return navigator.locks.request(onScreenLock(id), { mode: 'shared' }, () => held);
+      }).catch(() => { /* This page's own check still keeps it from reminding of what it shows. */ });
+    }
+  }
+
+  /** Whether a visible page of this browser, this one included, shows the chat now. */
+  private async onScreenAnywhere(key: string): Promise<boolean> {
+    if (this.pageVisible() && this.onScreenKeys.has(key)) return true;
+    if (typeof navigator === 'undefined' || !navigator.locks || !crypto.subtle) return false;
+    const name = onScreenLock(await fingerprint(`${this.scope}:${key}`));
+    return !!(await navigator.locks.query()).held?.some(lock => lock.name === name);
+  }
 
   /** The rule each reminder passes before it shows (mute and per-group notifications); every reminder shows without one. */
   setReminderRule(rule: ReminderRule): void { this.admits = rule; }
@@ -154,6 +197,8 @@ export class SessionAttentionNotifications {
       const claim = `arc:notification-shown:${id}`;
       const deliver = async () => {
         if (!this.accepts(key, admission) || !this.enabled() || this.clickScope().lifetime !== clickScope.lifetime || Notification.permission !== 'granted') return;
+        // The person is reading the chat in a visible tab or window: nothing to remind them of.
+        if (await this.onScreenAnywhere(key)) return;
         // Another page's ledger write can reach this page's storage after the receipts lock has passed here (WebKit), so the page
         // that shows a reminder also holds a lock named by it, which every page of this browser sees at once.
         if (dedupe && navigator.locks && (await navigator.locks.query()).held?.some(lock => lock.name === claim)) return;
@@ -209,6 +254,8 @@ export class SessionAttentionNotifications {
 
   dispose(): void {
     this.disposed = true;
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.visibilityChanged);
+    this.holdOnScreen();
     for (const release of this.claims.splice(0)) release();
     for (const release of this.routes.values()) release();
     this.routes.clear(); this.observations.clear();

@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
@@ -114,7 +114,12 @@ describe('local file resource reader', () => {
 
     // Before the sub-session's worktree belongs to the conversation, its file is refused and the refusal names the folders that apply.
     const refused = await reader.read(image);
-    expect(refused).toMatchObject({ status: 'unavailable' });
+    expect(refused).toMatchObject({ status: 'unavailable', code: 'outside_conversation' });
+    await expect(reader.readRange(join(worktree, 'outputs', 'clip.mp4'), undefined, 0, 16)).resolves.toMatchObject({ status: 'unavailable', code: 'outside_conversation' });
+    // The folder the owner may allow is the one that holds the file, with symlinks resolved; a missing file or a folder has none.
+    await expect(reader.folderOf(`file://${image}`, undefined)).resolves.toBe(await realpath(join(worktree, 'outputs')));
+    await expect(reader.folderOf(join(worktree, 'missing.jpg'), undefined)).resolves.toBeUndefined();
+    await expect(reader.folderOf(worktree, undefined)).resolves.toBeUndefined();
     expect((refused as { reason: string }).reason).toContain(own);
     expect((refused as { reason: string }).reason).not.toContain(worktree);
 

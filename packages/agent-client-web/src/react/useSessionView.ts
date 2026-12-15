@@ -91,7 +91,7 @@ export function useSessionView({ agentId, transport, source, cachedReplica, pend
     executeCommand: sessionState.operations.execute_command.allowed ? async (id, args) => { assertViewAuthority(); return active.executeCommand(id, args); } : undefined,
     respondToInteraction: sessionState.operations.interaction_response.allowed ? async (id, response) => { assertViewAuthority(); await active.respondToInteraction(id, response); } : undefined,
     requestResource: async binding => (await active.requestResource(binding.resourceId)).payload.state,
-    resolveResource: (locator, sourceLocator) => active.resolveResource(locator, sourceLocator),
+    resolveResource: (locator, sourceLocator, options) => active.resolveResource(locator, sourceLocator, options),
     readResourceRange: (locator, sourceLocator, offset, length) => active.readResourceRange(locator, sourceLocator, offset, length),
   } : messageActions;
   const sendQueuedInput = active && connect && enabled && sessionState.operations.send_message.allowed && !pending

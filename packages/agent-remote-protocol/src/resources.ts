@@ -54,9 +54,20 @@ export const ResourceResolveRequest = Strict({
     agentId: NonEmptyString,
     locator: NonEmptyString,
     sourceLocator: Type.Optional(NonEmptyString),
+    /**
+     * The Host owner allows the folder that holds the file on this Host from now on, for every conversation there, and the file is
+     * read again: what the viewer's "Allow this folder" sends after an `outside_conversation` refusal.
+     */
+    allowFolder: Type.Optional(Type.Literal(true)),
   }),
 });
 export type ResourceResolveRequest = Static<typeof ResourceResolveRequest>;
+
+/**
+ * Why a resource is unavailable, where the reader acts on it: `outside_conversation`, a file on the Host outside every folder of the
+ * conversation, which reading again does not change and the owner may allow (`ResourceResolveRequest.allowFolder`).
+ */
+export const ResourceUnavailableCode = withFallback(Type.Union([Type.Literal('outside_conversation'), Type.Literal('other')]), 'other');
 
 export const ResourceState = Type.Union([
   Strict({ status: Type.Literal('pending'), retryAfterMs: Type.Integer({ minimum: 1 }) }),
@@ -68,7 +79,7 @@ export const ResourceState = Type.Union([
     imageDimensions: Type.Optional(ImageDimensions),
   }),
   Strict({ status: Type.Literal('failed'), message: NonEmptyString, retryable: Type.Boolean() }),
-  Strict({ status: Type.Literal('unavailable'), reason: NonEmptyString }),
+  Strict({ status: Type.Literal('unavailable'), reason: NonEmptyString, code: Type.Optional(ResourceUnavailableCode) }),
 ]);
 export type ResourceState = Static<typeof ResourceState>;
 
@@ -83,7 +94,7 @@ export const ResourceResponseState = Type.Union([
     contentBase64: CanonicalBase64,
   }),
   Strict({ status: Type.Literal('failed'), message: NonEmptyString, retryable: Type.Boolean() }),
-  Strict({ status: Type.Literal('unavailable'), reason: NonEmptyString }),
+  Strict({ status: Type.Literal('unavailable'), reason: NonEmptyString, code: Type.Optional(ResourceUnavailableCode) }),
 ]);
 export type ResourceResponseState = Static<typeof ResourceResponseState>;
 
@@ -149,8 +160,8 @@ export const ResourceRangeState = Type.Union([
   Strict({
     status: Type.Literal('unavailable'),
     reason: NonEmptyString,
-    /** Why, where a reader acts on it: a file over the size limit, or one that is not audio or video. */
-    code: Type.Optional(withFallback(Type.Union([Type.Literal('too_large'), Type.Literal('not_media')]), 'not_media')),
+    /** Why, where a reader acts on it: a file over the size limit, one that is not audio or video, or one outside the conversation's folders. */
+    code: Type.Optional(withFallback(Type.Union([Type.Literal('too_large'), Type.Literal('not_media'), Type.Literal('outside_conversation')]), 'not_media')),
   }),
 ]);
 export type ResourceRangeState = Static<typeof ResourceRangeState>;

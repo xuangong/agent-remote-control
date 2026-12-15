@@ -5,7 +5,8 @@ export interface MarkdownResourceContext {
   readonly scopeKey: string;
   readonly bindings: readonly ResourceBinding[];
   readonly resources: AgentReplicaState['resources'];
-  readonly resolveResource?: (locator: string, sourceLocator?: string) => Promise<ResourceBinding>;
+  /** `allowFolder`: the Host owner allows the folder that holds the file, then it is read again (`ResourceResolveRequest.allowFolder`). */
+  readonly resolveResource?: (locator: string, sourceLocator?: string, options?: { readonly allowFolder?: true }) => Promise<ResourceBinding>;
   readonly requestResource?: (binding: ResourceBinding) => Promise<void | ResourceResponseState>;
   /** Reads part of an audio or video file on the Host; the media viewer streams through it. */
   readonly readRange?: (locator: string, sourceLocator: string | undefined, offset: number, length: number) => Promise<ResourceRangeState>;

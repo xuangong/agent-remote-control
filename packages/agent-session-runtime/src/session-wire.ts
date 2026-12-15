@@ -78,7 +78,7 @@ export interface SessionWireAgent {
   setGoal?(request: AgentGoalRequest): Promise<void>;
   setGoalOverlay?(goal: AgentSessionGoal | undefined): void;
   readResource?(requestId: string, resourceId: string, scope?: string): Promise<ResourceResponse>;
-  resolveResource?(requestId: string, locator: string, sourceLocator?: string, scope?: string): Promise<ResourceResolveResponse>;
+  resolveResource?(requestId: string, locator: string, sourceLocator?: string, scope?: string, allowFolder?: boolean): Promise<ResourceResolveResponse>;
   readResourceRange?(requestId: string, locator: string, sourceLocator: string | undefined, offset: number, length: number): Promise<ResourceRangeResponse>;
 }
 
@@ -520,7 +520,8 @@ export function createSessionWire(
             message.payload.requestId,
             message.payload.locator,
             message.payload.sourceLocator,
-            ...(options.imageScope ? [options.imageScope()] : []),
+            ...(options.imageScope ? [options.imageScope()] : message.payload.allowFolder ? [undefined] : []),
+            ...(message.payload.allowFolder ? [true] : []),
           ));
           return;
         case 'resource_range_request':

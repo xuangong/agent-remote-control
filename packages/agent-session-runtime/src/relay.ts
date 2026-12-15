@@ -46,6 +46,8 @@ export interface AgentRemoteRelayOptions {
   resourceIdIndex?: ResourceIdIndex;
   /** The other folders of an agent's conversation on this Host, where the files its messages name may be opened (`local-file-reader.ts`). */
   conversationRoots?: (agentId: string) => Promise<readonly string[]>;
+  /** Remembers a folder the Host owner allowed for every conversation on this Host (`ResourceResolveRequest.allowFolder`). */
+  allowFolder?: (folder: string) => Promise<void>;
 }
 
 export class AgentAlreadyExistsError extends AgentOperationRejectedError {
@@ -92,6 +94,7 @@ class AgentRemoteRelayImplementation implements AgentRemoteRelay {
     private readonly resourceIdKey?: string,
     private readonly resourceIdIndex?: ResourceIdIndex,
     private readonly conversationRoots?: (agentId: string) => Promise<readonly string[]>,
+    private readonly allowFolder?: (folder: string) => Promise<void>,
   ) {
     this.providers = new ProviderRegistry(providers);
   }
@@ -148,6 +151,7 @@ class AgentRemoteRelayImplementation implements AgentRemoteRelay {
         ...(this.inputResourceStore ? { inputResourceStore: this.inputResourceStore } : {}),
         ...(this.inputImageStore ? { inputImageStore: this.inputImageStore } : {}),
         ...(this.conversationRoots ? { conversationRoots: this.agentConversationRoots(request.payload.agentId) } : {}),
+        ...(this.allowFolder ? { allowFolder: this.allowFolder } : {}),
       });
       await manager.ready;
       this.ensureOpen();
@@ -243,6 +247,7 @@ class AgentRemoteRelayImplementation implements AgentRemoteRelay {
         ...(this.inputResourceStore ? { inputResourceStore: this.inputResourceStore } : {}),
         ...(this.inputImageStore ? { inputImageStore: this.inputImageStore } : {}),
         ...(this.conversationRoots ? { conversationRoots: this.agentConversationRoots(request.payload.agentId) } : {}),
+        ...(this.allowFolder ? { allowFolder: this.allowFolder } : {}),
       });
       await manager.ready;
       this.ensureOpen();
@@ -308,6 +313,7 @@ export function createAgentRemoteRelay(options: AgentRemoteRelayOptions): AgentR
     options.resourceIdKey,
     options.resourceIdIndex,
     options.conversationRoots,
+    options.allowFolder,
   );
 }
 

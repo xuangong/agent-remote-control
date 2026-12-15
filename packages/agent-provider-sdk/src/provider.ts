@@ -331,4 +331,5 @@ export interface AgentSession {
 
 export type AgentResourceReadResult =
   | { status: 'available'; bytes: Uint8Array; mediaType: string }
-  | { status: 'unavailable'; reason: string };
+  /** `outside_conversation`: a Host file outside every folder of the conversation (`ResourceUnavailableCode`). */
+  | { status: 'unavailable'; reason: string; code?: 'outside_conversation' };

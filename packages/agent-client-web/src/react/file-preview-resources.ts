@@ -19,7 +19,7 @@ export function createFilePreviewResourceContext(
     scopeKey,
     readRange: readRange ? (locator, source, offset, length) => readRange(...located(locator, source), offset, length) : undefined,
     // Keep encoded characters and parent segments for the Host's path policy.
-    resolveResource: resolveResource ? (locator, source) => resolveResource(...located(locator, source)) : undefined,
+    resolveResource: resolveResource ? (locator, source, options) => resolveResource(...located(locator, source), ...(options ? [options] : [])) : undefined,
   };
 }
 

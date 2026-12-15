@@ -192,6 +192,8 @@ export interface AgentHostRuntimeOptions {
   resourceIdKeyFile?: string;
   /** Where the resources that stay readable across a restart are remembered; used only with `resourceIdKeyFile`. */
   resourceIdIndexFile?: string;
+  /** Where the folders the Host owner allowed for every conversation's files are remembered; without it they last until the Controller stops. */
+  allowedFoldersFile?: string;
   /** Delivers messages that waited on the Relay for this Host; receipts of claimed messages are kept in file. */
   outbox?: { file: string; request(call: OutboxHostCall): Promise<unknown> };
   /** Credentials through which sessions' shell commands reach this Controller as themselves. */

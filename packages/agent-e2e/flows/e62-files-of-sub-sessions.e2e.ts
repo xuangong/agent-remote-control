@@ -2,7 +2,7 @@
 // Workbench with its own service worker in control, in Bot mode. The bot works in a git repository; its sub-session, as the owner's did,
 // adds a worktree of that repository beside it (`git worktree add ../astra`) and renders an image there, outside the bot's own working
 // directory. The result card in the bot's chat names the image; a tap opens it in the viewer. A file outside every folder of the
-// conversation is still refused, and the viewer says which folders apply.
+// conversation is still refused, the viewer says which folders apply and offers no Retry, and the owner's "Allow this folder" opens it.
 // Desktop and phone; `E2E_BROWSER=webkit` runs both in WebKit.
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
@@ -42,7 +42,7 @@ describe.each(variants)('E62 at %s', (_name, view) => {
   });
   afterAll(async () => { await browser?.close(); await stack?.close(); });
 
-  it('E62: an image a sub-session rendered in its own worktree opens from its result in the bot\'s chat; an unrelated file says why it is refused', async () => {
+  it('E62: an image a sub-session rendered in its own worktree opens from its result in the bot\'s chat; an unrelated file says why it is refused until the owner allows its folder', async () => {
     const phone = !!view.mobile;
     const { context, page } = await openPage(browser, stack.sessionUrl('chief'), view);
     try {
@@ -74,6 +74,10 @@ describe.each(variants)('E62 at %s', (_name, view) => {
       await tap(card.getByRole('button', { name: 'notes', exact: true }));
       await expect.poll(async () => (await shown(page)).said ?? '', { timeout: 10_000 }).toContain('outside the folders of this conversation');
       expect((await shown(page)).said).toContain(join(stack.state, 'astra'));
+      // Reading it again would not change that, so the viewer offers no Retry: the owner may allow its folder, and then it opens.
+      expect(await viewer.getByRole('button', { name: 'Retry', exact: true }).count()).toBe(0);
+      await tap(viewer.getByRole('button', { name: 'Allow this folder', exact: true }));
+      await expect.poll(async () => (await viewer.textContent()) ?? '', { timeout: 10_000 }).toContain('Not part of this conversation.');
       await tap(close);
       await expect.poll(() => page.locator('dialog[open]').count()).toBe(0);
     } finally { await context.close(); }

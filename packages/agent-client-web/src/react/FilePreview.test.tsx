@@ -50,6 +50,31 @@ it('times out without applying late bytes and retries with a fresh resolution', 
   expect(container.textContent).toContain('retried content');
 });
 
+it('offers the owner to allow the folder of a file outside the conversation instead of a Retry that would not help, and then reads it', async () => {
+  let allowed = false;
+  const asked: Array<{ allowFolder?: true } | undefined> = [];
+  const input: FilePreviewRequest = { locator: '/elsewhere/notes.txt', context: { scopeKey: 'outside-file', bindings: [], resources: {},
+    resolveResource: async (locator, _source, options) => { asked.push(options); if (options?.allowFolder) allowed = true;
+      return { locator, resourceId: `outside-${asked.length}`, status: 'available' } as ResourceBinding; },
+    requestResource: async () => allowed ? contents('allowed notes') : { status: 'unavailable', code: 'outside_conversation',
+      reason: 'This file is outside the folders of this conversation on this computer: /work/app.' } } };
+  const container = await render(<FilePreview request={input} onClose={() => {}} />);
+  await expect.poll(() => container.textContent).toContain('outside the folders of this conversation on this computer: /work/app.');
+  const buttons = () => Array.from(container.querySelectorAll('[role="alert"] button')).map(button => button.textContent);
+  expect(buttons()).toEqual(['Allow this folder']);
+  expect(container.textContent).toContain('Only the owner of this computer can allow it.');
+  await act(async () => Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Allow this folder')!.click());
+  await expect.poll(() => container.textContent).toContain('allowed notes');
+  expect(asked.filter(options => options?.allowFolder)).toHaveLength(1);
+});
+
+it('keeps Retry for a file that may still appear', async () => {
+  const input = request('missing-file', async () => ({ status: 'unavailable', reason: 'Local resource does not exist.' }));
+  const container = await render(<FilePreview request={input} onClose={() => {}} />);
+  await expect.poll(() => container.textContent).toContain('Local resource does not exist.');
+  expect(Array.from(container.querySelectorAll('[role="alert"] button')).map(button => button.textContent)).toEqual(['Retry']);
+});
+
 function htmlRequest(page: string): { input: FilePreviewRequest; resolved: string[] } {
   const files: Record<string, ResourceResponseState> = {
     './report.html': { status: 'available', byteLength: page.length, mediaType: 'text/html', sha256: 'page', contentBase64: btoa(page) },

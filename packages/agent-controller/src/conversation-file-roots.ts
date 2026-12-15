@@ -11,6 +11,7 @@ import { isAbsolute, parse, relative, resolve, sep } from 'node:path';
  *   git repository each folder is in: the main checkout and each worktree `git worktree list` names, such as one an agent added beside it.
  * - The Host's workspaces count too, except one too broad to stand for a conversation: the filesystem root, the home directory or one
  *   of its ancestors.
+ * - The folders the Host owner allowed on this Host (`allowed-folders.ts`) count for every conversation.
  * - Paths are returned as given, absolute and without duplicates; the reader resolves symlinks and leaves out the ones that no longer exist.
  *
  * Ports only: no clock, no state.
@@ -26,6 +27,8 @@ export interface ConversationFileRootsPorts {
   checkouts(directory: string): Promise<readonly string[]>;
   /** The Host's configured workspaces. */
   workspaces(): Promise<readonly string[]>;
+  /** The folders the Host owner allowed on this Host for every conversation. */
+  allowed?(): Promise<readonly string[]>;
   home?: string;
 }
 
@@ -44,11 +47,12 @@ export async function conversationFileRoots(session: ConversationSession, ports:
   const checkouts = (await Promise.all([...new Set(directories)].map(directory => ports.checkouts(directory).catch(() => [])))).flat().filter(isAbsolute);
   const home = resolve(ports.home ?? homedir());
   const workspaces = (await ports.workspaces().catch(() => [])).filter(path => isAbsolute(path) && !tooBroad(resolve(path), home));
-  return [...new Set([...directories, ...checkouts, ...workspaces].map(path => resolve(path)))];
+  const allowed = (await ports.allowed?.().catch(() => []) ?? []).filter(isAbsolute);
+  return [...new Set([...directories, ...checkouts, ...workspaces, ...allowed].map(path => resolve(path)))];
 }
 
 /** The filesystem root, the home directory or an ancestor of it: a folder that holds far more than one conversation's files. */
-function tooBroad(path: string, home: string): boolean {
+export function tooBroad(path: string, home: string): boolean {
   if (path === parse(path).root) return true;
   const below = relative(path, home);
   return below === '' || (below !== '..' && !below.startsWith(`..${sep}`) && !isAbsolute(below));

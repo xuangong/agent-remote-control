@@ -78,6 +78,7 @@ import { type SessionRefContext } from './session-refs.js';
 import { type SessionCaller, type SessionCallResult } from './session-routes.js';
 import { CliError } from './command-output.js';
 import { conversationFileRoots, type ConversationSession } from './conversation-file-roots.js';
+import { AllowedFolders } from './allowed-folders.js';
 import { runHostRequest } from './host-command.js';
 import { InputImageStore, InputResourceStore, createAgentRemoteRelay, createRemoteHostUplinkClient, type AgentRemoteHttpResult, type RemoteHostUplinkClientOptions, RemoteHostCatalog, type RemoteHostControlRequest, type RemoteHostUplinkClient, type RemoteHostUplinkDiagnostic, type SessionWireAgent, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -144,6 +145,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     ...(options.transcriptWatcherDirectory || !stateDirectory ? {} : { transcriptWatcherDirectory: join(stateDirectory, 'transcript-watcher') }),
     ...(options.resourceIdKeyFile || !stateDirectory ? {} : { resourceIdKeyFile: join(stateDirectory, 'resource-id.key') }),
     ...(options.resourceIdIndexFile || !stateDirectory ? {} : { resourceIdIndexFile: join(stateDirectory, 'resource-id-index.json') }),
+    ...(options.allowedFoldersFile || !stateDirectory ? {} : { allowedFoldersFile: join(stateDirectory, 'allowed-folders.json') }),
     ...(stateDirectory ? { outbox: { file: join(stateDirectory, 'outbox-receipts.json'), request: (call: OutboxHostCall) => connection.client.outboxRequest(call) } } : {}) });
   options.providerDiscovery?.onRegistration(runtime.addRegistration);
   runtime.setRelayConnected(false);
@@ -382,6 +384,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     }, operationCache, assertHandoffState, target => succession.coordinator.assertReservation(target), target => !!originalCreation(target), async operationId => { await successionService?.reconcileFirstInput(operationId); }) : undefined;
   succession?.coordinator.setAdmission(successionBoundary!);
   const resourceIdKey = options.resourceIdKeyFile ? loadResourceIdKey(options.resourceIdKeyFile) : undefined;
+  const allowedFolders = new AllowedFolders(options.allowedFoldersFile);
   const resourceIdIndex = resourceIdKey !== undefined && options.resourceIdIndexFile ? new FileResourceIdIndex(options.resourceIdIndexFile) : undefined;
   const relay = createAgentRemoteRelay({ providers: relayAdapters, ...(resourceIdKey === undefined ? {} : { resourceIdKey }), ...(resourceIdIndex ? { resourceIdIndex } : {}), operationCache, operationLifecycle: {
     settingIntent: (agent, accept) => successionBoundary ? successionBoundary.settingIntent(nativeRef(sessions.bindingOf(agent)), accept) : accept(),
@@ -403,7 +406,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     },
     retain: agent => idle.retain(sessions.bindingOf(agent).agentId),
     uncertain: agent => { ledger.markUncertain(sessions.bindingOf(agent).agentId); },
-  }, conversationRoots: agentId => conversationRootsOf(agentId), ...(options.inputImages ? { inputImageStore: new InputImageStore(options.inputImages) } : {}),
+  }, conversationRoots: agentId => conversationRootsOf(agentId), allowFolder: folder => allowedFolders.allow(folder), ...(options.inputImages ? { inputImageStore: new InputImageStore(options.inputImages) } : {}),
     ...(options.inputResources ? { inputResourceStore: new InputResourceStore(options.inputResources) } : {}) });
   const sessions = createBoundSessions(liveAgent);
   const liveSessionStates = () => sessions.live().flatMap(({ binding, agent }) => {
@@ -548,6 +551,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       checkouts: directory => repositoryCheckouts(directory),
       workspaces: async () => [...(options.executionPolicy?.allowedWorkspaceRoots ?? []), ...(await Promise.all(providers.all()
         .map(async ({ directory }) => (await directory.workspaces()).map(workspace => workspace.path)))).flat()],
+      allowed: () => allowedFolders.list(),
     });
   }
   function executeOperation(scope: string): SessionWireOperationExecutor {

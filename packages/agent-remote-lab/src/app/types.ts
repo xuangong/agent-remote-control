@@ -62,7 +62,7 @@ export interface AppActions extends LabWorkbenchActions {
   executeCommand?(id: string, args: string): Promise<AgentCommandResult>;
   respondToInteraction?(requestId: string, response: AgentInteractionResponse): Promise<void>;
   requestResource?(binding: ResourceBinding): Promise<void | ResourceResponseState>;
-  resolveResource?(locator: string, sourceLocator?: string): Promise<ResourceBinding>;
+  resolveResource?(locator: string, sourceLocator?: string, options?: { readonly allowFolder?: true }): Promise<ResourceBinding>;
   readResourceRange?(locator: string, sourceLocator: string | undefined, offset: number, length: number): Promise<ResourceRangeState>;
   advanceFixture?(): void | Promise<void>;
   rehydrateFixture?(): void | Promise<void>;

@@ -18,6 +18,8 @@ export interface LocalFileResourceReader {
    * `RESOURCE_RANGE_MAX_FILE_BYTES`. The file is authorized as `read` authorizes it, and its type is read from its first bytes.
    */
   readRange(locator: string, sourceLocator: string | undefined, offset: number, length: number): Promise<ResourceRangeState>;
+  /** The folder that holds the regular file a locator names, with symlinks resolved; undefined for anything else. */
+  folderOf(locator: string, sourceLocator: string | undefined): Promise<string | undefined>;
 }
 
 /** Enough of a file's head to recognise its container. */
@@ -63,7 +65,7 @@ export async function createLocalFileResourceReader(
         return unavailable('Local resource does not exist.');
       }
       const allowed = await currentRoots();
-      if (!allowed.some((root) => contains(root, canonical))) return unavailable(outsideReason(allowed));
+      if (!allowed.some((root) => contains(root, canonical))) return { status: 'unavailable', reason: outsideReason(allowed), code: 'outside_conversation' };
 
       let handle;
       try {
@@ -103,6 +105,17 @@ export async function createLocalFileResourceReader(
       }
     },
 
+    async folderOf(locator, sourceLocator) {
+      const candidate = localPath(locator, sourceLocator, roots);
+      if (!candidate) return undefined;
+      try {
+        const canonical = await realpath(candidate);
+        return (await stat(canonical)).isFile() ? dirname(canonical) : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+
     async readRange(locator, sourceLocator, offset, length) {
       if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 1 || length > RESOURCE_RANGE_MAX_BYTES) {
         return { status: 'unavailable', reason: 'Local resource range is not permitted.' };
@@ -116,7 +129,7 @@ export async function createLocalFileResourceReader(
         return { status: 'unavailable', reason: 'Local resource does not exist.' };
       }
       const allowed = await currentRoots();
-      if (!allowed.some((root) => contains(root, canonical))) return { status: 'unavailable', reason: outsideReason(allowed) };
+      if (!allowed.some((root) => contains(root, canonical))) return { status: 'unavailable', reason: outsideReason(allowed), code: 'outside_conversation' };
       let handle;
       try {
         handle = await open(canonical, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));

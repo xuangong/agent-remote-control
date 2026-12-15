@@ -172,6 +172,25 @@ describe('a bot whose main-session work a restart ended', () => {
     expect(delivered).toBe(1);
   });
 
+  it('reads the bots when the Relay takes the Controller only if a restart ended bots\' work, so a bot made later reads them at its open', async () => {
+    const enablement = (calls: TeamHostCall[]) => calls.filter(call => call.action === 'bot_enablement').length;
+    const store = memory();
+    const quietCalls: TeamHostCall[] = [];
+    const quiet = new BotTools({ tasks: () => true, work: new WorkInFlight(store, RESTART - 60_000), request: async call => { quietCalls.push(call); return call.action === 'bot_enablement' ? { bots: [{ providerId: 'claude', nativeSessionId: 'chief', mission: '' }] } : {}; } });
+    await quiet.connected('local');
+    expect(enablement(quietCalls)).toBe(0);
+    // The first open reads them, as it did before the connection read anything.
+    await quiet.loaded('local');
+    expect(enablement(quietCalls)).toBe(1);
+    quiet.turnStarted(ref('chief'));
+    await new Promise(resolve => setImmediate(resolve));
+    const calls: TeamHostCall[] = [];
+    const restarted = new BotTools({ tasks: () => true, work: new WorkInFlight(store, RESTART), request: async call => { calls.push(call); return call.action === 'bot_enablement' ? { bots: [{ providerId: 'claude', nativeSessionId: 'chief', mission: '' }] } : {}; } });
+    await restarted.connected('local');
+    expect(enablement(calls)).toBe(1);
+    await expect.poll(() => calls.filter(call => call.action === 'bot_restarted')).toHaveLength(1);
+  });
+
   it('sends a report the Relay refused again with the next read of the bots', async () => {
     const store = memory();
     const first = await controller(store, RESTART - 60_000);

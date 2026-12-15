@@ -287,6 +287,17 @@ export class BotTools {
     await Promise.race([(this.polled ?? this.refresh(controllerId)).catch(() => undefined), new Promise<void>(resolve => { timer = setTimeout(resolve, limitMs); })]);
     clearTimeout(timer);
   }
+  /**
+   * The Relay took this Controller. When an earlier run left work a restart ended, the bots are read now, so the restart is reported at once
+   * (IM audit N20). Otherwise nothing is read: the first session that opens reads the bots (`loaded`), so a bot made after the connection has its
+   * tools at its open rather than at the next poll.
+   */
+  async connected(controllerId: string): Promise<void> {
+    const work = this.ports.work;
+    if (!work || !this.ports.tasks()) return;
+    await work.ready;
+    if (work.pending().length) await this.refresh(controllerId);
+  }
   /** Reads enablement from the Relay; listeners hear about any change. */
   async refresh(controllerId: string): Promise<void> {
     if (this.polling || !this.ports.tasks()) return this.polled;

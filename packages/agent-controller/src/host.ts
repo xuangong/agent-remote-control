@@ -824,8 +824,8 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     registrations: () => providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false),
   }) : undefined;
   return { ...(observability ? { observability } : {}), relay, sessionStates, journals, ...(transcriptWatcher ? { transcriptWatcher } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) { warmKeeper.tick();
-    // The bots are read as soon as the Relay takes this Controller, so what a restart ended is told then, not at the first poll (IM audit N20).
-    if (workerSupport) void workerSupport.refresh(automationAccess.controllerId).catch(() => undefined); } },
+    // A restart that ended bots' work is told as soon as the Relay takes this Controller, not at the first poll (IM audit N20).
+    if (workerSupport) void workerSupport.connected(automationAccess.controllerId).catch(() => undefined); } },
     sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) {
       configuredResidentCap = warm.residentCap;
       warmKeeper.update({ members: parseWarmMembers(warm.members), limit: warm.limit });

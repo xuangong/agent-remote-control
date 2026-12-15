@@ -8,17 +8,16 @@ the repository root or the internal workspace package.
 ## A self-contained package
 
 `pnpm build:agent-remote-controller` (`scripts/build-agent-host.mjs`) installs the providers' SDK dependencies into the package with
-npm on the build machine (`--omit=optional --ignore-scripts`) and lists them as `bundleDependencies`, so the tarball (about 16 MB)
-holds its whole dependency tree. A Host update installs it with `npm install --offline` and fetches nothing from a registry; a slow
-mirror or an unreachable registry.npmjs.org no longer fails an update. The Copilot CLI's native runtime (about 300 MB per platform)
-is the only dependency left out: the package declares the platform packages as `optionalDependencies`, which a first install
-(`install.sh`, `install.ps1` or `npm install --global`) fetches for its platform as before, and an update copies the running
-installation's runtime of the pinned version. The build removes the optional platform list from the bundled `@github/copilot`
-manifest, because npm treats a package a bundled one depends on as part of the bundle and would leave it empty in a global install.
-It also leaves Koffi out (an unused FFI binding whose install script compiles from source). The build needs registry access; the
-Hosts do not. `pnpm test:agent-remote-controller-package` checks that every dependency is bundled, that no bundled package has an
-install script or a native binary, and that the tarball installs with `--offline`, an empty cache and a registry that fails every
-request, without a single registry request.
+npm on the build machine (`--omit=optional --ignore-scripts`) and lists them as `bundleDependencies`, so the tarball (about 15.5 MB)
+holds its whole dependency tree and declares no optional or peer dependency. Any npm install of it asks a registry for nothing (npm's
+own check for a newer npm is not awaited): a Host update with `npm install --offline`, the online install of the updater in Controllers
+before 0.3.61, and first installs. The Copilot CLI's native runtime (about 300 MB per platform) is not in the package; the build also
+removes the platform list from the bundled `@github/copilot` manifest so that no install reaches for it, and the Controller prepares
+the runtime in its state directory ([Controller updates](controller-updates.md)). The build leaves Koffi out, an FFI binding the
+Copilot SDK loads only to run the CLI inside the process, whose install script compiles from source. The build needs registry access;
+the Hosts do not. `pnpm test:agent-remote-controller-package` checks that every dependency is bundled, that nothing optional, no
+install script and no native binary is in the package, and that both the updater before 0.3.61 and the current one install it against
+a registry that accepts requests and never answers, with an empty cache.
 
 ## GitHub release workflow
 

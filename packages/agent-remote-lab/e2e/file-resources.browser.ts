@@ -48,7 +48,10 @@ for (const engine of [chromium, webkit]) for (const width of [390, 1280]) {
     await writeFile(join(workspace, 'appendix/nested.png'), png);
     const css = await readFile(new URL('../../agent-client-web/src/styles.css', import.meta.url), 'utf8');
     let browserScript = '';
+    let heldStylesheet: (() => void) | undefined;
     const fixture = await previewFixture({ workspace, servePage: async (request, response) => {
+      // A stylesheet still on its way, as a lazily loaded surface's is while the page is idle: answered only when the test lets it go.
+      if (request.url === '/loading-surface.css') { heldStylesheet = () => { response.setHeader('content-type', 'text/css'); response.end(''); }; return true; }
       if (request.url === FILE_FRAME_PATH) { response.writeHead(200, fileFrameHeaders); response.end(fileFrameDocument); return true; }
       if (request.url === '/file-test.js') { response.setHeader('content-type', 'application/javascript; charset=utf-8'); response.end(browserScript); return true; }
       if (request.url === '/file-test') {
@@ -163,8 +166,13 @@ for (const engine of [chromium, webkit]) for (const width of [390, 1280]) {
     await expect.poll(() => panel.getByRole('img', { name: 'Nested diagram', exact: true }).evaluate(image => getComputedStyle(image).opacity)).toBe('1');
     await panel.getByRole('button', { name: 'Report', exact: true }).click();
     await expect.poll(() => panel.locator('h1').textContent()).toBe('Report');
+    // The focus goes back to the link even while a stylesheet is still loading as the viewer closes: WebKit then judges focus from the
+    // style computed while the modal viewer made the page inert.
+    await page.evaluate(() => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/loading-surface.css' })));
+    await expect.poll(() => !!heldStylesheet).toBe(true);
     await panel.getByRole('button', { name: 'Close file preview' }).click();
     expect(await page.getByRole('button', { name: 'Markdown', exact: true }).evaluate(button => button === document.activeElement)).toBe(true);
+    heldStylesheet!();
     await page.getByRole('button', { name: 'Markdown line', exact: true }).click();
     await expect.poll(() => panel.locator('.cm-content').textContent()).toContain('**Summary**');
     expect(await panel.locator('.cm-activeLineGutter').textContent()).toBe('3');

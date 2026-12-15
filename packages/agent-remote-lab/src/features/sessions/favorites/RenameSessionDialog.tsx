@@ -1,7 +1,7 @@
 import { errorWords } from '@orchardworks/agent-client';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { giveFocusBack, useTranslate } from '@orchardworks/agent-client-web/react';
 import type { SessionStars } from '../useSessionStars.js';
 import type { StarInput } from '../session-stars-client.js';
 import { SessionDirectoryClient } from '../../../kernel/directory-client.js';
@@ -17,7 +17,7 @@ export function RenameSessionDialog({ favorites, session, onClose, onRenamed }: 
     mounted.current = true;
     const focus = document.activeElement as HTMLElement | null;
     dialog.current?.showModal(); dialog.current?.querySelector('input')?.select();
-    return () => { mounted.current = false; if (focus?.isConnected) focus.focus({ preventScroll: true }); };
+    return () => { mounted.current = false; giveFocusBack(focus); };
   }, []);
   async function save() {
     const name = title.trim();

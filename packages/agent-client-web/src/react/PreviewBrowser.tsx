@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePreviewVisibility } from './usePreviewVisibility.js';
 import { useTranslate } from './locale.js';
+import { giveFocusBack } from './give-focus-back.js';
 
 export function PreviewBrowser({ url, target, error, notice, returnFocus, onClose, onMinimize, visible, browserKey, container }: {
   readonly container?: HTMLElement | null;
@@ -23,7 +24,7 @@ export function PreviewBrowser({ url, target, error, notice, returnFocus, onClos
   useEffect(() => {
     const trigger = returnFocus;
     const element = dialog.current!;
-    return () => { detach.current(); element.close(); trigger?.focus({ preventScroll: true }); };
+    return () => { detach.current(); element.close(); giveFocusBack(trigger); };
   }, []);
 
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { giveFocusBack, useTranslate } from '@orchardworks/agent-client-web/react';
 import type { SessionStars } from '../useSessionStars.js';
 import type { StarInput } from '../session-stars-client.js';
 import { sessionKey } from '../../../kernel/session-tree.js';
@@ -22,7 +22,7 @@ export function FavoriteDialog({favorites, edit, onClose}: {favorites:SessionSta
   useEffect(()=>{
     const focus=document.activeElement as HTMLElement|null;
     dialog.current?.showModal();
-    return ()=>{if(focus?.isConnected) focus.focus({preventScroll:true});};
+    return () => giveFocusBack(focus);
   },[]);
   async function save() {
     let success=false;

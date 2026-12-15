@@ -4,6 +4,7 @@ import { LazyImageViewport } from './lazy-previews.js';
 import { FilePreviewContext } from './FilePreviewContext.js';
 import { useTranslate } from './locale.js';
 import type { ImageDismissMotion } from './useImageDismiss.js';
+import { giveFocusBack } from './give-focus-back.js';
 
 interface ImagePreviewProps {
   blob?: Blob;
@@ -43,7 +44,7 @@ export function ImagePreview({ blob, src, label: labelProp, status, error, progr
     modal.showModal();
     return () => {
       modal.close();
-      if (!scopeChanged.current && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+      if (!scopeChanged.current) giveFocusBack(trigger);
     };
   }, []);
   useLayoutEffect(() => {

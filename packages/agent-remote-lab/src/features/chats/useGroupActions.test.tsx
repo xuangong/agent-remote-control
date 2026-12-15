@@ -9,6 +9,10 @@ import { render } from '../../test/setup.js';
 import { BotRoster } from './BotRoster.js';
 import { HiddenInChats } from './HiddenInChats.js';
 import { useGroupActions } from './useGroupActions.js';
+import { preloadBotSheets } from './lazy-bot-sheets.js';
+
+// The sheets' code is warmed, as on a page that has been idle after its first rows.
+beforeAll(() => preloadBotSheets());
 
 const dialogMethods = ['showModal', 'close'] as const;
 const originalDialog = Object.fromEntries(dialogMethods.map(name => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)]));

@@ -10,7 +10,7 @@ import type { BotPlace } from '../../kernel/workbench-mode.js';
 import type { MenuEntry } from '../../ui/Menu.js';
 import { Sheet, Toggle } from '@orchardworks/agent-client-web/primitives';
 import { Button } from '../../ui/Button.js';
-import { RemoveBotSheet } from './RemoveBotSheet.js';
+import { LazyRemoveBotSheet } from './lazy-bot-sheets.js';
 
 /** Where a bot runs, for its details. App knows the Hosts, the providers and the bot's handoff chain. */
 export interface BotInfo {
@@ -165,7 +165,7 @@ export function useBotActions({ scope, workspace, onSelect, onError, chains }: {
         </div>
       </div>
     </Sheet>
-    : <RemoveBotSheet name={name} groupTitle={open.groupTitle} window={workspace.readGroup(row.groupId)?.window} viewId={row.viewId} busy={busy}
+    : <LazyRemoveBotSheet name={name} groupTitle={open.groupTitle} window={workspace.readGroup(row.groupId)?.window} viewId={row.viewId} busy={busy}
       onCancel={close} onRemove={() => void remove()} />;
   const noticeLine: ReactNode = notice ? <p className="lab-bot-notice" role="status">{notice.text}
     {notice.undo ? <button type="button" onClick={() => void notice.undo!()}>{t('navigation.botActions.undo')}</button> : null}</p> : null;

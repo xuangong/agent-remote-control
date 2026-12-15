@@ -11,7 +11,7 @@ import { useAssistantNames } from '../../kernel/names-context.js';
 import type { MenuEntry } from '../../ui/Menu.js';
 import { chatMenu, type ChatMenuItem } from '../../kernel/context-menus.js';
 import { SharedFeedsContext } from '../../kernel/shared-feeds.js';
-import { AddAssistantsSheet, DeleteGroupSheet, GroupNameSheet, GroupNotificationsSheet, MoveToGroupSheet } from './GroupSheets.js';
+import { LazyAddAssistantsSheet, LazyDeleteGroupSheet, LazyGroupNameSheet, LazyGroupNotificationsSheet, LazyMoveToGroupSheet } from './lazy-bot-sheets.js';
 
 type Workspace = Pick<ReturnType<typeof useWindowWorkspace>, 'groups' | 'readGroup' | 'operateGroup' | 'rename' | 'createGroup' | 'moveAssistant' | 'deleteGroup'>;
 type Open =
@@ -193,25 +193,25 @@ export function useGroupActions({ workspace, defaultTitle, onMoved, defaultName,
   /** The sheets, given every assistant (for Add assistants). */
   function sheets(everyone: readonly BotRow[]): ReactNode {
     if (!open) return null;
-    if (open.kind === 'new') return <GroupNameSheet title={t('navigation.groups.new')} busy={busy} error={error} onClose={close}
+    if (open.kind === 'new') return <LazyGroupNameSheet title={t('navigation.groups.new')} busy={busy} error={error} onClose={close}
       onSave={name => void run(() => workspace.createGroup(name), 'navigation.groups.failed').then(done => { if (done && mounted.current) setOpen(undefined); })} />;
-    if (open.kind === 'rename') return <GroupNameSheet title={t('navigation.groups.renameTitle', { group: open.title })} initial={open.title} busy={busy} error={error} onClose={close}
+    if (open.kind === 'rename') return <LazyGroupNameSheet title={t('navigation.groups.renameTitle', { group: open.title })} initial={open.title} busy={busy} error={error} onClose={close}
       onSave={name => void run(async () => { await (await workspace.rename(open.groupId, name)).saved; }, 'navigation.groups.failed').then(done => { if (done && mounted.current) setOpen(undefined); })} />;
-    if (open.kind === 'notifications') return <GroupNotificationsSheet group={open.title} {...groupSettings(open.groupId)} busy={busy} error={error} onClose={close}
+    if (open.kind === 'notifications') return <LazyGroupNotificationsSheet group={open.title} {...groupSettings(open.groupId)} busy={busy} error={error} onClose={close}
       onChange={next => void settings(open.groupId, next)} />;
-    if (open.kind === 'add') return <AddAssistantsSheet group={open.title} busy={busy} error={error} onClose={close}
+    if (open.kind === 'add') return <LazyAddAssistantsSheet group={open.title} busy={busy} error={error} onClose={close}
       candidates={everyone.filter(row => row.groupId !== open.groupId && !row.role)}
       groupTitle={row => groupOf(row)?.window.title ?? defaultTitle} onAdd={row => void move(row, open.groupId)} />;
-    if (open.kind === 'delete') return <DeleteGroupSheet group={open.title} defaultTitle={defaultTitle} busy={busy} error={error} onClose={close}
+    if (open.kind === 'delete') return <LazyDeleteGroupSheet group={open.title} defaultTitle={defaultTitle} busy={busy} error={error} onClose={close}
       onDelete={() => void removeGroup(open.groupId).then(done => { if (done && mounted.current) setOpen(undefined); })} />;
-    if (open.kind === 'renameDefault') return <GroupNameSheet title={t('navigation.groups.renameTitle', { group: defaultTitle })} initial={defaultTitle} busy={busy} error={error} onClose={close}
+    if (open.kind === 'renameDefault') return <LazyGroupNameSheet title={t('navigation.groups.renameTitle', { group: defaultTitle })} initial={defaultTitle} busy={busy} error={error} onClose={close}
       onSave={name => { defaultName?.rename(name); setOpen(undefined); }} />;
-    if (open.kind === 'renameAssistant') return <GroupNameSheet title={t('card.renameTitle', { name: open.row.name })} field={t('card.name')} placeholder={open.row.name}
+    if (open.kind === 'renameAssistant') return <LazyGroupNameSheet title={t('card.renameTitle', { name: open.row.name })} field={t('card.name')} placeholder={open.row.name}
       initial={open.row.name} busy={busy} error={error} onClose={close}
       onSave={name => void details(open.row, current => ({ ...current, name })).then(done => { if (done && mounted.current) setOpen(undefined); })} />;
     const row = open.row, here = groupOf(row)?.window.id;
     const team = teamOf(row);
-    return <MoveToGroupSheet name={row.name} {...(here ? { current: here } : {})} {...(team ? { note: t('navigation.groups.teamNote', { chief: team.chief, count: team.size }) } : {})} busy={busy} error={error} onClose={close}
+    return <LazyMoveToGroupSheet name={row.name} {...(here ? { current: here } : {})} {...(team ? { note: t('navigation.groups.teamNote', { chief: team.chief, count: team.size }) } : {})} busy={busy} error={error} onClose={close}
       onCreate={title => void moveToNew(row, title).then(done => { if (done && mounted.current) setOpen(undefined); })}
       choices={[...orderedGroups(workspace.groups).map(group => ({ id: group.window.id, title: group.window.title })), { title: defaultTitle }]}
       onMove={target => void move(row, target).then(done => { if (done && mounted.current) setOpen(undefined); })} />;

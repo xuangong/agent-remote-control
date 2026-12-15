@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { FavoriteDialog } from './favorites/FavoriteDialog.js';
+import { LazyFavoriteDialog } from './lazy-session-dialogs.js';
 import { FavoriteTree } from './favorites/FavoriteTree.js';
 import type { AgentStatus } from '@orchardworks/agent-remote-protocol';
 import type { SessionStars } from './useSessionStars.js';
@@ -25,9 +25,9 @@ export function StarButton({ session, favorites }: { session: Parameters<typeof 
   if (!favorites.enabled || session.hostId === 'local' || !session.hostId) return null;
   const selected = favorites.stars.some(item => sessionKey(item) === sessionKey(session));
   return <><button ref={trigger} type="button" className="lab-star-button" aria-label={selected ? t('sessions.favorites.editLabel', { title: session.title }) : t('sessions.favorites.starLabel', { title: session.title })} aria-pressed={selected}
-    title={selected ? t('sessions.favorites.edit') : t('sessions.favorites.add')} disabled={!!favorites.pending || favorites.loading} onClick={() => setEditing(true)}>
+    title={selected ? t('sessions.favorites.edit') : t('sessions.favorites.add')} disabled={!!favorites.pending || favorites.loading} data-surface-intent="favorites" onClick={() => setEditing(true)}>
     <svg width="18" height="18" viewBox="0 0 24 24" fill={selected ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.5 6.3-.9Z" /></svg>
-  </button>{editing ? <FavoriteDialog key={favorites.scope} favorites={favorites} edit={{ type:'session', session:starInput(session) }} onClose={() => { setEditing(false); trigger.current?.focus({preventScroll:true}); }} /> : null}</>;
+  </button>{editing ? <LazyFavoriteDialog key={favorites.scope} favorites={favorites} edit={{ type:'session', session:starInput(session) }} onClose={() => { setEditing(false); trigger.current?.focus({preventScroll:true}); }} /> : null}</>;
 }
 export function FavoritesList({ favorites, tracking, trackedOnly = false, onFilterChange, activeKey, busy, onOpen }: { favorites: SessionStars; tracking: SessionTracking; trackedOnly?: boolean; onFilterChange?(trackedOnly: boolean): void; activeKey?: string; busy: boolean; onOpen(item: VisibleSessionStar): void }) {
   const t = useTranslate();

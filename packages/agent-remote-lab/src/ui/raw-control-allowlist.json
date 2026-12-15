@@ -354,14 +354,17 @@
       "button": 9
     },
     "packages/agent-remote-lab/src/kernel/SessionLink.tsx": {
-      "button": 6,
-      "input": 3
+      "button": 1
     },
     "packages/agent-remote-lab/src/kernel/SessionPopover.tsx": {
       "button": 2
     },
     "packages/agent-remote-lab/src/kernel/SessionScanner.tsx": {
       "button": 1
+    },
+    "packages/agent-remote-lab/src/kernel/SessionTransferDialog.tsx": {
+      "button": 5,
+      "input": 3
     },
     "packages/agent-remote-lab/src/kernel/Toast.tsx": {
       "button": 2

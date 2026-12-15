@@ -26,12 +26,10 @@ import { workspaceFetch } from '../kernel/workspace-access.js';
 import { HttpPreviewClient } from '@orchardworks/agent-client';
 import { RecoveryScope } from '../kernel/conversation-recovery.js';
 import type { RemoteHost } from '../kernel/remote-host.js';
-import { PreviewProvider, PreviewWorkspace, SessionExcerptNavigation, TaskDirectoryContext, useTranslate, type TaskDirectory } from '@orchardworks/agent-client-web/react';
+import { SurfacePlaceContext, PreviewProvider, PreviewWorkspace, SessionExcerptNavigation, TaskDirectoryContext, useTranslate, type TaskDirectory } from '@orchardworks/agent-client-web/react';
 import { SessionDockProvider } from '../kernel/SessionDock.js';
 import { SidebarResize } from '../features/windows/SidebarResize.js';
 import { VscodeTunnelScope } from '../kernel/vscode-tunnel.js';
-import { CommandPalette } from '../shell/CommandPalette.js';
-import { ShortcutsSheet } from '../shell/ShortcutsSheet.js';
 import type { AppScope } from './types.js';
 import { WindowRecovery } from './views/WindowRecovery.js';
 import { WindowMenus } from './views/WindowMenus.js';
@@ -51,7 +49,7 @@ import { EmptyWindow } from './views/EmptyWindow.js';
 import { WorkspaceNotices } from './views/WorkspaceNotices.js';
 import { SessionDocks } from './views/SessionDocks.js';
 import { TraceSection } from './views/TraceSection.js';
-import { useScreenPreload } from './lazy-screens.js';
+import { LazyCommandPalette, LazyShortcutsSheet, useScreenPreload, useSurfaceIntent } from './lazy-screens.js';
 import { SessionDialogs } from './views/SessionDialogs.js';
 import { InspectorRail } from './views/InspectorRail.js';
 import { WindowSheets } from './views/WindowSheets.js';
@@ -70,6 +68,7 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
   const { remoteHosts, assistantNames, activated, activeAgentId, activeOpened, activeView, askView, attention, backgroundInert, baseUrl, commandItems, searchMessageText, compactLayout, connections, contextOpen, contextVisible, desktopContextVisible, focusManagedWindow, headerHidden, inspectorOpen, liveConnections, nativeTakeover, navigation, openExcerptSource, pageOpen, presentedPrimaryViewId, presentedViewId, previewClient, previewHost, promptMigrations, readingPositions, searchOpen, sessionDescriptions, sessionNotice, sessionViewOperations, setSearchOpen, setShortcutsOpen, sharedDrafts, sharedFeeds, sharedWindow, shellRef, shortcutsOpen, sidebar, state, supportingRailOpen, tracking, transport, userScoped, vscodeTunnelClient, windowMode, windowPageTitle, windowWorkspace, workbenchPanelRef , teamRoster , openSession , updateTaskRoster, sessionUseDialog } = scope;
   const t = useTranslate();
   useScreenPreload();
+  useSurfaceIntent();
   const phone = usePhoneLayout();
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), [setShortcutsOpen]);
   const pageShown = !!navigation.page;
@@ -133,7 +132,9 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
       return result;
     },
     hookUrl: (token: string) => hookUrlOf(baseUrl, token) }), [tasksDirectory, tasks, chainClient, presenceClient, botThreadClient, moveClient, remoteHosts, taskClient, updateTaskRoster, baseUrl]);
-  return <IncidentReportContext.Provider value={incidentReporting}><EndedWorkSessionsContext.Provider value={endedWork}><HostUninstallationsContext.Provider value={uninstallations}><TaskDirectoryContext.Provider value={routineDirectory}><AssistantNamesContext.Provider value={assistantNames}><BotWorkbenchProvider scope={scope}><SharedFeedsContext.Provider value={sharedFeeds}><SharedDraftsContext.Provider value={sharedDrafts}><LiveConnectionsContext.Provider value={liveConnections.stable}><SessionDescriptionsContext.Provider value={sessionDescriptions}><SessionExcerptNavigation.Provider value={openExcerptSource}><SessionViewOperationsContext.Provider value={sessionViewOperations}><AskViewScope.Provider value={askView.execute}><WindowSessionBridgeContext.Provider value={windowWorkspace.sessionBridge}><WindowLayoutContext.Provider value={windowWorkspace.authority}><SessionDockProvider key={baseUrl} storageScope={baseUrl} enabled={windowMode && !compactLayout && activeView === 'workbench'}><TrackViewScope.Provider value={userScoped ? attention.executeTrack : undefined}><ConversationConnectionScope.Provider value={connections}><VscodeTunnelScope service={vscodeTunnelClient} host={previewHost} polling={windowMode && (compactLayout ? contextOpen : desktopContextVisible || pageOpen)}><PreviewScope client={previewClient} host={previewHost} polling={windowMode && (compactLayout ? contextOpen : desktopContextVisible || pageOpen)}><RecoveryScope.Provider value={readingPositions}><SessionConversationSurfaces scope={baseUrl} transport={transport} mode={navigation.mode}>{/* The frame sizes the rail and Bot mode's panels, leaving Window mode's own sidebar and inspector the room they take; the window's
+  // Where the person is: a lazy surface's waiting or failure card closes with its surface when they switch chats or places.
+  const surfacePlace = JSON.stringify([navigation.mode, navigation.destination, navigation.place, activeOpened?.hostId, activeOpened?.providerId, activeOpened?.nativeSessionId]);
+  return <SurfacePlaceContext.Provider value={surfacePlace}><IncidentReportContext.Provider value={incidentReporting}><EndedWorkSessionsContext.Provider value={endedWork}><HostUninstallationsContext.Provider value={uninstallations}><TaskDirectoryContext.Provider value={routineDirectory}><AssistantNamesContext.Provider value={assistantNames}><BotWorkbenchProvider scope={scope}><SharedFeedsContext.Provider value={sharedFeeds}><SharedDraftsContext.Provider value={sharedDrafts}><LiveConnectionsContext.Provider value={liveConnections.stable}><SessionDescriptionsContext.Provider value={sessionDescriptions}><SessionExcerptNavigation.Provider value={openExcerptSource}><SessionViewOperationsContext.Provider value={sessionViewOperations}><AskViewScope.Provider value={askView.execute}><WindowSessionBridgeContext.Provider value={windowWorkspace.sessionBridge}><WindowLayoutContext.Provider value={windowWorkspace.authority}><SessionDockProvider key={baseUrl} storageScope={baseUrl} enabled={windowMode && !compactLayout && activeView === 'workbench'}><TrackViewScope.Provider value={userScoped ? attention.executeTrack : undefined}><ConversationConnectionScope.Provider value={connections}><VscodeTunnelScope service={vscodeTunnelClient} host={previewHost} polling={windowMode && (compactLayout ? contextOpen : desktopContextVisible || pageOpen)}><PreviewScope client={previewClient} host={previewHost} polling={windowMode && (compactLayout ? contextOpen : desktopContextVisible || pageOpen)}><RecoveryScope.Provider value={readingPositions}><SessionConversationSurfaces scope={baseUrl} transport={transport} mode={navigation.mode}>{/* The frame sizes the rail and Bot mode's panels, leaving Window mode's own sidebar and inspector the room they take; the window's
      title names the assistant on screen, or Window mode's own title. */}
   <DesktopFrame surface={pageShown ? 'page' : windowMode ? 'window' : 'bot'} phone={phone}
     windowBeside={compactLayout ? 0 : (desktopContextVisible ? sidebar.width : 0) + (inspectorOpen ? WINDOW_INSPECTOR_WIDTH : 0)}
@@ -188,10 +189,10 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
     <PageSurface scope={scope} />
     </DesktopFrame>
     {/* Mounted only while open (it closes its modal as it unmounts, returning focus), so a closed palette adds no dialog to the page. */}
-    {searchOpen ? <CommandPalette open items={commandItems()} searchMessages={searchMessageText} onClose={() => setSearchOpen(false)} /> : null}
-    {shortcutsOpen ? <ShortcutsSheet windowMode={windowMode} onClose={closeShortcuts} /> : null}
+    {searchOpen ? <LazyCommandPalette open items={commandItems()} searchMessages={searchMessageText} onClose={() => setSearchOpen(false)} /> : null}
+    {shortcutsOpen ? <LazyShortcutsSheet windowMode={windowMode} onClose={closeShortcuts} /> : null}
     {sessionUseDialog}
-  </SessionConversationSurfaces></RecoveryScope.Provider></PreviewScope></VscodeTunnelScope></ConversationConnectionScope.Provider></TrackViewScope.Provider></SessionDockProvider></WindowLayoutContext.Provider></WindowSessionBridgeContext.Provider></AskViewScope.Provider></SessionViewOperationsContext.Provider></SessionExcerptNavigation.Provider></SessionDescriptionsContext.Provider></LiveConnectionsContext.Provider></SharedDraftsContext.Provider></SharedFeedsContext.Provider></BotWorkbenchProvider></AssistantNamesContext.Provider></TaskDirectoryContext.Provider></HostUninstallationsContext.Provider></EndedWorkSessionsContext.Provider></IncidentReportContext.Provider>;
+  </SessionConversationSurfaces></RecoveryScope.Provider></PreviewScope></VscodeTunnelScope></ConversationConnectionScope.Provider></TrackViewScope.Provider></SessionDockProvider></WindowLayoutContext.Provider></WindowSessionBridgeContext.Provider></AskViewScope.Provider></SessionViewOperationsContext.Provider></SessionExcerptNavigation.Provider></SessionDescriptionsContext.Provider></LiveConnectionsContext.Provider></SharedDraftsContext.Provider></SharedFeedsContext.Provider></BotWorkbenchProvider></AssistantNamesContext.Provider></TaskDirectoryContext.Provider></HostUninstallationsContext.Provider></EndedWorkSessionsContext.Provider></IncidentReportContext.Provider></SurfacePlaceContext.Provider>;
 }
 
 function PreviewScope({ client, host, polling, children }: { readonly client: HttpPreviewClient; readonly host?: RemoteHost; readonly polling: boolean; readonly children: ReactNode }) {

@@ -4,7 +4,7 @@ import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { Button } from '@orchardworks/agent-client-web/primitives';
 import { sessionNoticeWords, timelineEntryKey, type SessionNotice, type UnreadWindow } from '@orchardworks/agent-client';
-import { AgentTimeline, ConversationPins, ProcessModeContext, TimelineLettersVisible, TimelineSearch, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
+import { AgentTimeline, ConversationPins, LazyTimelineSearch, ProcessModeContext, TimelineLettersVisible, TimelineSkeleton, useTranslate } from '@orchardworks/agent-client-web/react';
 import { SessionTimelineTools } from './SessionTimelineTools.js';
 import { useTimelineScroll } from './useTimelineScroll.js';
 import { arrivedSince } from './arrived-since.js';
@@ -122,6 +122,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
   const isAttaching = !hasReplica && hasTarget;
   const searchButton = state?.timeline.initialized ? <button ref={searchTrigger} type="button" className="lab-timeline-search-trigger" data-menu-close
     hidden={searchOpen && !searchTriggerTarget} aria-label={t('composer.view.search')} title={t('composer.view.search')} aria-expanded={searchOpen}
+    data-surface-intent="search"
     onClick={() => { if (searchOpen) closeSearch(); else setOpenSearchScope(searchScope); }}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
   </button> : null;
@@ -132,7 +133,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ hostId,
       }
     }}>
       <SessionTimelineTools key={toolsScope} collapsible={toolsCollapsible} searchOpen={searchOpen} timelineRef={scroll.viewportRef} onDismissSearch={() => closeSearch({ restoreFocus: false })}
-        searchPanel={searchOpen && state ? <TimelineSearch key={searchScope} state={state} search={actions.searchTimeline} onClose={closeSearch} onClearSelection={() => setSearchSelection(undefined)}
+        searchPanel={searchOpen && state ? <LazyTimelineSearch key={searchScope} state={state} search={actions.searchTimeline} onClose={closeSearch} onClearSelection={() => setSearchSelection(undefined)}
           onSelect={async (match, signal) => {
             if (actions.loadSearchMatch) await scroll.loadOlder(() => actions.loadSearchMatch!(match, { signal }));
             else if (!state.timeline.entries.some(entry => entry.seqStart === match.seq)) throw new Error(t('composer.view.searchLater'));

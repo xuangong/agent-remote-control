@@ -1,6 +1,6 @@
 // The Workbench mode, page visibility, access readiness and the Relay transport.
 import { useWorkbenchMode } from '../kernel/useWorkbenchMode.js';
-import { stopLayoutDiagnostics } from '../kernel/layout-diagnostics.js';
+import { stopLayoutDiagnostics } from '../kernel/layout-diagnostics-status.js';
 import { RelayLinkReport, WorkspaceReadable, WorkspaceReady, workspaceFetch, workspaceSocket } from '../kernel/workspace-access.js';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { HttpWebSocketTransport } from '@orchardworks/agent-client';

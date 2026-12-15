@@ -1230,3 +1230,14 @@ summary.agent-child-heading[data-compact]::before { margin-inline-end: 6px; }
 .agent-thread-footer p { margin: 0; }
 .orchard-sheet .agent-thread-header { padding-top: 0; }
 .orchard-sheet-body:has(> .agent-thread) { display: flex; padding: 0; overflow: hidden; }
+
+/* A part of the page whose code is still on its way or did not arrive (lazy-surface.tsx): quiet in its own place, or, for a dialog, a
+   sheet or a viewer, in a dialog of the kit where it would have opened. */
+.agent-surface-waiting[data-frame="inline"] { padding: var(--orchard-space-m) var(--orchard-space-l); }
+.agent-surface-pending { margin: 0; color: var(--orchard-text-secondary); font-size: var(--orchard-type-footnote-size); }
+.agent-surface-card { position: fixed; z-index: 45; top: calc(var(--orchard-space-4xl) * 2); left: 50%; box-sizing: border-box; width: min(480px, calc(100vw - 2 * var(--orchard-space-l)));
+  translate: -50% 0; border-radius: var(--orchard-radius-card); background: var(--orchard-surface); box-shadow: var(--orchard-elevation-floating); }
+.agent-surface-card > .agent-surface-pending { padding: var(--orchard-space-s) var(--orchard-space-l); }
+@media (max-width: 760px) {
+  .agent-surface-card { top: auto; bottom: calc(var(--orchard-overlay-bottom-inset, 0px) + var(--orchard-space-l)); }
+}

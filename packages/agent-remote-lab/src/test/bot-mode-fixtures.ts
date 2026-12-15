@@ -11,6 +11,11 @@ import * as successionHooks from '../hooks/useSessionSuccession.js';
 import { replicaState } from './fixtures.js';
 import { render, unmount } from './setup.js';
 import { WorkspaceReady } from '../kernel/workspace-access.js';
+import { loadScreens } from '../app/lazy-screens.js';
+
+// A mounted Workbench has its on-demand sheets and dialogs warmed, as a page that has been idle after its first rows; they load when
+// the test file loads, so no test's time counts them.
+await loadScreens();
 
 export const botTarget = (id: string) => ({ hostId: 'local', providerId: 'recorded', nativeSessionId: id, title: id });
 export function botGroup(id: string, section = true): WindowGroup {

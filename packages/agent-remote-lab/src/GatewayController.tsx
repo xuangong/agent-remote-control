@@ -1,4 +1,5 @@
 import { useBrowserOnline } from './kernel/useBrowserOnline.js';
+import { lazySurface } from '@orchardworks/agent-client-web/lazy-surface';
 import { useConnectionView } from './kernel/connection-title.js';
 // The context alone, not the React views' barrel: the sign-in entry evaluates nothing of the composer or the timeline.
 import { SendNetworkContext } from '@orchardworks/agent-client-web/send-network';
@@ -8,7 +9,7 @@ import type { AccountFacts } from './kernel/account.js';
 import { deviceStore } from '@orchardworks/agent-client/device-store';
 import { withMessageKey } from '@orchardworks/agent-client/locale';
 import { controllerPath, readControllerLocation } from '@orchardworks/agent-remote-protocol/model';
-import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { signInReturnKey } from '@orchardworks/agent-relay-core/access-page';
 import { WorkspaceShell } from './features/windows/WorkspaceShell.js';
 import { AccessPage } from './features/computers/AccessPage.js';
@@ -19,11 +20,11 @@ import { leaseDeadlineOnDeviceClock } from './kernel/lease-clock.js';
 import { RelayLinkReport, WorkspaceReady, WorkspaceReadable, scopeFor, storedRowsRelay, subscribeStoredRows, confirmWorkspaceAccess, readStoredLease, revokeStoredRows, retireWorkspace, workspaceSignedOut, previousWorkspacePath, parseAccess, readWorkspaceAccess, rememberWorkspaceAccess, forgetWorkspaceAccess, claimAutomaticSignIn, prepareManualSignIn, setWorkspaceReady, type WorkspaceAccess } from './kernel/workspace-access.js';
 
 /** The Security panel loads when it opens: the sign-in entry stays small, and the panel brings the page's words and components with it. */
-const SecurityPanel = lazy(() => import('./features/computers/SecurityPanel.js').then(module => ({ default: module.SecurityPanel })));
+const SecurityPanel = lazySurface(() => import('./features/computers/SecurityPanel.js'), module => module.SecurityPanel, { frame: 'overlay' }).Later;
 /** The device link's words, from the page's catalogue; they load with the workspace, so the sign-in entry stays small. */
-const DeviceLinkWords = lazy(() => import('./kernel/DeviceLinkIndicator.js').then(module => ({ default: module.DeviceLinkWords })));
+const DeviceLinkWords = lazySurface(() => import('./kernel/DeviceLinkIndicator.js'), module => module.DeviceLinkWords).Later;
 /** The connection title over a screen whose top bar does not show it; the workspace has loaded it before the link can go down. */
-const ConnectionTitle = lazy(() => import('./kernel/ConnectionTitle.js').then(module => ({ default: module.ConnectionTitle })));
+const ConnectionTitle = lazySurface(() => import('./kernel/ConnectionTitle.js'), module => module.ConnectionTitle).Later;
 const jsonPost = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' };
 const navigateToLogin = (url: string) => window.location.replace(url);
 export function GatewayController({ children, navigate = navigateToLogin, automaticAccess = false }: {
@@ -245,10 +246,10 @@ export function GatewayController({ children, navigate = navigateToLogin, automa
   const deviceLink: DeviceLink = { claim, claimTitle, ...(connection ? { connection } : {}), ...(opening ? { opening: true as const } : {}), ...(notice && !securityOpen ? { notice: { state: link.state === 'sign_in' ? 'sign_in' : 'offline', signIn, retry: retryLink } } : {}) };
   if (access) return <WorkspaceReady.Provider value={ready}><WorkspaceReadable.Provider value={readable}><RelayLinkReport.Provider value={relayLinkReporter}><DeviceLinkContext.Provider value={deviceLink}><SendNetworkContext.Provider value={connection ? 'offline' : 'online'}>
     <div className="gateway-private" key={access.basePath} hidden={securityOpen} data-connection={connection?.state} {...(securityOpen ? { inert: '' } : {})}>{children(new URL(access.basePath, window.location.origin).href, account, ready)}</div>
-    {connection && !titleClaims && !securityOpen ? <div className="gateway-connection"><Suspense fallback={null}><ConnectionTitle connection={connection} /></Suspense></div> : null}
-    {securityOpen ? <Suspense fallback={null}><SecurityPanel onClose={closeSecurity} onSignedOut={signedOut} /></Suspense> : null}
+    {connection && !titleClaims && !securityOpen ? <div className="gateway-connection"><ConnectionTitle connection={connection} /></div> : null}
+    {securityOpen ? <SecurityPanel onClose={closeSecurity} onSignedOut={signedOut} /> : null}
     {/* Offline is said by the connection title alone; only signing in again needs words of its own where no surface claims them. */}
-    {deviceLink.notice?.state === 'sign_in' && !claims ? <div className="gateway-recovery"><Suspense fallback={null}><DeviceLinkWords notice={deviceLink.notice} /></Suspense></div> : null}
+    {deviceLink.notice?.state === 'sign_in' && !claims ? <div className="gateway-recovery"><DeviceLinkWords notice={deviceLink.notice} /></div> : null}
   </SendNetworkContext.Provider></DeviceLinkContext.Provider></RelayLinkReport.Provider></WorkspaceReadable.Provider></WorkspaceReady.Provider>;
   // While the Relay has not answered, the page is the wordless shell, whether or not this device has been here before.
   if (access === undefined) return <WorkspaceShell />;

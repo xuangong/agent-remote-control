@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CHAIN_APPROVAL_LIMIT, isBotChain, isChainAction } from './chains.js';
-import { isTeamHostCall } from './team.js';
+import { isTeamHostCall } from './team-host.js';
 
 const chain = { id: 'c_' + '1'.repeat(16), cause: 'person', bot: 'b_' + '1'.repeat(32), bots: ['b_' + '1'.repeat(32)], messages: 0, turns: 0, created: 0, depth: 0, usage: { tokens: 0 }, startedAt: 1, updatedAt: 1 };
 const owner = { providerId: 'claude', nativeSessionId: 'native' };

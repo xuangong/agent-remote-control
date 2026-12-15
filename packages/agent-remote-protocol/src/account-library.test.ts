@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ABOUT_FACTS, AboutFact, SkillName, SKILL_LIBRARY_BYTES, emptyLibrary, isAccountLibrary, isSkillFiles, renderSkillMarkdown, type Skill } from './account-library.js';
 import { BOT_INSTRUCTIONS_VERSION, botInstructions, standingInstructionsText } from './bots.js';
 import { isChainAction } from './chains.js';
-import { isTeamHostCall } from './team.js';
+import { isTeamHostCall } from './team-host.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/library.v1.json', import.meta.url), 'utf8'));
 const skill = (name: string, over: Partial<Skill> = {}): Skill => ({ name, version: 1, description: 'Does a thing.', body: 'Steps.', files: [], at: 1, history: [], ...over });

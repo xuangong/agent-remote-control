@@ -1,4 +1,4 @@
-import { getLayoutDiagnosticsStatus, recordWindowSelection } from './layout-diagnostics.js';
+import { getLayoutDiagnosticsStatus, recordWindowSelection } from './layout-diagnostics-status.js';
 import {
   applyGroupOperation, decodeWindowGroup, hasBotAppearance, hasWindowAppearance, isWindowGroup, isWindowGroupMutation, isWindowGroupOperation, toWindowGroup,
   type WindowBots, type WindowGroup, type WindowGroupEdit, type WindowGroupMutation, type WindowGroupOperation, type WindowPresentation, type WorkspaceWindow,

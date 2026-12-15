@@ -25,6 +25,10 @@
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
     },
+    "./lazy-surface": {
+      "types": "./dist/react/lazy-surface.d.ts",
+      "import": "./dist/react/lazy-surface.js"
+    },
     "./send-network": {
       "types": "./dist/react/send-network.d.ts",
       "import": "./dist/react/send-network.js"
@@ -67,6 +71,8 @@
     "@codemirror/view": "^6.43.11",
     "@lezer/highlight": "^1.2.3",
     "mdast-util-from-markdown": "^2.0.3",
+    "mdast-util-gfm": "^3.1.0",
+    "micromark-extension-gfm": "^3.0.0",
     "prosemirror-commands": "^1.7.2",
     "prosemirror-history": "^1.5.0",
     "prosemirror-keymap": "^1.2.3",
@@ -75,7 +81,6 @@
     "prosemirror-view": "^1.42.3",
     "react-markdown": "^10.1.0",
     "remark-breaks": "^4.0.0",
-    "remark-gfm": "^4.0.1",
     "@orchardworks/agent-remote-protocol": "workspace:*",
     "@orchardworks/agent-client": "workspace:*"
   },

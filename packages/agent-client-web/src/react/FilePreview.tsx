@@ -1,5 +1,5 @@
 import { errorWords } from '@orchardworks/agent-client';
-import { lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FILE_FRAME_MESSAGE, FILE_FRAME_PATH, FILE_FRAME_SANDBOX } from '@orchardworks/agent-remote-protocol';
 import { FilePreviewContext, type FilePreviewRequest } from './FilePreviewContext.js';
 import { createFilePreviewResourceContext } from './file-preview-resources.js';
@@ -14,7 +14,15 @@ import type { MarkdownResourceContext } from './local-resource.js';
 import { usePreviewVisibility } from './usePreviewVisibility.js';
 import { useTranslate } from './locale.js';
 
-const ReadOnlyCode = lazy(() => import('./ReadOnlyCode.js'));
+import { lazySurface } from './lazy-surface.js';
+
+const ReadOnlyCode = lazySurface(() => import('./ReadOnlyCode.js'), module => module.default, { pending: <OpeningSource /> }).Later;
+
+/** The source's place while the code view's own code loads. */
+function OpeningSource() {
+  const t = useTranslate();
+  return <p role="status" className="agent-file-message">{t('timeline.file.openingSource')}</p>;
+}
 type Loaded = Awaited<ReturnType<typeof loadLocalResource>>;
 /** The names of audio and video files the agent may link. */
 const MEDIA_NAME = /\.(?:mp4|m4v|mov|webm|mkv|ogv|3gp|mp3|m4a|m4b|aac|wav|flac|ogg|oga|opus)$/i;
@@ -126,7 +134,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
           : text !== undefined ? renderedMarkdown
             ? <MarkdownContent markdown={text} className="agent-file-markdown" resourceContext={resourceContext} sourceLocator={target.locator} />
             : renderedHtml ? <HtmlFileContent key={attempt} html={text} title={t('timeline.file.renderedHtml', { filename })} resourceContext={resourceContext} sourceLocator={target.locator} fresh={attempt > 0} />
-            : <Suspense fallback={<p role="status" className="agent-file-message">{t('timeline.file.openingSource')}</p>}><ReadOnlyCode text={text} filename={filename} wrap={wrap} line={target.line} /></Suspense> : null}
+            : <ReadOnlyCode text={text} filename={filename} wrap={wrap} line={target.line} /> : null}
       </div>
       <footer className="agent-file-footer"><span>{t('timeline.file.readOnly')}</span><span>{available || mediaSource ? t('timeline.resource.bytes', { count: (mediaSource ?? available)!.byteLength.toLocaleString() }) : t('timeline.file.localResource')}</span></footer>
     </div>

@@ -4,7 +4,8 @@ import { errorWords } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { NativeSessionOwner } from '@orchardworks/agent-remote-protocol';
 import { SessionDirectoryClient } from '../kernel/directory-client.js';
-import { SessionUseDialog, type SessionUsePhase } from '../features/sessions/SessionUseDialog.js';
+import type { SessionUsePhase } from '../features/sessions/SessionUseDialog.js';
+import { LazySessionUseDialog } from '../features/sessions/lazy-session-dialogs.js';
 import { applySessionUse, BOT_NAME_LIMIT, botBinding, existingBot, type SessionUsePorts, type SessionUseRequest } from '../features/sessions/session-use.js';
 import { finishSessionUse } from '../features/sessions/session-use-page.js';
 import type { SessionSuccessionBindingSlice } from './useSessionSuccessionBinding.js';
@@ -51,7 +52,7 @@ export function useSessionUse(scope: Pick<AppInputs & WorkbenchShellSlice & Sess
     } catch (error) { setFailure(errorWords(error, t, 'sessions.use.failed')); setPhase('failed'); }
   }
   const sessionUseDialog = request && accessReady
-    ? <SessionUseDialog title={title || shownName || request.session.nativeSessionId} providerId={request.session.providerId} name={shownName} phase={phase} failure={failure}
+    ? <LazySessionUseDialog title={title || shownName || request.session.nativeSessionId} providerId={request.session.providerId} name={shownName} phase={phase} failure={failure}
       onName={value => { setName(value); setEdited(true); }} onConfirm={() => void run()} onTakeOver={() => void run(owner?.generation)} onCancel={end} />
     : null;
   return { sessionUseDialog,

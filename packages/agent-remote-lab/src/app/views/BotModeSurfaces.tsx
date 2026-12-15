@@ -2,10 +2,9 @@
 import { useHostLoads } from '../../features/computers/use-host-loads.js';
 import { hostLabels, hostWithOs } from '../../kernel/host-display.js';
 import { BotWorkspace } from '../../features/chats/BotWorkspace.js';
-import { NewBotSheet } from '../../features/chats/NewBotSheet.js';
+import { LazyNewBotSheet, LazyRemoveBotSheet } from '../../features/chats/lazy-bot-sheets.js';
 import { SessionConversationMount } from '../../conversation/SessionConversationSurfaces.js';
 import type { RemoteHost } from '../../kernel/remote-host.js';
-import { RemoveBotSheet } from '../../features/chats/RemoveBotSheet.js';
 import type { AppScope } from '../types.js';
 import { orderedGroups } from '../../kernel/assistant-groups.js';
 
@@ -21,11 +20,11 @@ export function BotModeSurfaces({ scope, detailsBeside }: { readonly detailsBesi
       onNewBot={directory ? groupId => openNewBot(groupId) : undefined} onSearch={openSearch} onPinToWindow={place => void pinToWindow(place.groupId, place.viewId)} />
     {removingBot && windowMode && sharedWindow?.id === removingBot.windowId && sharedWindow.views.some(view => view.id === removingBot.viewId) ? (() => {
       const view = sharedWindow.views.find(item => item.id === removingBot.viewId)!;
-      return <RemoveBotSheet name={view.binding ? assistantNames.view(sharedWindow.id, view.id) : 'Session view'} window={sharedWindow} viewId={view.id}
+      return <LazyRemoveBotSheet name={view.binding ? assistantNames.view(sharedWindow.id, view.id) : 'Session view'} window={sharedWindow} viewId={view.id}
         onCancel={() => setRemovingBot(undefined)}
         onRemove={() => { windowWorkspace.authority?.operate({ type: 'view.close', viewId: view.id }); setRemovingBot(undefined); }} />;
     })() : null}
-    {!windowMode && directory && newBot.open ? <NewBotSheet open onClose={() => setNewBot({ open: false })}
+    {!windowMode && directory && newBot.open ? <LazyNewBotSheet open onClose={() => setNewBot({ open: false })}
       groups={orderedGroups(windowWorkspace.groups).map(group => ({ id: group.window.id, name: group.window.title }))} {...(newBot.groupId && orderedGroups(windowWorkspace.groups).some(group => group.window.id === newBot.groupId) ? { groupId: newBot.groupId } : {})}
       onGroupChange={groupId => setNewBot(current => { const { groupId: _was, ...rest } = current; return groupId ? { ...rest, groupId } : rest; })}
       hosts={selectableHosts.map(host => ({ id: host.id, name: host.id === 'local' ? host.name : hostWithOs(hostNames.get(host.id) ?? host.name, host as RemoteHost), disabled: host.online === false, ...(loads[host.id] ? { load: loads[host.id]! } : {}) }))} hostId={selectedHost.id}

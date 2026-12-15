@@ -23,6 +23,7 @@ export const common: AreaMessages<typeof english> = {
   'common.more': '更多',
   'common.moreActions': '更多操作',
   'common.loading': '正在加载…',
+  'common.partUnavailable': '这部分没有加载出来，应用的其他部分仍可使用。',
   'common.search': '搜索',
   'common.settings': '设置',
   'common.signIn': '登录',

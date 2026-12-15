@@ -1,3 +1,5 @@
+// Before anything loads a chunk: every dynamic import of the build goes through it, so a chunk that failed can be asked for again.
+import './dynamic-import-retry.js';
 // First: it starts loading the workbench chunk before the modules below are evaluated.
 import { appModule, gatewayMode, loadApp } from './workbench-start.js';
 import { lazy, Suspense, StrictMode } from 'react';

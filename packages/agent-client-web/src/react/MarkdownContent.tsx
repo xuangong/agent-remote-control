@@ -1,7 +1,8 @@
 import { Children, cloneElement, createContext, isValidElement, memo, useContext, useId, useMemo, useRef, type ReactElement } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
-import remarkGfm from 'remark-gfm';
+import { gfmFromMarkdown } from 'mdast-util-gfm';
+import { gfm } from 'micromark-extension-gfm';
 
 import { FilePreviewContext } from './FilePreviewContext.js';
 import { useTranslate } from './locale.js';
@@ -22,6 +23,16 @@ const textOf = (node: HastNode): string => node.type === 'text' ? node.value ?? 
 const findRow = (node: HastNode): HastNode | undefined => node.tagName === 'tr' ? node : (node.children ?? []).map(findRow).find(Boolean);
 /** A table of at most this many columns reads as one card per row on a phone; a wider one scrolls sideways. */
 const CARD_COLUMNS = 3;
+
+/**
+ * GitHub Flavored Markdown for reading only: the parser's syntax and its tree, without remark-gfm's writer extensions, which
+ * would bring the whole Markdown serializer into the workbench's chunk though a message is never written back as Markdown.
+ */
+function remarkGfmRead(this: { data(): unknown }) {
+  const data = this.data() as { micromarkExtensions?: unknown[]; fromMarkdownExtensions?: unknown[] };
+  (data.micromarkExtensions ??= []).push(gfm());
+  (data.fromMarkdownExtensions ??= []).push(gfmFromMarkdown());
+}
 
 const MarkdownContext = createContext<Pick<MarkdownContentProps, 'resourceContext' | 'sourceLocator'> & { prefix?: string }>({});
 
@@ -80,7 +91,7 @@ export function MarkdownContent({ markdown, className, sourceLocator, resourceCo
 const ParsedMarkdown = memo(function ParsedMarkdown({ markdown, prefix, components }: {
   markdown: string; prefix: string; components: Components;
 }) {
-  return <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} rehypePlugins={[markLocalMarkdownResources]}
+  return <Markdown remarkPlugins={[remarkGfmRead, remarkBreaks]} rehypePlugins={[markLocalMarkdownResources]}
     remarkRehypeOptions={{ clobberPrefix: prefix }} components={components} urlTransform={safeLink}>{markdown}</Markdown>;
 });
 

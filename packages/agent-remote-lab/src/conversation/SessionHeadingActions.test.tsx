@@ -1,4 +1,5 @@
 import { act, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { expect, it, vi } from 'vitest';
 import { render } from '../test/setup.js';
 import { SessionHeadingActions } from './SessionHeadingActions.js';
@@ -35,6 +36,22 @@ it('closes when an action opens its own place, and stays open for one that does 
   await act(async () => panel.querySelectorAll('button')[0]!.click());
   expect(panel.hidden).toBe(false);
   await act(async () => panel.querySelectorAll('button')[1]!.click());
+  expect(panel.hidden).toBe(true);
+});
+
+it('closes for an action another part of the page puts into it through a portal, as the conversation puts its search button', async () => {
+  let slot!: HTMLElement;
+  function Harness() {
+    const [target, setTarget] = useState<HTMLElement | null>(null);
+    slot = target!;
+    return <><SessionHeadingActions alwaysCollapsed><span ref={setTarget} /></SessionHeadingActions>
+      {target ? createPortal(<button type="button" data-menu-close>Search this session</button>, target) : null}</>;
+  }
+  const container = await render(<Harness />);
+  const panel = container.querySelector<HTMLDivElement>('.lab-session-heading-actions-panel')!;
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="More session actions"]')!.click());
+  expect(panel.hidden).toBe(false);
+  await act(async () => slot.querySelector('button')!.click());
   expect(panel.hidden).toBe(true);
 });
 

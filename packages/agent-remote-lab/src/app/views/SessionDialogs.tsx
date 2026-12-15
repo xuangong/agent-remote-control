@@ -1,5 +1,5 @@
 // The Recover Handoff button and the rename dialog.
-import { RenameSessionDialog } from '../../features/sessions/favorites/RenameSessionDialog.js';
+import { LazyRenameSessionDialog } from '../../features/sessions/lazy-session-dialogs.js';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { AppScope } from '../types.js';
 
@@ -11,7 +11,7 @@ export function SessionDialogs({ scope }: { readonly scope: Pick<AppScope, 'acti
       showView('workbench'); if (stackRoot) revealSession(stackRoot);
       setSuccessionDialog(current => current ? { ...current, visible: true } : current);
     }}>{t('windows.recoverHandoff')}</button> : null}
-    {renamingSession?.scope === baseUrl ? <RenameSessionDialog favorites={favorites} session={renamingSession.session}
+    {renamingSession?.scope === baseUrl ? <LazyRenameSessionDialog favorites={favorites} session={renamingSession.session}
       onRenamed={session => { applySessionTitle(session); setDirectoryRevision(value => value + 1); }} onClose={() => setRenamingSession(undefined)} /> : null}
   </>;
 }

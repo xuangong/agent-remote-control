@@ -1,20 +1,19 @@
-import { lazy, Suspense } from 'react';
-import { PROCESS_MODES, type ProcessMode } from '@orchardworks/agent-client';
+import { PROCESS_MODES, type MessageKey, type ProcessMode } from '@orchardworks/agent-client';
 import type { RemoteChainClient } from '@orchardworks/agent-client';
 import { Button, SegmentedControl, Toggle } from '@orchardworks/agent-client-web/primitives';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { lazySurface, useTranslate } from '@orchardworks/agent-client-web/react';
 import { useDeviceProcessMode, useLettersVisible, writeDeviceProcessMode } from '../../conversation/useProcessMode.js';
 import { pushOffWhileAllowed, type PushDeviceControls } from '../../kernel/usePushDevice.js';
 import type { SettingsItemId } from './settings-groups.js';
 import { SettingsLoading, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../../ui/SettingsRow.js';
 
 /** The audit loads with the section that shows it. */
-const BotAudit = lazy(() => import('./BotAudit.js').then(module => ({ default: module.BotAudit })));
+const BotAudit = lazySurface(() => import('./BotAudit.js'), module => module.BotAudit, { pending: <SectionLoading title="settings.audit" /> }).Later;
 
-const StyleSettings = lazy(() => import('./StyleSettings.js').then(module => ({ default: module.StyleSettings })));
-const AboutSettings = lazy(() => import('./AboutSettings.js').then(module => ({ default: module.AboutSettings })));
-const SkillsSettings = lazy(() => import('./SkillsSettings.js').then(module => ({ default: module.SkillsSettings })));
-const UnattendedSettings = lazy(() => import('./UnattendedSettings.js').then(module => ({ default: module.UnattendedSettings })));
+const StyleSettings = lazySurface(() => import('./StyleSettings.js'), module => module.StyleSettings, { pending: <SectionLoading title="library.style.title" /> }).Later;
+const AboutSettings = lazySurface(() => import('./AboutSettings.js'), module => module.AboutSettings, { pending: <SectionLoading title="library.about.title" /> }).Later;
+const SkillsSettings = lazySurface(() => import('./SkillsSettings.js'), module => module.SkillsSettings, { pending: <SectionLoading title="library.skills.title" /> }).Later;
+const UnattendedSettings = lazySurface(() => import('./UnattendedSettings.js'), module => module.UnattendedSettings, { pending: <SectionLoading title="routines.unattended.title" /> }).Later;
 
 /** This device's session notifications as the attention hook keeps them. */
 export interface DeviceNotifications {
@@ -28,13 +27,18 @@ export interface DeviceNotifications {
 /** What the lazy sections read their data through: a chain client, or the Relay at `baseUrl` when none is given. */
 export type ChainClient = Pick<RemoteChainClient, 'list' | 'act'>;
 
+/** A section's placeholder while its code loads. */
+function SectionLoading({ title }: { title: MessageKey }) {
+  const t = useTranslate();
+  return <SettingsLoading title={t(title)} />;
+}
+
 /** Settings > Assistants: what every assistant on this device shares, then the account's About you, Skills, Unattended work and the bots' audit, each a section of its own. */
 export function AssistantSettings({ items, notifications, baseUrl, chainClient }: { items: readonly SettingsItemId[]; notifications: DeviceNotifications; baseUrl?: string; chainClient?: ChainClient }) {
   const t = useTranslate();
   const mode = useDeviceProcessMode() ?? 'concise';
   const [letters, setLetters] = useLettersVisible();
   const client = chainClient ? { client: chainClient } : {};
-  const lazy = (title: string, section: React.ReactNode) => <Suspense fallback={<SettingsLoading title={title} />}>{section}</Suspense>;
   return <>
     <SettingsSection title={t('settings.assistants.device')}>
       <SettingsRow label={t('settings.process')} hint={t('settings.process.hint')}>
@@ -48,11 +52,11 @@ export function AssistantSettings({ items, notifications, baseUrl, chainClient }
         blockedSaid={items.includes('notifications') && notifications.permission === 'denied'} allowed={notifications.permission === 'granted'} /> : null}
       <SwitchRow label={t('settings.letters')} hint={t('settings.letters.hint')} checked={letters} onChange={setLetters} />
     </SettingsSection>
-    {items.includes('style') && baseUrl !== undefined ? lazy(t('library.style.title'), <StyleSettings baseUrl={baseUrl} {...client} />) : null}
-    {items.includes('about') && baseUrl !== undefined ? lazy(t('library.about.title'), <AboutSettings baseUrl={baseUrl} {...client} />) : null}
-    {items.includes('skills') && baseUrl !== undefined ? lazy(t('library.skills.title'), <SkillsSettings baseUrl={baseUrl} {...client} />) : null}
-    {items.includes('unattended') && baseUrl !== undefined ? lazy(t('routines.unattended.title'), <UnattendedSettings baseUrl={baseUrl} {...client} />) : null}
-    {items.includes('audit') && baseUrl !== undefined ? lazy(t('settings.audit'), <BotAudit baseUrl={baseUrl} {...client} />) : null}
+    {items.includes('style') && baseUrl !== undefined ? <StyleSettings baseUrl={baseUrl} {...client} /> : null}
+    {items.includes('about') && baseUrl !== undefined ? <AboutSettings baseUrl={baseUrl} {...client} /> : null}
+    {items.includes('skills') && baseUrl !== undefined ? <SkillsSettings baseUrl={baseUrl} {...client} /> : null}
+    {items.includes('unattended') && baseUrl !== undefined ? <UnattendedSettings baseUrl={baseUrl} {...client} /> : null}
+    {items.includes('audit') && baseUrl !== undefined ? <BotAudit baseUrl={baseUrl} {...client} /> : null}
   </>;
 }
 

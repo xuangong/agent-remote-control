@@ -315,6 +315,8 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.image.undecodable': '这张图打不开。',
   'timeline.image.loadingNamed': '正在加载图片：{alt}',
   'timeline.image.unavailable': '图片看不了',
+  'timeline.image.retryNamed': '重新读取图片 {alt}',
+  'timeline.image.open': '打开',
   'timeline.image.loading': '正在加载图片…',
   'timeline.image.preview': '图片预览',
   'timeline.image.close': '关闭图片预览',
@@ -371,7 +373,8 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.file.localResource': '本地文件',
   'timeline.file.renderingHtml': '正在渲染 HTML…',
   // Local previews: the browser, the workspace, registrations and the dock.
-  'timeline.resource.notCached': '这个文件还没缓存，重新连上后才能加载。',
+  'timeline.resource.noReader': '这个视图不能从电脑读取文件。',
+  'timeline.resource.hostOffline': '{host} 离线了，它回来后就能打开这个文件。',
   'timeline.resource.imageUnavailable': '这张图取不到。',
   'timeline.resource.notImage': '这个文件不是支持的图片。',
   'timeline.preview.slow': '页面加载太久了。试试重新加载，或检查本地的应用。',

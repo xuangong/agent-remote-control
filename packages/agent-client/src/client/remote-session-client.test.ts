@@ -2416,3 +2416,28 @@ describe('settling a message whose delivery is unknown, once the session is read
     } finally { f.client.stop(); }
   });
 });
+
+it('sends a file read made while the session connects once the connection opens, and fails it when the connection stays closed', async () => {
+  vi.useFakeTimers();
+  const transport = new FakeTransport();
+  const client = new RemoteSessionClient('agent-one', transport, new AgentReplica(), { requestId: () => 'early-read', operationTimeoutMs: 1_000 });
+  try {
+    client.start();
+    const early = client.resolveResource('/work/neck/index.html');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(transport.sent.filter(message => message.type === 'resource_resolve_request')).toEqual([]);
+    transport.open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transport.sent.filter(message => message.type === 'resource_resolve_request')).toHaveLength(1);
+    const binding = { locator: '/work/neck/index.html', resourceId: 'page', status: 'available' as const };
+    transport.emit({ protocolVersion: '1.8.0', type: 'resource_resolve_response', payload: { requestId: 'early-read', agentId: 'agent-one', binding,
+      state: { status: 'available', mediaType: 'text/html', byteLength: 10, sha256: 'digest' } } });
+    await expect(early).resolves.toEqual(binding);
+
+    transport.disconnect();
+    const late = client.resolveResource('/work/neck/notes.html');
+    const refused = expect(late).rejects.toMatchObject({ code: 'connection_not_ready' });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await refused;
+  } finally { client.stop(); vi.useRealTimers(); }
+});

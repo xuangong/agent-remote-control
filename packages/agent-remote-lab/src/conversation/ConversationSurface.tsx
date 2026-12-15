@@ -64,7 +64,9 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   // The composer presents failures of its own setting and command controls where they happen.
   const { actions: suppliedFeedbackActions, reauthenticate } = useActionFeedback(suppliedActions, state?.agent?.id, isAuthenticationError,
     renderCommandError ? ['composer.action.setting', 'composer.action.command'] : ['composer.action.setting']);
-  const actions = sessionActions({ draftOnly, readOnly, mutationBlocked, session }, suppliedFeedbackActions);
+  const t = useTranslate();
+  const offlineHost = host?.online === false ? host.name ?? t('client.notice.theHost') : undefined;
+  const actions = sessionActions({ draftOnly, readOnly, mutationBlocked, session, ...(offlineHost !== undefined ? { offlineHost } : {}) }, suppliedFeedbackActions);
   const localPositions = useMemo(() => new Map(), []);
   const readingPositions = suppliedReadingPositions ?? localPositions;
   const [timelineToolsTarget, setTimelineToolsTarget] = useState<HTMLDivElement | null>(null);
@@ -134,7 +136,6 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   // A turn that ended while its CLI's background work runs reads as that, never idle, from the line's own source (conversation-column V28).
   const liveActivity = session.connection === 'ready' && state?.agent ? sessionStateWithBackground(state.agent.status, state.agent.runtimeInfo.backgroundTasks) : undefined;
   useEffect(() => { shown?.live(liveActivity); }, [shown, liveActivity]);
-  const t = useTranslate();
   const activityLabel = sessionActivityLabel(facts, false, t) ?? '';
   const timelineNotice = notice && (notice.kind === 'unavailable' || notice.kind === 'agent_unavailable' || notice.kind === 'failed' && !failureInTimeline) ? notice : undefined;
   const hasTarget = (draftSessionKey ?? attachingAgentId) !== undefined;

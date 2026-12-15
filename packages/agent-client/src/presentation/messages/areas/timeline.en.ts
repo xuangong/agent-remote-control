@@ -315,6 +315,8 @@ export const timeline = {
   'timeline.image.undecodable': 'The image could not be decoded.',
   'timeline.image.loadingNamed': 'Loading image: {alt}',
   'timeline.image.unavailable': 'Image unavailable',
+  'timeline.image.retryNamed': 'Read the image {alt} again',
+  'timeline.image.open': 'Open',
   'timeline.image.loading': 'Loading image…',
   'timeline.image.preview': 'Image preview',
   'timeline.image.close': 'Close image preview',
@@ -371,7 +373,8 @@ export const timeline = {
   'timeline.file.localResource': 'Local resource',
   'timeline.file.renderingHtml': 'Rendering HTML…',
   // Local previews: the browser, the workspace, registrations and the dock.
-  'timeline.resource.notCached': 'Resource is not cached. Reconnect to load it.',
+  'timeline.resource.noReader': 'This view cannot read files from the computer.',
+  'timeline.resource.hostOffline': '{host} is offline. The file opens when it is back.',
   'timeline.resource.imageUnavailable': 'Image resource is unavailable.',
   'timeline.resource.notImage': 'This resource is not a supported image.',
   'timeline.preview.slow': 'The page is taking too long to load. Try reloading, or check the local application.',

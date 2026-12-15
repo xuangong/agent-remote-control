@@ -7,10 +7,11 @@ const kinds: readonly SessionOperationKind[] = ['send_message', 'queue_message',
 const operations = (refused: readonly SessionOperationKind[] = []) => Object.fromEntries(kinds.map(kind =>
   [kind, refused.includes(kind) ? { allowed: false, code: 'busy', reason: 'Refused.' } : { allowed: true }])) as Record<SessionOperationKind, SessionOperationAvailability>;
 /** Every action a view can be given, each a distinct function so a row can tell which one it kept. */
-const names = ['searchTimeline', 'loadSearchMatch', 'loadOlder', 'requestResource', 'resolveResource', 'readDetail', 'deleteMessage', 'sendMessage', 'retryMessage', 'editPrompt',
+const names = ['searchTimeline', 'loadSearchMatch', 'loadOlder', 'requestResource', 'resolveResource', 'readResourceRange', 'readDetail', 'deleteMessage', 'sendMessage', 'retryMessage', 'editPrompt',
   'cancel', 'setPlanning', 'setSessionSetting', 'executeCommand', 'respondToInteraction', 'uploadImage'] as const;
 const supplied = Object.fromEntries(names.map(name => [name, vi.fn()])) as unknown as Required<Pick<LabWorkbenchActions, typeof names[number]>>;
-const reading = ['deleteMessage', 'loadOlder', 'loadSearchMatch', 'readDetail', 'requestResource', 'resolveResource', 'searchTimeline'];
+const resources = ['readResourceRange', 'requestResource', 'resolveResource'];
+const reading = ['deleteMessage', 'loadOlder', 'loadSearchMatch', 'readDetail', ...resources, 'searchTimeline'];
 const everything = Object.keys(supplied).sort();
 
 /** Each row: the facts, and the names of the actions the view offers (an action offered is the one supplied). */
@@ -20,7 +21,7 @@ const vectors: ReadonlyArray<{ name: string; facts: Partial<SessionActionFacts> 
   { name: 'a held view (Handoff, unconfirmed Window) reads like a read-only one', facts: { mutationBlocked: true }, offered: reading },
   { name: 'draft-only wins over read-only', facts: { draftOnly: true, readOnly: true }, offered: [] },
   { name: 'read-only wins over an unsynchronized session', facts: { readOnly: true, synchronized: false }, offered: reading },
-  { name: 'an unsynchronized session offers only deleting a local message', facts: { synchronized: false }, offered: ['deleteMessage'] },
+  { name: 'an unsynchronized session offers deleting a local message and reading its files', facts: { synchronized: false }, offered: ['deleteMessage', ...resources] },
   { name: 'a synchronized session that allows everything offers every action', facts: {}, offered: everything },
   { name: 'a refused send takes retry and prompt edit, not sending itself', facts: { refused: ['send_message'] }, offered: everything.filter(name => !['retryMessage', 'editPrompt'].includes(name)) },
   { name: 'a refused cancel takes Stop', facts: { refused: ['cancel'] }, offered: everything.filter(name => name !== 'cancel') },
@@ -38,5 +39,19 @@ describe('the actions a conversation view offers', () => {
     const kept = Object.entries(result).filter(([, action]) => action !== undefined).map(([name]) => name).sort();
     expect(kept).toEqual([...offered].sort());
     for (const name of kept) expect(result[name as keyof LabWorkbenchActions]).toBe(supplied[name as keyof typeof supplied]);
+  });
+});
+
+describe('reading files while the Host is offline', () => {
+  it.each([{ synchronized: true }, { synchronized: false }])('a read names the offline Host at once (synchronized: $synchronized)', async ({ synchronized }) => {
+    const result = sessionActions({ draftOnly: false, readOnly: false, mutationBlocked: false, offlineHost: 'Mac mini', session: { synchronized, operations: operations() } }, {});
+    for (const read of [() => result.resolveResource!('/work/a.png'), () => result.requestResource!({ locator: '/work/a.png', resourceId: 'a', status: 'available' }),
+      () => result.readResourceRange!('/work/a.mp4', undefined, 0, 10)]) {
+      await expect(read()).rejects.toThrow('Mac mini is offline. The file opens when it is back.');
+    }
+    expect(supplied.resolveResource).not.toHaveBeenCalled();
+  });
+  it('a draft-only composer still offers nothing', () => {
+    expect(sessionActions({ draftOnly: true, readOnly: false, mutationBlocked: false, offlineHost: 'Mac mini', session: { synchronized: true, operations: operations() } }, supplied)).toEqual({});
   });
 });

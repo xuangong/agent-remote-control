@@ -76,6 +76,9 @@ export function MarkdownResourceImage({
   const [result, setResult] = useState<{ key: string; binding?: ResourceBinding; failure?: string;
     detail?: Awaited<ReturnType<typeof loadLocalResource>>['detail']; resources?: MarkdownResourceContext['resources'] }>();
   const [opened, setOpened] = useState<{ key: string; trigger: HTMLElement }>();
+  /** Reads asked again by the person for this image: each reads it afresh from the Host, a settled refusal included. */
+  const [retried, setRetried] = useState<{ key: string; count: number }>({ key, count: 0 });
+  const retries = retried.key === key ? retried.count : 0;
   const openedKey = opened?.key;
   useEffect(() => { setOpened(undefined); }, [key]);
   const binding = (result?.key === key ? result.binding : undefined)
@@ -89,17 +92,18 @@ export function MarkdownResourceImage({
   useEffect(() => {
     let current = true;
     const context = latestContext.current;
-    if (!near || !locator || !context || settled) return () => { current = false; };
+    if (!near || !locator || !context || settled && !retries) return () => { current = false; };
+    if (retries) setResult(undefined);
     void loadLocalResource(context, locator, sourceLocator, (resolved) => {
       if (current) setResult({ key, binding: resolved });
-    }).then(({ binding, detail }) => {
+    }, retries > 0).then(({ binding, detail }) => {
       if (current) setResult({ key, binding, detail, resources: context.resources });
     }).catch((error: unknown) => {
       if (current) setResult(previous => ({ key, binding: previous?.key === key ? previous.binding : undefined,
         failure: errorWords(error, t, 'timeline.resource.imageUnavailable') }));
     });
     return () => { current = false; };
-  }, [!!context, live, key, locator, sourceLocator, near, settled]);
+  }, [!!context, live, key, locator, sourceLocator, near, settled, retries]);
 
   if (!locator || !context) return <span>{alt}</span>;
   const detail = result?.key === key && result.resources === context.resources && result.detail
@@ -110,6 +114,13 @@ export function MarkdownResourceImage({
     : detail?.status === 'failed' ? detail.message
     : binding?.status === 'unavailable' ? t('timeline.resource.imageUnavailable')
     : detail?.status === 'available' && !canPreviewImage(detail.mediaType) ? t('timeline.resource.notImage') : undefined);
+  // A failure is a small line that says why, with Retry: never an empty box of the image's size.
+  if (reason && !src) return <span className="agent-markdown-image-error">
+    <span role="img" aria-label={`${alt ?? locator}: ${reason}`} title={reason}>{t('timeline.image.unavailable')}{' · '}{reason}</span>
+    <button type="button" className="agent-markdown-image-retry" aria-label={t('timeline.image.retryNamed', { alt: alt ?? locator })}
+      onClick={() => setRetried({ key, count: retries + 1 })}>{t('common.retry')}</button>
+    {preview ? <button type="button" className="agent-markdown-image-retry" onClick={event => preview.open({ locator, sourceLocator, context, returnFocus: event.currentTarget })}>{t('timeline.image.open')}</button> : null}
+  </span>;
   const frame = <MarkdownImageFrame key={key} frameRef={frameRef} src={src} alt={alt ?? locator} failure={reason}
     dimensions={detail?.status === 'available' ? detail.imageDimensions : undefined} />;
   return !imageNode?.data?.linked ? <>

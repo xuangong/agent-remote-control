@@ -3,7 +3,6 @@ import { BOARD_ARCHIVE_LIMIT, BOARD_ITEM_LIMIT, BOARD_KEEP_MS, BOARD_OPEN_LIMIT,
 import { TeamBroker } from './teams.js';
 import { invalidTeamError, validSavedTeam, type SavedTeam } from './team-delivery.js';
 import { subSessionId } from './chain-scope.js';
-import { memoryBoardArchives } from './bot-board.js';
 import { committed, detached } from './drafts.js';
 
 // A standing bot's board and the bots that hold its items. Groups and Hosts are stubs; the broker, tasks, inboxes and boards are real.
@@ -14,10 +13,6 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1'
 
 function fixture() {
   let state: SavedTeam[] = [], now = 1_000_000, workers = 0;
-  const store = memoryBoardArchives();
-  // `between` runs once after the next copy to the archive, before the board's own change: another change that moved the board in between.
-  let between: (() => void) | undefined;
-  const archives = { read: store.read, change: async <T>(update: (archives: never[]) => T) => { const value = await store.change(update as never); const run = between; between = undefined; run?.(); return value as T; } };
   const groups = [group()];
   const broker = new TeamBroker({
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
@@ -29,7 +24,6 @@ function fixture() {
     createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
     tasks: { capable: () => true, assertHost: () => {} },
     assistants: { groups: () => groups, capable: () => true },
-    boardArchives: archives,
   });
   const as = (nativeSessionId: string) => ({ providerId: 'claude', nativeSessionId });
   const call = (who: string, action: Record<string, unknown>) => broker.hostCall('mac', { ...action, owner: as(who) } as never) as Promise<any>;
@@ -41,11 +35,11 @@ function fixture() {
   let sent = 0;
   const say = (who: string, to: string, text: string, extra: Record<string, unknown> = {}) => call(who, { action: 'bot_message', operationId: `op-${++sent}`, to, text, ...extra });
   const texts = (team: SavedTeam, member = 0) => team.messages.filter(message => message.to === team.members[member]!.id).map(message => message.text);
-  /** The chief's archive, as the store beside the Teams holds it. */
-  const archive = (botId = ids.chief) => archives.read().find(entry => entry.botId === botId)?.items;
+  /** The chief's archive, as its board holds it. */
+  const archive = (botId = ids.chief) => board(botId).archive;
   /** Changes the saved Teams directly, as a state an earlier Relay left. */
   const seed = (update: (teams: SavedTeam[]) => void) => { state = committed.produce(state, draft => { update(draft); }); };
-  return { broker, call, as, inbox, board, item, archive, seed, between: (run: () => void) => { between = run; }, inputs, texts, task, say, state: () => state, advance: (ms: number) => { now += ms; } };
+  return { broker, call, as, inbox, board, item, archive, seed, inputs, texts, task, say, state: () => state, advance: (ms: number) => { now += ms; } };
 }
 const write = (f: ReturnType<typeof fixture>, items: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) => f.call('chief', { action: 'update_board', items, ...extra });
 
@@ -150,26 +144,26 @@ describe('a bot\'s board', () => {
     expect(f.archive()).toBeUndefined();
   });
 
-  it('keeps the Team record as a Relay without archives reads it: the board holds no archive, which lives beside the Teams', async () => {
+  it('archives the oldest cancelled item on a full board of cancelled and open items (the tester\'s case, 2026-12-16)', async () => {
     const f = fixture();
-    await fill(f, BOARD_ITEM_LIMIT);
-    await write(f, [{ title: 'One more' }]);
-    expect(Object.keys(f.board()).sort()).toEqual(['items', 'next']);
-    expect(isTeam(f.inbox(ids.chief))).toBe(true);
-    expect(f.archive()!.map(entry => entry.key)).toEqual([1]);
+    for (let at = 0; at < 50; at += 10) { await write(f, Array.from({ length: 10 }, (_, index) => ({ title: `Cancelled ${at + index + 1}`, status: 'cancelled' }))); f.advance(60_000); }
+    for (let at = 0; at < 50; at += 10) await write(f, Array.from({ length: 10 }, (_, index) => ({ title: `Open ${at + index + 1}` })));
+    expect(f.board().items).toHaveLength(BOARD_ITEM_LIMIT);
+    await expect(write(f, [{ title: 'No room' }])).rejects.toThrow('50 open items');
+    await write(f, [{ title: 'New cancelled', status: 'cancelled' }]);
+    expect(f.archive()).toEqual([expect.objectContaining({ key: 1, status: 'cancelled' })]);
+    expect(f.board().items.filter(item => item.status === 'open')).toHaveLength(50);
   });
 
-  it('copies again when the board changed between the copy to the archive and its own change, and takes off only what the archive holds', async () => {
+  it('moves nothing to the archive when the write that needed the room is refused (2026-12-16: a refused 51st open item copied a live item)', async () => {
     const f = fixture();
-    await fill(f, BOARD_ITEM_LIMIT);
-    // After item 1 is copied, item 50 becomes the one finished longest ago.
-    f.between(() => f.seed(teams => { teams.find(team => team.inbox?.botId === ids.chief)!.inbox!.board!.items.find(item => item.key === 50)!.closedAt = 1; }));
-    await write(f, [{ title: 'One more' }]);
-    expect(f.item(1)).toMatchObject({ status: 'done' });
-    expect(f.item(50)).toBeUndefined();
-    expect(f.archive()!.map(entry => entry.key)).toEqual([1, 50]);
-    // Item 1 is still on the board, so its copy does not read as archived.
-    expect((await f.call('chief', { action: 'board', archived: '' })).archived.map((entry: { key: number }) => entry.key)).toEqual([50]);
+    for (let at = 0; at < 50; at += 10) { await write(f, Array.from({ length: 10 }, (_, index) => ({ title: `Done ${at + index + 1}`, status: 'done' }))); f.advance(60_000); }
+    for (let at = 0; at < 50; at += 10) await write(f, Array.from({ length: 10 }, (_, index) => ({ title: `Open ${at + index + 1}` })));
+    const before = structuredClone(f.board());
+    await expect(write(f, [{ title: 'No room' }])).rejects.toThrow('50 open items');
+    await expect(write(f, [{ title: 'Fine', status: 'done' }, { key: 999, version: 1, status: 'done' }])).rejects.toThrow('No item 999');
+    expect(f.board()).toEqual(before);
+    expect(f.archive()).toBeUndefined();
   });
 
   it('reads an archived item by its key, finds archived items by the words of their title or result, and says an archived item is not written', async () => {

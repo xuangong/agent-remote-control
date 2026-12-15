@@ -19,7 +19,7 @@ import type { GoalTurn } from './sub-goal.js';
 import { Unattended, memoryUnattended, type UnattendedStore } from './unattended.js';
 import { Library, memoryLibrary, type LibraryStore } from './account-library.js';
 import { BotPages } from './bot-pages.js';
-import { BotBoard, memoryBoardArchives, type BoardArchiveStore } from './bot-board.js';
+import { BotBoard } from './bot-board.js';
 import { BotChains, ChainApprovalLimitError, editChainId, goalChainId, memoryChains, type ChainStore } from './chains.js';
 import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './chain-scope.js';
 import { actOnBot, stopInTeams } from './audit.js';
@@ -49,8 +49,6 @@ export interface TeamBrokerPorts {
   unattended?: UnattendedStore;
   /** Where the account's facts about the person and its skills are kept; in memory when absent. */
   library?: LibraryStore;
-  /** Where the finished items that left the bots' boards are kept, beside the Teams; in memory when absent. */
-  boardArchives?: BoardArchiveStore;
   /** Where the files bots attach to messages are kept (bots design 3.4); absent, this Relay takes no attachments. */
   attachments?: AttachmentStore;
   /** Where bots can work: the account's Hosts and their folders, read from their Controllers when asked. */
@@ -124,7 +122,7 @@ export class TeamBroker {
           }
         } });
       this.asks = new BotAsks(lent, ports.assistants, this.chains, this.inboxes);
-      if (this.tasks) this.bots = new BotCalls(lent, ports.assistants, this.tasks, this.assistants, this.inboxes, this.rooms, this.work, new BotBoard(lent, this.inboxes, this.work, ports.boardArchives ?? memoryBoardArchives()), this.asks, new BotPages(lent, this.inboxes), ports.places, ports.hostNotes, botId => this.unattended.settings().bots?.[botId]?.paused === true || this.unattended.settings().paused === true, this.unattended);
+      if (this.tasks) this.bots = new BotCalls(lent, ports.assistants, this.tasks, this.assistants, this.inboxes, this.rooms, this.work, new BotBoard(lent, this.inboxes, this.work), this.asks, new BotPages(lent, this.inboxes), ports.places, ports.hostNotes, botId => this.unattended.settings().bots?.[botId]?.paused === true || this.unattended.settings().paused === true, this.unattended);
       if (this.bots && ports.migration) { const bots = this.bots; this.migrations = new BotMigrations(lent, ports.assistants, this.inboxes, this.assistants, ports.migration, (hostId, owner) => bots.mainBot(hostId, owner)); }
       this.reviews = new BotReviews(lent, ports.assistants, this.library, { reviewCaller: (hostId, owner) => this.bots?.reviewCaller(hostId, owner), noteRun: (chain, reason) => this.work!.noteRun(chain, reason), libraryChanged: () => this.libraryChanged() });
       this.rooms.arm(); this.work.arm(); this.asks.arm();

@@ -67,7 +67,7 @@ describe('a bot\'s board', () => {
     for (const value of board.boards.invalid) expect(Value.Check(Board, value)).toBe(false);
   });
 
-  it('keeps no archive on the board: the finished items that left it are an archive of their own, by bot, with only what they finished with', () => {
+  it('stores the finished items that left a board as an archive of their own, by bot, with only what they finished with', () => {
     for (const value of board.archives.valid) expect(isBoardArchive(value)).toBe(true);
     for (const value of board.archives.invalid) expect(isBoardArchive(value)).toBe(false);
   });

@@ -86,24 +86,3 @@ describe('the refusals of a Team save', () => {
     await expect(save(oversized)).rejects.toThrow('Team storage capacity reached.');
   });
 });
-
-describe('the archives of the bots\' boards', () => {
-  const botId = 'b_' + '1'.repeat(32);
-  const entry = { key: 3, title: 'Release', status: 'done' as const, result: 'Shipped.', closedAt: NOW };
-  it('saves them beside the Teams, never inside one, and a broker loads them back', async () => {
-    const s = service();
-    await (s.teams as any).ports.boardArchives.change((archives: unknown[]) => { archives.push({ botId, items: [entry] }); });
-    const saved = s.saves.at(-1)!;
-    expect(saved.boardArchives).toEqual([{ botId, items: [entry] }]);
-    expect(saved.teams).toEqual([]);
-    const loaded = createBrokerState({ initialState: saved, now: () => NOW, onStateChange: async () => {}, keepsAssociations: false, keepsSharing: false });
-    expect(loaded.boardArchives).toEqual([{ botId, items: [entry] }]);
-  });
-
-  it('refuses an archive that is not one, on change and on load', async () => {
-    const s = service();
-    await expect((s.teams as any).ports.boardArchives.change((archives: unknown[]) => { archives.push({ botId, items: [{ ...entry, status: 'open' }] }); })).rejects.toThrow('Invalid board archives.');
-    await expect((s.teams as any).ports.boardArchives.change((archives: unknown[]) => { archives.push({ botId, items: [entry, entry] }); })).rejects.toThrow('Invalid board archives.');
-    expect(() => createBrokerState({ initialState: { ...saved(), boardArchives: [{ botId, items: [] }, { botId, items: [] }] }, now: () => NOW, onStateChange: async () => {}, keepsAssociations: false, keepsSharing: false })).toThrow('Invalid saved board archives.');
-  });
-});

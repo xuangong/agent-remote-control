@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rename, writeFile, rm, realpath } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { access, mkdir, mkdtemp, readFile, readdir, rename, writeFile, rm, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareControllerVersions, releaseCoversHost, type ControllerIdentity, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
@@ -48,7 +47,7 @@ export async function removeUnusedClaudeRuntime(nodeModules: string): Promise<vo
   for (const name of names) if (/^claude-agent-sdk-[a-z0-9-]+$/.test(name)) await rm(join(scope, name), { recursive: true, force: true });
 }
 /** The steps of installing a release; a failure names its step so the Host shows where the update stopped. */
-export type ControllerUpdateStep = 'download' | 'checksum' | 'install' | 'Copilot runtime' | 'identity check' | 'start check' | 'publish';
+export type ControllerUpdateStep = 'download' | 'checksum' | 'install' | 'identity check' | 'start check' | 'publish';
 /** Room for the step name and the tail of a tool's output in the persisted status message. */
 const FAILURE_MESSAGE_LIMIT = 900;
 export class ControllerUpdateStepError extends Error {
@@ -83,34 +82,7 @@ async function run(step: ControllerUpdateStep, args: string[], timeout: number):
   try { await exec(process.execPath, args, { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true }); }
   catch (error) { throw new ControllerUpdateStepError(step, commandFailure(error, timeout), { cause: error }); }
 }
-/** The platform names the Copilot CLI publishes its native runtime under, in the order its loader tries them. */
-function copilotPlatforms(): string[] {
-  const report = process.report.getReport() as { header?: { glibcVersionRuntime?: string } };
-  return process.platform === 'linux' && !report.header?.glibcVersionRuntime ? ['linuxmusl', 'linux'] : [process.platform];
-}
-/**
- * The Copilot CLI's native runtime is a platform package of several hundred megabytes, so a release does not carry it. An update copies
- * the running installation's runtime into the new one when it is the version the release's Copilot loader pins; otherwise the new
- * installation runs without it and the Copilot provider reports that its native binary is missing.
- */
-export async function carryCopilotRuntime(packageRoot: string, running = import.meta.url): Promise<'copied' | 'absent' | 'other version'> {
-  let pinned: string;
-  try { pinned = JSON.parse(await readFile(join(packageRoot, 'node_modules/@github/copilot/package.json'), 'utf8')).version; }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'absent'; throw error; }
-  let loader: string;
-  try { loader = createRequire(running).resolve('@github/copilot/package.json'); } catch { return 'absent'; }
-  for (const platform of copilotPlatforms()) {
-    const name = `@github/copilot-${platform}-${process.arch}`;
-    let manifest: string;
-    try { manifest = createRequire(loader).resolve(`${name}/package.json`); } catch { continue; }
-    if (JSON.parse(await readFile(manifest, 'utf8')).version !== pinned) return 'other version';
-    await cp(dirname(manifest), join(packageRoot, 'node_modules', name), { recursive: true, preserveTimestamps: true });
-    return 'copied';
-  }
-  return 'absent';
-}
-export async function installControllerRelease(stateDir: string, release: ControllerRelease, fetcher: typeof fetch = fetch, clean = false,
-  options: { runningModule?: string } = {}): Promise<void> {
+export async function installControllerRelease(stateDir: string, release: ControllerRelease, fetcher: typeof fetch = fetch, clean = false): Promise<void> {
   const root = join(stateDir, 'controller-updates/packages'); await mkdir(root, { recursive: true, mode: 0o700 });
   const target = join(root, release.version + (clean ? '.reinstall' : ''));
   if (clean) await rm(target, { recursive: true, force: true });
@@ -138,7 +110,6 @@ export async function installControllerRelease(stateDir: string, release: Contro
     await run('install', [npm, 'install', '--prefix', stage, '--offline', '--no-update-notifier', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', archive], 240000);
     await step('install', () => removeUnusedClaudeRuntime(join(stage, 'node_modules')));
     const packageRoot = join(stage, 'node_modules/@orchardworks/agent-remote-controller');
-    await step('Copilot runtime', () => carryCopilotRuntime(packageRoot, options.runningModule));
     await step('identity check', async () => {
       const info = JSON.parse(await readFile(join(packageRoot, 'build-info.json'), 'utf8'));
       if (info.version !== release.version || info.revision !== release.revision || info.dirty !== false) throw new Error('Installed Controller identity does not match the release.');

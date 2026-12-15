@@ -1,9 +1,8 @@
-import { mkdtemp, readFile, readdir, rm, stat, writeFile, mkdir } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
+import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RETRY_BASE_MS, carryCopilotRuntime, commandFailure, ControllerUpdateStepError, controllerNpm, createControllerUpdater, installControllerRelease, pruneControllerPackages, refreshInstalledLauncher, removeUnusedClaudeRuntime } from './controller-update.js';
+import { afterEach, expect, it, vi } from 'vitest';
+import { RETRY_BASE_MS, commandFailure, ControllerUpdateStepError, controllerNpm, createControllerUpdater, installControllerRelease, pruneControllerPackages, refreshInstalledLauncher, removeUnusedClaudeRuntime } from './controller-update.js';
 const roots: string[] = [];
 afterEach(async () => { vi.useRealTimers(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 async function directory() { const root = await mkdtemp(join(tmpdir(), 'controller-update-')); roots.push(root); return root; }
@@ -254,37 +253,4 @@ it('names the failed step and keeps the end of what the tool printed', () => {
 it('reports the download step with the HTTP status when the release download fails', async () => {
   await expect(installControllerRelease(await directory(), release, (async () => new Response('missing', { status: 404 })) as typeof fetch))
     .rejects.toThrow('Controller update failed at download: HTTP 404');
-});
-describe('Copilot runtime carried into a new installation', () => {
-  const platform = process.platform === 'linux' && !(process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime ? 'linuxmusl' : process.platform;
-  const runtime = `@github/copilot-${platform}-${process.arch}`;
-  async function layout(runningRuntime: string | undefined, pinned = '1.0.83') {
-    const root = await directory();
-    const running = join(root, 'running'), next = join(root, 'next');
-    await mkdir(join(running, 'dist'), { recursive: true }); await writeFile(join(running, 'dist/cli.js'), '');
-    await mkdir(join(running, 'node_modules/@github/copilot'), { recursive: true });
-    await writeFile(join(running, 'node_modules/@github/copilot/package.json'), JSON.stringify({ name: '@github/copilot', version: '1.0.83' }));
-    if (runningRuntime) {
-      await mkdir(join(running, 'node_modules', runtime), { recursive: true });
-      await writeFile(join(running, 'node_modules', runtime, 'package.json'), JSON.stringify({ name: runtime, version: runningRuntime }));
-      await writeFile(join(running, 'node_modules', runtime, 'copilot'), '#!/bin/sh\n', { mode: 0o755 });
-    }
-    await mkdir(join(next, 'node_modules/@github/copilot'), { recursive: true });
-    await writeFile(join(next, 'node_modules/@github/copilot/package.json'), JSON.stringify({ name: '@github/copilot', version: pinned }));
-    return { next, running: pathToFileURL(join(running, 'dist/cli.js')).href };
-  }
-  it('copies the running runtime of the pinned version, keeping its executable bit', async () => {
-    const { next, running } = await layout('1.0.83');
-    expect(await carryCopilotRuntime(next, running)).toBe('copied');
-    const binary = join(next, 'node_modules', runtime, 'copilot');
-    expect(await readFile(binary, 'utf8')).toBe('#!/bin/sh\n');
-    if (process.platform !== 'win32') expect((await stat(binary)).mode & 0o111).not.toBe(0);
-  });
-  it('leaves a runtime of another version or a missing one out', async () => {
-    const other = await layout('1.0.80');
-    expect(await carryCopilotRuntime(other.next, other.running)).toBe('other version');
-    await expect(readdir(join(other.next, 'node_modules/@github'))).resolves.toEqual(['copilot']);
-    const missing = await layout(undefined);
-    expect(await carryCopilotRuntime(missing.next, missing.running)).toBe('absent');
-  });
 });

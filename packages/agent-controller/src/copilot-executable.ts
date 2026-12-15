@@ -6,6 +6,7 @@ import {constants} from 'node:fs';
 import {delimiter, isAbsolute, join, resolve} from 'node:path';
 import {resolveCopilotExecutable} from './providers.js';
 import {resolveNativeExecutable} from './platform/executables/index.js';
+import {copilotRuntimeStore} from './copilot-runtime.js';
 import {providerFailure, ProviderUnavailableError} from './provider-failure.js';
 
 const NAME = 'GitHub Copilot';
@@ -15,8 +16,12 @@ async function existing(path: string): Promise<string> {
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT' || (error as NodeJS.ErrnoException).code === 'ENOTDIR') throw providerFailure.notFound(NAME, { path }); throw error; }
 }
 
+async function sameFile(one: string, other: string): Promise<boolean> {
+  try { return await realpath(one) === await realpath(other); } catch { return false; }
+}
+
 /** Keep terminal and SDK launches on the same configured native installation. */
-export async function copilotExecutable(command: string | undefined, env: NodeJS.ProcessEnv): Promise<string> {
+export async function copilotExecutable(command: string | undefined, env: NodeJS.ProcessEnv, options: { waitForRuntime?: boolean } = {}): Promise<string> {
   let executable = resolveNativeExecutable(command ?? resolveCopilotExecutable(), '@github/copilot/npm-loader.js', env);
   if (!isAbsolute(executable) && !executable.includes('/') && !executable.includes('\\')) {
     for (const directory of (env.PATH ?? '').split(delimiter)) {
@@ -35,6 +40,9 @@ export async function copilotExecutable(command: string | undefined, env: NodeJS
       const platforms = process.platform === 'linux' && !report.header?.glibcVersionRuntime ? ['linuxmusl','linux'] : [process.platform];
       let native: string | undefined;
       for (const platform of platforms) {try {native = require.resolve(`@github/copilot-${platform}-${process.arch}`); break;}catch{}}
+      // The Controller's own loader has no runtime beside it: the runtime store prepares one (copilot-runtime.ts).
+      const store = copilotRuntimeStore();
+      if (!native && store && await sameFile(executable, resolveCopilotExecutable())) native = await (options.waitForRuntime ? store.prepare : store.binary)(join(dirname(executable), 'package.json'));
       if (!native) throw new ProviderUnavailableError(`${NAME} was found at ${executable}, but its native binary for this platform is missing. Reinstall Copilot, or choose its executable.`, 'shim_entry_missing');
       executable = native;
     }

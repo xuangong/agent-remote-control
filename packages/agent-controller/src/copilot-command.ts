@@ -10,7 +10,8 @@ import {runManagedStdioCommand} from './stdio-command.js';
 export async function runCopilotCommand(args: string[], stateDir: string, environment: NodeJS.ProcessEnv): Promise<number> {
   const configured = await resolveHostEnvironment(stateDir, environment);
   const env: NodeJS.ProcessEnv = {...sanitizeNativeEnvironment(configured), ...(configured.AGENT_HOST_COPILOT_HOME ? {COPILOT_HOME: configured.AGENT_HOST_COPILOT_HOME} : {})};
-  const executable = await copilotExecutable(configured.AGENT_HOST_COPILOT, env);
+  // A command in the terminal waits for the runtime rather than failing while the Controller prepares it.
+  const executable = await copilotExecutable(configured.AGENT_HOST_COPILOT, env, {waitForRuntime: true});
   const boundary = args.indexOf('--');
   const isTakeoverFlag = (arg: string, index: number) => arg === '--take-over' && (boundary < 0 || index < boundary);
   const takeover = args.some(isTakeoverFlag); args = args.filter((arg, index) => !isTakeoverFlag(arg, index));

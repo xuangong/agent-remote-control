@@ -172,6 +172,7 @@ export const hosts: AreaMessages<typeof english> = {
   'hosts.providers.reason.codexDaemon': '共用的 Codex 守护进程还没有就绪。请用本页的守护进程控制，或在这台电脑上运行 agent-remote-controller codex daemon start。',
   'hosts.providers.reason.notAbsolute': '请输入程序的完整路径，从盘符或根目录开始写起。',
   'hosts.providers.reason.notAFile': '这个路径上没有文件。',
+  'hosts.providers.reason.runtimePreparing': '正在准备：这台电脑正在下载 Copilot 的运行组件，下载完就能用。',
   'hosts.providers.exe.sourceSetting': '在这里选定的',
   'hosts.providers.exe.sourceEnvironment': '由这台电脑上的环境变量指定',
   'hosts.providers.exe.sourceAutomatic': '自动找到的',

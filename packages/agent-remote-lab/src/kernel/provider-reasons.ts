@@ -19,6 +19,9 @@ export function providerReasonWords(code: HostProviderReasonCode | undefined, da
     case 'codex_daemon': return { key: 'hosts.providers.reason.codexDaemon' };
     case 'not_absolute': return { key: 'hosts.providers.reason.notAbsolute' };
     case 'not_a_file': return { key: 'hosts.providers.reason.notAFile' };
+    case 'runtime_preparing': return { key: 'hosts.providers.reason.runtimePreparing' };
+    // The Host's text carries the cause (npm's error) and when it tries again.
+    case 'runtime_failed': return undefined;
     default: return undefined;
   }
 }

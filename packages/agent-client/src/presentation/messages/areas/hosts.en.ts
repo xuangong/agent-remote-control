@@ -172,6 +172,7 @@ export const hosts = {
   'hosts.providers.reason.codexDaemon': 'The shared Codex daemon is not ready. Use the daemon controls on this page, or run agent-remote-controller codex daemon start on the computer.',
   'hosts.providers.reason.notAbsolute': 'Enter the full path of the program, starting at the drive or the root folder.',
   'hosts.providers.reason.notAFile': 'There is no file at that path.',
+  'hosts.providers.reason.runtimePreparing': 'Preparing: this computer is downloading Copilot\'s runtime. Copilot becomes available when it finishes.',
   'hosts.providers.exe.sourceSetting': 'Chosen here',
   'hosts.providers.exe.sourceEnvironment': 'Set by an environment variable on the computer',
   'hosts.providers.exe.sourceAutomatic': 'Found automatically',

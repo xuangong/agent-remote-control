@@ -29,6 +29,7 @@ import { runCodexCommand } from './codex-command.js';
 import { attachOpenCodeSession, runOpenCodeCommand } from './opencode-command.js';
 import { serveOpenCodeServerSupervisor } from './opencode-server-supervisor.js';
 import { runCopilotCommand } from './copilot-command.js';
+import { controllerInstallationSeeds, createCopilotRuntimeStore, useCopilotRuntimeStore } from './copilot-runtime.js';
 import { runPiCommand } from './pi-command.js';
 import { createLoginStartup, systemdUnavailable } from './platform/services/index.js';
 import { autostartEnabled, clearAutostartConnection, prepareAutostartConnection, resolveAutostartConnection } from './autostart-state.js';
@@ -62,6 +63,10 @@ const stateDir = resolve(process.env.AGENT_HOST_STATE_DIR ?? join(homedir(), '.a
 const stateFile = join(stateDir, 'daemon.json');
 const installationFile = join(stateDir, 'installation-id');
 const daemonLogFile = join(stateDir, 'agent-host.log');
+// Copilot's native runtime lives in the state directory; once it is ready, discovery looks again instead of waiting a minute.
+let copilotRuntimeReady = () => {};
+useCopilotRuntimeStore(createCopilotRuntimeStore({ directory: join(stateDir, 'copilot-runtime'), onReady: () => copilotRuntimeReady(),
+  seeds: () => controllerInstallationSeeds(stateDir, [process.env.AGENT_HOST_LAUNCHER, fileURLToPath(import.meta.url)]) }));
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {
   try { await main(); } catch (error) {
@@ -266,6 +271,7 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
     executionPolicy, uplink: { url: uplinkUrl(serverUrl), remoteKey: configuration.remoteKey, onCredential: credential => {
       diagnosticSecrets.add(credential); return saveIssuedCredential(stateDir, configuration, credential);
     } }, shutdownTimeoutMs: shutdownTimeout() });
+  copilotRuntimeReady = () => { void providerDiscovery.refresh().catch(() => undefined); };
   const discoveryTimer = setInterval(() => { void providerDiscovery.refresh().catch(() => undefined); }, 60_000);
   discoveryTimer.unref();
   if (!daemon) process.stdout.write('Agent Host is running in the foreground.\n');

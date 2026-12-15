@@ -40,41 +40,57 @@ test('packs the public Controller name with the unchanged command and npm regist
   assert.equal(JSON.parse(skillPlugin.stdout).name, 'agent-remote');
 });
 
-test('carries every dependency in the package, so an update installs it offline with an empty cache and no registry', { timeout: 120000 }, async () => {
+/** What the updater of Controllers 0.3.57 and 0.3.58 runs on a downloaded release: an online npm install, which the stuck Hosts need to pass. */
+const updaterBefore0361 = archive => ['install', '--prefix', 'stage', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', archive];
+/** This updater's install: the same, offline. */
+const updaterNow = archive => ['install', '--prefix', 'stage', '--offline', '--no-update-notifier', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', archive];
+
+test('carries every dependency and declares nothing a registry must supply, so any updater installs it with the registry silent', { timeout: 180000 }, async () => {
   const { stdout } = await exec('tar', ['-xOf', artifact, 'package/package.json'], { timeout: 10000 });
   const manifest = JSON.parse(stdout);
   assert.deepEqual([...manifest.bundleDependencies].sort(), Object.keys(manifest.dependencies).sort());
-  // The Copilot CLI's native runtime stays a per-platform optional dependency; nothing else needs a registry.
-  assert.ok(Object.keys(manifest.optionalDependencies ?? {}).every(name => name.startsWith('@github/copilot-')));
+  assert.equal(manifest.optionalDependencies, undefined);
+  assert.equal(manifest.peerDependencies, undefined);
   const listing = (await exec('tar', ['-tzf', artifact], { timeout: 30000, maxBuffer: 64 * 1024 * 1024 })).stdout.split('\n');
   for (const name of Object.keys(manifest.dependencies)) assert.ok(listing.includes(`package/node_modules/${name}/package.json`), name);
   assert.deepEqual(listing.filter(path => /\.node$|\/binding\.gyp$/.test(path)), []);
-  // A bundled package never receives its optional platform packages, so one with an install script would build from source.
   const directory = await mkdtemp(join(tmpdir(), 'agent host offline '));
   try {
     await mkdir(join(directory, 'unpacked'));
     await exec('tar', ['-xzf', artifact, '-C', join(directory, 'unpacked')], { timeout: 60000 });
-    const scripted = [];
+    const scripted = [], optional = [];
     for (const path of listing.filter(path => /^package\/node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/.test(path))) {
       const bundled = JSON.parse(await readFile(join(directory, 'unpacked', path), 'utf8'));
+      // A bundled package never receives its optional platform packages, so one with an install script would build from source.
       if (['preinstall', 'install', 'postinstall'].some(name => bundled.scripts?.[name]) || bundled.gypfile) scripted.push(bundled.name);
+      if (bundled.name === '@github/copilot' && bundled.optionalDependencies) optional.push(bundled.name);
     }
     assert.deepEqual(scripted, []);
-    const requests = [];
-    const registry = createServer((request, response) => { requests.push(request.url); response.writeHead(503).end(); });
-    registry.listen(0, '127.0.0.1'); await once(registry, 'listening');
-    try {
-      await exec(...packageManager('npm', ['install', '--prefix', directory, '--offline', '--no-update-notifier', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', artifact]),
-        { cwd: directory, timeout: 90000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, npm_config_registry: `http://127.0.0.1:${registry.address().port}/`,
-          npm_config_cache: join(directory, 'empty cache'), npm_config_fetch_retries: '0' } });
-    } finally { registry.close(); }
-    assert.deepEqual(requests, []);
-    const help = await exec(process.execPath, [join(directory, 'node_modules/@orchardworks/agent-remote-controller/dist/cli.js'), '--help'], { cwd: directory, timeout: 30000 });
-    assert.match(help.stdout, /Usage: agent-remote-controller/);
+    // The Copilot runtime (about 300 MB) is prepared by the Controller in its state directory, never by an npm install of this package.
+    assert.deepEqual(optional, []);
+    for (const [name, args, allowed] of [['before 0.3.61', updaterBefore0361, ['/npm']], ['now', updaterNow, []]]) {
+      const run = join(directory, name); await mkdir(run);
+      const requests = [];
+      // A registry that accepts each request and never answers: the slow mirror of the stuck Hosts, at its worst.
+      const registry = createServer(request => { requests.push(request.url); });
+      registry.listen(0, '127.0.0.1'); await once(registry, 'listening');
+      const started = Date.now();
+      try {
+        await exec(...packageManager('npm', args(artifact)), { cwd: run, timeout: 120000, maxBuffer: 4 * 1024 * 1024,
+          env: { ...process.env, npm_config_registry: `http://127.0.0.1:${registry.address().port}/`, npm_config_cache: join(run, 'empty cache') } });
+      } finally { registry.closeAllConnections(); registry.close(); }
+      // npm's own check for a newer npm is the one request; npm does not wait for its answer.
+      assert.deepEqual(requests.filter(url => !allowed.includes(url)), [], name);
+      assert.ok(Date.now() - started < 60000, `${name}: ${Date.now() - started} ms`);
+      const help = await exec(process.execPath, [join(run, 'stage/node_modules/@orchardworks/agent-remote-controller/dist/cli.js'), '--help'], { cwd: run, timeout: 30000 });
+      assert.match(help.stdout, /Usage: agent-remote-controller/, name);
+    }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test('installs the tarball independently and manages a paired daemon from a path containing spaces', { timeout: 180000 }, async t => {
+const npmCache = (await exec(...packageManager('npm', ['config', 'get', 'cache']), { timeout: 30000 })).stdout.trim();
+
+test('installs the tarball independently and manages a paired daemon from a path containing spaces', { timeout: 300000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'agent host installed '));
   const prefix = join(directory, 'prefix with spaces');
   const state = join(directory, 'state');
@@ -85,7 +101,9 @@ test('installs the tarball independently and manages a paired daemon from a path
   const env = { PATH: process.env.PATH, PATHEXT: process.env.PATHEXT, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData/Roaming'), SystemRoot: process.env.SystemRoot,
     TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR, AGENT_HOST_STATE_DIR: state,
     AGENT_HOST_PROVIDERS: 'codex', AGENT_HOST_WORKSPACE: directory,
-    AGENT_HOST_CLAUDE_HOME: join(home, 'claude'), AGENT_HOST_COPILOT_HOME: join(home, 'copilot') };
+    AGENT_HOST_CLAUDE_HOME: join(home, 'claude'), AGENT_HOST_COPILOT_HOME: join(home, 'copilot'),
+    // The Controller fetches Copilot's runtime with npm; it uses this machine's registry and cache rather than the empty home's defaults.
+    npm_config_registry: process.env.npm_config_registry ?? 'https://mirrors.cloud.tencent.com/npm/', npm_config_cache: npmCache };
   if (process.platform === 'linux') Object.assign(env, { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
     DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
     XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config') });
@@ -172,7 +190,7 @@ test('installs the tarball independently and manages a paired daemon from a path
   });
   const registrations = [];
   let rejectRegistration = windows;
-  let sendHeartbeats = true;
+  let sendHeartbeats = true, providerSnapshot;
   const diagnosticLog = async () => (await readFile(join(state, 'agent-host.log'), 'utf8')).split('\n').flatMap(line => {
     try { const event = JSON.parse(line); return typeof event.event === 'string' && event.event.startsWith('uplink_') ? [event] : []; }
     catch { return []; }
@@ -182,6 +200,7 @@ test('installs the tarball independently and manages a paired daemon from a path
     socket.once('close', () => clearInterval(heartbeat));
     socket.on('message', raw => {
       const message = JSON.parse(String(raw));
+      if (message.type === 'provider_snapshot') providerSnapshot = message.providers;
       if (message.type === 'register') {
         if (rejectRegistration) { socket.close(1008, 'Invalid pairing key'); return; }
         registrations.push(message);
@@ -221,7 +240,13 @@ test('installs the tarball independently and manages a paired daemon from a path
   assert.deepEqual(denied, { error: 'Unauthorized local management request.' });
   assert.match((await run(['status'])).stdout, /uplink: registered/);
   assert.deepEqual(registrations[0].providers, []);
-  assert.deepEqual(registrations.at(-1).providers.map(provider => provider.providerId), ['codex', 'claude', 'copilot', 'opencode', 'pi']);
+  // Copilot joins once the Controller has prepared its native runtime in the state directory; the package never carries it.
+  // A provider that becomes available after registration reaches the Relay as a provider snapshot.
+  const available = () => (providerSnapshot ?? registrations.at(-1).providers).map(provider => provider.providerId);
+  await waitFor(() => available().includes('copilot'), 120000);
+  assert.deepEqual(available(), ['codex', 'claude', 'copilot', 'opencode', 'pi']);
+  const copilotLoader = JSON.parse(await readFile(join(packageRoot, 'node_modules/@github/copilot/package.json'), 'utf8'));
+  assert.equal(JSON.parse(await readFile(join(state, 'copilot-runtime', copilotLoader.version, 'ready.json'), 'utf8')).version, copilotLoader.version);
   const buildInfo = JSON.parse(await readFile(join(packageRoot, 'build-info.json'), 'utf8'));
   assert.deepEqual(registrations.at(-1).controller, {
     version: manifest.version, revision: buildInfo.revision, platform: process.platform,
@@ -238,7 +263,9 @@ test('installs the tarball independently and manages a paired daemon from a path
   sendHeartbeats = true;
   await waitFor(async () => registrations.length > beforeHeartbeatTimeout && /uplink: registered/.test((await run(['status'])).stdout));
   const timeoutEvent = (await diagnosticLog()).find(event => event.reason === 'heartbeat_timeout');
-  assert.equal(timeoutEvent.heartbeatTimeoutMs, 1500);
+  // The uplink tolerates one missed beat: two intervals and one acknowledgement timeout of the Relay's 1000/500 ms heartbeat
+  // (heartbeatSilenceMs in agent-session-runtime's uplink-patience.ts, since 2026-12-05).
+  assert.equal(timeoutEvent.heartbeatTimeoutMs, 2 * 1000 + 500);
   assert.ok(Number.isFinite(Date.parse(timeoutEvent.timestamp)));
   assert.ok(Number.isInteger(timeoutEvent.pid));
   assert.ok((await diagnosticLog()).some(event => event.event === 'uplink_reconnect_scheduled' && event.retryDelayMs > 0));
@@ -349,8 +376,8 @@ test('installs the tarball independently and manages a paired daemon from a path
   }
 });
 
-async function waitFor(check) {
-  const deadline = Date.now() + 30000;
+async function waitFor(check, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
   let lastError;
   while (Date.now() < deadline) {
     try { if (await check()) return; } catch (error) { lastError = error; }

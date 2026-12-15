@@ -50,7 +50,7 @@ describe('words of an error the client made', () => {
 
 describe('session words in Chinese', () => {
   it('says a notice, an activity label and a send state in the locale', () => {
-    expect(sessionNoticeWords({ kind: 'host_offline', hostName: 'Mac mini' }, zh)).toBe('Mac mini 离线了，回来后消息会送达～');
+    expect(sessionNoticeWords({ kind: 'host_offline', hostName: 'Mac mini' }, zh)).toBe('Mac mini 离线了，等它回来才能发消息。');
     expect(sessionNoticeWords({ kind: 'agent_unavailable', message: 'The agent is not available on Mac mini.' }, zh)).toBe('Mac mini 上的 Agent 暂时用不了。');
     expect(sessionNoticeWords({ kind: 'failed', message: 'boom' }, zh)).toBe('boom');
     const facts = { session: { activity: 'running', connection: 'ready', control: undefined, operations: { send_message: { allowed: true } } } } as unknown as Parameters<typeof sessionActivityLabel>[0];

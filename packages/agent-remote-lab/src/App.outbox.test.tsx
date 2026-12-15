@@ -45,13 +45,30 @@ it("sends to a bot whose Host is offline: the message waits in the outbox on eve
   } finally { await app.close(); }
 });
 
-it('says to update the Controller of an offline Host that cannot keep messages', async () => {
-  const scope = 'http://localhost/u/bot-outbox-old/';
+// N28: one notice says what a message sent now does, from what the Host supports; it never contradicts itself.
+async function offlineNoticeAfterOpen(scope: string, host: { outbox?: 1 }) {
   seedGroup(scope, botGroup('A')); history.replaceState(null, '', '/?window=A');
-  const app = await mountBotApp(scope, { hosted: true, host: { online: false } });
+  const app = await mountBotApp(scope, { hosted: true, host });
+  await openBot(app);
+  await act(async () => app.emitStates({ snapshot: true, hosts: [{ hostId: 'local', online: true }], states: [] }));
+  app.setHostOnline(false);
+  await act(async () => app.emitStates({ hosts: [{ hostId: 'local', online: false }] }));
+  const composer = () => app.container.querySelector<HTMLElement>('.lab-bot-conversation .lab-composer-context')!;
+  await until(() => expect(composer().textContent).toContain('Test Host is offline.'));
+  return { app, composer };
+}
+
+it('says once that messages wait for an offline Host that delivers from the outbox', async () => {
+  const { app, composer } = await offlineNoticeAfterOpen('http://localhost/u/bot-outbox-notice/', { outbox: 1 });
   try {
-    await openBot(app);
-    await until(() => expect(app.container.querySelector('.lab-bot-conversation')!.textContent).toContain('Update the Controller on Test Host to send while it is offline.'));
+    expect(composer().textContent).toBe('Test Host is offline. Messages you send now wait and go out when it is back.');
+  } finally { await app.close(); }
+});
+
+it('says plainly that an offline Host without the outbox takes messages once it is back, and nothing else', async () => {
+  const { app, composer } = await offlineNoticeAfterOpen('http://localhost/u/bot-outbox-old/', {});
+  try {
+    expect(composer().textContent).toBe('Test Host is offline. You can send messages once it is back.');
     expect(app.container.querySelector('.lab-bot-conversation [data-testid="prompt-submit"]')!.getAttribute('aria-label')).toBe('Send message');
   } finally { await app.close(); }
 });

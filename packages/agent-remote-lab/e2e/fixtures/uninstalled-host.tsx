@@ -1,9 +1,10 @@
 // A computer whose Controller was uninstalled, beside one that is offline, on builder states: its Settings card and page (?view=card), a session on it
 // (?view=session: the notice, the history and the disabled composer) and a bot whose main session is on it (?view=bot-conversation, ?view=bot-details).
-// ?host=offline|reconnecting|uninstalled|online picks the Host's state (default uninstalled); ?theme=light|dark; the words follow the browser's language.
+// ?host=offline|reconnecting|uninstalled|online picks the Host's state (default uninstalled); ?outbox=1 or 0 adds what the outbox says of the session
+// view (the Controller delivers from the outbox, or does not); ?theme=light|dark; the words follow the browser's language.
 // `window.opened` lists what the notice's "Open Computers" action was asked to open.
 import { createRoot } from 'react-dom/client';
-import { createReplicaState, HttpPreviewClient, type AgentReplicaState } from '@orchardworks/agent-client';
+import { createReplicaState, HttpPreviewClient, translator, type AgentReplicaState } from '@orchardworks/agent-client';
 import { buildEveryKindConversation } from '@orchardworks/agent-client/testing';
 import { bindAppearance } from '@orchardworks/agent-client-web/browser';
 import { AssistantAvatar, MotionProvider } from '@orchardworks/agent-client-web/primitives';
@@ -12,6 +13,8 @@ import { deviceChoices } from '../../src/kernel/device-choices.js';
 import { HostUninstallationsContext } from '../../src/kernel/host-uninstallations.js';
 import type { RemoteHost } from '../../src/kernel/remote-host.js';
 import { LabWorkbench } from '../../src/conversation/LabWorkbench.js';
+import type { SessionViewContext } from '../../src/conversation/session-view-contribution.js';
+import { outboxContribution } from '../../src/features/sessions/outbox-contribution.js';
 import { AssistantDetails } from '../../src/conversation/assistant/AssistantDetails.js';
 import { ComputerSettings, type ComputerServices } from '../../src/features/settings/ComputerSettings.js';
 import { ToastProvider } from '../../src/kernel/Toast.js';
@@ -52,8 +55,19 @@ const assistant = { name: locale === 'zh' ? '阿特拉斯' : 'Atlas', avatar: <A
 const gone = hostFacts.online === false && 'uninstalled' in hostFacts;
 const where = { host: NAME, provider: 'Codex', earlier: [], online: hostFacts.online, ...(gone ? { uninstalledAt: UNINSTALLED_AT } : {}) };
 
+// The outbox's contribution to this view, from the real feature over a Host that delivers from the outbox (outbox=1) or does not (outbox=0).
+const outboxProps = () => {
+  const outbox = params.get('outbox');
+  if (outbox !== '1' && outbox !== '0') return {};
+  const source = { hostId: 'old', providerId: 'codex', nativeSessionId: 'uninstalled', viewId: 'view' };
+  const old = hosts.find(item => item.id === 'old')!;
+  const view = { source, host: outbox === '1' ? { ...old, outbox: 1 } : old,
+    context: { offline: hostFacts.online === false, operationBinding: { historical: false } } } as unknown as SessionViewContext;
+  const { timelineEnd: _list, loadingNotice: _loading, ...props } = outboxContribution({ transport: { queueMessage: noop, cancelQueuedMessage: noop, retryQueuedMessage: noop } as never, t: translator(locale) })(view).props ?? {};
+  return props;
+};
 const workbench = (bot: boolean) => <LabWorkbench state={state} sessionStatus="ready" draftSessionKey="uninstalled" host={hostFacts} hostLabel={NAME} actions={actions}
-  {...(bot ? { assistant, headingMode: 'assistant' as const } : {})} />;
+  {...(bot ? { assistant, headingMode: 'assistant' as const } : {})} {...outboxProps()} />;
 const Details = () => <aside aria-label="Details" className="lab-assistant-details orchard-panel" style={{ ['--lab-details-top' as string]: '0px', width: 'min(360px, 100%)', height: '100dvh', overflow: 'auto', boxSizing: 'border-box', padding: 0, display: 'flex', flexDirection: 'column' }}>
   <AssistantDetails assistant={{ id: 'atlas', name: assistant.name, where, ...(gone ? { uninstalled: { host: NAME, at: UNINSTALLED_AT, remove: () => { opened.push('remove'); } } } : {}) }} surface="panel" onClose={() => {}} /></aside>;
 

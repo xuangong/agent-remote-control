@@ -91,7 +91,7 @@ export interface SessionViewContributions {
   references: SessionViewContribution;
   /** Contributions that only set props of their own. */
   plain: readonly SessionViewContribution[];
-  /** Notice about the outbox, which takes the composer notice before the forks do. */
+  /** The outbox: the messages waiting for an offline Host, the offer to send later and what the offline notice says. */
   outbox: SessionViewContribution;
 }
 
@@ -104,7 +104,7 @@ export interface SessionViewContributions {
  *   handoff; then the forks (the Bot mode restriction, the wait for synchronisation, the fork itself).
  * - composerStatus: handoff progress, then the quote selection and notice.
  * - composerContext (not in Bot mode): references, then quote attachments.
- * - composerNotice: the outbox hint, else (not in Bot mode) the forks' entries.
+ * - composerNotice (not in Bot mode): the forks' entries.
  * - mutationBlocked: any contribution blocks it, or the Window is provisional.
  */
 export function mergeSessionViewContributions(view: SessionViewContext, contributions: SessionViewContributions): SessionViewProps {
@@ -132,7 +132,7 @@ export function mergeSessionViewContributions(view: SessionViewContext, contribu
     onExecuteConsoleCommand: answer,
     composerStatus: createElement(Fragment, null, handoff.composerStatus, quotes.composerStatus),
     composerContext: botPresentation ? undefined : createElement(Fragment, null, references.composerContext, quotes.composerContext),
-    composerNotice: outbox.composerNotice ?? (botPresentation ? undefined : forks.composerNotice),
+    composerNotice: botPresentation ? undefined : forks.composerNotice,
     mutationBlocked: blocked || view.provisional,
   };
 }

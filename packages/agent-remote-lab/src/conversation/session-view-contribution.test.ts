@@ -76,12 +76,10 @@ describe('merging the contributions of a session view', () => {
     expect(merge(parts, { botPresentation: true }).composerContext).toBeUndefined();
   });
 
-  it('takes the outbox hint for the composer notice, else the forks entries outside Bot mode', () => {
+  it('takes the forks entries for the composer notice outside Bot mode', () => {
     const parts = { forks: { commandSet: commands, composerNotice: 'entries' } };
-    expect(merge({ ...parts, outbox: { composerNotice: 'hint' } }).composerNotice).toBe('hint');
     expect(merge(parts).composerNotice).toBe('entries');
     expect(merge(parts, { botPresentation: true }).composerNotice).toBeUndefined();
-    expect(merge({ ...parts, outbox: { composerNotice: 'hint' } }, { botPresentation: true }).composerNotice).toBe('hint');
   });
 
   it('blocks sending while any contribution blocks it or the Window is provisional', () => {

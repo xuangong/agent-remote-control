@@ -110,6 +110,8 @@ export function MarkdownResourceImage({
   }, [!!context, live, waiting, key, locator, sourceLocator, near, settled, retries]);
 
   if (!locator || !context) return <span>{alt}</span>;
+  // One name in every state, loading, shown or failed: what the agent called the picture, else its file's name.
+  const name = alt || imageFileName(locator);
   const detail = result?.key === key && result.resources === context.resources && result.detail
     ? result.detail : binding ? context.resources[binding.resourceId] : undefined;
   const src = detail?.status === 'available' && 'contentBase64' in detail && canPreviewImage(detail.mediaType)
@@ -120,16 +122,22 @@ export function MarkdownResourceImage({
     : detail?.status === 'available' && !canPreviewImage(detail.mediaType) ? t('timeline.resource.notImage') : undefined);
   // A failure is a small line that says why, with Retry: never an empty box of the image's size.
   if (reason && !src) return <span className="agent-markdown-image-error">
-    <span role="img" aria-label={`${alt ?? locator}: ${reason}`} title={reason}>{t('timeline.image.unavailable')}{' · '}{reason}</span>
-    <Button size="small" className="agent-markdown-image-retry" aria-label={t('timeline.image.retryNamed', { alt: alt ?? locator })}
+    <span role="img" aria-label={`${name}: ${reason}`} title={reason}>{t('timeline.image.unavailable')}{' · '}{reason}</span>
+    <Button size="small" className="agent-markdown-image-retry" aria-label={t('timeline.image.retryNamed', { alt: name })}
       onClick={() => setRetried({ key, count: retries + 1 })}>{t('common.retry')}</Button>
-    {preview ? <Button size="small" className="agent-markdown-image-retry" onClick={event => preview.open({ locator, sourceLocator, context, returnFocus: event.currentTarget })}>{t('timeline.image.open')}</Button> : null}
+    {preview ? <Button size="small" className="agent-markdown-image-retry" aria-label={t('timeline.resource.openImage', { title: name })} onClick={event => preview.open({ locator, sourceLocator, context, returnFocus: event.currentTarget })}>{t('timeline.image.open')}</Button> : null}
   </span>;
-  const frame = <MarkdownImageFrame key={key} frameRef={frameRef} src={src} alt={alt ?? locator} failure={reason}
+  const frame = <MarkdownImageFrame key={key} frameRef={frameRef} src={src} alt={name} failure={reason}
     dimensions={detail?.status === 'available' ? detail.imageDimensions : undefined} />;
   return !imageNode?.data?.linked ? <>
-    <button type="button" className="agent-resource-image-open" aria-label={t('timeline.resource.openImage', { title: alt ?? locator })} disabled={!src && !preview}
+    <button type="button" className="agent-resource-image-open" aria-label={t('timeline.resource.openImage', { title: name })} disabled={!src && !preview}
       onClick={event => { const trigger = event.currentTarget; if (src) setOpened({ key, trigger }); else preview?.open({ locator, sourceLocator, context, returnFocus: trigger }); }}>{frame}</button>
-    {opened && openedKey === key && src ? <ImagePreview src={src} label={alt ?? locator} returnFocus={opened.trigger} onClose={() => setOpened(undefined)} /> : null}
+    {opened && openedKey === key && src ? <ImagePreview src={src} label={name} returnFocus={opened.trigger} onClose={() => setOpened(undefined)} /> : null}
   </> : frame;
+}
+
+/** The file name a locator ends with, decoded where it can be, for a picture the agent gave no words. */
+function imageFileName(locator: string): string {
+  const last = locator.split(/[\\/]/).filter(Boolean).at(-1) ?? locator;
+  try { return decodeURIComponent(last); } catch { return last; }
 }

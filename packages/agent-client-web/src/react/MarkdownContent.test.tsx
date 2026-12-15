@@ -376,3 +376,32 @@ it('opens local file links through resource RPC without navigating the site', as
   expect(container.querySelector('a[href="#details"]')?.hasAttribute('target')).toBe(false);
   expect(resourceContext.resolveResource).not.toHaveBeenCalled();
 });
+
+describe('the name of an inline image', () => {
+  /** The names of the buttons that open the picture. */
+  const openers = (container: HTMLElement) => [...container.querySelectorAll('button')].map(button => button.getAttribute('aria-label')).filter(label => label?.startsWith('Open image'));
+
+  it.each([
+    { markdown: '![shot](./shots/one.png)', name: 'Open image: shot' },
+    { markdown: '![](./shots/my%20render.png)', name: 'Open image: my render.png' },
+  ])('is $name while it loads, once it shows and when it fails', async ({ markdown, name }) => {
+    const binding = { locator: markdown.slice(markdown.indexOf('(') + 1, -1), resourceId: 'picture', status: 'available' as const };
+    const detail = { status: 'available' as const, mediaType: 'image/png', byteLength: 1, sha256: 'picture', imageDimensions: { width: 4, height: 3 } };
+    let finish!: (state: unknown) => void;
+    const requestResource = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    const view = (resources: Record<string, unknown>) => <FilePreviewContext.Provider value={{ open: () => {} }}>
+      <MarkdownContent markdown={markdown} resourceContext={{ scopeKey: `name-${name}`, bindings: [], resources: resources as never, resolveResource: async () => binding, requestResource: requestResource as never }} />
+    </FilePreviewContext.Provider>;
+    const container = await render(view({ picture: detail }));
+    await expect.poll(() => container.querySelector('[data-image-state="loading"]')).not.toBeNull();
+    expect(openers(container)).toEqual([name]);
+    await rerender(container, view({ picture: { ...detail, contentBase64: 'AA==' } }));
+    expect(container.querySelector('img')).not.toBeNull();
+    expect(openers(container)).toEqual([name]);
+    // A failure: one short line, whose Open keeps the picture's name.
+    await rerender(container, view({ picture: { status: 'unavailable', reason: 'Provider stopped.' } }));
+    await act(async () => finish(undefined));
+    await expect.poll(() => container.querySelector('.agent-markdown-image-error')).not.toBeNull();
+    expect(openers(container)).toEqual([name]);
+  });
+});

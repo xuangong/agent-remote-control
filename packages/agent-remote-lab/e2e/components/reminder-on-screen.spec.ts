@@ -14,7 +14,8 @@ type Chat = typeof chatA;
 async function openTab(page: Page, shows: Chat) {
   await page.goto('/e2e/fixtures/orchard-primitives.html');
   await page.evaluate(async shows => {
-    const { SessionAttentionNotifications } = await import(/* @vite-ignore */ '/src/kernel/session-notifications.ts');
+    const notifications = '/src/kernel/session-notifications.ts';
+    const { SessionAttentionNotifications } = await import(/* @vite-ignore */ notifications) as typeof import('../../src/kernel/session-notifications');
     const shown: string[] = [];
     class GrantedNotification { static permission = 'granted'; close() {} }
     Object.defineProperty(window, 'Notification', { value: GrantedNotification, configurable: true, writable: true });

@@ -1,4 +1,4 @@
-// E65, a Controller restart leaves one quiet line and the bot carries on from what the person saw (IM audit N26, N27). The Controller and its
+// E66, a Controller restart leaves one quiet line and the bot carries on from what the person saw (IM audit N26, N27). The Controller and its
 // CLI are killed while a bot's reply streams, so the reply never reaches the native history. After the restart, what the person read of the
 // reply is part of what the runtime is given: asked to continue, the bot continues the cut reply instead of denying it; its turn about the
 // restart says the same. The conversation shows one restart line in the person's local time, no internal notice (the main session's busy
@@ -66,10 +66,10 @@ const working = (page: Page) => page.evaluate(() => {
 describe.each([
   { layout: 'desktop' as const, bot: 'Chief', session: 'chief', greeting: 'Chief is ready.' },
   { layout: 'phone' as const, bot: 'Tracker', session: 'tracker', greeting: 'Tracker is ready.' },
-])('E65 on the $layout', ({ layout, bot, session, greeting }) => {
+])('E66 on the $layout', ({ layout, bot, session, greeting }) => {
   // A phone's keyboard Enter makes a new line: the send button sends there.
   const submit = (page: Page) => layout === 'phone' ? page.locator('.lab-bot-conversation [data-testid="prompt-submit"]:visible').first().click() : page.keyboard.press('Enter');
-  it(`E65 (${layout}): after the Controller is killed mid-reply, the bot continues what the person saw, one restart line shows, no busy notice, and working ends`, async () => {
+  it(`E66 (${layout}): after the Controller is killed mid-reply, the bot continues what the person saw, one restart line shows, no busy notice, and working ends`, async () => {
     given = false;
     const page = await openChat(contexts[layout]!, bot, greeting);
     await hasTools(stack, session);

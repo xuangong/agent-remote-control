@@ -1,4 +1,4 @@
-// E62, a file a sub-session produced, opened from its result in the bot's chat (item 122, message-links L12): the page is the built
+// E64, a file a sub-session produced, opened from its result in the bot's chat (item 122, message-links L12): the page is the built
 // Workbench with its own service worker in control, in Bot mode. The bot works in a git repository; its sub-session, as the owner's did,
 // adds a worktree of that repository beside it (`git worktree add ../astra`) and renders an image there, outside the bot's own working
 // directory. The result card in the bot's chat names the image; a tap opens it in the viewer. A file outside every folder of the
@@ -20,7 +20,7 @@ const variants: Array<[string, PageOptions]> = [
   ['phone 390x844', { viewport: { width: 390, height: 844 }, mobile: true }],
 ];
 
-describe.each(variants)('E62 at %s', (_name, view) => {
+describe.each(variants)('E64 at %s', (_name, view) => {
   let browser: Browser; let stack: Stack; let image = ''; let unrelated = '';
   beforeAll(async () => {
     stack = await startStack({ teams: true, tools: true,
@@ -42,7 +42,7 @@ describe.each(variants)('E62 at %s', (_name, view) => {
   });
   afterAll(async () => { await browser?.close(); await stack?.close(); });
 
-  it('E62: an image a sub-session rendered in its own worktree opens from its result in the bot\'s chat; an unrelated file says why it is refused until the owner allows its folder', async () => {
+  it('E64: an image a sub-session rendered in its own worktree opens from its result in the bot\'s chat; an unrelated file says why it is refused until the owner allows its folder', async () => {
     const phone = !!view.mobile;
     const { context, page } = await openPage(browser, stack.sessionUrl('chief'), view);
     try {

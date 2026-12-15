@@ -149,7 +149,8 @@
         "E56",
         "E58",
         "E59",
-        "E59b"
+        "E59b",
+        "E64"
       ],
       "invariants": [
         "wire-compatibility"
@@ -305,7 +306,8 @@
       ],
       "flows": [
         "E2",
-        "E59b"
+        "E59b",
+        "E64"
       ],
       "invariants": [
         "operation-settlement"
@@ -523,7 +525,8 @@
         "E57",
         "E58",
         "E59",
-        "E61"
+        "E61",
+        "E64"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -779,7 +782,8 @@
         "E58",
         "E61",
         "E62",
-        "E63"
+        "E63",
+        "E64"
       ],
       "invariants": [
         "replica-absorb-by-key"
@@ -992,7 +996,8 @@
         "E59b",
         "E60",
         "E62",
-        "E63"
+        "E63",
+        "E64"
       ],
       "invariants": [
         "draft-ownership",

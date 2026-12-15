@@ -54,6 +54,8 @@ interface FixtureOptions {
   ownerGate?: Promise<void>;
   /** Asking the Controller who holds the session fails with this. */
   ownerFails?: Error;
+  /** The Controller's answer to a file read without the session's runtime (`earlyRead`). */
+  earlyRead?: (raw: string) => Promise<string | undefined>;
 }
 
 function fixture(options: FixtureOptions = {}) {
@@ -115,7 +117,7 @@ function fixture(options: FixtureOptions = {}) {
   const timers = new Map<number, () => void>();
   let nextTimer = 0;
   const scheduler = { setTimeout: (callback: () => void) => { timers.set(++nextTimer, callback); return nextTimer; }, clearTimeout: (timer: unknown) => { timers.delete(timer as number); } };
-  const stream = createJournalSessionStream({ publicAgentId: 'agent', client, reads, hostStreams, scheduler, readNativeOwner: async () => { calls.ownerReads += 1; await options.ownerGate; if (options.ownerFails) throw options.ownerFails; return options.nativeOwner; } });
+  const stream = createJournalSessionStream({ publicAgentId: 'agent', client, reads, hostStreams, scheduler, ...(options.earlyRead ? { earlyRead: options.earlyRead } : {}), readNativeOwner: async () => { calls.ownerReads += 1; await options.ownerGate; if (options.ownerFails) throw options.ownerFails; return options.nativeOwner; } });
   const published = (events: JournalPublished['events']): JournalPublished => ({ events, watermark: sequence, cursor: journal.cursor });
   return {
     journal, stream, client, sent, closed, calls, hostWrites, sink: () => sink!, hostClosed: () => hostClosed,
@@ -658,5 +660,41 @@ describe('a journal-served stream under load', () => {
     f.client.bufferedAmount = BROKER_MAX_FRAME_BYTES + 1;
     f.stream.deliver(f.appendLive('m3', 'x'));
     expect(f.closed).toEqual([[1013, 'Slow browser connection']]);
+  });
+});
+
+describe('file reads beside the runtime (message-links L16)', () => {
+  const resolve = message({ type: 'resource_resolve_request', payload: { requestId: 'read-1', agentId: 'agent', locator: '/work/neck/index.html' } });
+  const answer = message({ type: 'resource_resolve_response', payload: { requestId: 'read-1', agentId: 'agent',
+    binding: { locator: '/work/neck/index.html', resourceId: 'page', status: 'available' }, state: { status: 'available', mediaType: 'text/html', byteLength: 10, sha256: DIGEST } } });
+
+  it('answers a file read at once while the Controller stream still opens, and never queues it behind the stream', async () => {
+    const asked: string[] = [];
+    const f = fixture({ hostHang: true, earlyRead: async raw => { asked.push(raw); return answer; } });
+    await f.negotiated();
+    f.stream.receive(resolve);
+    await settle(() => expect(f.types()).toContain('resource_resolve_response'));
+    expect(asked).toEqual([resolve]);
+    expect(f.calls.hostOpens).toBe(0);
+  });
+
+  it('holds a file read the Controller leaves to the stream, and sends it once the stream is ready', async () => {
+    const f = fixture({ earlyRead: async () => undefined });
+    await f.negotiated();
+    f.stream.receive(resolve);
+    await f.accepted();
+    await settle(() => expect(f.hostWrites.map(frame => frame.type)).toEqual(['negotiate', 'resource_resolve_request']));
+  });
+
+  it('sends a file read straight to a ready stream, without asking for it beside the runtime', async () => {
+    const asked: string[] = [];
+    const f = fixture({ earlyRead: async raw => { asked.push(raw); return undefined; } });
+    await f.negotiated();
+    f.stream.receive(resolve);
+    await f.accepted();
+    await settle(() => expect(f.hostWrites.map(frame => frame.type)).toEqual(['negotiate', 'resource_resolve_request']));
+    f.stream.receive(resolve.replace('read-1', 'read-2'));
+    await settle(() => expect(f.hostWrites).toHaveLength(3));
+    expect(asked).toHaveLength(1);
   });
 });

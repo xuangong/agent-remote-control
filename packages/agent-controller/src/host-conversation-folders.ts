@@ -36,7 +36,13 @@ export function createHostConversationFolders(access: HostConversationFolderAcce
     },
     async roots(agentId: string): Promise<readonly string[]> {
       const binding = access.byAgent(agentId);
-      if (!binding) return [];
+      return binding ? rootsOf(binding) : [];
+    },
+    rootsOf,
+  };
+
+  /** The folders of the conversation a native session belongs to, whether or not the Host holds the session open now. */
+  async function rootsOf(binding: ConversationSession): Promise<readonly string[]> {
       const seatDirectories = new Map<string, string[]>();
       return conversationFileRoots(binding, {
         children: session => {
@@ -56,6 +62,5 @@ export function createHostConversationFolders(access: HostConversationFolderAcce
           ...(await Promise.all(access.directories().map(async directory => (await directory.workspaces()).map(workspace => workspace.path)))).flat()],
         allowed: () => allowedFolders.list(binding),
       });
-    },
-  };
+  }
 }

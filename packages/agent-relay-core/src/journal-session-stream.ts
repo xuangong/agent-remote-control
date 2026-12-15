@@ -27,6 +27,8 @@ const READ_PATH_FRAMES = new Set([
   'interaction_requested', 'interaction_resolved', 'interaction_invalidated',
 ]);
 const NEGOTIATE_FRAME = JSON.stringify({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate' });
+/** The page's file reads, which the Controller can answer without the session's runtime. */
+const FILE_READ = /"type"\s*:\s*"resource_(?:resolve_|range_)?request"/;
 const encoder = new TextEncoder();
 
 /**
@@ -84,6 +86,11 @@ export interface JournalSessionStreamOptions {
   preparing?(): boolean;
   /** Asks the Relay to attach the refused session again, when the page asks for control; the outcome arrives through `nativeRefused`. */
   retryNative?(): void;
+  /**
+   * Asks the Controller to answer a file read of the page (`resource_*_request`) without the session's runtime, while the Controller stream is
+   * not ready (message-links L16): the answer addressed to the page, or `undefined` when the read waits for the stream.
+   */
+  earlyRead?(raw: string): Promise<string | undefined>;
 }
 
 export interface JournalSessionStream {
@@ -409,8 +416,19 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     if (type === 'protocol_error' && typeof parsed?.payload?.code === 'string') control.controllerRefused(parsed.payload.code);
   }
 
-  /** Sends a message to the Controller stream, holding it until the stream is open. */
-  function forward(raw: string, requestId: string | undefined): void {
+  /**
+   * Sends a message to the Controller stream, holding it until the stream is open. A file read needs no runtime: while the stream is not
+   * ready the Controller is asked to answer it at once, beside the runtime's resume, and it waits for the stream only when it cannot.
+   */
+  function forward(raw: string, requestId: string | undefined, early = true): void {
+    if (early && hostState !== 'ready' && options.earlyRead && FILE_READ.test(raw)) {
+      void options.earlyRead(raw).catch(() => undefined).then(answer => {
+        if (isPhase('closed')) return;
+        if (answer === undefined) forward(raw, requestId, false);
+        else sendRaw(answer);
+      });
+      return;
+    }
     const stream = hostStream;
     if (hostState === 'ready' && stream) {
       try { stream.send(raw); }

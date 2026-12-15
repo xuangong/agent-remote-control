@@ -246,7 +246,7 @@ export function createHostBroker(options: HostBrokerOptions) {
     throw new BrokerError(404, 'route_not_found', 'Unknown Remote Host route.');
   }
   const socketEdge = createSocketEdge({ brokerState, options, now, ids, scheduler, origin, hostStreamLimit, sessionAllowed, requireHost, permitted, keyHash, track, credentialExpiry,
-    register, send, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, attachFinding, isPreparing, activeStreamCount,
+    register, send, rpc, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, attachFinding, isPreparing, activeStreamCount,
     admitClientMessages: createClientAdmission({ now, owner }) });
   const routes: RouteGroup[] = [
     createControllerRoutes({ access, brokerState, rpc, successionAction: succession.action, options }),

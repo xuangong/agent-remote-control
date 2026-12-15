@@ -504,6 +504,8 @@ Host uplink version is unchanged.
 
 ## Session control over the Host uplink
 
+A Controller that answers a session's file reads without its runtime offers `earlyFileReads=1` in its uplink URL. While a page's stream to a session of that Controller is not ready, the Relay sends the page's `resource_resolve_request`, `resource_request` and `resource_range_request` as `rpc_request POST /remote/file-read` with the runtime `sessionId` and the body `{ providerId, nativeSessionId, message }`, the message addressed with the runtime id; `200` carries the answer, which the Relay addresses to the page, and `204` leaves the read to the stream. A Controller that did not offer the flag is never sent the path, which its uplink schema refuses. See `components/message-links.md` L16.
+
 The Relay owns the control lease of every browser stream. A Controller offers `control=1` in its uplink URL; the Relay answers `control: 1` in `registered` for that offer only, per connection. With the acknowledgement:
 
 - The Controller's wire states `negotiated.sessionControl: true`; the Relay sends one `session_control` frame after the Snapshot, answers `session_control_request` itself (an `acquire` naming the current revision is granted at once; a stale revision gets `session_control_changed`), and refuses a mutation whose `controlToken` is not its stream's live token with `session_read_only`, before anything reaches the Controller. Grants are per stream and not exclusive.

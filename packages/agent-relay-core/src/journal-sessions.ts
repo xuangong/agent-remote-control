@@ -51,6 +51,8 @@ export interface JournalSessionAttachment {
   preparing?(): boolean;
   /** Asks the Relay to attach the refused session again; see `JournalSessionStreamOptions`. */
   retryNative?(): void;
+  /** Answers a file read without the session's runtime; see `JournalSessionStreamOptions`. */
+  earlyRead?(raw: string): Promise<string | undefined>;
 }
 
 export interface JournalSessions {
@@ -198,7 +200,7 @@ export function createJournalSessions(options: JournalSessionsOptions): JournalS
         }
       };
       const stream = createJournalSessionStream({ publicAgentId: attachment.publicAgentId, client: attachment.client, reads, hostStreams: attachment.hostStreams, readNativeOwner: attachment.readNativeOwner, scheduler: options.scheduler, shown,
-        ...(attachment.nativeRefusal ? { nativeRefusal: attachment.nativeRefusal } : {}), ...(attachment.attachFinding ? { attachFinding: attachment.attachFinding } : {}), ...(attachment.retryNative ? { retryNative: attachment.retryNative } : {}), ...(attachment.preparing ? { preparing: attachment.preparing } : {}) });
+        ...(attachment.nativeRefusal ? { nativeRefusal: attachment.nativeRefusal } : {}), ...(attachment.attachFinding ? { attachFinding: attachment.attachFinding } : {}), ...(attachment.retryNative ? { retryNative: attachment.retryNative } : {}), ...(attachment.preparing ? { preparing: attachment.preparing } : {}), ...(attachment.earlyRead ? { earlyRead: attachment.earlyRead } : {}) });
       shared.streams.add(stream);
       shared.clients.set(stream, attachment.client);
       return {

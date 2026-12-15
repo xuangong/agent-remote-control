@@ -118,6 +118,8 @@ export interface RemoteHostUplinkClientOptions {
    * may poll, claim and settle them (onAvailable), and when the Relay says a message arrived (onReady).
    */
   readonly outbox?: { onAvailable(available: boolean): void; onReady(): void };
+  /** The Controller answers `POST /remote/file-read`: a session's file read, without waiting for its runtime (message-links L16). */
+  readonly earlyFileReads?: true;
   /**
    * Publishes session journals. The client asks the Relay for the grant; `available` is called with a writer once the
    * Relay acknowledged it, with undefined when it did not and again with undefined when the connection ends, and
@@ -245,6 +247,8 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     if (options.maintenance && options.endProgram) endpoint.searchParams.set('endProgram', '1');
     if (options.outbox) endpoint.searchParams.set('outbox', '1');
     endpoint.searchParams.set('control', '1');
+    // The Controller answers a session's file reads beside its runtime's resume (`/remote/file-read`); the Relay then asks it there.
+    if (options.earlyFileReads) endpoint.searchParams.set('earlyFileReads', '1');
     if (options.journal) endpoint.searchParams.set('journal', String(JOURNAL_VERSION));
     if (options.journal) endpoint.searchParams.set('journalStart', '1');
     if (options.journal?.shown) endpoint.searchParams.set('journalShown', '1');

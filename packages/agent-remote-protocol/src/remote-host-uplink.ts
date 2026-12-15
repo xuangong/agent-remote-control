@@ -47,7 +47,7 @@ const closeCode = Type.Union([
 
 const requestPath = Type.String({
   maxLength: 8192,
-  pattern: '^/(remote/(catalog(?:/(?:revision|session|listing))?|workspaces|workspace-folders(?:/create)?(?=\\?|$)|folder-repository(?=\\?|$)|models|succession/enrollment(?=$)|diagnostics/relay(?=$)|controller-update(?=$)|codex-daemon(?=$)|host-status(?=\\?summary=1$|$)|maintenance/(?:status|history|restart|end-process|end-program|diagnostics)(?=\\?|$)|incidents(?:/(?:stats|inc-[a-z0-9-]{8,60}))?(?=$)|team/(?:create-seat|support-bundle|support-patch|session-models)(?=$)|provider-settings(?=$)|provider-executable(?=\\?|$)|session/rename(?=$)|session/refs(?=\\?|$)|session/call(?=$)|child/attach|attach|create|stop|vscode-tunnel(?:/(?:start|stop))?(?=$)|previews(?:/unregister)?)|v1/(providers|sessions))(?:[/?][^#]*)?$',
+  pattern: '^/(remote/(catalog(?:/(?:revision|session|listing))?|workspaces|workspace-folders(?:/create)?(?=\\?|$)|folder-repository(?=\\?|$)|models|succession/enrollment(?=$)|diagnostics/relay(?=$)|controller-update(?=$)|codex-daemon(?=$)|host-status(?=\\?summary=1$|$)|maintenance/(?:status|history|restart|end-process|end-program|diagnostics)(?=\\?|$)|incidents(?:/(?:stats|inc-[a-z0-9-]{8,60}))?(?=$)|team/(?:create-seat|support-bundle|support-patch|session-models)(?=$)|provider-settings(?=$)|provider-executable(?=\\?|$)|session/rename(?=$)|session/refs(?=\\?|$)|session/call(?=$)|file-read(?=$)|child/attach|attach|create|stop|vscode-tunnel(?:/(?:start|stop))?(?=$)|previews(?:/unregister)?)|v1/(providers|sessions))(?:[/?][^#]*)?$',
 });
 
 export const RemoteHostUplinkMessage = Type.Union([
@@ -149,7 +149,7 @@ function validRemoteHostUplinkMessage(value: unknown, reading = false): value is
     && new Set(value.providers.map((provider) => provider.providerId)).size !== value.providers.length) return false;
   if (value.type === 'rpc_request') {
     const pathname = value.path.split('?', 1)[0]!;
-    const sessionScoped = pathname === '/remote/attach' || pathname === '/remote/child/attach' || pathname === '/remote/create' || pathname === '/v1/providers'
+    const sessionScoped = pathname === '/remote/attach' || pathname === '/remote/child/attach' || pathname === '/remote/create' || pathname === '/remote/file-read' || pathname === '/v1/providers'
       || /^\/v1\/sessions\/[^/]+\/(snapshot|timeline)$/.test(pathname);
     if (sessionScoped !== (value.sessionId !== undefined)) return false;
     // A method the reader does not support is answered `unsupported_method` by the Controller; a sender never writes one.

@@ -46,6 +46,7 @@ export interface SocketEdgePorts {
   credentialExpiry: ReturnType<typeof createExpiry>;
   register: HostSession['register'];
   send: HostSession['send'];
+  rpc: HostSession['rpc'];
   diagnostic: HostSession['diagnostic'];
   /** Absent when the Relay keeps no journals. */
   journalSessions: ReturnType<typeof createJournalSessions> | undefined;
@@ -58,9 +59,12 @@ export interface SocketEdgePorts {
   admitClientMessages: ReturnType<typeof createClientAdmission>;
 }
 
+/** The page's file reads, which a Controller can answer without the session's runtime. */
+const FILE_READ = /"type"\s*:\s*"resource_(?:resolve_|range_)?request"/;
+
 export function createSocketEdge(ports: SocketEdgePorts) {
   const { brokerState, options, now, ids, scheduler, origin, hostStreamLimit, sessionAllowed, requireHost, permitted, keyHash, track, credentialExpiry,
-    register, send, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, attachFinding, isPreparing, activeStreamCount, admitClientMessages } = ports;
+    register, send, rpc, diagnostic, journalSessions, runtimeAgentId, recoverBinding, nativeRefusal, attachFinding, isPreparing, activeStreamCount, admitClientMessages } = ports;
   const setTimeout = scheduler.setTimeout.bind(scheduler);
   const clearTimeout = scheduler.clearTimeout.bind(scheduler);
   /**
@@ -89,6 +93,17 @@ export function createSocketEdge(ports: SocketEdgePorts) {
    * stream for operations opens at the first message that needs it, through the Host's stream table, so limits, revocation
    * and Host disconnects apply to it like to any other stream.
    */
+  /**
+   * A page's file read answered by a Controller that said it can (`earlyFileReads=1`) without the session's runtime, beside its resume
+   * (message-links L16): the answer addressed to the page, or `undefined` when the read waits for the session's stream.
+   */
+  async function earlyFileRead(host: Host, binding: Binding, raw: string): Promise<string | undefined> {
+    if (!host.earlyFileReads || !host.ready || host.socket?.readyState !== RELAY_SOCKET_OPEN) return undefined;
+    const runtime = runtimeAgentId(host, binding);
+    const message = withoutItemKeysFlag(sessionIdentityMessage(raw, binding.agentId, runtime, 'client'));
+    const result = await rpc(host, 'POST', '/remote/file-read', runtime, JSON.stringify({ providerId: binding.providerId, nativeSessionId: binding.nativeSessionId, message }));
+    return result.status === 200 && result.body ? sessionIdentityMessage(result.body, runtime, binding.agentId, 'server') : undefined;
+  }
   function acceptJournalServed(host: Host, binding: Binding, context: BrokerRequestContext) {
     const subject = principal(context);
     return { accept(client: RelaySocket) {
@@ -110,6 +125,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
         // What the attach in the background found (a terminal holding the session, or the session gone from its Host), which the page hears without having to send.
         attachFinding: () => attachFinding(binding.agentId),
         preparing: () => isPreparing(binding.agentId),
+        earlyRead: raw => earlyFileRead(host, binding, raw),
         retryNative: () => { if (endedWorkSession(brokerState.teams, binding)) return; void (async () => { requireHost(host.id); await recoverBinding(host, binding, true); })().catch(() => undefined); },
         hostStreams: createHostStreamOpener({
           streams: host.streams, publicAgentId: binding.agentId, runtimeAgentId: () => runtimeAgentId(host, binding), subject,
@@ -140,7 +156,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
           teamRequested: asked('team'),
           statesRequested: !asked('sessionStates') ? false : asked('sessionReplyFacts') ? asked('sessionBackground') ? 3 : 2 : 1, successionRequested: asked('teamSuccession'),
           tasksRequested: asked('tasks') && namedProviders(url.searchParams.getAll('coordinatorProvider')), statusRequested: asked('hostStatus'), summaryRequested: asked('hostSummary'), incidentsRequested: asked('incidents'), maintenanceRequested: asked('maintenance'), endProgramRequested: asked('endProgram'), outboxRequested: asked('outbox'),
-          journalRequested: url.searchParams.get('journal') === String(JOURNAL_VERSION) ? JOURNAL_VERSION : 0, journalStartRequested: asked('journalStart'), shownRequested: asked('journalShown'), warmRequested: asked('journalWarm'), presenceActionsRequested: asked('presenceActions'), residentBudgetRequested: asked('residentBudget'), controlRequested: asked('control') });
+          journalRequested: url.searchParams.get('journal') === String(JOURNAL_VERSION) ? JOURNAL_VERSION : 0, journalStartRequested: asked('journalStart'), shownRequested: asked('journalShown'), warmRequested: asked('journalWarm'), presenceActionsRequested: asked('presenceActions'), residentBudgetRequested: asked('residentBudget'), controlRequested: asked('control'), earlyFileReadsRequested: asked('earlyFileReads') });
       } };
     }
     const match = /^\/v1\/sessions\/([^/]+)\/events$/.exec(url.pathname);
@@ -184,6 +200,16 @@ export function createSocketEdge(ports: SocketEdgePorts) {
         let outgoing: string;
         try { outgoing = withoutItemKeysFlag(sessionIdentityMessage(raw.toString(), stream.publicAgentId, stream.runtimeAgentId, 'client')); }
         catch { return client.close(1008, 'Invalid session target'); }
+        // A file read needs no runtime: the Controller answers it beside the resume, and it waits for the stream only when it cannot.
+        if (!stream.ready && FILE_READ.test(outgoing)) {
+          void earlyFileRead(host, binding, raw.toString()).catch(() => undefined).then(answer => {
+            if (client.readyState !== RELAY_SOCKET_OPEN) return;
+            if (answer !== undefined) { client.send(answer); return; }
+            if (!stream.ready) { stream.buffered.push(outgoing); return; }
+            try { send(host, { uplinkVersion: 2, type: 'stream_message', streamId, message: outgoing }); } catch { client.close(1012, 'Remote Host disconnected'); }
+          });
+          return;
+        }
         if (!stream.ready) {
           if (stream.buffered.length >= 32 || stream.buffered.reduce((sum, value) => sum + Buffer.byteLength(value), 0) + Buffer.byteLength(raw.toString()) > 1024 * 1024) return client.close(1013, 'Remote stream is not ready');
           stream.buffered.push(outgoing); return;

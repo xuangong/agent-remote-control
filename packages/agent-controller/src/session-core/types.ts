@@ -230,6 +230,11 @@ export interface AgentHostRuntime {
   /** Role routing, which Team recipients follow across every committed succession. */
   readonly roleRouting?: SessionExecutionRouting;
   readonly relay: AgentRemoteRelay;
+  /**
+   * `POST /remote/file-read`: a session's file read answered without its runtime, beside a resume in progress (message-links L16). The
+   * body names the native session and carries the page's message; 200 carries the answer, 204 leaves the read to the session's stream.
+   */
+  fileRead(request: RemoteHostControlRequest): Promise<AgentRemoteHttpResult>;
   /** Session states the Relay shares with the owner's pages. */
   readonly sessionStates: SessionStatePublisher;
   /** Publishes the sessions of providers that declare journal support to their journals on the Relay. */

@@ -10,8 +10,9 @@ import { basename, isAbsolute, join, parse, relative, sep } from 'node:path';
  * - Folders are judged after their symlinks are resolved. A folder that is the filesystem root, the home directory or an ancestor of
  *   it is too broad: it is never used whole as a root and never allowed.
  * - Some places are never served, inside any root and whatever was allowed: the tables below (credential folders and files anywhere,
- *   settings, keyrings and browser profiles under the home directory, secret-shaped names), and the private folders of the Host's agent
- *   CLIs, which the Host derives from its provider list (`provider-private-folders.ts` in agent-controller).
+ *   settings, keyrings, Flatpak app data and browser profiles under the home directory, secret-shaped names), and the private folders of the Host's agent
+ *   CLIs and its moved settings homes, which the Host derives from its provider list and environment (`provider-private-folders.ts` in
+ *   agent-controller).
  * - A refusal for such a place reads the same whether the file exists or not.
  */
 export const NEVER_SHARED_REASON = 'This file is in a place this computer never shares: keys, credentials and settings stay on it.';
@@ -21,14 +22,19 @@ const NEVER_SHARED_FOLDER_NAMES = new Set(['.ssh', '.aws', '.azure', '.gnupg', '
 /** File names never served anywhere. */
 const NEVER_SHARED_FILE_NAMES = new Set(['.netrc', '.npmrc', '.pypirc', '.pgpass']);
 /**
- * Places under the home directory never served: settings, keyrings, and the browser profiles of macOS, Linux and Windows (Chrome, Edge,
- * Firefox, Safari, Chromium, Brave). Linux's Chrome, Edge and Chromium profiles are under `.config`.
+ * Places under the home directory never served: settings, keyrings, the data of Flatpak apps, and the browser profiles of macOS, Linux and
+ * Windows (Chrome, Edge, Firefox, Safari, Chromium, Brave, Vivaldi, Opera, Arc). Linux's Chrome, Edge, Chromium, Vivaldi and Opera
+ * profiles are under `.config`; Flatpak browsers keep theirs under `.var/app`.
  */
-const NEVER_SHARED_UNDER_HOME = ['.config', '.local/share/keyrings',
+const NEVER_SHARED_UNDER_HOME = ['.config', '.local/share/keyrings', '.var/app',
   'Library/Application Support/Google', 'Library/Application Support/Microsoft Edge', 'Library/Application Support/Firefox',
-  'Library/Application Support/Chromium', 'Library/Application Support/BraveSoftware', 'Library/Safari', 'Library/Cookies',
-  'Library/Containers/com.apple.Safari', 'snap/firefox', 'snap/chromium',
-  'AppData/Local/Google', 'AppData/Local/Microsoft/Edge', 'AppData/Roaming/Mozilla', 'AppData/Local/Chromium', 'AppData/Local/BraveSoftware'];
+  'Library/Application Support/Chromium', 'Library/Application Support/BraveSoftware', 'Library/Application Support/Vivaldi',
+  'Library/Application Support/com.operasoftware.Opera', 'Library/Application Support/com.operasoftware.OperaGX',
+  'Library/Application Support/Arc', 'Library/Safari', 'Library/Cookies', 'Library/Containers/com.apple.Safari', 'snap/firefox', 'snap/chromium',
+  'AppData/Local/Google', 'AppData/Local/Microsoft/Edge', 'AppData/Roaming/Mozilla', 'AppData/Local/Chromium', 'AppData/Local/BraveSoftware',
+  'AppData/Local/Vivaldi', 'AppData/Roaming/Opera Software'];
+/** Folder name prefixes never served anywhere: Arc on Windows is a packaged app whose folder carries a publisher suffix. */
+const NEVER_SHARED_FOLDER_PREFIXES = ['thebrowsercompany.arc_'];
 /** Secret-shaped names, each its own rule; any component of a path that matches one withholds all below it. */
 const SECRET_NAMES = [/^\.env/i, /\.pem$/i, /\.key$/i, /\.p12$/i, /\.pfx$/i, /^id_/i, /credentials/i];
 
@@ -49,7 +55,8 @@ export function tooBroad(path: string, home: string): boolean {
  */
 export function neverShared(path: string, home: string, privateFolders: readonly string[] = []): boolean {
   const parts = path.split(/[\\/]/).filter(Boolean);
-  if (parts.some(part => NEVER_SHARED_FOLDER_NAMES.has(part.toLowerCase()))) return true;
+  const lowerParts = parts.map(part => part.toLowerCase());
+  if (lowerParts.some(part => NEVER_SHARED_FOLDER_NAMES.has(part) || NEVER_SHARED_FOLDER_PREFIXES.some(prefix => part.startsWith(prefix)))) return true;
   if (NEVER_SHARED_FILE_NAMES.has(basename(path).toLowerCase())) return true;
   if (parts.some(part => SECRET_NAMES.some(name => name.test(part)))) return true;
   const lower = path.toLowerCase();

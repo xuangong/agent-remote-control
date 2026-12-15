@@ -195,3 +195,23 @@ it('offers to continue only when the Host can install the latest release', async
   expect(container.textContent).not.toContain('Continue update');
   expect([...container.querySelectorAll('button')].some(item => item.textContent === 'Update Host')).toBe(false);
 });
+it('shows a failed update with its step and cause, and turns retry on only when the Controller back-off ends', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    const retryAfter = Date.now() + 60_000;
+    const failed: ControllerUpdateStatus = { phase: 'failed', version: '0.2.0', operationId: 'operation-one', updatedAt: Date.now(), failures: 1, retryAfter,
+      message: 'Controller update failed at install: timed out after 240 s\nnpm error network request to https://mirrors.example/npm/zod failed' };
+    const service: HostPairingService = { hosts: async () => ({ hosts: [host] }), pair: async () => { throw new Error('unused'); }, controllerRelease: async () => ({ release }),
+      controllerUpdate: async () => failed };
+    const container = await render(<ControllerUpdates service={service} hosts={[host]} />);
+    await act(async () => container.querySelector('button')!.click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(container.textContent).toContain('Update failed Controller update failed at install: timed out after 240 s');
+    expect(container.textContent).toContain('npm error network request to https://mirrors.example/npm/zod failed');
+    expect(container.textContent).toContain('Retry is available after');
+    expect(button(container, 'Retry update').disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
+    expect(container.textContent).not.toContain('Retry is available after');
+    expect(button(container, 'Retry update').disabled).toBe(false);
+  } finally { vi.useRealTimers(); }
+});

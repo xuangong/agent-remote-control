@@ -49,8 +49,19 @@ try {
     description: 'Agent Remote Controller CLI: connect local Codex, Claude Code, Copilot, OpenCode and pi to a Relay.',
     type: 'module', bin: { 'agent-remote-controller': 'dist/launcher.js' }, engines: { node: '>=22' }, os: ['darwin', 'linux', 'win32'],
     files: ['dist', 'README.md', 'licenses', 'NOTICE', 'build-info.json'],
-    dependencies: sdkDependencies,
+    dependencies: sdkDependencies, bundleDependencies: Object.keys(sdkDependencies).sort(),
   }, null, 2) + '\n');
+  // The package carries its dependency tree, so installing it (first install or update) fetches nothing from a registry.
+  // Optional platform packages stay out: the Claude runtime is never used, and an update carries the Host's Copilot runtime forward.
+  console.log('Installing the bundled dependencies...');
+  await exec(...packageManager('npm', ['install', '--omit=optional', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock']),
+    { cwd: stage, timeout: 600000, maxBuffer: 8 * 1024 * 1024 });
+  // The Copilot CLI's native runtime is a platform package of several hundred megabytes. A first install fetches the one for its
+  // platform as an optional dependency; an update installs offline and copies the running installation's runtime.
+  const copilot = await readJson(join(stage, 'node_modules/@github/copilot/package.json'));
+  const packageJson = await readJson(join(stage, 'package.json'));
+  packageJson.optionalDependencies = copilot.optionalDependencies;
+  await writeFile(join(stage, 'package.json'), JSON.stringify(packageJson, null, 2) + '\n');
   const provenance = await controllerBuildProvenance(root);
   await writeFile(join(stage, 'build-info.json'), JSON.stringify({ version: manifest.version, ...provenance,
     builtAt: new Date().toISOString(), dependencies: sdkDependencies }, null, 2) + '\n');

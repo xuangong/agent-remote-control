@@ -297,6 +297,7 @@ export const hosts: AreaMessages<typeof english> = {
   'hosts.updates.bridgeNeeded': '这个 Host 要先有兼容的升级组件，才能更新。',
   'hosts.updates.launcher': '在这个 Host 上装一次发布版启动器，就能远程更新。',
   'hosts.updates.unsupported': '{version} 不支持这个 Host 的平台、Node 版本或会话协议，它会继续用 {current}。',
+  'hosts.updates.retryAt': '{time} 后可以重试。',
   'hosts.updates.retryUpdate': '重试更新',
   'hosts.updates.updateHost': '更新 Host',
   'hosts.updates.notes': '发布说明和手动安装',

@@ -1,8 +1,9 @@
-import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile, mkdir } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
-import { controllerNpm, createControllerUpdater, installControllerRelease, pruneControllerPackages, refreshInstalledLauncher, removeUnusedClaudeRuntime } from './controller-update.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RETRY_BASE_MS, carryCopilotRuntime, commandFailure, ControllerUpdateStepError, controllerNpm, createControllerUpdater, installControllerRelease, pruneControllerPackages, refreshInstalledLauncher, removeUnusedClaudeRuntime } from './controller-update.js';
 const roots: string[] = [];
 afterEach(async () => { vi.useRealTimers(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 async function directory() { const root = await mkdtemp(join(tmpdir(), 'controller-update-')); roots.push(root); return root; }
@@ -37,17 +38,43 @@ it('fails explicitly when restart admission is unavailable instead of polling in
     expect(restart).not.toHaveBeenCalled();
   } finally { await updater.close(); }
 });
-it('reports a failed download without stopping the running Controller and allows explicit retry', async () => {
-  const stateDir = await directory(); let attempts = 0; const restart = vi.fn();
-  const updater = createControllerUpdater({ stateDir, identity, release: async () => release,
+it('reports a failed download without stopping the running Controller and allows explicit retry after its back-off', async () => {
+  const stateDir = await directory(); let attempts = 0; const restart = vi.fn(); let now = 1_000_000;
+  const updater = createControllerUpdater({ stateDir, identity, release: async () => release, now: () => now,
     install: async () => { attempts++; throw new Error('Network unavailable'); }, beginRestart: () => true, restart });
   try {
     await updater.request('0.2.0', 'operation-one');
     await expect.poll(async () => (await updater.status()).phase).toBe('failed');
     expect(restart).not.toHaveBeenCalled();
+    now += RETRY_BASE_MS;
     await updater.request('0.2.0', 'operation-one');
     await expect.poll(() => attempts).toBe(2);
     await expect(updater.request('0.1.0', 'operation-old')).rejects.toThrow();
+  } finally { await updater.close(); }
+});
+it('backs off repeated failures of one version: a retry inside the wait answers with the failure and installs nothing', async () => {
+  const stateDir = await directory(); let attempts = 0; let now = 1_000_000;
+  const updater = createControllerUpdater({ stateDir, identity, release: async () => release, now: () => now,
+    install: async () => { attempts++; throw new Error('Controller update failed at install: exit code 1\nnpm error code ENOTCACHED'); }, beginRestart: () => true, restart: vi.fn() });
+  try {
+    await updater.request('0.2.0', 'operation-one');
+    await expect.poll(() => updater.status()).toMatchObject({ phase: 'failed', failures: 1, retryAfter: now + RETRY_BASE_MS,
+      message: expect.stringContaining('npm error code ENOTCACHED') });
+    for (const operation of ['operation-one', 'operation-two']) expect(await updater.request('0.2.0', operation)).toMatchObject({ phase: 'failed', failures: 1 });
+    expect(attempts).toBe(1);
+    now += RETRY_BASE_MS;
+    await updater.request('0.2.0', 'operation-one');
+    await expect.poll(() => updater.status()).toMatchObject({ phase: 'failed', failures: 2, retryAfter: now + 2 * RETRY_BASE_MS });
+    now += RETRY_BASE_MS;
+    expect(await updater.request('0.2.0', 'operation-one')).toMatchObject({ phase: 'failed', failures: 2 });
+    expect(attempts).toBe(2);
+    // The wait survives a restart of the Controller: it is read back from the saved status.
+    await updater.close();
+    const restarted = createControllerUpdater({ stateDir, identity, release: async () => release, now: () => now,
+      install: async () => { attempts++; }, beginRestart: () => true, restart: vi.fn() });
+    expect(await restarted.request('0.2.0', 'operation-three')).toMatchObject({ phase: 'failed', failures: 2 });
+    expect(attempts).toBe(2);
+    await restarted.close();
   } finally { await updater.close(); }
 });
 it('rejects tampered packages before npm or any current installation is changed', async () => {
@@ -207,4 +234,57 @@ it('removes only the Claude SDK platform runtime from an installed release', asy
   expect((await readdir(join(nodeModules, '@anthropic-ai'))).sort()).toEqual(['claude-agent-sdk', 'sdk']);
   expect(await readdir(join(nodeModules, '@github'))).toEqual(['copilot-darwin-arm64']);
   await removeUnusedClaudeRuntime(join(nodeModules, 'missing'));
+});
+
+it('names the failed step and keeps the end of what the tool printed', () => {
+  const npmOutput = ['npm http fetch GET https://mirrors.example/npm/zod attempt 1 failed', ...Array.from({ length: 20 }, (_, index) => `npm verbose line ${index}`),
+    'npm error code ETIMEDOUT', 'npm error network request to https://mirrors.example/npm/zod failed'].join('\n');
+  const timedOut = commandFailure(Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM', stderr: npmOutput }), 240000);
+  expect(timedOut.split('\n')[0]).toBe('timed out after 240 s');
+  expect(timedOut).toContain('npm error network request to https://mirrors.example/npm/zod failed');
+  expect(timedOut).not.toContain('attempt 1 failed');
+  expect(commandFailure(Object.assign(new Error('Command failed'), { code: 1, stderr: '', stdout: 'Error: Cannot find module zod' }), 1000))
+    .toBe('exit code 1\nError: Cannot find module zod');
+  expect(commandFailure(Object.assign(new Error('spawn node ENOENT'), { code: 'ENOENT' }), 1000)).toBe('ENOENT: spawn node ENOENT');
+  const long = new ControllerUpdateStepError('install', 'x'.repeat(5000) + 'npm error the real cause');
+  expect(long.message.startsWith('Controller update failed at install: …')).toBe(true);
+  expect(long.message.endsWith('npm error the real cause')).toBe(true);
+  expect(long.message.length).toBeLessThanOrEqual(1000);
+});
+it('reports the download step with the HTTP status when the release download fails', async () => {
+  await expect(installControllerRelease(await directory(), release, (async () => new Response('missing', { status: 404 })) as typeof fetch))
+    .rejects.toThrow('Controller update failed at download: HTTP 404');
+});
+describe('Copilot runtime carried into a new installation', () => {
+  const platform = process.platform === 'linux' && !(process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime ? 'linuxmusl' : process.platform;
+  const runtime = `@github/copilot-${platform}-${process.arch}`;
+  async function layout(runningRuntime: string | undefined, pinned = '1.0.83') {
+    const root = await directory();
+    const running = join(root, 'running'), next = join(root, 'next');
+    await mkdir(join(running, 'dist'), { recursive: true }); await writeFile(join(running, 'dist/cli.js'), '');
+    await mkdir(join(running, 'node_modules/@github/copilot'), { recursive: true });
+    await writeFile(join(running, 'node_modules/@github/copilot/package.json'), JSON.stringify({ name: '@github/copilot', version: '1.0.83' }));
+    if (runningRuntime) {
+      await mkdir(join(running, 'node_modules', runtime), { recursive: true });
+      await writeFile(join(running, 'node_modules', runtime, 'package.json'), JSON.stringify({ name: runtime, version: runningRuntime }));
+      await writeFile(join(running, 'node_modules', runtime, 'copilot'), '#!/bin/sh\n', { mode: 0o755 });
+    }
+    await mkdir(join(next, 'node_modules/@github/copilot'), { recursive: true });
+    await writeFile(join(next, 'node_modules/@github/copilot/package.json'), JSON.stringify({ name: '@github/copilot', version: pinned }));
+    return { next, running: pathToFileURL(join(running, 'dist/cli.js')).href };
+  }
+  it('copies the running runtime of the pinned version, keeping its executable bit', async () => {
+    const { next, running } = await layout('1.0.83');
+    expect(await carryCopilotRuntime(next, running)).toBe('copied');
+    const binary = join(next, 'node_modules', runtime, 'copilot');
+    expect(await readFile(binary, 'utf8')).toBe('#!/bin/sh\n');
+    if (process.platform !== 'win32') expect((await stat(binary)).mode & 0o111).not.toBe(0);
+  });
+  it('leaves a runtime of another version or a missing one out', async () => {
+    const other = await layout('1.0.80');
+    expect(await carryCopilotRuntime(other.next, other.running)).toBe('other version');
+    await expect(readdir(join(other.next, 'node_modules/@github'))).resolves.toEqual(['copilot']);
+    const missing = await layout(undefined);
+    expect(await carryCopilotRuntime(missing.next, missing.running)).toBe('absent');
+  });
 });

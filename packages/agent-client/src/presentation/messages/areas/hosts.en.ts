@@ -297,6 +297,7 @@ export const hosts = {
   'hosts.updates.bridgeNeeded': 'A compatible upgrade component is required before this Host can update.',
   'hosts.updates.launcher': 'Install the release launcher once on this Host to enable remote updates.',
   'hosts.updates.unsupported': '{version} does not support this Host\'s platform, Node version or session protocol. It keeps {current}.',
+  'hosts.updates.retryAt': 'Retry is available after {time}.',
   'hosts.updates.retryUpdate': 'Retry update',
   'hosts.updates.updateHost': 'Update Host',
   'hosts.updates.notes': 'Release notes and manual installation',

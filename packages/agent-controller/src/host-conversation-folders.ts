@@ -16,6 +16,8 @@ export interface HostConversationFolderAccess {
   directories(): readonly AgentHostDirectory[];
   allowedWorkspaceRoots?: readonly string[];
   allowedFoldersFile?: string;
+  /** The private folders of the Host's agent CLIs (`provider-private-folders.ts`). */
+  privateFolders?: readonly string[];
 }
 
 /**
@@ -23,7 +25,7 @@ export interface HostConversationFolderAccess {
  * owner allowed for that conversation.
  */
 export function createHostConversationFolders(access: HostConversationFolderAccess) {
-  const allowedFolders = new AllowedFolders(access.allowedFoldersFile);
+  const allowedFolders = new AllowedFolders(access.allowedFoldersFile, undefined, access.privateFolders);
   const key = (session: ConversationSession) => `${session.providerId}\0${session.nativeSessionId}`;
   return {
     /** Allows a folder for the conversation of an agent's session; the reader checked the folder by the Host's policy before. */

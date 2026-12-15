@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { ALLOWED_FOLDERS_LIMIT, AllowedFolderError, AllowedFolders } from './allowed-folders.js';
+import { hostPrivateFolders } from './provider-private-folders.js';
 
 const cleanup: string[] = [];
 afterEach(async () => { for (const path of cleanup.splice(0)) await rm(path, { recursive: true, force: true }); });
@@ -31,7 +32,8 @@ it('refuses the home directory, the filesystem root, their ancestors, never-shar
   for (const name of [dot('ssh'), dot('claude'), dot('aws'), join(dot('config'), 'gh'), 'Library/Keychains', 'projects']) await mkdir(join(home, name), { recursive: true });
   await symlink(home, join(state, 'home-link'));
   await symlink(join(home, dot('ssh')), join(state, 'keys-link'));
-  const folders = new AllowedFolders(undefined, home);
+  // The Host passes its CLIs' private folders, `.claude` among them.
+  const folders = new AllowedFolders(undefined, home, hostPrivateFolders({}));
   for (const refused of ['/', base, home, join(state, 'home-link'), join(state, 'keys-link'), join(home, dot('ssh')), join(home, dot('claude')),
     join(home, dot('aws')), join(home, dot('config'), 'gh'), join(home, 'Library/Keychains')]) {
     await expect(folders.allow(bot, refused), refused).rejects.toBeInstanceOf(AllowedFolderError);

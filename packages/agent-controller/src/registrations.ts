@@ -8,7 +8,7 @@ import type { CodexHostRegistrationOptions } from './codex.js';
 import type { AgentHostProviderRegistration } from './host.js';
 
 export const hostProviderIds = ['codex', 'claude', 'copilot', 'opencode', 'pi'] as const;
-type HostProviderId = typeof hostProviderIds[number];
+export type HostProviderId = typeof hostProviderIds[number];
 interface HostRegistrationFactories {
   opencode(options: OpenCodeHostRegistrationOptions): Promise<AgentHostProviderRegistration>;
   pi(options: PiHostRegistrationOptions): Promise<AgentHostProviderRegistration>;

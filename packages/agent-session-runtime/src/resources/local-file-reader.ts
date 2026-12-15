@@ -40,6 +40,8 @@ export interface LocalFileResourceReaderOptions {
   maxBytes?: number;
   /** The home directory the policy measures breadth and never-shared places by; the user's own by default. */
   home?: string;
+  /** The private folders of the Host's agent CLIs, never served (`host-file-policy.ts`). */
+  privateFolders?: readonly string[];
   /** Runs between the check of a path and its open: a seam for tests of a path that changes there. */
   beforeOpen?: (path: string) => Promise<void> | void;
 }
@@ -63,17 +65,19 @@ export async function createLocalFileResourceReader(
   const own = [...new Set(await Promise.all(options.roots.map((root) => realpath(root))))];
   if (own.length === 0) throw new Error('At least one local resource root is required.');
   const home = await canonicalHome(options.home);
+  const privateFolders = options.privateFolders ?? [];
+  const hidden = (path: string) => neverShared(path, home, privateFolders);
   const currentRoots = async (): Promise<string[]> => {
     let listed: readonly string[] = [];
     try { listed = await options.conversationRoots?.() ?? []; } catch { /* The session's own folders still apply. */ }
-    return usableRoots([...own, ...listed], home);
+    return usableRoots([...own, ...listed], home, privateFolders);
   };
 
   /** The one check of every read: the resolved file, or why it is refused. */
   async function check(locator: string, sourceLocator: string | undefined): Promise<{ canonical: string } | Refusal> {
     const candidate = localPath(locator, sourceLocator, own);
     if (!candidate) return { status: 'unavailable', reason: 'Local resource locator is not permitted.' };
-    if (neverShared(candidate, home)) return { status: 'unavailable', reason: NEVER_SHARED_REASON, code: 'never_shared' };
+    if (hidden(candidate)) return { status: 'unavailable', reason: NEVER_SHARED_REASON, code: 'never_shared' };
     const allowed = await currentRoots();
     let canonical: string;
     try {
@@ -82,7 +86,7 @@ export async function createLocalFileResourceReader(
       // Outside every root, a missing file is refused as an existing one is, so a refusal says nothing of what is there.
       return allowed.some(root => within(root, candidate)) ? { status: 'unavailable', reason: 'Local resource does not exist.' } : outside(allowed);
     }
-    if (neverShared(canonical, home)) return { status: 'unavailable', reason: NEVER_SHARED_REASON, code: 'never_shared' };
+    if (hidden(canonical)) return { status: 'unavailable', reason: NEVER_SHARED_REASON, code: 'never_shared' };
     if (!allowed.some(root => within(root, canonical))) return outside(allowed);
     return { canonical };
   }
@@ -145,11 +149,11 @@ export async function createLocalFileResourceReader(
 
     async allowableFolder(locator, sourceLocator) {
       const candidate = localPath(locator, sourceLocator, own);
-      if (!candidate || neverShared(candidate, home)) return { refusal: NEVER_SHARED_REASON };
+      if (!candidate || hidden(candidate)) return { refusal: NEVER_SHARED_REASON };
       let folder: string;
       try {
         const canonical = await realpath(candidate);
-        if (neverShared(canonical, home) || !(await stat(canonical)).isFile()) return { refusal: NEVER_SHARED_REASON };
+        if (hidden(canonical) || !(await stat(canonical)).isFile()) return { refusal: NEVER_SHARED_REASON };
         folder = dirname(canonical);
       } catch {
         return { refusal: 'Only the folder of an existing file can be allowed.' };

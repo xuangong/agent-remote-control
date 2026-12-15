@@ -30,7 +30,7 @@ export class AllowedFolders {
   private conversations: Promise<Map<string, string[]>>;
   private writing: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly file?: string, private readonly home?: string) {
+  constructor(private readonly file?: string, private readonly home?: string, private readonly privateFolders: readonly string[] = []) {
     this.conversations = file ? readFile(file, 'utf8').then(text => {
       const parsed: unknown = JSON.parse(text);
       if (!Array.isArray(parsed)) return new Map<string, string[]>();
@@ -47,13 +47,13 @@ export class AllowedFolders {
   async allow(conversation: AllowedConversation, folder: string): Promise<void> {
     if (!isAbsolute(folder)) throw new AllowedFolderError('Only an absolute folder can be allowed.');
     const home = await canonicalHome(this.home);
-    if (neverShared(folder, home)) throw new AllowedFolderError(NEVER_SHARED_REASON);
+    if (neverShared(folder, home, this.privateFolders)) throw new AllowedFolderError(NEVER_SHARED_REASON);
     let canonical: string;
     try {
       canonical = await realpath(folder);
       if (!(await stat(canonical)).isDirectory()) throw new Error();
     } catch { throw new AllowedFolderError('The folder does not exist on this computer.'); }
-    if (neverShared(canonical, home)) throw new AllowedFolderError(NEVER_SHARED_REASON);
+    if (neverShared(canonical, home, this.privateFolders)) throw new AllowedFolderError(NEVER_SHARED_REASON);
     if (tooBroad(canonical, home)) throw new AllowedFolderError('This folder holds far more than one conversation\'s files, so it cannot be allowed.');
     const conversations = await this.conversations, key = keyOf(conversation);
     const current = conversations.get(key) ?? [];

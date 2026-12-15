@@ -70,6 +70,8 @@ export interface AgentManagerAttachOptions {
   conversationRoots?: () => Promise<readonly string[]>;
   /** Remembers a folder the Host owner allowed for this session's conversation on this Host (`ResourceResolveRequest.allowFolder`). */
   allowFolder?: (folder: string) => Promise<void>;
+  /** The private folders of the Host's agent CLIs, which no read serves (`host-file-policy.ts`). */
+  privateFolders?: readonly string[];
 }
 
 export interface AgentManagerCreateOptions {
@@ -93,6 +95,8 @@ export interface AgentManagerCreateOptions {
   conversationRoots?: () => Promise<readonly string[]>;
   /** Remembers a folder the Host owner allowed for this session's conversation on this Host (`ResourceResolveRequest.allowFolder`). */
   allowFolder?: (folder: string) => Promise<void>;
+  /** The private folders of the Host's agent CLIs, which no read serves (`host-file-policy.ts`). */
+  privateFolders?: readonly string[];
 }
 
 export interface AgentManagerResumeOptions {
@@ -116,6 +120,8 @@ export interface AgentManagerResumeOptions {
   conversationRoots?: () => Promise<readonly string[]>;
   /** Remembers a folder the Host owner allowed for this session's conversation on this Host (`ResourceResolveRequest.allowFolder`). */
   allowFolder?: (folder: string) => Promise<void>;
+  /** The private folders of the Host's agent CLIs, which no read serves (`host-file-policy.ts`). */
+  privateFolders?: readonly string[];
 }
 
 export type AgentManagerListener = (event: AgentManagerEvent) => void;
@@ -215,11 +221,12 @@ export class AgentManager {
     private readonly journalContract = false,
     conversationRoots?: () => Promise<readonly string[]>,
     private readonly allowFolder?: (folder: string) => Promise<void>,
+    privateFolders?: readonly string[],
   ) {
     this.timeline = new TimelineStore(epoch);
     this.attentionCursor = { epoch, seq: 0 };
     this.localResourceReader = runtimeInfo.cwd
-      ? createLocalFileResourceReader({ roots: [runtimeInfo.cwd], ...(conversationRoots ? { conversationRoots } : {}) }).catch(() => undefined)
+      ? createLocalFileResourceReader({ roots: [runtimeInfo.cwd], ...(conversationRoots ? { conversationRoots } : {}), ...(privateFolders ? { privateFolders } : {}) }).catch(() => undefined)
       : Promise.resolve(undefined);
     this.state = {
       protocolVersion: PROTOCOL_VERSION,
@@ -285,6 +292,7 @@ export class AgentManager {
       options.journalContract === true,
       options.conversationRoots,
       options.allowFolder,
+      options.privateFolders,
     );
   }
 
@@ -324,6 +332,7 @@ export class AgentManager {
         ...(options.resourceIdIndex === undefined ? {} : { resourceIdIndex: options.resourceIdIndex }),
         ...(options.conversationRoots === undefined ? {} : { conversationRoots: options.conversationRoots }),
         ...(options.allowFolder === undefined ? {} : { allowFolder: options.allowFolder }),
+        ...(options.privateFolders === undefined ? {} : { privateFolders: options.privateFolders }),
       });
       await manager.ready;
       return manager;

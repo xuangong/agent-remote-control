@@ -53,7 +53,9 @@ describe('the page side of media streaming', () => {
         firstVisit.controller = controller;
         page.dispatchEvent(new Event('controllerchange'));
       } } }) });
-    const stream = await openMediaStream(memory(100 * 1024 * 1024), 'film.mp4', firstVisit as unknown as ServiceWorkerContainer);
+    // A file over the 64 MiB a page downloads whole: only its size matters here.
+    const film: MediaFileSource = { mediaType: 'video/mp4', byteLength: 100 * 1024 * 1024, read: async () => new Uint8Array(1) };
+    const stream = await openMediaStream(film, 'film.mp4', firstVisit as unknown as ServiceWorkerContainer);
     expect(stream?.url).toMatch(/^\/__media-stream\/[0-9a-f-]{36}\/film\.mp4$/);
     stream!.close();
   });

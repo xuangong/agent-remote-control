@@ -64,7 +64,7 @@ export type { SessionLinkResolver } from './react/items/ToolCallItem.js';
 export { PreviewWorkspace } from './react/PreviewWorkspace.js';
 export { FilePreviewOutlet, FilePreviewProvider, FilePreviewScope } from './react/FilePreviewScope.js';
 export { LazyAgentCommandDetails, LazyTimelineSearch, preloadAgentCommandDetails, preloadPreviews, preloadTimelineSearch } from './react/lazy-previews.js';
-export { lazySurface, SURFACE_PENDING_DELAY_MS, type SurfaceOptions } from './react/lazy-surface.js';
+export { lazySurface, SURFACE_PENDING_DELAY_MS, SurfacePlaceContext, type SurfaceOptions } from './react/lazy-surface.js';
 export { FilePreviewContext, type FilePreviewRequest } from './react/FilePreviewContext.js';
 export { TaskDirectoryContext, useTaskDirectory, type TaskDirectory, type AskLine, type SideCard, type PageView, type AnswerSession, type WorkLogLine, type MoveHost } from './react/TaskDirectory.js';
 export type { DraftPart } from './react/composer-document.js';

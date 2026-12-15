@@ -2,11 +2,16 @@
 // its own frame, quietly, and a chunk that does not arrive leaves an inline notice with Retry in that frame while the rest of the page
 // keeps working. Nothing around a surface ever shows a fallback, and a surface whose code is already loaded renders in the frame that
 // opens it.
-import { createElement, useEffect, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import { createContext, createElement, useContext, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 import { Button } from '../primitives/Button.js';
 import { Notice } from '../primitives/Notice.js';
-import { useModalDialog } from '../primitives/modal.js';
 import { useSurfaceWords } from './surface-words.js';
+
+/**
+ * Where the person is, as the app names it (a destination, a chat): a dialog's waiting or failure card closes, with its surface, when
+ * it changes, as switching chats closes an open surface. Without a provider the place never changes.
+ */
+export const SurfacePlaceContext = createContext<string>('');
 
 /** How long a surface waits for its code before it says it is loading: below it, a load from the cache or a fast network shows nothing. */
 export const SURFACE_PENDING_DELAY_MS = 300;
@@ -17,7 +22,7 @@ export type SurfaceFrame = 'inline' | 'overlay';
 export interface SurfaceOptions<Props = any> {
   /**
    * Where the surface's waiting and failure states sit: `inline` in its own place on the page (a panel, a section, a row), `overlay`
-   * for a dialog, a sheet or a viewer, in a dialog of the kit where the surface would have opened (`SurfaceDialog`). A surface that
+   * for a dialog, a sheet or a viewer, in a card where the surface would have opened (`SurfaceCard`). A surface that
    * opens as a panel on a wide screen and as a sheet on a phone names its frame from its props.
    */
   readonly frame?: SurfaceFrame | ((props: Props) => SurfaceFrame);
@@ -69,9 +74,9 @@ function SurfaceWaiting({ frame, failed, retrying, pending, onRetry, onClose }: 
   frame: 'inline' | 'overlay'; failed: boolean; retrying: boolean; pending?: ReactNode; onRetry(): void; onClose?: () => void;
 }) {
   const words = useSurfaceWords();
-  // After a Retry the frame says it is loading at once, so a failure's dialog stays where it is until the answer.
+  // After a Retry the frame says it is loading at once, so a failure's card stays where it is until the answer.
   const [late, setLate] = useState(retrying);
-  // A dialog's error the person closed, for a surface that has no close of its own.
+  // A card the person closed, for a surface that has no close of its own.
   const [dismissed, setDismissed] = useState(false);
   useEffect(() => { if (retrying && !failed) setLate(true); }, [retrying, failed]);
   useEffect(() => {
@@ -89,20 +94,22 @@ function SurfaceWaiting({ frame, failed, retrying, pending, onRetry, onClose }: 
     : pending !== undefined ? pending
     : late ? <p className="agent-surface-pending" role="status">{words.loading}</p> : null;
   if (body === null || dismissed) return null;
-  if (frame === 'overlay') return <SurfaceDialog failed={failed} label={failed ? words.unavailable : words.loading} onClose={close}>{body}</SurfaceDialog>;
+  if (frame === 'overlay') return <SurfaceCard failed={failed} label={failed ? words.unavailable : words.loading} onClose={close}>{body}</SurfaceCard>;
   return <div className="agent-surface-waiting" data-frame={frame} data-failed={failed ? '' : undefined}>{body}</div>;
 }
 
 /**
- * A dialog's or a sheet's waiting and failure states open where it would have: a modal dialog of the kit, in the browser's top layer, a
- * centred card on a wide screen and a bottom sheet on a phone. Nothing on the page can cover its controls, and closing it leaves the page as
- * it was, as closing the surface would.
+ * A dialog's, a sheet's or a viewer's waiting and failure states, in the place it would have opened: a card that belongs to the surface,
+ * not to the page. It is not modal: everything else on the page stays usable. On a wide screen it stands where a dialog or popover
+ * opens, near the top; on a phone at the bottom, where a sheet opens, above the tab bar (`--orchard-overlay-bottom-inset`, which the app
+ * sets to its bar's height) and never over it. Escape and its Close close it; so does a change of place (`SurfacePlaceContext`), as
+ * switching chats closes the surface.
  */
-function SurfaceDialog({ failed, label, onClose, children }: { failed: boolean; label: string; onClose(): void; children: ReactNode }) {
-  const modal = useModalDialog(true, onClose);
-  return <dialog {...modal.props} ref={modal.ref} className="orchard-dialog agent-surface-waiting" data-size="small" data-frame="overlay" data-failed={failed ? '' : undefined}
-    aria-label={label}>
-    <div className="orchard-dialog-grabber" aria-hidden="true" />
-    <div className="orchard-dialog-body">{children}</div>
-  </dialog>;
+function SurfaceCard({ failed, label, onClose, children }: { failed: boolean; label: string; onClose(): void; children: ReactNode }) {
+  const place = useContext(SurfacePlaceContext);
+  const opened = useRef(place);
+  const latestClose = useRef(onClose); latestClose.current = onClose;
+  useEffect(() => { if (place !== opened.current) latestClose.current(); }, [place]);
+  return <section role="dialog" aria-modal="false" aria-label={label} className="agent-surface-waiting agent-surface-card" data-frame="overlay" data-failed={failed ? '' : undefined}
+    onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>{children}</section>;
 }

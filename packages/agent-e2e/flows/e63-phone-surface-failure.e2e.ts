@@ -10,13 +10,17 @@ import { waitForEntries } from './page.js';
 
 let stack: Stack; let browser: Browser;
 
-beforeAll(async () => {
-  stack = await startStack({ sessions: {
+/**
+ * Each surface runs on a Relay of its own: the Relay allows a person 60 control requests a minute (gateway.ts), and nine surfaces that
+ * each open the app on one account reach it within the file and fail on a 429 that is no part of the surface's behaviour.
+ */
+const startChats = () => startStack({ sessions: {
     chat: { title: 'Chat', history: [{ role: 'user', text: 'Hello there' }, { role: 'assistant', text: 'See [notes](/repo/notes.md) and ![shot](/repo/shot.png)' }] },
+    other: { title: 'Other', history: [{ role: 'user', text: 'Other hello' }, { role: 'assistant', text: 'Other answer' }] },
   } });
-  browser = await launchBrowser();
-});
-afterAll(async () => { await browser?.close(); await stack?.close(); });
+
+beforeAll(async () => { browser = await launchBrowser(); });
+afterAll(async () => { await browser?.close(); });
 
 /** Where a surface opens: the chat list (Bot mode's Chats) or the chat itself. */
 type Start = 'list' | 'chat';
@@ -24,8 +28,10 @@ interface PhoneSurface { readonly name: string; readonly chunk: RegExp; readonly
 
 const chunk = (name: string) => new RegExp(`/assets/${name}-[\\w-]+\\.js`);
 const sessionActions = async (page: Page, label: string) => {
-  await page.getByRole('button', { name: 'More session actions', exact: true }).tap();
-  await page.getByRole('button', { name: label, exact: true }).tap();
+  const action = page.getByRole('button', { name: label, exact: true });
+  // The menu stays open after an action that opens a dialog of its own, as Share does.
+  if (!await action.isVisible()) await page.getByRole('button', { name: 'More session actions', exact: true }).tap();
+  await action.tap();
 };
 const SURFACES: readonly PhoneSurface[] = [
   { name: 'the palette', chunk: chunk('CommandPalette'), start: 'list', frame: 'overlay', open: page => page.getByRole('button', { name: 'Search', exact: true }).tap() },
@@ -66,35 +72,47 @@ async function openPhone(blocked: RegExp, start: Start): Promise<{ context: Brow
 }
 
 const failure = (page: Page) => page.locator('.agent-surface-waiting[data-failed]');
+const tabBar = (page: Page) => page.locator('nav.lab-tab-bar');
 
-/** The tab bar still switches chats: Chats shows the chat list, and a chat in it opens with its rows. */
+/** The failure is the surface's, not the page's: not modal, inside the screen, and clear of the tab bar. */
+async function expectBelongsToSurface(page: Page): Promise<void> {
+  expect(await failure(page).evaluate(node => !(node instanceof HTMLDialogElement) && node.getAttribute('aria-modal') !== 'true' && !node.matches(':modal'))).toBe(true);
+  const card = (await failure(page).boundingBox())!, bar = (await tabBar(page).boundingBox())!, view = page.viewportSize()!;
+  expect(card.y >= 0 && card.y + card.height <= view.height).toBe(true);
+  expect(card.y + card.height <= bar.y + 0.5).toBe(true);
+}
+
+/** The tab bar switches chats while the failure shows: Chats shows the chat list, and another chat in it, Other, opens with its rows. */
 async function switchChats(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Chats', exact: true }).tap();
-  await page.locator('.lab-bot-row:visible').first().tap();
-  await page.locator('.agent-timeline-entry:visible', { hasText: 'Hello there' }).first().waitFor({ timeout: 15_000 });
+  const other = page.locator('.lab-bot-row:visible').and(page.getByRole('button', { name: /^Other · / }));
+  if (!await other.first().isVisible()) await page.getByText('Other sessions', { exact: true }).first().tap();
+  await other.first().tap();
+  await page.locator('.agent-timeline-entry:visible', { hasText: 'Other answer' }).first().waitFor({ timeout: 15_000 });
 }
 
 for (const surface of SURFACES) {
   it(`E63 phone: ${surface.name} whose chunk fails keeps its Retry and Close reachable, and the tab bar still switches chats`, async () => {
+    stack = await startChats();
     const { context, page } = await openPhone(surface.chunk, surface.start);
     try {
       await surface.open(page);
       await failure(page).waitFor({ timeout: 15_000 });
       expect(await failure(page).getAttribute('data-frame')).toBe(surface.frame);
+      await expectBelongsToSurface(page);
       // Retry is tapped (a tap needs the control on top where it is), fails again while the chunk stays blocked, and says so again.
       await failure(page).getByRole('button', { name: 'Retry', exact: true }).tap();
       await failure(page).getByRole('alert').waitFor();
       if (surface.frame === 'overlay') {
-        // The failure is a dialog where the surface would have opened, in the top layer, so nothing on the page covers its controls.
-        expect(await page.evaluate(() => [...document.querySelectorAll('.agent-surface-waiting[data-failed]')].map(node => `${node.tagName} open=${(node as HTMLDialogElement).open} modal=${node.matches(':modal')}`))).toEqual(['DIALOG open=true modal=true']);
+        // Close closes it, as it would the surface; it opens again on the next attempt.
         await failure(page).getByRole('button', { name: 'Close', exact: true }).tap();
         await expect.poll(() => failure(page).count()).toBe(0);
-      } else {
-        // An inline failure sits in the surface's own place and leaves the tab bar uncovered.
-        const box = (await failure(page).boundingBox())!, tabs = (await page.getByRole('button', { name: 'Chats', exact: true }).boundingBox())!;
-        expect(box.y + box.height <= tabs.y || box.y >= tabs.y + tabs.height).toBe(true);
+        await surface.open(page);
+        await failure(page).waitFor({ timeout: 15_000 });
       }
+      // With the failure on screen, the tab bar switches chats, and the surface closes with the switch.
       await switchChats(page);
-    } finally { await context.close(); }
+      await expect.poll(() => page.locator('.agent-surface-waiting[data-failed]:visible').count()).toBe(0);
+    } finally { await context.close(); await stack.close(); }
   }, 90_000);
 }

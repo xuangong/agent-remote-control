@@ -1,4 +1,4 @@
-import { isAccountLibrary, type AccountLibrary, isBotChain, isChainThresholds, isUnattendedState, CHAIN_LIMIT, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
+import { isAccountLibrary, isBoardArchive, type AccountLibrary, type BoardArchive, isBotChain, isChainThresholds, isUnattendedState, CHAIN_LIMIT, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
 import { freeze } from 'immer';
 import { BrokerError, type Binding, type DeviceCredential, type Host, type RemoteHostBrokerState } from './broker-types.js';
 import { HostSharing } from './host-sharing.js';
@@ -7,7 +7,7 @@ import type { HostPreviewState } from './host-previews.js';
 import type { SavedPairingKey } from './pairing-keys.js';
 import { migrateBrokerAssociations, type BrokerAssociationState } from './succession-associations.js';
 import { isSuccessionCapacityError } from './succession-capacity.js';
-import { compactTeamDeliveries, TEAM_RECORD_BYTES, trimTeamDeliveryReceipts, validSavedTeam, type SavedTeam } from './team-delivery.js';
+import { ACCOUNT_TEAM_LIMIT, compactTeamDeliveries, TEAM_RECORD_BYTES, trimTeamDeliveryReceipts, validSavedTeam, type SavedTeam } from './team-delivery.js';
 
 /**
  * The Relay's account state and the one way it changes. Contract:
@@ -41,6 +41,7 @@ export interface BrokerState {
   chainThresholds: ChainThresholds | undefined;
   unattended: UnattendedState | undefined;
   library: AccountLibrary | undefined;
+  boardArchives: BoardArchive[] | undefined;
   sharing: HostSharing;
   /** The registry whose snapshot is part of the saved state; set once by the composition. */
   previews: { snapshot(): HostPreviewState[] } | undefined;
@@ -98,6 +99,8 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
   if (unattended && !isUnattendedState(unattended)) throw new Error('Invalid saved unattended state.');
   const library = initialState?.library && structuredClone(initialState.library);
   if (library && !isAccountLibrary(library)) throw new Error('Invalid saved library.');
+  const boardArchives = initialState?.boardArchives && structuredClone(initialState.boardArchives);
+  if (boardArchives && !validBoardArchives(boardArchives)) throw new Error('Invalid saved board archives.');
   const savedTeams: SavedTeam[] = structuredClone(initialState?.teams ?? []);
   // The work items of an earlier Relay are not carried over to boards.
   for (const team of savedTeams) if (team.inbox) delete (team.inbox as { work?: unknown }).work;
@@ -122,6 +125,7 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
     chainThresholds,
     unattended,
     library,
+    boardArchives,
     sharing: new HostSharing(initialState?.sharing, () => {}),
     previews: undefined,
     validTeams: new WeakSet<SavedTeam>(),
@@ -137,7 +141,7 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
       catch (error) { throw new BrokerError(409, 'host_recovery_capacity', error instanceof Error ? error.message : 'Retained Host identities are unavailable.'); }
     },
     snapshot() {
-      return { teams: state.teams, ...(state.chains?.length ? { chains: state.chains } : {}), ...(state.chainThresholds ? { chainThresholds: state.chainThresholds } : {}), ...(state.unattended ? { unattended: state.unattended } : {}), ...(state.library ? { library: state.library } : {}), ...(state.revokedHosts ? { revokedHosts: structuredClone(state.revokedHosts) } : {}),
+      return { teams: state.teams, ...(state.chains?.length ? { chains: state.chains } : {}), ...(state.chainThresholds ? { chainThresholds: state.chainThresholds } : {}), ...(state.unattended ? { unattended: state.unattended } : {}), ...(state.library ? { library: state.library } : {}), ...(state.boardArchives?.length ? { boardArchives: state.boardArchives } : {}), ...(state.revokedHosts ? { revokedHosts: structuredClone(state.revokedHosts) } : {}),
         ...(state.journalDeletions.length > 0 ? { journalDeletions: [...state.journalDeletions] } : {}), ...(options.keepsAssociations ? { associations: state.associations } : {}),
         pairings: structuredClone(state.pairings), previews: structuredClone(state.previews?.snapshot() ?? []), ...(options.keepsSharing ? { sharing: state.sharing.snapshot() } : {}),
         keys: [...keys].map(([key, value]) => [key, structuredClone(value)]),
@@ -219,6 +223,11 @@ function retain<T>(values: T[] | undefined, previous: T[] | undefined, key: (val
 }
 
 /** Saved chains: at most `CHAIN_LIMIT`, each well formed, none twice. */
+/** At most one archive per bot, and no more than the account's Teams. */
+export function validBoardArchives(value: unknown): value is BoardArchive[] {
+  return Array.isArray(value) && value.length <= ACCOUNT_TEAM_LIMIT && value.every(isBoardArchive) && new Set(value.map(archive => archive.botId)).size === value.length
+    && value.every(archive => new Set(archive.items.map(item => item.key)).size === archive.items.length);
+}
 export function validChains(value: unknown): value is BotChain[] {
   return Array.isArray(value) && value.length <= CHAIN_LIMIT && value.every(isBotChain) && new Set(value.map(chain => chain.id)).size === value.length;
 }

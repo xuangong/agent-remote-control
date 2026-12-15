@@ -21,7 +21,7 @@ import { validControllerPath } from '@orchardworks/agent-remote-protocol/model';
 import type { HostedGrant } from './auth.js';
 import { hostedAuthStateConfig, hostedAuthNamespace, validAllowedEmail, type HostedAuthOptions } from './hosted-auth.js';
 import type { RemoteHostBrokerState } from './broker.js';
-import { validChains } from './broker-state.js';
+import { validBoardArchives, validChains } from './broker-state.js';
 import { isAccountLibrary, isChainThresholds, isUnattendedState } from '@orchardworks/agent-remote-protocol';
 import type { HostPreviewState } from './host-previews.js';
 import { validPreviewNames } from './preview-names.js';
@@ -128,6 +128,7 @@ function validBroker(value: unknown): value is RemoteHostBrokerState {
   if (value.chainThresholds !== undefined && !isChainThresholds(value.chainThresholds)) return false;
   if (value.unattended !== undefined && !isUnattendedState(value.unattended)) return false;
   if (value.library !== undefined && !isAccountLibrary(value.library)) return false;
+  if (value.boardArchives !== undefined && !validBoardArchives(value.boardArchives)) return false;
   if (value.associations !== undefined) { try { migrateBrokerAssociations(value.associations); } catch { return false; } }
   if (value.revokedHosts !== undefined && !validRevokedHosts(value.revokedHosts)) return false;
   if (value.journalDeletions !== undefined && !validJournalDeletions(value.journalDeletions)) return false;

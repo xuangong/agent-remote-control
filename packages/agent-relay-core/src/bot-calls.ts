@@ -637,7 +637,7 @@ export class BotCalls {
       if (target.key !== self.key) fail('You read your own work log only.');
       return { bot: name, workLog: this.inboxes.log(target).map(entry => ({ ...entry, line: workLogLine(entry) })) };
     }
-    const board = this.board.read(target), items = board?.items ?? [], archive = board?.archive ?? [];
+    const board = this.board.read(target), items = board?.items ?? [], archive = this.board.archive(target);
     const readOnly = !!call.bot && target.key !== self.key && !self.task;
     if (call.item !== undefined) {
       const item = items.find(entry => entry.key === call.item), gone = item ? undefined : archive.find(entry => entry.key === call.item);

@@ -8,8 +8,8 @@
  * not announce Teams or tasks is refused with a 409 that says to update the Controller.
  */
 import { isReconnecting } from './host-reconnect.js';
-import { validChains } from './broker-state.js';
-import { isAccountLibrary, isUnattendedState, type AccountLibrary, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
+import { validBoardArchives, validChains } from './broker-state.js';
+import { isAccountLibrary, isUnattendedState, type AccountLibrary, type BoardArchive, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
 import { emptyUnattended } from './unattended.js';
 import { defaultBrokerScheduler, RELAY_SOCKET_OPEN } from './transport.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -71,6 +71,14 @@ export function createTeamService(ports: TeamServicePorts) {
       draft.unattended = next; return { value, publish() { brokerState.unattended = next; } };
     }),
   };
+  const boardArchives = {
+    read: () => brokerState.boardArchives ?? [],
+    change: <T>(update: (archives: BoardArchive[]) => T) => brokerState.commit(draft => {
+      const next = structuredClone(brokerState.boardArchives ?? []), value = structuredClone(update(next));
+      if (!validBoardArchives(next)) throw new Error('Invalid board archives.');
+      draft.boardArchives = next; return { value, publish() { brokerState.boardArchives = next; } };
+    }),
+  };
   const library = {
     read: () => brokerState.library ?? { about: [], skills: [] },
     change: <T>(update: (library: AccountLibrary) => T) => brokerState.commit(draft => {
@@ -95,7 +103,7 @@ export function createTeamService(ports: TeamServicePorts) {
       return state === 'running' || state === 'background' ? 'working' : state === 'waiting' ? 'needs_you' : 'idle';
     },
     rebind: (bot, binding) => rebindBot(bot.botId, binding) } : undefined;
-  const teams = new TeamBroker({ chains, unattended, library, ...(options.alertChain ? { alertChain: options.alertChain } : {}),
+  const teams = new TeamBroker({ chains, unattended, library, boardArchives, ...(options.alertChain ? { alertChain: options.alertChain } : {}),
     resolveSession: resolveRole,
     hostNotes: botHostNotes(ports.hostNotes, () => brokerState.hosts.values()),
     places,

@@ -1,4 +1,4 @@
-import type { AccountLibrary, BotChain, BotFact, ChainThresholds, UnattendedState } from '@orchardworks/agent-remote-protocol';
+import type { AccountLibrary, BoardArchive, BotChain, BotFact, ChainThresholds, UnattendedState } from '@orchardworks/agent-remote-protocol';
 import type { WindowGroup, WindowSessionBinding, WindowBotDetails } from '@orchardworks/agent-remote-protocol';
 import type { SavedTeam } from './team-delivery.js';
 import type { AttachmentStore } from './attachments.js';
@@ -117,6 +117,11 @@ export interface RemoteHostBrokerState {
   unattended?: UnattendedState;
   /** The account's facts about the person and its skill library. */
   library?: AccountLibrary;
+  /**
+   * The finished items that left the bots' boards, one archive per bot (bot-board.md). Kept here, not in the Teams, so a Relay that
+   * does not know archives still loads the state: it ignores this field.
+   */
+  boardArchives?: BoardArchive[];
   revokedHosts?: RevokedHost[];
   /** Hosts that were revoked and whose journals are not yet confirmed deleted. */
   journalDeletions?: string[];

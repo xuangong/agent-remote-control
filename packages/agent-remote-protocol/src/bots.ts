@@ -160,9 +160,15 @@ export const isBoardWriteResult = (value: unknown): value is BoardWriteResult =>
 export const BoardArchivedItem = Type.Object({ key: BoardItem.properties.key, title: BoardItem.properties.title, status: Type.Union([Type.Literal('done'), Type.Literal('cancelled')]),
   parent: BoardItem.properties.parent, result: BoardItem.properties.result, closedAt: time }, strict);
 export type BoardArchivedItem = Static<typeof BoardArchivedItem>;
-/** A standing bot's board, kept on its inbox. `next` is the key its next item takes; `archive` holds the finished items that left it, oldest first. */
-export const Board = Type.Object({ next: Type.Integer({ minimum: 1 }), items: Type.Array(BoardItem, { maxItems: BOARD_ITEM_LIMIT }), plan: Type.Optional(BoardPlan),
-  archive: Type.Optional(Type.Array(BoardArchivedItem, { maxItems: BOARD_ARCHIVE_LIMIT })) }, strict);
+/**
+ * The finished items that left one bot's board, oldest first. The Relay keeps it beside the Teams, never inside the bot's inbox, so a
+ * Relay that does not know archives still reads every Team.
+ */
+export const BoardArchive = Type.Object({ botId: BotId, items: Type.Array(BoardArchivedItem, { maxItems: BOARD_ARCHIVE_LIMIT }) }, strict);
+export type BoardArchive = Static<typeof BoardArchive>;
+export const isBoardArchive = (value: unknown): value is BoardArchive => Value.Check(BoardArchive, value);
+/** A standing bot's board, kept on its inbox. `next` is the key its next item takes. */
+export const Board = Type.Object({ next: Type.Integer({ minimum: 1 }), items: Type.Array(BoardItem, { maxItems: BOARD_ITEM_LIMIT }), plan: Type.Optional(BoardPlan) }, strict);
 export type Board = Static<typeof Board>;
 /** What a bot's pages hold: a page is a markdown document a bot keeps, read by everyone of the account and written by its bot alone. */
 export const PAGE_CONTENTS_LIMIT = 8000;

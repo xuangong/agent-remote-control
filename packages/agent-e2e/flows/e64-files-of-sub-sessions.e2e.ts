@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { launchBrowser, openPage, type PageOptions } from './browser.js';
 import { hasTools, inputs, team } from './bot-team.js';
+import { botRow } from './page.js';
 
 const fixtures = resolve(import.meta.dirname, '../../agent-remote-lab/e2e/fixtures');
 
@@ -59,7 +60,7 @@ describe.each(variants)('E64 at %s', (_name, view) => {
       await page.evaluate(async () => { await navigator.serviceWorker.ready; });
       await page.reload({ waitUntil: 'domcontentloaded' });
       expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-      await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+      await botRow(page, 'Chief').first().click();
       const chat = page.locator('.lab-bot-conversation:visible');
       const tap = async (target: Locator) => { if (phone) await target.tap(); else await target.click(); };
       const viewer = page.getByRole('dialog', { name: 'File preview' });

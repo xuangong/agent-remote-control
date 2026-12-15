@@ -68,7 +68,7 @@ export type ResourceResolveRequest = Static<typeof ResourceResolveRequest>;
  * conversation, which reading again does not change and the owner may allow (`ResourceResolveRequest.allowFolder`); `never_shared`, a
  * place the Host never serves (keys, credentials, settings), which nothing allows.
  */
-export const ResourceUnavailableCode = withFallback(Type.Union([Type.Literal('outside_conversation'), Type.Literal('never_shared'), Type.Literal('other')]), 'other');
+export const ResourceUnavailableCode = withFallback(Type.Union([Type.Literal('outside_conversation'), Type.Literal('never_shared'), Type.Literal('missing'), Type.Literal('other')]), 'other');
 
 export const ResourceState = Type.Union([
   Strict({ status: Type.Literal('pending'), retryAfterMs: Type.Integer({ minimum: 1 }) }),
@@ -162,7 +162,7 @@ export const ResourceRangeState = Type.Union([
     status: Type.Literal('unavailable'),
     reason: NonEmptyString,
     /** Why, where a reader acts on it: a file over the size limit, one that is not audio or video, or one outside the conversation's folders. */
-    code: Type.Optional(withFallback(Type.Union([Type.Literal('too_large'), Type.Literal('not_media'), Type.Literal('outside_conversation'), Type.Literal('never_shared')]), 'not_media')),
+    code: Type.Optional(withFallback(Type.Union([Type.Literal('too_large'), Type.Literal('not_media'), Type.Literal('outside_conversation'), Type.Literal('never_shared'), Type.Literal('missing')]), 'not_media')),
   }),
 ]);
 export type ResourceRangeState = Static<typeof ResourceRangeState>;

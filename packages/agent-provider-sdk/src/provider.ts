@@ -331,5 +331,5 @@ export interface AgentSession {
 
 export type AgentResourceReadResult =
   | { status: 'available'; bytes: Uint8Array; mediaType: string }
-  /** `outside_conversation`: a Host file outside every folder of the conversation; `never_shared`: a place never served (`ResourceUnavailableCode`). */
-  | { status: 'unavailable'; reason: string; code?: 'outside_conversation' | 'never_shared' };
+  /** `outside_conversation`: a Host file outside every folder of the conversation; `never_shared`: a place never served; `missing`: no file at that path inside a folder of the conversation (`ResourceUnavailableCode`). */
+  | { status: 'unavailable'; reason: string; code?: 'outside_conversation' | 'never_shared' | 'missing' };

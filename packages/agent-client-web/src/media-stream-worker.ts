@@ -35,9 +35,14 @@ export function respondToMediaStream(scope: MediaStreamWorkerScope, event: Media
   return true;
 }
 
-/** Answers the page that asks whether this worker streams media, and says whether it was asked. */
-export function answerMediaStreamPing(event: MediaStreamMessage): boolean {
-  if ((event.data as { type?: unknown } | null)?.type !== 'media-stream-ping') return false;
+/**
+ * Answers the page that asks whether this worker streams media, and says whether it was asked. A page this worker does not control
+ * yet (the first visit, before any reload) asks it to take the page (`media-stream-claim`), so its first video streams too.
+ */
+export function answerMediaStreamPing(event: MediaStreamMessage, claim?: () => Promise<void>): boolean | Promise<void> {
+  const type = (event.data as { type?: unknown } | null)?.type;
+  if (type === 'media-stream-claim' && claim) return claim();
+  if (type !== 'media-stream-ping') return false;
   event.ports[0]?.postMessage({ type: 'media-stream-pong' });
   return true;
 }

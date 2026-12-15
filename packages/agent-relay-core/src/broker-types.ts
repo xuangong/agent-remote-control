@@ -75,6 +75,8 @@ export type Host = {
   residentCap?: number;
   /** The Controller offered session control and the Relay acknowledged it: the Relay owns the leases of this Host's streams. Set on registration, never persisted. */
   control?: true;
+  /** The Controller answers a session's file reads before the session's stream is open, beside its runtime's resume (`earlyFileReads=1`). Set on registration, never persisted. */
+  earlyFileReads?: true;
   teamManagement?: true;
   /** Team recipients follow a generic succession of their session on this Host, including to another provider. */
   teamSuccession?: 1;

@@ -16,6 +16,8 @@ import { basename, isAbsolute, join, parse, relative, sep } from 'node:path';
  * - A refusal for such a place reads the same whether the file exists or not.
  */
 export const NEVER_SHARED_REASON = 'This file is in a place this computer never shares: keys, credentials and settings stay on it.';
+/** Why a file inside a folder of the conversation is not read: nothing is at that path. */
+export const MISSING_REASON = 'This file is not on this computer: it may have been moved or deleted, or not written yet.';
 
 /** Folder names never served anywhere in a path: keys, cloud and container credentials, password stores, keychains, browser data. */
 const NEVER_SHARED_FOLDER_NAMES = new Set(['.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker', '.gemini', '.agent-remote-control', '.password-store', 'keychains', '.mozilla']);

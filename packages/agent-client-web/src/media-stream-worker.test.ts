@@ -70,12 +70,17 @@ describe('the service worker streams a Host media file to its player', () => {
     expect((await answer!).status).toBe(502);
   });
 
-  it('reads Range headers, and tells a page it streams', () => {
+  it('reads Range headers, tells a page it streams, and takes a first-visit page that asks', async () => {
     expect([parseRange(null), parseRange('bytes=0-1'), parseRange('bytes=10-'), parseRange('bytes=-5'), parseRange('bytes=-'), parseRange('items=0-1')])
       .toEqual([undefined, { start: 0, end: 1 }, { start: 10 }, { start: -5 }, 'invalid', 'invalid']);
     const answered: unknown[] = [];
     expect(answerMediaStreamPing({ data: { type: 'media-stream-ping' }, ports: [{ postMessage: (message: unknown) => answered.push(message) } as unknown as MessagePort] })).toBe(true);
     expect(answerMediaStreamPing({ data: { type: 'other' }, ports: [] })).toBe(false);
+    // A first-visit page asks the worker to take it; a worker given no way to claim answers nothing.
+    const claim = vi.fn(async () => {});
+    await answerMediaStreamPing({ data: { type: 'media-stream-claim' }, ports: [] }, claim);
+    expect(claim).toHaveBeenCalledOnce();
+    expect(answerMediaStreamPing({ data: { type: 'media-stream-claim' }, ports: [] })).toBe(false);
     expect(answered).toEqual([{ type: 'media-stream-pong' }]);
   });
 });

@@ -29,12 +29,12 @@ export async function loadLocalResource(
   onResolved?: (binding: ResourceBinding) => void,
   fresh = false,
 ): Promise<{ binding: ResourceBinding; detail?: AgentReplicaState['resources'][string] }> {
-  // Display-only views can use loaded bytes without joining an older live request.
+  // A view without readers (no conversation behind it) shows bytes already loaded, and says it reads nothing else.
   if (!context.resolveResource || !context.requestResource) {
     const binding = cachedLocalResourceBinding(context, locator, sourceLocator);
     const detail = binding && context.resources[binding.resourceId];
     if (!binding || !detail || detail.status !== 'unavailable' && !(detail.status === 'available' && 'contentBase64' in detail)) {
-      throw keyedError('timeline.resource.notCached');
+      throw keyedError('timeline.resource.noReader');
     }
     onResolved?.(binding);
     return { binding, detail };
@@ -72,4 +72,9 @@ export async function loadLocalResource(
 function cache<T>(entries: Map<string, T>, key: string, value: T): void {
   entries.set(key, value);
   while (entries.size > MAX_CACHE_ENTRIES) entries.delete(entries.keys().next().value as string);
+}
+
+/** Why the Host did not give a file, in the reader's language where the Host names the case (`code`), else in the Host's words. */
+export function unavailableWords(detail: { readonly reason: string; readonly code?: string }, t: (key: 'timeline.file.missing') => string): string {
+  return detail.code === 'missing' ? t('timeline.file.missing') : detail.reason;
 }

@@ -44,6 +44,27 @@ describe('the page side of media streaming', () => {
     expect([blob.size, blob.type, progress]).toEqual([1000, 'video/mp4', [400, 800, 1000]]);
   });
 
+  it('on a first visit asks the installed worker to take the page, then streams through it', async () => {
+    const page = container(true);
+    const { controller } = page;
+    const firstVisit = Object.assign(page, { controller: null as typeof controller | null, getRegistration: async () => ({ active: {
+      postMessage(message: { type: string }) {
+        if (message.type !== 'media-stream-claim') return;
+        firstVisit.controller = controller;
+        page.dispatchEvent(new Event('controllerchange'));
+      } } }) });
+    // A file over the 64 MiB a page downloads whole: only its size matters here.
+    const film: MediaFileSource = { mediaType: 'video/mp4', byteLength: 100 * 1024 * 1024, read: async () => new Uint8Array(1) };
+    const stream = await openMediaStream(film, 'film.mp4', firstVisit as unknown as ServiceWorkerContainer);
+    expect(stream?.url).toMatch(/^\/__media-stream\/[0-9a-f-]{36}\/film\.mp4$/);
+    stream!.close();
+  });
+
+  it('on a first visit whose worker is not installed yet, opens none', async () => {
+    const page = Object.assign(container(true), { controller: null, getRegistration: async () => undefined });
+    expect(await openMediaStream(memory(10), 'a.mp4', page as unknown as ServiceWorkerContainer)).toBeUndefined();
+  });
+
   it('reads a Host file in parts of one version, and fails a part of another', async () => {
     const asked: [number, number][] = [];
     let version = 'v1';

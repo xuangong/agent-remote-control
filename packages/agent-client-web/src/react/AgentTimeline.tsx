@@ -22,7 +22,7 @@ import type { PreviewController } from './PreviewActions.js';
 import { usePreviewController } from './PreviewContext.js';
 import { OutgoingMessageItem } from './OutgoingMessageItem.js';
 import { ProcessModeContext, TimelineLettersVisible } from './TimelineDisplay.js';
-import { useTimelineAction } from './useTimelineAction.js';
+import { useTimelineAction, useTimelineReader } from './useTimelineAction.js';
 import { TimelineTurn, type TurnRowOptions } from './TimelineTurn.js';
 import { ActivityRun } from './ActivityRun.js';
 import { activityBlocks } from './activity-runs.js';
@@ -165,8 +165,8 @@ export function AgentTimeline({
   const scopeKey = JSON.stringify([state.agent?.id]);
   const editPrompt = useTimelineAction(scopeKey, onEditPrompt);
   const inspectEntry = useTimelineAction(scopeKey, onInspectEntry);
-  const resolveResource = useTimelineAction(scopeKey, onResourceResolve);
-  const requestResource = useTimelineAction(scopeKey, onResourceRequest);
+  const resolveResource = useTimelineReader(scopeKey, onResourceResolve);
+  const requestResource = useTimelineReader(scopeKey, onResourceRequest);
   const readResourceRange = useTimelineAction(scopeKey, onResourceRangeRead);
   const editablePrompts = useMemo(() => {
     const prompts = new Set<import('@orchardworks/agent-remote-protocol').ProjectedTimelineEntry>();

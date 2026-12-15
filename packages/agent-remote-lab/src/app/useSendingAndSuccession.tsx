@@ -199,11 +199,14 @@ export function useSendingAndSuccession(scope: Pick<AppInputs & ConversationConn
 
   const conversationActions = forkActions(clientActions, forkStore, boundFork, transport);
 
-  // Retain message handlers so the composer can wait for readiness before sending.
+  // Retain message handlers so the composer can wait for readiness before sending, and the file readers, which read whenever the Host answers.
   const availableConversationActions = conversationActionsAvailable({ accessReady, hostOffline, status }) ? conversationActions : {
     sendMessage: conversationActions.sendMessage,
     sendMessageContent: conversationActions.sendMessageContent,
     deleteMessage: conversationActions.deleteMessage,
+    resolveResource: conversationActions.resolveResource,
+    requestResource: conversationActions.requestResource,
+    readResourceRange: conversationActions.readResourceRange,
   };
 
 

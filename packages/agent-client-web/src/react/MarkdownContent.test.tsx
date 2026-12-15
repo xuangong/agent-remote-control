@@ -156,27 +156,34 @@ describe('MarkdownContent', () => {
     expect(requestResource).not.toHaveBeenCalled();
   });
 
-  it('reserves image dimensions before bytes arrive and retains the frame after a transfer failure', async () => {
+  it('reserves image dimensions before bytes arrive; a transfer failure becomes a small line whose Retry reads the image again', async () => {
     const binding = { locator: './slow.png', resourceId: 'slow-image', status: 'available' as const };
     let reject!: (error: Error) => void;
-    const transfer = new Promise<void>((_, fail) => { reject = fail; });
+    const resources: Record<string, any> = { 'slow-image': { status: 'available', mediaType: 'image/png', byteLength: 1024, sha256: 'slow', imageDimensions: { width: 800, height: 600 } } };
+    const resolveResource = vi.fn(async () => binding);
+    const requestResource = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; }))
+      .mockImplementationOnce(async () => ({ ...resources['slow-image'], contentBase64: 'AA==' }));
     const container = await render(<MarkdownContent markdown="![Slow diagram](./slow.png)" resourceContext={{
-      scopeKey: 'slow-image-session', bindings: [],
-      resources: { 'slow-image': { status: 'available', mediaType: 'image/png', byteLength: 1024, sha256: 'slow', imageDimensions: { width: 800, height: 600 } } },
-      resolveResource: async () => binding, requestResource: () => transfer,
+      scopeKey: 'slow-image-session', bindings: [], resources, resolveResource, requestResource,
     }} />);
     const frame = container.querySelector<HTMLElement>('[data-image-state="loading"]');
     expect(frame).not.toBeNull();
     expect(frame!.style.aspectRatio).toBe('800 / 600');
     expect(container.querySelector('img')).toBeNull();
     await act(async () => reject(new Error('The Remote Host disconnected.')));
-    expect(container.querySelector('[data-image-state="failed"]')).toBe(frame);
-    expect(frame!.style.aspectRatio).toBe('800 / 600');
-    expect(frame!.getAttribute('aria-busy')).toBe('false');
-    expect(frame!.textContent).toContain('Image unavailable');
+    // No box of the picture's size stays behind: one line says why, beside Retry.
+    expect(container.querySelector('.agent-markdown-image')).toBeNull();
+    const failure = container.querySelector('.agent-markdown-image-error')!;
+    expect(failure.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Slow diagram: The Remote Host disconnected.');
+    expect(failure.textContent).toContain('Image unavailable');
+    await act(async () => failure.querySelector<HTMLButtonElement>('button[aria-label="Read the image Slow diagram again"]')!.click());
+    await expect.poll(() => container.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AA==');
+    expect(requestResource).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.agent-markdown-image-error')).toBeNull();
   });
 
-  it('keeps decoded images and their dimensions through success and decoding failure', async () => {
+  it('keeps decoded images and their dimensions, and drops the size on a decoding failure', async () => {
     const binding = { locator: './decode.png', resourceId: 'decode-image', status: 'available' as const };
     const container = await render(<MarkdownContent markdown="![Decoded](./decode.png)" resourceContext={{
       scopeKey: 'decode-image-session', bindings: [binding],
@@ -191,7 +198,9 @@ describe('MarkdownContent', () => {
     expect(container.querySelector('[data-image-state="loaded"]')).toBe(frame);
     await act(async () => image.dispatchEvent(new Event('error')));
     expect(container.querySelector('[data-image-state="failed"]')).toBe(frame);
-    expect(frame!.style.aspectRatio).toBe('640 / 480');
+    // A picture that cannot be decoded keeps no size: its line is short, never a box as large as the picture.
+    expect(frame!.style.aspectRatio).toBe('');
+    expect(frame!.className).not.toContain('agent-markdown-image-sized');
   });
 
   it('loads inline and reference local images through the resource path with document context', async () => {
@@ -366,4 +375,33 @@ it('opens local file links through resource RPC without navigating the site', as
   expect(container.querySelector('a[href="https://example.com"]')?.getAttribute('rel')).toBe('noopener noreferrer');
   expect(container.querySelector('a[href="#details"]')?.hasAttribute('target')).toBe(false);
   expect(resourceContext.resolveResource).not.toHaveBeenCalled();
+});
+
+describe('the name of an inline image', () => {
+  /** The names of the buttons that open the picture. */
+  const openers = (container: HTMLElement) => [...container.querySelectorAll('button')].map(button => button.getAttribute('aria-label')).filter(label => label?.startsWith('Open image'));
+
+  it.each([
+    { markdown: '![shot](./shots/one.png)', name: 'Open image: shot' },
+    { markdown: '![](./shots/my%20render.png)', name: 'Open image: my render.png' },
+  ])('is $name while it loads, once it shows and when it fails', async ({ markdown, name }) => {
+    const binding = { locator: markdown.slice(markdown.indexOf('(') + 1, -1), resourceId: 'picture', status: 'available' as const };
+    const detail = { status: 'available' as const, mediaType: 'image/png', byteLength: 1, sha256: 'picture', imageDimensions: { width: 4, height: 3 } };
+    let finish!: (state: unknown) => void;
+    const requestResource = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    const view = (resources: Record<string, unknown>) => <FilePreviewContext.Provider value={{ open: () => {} }}>
+      <MarkdownContent markdown={markdown} resourceContext={{ scopeKey: `name-${name}`, bindings: [], resources: resources as never, resolveResource: async () => binding, requestResource: requestResource as never }} />
+    </FilePreviewContext.Provider>;
+    const container = await render(view({ picture: detail }));
+    await expect.poll(() => container.querySelector('[data-image-state="loading"]')).not.toBeNull();
+    expect(openers(container)).toEqual([name]);
+    await rerender(container, view({ picture: { ...detail, contentBase64: 'AA==' } }));
+    expect(container.querySelector('img')).not.toBeNull();
+    expect(openers(container)).toEqual([name]);
+    // A failure: one short line, whose Open keeps the picture's name.
+    await rerender(container, view({ picture: { status: 'unavailable', reason: 'Provider stopped.' } }));
+    await act(async () => finish(undefined));
+    await expect.poll(() => container.querySelector('.agent-markdown-image-error')).not.toBeNull();
+    expect(openers(container)).toEqual([name]);
+  });
 });

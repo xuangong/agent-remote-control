@@ -4,7 +4,7 @@ import { FILE_FRAME_MESSAGE, FILE_FRAME_PATH, FILE_FRAME_SANDBOX } from '@orchar
 import { Button } from '../primitives/Button.js';
 import { FilePreviewContext, type FilePreviewRequest } from './FilePreviewContext.js';
 import { createFilePreviewResourceContext } from './file-preview-resources.js';
-import { loadLocalResource } from './local-resource.js';
+import { loadLocalResource, unavailableWords } from './local-resource.js';
 import { MarkdownContent } from './MarkdownContent.js';
 import { hostMediaSource, MEDIA_PROBE_BYTES, MediaPlayer, memoryMediaSource } from './MediaPlayer.js';
 import type { MediaFileSource } from './media-stream.js';
@@ -119,7 +119,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
   const outside = !failure && detail?.status === 'unavailable' && detail.code === 'outside_conversation';
   // A place the computer never shares, or a folder it refused to allow, stays refused: no Retry and nothing to allow.
   const final = allowRefused?.attempt === attempt || !failure && detail?.status === 'unavailable' && detail.code === 'never_shared';
-  let error = (allowRefused?.attempt === attempt ? allowRefused.reason : undefined) ?? failure ?? (detail?.status === 'unavailable' ? detail.reason : detail?.status === 'failed' ? detail.message
+  let error = (allowRefused?.attempt === attempt ? allowRefused.reason : undefined) ?? failure ?? (detail?.status === 'unavailable' ? unavailableWords(detail, t) : detail?.status === 'failed' ? detail.message
     : !loading && !available && !streamedSource ? t('timeline.file.unavailable') : unplayable?.attempt === attempt ? unplayable.reason ?? t('timeline.file.mediaUnplayable') : undefined);
   if (available && !isImage && !media) {
     try {

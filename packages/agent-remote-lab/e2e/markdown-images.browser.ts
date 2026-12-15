@@ -94,8 +94,12 @@ for (const engine of [chromium, webkit]) for (const width of [390, 1280]) {
     expect(await frame.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('none');
     deliveries.shift()!();
     await page.waitForFunction(() => document.querySelector('[data-image-state="failed"]'));
-    expect(await frame.boundingBox()).toEqual(failureBefore);
-    expect(await page.locator('#after').boundingBox()).toEqual(afterText);
+    // A picture that cannot be shown leaves one short line, never an empty box of its size: the text below moves up to it.
+    const failed = await frame.boundingBox();
+    expect(failed!.height).toBeLessThan(48);
+    expect(failed!.height).toBeLessThan(failureBefore!.height / 4);
+    expect(failed!.y).toBe(failureBefore!.y);
+    expect((await page.locator('#after').boundingBox())!.y).toBeLessThan(afterText!.y);
     expect(await frame.innerText()).toContain('Image unavailable');
     expect(await frame.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('none');
     await page.screenshot({ path: join(tmpdir(), `arc-image-failed-${engine.name()}-${width}.png`) });

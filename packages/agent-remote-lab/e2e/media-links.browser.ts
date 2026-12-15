@@ -237,9 +237,9 @@ for (const engine of [webkit, chromium]) for (const width of [390, 1280]) {
     await usable();
 
     await tap('Broken');
-    await expect.poll(() => panel.getByRole('alert').textContent()).toContain('does not exist');
+    await expect.poll(() => panel.getByRole('alert').textContent()).toContain('This file is not on the computer. It may have been moved or deleted, or not written yet.');
     await panel.getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect.poll(() => panel.getByRole('alert').textContent()).toContain('does not exist');
+    await expect.poll(() => panel.getByRole('alert').textContent()).toContain('This file is not on the computer. It may have been moved or deleted, or not written yet.');
     await close();
     await usable();
     expect(errors).toEqual([]);

@@ -76,6 +76,8 @@ export interface HostSessionGrants {
   /** The Controller also takes the owner's resident cap on the warm message (`residentBudget=1`, honoured only with `journalWarm=1`). */
   residentBudgetRequested?: boolean;
   controlRequested?: boolean;
+  /** The Controller answers a session's file reads before the session's stream is open (`earlyFileReads=1`). */
+  earlyFileReadsRequested?: boolean;
 }
 
 export interface HostSessionPorts {
@@ -178,7 +180,7 @@ export function createHostSession(ports: HostSessionPorts) {
     previews.disconnect(host.id); host.tunnelToken = undefined;
     host.socket = undefined; host.ready = false; host.offlineAt = now(); host.sessionStates = undefined;
     host.reconnectUntil = reason === 'access_revoked' || reason === 'credential_expired' || closeCode === 1008 ? undefined : now() + graceMs;
-    host.journal?.close(); host.journal = undefined; host.journalShown = undefined; host.journalWarm = undefined; host.presenceActions = undefined; host.residentBudget = undefined; host.control = undefined;
+    host.journal?.close(); host.journal = undefined; host.journalShown = undefined; host.journalWarm = undefined; host.presenceActions = undefined; host.residentBudget = undefined; host.control = undefined; host.earlyFileReads = undefined;
     notifySessionStates();
     presenceChanged?.(host);
     for (const [requestId, pending] of host.pending) {
@@ -198,7 +200,7 @@ export function createHostSession(ports: HostSessionPorts) {
     host.streams.clear();
   }
   function register(socket: RelaySocket, credential: DeviceCredential, context: BrokerRequestContext, credentialHash: string, grants: HostSessionGrants) {
-    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, summaryRequested = false, incidentsRequested = false, maintenanceRequested = false, endProgramRequested = false, outboxRequested = false, journalRequested = 0, journalStartRequested = false, shownRequested = false, warmRequested = false, presenceActionsRequested = false, residentBudgetRequested = false, controlRequested = false } = grants;
+    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, summaryRequested = false, incidentsRequested = false, maintenanceRequested = false, endProgramRequested = false, outboxRequested = false, journalRequested = 0, journalStartRequested = false, shownRequested = false, warmRequested = false, presenceActionsRequested = false, residentBudgetRequested = false, controlRequested = false, earlyFileReadsRequested = false } = grants;
     let host: Host | undefined;
     let pendingCredential: {hash: string; value: DeviceCredential} | undefined;
     let issuing: Promise<void> | undefined;
@@ -261,6 +263,7 @@ export function createHostSession(ports: HostSessionPorts) {
       host.ready = true; host.offlineAt = undefined; host.reconnectUntil = undefined;
       for (const arrived of [...arrivals.get(host.id) ?? []]) arrived();
       host.control = controlRequested ? true : undefined;
+      host.earlyFileReads = earlyFileReadsRequested ? true : undefined;
       host.journalShown = shownRequested && host.journal ? true : undefined;
       host.journalWarm = host.journalShown && warmRequested ? true : undefined;
       host.presenceActions = host.journalWarm && presenceActionsRequested ? true : undefined;

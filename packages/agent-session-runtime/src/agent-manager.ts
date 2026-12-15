@@ -793,7 +793,7 @@ export class AgentManager {
       if ('refusal' in allowable) throw new AgentOperationRejectedError('folder_not_allowed', allowable.refusal);
       await this.allowFolder(allowable.folder);
     }
-    const identity = `${locator.startsWith('input-image:') ? this.imageScope(scope) : 'local'}:${sourceLocator?.length ?? 0}:${sourceLocator ?? ''}:${locator.length}:${locator}`;
+    const identity = localResourceIdentity(locator.startsWith('input-image:') ? this.imageScope(scope) : 'local', locator, sourceLocator);
     const acquisition = this.resourceIngestor.acquire({
       agentId: this.agentId,
       locator,
@@ -1231,4 +1231,9 @@ function providerReadLocator(observation: ProviderObservation, normalizedLocator
     return reference.readLocator;
   }
   return undefined;
+}
+
+/** The identity a resolved file is stored under: where it was read from (`local`, or an image scope), its source document and its locator. */
+export function localResourceIdentity(origin: string, locator: string, sourceLocator?: string): string {
+  return `${origin}:${sourceLocator?.length ?? 0}:${sourceLocator ?? ''}:${locator.length}:${locator}`;
 }

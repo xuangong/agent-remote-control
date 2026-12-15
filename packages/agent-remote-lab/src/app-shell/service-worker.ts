@@ -23,10 +23,13 @@ interface WorkerScope {
   addEventListener(type: 'install', listener: (event: InstallEvent) => void): void;
   addEventListener(type: 'activate', listener: (event: ExtendableEvent) => void): void;
   addEventListener(type: 'fetch', listener: (event: FetchEvent) => void): void;
-  addEventListener(type: 'message', listener: (event: MediaStreamMessage) => void): void;
+  addEventListener(type: 'message', listener: (event: MediaStreamMessage & ExtendableEvent) => void): void;
 }
+/** Taking the pages of this origin that no worker controls yet. */
+interface ClaimingScope { readonly clients: { claim(): Promise<void> } }
 
 const scope = self as unknown as WorkerScope & PushWorkerScope & MediaStreamWorkerScope;
+const claiming = self as unknown as ClaimingScope;
 const worker = appShellWorker<Request>(__APP_SHELL__, { caches, fetch: request => fetch(request) });
 
 /** The direct routes in the browser's terms, where it has them; a refusal leaves every request to the fetch event. */
@@ -48,6 +51,10 @@ scope.addEventListener('fetch', event => {
   const answer = worker.respond(event.request, { origin: scope.location.origin, waitUntil: work => event.waitUntil(work) });
   if (answer) event.respondWith(answer);
 });
-scope.addEventListener('message', event => { answerMediaStreamPing(event); });
+// A first-visit page that wants to stream a Host video asks the worker to take it; until then nothing of that page goes through it.
+scope.addEventListener('message', event => {
+  const answered = answerMediaStreamPing(event, () => claiming.clients.claim());
+  if (answered instanceof Promise) event.waitUntil(answered);
+});
 // A push shows its reminder and sets the badge's number; a click focuses the page that shows the conversation, or opens it.
 installPushEvents(scope);

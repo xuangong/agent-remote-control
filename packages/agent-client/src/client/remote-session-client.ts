@@ -120,6 +120,8 @@ export class RemoteSessionClient {
   private connectionDeadline?: ReturnType<typeof setTimeout>;
   private pageHidden = false;
   private connectionOpen = false;
+  /** Reads waiting for the connection to open: a file read made while the session connects goes once it opens. */
+  private readonly openWaiters = new Set<() => void>();
   private readonly operationTimeoutMs: number;
   private readonly reconnectInitialDelayMs: number;
   private readonly reconnectMaxDelayMs: number;
@@ -249,6 +251,7 @@ export class RemoteSessionClient {
         if (generation !== this.generation) return;
         this.connectionOpen = true;
         this.send({ protocolVersion: PROTOCOL_VERSION, type: 'negotiate', itemKeys: true, itemDetail: true, ...(NEGOTIATES_PREPARING ? { preparing: true as const } : {}) });
+        for (const opened of [...this.openWaiters]) opened();
       },
       onMessage: (message) => this.receive(generation, message),
       onDisconnect: (closure) => {
@@ -611,7 +614,8 @@ export class RemoteSessionClient {
     ), this.operationTimeoutMs, message.payload.submissionId);
   }
 
-  requestResource(resourceId: string): Promise<ResourceResponse> {
+  async requestResource(resourceId: string): Promise<ResourceResponse> {
+    if (!this.connectionOpen) await this.whenOpen();
     const message = {
       protocolVersion: PROTOCOL_VERSION,
       type: 'resource_request',
@@ -622,6 +626,7 @@ export class RemoteSessionClient {
 
   /** Reads part of an audio or video file on the Host, for a player that streams it. The replica keeps nothing of it. */
   async readResourceRange(locator: string, sourceLocator: string | undefined, offset: number, length: number): Promise<ResourceRangeState> {
+    if (!this.connectionOpen) await this.whenOpen();
     const response = await this.sendOperation({ protocolVersion: PROTOCOL_VERSION, type: 'resource_range_request', payload: {
       requestId: this.createRequestId(), agentId: this.agentId, locator, ...(sourceLocator === undefined ? {} : { sourceLocator }), offset, length,
     } }, 'resource_range_response', (result): result is ResourceRangeResponse => result.type === 'resource_range_response');
@@ -630,6 +635,7 @@ export class RemoteSessionClient {
 
   /** `allowFolder`: the Host owner allows the folder that holds the file on that Host, and the file is read again. */
   async resolveResource(locator: string, sourceLocator?: string, options: { readonly allowFolder?: true } = {}): Promise<ResourceBinding> {
+    if (!this.connectionOpen) await this.whenOpen();
     const message = {
       protocolVersion: PROTOCOL_VERSION,
       type: 'resource_resolve_request',
@@ -992,6 +998,19 @@ export class RemoteSessionClient {
   private send(message: ClientMessage): void {
     if (!this.connection) throw withMessageKey(new Error('Remote session is not connected.'), 'client.error.notConnected');
     this.connection.send(message);
+  }
+
+  /**
+   * Resolves once the connection is open, or after the operation deadline: a read made while the session connects then goes as
+   * soon as it can, and one made while it stays closed fails as any operation on a closed connection does.
+   */
+  private whenOpen(): Promise<void> {
+    if (this.connectionOpen) return Promise.resolve();
+    return new Promise(resolve => {
+      const opened = () => { clearTimeout(deadline); this.openWaiters.delete(opened); resolve(); };
+      const deadline = setTimeout(opened, this.operationTimeoutMs);
+      this.openWaiters.add(opened);
+    });
   }
 
   private sendOperation<T extends RemoteOperationResult>(

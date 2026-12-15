@@ -463,6 +463,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     providerId,
     list: async () => [...known].map(([nativeSessionId, saved]) => ({ nativeSessionId, providerId, title: saved.title, createdAt: saved.createdAt, updatedAt: saved.updatedAt, state: options.catalogState ?? 'idle' as const, ...(options.cwd ? { workspace: options.cwd } : {}) })),
     workspaces: async () => options.workspaceRoot ? [{ id: 'root', name: 'Projects', path: options.workspaceRoot }] : [],
+    // As Claude Code's catalog does, the working directory of a session it does not hold open is read from what it saved.
+    sessionWorkspace: async nativeSessionId => startedIn.get(nativeSessionId) ?? options.succession?.workspace ?? options.workspaceRoot ?? options.cwd,
     create: async config => { const id = `${providerId}-new-${++created}`; startedIn.set(id, config.cwd); give(id, config); known.set(id, { title: 'New session', history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), diverged: false }); return id; },
     canReleaseSession: () => true,
     // The stand-in ends the stub process its scripted runtime reports, as a provider ends the process it started.

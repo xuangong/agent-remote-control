@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 import { render, rerender, unmount } from '../test/setup.js';
-import { useTimelineAction } from './useTimelineAction.js';
+import { TIMELINE_READER_WAIT_MS, useTimelineAction, useTimelineReader } from './useTimelineAction.js';
 
 it('uses current actions and rejects callbacks retained after a scope change, removal, or unmount', async () => {
   let action: (() => string) | undefined;
@@ -28,4 +28,28 @@ it('uses current actions and rejects callbacks retained after a scope change, re
   const unmounted = action!;
   await unmount(container);
   expect(unmounted).toThrow('no longer available');
+});
+
+it('offers a file reader before the conversation can read: a read waits for the reader, and fails saying so when none comes', async () => {
+  vi.useFakeTimers();
+  try {
+    let reader: ((locator: string) => Promise<string>) | undefined;
+    function Reader({ scope, read }: { scope: string; read?: (locator: string) => Promise<string> }) {
+      reader = useTimelineReader(scope, read);
+      return null;
+    }
+    const container = await render(<Reader scope="one" />);
+    const early = reader!('a.png');
+    const read = vi.fn(async (locator: string) => `bytes of ${locator}`);
+    await rerender(container, <Reader scope="one" read={read} />);
+    await expect(early).resolves.toBe('bytes of a.png');
+
+    await rerender(container, <Reader scope="two" />);
+    const never = reader!('b.png');
+    const refused = expect(never).rejects.toThrow('This view cannot read files from the computer.');
+    await vi.advanceTimersByTimeAsync(TIMELINE_READER_WAIT_MS);
+    await refused;
+    expect(read).toHaveBeenCalledTimes(1);
+    await unmount(container);
+  } finally { vi.useRealTimers(); }
 });

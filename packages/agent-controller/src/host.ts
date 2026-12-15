@@ -60,6 +60,7 @@ import { createSessionCatalog, catalogSessionStates } from './session-core/catal
 import { handoffRefusal } from './session-core/family.js';
 import * as lineage from './session-core/lineage.js';
 import { bounded, json, positiveTimeout } from './session-core/requests.js';
+import { createHostFileRead } from './host-file-read.js';
 import type { DirectoryMutationEvidence } from './directory-mutation.js';
 import type { AgentHostDirectory, AgentHostProviderRegistration, AgentHostRuntime, AgentHostRuntimeOptions, SessionBinding as Binding } from './session-core/types.js';
 import { createUplinkFence } from './session-core/uplink-fence.js';
@@ -190,7 +191,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         } catch (error) { return { status: 409, body: JSON.stringify({ error: error instanceof Error ? error.message : 'Controller update failed.',
           ...(request.method === 'GET' && options.onRelayDiagnostics ? { diagnosticDelivery: 4 } : {}) }) }; }
       })() : (request.path === '/remote/provider-settings' || request.path.split('?')[0] === '/remote/provider-executable') && options.providerDiscovery ? options.providerDiscovery.control(request) : request.path === '/remote/codex-daemon' && codexDaemon ? codexDaemon.control(request) : request.path.startsWith('/remote/vscode-tunnel') && vscodeTunnel ? vscodeTunnel.control(request)
-        : request.path.startsWith('/remote/previews') && previews ? previews.control(request) : runtime.control(request));
+        : request.path.startsWith('/remote/previews') && previews ? previews.control(request) : request.path === '/remote/file-read' ? runtime.fileRead(request) : runtime.control(request));
   const connect = (config: AgentHostOptions['uplink']): Connection => {
     uplinkUrl = config.url;
     runtime.setRelayConnected(false);
@@ -216,7 +217,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         }); },
         receive: (message: JournalRelayMessage) => { fence.whenCurrent(current, () => runtime.journals.receive(message)); },
         shown: (sessionKeys: readonly string[], warm?: JournalWarm) => { fence.whenCurrent(current, () => runtime.sessionsShown(sessionKeys, warm)); }, warm: true as const, presenceActions: true as const, residentBudget: true as const } } : {}),
-      sessionStates: runtime.sessionStates,
+      sessionStates: runtime.sessionStates, earlyFileReads: true as const,
       providers: describeProviders(), ...(options.providerDiscovery ? { providerChanges: { current: describeProviders, subscribe: options.providerDiscovery.subscribe, executables: true as const } } : {}), url: config.url, remoteKey: config.remoteKey,
       onCredential: config.onCredential ? credential => fence.persistCredential(current, config.onCredential!, credential) : undefined,
       resolveSession: runtime.resolveSession, acquireSession: runtime.acquireSession, control: hostControl,
@@ -823,7 +824,8 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     directory: options.transcriptWatcherDirectory, ...(options.transcriptWatcherLimits ? { limits: options.transcriptWatcherLimits } : {}), journals,
     registrations: () => providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false),
   }) : undefined;
-  return { ...(observability ? { observability } : {}), relay, sessionStates, journals, ...(transcriptWatcher ? { transcriptWatcher } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
+  const fileRead = createHostFileRead(relay, conversationFolders.rootsOf);
+  return { ...(observability ? { observability } : {}), relay, fileRead, sessionStates, journals, ...(transcriptWatcher ? { transcriptWatcher } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
     sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) {
       configuredResidentCap = warm.residentCap;
       warmKeeper.update({ members: parseWarmMembers(warm.members), limit: warm.limit });

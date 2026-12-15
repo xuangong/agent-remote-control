@@ -131,12 +131,12 @@ describe('sending for the conversation', () => {
     await expect(result.current.clientActions.sendMessage!('hello')).rejects.toThrow('offline');
     expect(scope.setRefusedOffline).toHaveBeenCalledWith('h1');
   });
-  it('offers every action while the session is ready, and only sending and deleting otherwise', async () => {
+  it('offers every action while the session is ready, and only sending, deleting and reading files otherwise', async () => {
     const ready = await mount();
     expect(ready.result.current.availableConversationActions.cancel).toBeDefined();
     for (const change of [{ accessReady: false }, { hostOffline: true }, { status: 'connecting' }]) {
       const { result } = await mount(change);
-      expect(Object.keys(result.current.availableConversationActions).sort()).toEqual(['deleteMessage', 'sendMessage', 'sendMessageContent']);
+      expect(Object.keys(result.current.availableConversationActions).sort()).toEqual(['deleteMessage', 'readResourceRange', 'requestResource', 'resolveResource', 'sendMessage', 'sendMessageContent']);
     }
   });
 });

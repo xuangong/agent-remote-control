@@ -35,6 +35,14 @@ describe('local file resource reader', () => {
     await expect(reader.read('./my%20image.png', document)).resolves.toMatchObject({ status: 'available', mediaType: 'image/png' });
   });
 
+  test('says plainly, with a code, that a file inside the conversation is not there, on whole and ranged reads', async () => {
+    const root = await realpath(await workspace());
+    const reader = await createLocalFileResourceReader({ roots: [root] });
+    const missing = { status: 'unavailable', reason: 'This file is not on this computer: it may have been moved or deleted, or not written yet.', code: 'missing' };
+    await expect(reader.read(join(root, 'neck', 'index.html'))).resolves.toEqual(missing);
+    await expect(reader.readRange(join(root, 'gone.mp4'), undefined, 0, 10)).resolves.toEqual(missing);
+  });
+
   test('reads code, Markdown and HTML as source through the same authorized reader', async () => {
     const root = await workspace();
     const reader = await createLocalFileResourceReader({ roots: [root] });

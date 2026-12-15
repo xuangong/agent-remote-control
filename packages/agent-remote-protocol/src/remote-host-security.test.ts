@@ -65,3 +65,11 @@ it('carries the read-only sessions an adapter declares, which a self-review need
   expect(register({ readOnly: false })).toBe('rejected');
   expect(register({ readOnly: true, write: true })).toBe('rejected');
 });
+
+it('carries a session\'s file read only as a session-scoped POST with a body (message-links L16)', () => {
+  const message = { uplinkVersion: 2, type: 'rpc_request', requestId: 'read', method: 'POST', path: '/remote/file-read', sessionId: 'agent-1',
+    body: JSON.stringify({ providerId: 'claude', nativeSessionId: 'native', message: '{}' }) };
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify(message))).toEqual({ status: 'ok', value: message });
+  for (const change of [{ method: 'GET', body: undefined }, { body: undefined }, { sessionId: undefined }, { path: '/remote/file-read/extra' }])
+    expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...message, ...change })).status).toBe('rejected');
+});

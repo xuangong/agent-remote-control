@@ -69,6 +69,12 @@ export function useSessionView({ agentId, transport, source, cachedReplica, pend
   }
   const messageActions: SessionViewActions = {
     deleteMessage: id => { if (!active) return; assertViewAuthority(); active.deleteMessage(id); },
+    // Reading a file the conversation names waits on the connection, not on the first page: it is offered while the view syncs.
+    ...(active ? {
+      requestResource: async binding => (await active.requestResource(binding.resourceId)).payload.state,
+      resolveResource: (locator, sourceLocator, options) => active.resolveResource(locator, sourceLocator, options),
+      readResourceRange: (locator, sourceLocator, offset, length) => active.readResourceRange(locator, sourceLocator, offset, length),
+    } satisfies SessionViewActions : {}),
     ...(active && !pending ? {
       sendMessage: async (text, options) => { assertViewAuthority(); await active.sendMessage(text, options); },
       sendMessageContent: async (content, options) => { assertViewAuthority(); await active.sendMessageContent(content, options); },
@@ -90,9 +96,6 @@ export function useSessionView({ agentId, transport, source, cachedReplica, pend
     listCommands: () => active.listCommands(),
     executeCommand: sessionState.operations.execute_command.allowed ? async (id, args) => { assertViewAuthority(); return active.executeCommand(id, args); } : undefined,
     respondToInteraction: sessionState.operations.interaction_response.allowed ? async (id, response) => { assertViewAuthority(); await active.respondToInteraction(id, response); } : undefined,
-    requestResource: async binding => (await active.requestResource(binding.resourceId)).payload.state,
-    resolveResource: (locator, sourceLocator, options) => active.resolveResource(locator, sourceLocator, options),
-    readResourceRange: (locator, sourceLocator, offset, length) => active.readResourceRange(locator, sourceLocator, offset, length),
   } : messageActions;
   const sendQueuedInput = active && connect && enabled && sessionState.operations.send_message.allowed && !pending
     ? async (text: string, operationId: string) => { assertViewAuthority(); return active.sendMessage(text, { operationId }); } : undefined;

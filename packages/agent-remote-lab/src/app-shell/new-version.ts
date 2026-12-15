@@ -66,7 +66,7 @@ export interface NewVersionHost {
     querySelector(selectors: string): Element | null;
     addEventListener(type: 'visibilitychange', listener: () => void): void;
   };
-  readonly serviceWorker?: { addEventListener(type: 'controllerchange', listener: () => void): void };
+  readonly serviceWorker?: { readonly controller?: unknown; addEventListener(type: 'controllerchange', listener: () => void): void };
   readonly sessionStorage?: Pick<Storage, 'setItem'>;
   addEventListener(type: 'pointerdown' | 'keydown' | 'wheel' | 'touchstart', listener: () => void, options: { passive: true; capture: true }): void;
   setTimeout(work: () => void, ms: number): unknown;
@@ -125,7 +125,10 @@ export function adoptNewVersions(host: NewVersionHost, ports: NewVersionPorts): 
     idleTimer = host.setTimeout(() => tryAt('idle'), IDLE_BEFORE_UPDATE_MS);
   };
 
+  // A page no worker controlled is the first visit: the worker that takes it (to stream a video) is its own build, not a new one.
+  let controlled = !!host.serviceWorker?.controller;
   host.serviceWorker?.addEventListener('controllerchange', () => {
+    if (!controlled) { controlled = true; return; }
     ready = true;
     if (demanded) restartWhenWritesSettle();
     else if (host.document.visibilityState === 'hidden') tryAt('left');

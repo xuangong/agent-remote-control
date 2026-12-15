@@ -1,4 +1,5 @@
 import type { InputResourceStore } from './resources/input-resource-store.js';
+import { createEarlyFileReads, type EarlyFileReads } from './early-file-reads.js';
 import { createOperationCache, type OperationCache } from './operation-cache.js';
 import { createOperationExecutor, type OperationLifecycle } from './operation-settlement.js';
 import type { SessionWireAgent, SessionWireOperationExecutor } from './session-wire.js';
@@ -28,6 +29,11 @@ export interface AgentRemoteRelay {
   createAgent(request: CreateAgentRequest): Promise<AgentSessionResponse>;
   resumeAgent(request: ResumeAgentRequest): Promise<AgentSessionResponse>;
   requireAgent(agentId: string): AgentManager;
+  /**
+   * Answers a file read of a session whose runtime is not back yet, without it (`early-file-reads.ts`); `undefined` leaves the
+   * message to the session's wire.
+   */
+  earlyFileRead?(agentId: string, raw: string, roots: () => Promise<readonly string[]>): Promise<string | undefined>;
   closeAgent(agentId: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -76,6 +82,7 @@ export class RelayClosedError extends Error {
 
 class AgentRemoteRelayImplementation implements AgentRemoteRelay {
   readonly sessionControls = new SessionControlRegistry();
+  private earlyReads?: EarlyFileReads;
   private readonly providers: ProviderRegistry;
   private readonly agents = new Map<string, AgentManager>();
   private readonly reservations = new Set<string>();
@@ -100,6 +107,15 @@ class AgentRemoteRelayImplementation implements AgentRemoteRelay {
     private readonly privateFolders?: readonly string[],
   ) {
     this.providers = new ProviderRegistry(providers);
+  }
+
+  earlyFileRead(agentId: string, raw: string, roots: () => Promise<readonly string[]>): Promise<string | undefined> {
+    if (this.closed) return Promise.resolve(undefined);
+    this.earlyReads ??= createEarlyFileReads({ resourceStore: this.resourceStore,
+      ...(this.resourceIdKey === undefined ? {} : { resourceIdKey: this.resourceIdKey }),
+      ...(this.resourceIdIndex === undefined ? {} : { resourceIdIndex: this.resourceIdIndex }),
+      ...(this.privateFolders ? { privateFolders: this.privateFolders } : {}) });
+    return this.earlyReads.answer(agentId, raw, roots);
   }
 
   executeOperation(scope: string): SessionWireOperationExecutor {

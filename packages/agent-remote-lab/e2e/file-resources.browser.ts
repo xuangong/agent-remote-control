@@ -216,7 +216,7 @@ for (const engine of [chromium, webkit]) for (const width of [390, 1280]) {
     expect(await page.evaluate(() => (window as any).fileExecuted)).toBeUndefined();
     await panel.getByRole('button', { name: 'Close file preview' }).click();
     await page.getByRole('button', { name: 'Missing', exact: true }).click();
-    await expect.poll(() => panel.getByRole('alert').textContent()).toContain('does not exist');
+    await expect.poll(() => panel.getByRole('alert').textContent()).toContain('This file is not on the computer. It may have been moved or deleted, or not written yet.');
     await writeFile(join(workspace, 'missing.ts'), 'Recovered file');
     await panel.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect.poll(() => panel.locator('.cm-content').textContent()).toContain('Recovered file');

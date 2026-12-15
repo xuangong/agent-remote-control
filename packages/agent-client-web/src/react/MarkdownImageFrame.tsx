@@ -27,7 +27,8 @@ export function MarkdownImageFrame({ src, alt, dimensions, failure, frameRef }: 
     style={size && state !== 'failed' ? { aspectRatio: `${size.width} / ${size.height}`,
       width: `${size.width}px`, maxWidth: `min(100%, ${70 * size.width / size.height}vh)` } : undefined}
   >
-    {src && <img className="agent-resource-image" src={src} alt={alt}
+    {/* A picture that failed to decode leaves its short line alone: no hidden picture keeps its size. */}
+    {src && state !== 'failed' && <img className="agent-resource-image" src={src} alt={alt}
       width={size?.width} height={size?.height} loading="lazy" decoding="async"
       onLoad={() => setDecoded({ src, failed: false })}
       onError={() => setDecoded({ src, failed: true })} />}

@@ -216,8 +216,11 @@ for (const engine of [chromium, webkit]) for (const width of [390, 1280]) {
     await expect.poll(() => panel.locator('.cm-content').textContent()).toContain('Recovered file');
     await panel.getByRole('button', { name: 'Close file preview' }).click();
     await page.getByRole('button', { name: 'Denied', exact: true }).click();
-    await expect.poll(() => panel.getByRole('alert').textContent()).toContain('outside the authorized roots');
+    await expect.poll(() => panel.getByRole('alert').textContent()).toContain('outside the folders of this conversation');
     expect(await panel.locator('.cm-content').count()).toBe(0);
+    // Reading it again would not change the refusal: no Retry, the owner's way to allow its folder instead.
+    expect(await panel.getByRole('alert').getByRole('button', { name: 'Retry', exact: true }).count()).toBe(0);
+    expect(await panel.getByRole('alert').getByRole('button', { name: 'Allow this folder', exact: true }).count()).toBe(1);
     await panel.getByRole('button', { name: 'Close file preview' }).click();
     await page.getByRole('button', { name: 'Open image: Diagram' }).click();
     const imagePanel = page.getByRole('dialog', { name: 'Image preview', exact: true });

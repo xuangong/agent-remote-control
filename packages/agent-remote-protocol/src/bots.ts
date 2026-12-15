@@ -320,9 +320,12 @@ export function botInstructions(mission: string | undefined, allMemory?: readonl
 export interface MissionSetter { by: string; why?: string }
 const frameText = (text: string) => text.replace(/[\r\n\]]+/g, ' ').replace(/ · /g, ' - ').trim() || '…';
 const missionSetterText = (setBy: MissionSetter) => ` · set by ${frameText(setBy.by)}${setBy.why ? ` · ${frameText(setBy.why)}` : ''}`;
-/** The message that gives a bot its standing instructions when they change. */
-export function standingInstructionsText(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, account?: AccountContext, setBy?: MissionSetter): string {
-  return `[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}${setBy ? missionSetterText(setBy) : ''}]\n${botInstructions(mission, memory, role, account)}`;
+/**
+ * The message that gives a bot its standing instructions when they change. `first` marks the first a session is given, which changes nothing the
+ * person set: it rides with the bot's first framed input, such as a restart's notice, and the conversation shows no line for it.
+ */
+export function standingInstructionsText(mission: string | undefined, memory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, account?: AccountContext, setBy?: MissionSetter, first?: boolean): string {
+  return `[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}${first && !setBy ? ' · first' : ''}${setBy ? missionSetterText(setBy) : ''}]\n${botInstructions(mission, memory, role, account)}`;
 }
 
 /** The core part of the standing text: everything but the lists that change often (memory, About you, skills). A change of it sends the whole text again. */

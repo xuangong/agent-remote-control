@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
-import { parseTaskInputs, BOT_INSTRUCTIONS_VERSION, busyNoteText, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, restartedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText } from '@orchardworks/agent-remote-protocol';
+import { parseTaskInputs, BOT_INSTRUCTIONS_VERSION, busyNoteText, appendSessionReferences, assistantMessageText, chiefChangedText, stoppedText, restartedText, itemChangedText, itemTagText, joinTaskInputs, workLogText, personWroteText, standingInstructionsText, roomTurnText, taskBriefText, routineText, taskResultText, taskUpdateText, withCutReplyNote } from '@orchardworks/agent-remote-protocol';
 import { TaskDirectoryContext } from '../TaskDirectory.js';
 import { render } from '../../test/setup.js';
 import { UserMessageItem } from './MessageItem.js';
@@ -149,6 +149,33 @@ it('shows the notice of a Controller restart as one line saying since when by th
   expect(line.querySelector('summary')?.textContent).not.toContain('2026-12-10T11:00Z');
   expect(line.textContent).toContain('your running turn and 1 background task');
   expect(container.querySelector('.agent-message-user')).toBeNull();
+});
+
+it('never shows the note of a cut reply the Controller gave the runtime: the restart stays one line and the person\'s bubble their own words (IM audit N26)', async () => {
+  const words = 'The keeper climbed the stairs';
+  const restart = await render(<UserMessageItem item={message(withCutReplyNote(restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 0 }), words))} />);
+  expect(restart.querySelectorAll('details[data-item-change="restarted"]')).toHaveLength(1);
+  expect(restart.textContent).not.toContain(words);
+  expect(restart.querySelector('.agent-message-user')).toBeNull();
+  const note = { revision: 1, references: [{ address: 'host/codex/main', title: 'Chief', origin: 'source' as const }] };
+  for (const item of [message(withCutReplyNote('Please continue the story.', words)), message(withCutReplyNote(appendSessionReferences('Please continue the story.', note), words)),
+    { ...message(withCutReplyNote('Please continue the story.', words)), content: [{ type: 'text' as const, text: 'Please continue the story.' }, { type: 'text' as const, text: withCutReplyNote('', words) }] }]) {
+    const person = await render(<UserMessageItem item={item} />);
+    expect(person.querySelector('.agent-message-user')?.textContent).toContain('Please continue the story.');
+    expect(person.textContent).not.toContain(words);
+    expect(person.textContent).not.toContain('cut-reply');
+  }
+});
+
+it('shows no line for the first standing instructions a session is given, which ride with a restart\'s notice; a change is still shown (IM audit N26)', async () => {
+  const restart = restartedText({ since: '2026-12-10T11:00Z', turn: true, background: 0 });
+  const first = await render(<UserMessageItem item={message(joinTaskInputs([standingInstructionsText(undefined, undefined, undefined, undefined, undefined, true), restart]))} />);
+  expect(first.querySelectorAll('details[data-item-change="restarted"]')).toHaveLength(1);
+  expect(first.querySelector('[data-standing-version]')).toBeNull();
+  expect(first.textContent).not.toContain('Standing instructions updated');
+  expect(foldedEventCount(parseTaskInputs(standingInstructionsText(undefined, undefined, undefined, undefined, undefined, true))!)).toBe(0);
+  const changed = await render(<UserMessageItem item={message(joinTaskInputs([standingInstructionsText('Ship on Friday.'), restart]))} />);
+  expect(changed.querySelectorAll('[data-standing-version]')).toHaveLength(1);
 });
 
 it('keeps a single event as its own line, and cards beside folded events stay visible', async () => {

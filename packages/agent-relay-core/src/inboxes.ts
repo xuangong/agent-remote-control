@@ -85,7 +85,8 @@ export class BotInboxes {
     };
     // The core (base, primary role, mission) changed or was never sent: the whole text. A change of the lists alone: a note of what differs, never the whole text unless that is shorter.
     const delta = box.instructions === hash && box.told && !set ? standingDelta(box.told, bot.memory, account) : { kind: 'full' as const };
-    if (delta.kind === 'full') { queue('standing', standingInstructionsText(mission, bot.memory, bot, account, set?.setBy)); box.instructions = hash; box.told = toldOf(bot.memory, account); }
+    // The first text an inbox gives its session changes nothing for the person: it is marked so, and the conversation shows no line for it.
+    if (delta.kind === 'full') { queue('standing', standingInstructionsText(mission, bot.memory, bot, account, set?.setBy, box.instructions === undefined)); box.instructions = hash; box.told = toldOf(bot.memory, account); }
     // A caller that queues no input of its own (a routine's setting, a page) passes `notes: false`: a note alone would start a turn, so it waits for the next input.
     else if (delta.kind === 'note' && notes) { queue('standing-update', delta.text); box.told = toldOf(bot.memory, account); }
     // Whatever is queued next carries what the bot's answer sessions did since it was last told: one frame ahead of it.

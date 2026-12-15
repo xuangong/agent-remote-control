@@ -13,6 +13,7 @@ const AT = Date.UTC(2026, 11, 10, 11, 0);
 
 async function fixture() {
   let state: SavedTeam[] = [], now = AT + 5_000, workers = 0;
+  const advance = (ms: number) => { now += ms; };
   const broker = new TeamBroker({
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => ++now, assertHost: () => {},
@@ -25,7 +26,8 @@ async function fixture() {
   const call = (action: Record<string, unknown>) => broker.hostCall('mac', action as never) as Promise<any>;
   /** What each bot's session is given next, parsed. */
   const queued = (id: string) => state.find(team => team.inbox?.botId === id)?.messages.filter(message => message.status === 'queued').flatMap(message => parseTaskInputs(message.text) ?? []).filter(input => input.kind !== 'standing') ?? [];
-  return { as, call, queued, subs: () => state.filter(team => team.task) };
+  const inbox = (id: string) => state.find(team => team.inbox?.botId === id)!;
+  return { as, call, queued, advance, inbox, subs: () => state.filter(team => team.task) };
 }
 
 describe('a standing bot whose Controller restarted', () => {
@@ -47,6 +49,28 @@ describe('a standing bot whose Controller restarted', () => {
     expect(f.queued(ids.chief)).toEqual([]);
     expect(await f.call({ action: 'bot_restarted', owner: f.as('chief'), at: AT, turn: false, background: 0 })).toEqual({ told: false });
     expect(f.queued(ids.chief)).toEqual([]);
+  });
+
+  it('never counts the turn a restart ended toward the main session\'s busy note: the runtime says how long its turn has run (IM audit N26)', async () => {
+    const f = await fixture();
+    await f.call({ action: 'bot_message', owner: f.as('chief'), operationId: 'm1', to: 'Tracker', text: 'Write the story.' });
+    const busy = async (turnForMs: number) => { const team = f.inbox(ids.tracker); await f.call({ action: 'presence', teamId: team.id, memberId: team.members[0]!.id, activity: 'busy', stepForMs: turnForMs, turnForMs }); };
+    const notes = () => f.queued(ids.tracker).filter(input => input.kind === 'busy');
+    // The story's turn runs a minute; the Controller is killed, and the new run's first turn is reported busy three minutes later, before the restart is.
+    await busy(0);
+    f.advance(60_000);
+    await busy(60_000);
+    f.advance(3 * 60_000);
+    await busy(4_000);
+    f.advance(30_000);
+    await busy(34_000);
+    expect(notes()).toEqual([]);
+    // The new run's own turn passes the step limit: that is told, once.
+    f.advance(2 * 60_000);
+    await busy(154_000);
+    f.advance(5_000);
+    await busy(159_000);
+    expect(notes()).toEqual([expect.objectContaining({ kind: 'busy', turnMinutes: 2, stepMinutes: 2 })]);
   });
 
   it('is refused for a sub-session, which reports with sub_restarted', async () => {

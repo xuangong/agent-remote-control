@@ -15,6 +15,7 @@ import { observedResume, withinResumeDeadline } from './resume-deadline.js';
 import { TURN_SILENCE_MS, watchTurns } from './turn-watchdog.js';
 import { watchExit } from './native-exit.js';
 import { withReferenceNotes } from '../session-reference-notes.js';
+import { withCutReply } from './cut-reply.js';
 import { runStage } from '../observability/request-scope.js';
 import { sessionRefOf } from '../observability/observability.js';
 import type { SessionCoreContext } from './context.js';
@@ -193,12 +194,15 @@ export function createAttachment(ctx: SessionCoreContext) {
         // A bot's turns, and what started each, count in their chains (bots design 7).
         const support = ctx.workerSupport;
         const watched = support ? watchChainTurns(timed, attached, support.causes, turn => support.turnEnded(attached, turn), input => support.personWrote(attached, input), support.approvalsFor(attached), resetsAt => support.providerLimited(attached, resetsAt),
-          { ended: kind => support.backgroundEnded(attached, kind), started: () => support.turnStarted(attached) }) : timed;
+          { ended: kind => support.backgroundEnded(attached, kind), started: () => support.turnStarted(attached), replying: words => support.replying(attached, words) }) : timed;
         const noted = sessionRefs && parentNativeSessionId === undefined ? withReferenceNotes(watched, {
           pending: () => pendingReferenceNote({ providerId, nativeSessionId }, sessionRefs),
           delivered: revision => sessionRefs.store.markDelivered({ providerId, nativeSessionId }, revision),
         }) : watched;
-        const session = successionBoundary ? successionBoundary.wrap(nativeRef(binding), noted) : noted;
+        // What the person saw of a reply a restart cut reaches the runtime with its next input (IM audit N26).
+        const cutReplies = support && parentNativeSessionId === undefined ? support.cutReplies(attached) : undefined;
+        const told = cutReplies ? withCutReply(noted, cutReplies) : noted;
+        const session = successionBoundary ? successionBoundary.wrap(nativeRef(binding), told) : told;
         if (admission.closed) {
           await session.dispose().catch(() => undefined);
           throw new HostRequestError(503, 'host_closed', 'Agent Host is closed.');

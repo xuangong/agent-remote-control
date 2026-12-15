@@ -8,6 +8,7 @@ import { READ_HELP, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, read
 import { FIRST_REPLY_MAX_MS, HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { coreInstructions } from './bot-instructions.js';
 import type { WorkInFlight } from './session-core/work-in-flight.js';
+import type { CutReplies } from './session-core/cut-reply.js';
 import type { LibrarySkill } from './skill-library.js';
 
 /** The local files of attachments: one a bot sends, and one it downloads. */
@@ -57,6 +58,8 @@ export interface BotToolsPorts {
   work?: WorkInFlight;
   /** Whether a turn of the session runs in this run now: such a session's work outlived the restart and reports its own end. */
   running?(ref: NativeSessionRef): boolean;
+  /** The Relay took a restart's report: the notice it queued for the bot is delivered now, not at the next poll, so its line shows at once. */
+  restartReported?(): void;
 }
 /** Which tools a session has: none, or every bot's tools. */
 export type WorkerTools = 'none' | 'tasks';
@@ -172,6 +175,13 @@ export class BotTools {
   turnStarted(ref: NativeSessionRef): void {
     void this.ports.work?.turnStarted(ref, this.mainBot(ref) || !this.loadedOnce);
   }
+  /** The reply the session's running turn writes reads `words` so far: kept beside the turn, so a restart that cuts it leaves them (IM audit N26). */
+  replying(ref: NativeSessionRef, words: string): void { this.ports.work?.replying(ref, words); }
+  /** The words of the session's reply a restart cut, for its next input (`cut-reply.ts`); none without the record. */
+  cutReplies(ref: NativeSessionRef): CutReplies | undefined {
+    const work = this.ports.work;
+    return work ? { pending: () => work.cutReply(ref), given: () => work.cutGiven(ref), withdrawn: words => work.cutWithdrawn(ref, words) } : undefined;
+  }
   /** A bot's main session: not a sub-session's seat, which the Team runtime reports itself (R8). */
   /** One read of `target` by `reader`, which keeps where the reader stopped. */
   private readAs(reader: { providerId: string; nativeSessionId: string }, target: NativeSessionRef, query: ReadQuery, unavailable: string): Promise<Record<string, unknown>> {
@@ -195,10 +205,11 @@ export class BotTools {
         const ref = { ...report.ref, controllerId };
         if (this.tools(ref) !== 'tasks' || this.ports.workerSeat?.(ref)) { await work.done(report); continue; }
         // A turn runs that this run did not start: the earlier run's work outlived the restart (a runtime that survives one) and reports its own end.
-        if (this.ports.running?.(ref) && !work.startedHere(ref)) { await work.done(report); continue; }
+        if (this.ports.running?.(ref) && !work.startedHere(ref)) { await work.cutGiven(ref); await work.done(report); continue; }
         try {
           await this.ports.request({ action: 'bot_restarted', owner: { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId }, at: report.at, turn: report.turn, background: report.background });
           await work.done(report);
+          try { this.ports.restartReported?.(); } catch { /* Delivery waits for the next poll. */ }
         } catch { /* The Relay did not take it: the next read of the bots sends it again. */ }
       }
     } finally { this.reporting = false; }
@@ -275,6 +286,17 @@ export class BotTools {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([(this.polled ?? this.refresh(controllerId)).catch(() => undefined), new Promise<void>(resolve => { timer = setTimeout(resolve, limitMs); })]);
     clearTimeout(timer);
+  }
+  /**
+   * The Relay took this Controller. When an earlier run left work a restart ended, the bots are read now, so the restart is reported at once
+   * (IM audit N20). Otherwise nothing is read: the first session that opens reads the bots (`loaded`), so a bot made after the connection has its
+   * tools at its open rather than at the next poll.
+   */
+  async connected(controllerId: string): Promise<void> {
+    const work = this.ports.work;
+    if (!work || !this.ports.tasks()) return;
+    await work.ready;
+    if (work.pending().length) await this.refresh(controllerId);
   }
   /** Reads enablement from the Relay; listeners hear about any change. */
   async refresh(controllerId: string): Promise<void> {

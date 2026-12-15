@@ -114,6 +114,8 @@ export class ClaudeAgentSession implements AgentSession {
   private wakeUnanswered = false;
   /** The input that started the running turn is still in Claude Code's queue behind input it runs first: a result now ends that input's turn, not ours. */
   private turnQueued = false;
+  /** Told when our turn's input is removed from the native queue before it ran. */
+  private turnWithdrawn: AgentMessageOptions['onWithdrawn'];
   private readonly timeout: number;
   private sequence = 0;
   /** When this process last wrote to the native session. */
@@ -336,7 +338,30 @@ export class ClaudeAgentSession implements AgentSession {
       parent_tool_use_id: null, message: { role: 'user' as const, content } };
     this.input.push(message);
     this.acceptance = options.onAcceptance;
+    this.turnWithdrawn = options.onWithdrawn;
     this.beginTurn(message);
+  }
+
+  /**
+   * Our turn's input was removed from Claude Code's queue before it ran (a stop while the CLI still ran a turn of its own, as just after a
+   * resume): no result will ever name it, so the turn ends canceled here and the input is reported withdrawn. A later result for it ends nothing.
+   */
+  private cancelQueuedTurn(): void {
+    const turnId = this.turnId!, withdrawn = this.turnWithdrawn;
+    this.noteAnswered(turnId);
+    // Input removed from the native queue is never written to the transcript.
+    if (this.recordSet.delete(turnId)) this.records.splice(this.records.lastIndexOf(turnId), 1);
+    this.children.finishTurn();
+    this.interactions.cancelAll();
+    this.finishOpenItems();
+    this.emit({ type: 'turn_canceled', provider: 'claude', reason: 'Interrupted by the user.' });
+    this.turnId = undefined;
+    this.turnQueued = false;
+    this.turnWithdrawn = undefined;
+    this.cancelRequested = false;
+    this.status = 'idle';
+    this.runtimeUpdated();
+    try { withdrawn?.({ reason: 'stopped' }); } catch { /* Observers cannot fail the native runtime. */ }
   }
 
   /** Whether a result ends no turn here: it repeats the end of an input of ours already answered, or ends a turn Claude Code ran before ours started. */
@@ -417,7 +442,11 @@ export class ClaudeAgentSession implements AgentSession {
 
   private noteCommandLifecycle(commandUuid: string, state: string): void {
     // The input that started our turn waits in Claude Code's queue behind input it queued itself, until it starts.
-    if (commandUuid === this.turnId && !this.steering.has(commandUuid)) { if (state === 'queued') this.turnQueued = true; else if (state === 'started') this.turnQueued = false; }
+    if (commandUuid === this.turnId && !this.steering.has(commandUuid)) {
+      if (state === 'queued') this.turnQueued = true;
+      else if (state === 'started') { this.turnQueued = false; this.turnWithdrawn = undefined; }
+      else if (state === 'cancelled' && this.turnQueued) { this.cancelQueuedTurn(); return; }
+    }
     const steered = this.steering.get(commandUuid);
     if (!steered) return;
     if (state === 'queued') this.acceptSteered(steered, 'queued');
@@ -507,7 +536,7 @@ export class ClaudeAgentSession implements AgentSession {
     catch (error) { this.fail(error); this.native.close(); throw error; }
     // The receipt lists cancelled input even when its lifecycle notification has not arrived yet.
     const cancelled = response && typeof response === 'object' && 'cancelled' in response && Array.isArray(response.cancelled) ? response.cancelled : [];
-    for (const uuid of cancelled) if (typeof uuid === 'string') this.withdrawSteered(uuid);
+    for (const uuid of cancelled) if (typeof uuid === 'string') { if (uuid === this.turnId && this.turnQueued) this.cancelQueuedTurn(); else this.withdrawSteered(uuid); }
   }
 
   async setSessionSetting(id: string, value: string): Promise<void | { status: 'deferred' }> {
@@ -881,6 +910,7 @@ export class ClaudeAgentSession implements AgentSession {
           error: 'errors' in message ? message.errors.join('\n') : 'Claude turn failed.', ...(this.usageLimit ? { code: 'native_usage_limited' } : {}) });
         else this.emit({ type: 'turn_completed', provider: 'claude', usage });
         this.turnId = undefined;
+        this.turnWithdrawn = undefined;
         this.cancelRequested = false;
         this.status = 'idle';
         this.runtimeUpdated();

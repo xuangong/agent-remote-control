@@ -4,7 +4,7 @@
  * Relay finds the turn's chain, and the turn's usage is counted in that chain when the turn ends.
  */
 import { createHash } from 'node:crypto';
-import { CHAIN_APPROVAL_POLICY, isChainApprovalPolicy, SUB_SESSION_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TaskGoalReport, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
+import { CHAIN_APPROVAL_POLICY, isChainApprovalPolicy, SUB_SESSION_APPROVAL_POLICY, nativeSessionRefKey, parseTaskInputs, splitCutReply, type AgentInteractionRequest, type AgentInteractionResponse, type NativeSessionRef, type TaskGoalReport, type TurnCause, type TurnUsage } from '@orchardworks/agent-remote-protocol';
 import { AgentOperationRefusedError, type AgentInputPart, type AgentMessageOptions, type AgentSession, type AgentSessionGoal, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { accountUsage, type SessionUsage, type UsageParts } from '../session-usage.js';
 import { worktreeAllows } from './worktree-defaults.js';
@@ -70,7 +70,8 @@ const chainable = (request: AgentInteractionRequest): request is ToolApproval =>
  * is only what the person asked from another conversation (an answer session's) makes the turn's final text the answer to them.
  */
 export function inputCause(item: { text: string; messageId?: string; clientMessageId?: string }): TurnCause {
-  const inputs = parseTaskInputs(item.text.trim());
+  // A cut reply's note the Controller added (`cut-reply.ts`) is not what the sender wrote.
+  const inputs = parseTaskInputs(splitCutReply(item.text).text.trim());
   if (inputs) {
     const messages = inputs.filter(input => input.kind !== 'standing' && input.kind !== 'work_log'), only = messages.length === 1 ? messages[0] : undefined;
     if (messages.length > 0 && messages.every(input => input.kind === 'ask')) return { kind: 'framed', asked: true };
@@ -93,7 +94,8 @@ export interface PersonInput { messageId: string; text: string }
 
 /** Passes a session's stream through, noting the cause of each input, reporting each ended turn with its usage, and each input the person typed. */
 export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, causes: TurnCauses, report: (turn: TurnReport) => void, written: (input: PersonInput) => void = () => {}, approvals?: ChainApprovals, limited: (resetsAt?: number) => void = () => {},
-  background?: { ended(kind: 'quiet' | 'expired'): void; /** A turn started. */ started?(): void; ports?: Pick<BackgroundWatchPorts, 'now' | 'setTimeout' | 'clearTimeout'> }): AgentSession {
+  background?: { ended(kind: 'quiet' | 'expired'): void; /** A turn started. */ started?(): void; /** The reply the turn writes now reads `words` so far. */ replying?(words: string): void;
+    ports?: Pick<BackgroundWatchPorts, 'now' | 'setTimeout' | 'clearTimeout'> }): AgentSession {
   const usage: SessionUsage = { tokens: 0 };
   // Whether input reached the session since the last turn ended: a turn without it is one the agent started itself (a background task woke it), which
   // answers no one's message again. A watch runs after a finished turn that left background work running, until a turn starts.
@@ -149,12 +151,13 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             input = true;
             const cause = inputCause(event.item);
             causes.set(ref, cause); final = ''; writing = false;
-            if (cause.kind === 'person') { written({ messageId: cause.messageId, text: event.item.text.trim() }); firstWord.personWrote(item.occurredAt); }
+            if (cause.kind === 'person') { written({ messageId: cause.messageId, text: splitCutReply(event.item.text).text.trim() }); firstWord.personWrote(item.occurredAt); }
           }
           if (event.type === 'timeline' && event.item.type === 'assistant_message') {
             firstWord.wrote(item.occurredAt, event.item.text);
             if (!writing || event.item.messageId !== undefined && writingId !== undefined && event.item.messageId !== writingId) final = '';
             final += event.item.text; writing = true; writingId = event.item.messageId;
+            background?.replying?.(final);
           } else if (event.type === 'timeline' && event.item.type !== 'reasoning' && event.item.type !== 'user_message') writing = false;
           if (event.type === 'timeline' && event.item.type === 'tool_call' && !REPORT_TOOL.test(event.item.name)) calls.add(event.item.callId);
           if (event.type === 'usage_updated') accountUsage(usage, event.usage, false);

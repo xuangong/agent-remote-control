@@ -519,7 +519,7 @@ export class TeamBroker {
         if (team.task) { self.activity = call.activity; taskPresence(team, self, before, call.interaction, now); if (before !== call.activity) self.updatedAt = now; return team.status; }
         // A bot's session waits on the person while an interaction is pending; the other bots read it.
         if (team.inbox && !!team.inbox.waiting !== !!call.interaction) { if (call.interaction) team.inbox.waiting = true; else delete team.inbox.waiting; self.updatedAt = now; }
-        recordActivity(team, self, call.activity, now, call.stepForMs);
+        recordActivity(team, self, call.activity, now, call.stepForMs, call.turnForMs);
         if (self.activity === call.activity) return team.status; self.activity = call.activity; self.updatedAt = now; return team.status;
       }
       if (call.action === 'settle' || call.action === 'claim') {

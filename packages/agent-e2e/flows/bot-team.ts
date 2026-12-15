@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BrowserContext } from '@playwright/test';
 import { expect } from 'vitest';
-import { createWindowView, parseTaskInputs } from '@orchardworks/agent-remote-protocol';
+import { createWindowView, parseTaskInputs, splitCutReply } from '@orchardworks/agent-remote-protocol';
 import type { Stack } from '@orchardworks/agent-e2e/stack';
 import { resetWindows } from './browser.js';
 
@@ -21,4 +21,6 @@ export async function team(stack: Stack, context: BrowserContext): Promise<strin
 }
 /** A bot's tools arrive once the Controller has read which sessions are bots. */
 export const hasTools = (stack: Stack, nativeSessionId: string) => expect.poll(() => stack.provider.given(nativeSessionId)?.tools.map(tool => tool.name) ?? [], { timeout: 20_000 }).toContain('create_bot');
-export const inputs = (stack: Stack, nativeSessionId: string) => stack.provider.session(nativeSessionId)?.sent.flatMap(text => parseTaskInputs(text) ?? []) ?? [];
+/** What a bot's scripted session was sent, as its senders wrote it: without the note of a cut reply its Controller added after a restart. */
+export const said = (stack: Stack, nativeSessionId: string): string[] => (stack.provider.session(nativeSessionId)?.sent ?? []).map(text => splitCutReply(text).text);
+export const inputs = (stack: Stack, nativeSessionId: string) => said(stack, nativeSessionId).flatMap(text => parseTaskInputs(text) ?? []);

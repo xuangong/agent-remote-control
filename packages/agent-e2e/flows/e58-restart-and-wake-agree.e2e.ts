@@ -8,7 +8,7 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
-import { hasTools, inputs, team } from './bot-team.js';
+import { hasTools, inputs, said, team } from './bot-team.js';
 import { launchBrowser, openPageIn } from './browser.js';
 import { botRow, holdsText, showsText } from './page.js';
 import { botIdOf, presenceOf, release, sendAndTime } from './send-at-release.js';
@@ -106,7 +106,7 @@ describe.each([
     expect(timed.bubbleMs, 'the bubble shows at once').toBeGreaterThanOrEqual(0);
     expect(timed.replyMs, 'the message was answered').toBeGreaterThan(0);
     expect(timed.replyMs, 'the message did not wait behind the bot\'s restart turn').toBeLessThan(ORDINARY_REPLY_MS);
-    expect((stack.provider.session(session)?.sent ?? []).filter(sent => sent === text), 'delivered once').toHaveLength(1);
+    expect(said(stack, session).filter(sent => sent === text), 'delivered once').toHaveLength(1);
 
     // Every frame from the stop to the answer, the header and the conversation said the same.
     const disagreeing = disagreements(await samples(page), stoppedAt);

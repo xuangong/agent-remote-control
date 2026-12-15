@@ -449,6 +449,38 @@ describe('Claude input during an active turn', () => {
     } finally { await session.dispose(); }
   });
 
+  it('ends our turn canceled when its input is stopped while it waits in the native queue, so the next input starts a turn of its own (IM audit N27)', async () => {
+    // 2026-12-16 01:27: after a restart, the person's message stopped the bot's restart turn while its input still waited behind Claude Code's own
+    // turn; no result ever named it, the person's message was folded into it, and the bot read "working" for six minutes with an idle CLI.
+    for (const notice of ['lifecycle', 'receipt'] as const) {
+      const native = runtime();
+      const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });
+      const events = collect(session);
+      try {
+        const withdrawals: string[] = [];
+        await session.sendMessage('[Controller restarted · …]', { onWithdrawn: ({ reason }) => withdrawals.push(reason) });
+        const queued = (await native.nextInput()).value;
+        native.push(lifecycle(queued.uuid, 'queued'));
+        await new Promise(resolve => setTimeout(resolve, 5));
+        if (notice === 'receipt') native.cancelOnInterrupt([queued.uuid]);
+        await session.cancel();
+        if (notice === 'lifecycle') native.push(lifecycle(queued.uuid, 'cancelled'));
+        await expect.poll(() => events.filter(event => event.type === 'turn_canceled').map(event => event.turnId), { message: notice }).toEqual([queued.uuid]);
+        expect(withdrawals).toEqual(['stopped']);
+        await expect.poll(async () => (await session.runtimeInfo()).status).toBe('idle');
+
+        await session.sendMessage('Please continue.');
+        const next = (await native.nextInput()).value;
+        await expect.poll(() => events.filter(event => event.type === 'turn_started').map(event => event.turnId)).toContain(next.uuid);
+        native.push(lifecycle(next.uuid, 'started'));
+        native.push(result(next.uuid));
+        await expect.poll(() => events.filter(event => event.type === 'turn_completed').map(event => event.turnId)).toContain(next.uuid);
+        expect((await session.runtimeInfo()).status).toBe('idle');
+        expect((await session.runtimeInfo()).activeTurnId ?? null).toBeNull();
+      } finally { await session.dispose(); }
+    }
+  });
+
   it('ends no turn with a second result for an input of ours whose turn already ended', async () => {
     const native = runtime();
     const session = await ClaudeAgentSession.open({ sessionId: 'native' }, { query: native.factory });

@@ -98,6 +98,11 @@ function idle(lease: RemoteHostSessionLease): boolean {
   const state = lease.agent.snapshot().payload;
   return state.status === 'idle' && state.activeTurn === null && !state.pendingInteractions.length && sessionOperationAvailability(state, 'send_message').allowed;
 }
+/** How long the session's running turn has run, by its runtime's own start of the turn; undefined when no turn runs. */
+function turnLength(lease: RemoteHostSessionLease): number | undefined {
+  const started = Date.parse(lease.agent.snapshot().payload.activeTurn?.startedAt ?? '');
+  return Number.isFinite(started) ? Math.min(Math.max(0, Date.now() - started), 7 * 24 * 60 * 60_000) : undefined;
+}
 export type TeamDelivery = 'immediate' | 'next_turn';
 function deliveryAllowed(lease: RemoteHostSessionLease, delivery: TeamDelivery): boolean {
   const state = lease.agent.snapshot().payload;
@@ -125,6 +130,8 @@ export class TeamRuntime implements SessionRole {
   private creations = new Map<string, Promise<TeamMember>>();
   private leases = new Map<string, { target: NativeSessionRef; lease: RemoteHostSessionLease; unsubscribe?: () => void; stepAt?: number }>();
   private ticking = false;
+  /** A tick was asked for while one ran: another runs right after it, so what it was asked for is not left to the next poll. */
+  private tickAgain = false;
   private closed = false;
   /** Recipients with a claim request in flight, before its receipt is durable. */
   private readonly claiming = new Map<string, number>();
@@ -436,7 +443,8 @@ export class TeamRuntime implements SessionRole {
     throw new Error('Only bots carry Team tools.');
   }
   async tick(): Promise<void> {
-    if (this.closed || this.ticking || !this.access.available()) return;
+    if (this.ticking) { this.tickAgain = true; return; }
+    if (this.closed || !this.access.available()) return;
     this.ticking = true;
     try {
       await this.ready;
@@ -514,7 +522,8 @@ export class TeamRuntime implements SessionRole {
           this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
           const interaction = working ? pendingInteraction(lease) : undefined;
           const busy = !idle(lease), stepForMs = busy && record.seat.inbox ? Math.max(0, Date.now() - (held.stepAt ?? Date.now())) : undefined;
-          if (!dispatched) await this.request({ action: 'presence', teamId: team.id, memberId: member.id, activity: busy ? 'busy' : 'idle', ...(interaction ? { interaction } : {}), ...(stepForMs === undefined ? {} : { stepForMs }) });
+          const turnForMs = busy && record.seat.inbox ? turnLength(lease) : undefined;
+          if (!dispatched) await this.request({ action: 'presence', teamId: team.id, memberId: member.id, activity: busy ? 'busy' : 'idle', ...(interaction ? { interaction } : {}), ...(stepForMs === undefined ? {} : { stepForMs }), ...(turnForMs === undefined ? {} : { turnForMs }) });
         } catch { /* Pending records remain durable; next poll retries reads and receipts, never uncertain effects. */ }
       }
       for (const batch of updates.values()) {
@@ -522,7 +531,10 @@ export class TeamRuntime implements SessionRole {
         catch { /* Receipts stay durable; the next poll settles them and retries what was never sent. */ }
       }
       for (const [id, held] of this.leases) if (!retained.has(id)) this.release(id, held);
-    } finally { this.ticking = false; }
+    } finally {
+      this.ticking = false;
+      if (this.tickAgain) { this.tickAgain = false; void this.tick().catch(() => undefined); }
+    }
   }
   /**
    * Forgets the seats of tasks that finished and whose deliveries settled, and of tasks the Relay removed: a task's seats are never

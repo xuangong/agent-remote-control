@@ -39,7 +39,9 @@ export const TeamHostCall = Type.Union([
     // A task worker's pending native interaction, which only the person answers.
     interaction: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_TOLD_LIMIT })),
     // While busy: how long since the session last did anything, the length of its current step so far.
-    stepForMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 7 * 24 * 60 * 60_000 })) }, object),
+    stepForMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 7 * 24 * 60 * 60_000 })),
+    // While busy: how long the session's current turn has run, as its runtime says; a turn a Controller restart ended never counts in it.
+    turnForMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 7 * 24 * 60 * 60_000 })) }, object),
   Type.Object({ action: Type.Literal('claim'), teamId: id, memberId: id, messageId: id, expectedNativeSessionId: Type.Optional(NativeSessionRef.properties.nativeSessionId) }, object),
   Type.Object({ action: Type.Literal('settle'), teamId: id, memberId: id, messageId: id, resolvedTarget: Type.Optional(NativeSessionRef), outcome: withFallback(enumOf('accepted', 'rejected', 'unknown'), 'unknown'), acceptance: Type.Optional(withFallback(enumOf('started', 'queued', 'handled'), 'queued')), error: Type.Optional(short) }, object),
   // The calling Host's sessions that are bots, with their missions: they get the bots' tools and standing instructions.

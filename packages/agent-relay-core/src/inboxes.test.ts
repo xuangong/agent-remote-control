@@ -32,7 +32,8 @@ describe('bot inboxes', () => {
     expect(isTeam(inbox)).toBe(true);
     expect(inbox.members).toEqual([expect.objectContaining({ role: 'requester', hostId: 'mac', providerId: 'codex', nativeSessionId: 'chief', creation: 'ready' })]);
     expect(inbox.messages).toHaveLength(1);
-    expect(inbox.messages[0]!.text).toMatch(new RegExp(`^\\[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}\\]\\n`));
+    // The first text the session is given is marked so: the conversation shows no line for it (IM audit N26).
+    expect(inbox.messages[0]!.text).toMatch(new RegExp(`^\\[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION} · first\\]\\n`));
     expect(inbox.messages[0]!.text).toContain('Your mission:\nLead the release.');
     await f.poll();
     expect(f.inboxes()[0]!.messages).toHaveLength(1);
@@ -40,6 +41,8 @@ describe('bot inboxes', () => {
     await f.poll();
     expect(f.inboxes()).toHaveLength(1);
     expect(f.inboxes()[0]!.messages.map(message => message.text.split('Your mission:\n')[1])).toEqual(['Lead the release.', 'Ship on Friday.']);
+    // A change is no first text: it is shown.
+    expect(f.inboxes()[0]!.messages[1]!.text.split('\n')[0]).toBe(`[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}]`);
   });
 
   it('leaves a bot without a mission quiet until another bot messages it, which brings its instructions along', async () => {
@@ -48,7 +51,7 @@ describe('bot inboxes', () => {
     expect(f.inboxes()).toEqual([]);
     f.details.mission = 'Watch the build.';
     await f.poll();
-    expect(f.inboxes()[0]!.messages.map(message => message.text.split('\n')[0])).toEqual([`[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}]`]);
+    expect(f.inboxes()[0]!.messages.map(message => message.text.split('\n')[0])).toEqual([`[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION} · first]`]);
   });
 
   it('gives a Host inboxes only for the bots whose main session it holds', async () => {

@@ -219,10 +219,46 @@ export function withSessionReferenceNote(text: string, note: SessionReferenceNot
   const quoted = splitSessionExcerpts(text);
   return quoted.excerpts.length ? appendSessionExcerpts(appendSessionReferences(quoted.text, note), quoted.excerpts) : appendSessionReferences(text, note);
 }
-/** The message without its reference note, excerpts kept; what its sender wrote when a Host added the note. */
+/** The message without the notes a Host added (its reference note and a cut reply's), excerpts kept; what its sender wrote. */
 export function withoutSessionReferenceNote(text: string): string {
   const quoted = splitSessionExcerpts(text);
-  if (!quoted.excerpts.length) return splitSessionReferences(text).text;
-  const split = splitSessionReferences(quoted.text);
-  return split.note ? appendSessionExcerpts(split.text, quoted.excerpts) : text;
+  if (!quoted.excerpts.length) return splitCutReply(splitSessionReferences(text).text).text;
+  const split = splitSessionReferences(quoted.text), cut = splitCutReply(split.text);
+  return split.note || cut.words !== undefined ? appendSessionExcerpts(cut.text, quoted.excerpts) : text;
+}
+
+/** The most characters of a cut reply its note carries: the end of it, where it stopped. */
+export const CUT_REPLY_LIMIT = 8_000;
+const cutReplyIntroduction = 'The person saw this reply of yours cut off where it stopped, when the Controller on this computer restarted; your own history may not hold it. It is what you said: when the message above asks about it, continue it or say it was cut off.';
+const CutReplyPayload = Type.Object({ words: Type.String({ minLength: 1, maxLength: CUT_REPLY_LIMIT + 1 }) }, { additionalProperties: false });
+const cutReplyBlock = /(?:^|\n\n)<cut-reply>\n([^\n]*)\n([^\n]*)\n<\/cut-reply>(?=$|\n\n)/;
+
+/** What a note gives of a cut reply: its words, the end of them when they are longer than the limit; undefined for no words. */
+export function cutReplyWords(words: string): string | undefined {
+  const kept = words.trim();
+  if (!kept) return undefined;
+  return kept.length > CUT_REPLY_LIMIT ? `…${kept.slice(-CUT_REPLY_LIMIT)}` : kept;
+}
+/** The text that tells a resumed runtime what the person saw of its reply a Controller restart cut. */
+export function cutReplyAttachment(words: string): string {
+  const kept = cutReplyWords(words);
+  if (kept === undefined) throw new Error('A cut reply note needs the words the person saw.');
+  return `\n\n<cut-reply>\n${cutReplyIntroduction}\n${JSON.stringify({ words: kept }).replace(/</g, '\\u003c')}\n</cut-reply>`;
+}
+/** Adds a cut reply's note to a message: after the sender's text, before a reference note and any excerpts it carries. */
+export function withCutReplyNote(text: string, words: string): string {
+  const quoted = splitSessionExcerpts(text), referenced = splitSessionReferences(quoted.text);
+  const attachment = cutReplyAttachment(words);
+  let body = referenced.text ? referenced.text + attachment : attachment.trimStart();
+  if (referenced.note) body = appendSessionReferences(body, referenced.note);
+  return quoted.excerpts.length ? appendSessionExcerpts(body, quoted.excerpts) : body;
+}
+/** Separates a cut reply's note from the text before it (and any notes after it); text in any other form is left whole. */
+export function splitCutReply(text: string): { text: string; words?: string } {
+  const match = cutReplyBlock.exec(text);
+  if (!match || match[1] !== cutReplyIntroduction) return { text };
+  let payload: unknown;
+  try { payload = JSON.parse(match[2]!); } catch { return { text }; }
+  if (!Value.Check(CutReplyPayload, payload)) return { text };
+  return { text: text.slice(0, match.index) + text.slice(match.index + match[0].length), words: (payload as { words: string }).words };
 }

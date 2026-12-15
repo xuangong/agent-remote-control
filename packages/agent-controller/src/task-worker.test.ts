@@ -332,7 +332,7 @@ describe('messages between assistants', () => {
     expect(h.sessions.get('tracker')!.deliveries).toEqual([]);
     h.busy('tracker', false);
     await h.runtime.tick();
-    expect(h.sessions.get('tracker')!.deliveries).toEqual([{ delivery: 'immediate', text: expect.stringMatching(new RegExp(`^\\[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION}\\]\\n[\\s\\S]*Your mission:\\nTrack the release\\.$`)) }]);
+    expect(h.sessions.get('tracker')!.deliveries).toEqual([{ delivery: 'immediate', text: expect.stringMatching(new RegExp(`^\\[Your standing instructions · v${BOT_INSTRUCTIONS_VERSION} · first\\]\\n[\\s\\S]*Your mission:\\nTrack the release\\.$`)) }]);
     await h.host({ action: 'bot_enablement' });
     await h.runtime.tick();
     expect(h.sessions.get('tracker')!.deliveries).toHaveLength(1);
@@ -371,23 +371,28 @@ describe('messages between assistants', () => {
     }
   });
 
-  it('reports how long a bot\'s busy main session has been in its current step, so the Relay knows when it is busy too long, and clears it when idle', async () => {
+  it('reports how long a bot\'s busy main session has been in its current step and its runtime\'s turn, so the Relay knows when it is busy too long, and clears it when idle', async () => {
     const bots = [{ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'host', providerId: 'codex', nativeSessionId: 'tracker', title: 'tracker' } }] },
       bots: { rank: 'm', members: { v1: { botId: 'b_' + 'd'.repeat(32), name: 'Tracker', mission: 'Track the release.' } } } }] as never;
-    const steps: Array<number | undefined> = [];
-    const h = await botsHarness({ tasks: true, groups: bots, sessions: ['tracker'], intercept: (call, forward) => { if (call.action === 'presence') steps.push('stepForMs' in call ? call.stepForMs : undefined); return forward(call); } });
+    const steps: Array<number | undefined> = [], turns: Array<number | undefined> = [];
+    const h = await botsHarness({ tasks: true, groups: bots, sessions: ['tracker'], intercept: (call, forward) => { if (call.action === 'presence') { steps.push('stepForMs' in call ? call.stepForMs : undefined); turns.push('turnForMs' in call ? call.turnForMs : undefined); } return forward(call); } });
     cleanups.push(() => h.close());
     await h.host({ action: 'bot_enablement' });
     await h.runtime.tick();
-    h.busy('tracker', true);
-    steps.length = 0;
+    // The runtime's turn started three minutes ago: the Relay is told so, whatever it held before.
+    h.busy('tracker', true, 180_000);
+    steps.length = 0; turns.length = 0;
     await h.runtime.tick();
     expect(steps).toEqual([expect.any(Number)]);
+    expect(turns).toEqual([expect.any(Number)]);
+    expect(turns[0]).toBeGreaterThanOrEqual(180_000);
+    expect(turns[0]).toBeLessThan(190_000);
     const seat = () => h.teams().find(team => team.inbox)!.members[0]!;
     expect(seat()).toMatchObject({ activity: 'busy', busySince: expect.any(Number), stepSince: expect.any(Number) });
     h.busy('tracker', false);
     await h.runtime.tick();
     expect(steps.at(-1)).toBeUndefined();
+    expect(turns.at(-1)).toBeUndefined();
     expect(seat().activity).toBe('idle');
     expect(seat().busySince).toBeUndefined();
   });

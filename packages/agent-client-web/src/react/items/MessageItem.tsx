@@ -6,7 +6,7 @@ import { ImagePreview } from '../ImagePreview.js';
 import { loadLocalResource } from '../local-resource.js';
 import { TimelineTitle } from '../TimelineTitle.js';
 import { useTranslate } from '../locale.js';
-import { parseTaskInputs, splitSessionReferences, type AgentTimelineItem } from '@orchardworks/agent-remote-protocol';
+import { parseTaskInputs, splitCutReply, splitSessionReferences, type AgentTimelineItem } from '@orchardworks/agent-remote-protocol';
 import { TaskInputItem } from './TaskInputItem.js';
 import { MarkdownContent } from '../MarkdownContent.js';
 import { CommunicationContent } from '../CommunicationContent.js';
@@ -28,7 +28,7 @@ interface MessageItemProps<T extends Message> {
 
 export function UserMessageItem({ item, messageGroup, resourceContext }: MessageItemProps<Extract<Message, { type: 'user_message' }>>) {
   // A task's brief or result reached this session as input; it reads as a card, not as something the person wrote.
-  const tasks = item.content?.some(part => part.type !== 'text') ? undefined : parseTaskInputs(splitSessionReferences(item.text).text);
+  const tasks = item.content?.some(part => part.type !== 'text') ? undefined : parseTaskInputs(splitCutReply(splitSessionReferences(item.text).text).text);
   if (tasks) return <TaskInputItem inputs={tasks} resourceContext={resourceContext} />;
   return <MessageBubble item={item} messageGroup={messageGroup} resourceContext={resourceContext} />;
 }

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NativeSessionRef, TeamHostCall } from '@orchardworks/agent-remote-protocol';
-import { WorkInFlight } from './work-in-flight.js';
+import { REPLY_SAVE_MS, WorkInFlight } from './work-in-flight.js';
 import { BotTools } from '../bot-tools.js';
 
 // What a restart of the Controller ends for bots' main sessions (sub-session results R9): the record that outlives a run, and the reports a new run
@@ -57,6 +57,76 @@ describe('the record of work a restart would end', () => {
   });
 });
 
+describe('the words of a reply a restart cut (IM audit N26)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  it('keeps the words a running turn writes, a few times a second, and gives them to the next run once', async () => {
+    vi.useFakeTimers();
+    const store = memory();
+    const first = new WorkInFlight(store, RESTART - 60_000);
+    await first.ready;
+    await first.turnStarted(ref('chief'));
+    const writes = store.writes;
+    // The first words are written at once; the rest of the stream a few times a second.
+    first.replying(ref('chief'), 'The keeper');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.writes).toBe(writes + 1);
+    first.replying(ref('chief'), 'The keeper climbed');
+    first.replying(ref('chief'), 'The keeper climbed the stairs');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.writes).toBe(writes + 1);
+    await vi.advanceTimersByTimeAsync(REPLY_SAVE_MS);
+    expect(store.writes).toBe(writes + 2);
+    // The Controller is killed here: its next run has the words, until the runtime is given them.
+    const second = new WorkInFlight(store, RESTART);
+    await second.ready;
+    expect(await second.cutReply(ref('chief'))).toBe('The keeper climbed the stairs');
+    expect(second.pending()).toEqual([{ ref: ref('chief'), at: RESTART, turn: true, background: 0 }]);
+    // The input that carried them was withdrawn before the runtime read it: they wait for the next input, across another restart too.
+    await second.cutGiven(ref('chief'));
+    await second.cutWithdrawn(ref('chief'), 'The keeper climbed the stairs');
+    const third = new WorkInFlight(store, RESTART + 1);
+    await third.ready;
+    expect(await third.cutReply(ref('chief'))).toBe('The keeper climbed the stairs');
+    await third.cutGiven(ref('chief'));
+    const fourth = new WorkInFlight(store, RESTART + 2);
+    await fourth.ready;
+    expect(await fourth.cutReply(ref('chief'))).toBeUndefined();
+  });
+
+  it('keeps no words of a turn that ended, or of a session whose turn is not recorded', async () => {
+    vi.useFakeTimers();
+    const store = memory();
+    const first = new WorkInFlight(store, RESTART - 60_000);
+    await first.ready;
+    await first.turnStarted(ref('chief'));
+    first.replying(ref('chief'), 'Done.');
+    await first.turnEnded(ref('chief'));
+    first.replying(ref('person'), 'Never recorded.');
+    await first.turnStarted(ref('person'), false);
+    first.replying(ref('person'), 'Never recorded.');
+    await vi.advanceTimersByTimeAsync(REPLY_SAVE_MS);
+    const second = new WorkInFlight(store, RESTART);
+    await second.ready;
+    expect(await second.cutReply(ref('chief'))).toBeUndefined();
+    expect(await second.cutReply(ref('person'))).toBeUndefined();
+  });
+
+  it('forgets the words of a turn that outlived the restart: its reply was never cut', async () => {
+    const store = memory();
+    const first = new WorkInFlight(store, RESTART - 60_000);
+    await first.ready;
+    await first.turnStarted(ref('chief'));
+    first.replying(ref('chief'), 'Still writing');
+    await first.turnStarted(ref('tracker'));
+    const work = new WorkInFlight(store, RESTART);
+    const bots = new BotTools({ tasks: () => true, work, running: session => session.nativeSessionId === 'chief', request: async call => call.action === 'bot_enablement' ? { bots: [{ providerId: 'claude', nativeSessionId: 'chief', mission: '' }] } : {} });
+    await work.ready;
+    expect(await work.cutReply(ref('chief'))).toBe('Still writing');
+    await bots.refresh('local');
+    await expect.poll(() => work.cutReply(ref('chief'))).toBeUndefined();
+  });
+});
+
 describe('a bot whose main-session work a restart ended', () => {
   async function controller(store: ReturnType<typeof memory>, at: number, options: { bots?: string[]; refuse?: boolean; running?: string[] } = {}) {
     const calls: TeamHostCall[] = [], work = new WorkInFlight(store, at);
@@ -85,6 +155,40 @@ describe('a bot whose main-session work a restart ended', () => {
     await second.bots.refresh('local');
     expect(await second.reported()).toHaveLength(1);
     expect(second.work.pending()).toEqual([]);
+  });
+
+  it('asks for the notice to be delivered at once when the Relay took a report, so the restart line shows before the next poll', async () => {
+    const store = memory();
+    const first = await controller(store, RESTART - 60_000);
+    first.bots.turnStarted(ref('chief'));
+    await first.reported();
+    let delivered = 0;
+    const work = new WorkInFlight(store, RESTART);
+    const bots = new BotTools({ tasks: () => true, work, restartReported: () => { delivered++; }, request: async call => call.action === 'bot_enablement' ? { bots: [{ providerId: 'claude', nativeSessionId: 'chief', mission: '' }] } : {} });
+    await bots.refresh('local');
+    await expect.poll(() => delivered).toBe(1);
+    await bots.refresh('local');
+    await new Promise(resolve => setImmediate(resolve));
+    expect(delivered).toBe(1);
+  });
+
+  it('reads the bots when the Relay takes the Controller only if a restart ended bots\' work, so a bot made later reads them at its open', async () => {
+    const enablement = (calls: TeamHostCall[]) => calls.filter(call => call.action === 'bot_enablement').length;
+    const store = memory();
+    const quietCalls: TeamHostCall[] = [];
+    const quiet = new BotTools({ tasks: () => true, work: new WorkInFlight(store, RESTART - 60_000), request: async call => { quietCalls.push(call); return call.action === 'bot_enablement' ? { bots: [{ providerId: 'claude', nativeSessionId: 'chief', mission: '' }] } : {}; } });
+    await quiet.connected('local');
+    expect(enablement(quietCalls)).toBe(0);
+    // The first open reads them, as it did before the connection read anything.
+    await quiet.loaded('local');
+    expect(enablement(quietCalls)).toBe(1);
+    quiet.turnStarted(ref('chief'));
+    await new Promise(resolve => setImmediate(resolve));
+    const calls: TeamHostCall[] = [];
+    const restarted = new BotTools({ tasks: () => true, work: new WorkInFlight(store, RESTART), request: async call => { calls.push(call); return call.action === 'bot_enablement' ? { bots: [{ providerId: 'claude', nativeSessionId: 'chief', mission: '' }] } : {}; } });
+    await restarted.connected('local');
+    expect(enablement(calls)).toBe(1);
+    await expect.poll(() => calls.filter(call => call.action === 'bot_restarted')).toHaveLength(1);
   });
 
   it('sends a report the Relay refused again with the next read of the bots', async () => {

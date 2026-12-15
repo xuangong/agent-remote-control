@@ -5,6 +5,21 @@ remains `agent-remote-controller`. It supports macOS, Linux and native Windows.
 The source workspace stays private. Always publish the generated tarball, never
 the repository root or the internal workspace package.
 
+## A self-contained package
+
+`pnpm build:agent-remote-controller` (`scripts/build-agent-host.mjs`) installs the providers' SDK dependencies into the package with
+npm on the build machine (`--omit=optional --ignore-scripts`) and lists them as `bundleDependencies`, so the tarball (about 16 MB)
+holds its whole dependency tree. A Host update installs it with `npm install --offline` and fetches nothing from a registry; a slow
+mirror or an unreachable registry.npmjs.org no longer fails an update. The Copilot CLI's native runtime (about 300 MB per platform)
+is the only dependency left out: the package declares the platform packages as `optionalDependencies`, which a first install
+(`install.sh`, `install.ps1` or `npm install --global`) fetches for its platform as before, and an update copies the running
+installation's runtime of the pinned version. The build removes the optional platform list from the bundled `@github/copilot`
+manifest, because npm treats a package a bundled one depends on as part of the bundle and would leave it empty in a global install.
+It also leaves Koffi out (an unused FFI binding whose install script compiles from source). The build needs registry access; the
+Hosts do not. `pnpm test:agent-remote-controller-package` checks that every dependency is bundled, that no bundled package has an
+install script or a native binary, and that the tarball installs with `--offline`, an empty cache and a registry that fails every
+request, without a single registry request.
+
 ## GitHub release workflow
 
 `.github/workflows/publish-controller.yml` builds and tests on GitHub-hosted Linux,

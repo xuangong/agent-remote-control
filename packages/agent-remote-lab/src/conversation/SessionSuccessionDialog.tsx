@@ -1,7 +1,7 @@
 import { errorWords } from '@orchardworks/agent-client';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { giveFocusBack, useTranslate } from '@orchardworks/agent-client-web/react';
 import type { OpenedSession, SuccessionActionResult, SuccessionDescription, SuccessionPrepareInput } from '../kernel/directory-client.js';
 import type { SessionSuccessionDirectory } from '../kernel/session-succession-directory.js';
 import './session-succession.css';
@@ -63,7 +63,7 @@ export function SessionSuccessionDialog({ source, directory, assertAccess, asser
     if (!showChooser) return;
     const focus = document.activeElement as HTMLElement | null;
     dialog.current?.showModal();
-    return () => { if (focus?.isConnected) focus.focus({ preventScroll: true }); };
+    return () => giveFocusBack(focus);
   }, [showChooser]);
   useEffect(() => {
     if (operation.current) return;

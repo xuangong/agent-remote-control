@@ -1,7 +1,7 @@
 import { errorWords } from '@orchardworks/agent-client';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslate } from '@orchardworks/agent-client-web/react';
+import { giveFocusBack, useTranslate } from '@orchardworks/agent-client-web/react';
 import type { SessionDirectoryClient, SessionWorkspace, WorkspaceFolderPage } from './directory-client.js';
 
 /** `opener` is the control that opened the picker and gets focus back; Safari does not focus a button on click, so the focused element is no answer. */
@@ -34,7 +34,7 @@ export function WorkspaceFolderPicker({ directory, providerId, initialPath, work
     const previous = opener?.current ?? document.activeElement as HTMLElement | null;
     const modal = dialog.current!;
     modal.showModal();
-    return () => { modal.close(); if (previous?.isConnected) previous.focus({ preventScroll: true }); };
+    return () => { modal.close(); giveFocusBack(previous); };
   }, []);
   useEffect(() => {
     const timer = setTimeout(() => { setFilter(search); setOffset(0); }, 200);
